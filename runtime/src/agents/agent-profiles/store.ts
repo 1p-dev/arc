@@ -10,13 +10,18 @@
  *
  * The schema, and why the table has no project column, is in
  * `player-one-db/agent-profiles-schema.ts`. Agent ids are validated at the
- * boundary that takes them (the creation tools); this module trusts its input.
+ * boundary that takes them (the creation tools); this module trusts its input,
+ * and keys every read, write and delete by the id as a turn spells it
+ * (`rowKey`), so a registration written in mixed case meets its own row.
  * A stored profile this image does not know reads as no row and is never
  * rewritten by a guess when it was chosen, so a row a later image wrote
  * survives a rollback to this one.
  */
 
+import { formatErrorMessage } from "../../infra/errors.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../../player-one-db/database.js";
+import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAgentProfileId, type AgentProfileId } from "./table.js";
 import { isWorkerKindId, type WorkerKindId } from "./worker-kinds.js";
 
@@ -55,11 +60,21 @@ function stored(row: Row): StoredAgentProfileRow {
   };
 }
 
+/**
+ * The key an agent's row is kept under: its id as session keys and turns carry
+ * it, lower-cased. A hand-written registration may spell its id in mixed case,
+ * and its row has to be the one its turns read. An empty id keys no row: the
+ * normaliser would read it as the default agent's.
+ */
+export function agentProfileRowKey(agentId: string): string {
+  return agentId.trim() ? normalizeAgentId(agentId) : "";
+}
+
 /** One agent's row, or undefined when it has none or names a profile this image does not know. */
 export function readAgentProfileRow(agentId: string): AgentProfileRow | undefined {
   const row = getPlayerOneDb()
     .prepare(`SELECT ${COLUMNS} FROM ${AGENT_PROFILES_TABLE} WHERE agent_id = ?`)
-    .get(agentId) as Row | undefined;
+    .get(agentProfileRowKey(agentId)) as Row | undefined;
   if (!row || !isAgentProfileId(row.profile)) {
     return undefined;
   }
@@ -96,7 +111,7 @@ export async function recordChosenAgentProfile(entry: AgentProfileEntry): Promis
          worker_kind = excluded.worker_kind,
          provenance = 'chosen',
          updated_at = excluded.updated_at`,
-    ).run(entry.agentId, entry.profile, entry.workerKind ?? null, now, now);
+    ).run(agentProfileRowKey(entry.agentId), entry.profile, entry.workerKind ?? null, now, now);
   });
 }
 
@@ -133,9 +148,13 @@ export async function writeGuessedAgentProfiles(params: {
       const forget = db.prepare(`DELETE FROM ${AGENT_PROFILES_TABLE} WHERE agent_id = ? AND provenance = 'guessed'`);
       let changed = 0;
       for (const guess of params.guesses) {
-        changed += Number(upsert.run(guess.agentId, guess.profile, guess.workerKind ?? null, now, now).changes);
+        changed += Number(
+          upsert.run(agentProfileRowKey(guess.agentId), guess.profile, guess.workerKind ?? null, now, now).changes,
+        );
       }
       for (const agentId of gone) {
+        // As stored, not re-keyed: a row an earlier image kept under a
+        // mixed-case id is removed under that id.
         changed += Number(forget.run(agentId).changes);
       }
       db.exec("COMMIT");
@@ -149,5 +168,28 @@ export async function writeGuessedAgentProfiles(params: {
 
 /** A deleted agent's row goes with it, so a new agent of the same id starts with none. */
 export function deleteAgentProfileRow(agentId: string): void {
-  getPlayerOneDb().prepare(`DELETE FROM ${AGENT_PROFILES_TABLE} WHERE agent_id = ?`).run(agentId);
+  getPlayerOneDb().prepare(`DELETE FROM ${AGENT_PROFILES_TABLE} WHERE agent_id = ?`).run(agentProfileRowKey(agentId));
+}
+
+/**
+ * A newly registered agent nobody chose a profile for starts with no row.
+ *
+ * Every path that registers an agent calls this, or `recordChosenAgentProfile`
+ * when its creator chose a profile (`store.one-owner.test.ts` holds each path
+ * to it). A delete by an older image, or a registration removed by hand,
+ * leaves a chosen row behind, and without this the next agent of that id would
+ * inherit a profile chosen for another. The boot's fill writes the new agent's
+ * guessed row.
+ *
+ * Never throws: the agent is registered already, so a row that could not be
+ * removed is logged and the registration goes on.
+ */
+export function forgetAgentProfileRowOfNewAgent(agentId: string): void {
+  try {
+    deleteAgentProfileRow(agentId);
+  } catch (error) {
+    createSubsystemLogger("agent-profiles").warn(
+      `a profile row an earlier agent ${agentId} may have left could not be removed from 1p.db: ${formatErrorMessage(error)}`,
+    );
+  }
 }

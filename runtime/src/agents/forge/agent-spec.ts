@@ -40,7 +40,12 @@ export interface AgentSpec {
   channel?: string;
   skills?: { forceLoaded?: string[]; hinted?: string[] };
   knowledge?: Array<{ path: string; content: string }>;
+  /** Tool definitions a pack ships, handed back for `tool-author`; not the new agent's tool policy. */
   tools?: unknown[];
+  /** The new agent's lean profile (agents/agent-profiles/), as the creator named it; `agent_create` checks it. */
+  profile?: string;
+  /** Tools to take from the profile: `agent_create`'s `tools`. */
+  toolOverrides?: { deny?: unknown };
   /**
    * Index-time search aliases for the new agent's capability profile.
    * Usually resolved from the source pack's template.yaml `searchKeywords`

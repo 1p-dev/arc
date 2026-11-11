@@ -45,6 +45,8 @@ vi.mock("./auth-choice.js", async (importOriginal) => ({
   warnIfModelConfigLooksOff: transactionMocks.warnIfModelConfigLooksOff,
 }));
 
+import { readAgentProfileRow, recordChosenAgentProfile } from "../agents/agent-profiles/store.js";
+import { closePlayerOneDb } from "../player-one-db/database.js";
 import { WizardCancelledError } from "../wizard/prompts.js";
 import { agentsAddCommand, agentsDeleteCommand } from "./agents.js";
 
@@ -158,5 +160,48 @@ describe("agents add command", () => {
     );
     expect(transactionMocks.clearAgentDeletionTombstone).not.toHaveBeenCalled();
     expect(prompter.outro).toHaveBeenCalledWith('Agent "work" ready.');
+  });
+
+  it("keeps the profile chosen for an agent the wizard updates, and clears a predecessor's for one it adds", async () => {
+    closePlayerOneDb();
+    try {
+      const wizard = () => {
+        const prompter = {
+          intro: vi.fn(async () => {}),
+          text: vi.fn(async () => "/tmp/work"),
+          // Yes to "already exists. Update it?", no to every other question.
+          confirm: vi.fn(async ({ message }: { message: string }) => message.includes("Update it?")),
+          note: vi.fn(async () => {}),
+          select: vi.fn(),
+          outro: vi.fn(async () => {}),
+        };
+        wizardMocks.createClackPrompter.mockReturnValue(prompter);
+        return prompter;
+      };
+
+      await recordChosenAgentProfile({ agentId: "work", profile: "worker" });
+      readConfigFileSnapshotMock.mockResolvedValue({
+        ...baseConfigSnapshot,
+        config: { agents: { list: [{ id: "work", workspace: "/tmp/work" }] } },
+      });
+      const updating = wizard();
+      await agentsAddCommand({ name: "Work" }, runtime);
+
+      expect(updating.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining("Update it?") }),
+      );
+      expect(writeConfigFileMock).toHaveBeenCalledTimes(1);
+      expect(readAgentProfileRow("work")).toMatchObject({ profile: "worker", provenance: "chosen" });
+
+      // The same id with no agent registered under it: the row was a predecessor's.
+      readConfigFileSnapshotMock.mockResolvedValue({ ...baseConfigSnapshot, config: {} });
+      wizard();
+      await agentsAddCommand({ name: "Work" }, runtime);
+
+      expect(writeConfigFileMock).toHaveBeenCalledTimes(2);
+      expect(readAgentProfileRow("work")).toBeUndefined();
+    } finally {
+      closePlayerOneDb();
+    }
   });
 });

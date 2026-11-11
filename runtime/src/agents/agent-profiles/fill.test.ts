@@ -272,6 +272,26 @@ describe("the boot's fill of agent_profiles", () => {
     });
     expect(rows()).toEqual(before);
   });
+
+  it("keeps one row, under the lower-case id, for a registration written in mixed case", async () => {
+    // Agent files take only a canonical id, so this is the legacy list of
+    // 1p.json, which an instance not yet on agent files still reads.
+    process.env.PLAYER_ONE_AGENT_FILES = "off";
+    fs.writeFileSync(
+      path.join(stateDir, "1p.json"),
+      `${JSON.stringify({ agents: { list: [{ id: "Wren", tools: { profile: "coding" } }] } })}\n`,
+    );
+    invalidateAgentProfileFactsCache();
+    // A row an earlier image kept under the id as written.
+    plant("Wren", "worker", null, "guessed");
+
+    await fillGuessedAgentProfiles();
+    expect(rows().wren).toMatchObject({ profile: "worker", provenance: "guessed" });
+    expect(rows()).not.toHaveProperty("Wren");
+    // Settled: the next boot finds the row and neither rewrites nor removes it.
+    expect((await fillGuessedAgentProfiles()).changed).toBe(0);
+    expect(rows().wren).toMatchObject({ profile: "worker", provenance: "guessed" });
+  });
 });
 
 /**

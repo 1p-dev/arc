@@ -116,7 +116,9 @@ export async function removeImportedAgent(input: {
   // defines the removal; a failure is said and not thrown, because the agent
   // is already gone and a retry could only answer `not_imported`.
   try {
-    await forgetDeletedAgentRows(getOrchestrationDb(), input.localAgentId);
+    // The opener, not its result: an open that throws must not skip the
+    // agent's profile row, which is in 1p.db.
+    await forgetDeletedAgentRows(getOrchestrationDb, input.localAgentId);
   } catch (error) {
     log.warn(
       `a2a import removal: catalogue row removal failed for ${input.localAgentId}: ${error instanceof Error ? error.message : String(error)}`,

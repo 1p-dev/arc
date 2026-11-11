@@ -15,6 +15,7 @@
 // cannot erase one another's changes.
 
 import * as path from "node:path";
+import { forgetAgentProfileRowOfNewAgent } from "../agents/agent-profiles/store.js";
 import { ensureAuthProfileSymlink } from "../agents/auth-profiles/symlinks.js";
 import { bootstrapAgentWorkspace } from "../agents/registry/agent-workspace-bootstrap.js";
 import { playerOneStatePath as statePath, playerOneWorkspaceDir as workspaceDirFor } from "../canon/paths.js";
@@ -242,6 +243,7 @@ function changedConfigPaths(before: unknown, after: unknown, at = "$", out: stri
 export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger, signal?: AbortSignal): Promise<void> {
   const agentFileDeleteIds: string[] = [];
   const agentFileReviveIds = enabled ? DEV_FAKE_MODELS.map(devFakeAgentId) : [];
+  const registeredIds: string[] = [];
   let changedPaths: string[] = [];
   try {
     const outcome = await mutateConfigFile(
@@ -274,6 +276,7 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger, s
           (config.agents?.list ?? []).map((entry) => textFromUnknown(entry?.id ?? "")).filter(isDevFakeAgentId),
         );
         agentFileDeleteIds.splice(0, agentFileDeleteIds.length, ...[...beforeIds].filter((id) => !afterIds.has(id)));
+        registeredIds.splice(0, registeredIds.length, ...[...afterIds].filter((id) => !beforeIds.has(id)));
         return true;
       },
       {
@@ -286,6 +289,9 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger, s
     if (outcome === SKIP_WRITE) {
       return;
     }
+    // Each agent this write registered starts with no profile row, as any
+    // newly registered agent does (agents/agent-profiles/store.ts).
+    registeredIds.forEach(forgetAgentProfileRowOfNewAgent);
     const why = ` [changed: ${changedPaths.join(", ")}]`;
     logger.info(
       enabled

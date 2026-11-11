@@ -92,8 +92,8 @@ export async function agentsDeleteCommand(opts: AgentsDeleteOptions, runtime: Ru
   }
   const quietRuntime = opts.json ? createQuietRuntime(runtime) : runtime;
 
-  // The agent's profile row (1p.db) goes with it, so an agent added later
-  // under this id starts with no profile chosen for this one. Its other
+  // The agent's profile row (1p.db) and its stored tool override go with it,
+  // so an agent added later under this id starts with neither. Its other
   // catalogue rows are the gateway's to remove (`forgetDeletedAgentRows`):
   // this command opens no orchestration store. After the commit, which is what
   // defines the delete; a failure is said and not thrown, because the agent is
@@ -101,8 +101,10 @@ export async function agentsDeleteCommand(opts: AgentsDeleteOptions, runtime: Ru
   try {
     const { deleteAgentProfileRow } = await import("../agents/agent-profiles/store.js");
     deleteAgentProfileRow(agentId);
+    const { deleteAgentToolConfig } = await import("../agents/tools/registry/agent-tool-config.js");
+    await deleteAgentToolConfig(agentId);
   } catch (error) {
-    quietRuntime.log(`Failed to remove the agent's profile row: ${formatErrorMessage(error)}`);
+    quietRuntime.log(`Failed to remove the agent's profile row and tool override: ${formatErrorMessage(error)}`);
   }
 
   // One implementation, shared with the `agents.delete` RPC and the teardown

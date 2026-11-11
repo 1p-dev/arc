@@ -273,10 +273,14 @@ describe("the agent_profiles rows of agents agent_create made", () => {
     await writePromptConfig(workspaceOf("scout"), stored);
 
     const before = await carriedByAll();
+    // agent_create wrote its two agents' guessed rows as it made them; the
+    // agents registered another way wait for the fill.
+    expect(await rows()).toEqual({ scout: guessed("worker", "general"), nova: guessed("public") });
     const result = await fillAtBoot();
     const after = await carriedByAll();
 
-    expect(result).toEqual({ changed: 4, failed: [], registryUnreadable: false, debuggerSkillsRemoved: [] });
+    // The fill adds the other two, and finds nothing to change in the rows creation wrote.
+    expect(result).toEqual({ changed: 2, failed: [], registryUnreadable: false, debuggerSkillsRemoved: [] });
     expect(await rows()).toEqual({
       main: guessed("main"),
       scout: guessed("worker", "general"),

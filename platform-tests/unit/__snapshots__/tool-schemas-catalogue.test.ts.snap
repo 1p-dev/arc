@@ -1462,6 +1462,22 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "ownerAgentId": {
         "type": "string",
         "description": "Agent id authorised to mutate this agent's tools/skills/prompt/workspaces. Sandboxed agents cannot self-modify; edits go through the owner. Defaults to 'main'."
+      },
+      "profile": {
+        "type": "string",
+        "description": "A lean profile for the new agent to start with, which decides its tool group and skills: worker or public. worker suits an agent that works in the background and takes tools.deny; public is a sandboxed agent's and needs sandbox: true. Leave it out for an ordinary agent, as before profiles."
+      },
+      "tools": {
+        "type": "object",
+        "description": "Tools to take from the profile, by exact name, so the agent starts with fewer. Nothing can be added here. Needs profile; not for a sandboxed agent, whose tools are its jail's.",
+        "properties": {
+          "deny": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       }
     }
   },
@@ -1532,6 +1548,22 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       "owner": {
         "type": "string",
         "description": "Agent id authorised to mutate this agent. Defaults to 'main'."
+      },
+      "profile": {
+        "type": "string",
+        "description": "A lean profile for the new agent to start with, which decides its tool group and skills: worker or public. worker suits an agent that works in the background and takes tools.deny; public is a sandboxed agent's and needs sandbox: true. Leave it out for an ordinary agent, as before profiles."
+      },
+      "tools": {
+        "type": "object",
+        "description": "Tools to take from the profile, by exact name, so the agent starts with fewer. Nothing can be added here. Needs profile; not for a sandboxed agent, whose tools are its jail's.",
+        "properties": {
+          "deny": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "knowledge": {
         "type": "array",

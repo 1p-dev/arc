@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { forgetAgentProfileRowOfNewAgent } from "../agents/agent-profiles/store.js";
 import { agentProfilePath, readAgentProfile } from "../agents/agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { resolvePlayerOneConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
@@ -328,6 +329,8 @@ export const agentApplier: EntityApplier = {
     let incoming: PlayerOneAgentEntry = { ...rawIncoming, id: targetId };
     let previousEntry: PlayerOneAgentEntry | null = null;
     let appliedEntry: PlayerOneAgentEntry | null = null;
+    // The target id, when this apply registers it rather than replacing it.
+    const newlyRegistered: string[] = [];
     const registerConfigUndo = () => {
       if (!ctx.fsUndo || !appliedEntry) {
         return;
@@ -406,10 +409,12 @@ export const agentApplier: EntityApplier = {
               : (liveWorkspace ?? portableAgentWorkspace);
           appliedEntry = structuredClone(incoming);
 
+          newlyRegistered.length = 0;
           if (existingIdx >= 0) {
             list[existingIdx] = incoming;
           } else {
             list.push(incoming);
+            newlyRegistered.push(targetId);
           }
           return true;
         },
@@ -422,6 +427,11 @@ export const agentApplier: EntityApplier = {
       throw error;
     }
     registerConfigUndo();
+    // An agent this apply registered, where none of its id was, starts with no
+    // profile row: a pack carries none, and one an earlier agent of the id left
+    // was chosen for that agent (agents/agent-profiles/store.ts). A full
+    // restore's own rows arrive afterwards, with the instance part.
+    newlyRegistered.forEach(forgetAgentProfileRowOfNewAgent);
 
     // 2. The workspace folder. The archive holds the agent's definition and,
     //    when they were ticked, its working files (the skills/ subdir was

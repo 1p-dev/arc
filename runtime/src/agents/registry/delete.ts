@@ -22,6 +22,7 @@ import { deleteLinksForEntity } from "../../projects/store.js";
 import { deleteAgentProfileRow } from "../agent-profiles/store.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { deleteAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import { trashAgentData } from "./trash-agent-data.js";
 
 export interface TeardownLogger {
@@ -49,16 +50,18 @@ export interface TeardownReport {
  * rows (through their owner, `forgetAgentWorkspaces`: mount points, sync
  * baseline and log (#467), project links, a Fold detach, the published
  * deletion), its applied updates, its tags, its PROJECT MEMBERSHIPS and global
- * links, its contact card (which held its name), its profile row, and its
- * legacy context defaults.
+ * links, its contact card (which held its name), its profile row, its stored
+ * tool override, and its legacy context defaults.
  *
  * THE ONE REMOVAL FOR BOTH DELETES: this teardown's step 6 and the
  * `agents.delete` RPC. The RPC removed only the workspace row (D10), so a
  * project still listed and counted the deleted agent (#875), and a re-created
  * agent of the same id inherited its memberships and tags.
  *
- * `db` is the orchestration store the caller opened, or null when it could
- * not be opened: then none of its rows can be removed, and this throws. The
+ * `db` is the orchestration store the caller opened, null when it could not
+ * be opened, or the function that opens it: then none of its rows can be
+ * removed, and this throws. A caller with no store of its own passes the
+ * opener, never its result, so an open that throws is caught in here. The
  * modules are imported dynamically to match this file's deferred-db idiom:
  * agent teardown must not drag them in when the registration prune is all that
  * runs. A throw is the caller's to report.
@@ -70,10 +73,11 @@ export interface TeardownReport {
  * not a step among the others that an earlier failure can skip.
  */
 export async function forgetDeletedAgentRows(
-  db: DatabaseSync | null,
+  store: DatabaseSync | null | (() => DatabaseSync),
   agentId: string,
 ): Promise<{ legacyDefaultCount: number }> {
   try {
+    const db = typeof store === "function" ? store() : store;
     if (!db) {
       throw new Error("plugin database unavailable after commit");
     }
@@ -93,9 +97,15 @@ export async function forgetDeletedAgentRows(
     const { cleanupDeletedAgentLegacyContextDefaults } = await import("../../context-sources/service.js");
     return { legacyDefaultCount: cleanupDeletedAgentLegacyContextDefaults(agentId).legacyDefaultCount };
   } finally {
-    // Its profile row (1p.db), so an agent re-created under the same id starts
-    // with no profile chosen for a predecessor.
-    deleteAgentProfileRow(agentId);
+    // Its profile row (1p.db) and its stored tool override (plugin-state), so
+    // an agent re-created under the same id starts with neither: the override
+    // would give it its predecessor's tool group and denied tools at the next
+    // boot, and its guessed profile with them.
+    try {
+      deleteAgentProfileRow(agentId);
+    } finally {
+      await deleteAgentToolConfig(agentId);
+    }
   }
 }
 

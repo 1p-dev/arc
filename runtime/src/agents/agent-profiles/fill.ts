@@ -41,6 +41,7 @@ import { guessAgentProfile, listRegisteredAgentIds } from "./guess.js";
 import {
   type AgentProfileChoice,
   type AgentProfileEntry,
+  agentProfileRowKey,
   listStoredAgentProfileRows,
   type StoredAgentProfileRow,
   writeGuessedAgentProfiles,
@@ -85,7 +86,8 @@ export async function fillGuessedAgentProfiles(): Promise<FillGuessedAgentProfil
   // Read once, and only on a pass that has such a row to write.
   let config: PlayerOneConfig | undefined;
   for (const agentId of registered) {
-    const row = rows.get(agentId);
+    // Rows are keyed by the id as a turn spells it; the registration may not be.
+    const row = rows.get(agentProfileRowKey(agentId));
     if (row?.provenance === "chosen") {
       continue;
     }
@@ -107,7 +109,7 @@ export async function fillGuessedAgentProfiles(): Promise<FillGuessedAgentProfil
       failed.push({ agentId, reason: error instanceof Error ? error.message : String(error) });
     }
   }
-  const registeredIds = new Set(registered);
+  const registeredIds = new Set(registered.map(agentProfileRowKey));
   const gone = [...rows.values()]
     .filter((row) => row.provenance === "guessed" && !registeredIds.has(row.agentId))
     .map((row) => row.agentId);

@@ -1,0 +1,163 @@
+/**
+ * Creating an agent with a profile its creator chose (`agent_create` and
+ * `agent_forge`, phase 2 of private-repo/1p/plans/agent-profiles/PLAN.md).
+ *
+ * The choice makes the new agent start lean: a lean profile, less the tools
+ * its creator takes away. It is not a way to hand out authority. Creation
+ * without a profile already gives the worker's tools, a chosen profile gives
+ * that group's template less the denied names, and nothing can be added, so
+ * no agent gets a tool this way that it would not have had without it. That
+ * is why nothing here compares the new agent with its creator or asks the
+ * operator.
+ *
+ * The choice is a `chosen` row of `agent_profiles` in 1p.db (`store.ts`), which
+ * is what the resolver answers with from then on. The resolver decides the
+ * agent's prompt blocks; its tools and skills are not yet read from the row
+ * (the plan's phase 3 switches those readers), so creation stores them where
+ * they are read today: the tool group and the denied names as the agent's tool
+ * override (plugin-state `toolConfig`), so the boot sweep and every
+ * TOOL_CONFIG_VERSION reconcile rebuild the same policy; and the skills in its
+ * prompt-config.json, the way a forged or sandboxed agent's are.
+ */
+
+import { formatErrorMessage } from "../../infra/errors.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getDefaultConfig, readPromptConfig, writePromptConfig, type PromptConfig } from "../prompt-config/config.js";
+import { normalizeToolName } from "../tool-policy-shared.js";
+import { resolveTools, type ResolvedToolConfig, type ToolGroup } from "../tools/policy/agent-groups.js";
+import { setAgentToolConfig } from "../tools/registry/agent-tool-config.js";
+import { isKnownToolName } from "../tools/rpc.js";
+import { parseCreationProfile, type CreationProfileChoice, type CreationProfileRefusal } from "./choice.js";
+import { guessAgentProfile } from "./guess.js";
+import { forgetAgentProfileRowOfNewAgent, recordChosenAgentProfile, writeGuessedAgentProfiles } from "./store.js";
+import { AGENT_PROFILES } from "./table.js";
+
+const log = createSubsystemLogger("agent-profiles");
+
+export type ProfiledCreationPlan = {
+  profile: CreationProfileChoice["profile"];
+  /** The stored override: the profile's group, less what the creator took away. */
+  toolConfig: { group: ToolGroup; deny: string[] };
+};
+
+/**
+ * What a creation with a chosen profile stores. Pure.
+ *
+ * The group's lists are filtered by exact name while the policy matches a
+ * deny after `normalizeToolName`, so a denied tool is also denied under each
+ * spelling the group writes it in (`oc_message` for `message`): otherwise the
+ * allowlist readers would still show a tool the agent cannot call.
+ */
+export function planProfiledCreation(choice: CreationProfileChoice): ProfiledCreationPlan {
+  const group = AGENT_PROFILES[choice.profile].toolGroup;
+  const denied = new Set(choice.deny.map(normalizeToolName));
+  const groupSpellings = (resolveTools(group).alsoAllow ?? []).filter((name) => denied.has(normalizeToolName(name)));
+  return {
+    profile: choice.profile,
+    toolConfig: { group, deny: [...new Set([...choice.deny, ...groupSpellings])].toSorted() },
+  };
+}
+
+/**
+ * A creation's `profile` and `tools` arguments, checked at the boundary: no
+ * plan for creation as before profiles or for a sandboxed agent, which keeps
+ * the jail's rules; else what to store.
+ */
+export function planCreationProfile(input: {
+  profile?: unknown;
+  tools?: unknown;
+  sandbox?: unknown;
+}): { ok: true; plan?: ProfiledCreationPlan } | CreationProfileRefusal {
+  const parsed = parseCreationProfile(input, { isKnownTool: isKnownToolName });
+  if (!parsed.ok) {
+    return parsed;
+  }
+  return parsed.choice ? { ok: true, plan: planProfiledCreation(parsed.choice) } : { ok: true };
+}
+
+/**
+ * The new agent's registered tool policy: its profile's group as the template
+ * writes it, less the denied names. The stored override resolves to the same
+ * policy at every boot, which then adds the operator's dynamic tools for the
+ * group, as it does for an agent created without a profile.
+ */
+export function profiledToolPolicy(plan: ProfiledCreationPlan): ResolvedToolConfig {
+  return resolveTools(plan.toolConfig.group, { deny: plan.toolConfig.deny });
+}
+
+/**
+ * The profile's skills, written into the new agent's prompt-config.json: the
+ * file its workspace was seeded with, or the profile's default one. A config a
+ * previous agent of the same id left is kept but for its skills, which are the
+ * new agent's choice.
+ */
+export async function seedProfileSkills(workspace: string, profile: ProfiledCreationPlan["profile"]): Promise<void> {
+  const base: PromptConfig = (await readPromptConfig(workspace)) ?? getDefaultConfig(profile);
+  const { forceLoadedSkills, hintedSkills } = AGENT_PROFILES[profile];
+  await writePromptConfig(workspace, {
+    ...base,
+    skills: { forceLoaded: [...forceLoadedSkills], hinted: [...hintedSkills] },
+  });
+}
+
+/**
+ * What the new agent keeps of its creation, settled once its registration is
+ * durable and so only by the creation that registered it: a same-id creation
+ * that lost writes nothing here, and the winner's row and stored deny stay
+ * the winner's.
+ *
+ * With a chosen profile that is its tool override and its chosen row. An agent
+ * created without one loses whatever row an earlier agent of its id left and
+ * gets its guessed row now, the one the next boot's fill would write
+ * (`fill.ts`), so no agent waits for a restart to have a row.
+ *
+ * Never throws, since the agent exists by now. What could not be stored is
+ * returned as sentences for the creator. The registration already carries the
+ * denied tools; without the stored override the next boot's sweep gives the
+ * agent its group's whole template, and without the row it resolves by the
+ * inference.
+ */
+export async function settleProfiledCreation(
+  agentId: string,
+  plan: ProfiledCreationPlan | undefined,
+): Promise<string[]> {
+  if (!plan) {
+    forgetAgentProfileRowOfNewAgent(agentId);
+    try {
+      await writeGuessedAgentProfiles({ guesses: [{ agentId, ...guessAgentProfile(agentId) }] });
+    } catch (error) {
+      // A record only: the boot's fill writes it if this could not.
+      log.warn(`the guessed profile of new agent ${agentId} could not be recorded: ${formatErrorMessage(error)}`);
+    }
+    return [];
+  }
+  const notes: string[] = [];
+  try {
+    await setAgentToolConfig(agentId, plan.toolConfig);
+  } catch (error) {
+    const reason = formatErrorMessage(error);
+    log.warn(`the tool override of new agent ${agentId} (${plan.profile} profile) could not be stored: ${reason}`);
+    notes.push(
+      `The agent's tool override could not be stored (${reason}). The denied tools are off it now and come back at the next restart; deny them again on its Tools tab.`,
+    );
+  }
+  try {
+    await recordChosenAgentProfile({ agentId, profile: plan.profile });
+  } catch (error) {
+    const reason = formatErrorMessage(error);
+    log.warn(`the ${plan.profile} profile chosen for agent ${agentId} could not be recorded in 1p.db: ${reason}`);
+    notes.push(
+      `The ${plan.profile} profile could not be recorded (${reason}). The agent has the profile's tools and skills, and is otherwise treated as the profile its registration suggests.`,
+    );
+  }
+  return notes;
+}
+
+/** What a creation with a chosen profile reports: the profile, its tools, and what could not be stored. */
+export function profiledCreationResult(plan: ProfiledCreationPlan, notStored: readonly string[]) {
+  return {
+    profile: plan.profile,
+    tools: { group: plan.toolConfig.group, deny: plan.toolConfig.deny },
+    ...(notStored.length > 0 ? { profileNotes: [...notStored] } : {}),
+  };
+}

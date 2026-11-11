@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { isImportedAgentEntry } from "../../agents/agent-name.js";
 import { readAgentPictureParam, setAgentPictureFromBytes } from "../../agents/agent-picture-param.js";
+import { forgetAgentProfileRowOfNewAgent } from "../../agents/agent-profiles/store.js";
 import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
 import { forgetDeletedAgentRows } from "../../agents/registry/delete.js";
@@ -695,6 +696,10 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // acting on `ok` finds the workspace. A failure is said and not thrown: the
     // agent is committed, a throw would refuse a create that a retry can only
     // answer "already exists", and boot registers what this could not.
+    // A new agent nobody chose a profile for starts with no profile row,
+    // whatever an earlier agent of this id left (agents/agent-profiles/store.ts).
+    forgetAgentProfileRowOfNewAgent(agentId);
+
     // Its name, emoji and picture, on its own contact card. After the commit
     // for the same reason as the workspace row below: a write that lost made
     // no agent to name.
@@ -877,7 +882,9 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // because the agent is already gone and a retry could only answer
     // "not found".
     try {
-      await forgetDeletedAgentRows(getOrchestrationDb(), agentId);
+      // The opener, not its result: an open that throws must not skip the
+      // agent's profile row, which is in 1p.db.
+      await forgetDeletedAgentRows(getOrchestrationDb, agentId);
     } catch (error) {
       log.warn(`agents.delete: catalogue row removal failed for ${agentId}: ${textFromUnknown(error)}`);
     }

@@ -10,7 +10,7 @@
  * a row says.
  *
  * This is on every prompt build, so a row that cannot be read is no row: the
- * agent is answered by the inference, and the failure is logged once.
+ * agent is answered by the inference, and the failure is logged.
  */
 
 import { formatErrorMessage } from "../../infra/errors.js";
@@ -21,9 +21,33 @@ import { AGENT_PROFILES, type AgentProfileId, type PromptBlocks } from "./table.
 
 const log = createSubsystemLogger("agent-profiles");
 
-// Once a process: the read is made for every agent on every turn, and a
-// database that fails once fails for all of them until a restart.
-let readFailureLogged = false;
+/** How long one failure is not said again, and how many different ones are remembered. */
+const READ_FAILURE_LOG_EVERY_MS = 10 * 60_000;
+const READ_FAILURES_REMEMBERED = 16;
+
+// When each failure was last said, by its message. The read is made for every
+// agent on every turn, so a failure that lasts is said once an interval, and a
+// different one (a table gone after the database was only busy) is said when
+// it first happens: since profiles are chosen, a failed read gives an agent
+// the wider prompt of its inferred profile, which nobody should learn from the
+// first line of a long-running process alone.
+const readFailureLoggedAt = new Map<string, number>();
+
+function logReadFailure(agentId: string, error: unknown): void {
+  const reason = formatErrorMessage(error);
+  const now = Date.now();
+  const last = readFailureLoggedAt.get(reason);
+  if (last !== undefined && now - last < READ_FAILURE_LOG_EVERY_MS) {
+    return;
+  }
+  if (last === undefined && readFailureLoggedAt.size >= READ_FAILURES_REMEMBERED) {
+    readFailureLoggedAt.delete(readFailureLoggedAt.keys().next().value as string);
+  }
+  readFailureLoggedAt.set(reason, now);
+  log.warn(
+    `the chosen profiles could not be read from 1p.db, so each agent is given the profile it is worked out to have (agent ${agentId}): ${reason}`,
+  );
+}
 
 /**
  * The profile somebody chose for an agent, if anybody did.
@@ -39,12 +63,7 @@ function chosenAgentProfile(agentId: string): AgentProfileId | undefined {
     const row = readAgentProfileRow(agentId);
     return row?.provenance === "chosen" ? row.profile : undefined;
   } catch (error) {
-    if (!readFailureLogged) {
-      readFailureLogged = true;
-      log.warn(
-        `the chosen profiles could not be read from 1p.db, so each agent is given the profile it is worked out to have (first failure: agent ${agentId}): ${formatErrorMessage(error)}`,
-      );
-    }
+    logReadFailure(agentId, error);
     return undefined;
   }
 }

@@ -30,6 +30,8 @@ export interface CreateAgentSuccess {
   agentId: string;
   workspaceDir: string;
   applied: ApplyPackResult;
+  /** For a chosen profile: what `agent_create` stored. */
+  profiled?: Record<string, unknown>;
 }
 
 export interface CreateAgentFailure {
@@ -292,6 +294,12 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
   if (spec.emoji) {
     createParams.emoji = spec.emoji;
   }
+  if (spec.profile !== undefined) {
+    createParams.profile = spec.profile;
+  }
+  if (spec.toolOverrides !== undefined) {
+    createParams.tools = spec.toolOverrides;
+  }
   const createResult = await tool.execute("create-agent-from-spec", createParams);
   const createText = (createResult as any).content?.[0]?.text;
   let parsed: any = {};
@@ -328,5 +336,13 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
     // Non-fatal.
   }
 
-  return { ok: true, agentId: newAgentId, workspaceDir, applied };
+  const profiled =
+    parsed.profile !== undefined
+      ? Object.fromEntries(
+          ["profile", "tools", "profileNotes"]
+            .filter((key) => parsed[key] !== undefined)
+            .map((key) => [key, parsed[key]]),
+        )
+      : undefined;
+  return { ok: true, agentId: newAgentId, workspaceDir, applied, ...(profiled ? { profiled } : {}) };
 }

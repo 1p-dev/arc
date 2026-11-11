@@ -3,6 +3,7 @@
 import { FlowdownCredentialIdentitySchema } from "../../../flowdown/credential-identity.js";
 import { OAUTH_PROVIDERS } from "../../../orchestration/types.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../../sessions/public-chat-param.js";
+import { CREATABLE_AGENT_PROFILE_IDS } from "../../agent-profiles/choice.js";
 
 export const WorkspaceRefInput = {
   type: "object",
@@ -809,6 +810,22 @@ export const WorkspaceCloudHistoryInput = {
 
 // --- Agent provisioning ---
 
+// What a creator makes a new agent start lean with, the same for agent_create
+// and agent_forge; checked in agents/agent-profiles/choice.ts.
+const NEW_AGENT_PROFILE_PARAM = {
+  type: "string",
+  description: `A lean profile for the new agent to start with, which decides its tool group and skills: ${CREATABLE_AGENT_PROFILE_IDS.join(" or ")}. worker suits an agent that works in the background and takes tools.deny; public is a sandboxed agent's and needs sandbox: true. Leave it out for an ordinary agent, as before profiles.`,
+} as const;
+
+const NEW_AGENT_TOOLS_PARAM = {
+  type: "object",
+  description:
+    "Tools to take from the profile, by exact name, so the agent starts with fewer. Nothing can be added here. Needs profile; not for a sandboxed agent, whose tools are its jail's.",
+  properties: {
+    deny: { type: "array", items: { type: "string" } },
+  },
+} as const;
+
 export const AgentCreateInput = {
   type: "object",
   required: ["agentId", "name", "domain"],
@@ -879,6 +896,8 @@ export const AgentCreateInput = {
       description:
         "Agent id authorised to mutate this agent's tools/skills/prompt/workspaces. Sandboxed agents cannot self-modify; edits go through the owner. Defaults to 'main'.",
     },
+    profile: NEW_AGENT_PROFILE_PARAM,
+    tools: NEW_AGENT_TOOLS_PARAM,
   },
 } as const;
 
@@ -935,6 +954,8 @@ export const AgentForgeInput = {
     },
     emoji: { type: "string", description: "Identity emoji. Defaults to the pack's or a domain emoji." },
     owner: { type: "string", description: "Agent id authorised to mutate this agent. Defaults to 'main'." },
+    profile: NEW_AGENT_PROFILE_PARAM,
+    tools: NEW_AGENT_TOOLS_PARAM,
     knowledge: {
       type: "array",
       description:

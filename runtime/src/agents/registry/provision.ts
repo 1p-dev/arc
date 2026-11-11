@@ -26,6 +26,7 @@ import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
+import { forgetAgentProfileRowOfNewAgent } from "../agent-profiles/store.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import {
@@ -301,6 +302,8 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
     );
     if (outcome !== SKIP_WRITE) {
       log.info("agent-provision: wrote debugger agent to 1p.json");
+      // Newly registered: no profile row an earlier agent of the id left.
+      forgetAgentProfileRowOfNewAgent("debugger");
     }
   } catch (err) {
     throw new Error(`Failed to write 1p.json: ${textFromUnknown(err)}`, { cause: err });
@@ -762,6 +765,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
       );
       if (outcome !== SKIP_WRITE) {
         log.info("agent-provision: updated 1p.json with core agents");
+        // Each core agent this pass registered starts with no profile row an
+        // earlier agent of its id left (agents/agent-profiles/store.ts).
+        createdCoreAgentIds.forEach(forgetAgentProfileRowOfNewAgent);
       }
     } catch (err) {
       if (deps.signal?.aborted) {

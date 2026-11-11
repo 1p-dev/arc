@@ -1,5 +1,6 @@
 import { resolveCreationProjectIds } from "../../projects/store.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
+import { planCreationProfile } from "../agent-profiles/creation.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import { AgentForgeInput } from "../tools/registry/tool-schemas.js";
@@ -76,6 +77,8 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         knowledge?: Array<{ path: string; content: string }>;
         examplePrompts?: string[];
         synthesisedDir?: string;
+        profile?: unknown;
+        tools?: unknown;
       };
       const name = (p.name ?? "").trim();
       if (!name) {
@@ -211,6 +214,22 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         spec.source = { kind: "synthesised", dir };
       }
 
+      // A chosen profile is refused here, before any pack is read, as
+      // agent_create would refuse it; agent_create checks it again and stores it.
+      if (p.profile !== undefined || p.tools !== undefined) {
+        const chosen = planCreationProfile({ profile: p.profile, tools: p.tools, sandbox: spec.sandbox });
+        if (!chosen.ok) {
+          return toolText({ created: false, error: chosen.error, message: chosen.message });
+        }
+        // Checked above; agent_create reads them again.
+        if (p.profile != null) {
+          spec.profile = p.profile as string;
+        }
+        if (p.tools != null) {
+          spec.toolOverrides = p.tools as AgentSpec["toolOverrides"];
+        }
+      }
+
       const outcome = await createAgentFromSpec(spec, {
         refreshSkillIndex: deps.refreshSkillIndex,
         logger,
@@ -272,6 +291,7 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         examplePromptsWritten: outcome.applied.examplePromptsWritten,
         pendingTools,
         sandbox: !!spec.sandbox,
+        ...outcome.profiled,
         message: `Forged '${outcome.agentId}'${spec.sandbox ? " (sandboxed)" : ""}. Live now -- no restart needed. Chat: ${chatUrl} · Detail: ${agentUrl}.${welcomeUrl ? ` First meeting ready -- relay to the operator: "meet your new agent, it has some questions for you" -> ${welcomeUrl}` : ""}${welcomeProjectWarning ? ` Warning: ${welcomeProjectWarning}` : ""}${pendingTools.length > 0 ? ` ${pendingTools.length} tool definition(s) pending -- walk tool-author before installing.` : ""}`,
       });
     },

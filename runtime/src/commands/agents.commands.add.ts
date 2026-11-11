@@ -121,6 +121,7 @@ export async function agentsAddCommand(
         : { config: nextConfig, added: [], updated: [], skipped: [], conflicts: [] };
 
     await writeConfigFile(bindingResult.config, { agentFileReviveIds: [agentId] });
+    await forgetProfileRowOfAddedAgent(agentId);
     // Its name lives on its contact card, not in the registration.
     ensureAgentCard({ agentId, name: nameInput });
     if (!opts.json) {
@@ -333,6 +334,10 @@ export async function agentsAddCommand(
     }
 
     await writeConfigFile(nextConfig, { agentFileReviveIds: [agentId] });
+    // An update of an agent that exists keeps the profile chosen for it.
+    if (!existingAgent) {
+      await forgetProfileRowOfAddedAgent(agentId);
+    }
     ensureAgentCard({ agentId, name: agentName });
     logConfigUpdated(runtime);
     await ensureWorkspaceAndSessions(workspaceDir, runtime, {
@@ -357,4 +362,14 @@ export async function agentsAddCommand(
     }
     throw err;
   }
+}
+
+/**
+ * A newly added agent starts with no profile row (1p.db), whatever an earlier
+ * agent of its id left. Imported here so the database is loaded only by an
+ * add that reached its write, as `agents delete` loads it.
+ */
+async function forgetProfileRowOfAddedAgent(agentId: string): Promise<void> {
+  const { forgetAgentProfileRowOfNewAgent } = await import("../agents/agent-profiles/store.js");
+  forgetAgentProfileRowOfNewAgent(agentId);
 }

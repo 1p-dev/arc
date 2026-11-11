@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import {
   deleteAgentProfileRow,
+  forgetAgentProfileRowOfNewAgent,
   listStoredAgentProfileRows,
   readAgentProfileRow,
   recordChosenAgentProfile,
@@ -128,5 +129,37 @@ describe("agent_profiles store", () => {
     deleteAgentProfileRow("nova");
     deleteAgentProfileRow("never-had-a-row");
     expect(listStoredAgentProfileRows().map((row) => row.agentId)).toEqual(["stays"]);
+  });
+
+  it("keeps one row for an id however it is spelled: a turn spells it in lower case", async () => {
+    // A hand-written registration may say "Scout"; its session keys say "scout".
+    await recordChosenAgentProfile({ agentId: "Scout", profile: "coordinator" });
+    expect(readAgentProfileRow("scout")).toEqual({ agentId: "scout", profile: "coordinator", provenance: "chosen" });
+    expect(readAgentProfileRow("SCOUT")?.profile).toBe("coordinator");
+    expect(await writeGuessedAgentProfiles({ guesses: [{ agentId: "Nova", profile: "worker" }] })).toBe(1);
+    expect(listStoredAgentProfileRows().map((row) => row.agentId)).toEqual(["nova", "scout"]);
+    deleteAgentProfileRow("ScOuT");
+    expect(readAgentProfileRow("scout")).toBeUndefined();
+  });
+
+  it("keys no row by an empty id, which is nobody's and never the default agent's", async () => {
+    await recordChosenAgentProfile({ agentId: "main", profile: "main" });
+    expect(readAgentProfileRow("")).toBeUndefined();
+    deleteAgentProfileRow("  ");
+    expect(readAgentProfileRow("main")?.profile).toBe("main");
+  });
+
+  it("gives a newly registered agent no row, whatever an earlier agent of its id left", async () => {
+    await recordChosenAgentProfile({ agentId: "scout", profile: "main" });
+    await recordChosenAgentProfile({ agentId: "nova", profile: "coordinator" });
+    forgetAgentProfileRowOfNewAgent("scout");
+    expect(readAgentProfileRow("scout")).toBeUndefined();
+    expect(readAgentProfileRow("nova")?.profile).toBe("coordinator");
+  });
+
+  it("does not stop a registration when the row cannot be removed", () => {
+    getPlayerOneDb().exec("DROP TABLE agent_profiles");
+    expect(() => deleteAgentProfileRow("scout")).toThrow(/no such table/);
+    expect(() => forgetAgentProfileRowOfNewAgent("scout")).not.toThrow();
   });
 });

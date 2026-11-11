@@ -7,6 +7,13 @@ import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../con
 import { checkAgentCardEmoji } from "../../flowdown/runtime/agent-card-emoji.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
+import {
+  planCreationProfile,
+  profiledCreationResult,
+  profiledToolPolicy,
+  seedProfileSkills,
+  settleProfiledCreation,
+} from "../agent-profiles/creation.js";
 // `persistAgentProfile` was the seam's name for this; the runtime calls it
 // by its own.
 import { writeAgentProfile } from "../agent-registry.js";
@@ -250,6 +257,8 @@ export function createAgentCreateTool(
         admin,
         emoji: emojiOverride,
         ownerAgentId,
+        profile: profileParam,
+        tools: toolsParam,
       } = params as {
         agentId: string;
         name: string;
@@ -264,6 +273,8 @@ export function createAgentCreateTool(
         admin?: boolean;
         emoji?: string;
         ownerAgentId?: string;
+        profile?: unknown;
+        tools?: unknown;
       };
 
       // Admin rights over other sandboxes are the operator's to give
@@ -283,6 +294,18 @@ export function createAgentCreateTool(
           ],
         };
       }
+
+      // The lean profile the creator chose and the tools it took away,
+      // checked here once (agents/agent-profiles/choice.ts). Neither is
+      // creation as it was before profiles, and a sandboxed agent keeps the
+      // jail's rules.
+      const chosen = planCreationProfile({ profile: profileParam, tools: toolsParam, sandbox });
+      if (!chosen.ok) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: chosen.error, message: chosen.message }) }],
+        };
+      }
+      const plan = chosen.plan;
 
       let projectIds: string[];
       try {
@@ -520,6 +543,13 @@ export function createAgentCreateTool(
           description,
         });
 
+        // --- c.0) A chosen profile's skills, in the prompt-config.json the
+        // workspace was just seeded with: the read-time default is the agent
+        // id's, not the profile's, so this is not optional.
+        if (plan) {
+          await seedProfileSkills(workspace, plan.profile);
+        }
+
         // --- c.1) Seed prompt-config.json for sandboxed agents ---
         // Sandboxed agents use a minimal kernel (sandbox-agent-core is the
         // entire prompt). Seed the config so the per-agent defaults are
@@ -652,7 +682,12 @@ export function createAgentCreateTool(
           workspace,
           agentDir: agDir,
           skills: skillList,
-          tools: sandbox ? sandboxToolConfig : { profile: "coding", alsoAllow: standardToolsAlsoAllow },
+          tools: sandbox
+            ? sandboxToolConfig
+            : plan
+              ? // A chosen profile's group, less the tools the creator took away.
+                profiledToolPolicy(plan)
+              : { profile: "coding", alsoAllow: standardToolsAlsoAllow },
           // Sandboxed agents cannot spawn other agents (no orchestration
           // surface exposed to public-facing LLMs).
           subagents: sandbox ? { allowAgents: [] } : { allowAgents: ["*"] },
@@ -753,6 +788,12 @@ export function createAgentCreateTool(
             ],
           };
         }
+        // Now that the registration is durable and this call is the one that
+        // made it: a chosen profile's stored tool override and its row in
+        // agent_profiles (1p.db), or the guessed row of an agent created
+        // without one. Before anything below can throw, so a registered agent
+        // never keeps the row an earlier agent of its id left.
+        const profileNotStored = await settleProfiledCreation(normalised, plan);
         ensureProjectEntityLinked("agent", normalised, projectIds);
 
         return {
@@ -771,6 +812,7 @@ export function createAgentCreateTool(
                   sandboxUser: sandboxInfo?.user,
                   sandboxUid: sandboxInfo?.uid,
                   admin: !!(sandbox && admin),
+                  ...(plan ? profiledCreationResult(plan, profileNotStored) : {}),
                   message: sandboxInfo
                     ? `Agent '${normalised}' created as sandboxed user ${sandboxInfo.user} (uid ${sandboxInfo.uid}) with ${result.filesWritten.length} workspace files + Engram + DB registration. The agent is live now -- no restart needed.`
                     : `Agent '${normalised}' created with ${result.filesWritten.length} workspace files and Engram. The agent is live now -- no restart needed.`,

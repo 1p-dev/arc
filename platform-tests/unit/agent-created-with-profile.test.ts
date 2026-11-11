@@ -1,0 +1,430 @@
+/**
+ * An agent created with a lean profile starts with exactly what the profile
+ * gives, less the tools its creator took away, and keeps it.
+ *
+ * Phase 2 of agent profiles (private-repo/1p/plans/agent-profiles/PLAN.md,
+ * "Choosing a profile"). The agents here are made the real way, through
+ * `agent_create`, and then put through what a restart does to them: the
+ * TOOL_CONFIG_VERSION reconcile of the stored tool overrides, the boot sweep
+ * (`ensureCoreAgents`, which rebuilds every tool policy and strips worker hints
+ * from every prompt-config.json) and the boot's fill of `agent_profiles`. What
+ * a turn is built from -- the stored override, the resolved policy, the
+ * allowlist, the skills, the profile row and what it resolves to -- is read
+ * before and after. The harness is
+ * agent-provision-boot-idempotency.test.ts's: a real config, a real sweep, an
+ * in-memory store.
+ *
+ * The choice is for starting lean, not for handing out authority: a creating
+ * agent names a lean profile and takes tools away, and can add none, so the new
+ * agent never holds a tool that creation without a profile would not have
+ * given it. Nothing is compared with the creator and nobody is asked.
+ */
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  workspaceFindByLocalPath: vi.fn(async () => null),
+  ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-test", isDefault: true })),
+}));
+vi.mock("../../runtime/src/projects/entity-links.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ensureProjectEntityLinked: vi.fn(),
+}));
+vi.mock("../../runtime/src/projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  deleteLinksForEntity: vi.fn(),
+  resolveCreationProjectIds: () => [],
+}));
+// The real write. It records what each registration attempt of agent_create
+// came to, and can hold the attempts back until `together` of them have
+// arrived, so creations of one id all pass the early "already exists" check.
+const registrations = vi.hoisted(() => ({
+  outcomes: [] as unknown[],
+  together: 1,
+  waiting: [] as Array<() => void>,
+}));
+vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../runtime/src/config/mutate.js")>();
+  return {
+    ...actual,
+    mutateConfigFile: (async (mutate, options) => {
+      if (options?.label !== "agent-create") {
+        return await actual.mutateConfigFile(mutate, options);
+      }
+      if (registrations.waiting.length + 1 < registrations.together) {
+        await new Promise<void>((resolve) => registrations.waiting.push(resolve));
+      } else {
+        registrations.waiting.splice(0).forEach((release) => release());
+      }
+      const outcome = await actual.mutateConfigFile(mutate, options);
+      registrations.outcomes.push(outcome);
+      return outcome;
+    }) as typeof actual.mutateConfigFile,
+  };
+});
+
+import { fillGuessedAgentProfiles } from "../../runtime/src/agents/agent-profiles/fill.js";
+import { invalidateAgentProfileFactsCache } from "../../runtime/src/agents/agent-profiles/guess.js";
+import { resolveAgentProfileId } from "../../runtime/src/agents/agent-profiles/resolve.js";
+import { readAgentProfileRow, recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
+import { AGENT_PROFILES } from "../../runtime/src/agents/agent-profiles/table.js";
+import { readAgentProfile } from "../../runtime/src/agents/agent-registry.js";
+import { getEffectiveSkillsConfig, readPromptConfig } from "../../runtime/src/agents/prompt-config/config.js";
+import { createAgentCreateTool } from "../../runtime/src/agents/registry/create.js";
+import { PLUGIN_STATE_BASENAME } from "../../runtime/src/agents/registry/preload-skills.js";
+import { teardownAgentRegistration } from "../../runtime/src/agents/registry/delete.js";
+import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
+import { resolveAgentTools } from "../../runtime/src/agents/registry/provision-tool-policy.js";
+import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
+import { resolveTools } from "../../runtime/src/agents/tools/policy/agent-groups.js";
+import { readAgentToolAllowlistSync } from "../../runtime/src/agents/tools/policy/allowlist.js";
+import {
+  getAgentToolConfig,
+  loadToolConfigCache,
+  TOOL_CONFIG_VERSION,
+} from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
+import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { isKnownCoreToolId } from "../../runtime/src/agents/tool-catalog.js";
+import { playerOneStatePath } from "../../runtime/src/canon/paths.js";
+import { clearConfigSnapshotCache } from "../../runtime/src/config/io.js";
+import { composeAgentsIntoConfig, SKIP_WRITE } from "../../runtime/src/config/mutate.js";
+import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
+import {
+  closeOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
+
+let stateDir: string;
+let configPath: string;
+const savedEnv = new Map<string, string | undefined>();
+const quiet = { info: () => {}, warn: () => {} };
+
+function composed(): { agents: { list: Array<Record<string, any>> } } {
+  return composeAgentsIntoConfig(JSON.parse(fs.readFileSync(configPath, "utf-8"))) as never;
+}
+
+function entryOf(agentId: string): Record<string, any> {
+  const entry = composed().agents.list.find((agent) => agent.id === agentId);
+  if (!entry) {
+    throw new Error(`${agentId} is not registered`);
+  }
+  return entry;
+}
+
+async function create(params: Record<string, unknown>) {
+  const result = await createAgentCreateTool().execute("call", {
+    name: params.agentId,
+    domain: "general",
+    ...params,
+  });
+  return JSON.parse((result as { content: Array<{ text: string }> }).content[0]!.text);
+}
+
+/** Everything a turn of the agent is built from that a creation decides. */
+async function carried(agentId: string) {
+  const entry = entryOf(agentId);
+  const promptConfig = await readPromptConfig(entry.workspace);
+  const skills = getEffectiveSkillsConfig(promptConfig!, agentId, false);
+  return {
+    stored: getAgentToolConfig(agentId),
+    policy: entry.tools,
+    resolved: resolveAgentTools(agentId, "worker", false, false),
+    allowlist: [...(readAgentToolAllowlistSync(agentId) ?? [])].toSorted(),
+    forceLoaded: [...skills.forceLoaded].toSorted(),
+    hinted: [...skills.hinted].toSorted(),
+    cardRole: readAgentProfile(agentId)?.role,
+    row: readAgentProfileRow(agentId),
+    profile: resolveAgentProfileId(agentId),
+  };
+}
+
+/** What a restart does: the version reconcile of the stored overrides, the sweep, the fill of agent_profiles. */
+async function restart() {
+  const statePath = playerOneStatePath(PLUGIN_STATE_BASENAME);
+  const state = JSON.parse(fs.readFileSync(statePath, "utf-8"));
+  state.toolConfigVersion = TOOL_CONFIG_VERSION - 1;
+  fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+  loadToolConfigCache();
+  expect(JSON.parse(fs.readFileSync(statePath, "utf-8")).toolConfigVersion).toBe(TOOL_CONFIG_VERSION);
+  await ensureCoreAgents(quiet);
+  clearConfigSnapshotCache();
+  invalidateAgentProfileFactsCache();
+  expect(await fillGuessedAgentProfiles()).toMatchObject({ failed: [], registryUnreadable: false });
+}
+
+beforeEach(() => {
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-created-with-profile-"));
+  configPath = path.join(stateDir, "1p.json");
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+    savedEnv.set(key, process.env[key]);
+  }
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  process.env.HOME = stateDir;
+  process.env.USERPROFILE = stateDir;
+  const mainWorkspace = path.join(stateDir, "workspace-main");
+  fs.mkdirSync(mainWorkspace, { recursive: true });
+  fs.writeFileSync(
+    configPath,
+    `${JSON.stringify({ agents: { list: [{ id: "main", default: true, workspace: mainWorkspace }] } }, null, 2)}\n`,
+  );
+  fs.writeFileSync(playerOneStatePath(PLUGIN_STATE_BASENAME), `${JSON.stringify({}, null, 2)}\n`);
+  loadToolConfigCache();
+  clearConfigSnapshotCache();
+  setOrchestrationDbPathForTests(":memory:");
+  closePlayerOneDb();
+  invalidateAgentProfileFactsCache();
+  setCatalogue([]);
+  registrations.outcomes.length = 0;
+  registrations.together = 1;
+  // A booted instance's catalogue: every tool the worker group names is
+  // registered, so the tool names a creation passes are ones this instance knows.
+  for (const name of resolveTools("worker").alsoAllow ?? []) {
+    if (!isKnownCoreToolId(name)) {
+      recordPluginTool({ name, description: `${name} (test)` });
+    }
+  }
+});
+
+afterEach(() => {
+  setCatalogue([]);
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
+  closePlayerOneDb();
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  savedEnv.clear();
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+describe("an agent created with a lean profile and a deny", () => {
+  it("starts with exactly that, and a restart changes none of it", async () => {
+    const created = await create({
+      agentId: "atlas",
+      profile: "worker",
+      tools: { deny: ["audio_say", "EXEC"] },
+    });
+    expect(created).toMatchObject({
+      created: true,
+      agentId: "atlas",
+      profile: "worker",
+      tools: { group: "worker", deny: ["audio_say", "exec"] },
+    });
+    expect(created.profileNotes).toBeUndefined();
+
+    const before = await carried("atlas");
+    expect(before.stored).toMatchObject({ group: "worker", alsoAllow: [], deny: ["audio_say", "exec"] });
+    // The registration is what the boot sweep resolves from the stored override.
+    expect(before.policy).toEqual(before.resolved);
+    expect(before.policy.profile).toBe("coding");
+    expect(before.policy.deny).toEqual(["audio_say", "exec"]);
+    expect(before.allowlist).not.toContain("audio_say");
+    expect(before.allowlist).not.toContain("exec");
+    expect(before.allowlist).toEqual(expect.arrayContaining(["task_complete", "tools_load"]));
+    expect(before.forceLoaded).toEqual([...new Set(AGENT_PROFILES.worker.forceLoadedSkills)].toSorted());
+    expect(before.hinted).toEqual([...AGENT_PROFILES.worker.hintedSkills].toSorted());
+    expect(before.cardRole).toBe("worker");
+    // The choice is a chosen row of agent_profiles, and it is what resolves.
+    expect(before.row).toEqual({ agentId: "atlas", profile: "worker", provenance: "chosen" });
+    expect(before.profile).toBe("worker");
+
+    await restart();
+    const after = await carried("atlas");
+    expect({ ...after, stored: { ...after.stored, updatedAt: 0 } }).toEqual({
+      ...before,
+      stored: { ...before.stored, updatedAt: 0 },
+    });
+  });
+
+  it("holds no tool that an agent created without a profile lacks, at creation and after a restart", async () => {
+    // A tool the operator made and gave to every worker: the boot sweep adds
+    // it to an agent's registration, with or without a profile.
+    setCatalogue([
+      {
+        name: "crm_lookup",
+        description: "test",
+        input_schema: { type: "object", properties: {} },
+        impl: { kind: "http", method: "GET", url: "https://example.invalid/" },
+        response: { fields: [] },
+        availableToGroups: ["worker"],
+        createdAt: "2026-11-11T00:00:00Z",
+        createdBy: "main",
+        version: 1,
+      } as never,
+    ]);
+    expect(await create({ agentId: "plain" })).toMatchObject({ created: true });
+    expect(await create({ agentId: "lean", profile: "worker" })).toMatchObject({ created: true });
+    expect(await create({ agentId: "leaner", profile: "worker", tools: { deny: ["exec"] } })).toMatchObject({
+      created: true,
+    });
+
+    const check = async () => {
+      const plain = await carried("plain");
+      for (const id of ["lean", "leaner"]) {
+        const lean = await carried(id);
+        expect(lean.policy.profile, id).toBe(plain.policy.profile);
+        expect(lean.policy.allow, id).toBeUndefined();
+        expect(
+          (lean.policy.alsoAllow as string[]).filter((tool) => !plain.policy.alsoAllow.includes(tool)),
+          id,
+        ).toEqual([]);
+        expect(
+          lean.allowlist.filter((tool) => !plain.allowlist.includes(tool)),
+          id,
+        ).toEqual([]);
+      }
+      return plain;
+    };
+    expect((await check()).policy.alsoAllow).not.toContain("crm_lookup");
+    await restart();
+    expect((await check()).policy.alsoAllow).toContain("crm_lookup");
+    expect((await carried("lean")).policy.alsoAllow).toContain("crm_lookup");
+    expect((await carried("leaner")).allowlist).not.toContain("exec");
+  });
+
+  it("leaves an agent created without one exactly as before profiles", async () => {
+    expect(await create({ agentId: "plain" })).toMatchObject({ created: true });
+    const plain = await carried("plain");
+    expect(plain.stored).toBeNull();
+    // Nobody chose: its row is the guess, there at once and not at the next boot.
+    expect(plain.row).toMatchObject({ profile: "worker", provenance: "guessed" });
+    expect(plain.profile).toBe("worker");
+    expect(plain.cardRole).toBe("worker");
+    const promptConfig = await readPromptConfig(entryOf("plain").workspace);
+    expect(promptConfig?.skills).toEqual({ forceLoaded: [], hinted: [] });
+    expect(entryOf("plain").tools).toEqual({
+      profile: "coding",
+      alsoAllow: [
+        "web_search",
+        "web_fetch",
+        "browser",
+        "oc_message",
+        "oc_agents_list",
+        ...resolveTools("worker").alsoAllow!,
+      ],
+    });
+
+    // And it is the row the boot's fill would have written: the fill changes nothing.
+    await restart();
+    expect(readAgentProfileRow("plain")).toEqual(plain.row);
+    expect(resolveAgentProfileId("plain")).toBe("worker");
+  });
+
+  it("gives an agent created without one no chosen row, whatever an earlier agent of its id left", async () => {
+    // What an older image's delete, or a registration removed by hand, leaves:
+    // the profile chosen for an agent that is gone.
+    await recordChosenAgentProfile({ agentId: "ghost", profile: "main" });
+    expect(resolveAgentProfileId("ghost")).toBe("main");
+
+    expect(await create({ agentId: "ghost" })).toMatchObject({ created: true });
+
+    // Its row records what it is, not what its predecessor was, now and after a boot.
+    expect(readAgentProfileRow("ghost")).toMatchObject({ profile: "worker", provenance: "guessed" });
+    expect(resolveAgentProfileId("ghost")).toBe("worker");
+    await restart();
+    expect(readAgentProfileRow("ghost")).toMatchObject({ profile: "worker", provenance: "guessed" });
+  });
+});
+
+describe("two creations of one id in one message", () => {
+  it("leave the winner's stored deny and row intact: the one that lost the registration writes neither", async () => {
+    registrations.together = 2;
+    const [first, second] = await Promise.all([
+      create({ agentId: "twin", profile: "worker", tools: { deny: ["exec"] } }),
+      create({ agentId: "twin", profile: "worker", tools: { deny: ["audio_say"] } }),
+    ]);
+
+    // Both passed the early "already exists" check and reached the
+    // registration, where one lost to the other.
+    expect(registrations.outcomes).toHaveLength(2);
+    expect(registrations.outcomes.filter((outcome) => outcome === SKIP_WRITE)).toHaveLength(1);
+    expect([first.created, second.created].toSorted()).toEqual([false, true]);
+    const winner = first.created ? first : second;
+
+    const twin = await carried("twin");
+    expect(twin.stored).toMatchObject({ group: "worker", deny: winner.tools.deny });
+    expect(twin.policy.deny).toEqual(winner.tools.deny);
+    expect(twin.row).toEqual({ agentId: "twin", profile: "worker", provenance: "chosen" });
+
+    await restart();
+    const after = await carried("twin");
+    expect(after.stored).toMatchObject({ group: "worker", deny: winner.tools.deny });
+    expect(after.policy.deny).toEqual(winner.tools.deny);
+  });
+
+  it("leave the winner's when the later one comes after it and names no profile", async () => {
+    expect(await create({ agentId: "atlas", profile: "worker", tools: { deny: ["exec"] } })).toMatchObject({
+      created: true,
+    });
+    expect(await create({ agentId: "atlas" })).toMatchObject({ created: false });
+    expect(getAgentToolConfig("atlas")).toMatchObject({ group: "worker", deny: ["exec"] });
+    expect(readAgentProfileRow("atlas")).toMatchObject({ profile: "worker", provenance: "chosen" });
+  });
+});
+
+describe("a deleted agent that was created with a profile", () => {
+  it("takes its stored tool override and its row with it: a new agent of the id starts clean", async () => {
+    expect(await create({ agentId: "phoenix", profile: "worker", tools: { deny: ["exec"] } })).toMatchObject({
+      created: true,
+    });
+    expect(getAgentToolConfig("phoenix")).toMatchObject({ deny: ["exec"] });
+
+    const report = await teardownAgentRegistration({ agentId: "phoenix", agentEntry: entryOf("phoenix") });
+    expect(report.registrationRemoved).toBe(true);
+    expect(getAgentToolConfig("phoenix")).toBeNull();
+    expect(readAgentProfileRow("phoenix")).toBeUndefined();
+    clearConfigSnapshotCache();
+    invalidateAgentProfileFactsCache();
+
+    expect(await create({ agentId: "phoenix" })).toMatchObject({ created: true });
+    const reborn = await carried("phoenix");
+    expect(reborn.stored).toBeNull();
+    expect(reborn.policy.deny).toBeUndefined();
+    expect(reborn.row).toMatchObject({ profile: "worker", provenance: "guessed" });
+
+    // The boot sweep finds no override to rebuild the old deny from.
+    await restart();
+    const after = await carried("phoenix");
+    expect(after.stored).toBeNull();
+    expect(after.policy.deny).toBeUndefined();
+    expect(after.policy).toEqual(resolveTools("worker"));
+  });
+});
+
+describe("the profile a creating agent may choose", () => {
+  it("is a lean one: main and coordinator are the operator's to create, and nothing is made", async () => {
+    for (const profile of ["main", "coordinator"]) {
+      const refused = await create({ agentId: "nope", profile });
+      expect(refused.error, profile).toBe("profile_operator_creates");
+      expect(refused.message, profile).toContain("the operator creates");
+      expect(refused.created, profile).toBeUndefined();
+    }
+    expect(composed().agents.list.some((agent) => agent.id === "nope")).toBe(false);
+    expect(getAgentToolConfig("nope")).toBeNull();
+    expect(readAgentProfileRow("nope")).toBeUndefined();
+  });
+
+  it("is refused before anything is made when it is not one, or when tools would be added", async () => {
+    for (const params of [
+      { profile: "Worker" },
+      { profile: "coding" },
+      { profile: "engram" },
+      { profile: "sandbox" },
+      { profile: "public" },
+      { profile: "worker", tools: { alsoAllow: ["exec"] } },
+      { profile: "worker", tools: { deny: ["group:fs"] } },
+      { tools: { deny: ["exec"] } },
+    ]) {
+      const created = await create({ agentId: "nope", ...params });
+      expect(created.error, JSON.stringify(params)).toBeDefined();
+      expect(created.created, JSON.stringify(params)).toBeUndefined();
+    }
+    expect(composed().agents.list.some((agent) => agent.id === "nope")).toBe(false);
+    expect(getAgentToolConfig("nope")).toBeNull();
+  });
+});

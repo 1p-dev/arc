@@ -111,7 +111,7 @@ describe("resolveAgentProfileId", () => {
     expect(resolveAgentProfileId("engram")).toBe("engram");
   });
 
-  it("answers as if there were no row when the table cannot be read, and says so once", async () => {
+  it("answers as if there were no row when the table cannot be read, and says each failure once", async () => {
     // What a first boot leaves when its migration threw before this table's
     // step: an open 1p.db with no agent_profiles. The read is on every prompt
     // build, inside a hook whose throw costs the turn its whole prompt.
@@ -120,6 +120,7 @@ describe("resolveAgentProfileId", () => {
     const unregister = registerLogTransport((record) => {
       records.push(JSON.stringify(record));
     });
+    const said = () => records.filter((record) => record.includes("chosen profiles could not be read"));
     try {
       // The control: with the table there, the chosen row is what decides.
       await recordChosenAgentProfile({ agentId: "scout", profile: "coordinator" });
@@ -130,9 +131,16 @@ describe("resolveAgentProfileId", () => {
       expect(resolveAgentProfileId("scout")).toBe("worker");
       expect(resolveAgentPromptBlocks("scout")).toEqual(AGENT_PROFILES.worker.blocks);
       expect(resolveAgentProfileId("scout")).toBe("worker");
-      const said = records.filter((record) => record.includes("chosen profiles could not be read"));
-      expect(said).toHaveLength(1);
-      expect(said[0]).toContain("agent_profiles");
+      expect(said()).toHaveLength(1);
+      expect(said()[0]).toContain("agent_profiles");
+
+      // A different failure later is not hidden by the first: a table that is
+      // there again but cannot answer the read.
+      getPlayerOneDb().exec("CREATE TABLE agent_profiles (agent_id TEXT PRIMARY KEY)");
+      expect(resolveAgentProfileId("scout")).toBe("worker");
+      expect(resolveAgentProfileId("scout")).toBe("worker");
+      expect(said()).toHaveLength(2);
+      expect(said()[1]).not.toEqual(said()[0]);
     } finally {
       unregister();
       resetLogger();
