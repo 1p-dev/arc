@@ -288,7 +288,7 @@ export async function addPin(ctx: PinContext, input: PinInput): Promise<PinAdded
       kind !== "skill"
         ? `Given in full at the start of ${whose} next run, and again after every compaction.`
         : ctx.self
-          ? "In your prompt from your next turn; to read it now, use skills_load."
+          ? "In your prompt from your next turn, or after the next compaction if this chat already holds it in full. To read it now, use skills_load."
           : "In its prompt from its next turn.",
     ...state,
   };

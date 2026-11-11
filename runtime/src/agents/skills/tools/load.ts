@@ -60,6 +60,7 @@ import {
   type BundledRoots,
   type SearchableSkill,
 } from "../sync.js";
+import { skipHeldSkills } from "./load-held.js";
 import {
   formatSkillBody,
   readAttachedNotes,
@@ -98,6 +99,19 @@ export interface SkillsLoadDeps {
     sessionKey: string;
     workspaceDir?: string;
   }) => Promise<ReadonlySet<string>>;
+  /**
+   * The skills this run's prompt carries because they are loaded for the
+   * session (a pin, a `persistent` load, a start's skills), as the session
+   * stood when the run began (`prompt-carried.ts`), read when the tool is
+   * built and asked when it runs. `skills_load` skips them: the text is in the
+   * prompt already. A skill pinned during the run is not among them, so
+   * loading it now still delivers it. Absent, none.
+   */
+  promptCarriedAtStart?: (ctx: {
+    agentId: string;
+    sessionKey: string;
+    workspaceDir?: string;
+  }) => () => Promise<ReadonlySet<string>>;
   /**
    * Attach the tools the loaded skills declare (`metadata.player-one.tools`)
    * through the gated attach the hydrated context_search uses
@@ -475,6 +489,11 @@ export function createSkillsLoadTool(
 ) {
   const { limitSkillNoteForLoad, readSkillNoteSources, resolveEffectiveHintedSkills, resolvePrefixHeldSkills } = deps;
   const sandbox = opts?.sandbox === true;
+  // Taken now, as the run starts: what its prompt was built from.
+  const carriedAtStart =
+    agentId && registrationSessionKey && deps.promptCarriedAtStart
+      ? deps.promptCarriedAtStart({ agentId, sessionKey: registrationSessionKey, workspaceDir })
+      : undefined;
   const agentRole = agentId ? (resolveAgentSkillRole(agentId) ?? undefined) : undefined;
   // Jailed agents resolve ONLY their own workspace skills; suggestions on a miss
   // are likewise limited to workspace-local skills (never the global catalogue).
@@ -578,7 +597,7 @@ export function createSkillsLoadTool(
         "Pass `preview: true` for a cheap scan (frontmatter + first ~10 body lines). Pass `persistent: true` to keep a skill loaded for the rest of this session. Misses fall back to your workspace skills that came closest."
       : "Load one or more skills by exact name. Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
         "Pass `preview: true` to get only the frontmatter + first ~10 body lines of each skill — cheap scan to decide whether to load the full skill. Use this when you're not sure a skill is the right one.\n\n" +
-        "Pass `persistent: true` to pin each loaded skill into the session's force-loaded set (rebuilt into the system prompt every turn, survives compaction).\n\n" +
+        "Pass `persistent: true` to pin each loaded skill into the session's force-loaded set (rebuilt into the system prompt every turn, except while this chat already holds its full text; survives compaction).\n\n" +
         "Active-project skills take precedence over workspace, role, shared and bundled skills. Misses fall back to fuzzy-match suggestions.",
     parameters: {
       type: "object",
@@ -624,24 +643,22 @@ export function createSkillsLoadTool(
       const held = await prefixHeld();
       const baseLoaded = names.filter((name) => held.has(name));
       names = names.filter((name) => !held.has(name));
-      // A skill already in this window in full (inlined by context_search, sent
-      // as a tool's guide, or loaded here before) is in the chat: loading it
-      // again would put the same text in twice. A preview or a
-      // pin asks for something else, so those still run.
-      const inChat =
-        !preview && !persistent && agentId && sessionKey && deps.hydratedSkills
-          ? await deps.hydratedSkills({ agentId, sessionKey, workspaceDir }).catch(() => new Set<string>())
-          : new Set<string>();
-      const searchLoaded = names.filter((name) => inChat.has(name));
-      names = names.filter((name) => !inChat.has(name));
-      const skipNote = [
-        baseLoaded.length > 0 ? `skipped, base prompt loaded: ${baseLoaded.join(", ")}` : "",
-        searchLoaded.length > 0
-          ? `skipped, already in this chat in full (use that text; \`persistent: true\` loads it again and keeps it): ${searchLoaded.join(", ")}`
-          : "",
-      ]
-        .filter(Boolean)
-        .join("\n");
+      // A skill the window already holds in full is not loaded again
+      // (`load-held.ts`): one a tool result gave this chat since its last
+      // compaction, or one loaded for the session that this run's prompt carries.
+      const skipped = await skipHeldSkills({
+        names,
+        baseLoaded,
+        preview,
+        persistent,
+        agentId,
+        sessionKey,
+        workspaceDir,
+        hydratedSkills: deps.hydratedSkills,
+        carriedAtStart,
+      });
+      names = skipped.names;
+      const skipNote = skipped.note;
       if (names.length === 0) return skipNote;
 
       // Eligibility belongs to the resolved skill, not its name. Project skills,
@@ -710,7 +727,7 @@ export function createSkillsLoadTool(
       }
       const persistFooter =
         persistedNames.length > 0
-          ? `\n\n---\n\n_Pinned for the rest of this session (${persistedNames.length} skill${persistedNames.length === 1 ? "" : "s"}): ${persistedNames.join(", ")}. Content rebuilt into the system prompt on every future turn._`
+          ? `\n\n---\n\n_Pinned for the rest of this session (${persistedNames.length} skill${persistedNames.length === 1 ? "" : "s"}): ${persistedNames.join(", ")}. Content is rebuilt into the system prompt on every future turn, left out only while this chat holds it in full._`
           : "";
       const persistFooterWithSkips = persistFooter + (skipNote ? `\n\n---\n\n_${skipNote}_` : "");
 

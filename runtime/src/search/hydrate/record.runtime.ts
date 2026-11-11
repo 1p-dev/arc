@@ -24,6 +24,7 @@
 
 import { SessionStore } from "../../config/sessions.js";
 import { resolveDefaultSessionStorePath } from "../../config/sessions/paths.js";
+import type { SessionEntry, SkillWindowRow } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { EMPTY_ALREADY_HAVE, type AlreadyHave } from "./plan.js";
@@ -53,6 +54,34 @@ function storePathOf(ctx: HydrationRecordContext, options: HydrationRecordOption
 }
 
 /**
+ * `alreadyHaveFrom` for a row already read, less the skills whose content has
+ * changed since they were inlined. With `only`, the digests are read for those
+ * names alone, which is all a caller asking about a few skills needs.
+ */
+async function haveFromRow(
+  row: Pick<SessionEntry, "hydrated" | "loadedTools" | "compactionCount"> | undefined,
+  options: HydrationRecordOptions,
+  only?: ReadonlySet<string>,
+): Promise<AlreadyHave> {
+  const have = alreadyHaveFrom(row, row?.compactionCount ?? 0);
+  const digestOf = options.currentSkillDigest;
+  const names = [...have.skills].filter((name) => !only || only.has(name));
+  if (!digestOf || names.length === 0) {
+    return have;
+  }
+  const current = new Map<string, string>();
+  await Promise.all(
+    names.map(async (name) => {
+      const digest = await digestOf(name).catch(() => undefined);
+      if (digest !== undefined) {
+        current.set(name, digest);
+      }
+    }),
+  );
+  return dropChangedSkills(have, row?.hydrated, current);
+}
+
+/**
  * What the session already has: the skills and notes the record holds for the
  * current compaction (less the skills that changed), and the loaded tools. A
  * session with no key, no entry or an unreadable store has nothing, so the
@@ -66,22 +95,7 @@ export async function readAlreadyHave(
     return EMPTY_ALREADY_HAVE;
   }
   try {
-    const entry = SessionStore.get(storePathOf(ctx, options), ctx.sessionKey);
-    const have = alreadyHaveFrom(entry, entry?.compactionCount ?? 0);
-    const digestOf = options.currentSkillDigest;
-    if (!digestOf || have.skills.size === 0) {
-      return have;
-    }
-    const current = new Map<string, string>();
-    await Promise.all(
-      [...have.skills].map(async (name) => {
-        const digest = await digestOf(name).catch(() => undefined);
-        if (digest !== undefined) {
-          current.set(name, digest);
-        }
-      }),
-    );
-    return dropChangedSkills(have, entry?.hydrated, current);
+    return await haveFromRow(SessionStore.get(storePathOf(ctx, options), ctx.sessionKey), options);
   } catch (error) {
     log.warn("hydration record unreadable; treating the session as holding nothing", {
       agentId: ctx.agentId,
@@ -89,6 +103,33 @@ export async function readAlreadyHave(
       error: error instanceof Error ? error.message : String(error),
     });
     return EMPTY_ALREADY_HAVE;
+  }
+}
+
+/**
+ * Of `names`, the skills this row's window holds in full from a tool result
+ * since its last compaction, unchanged: the record `readAlreadyHave` reads,
+ * asked of a row the caller has in hand, so the prompt build can ask it of the
+ * row now and `skills_load` of the row its run started with. A row nobody can
+ * read holds nothing, which keeps the skill in the prompt: the safe failure.
+ */
+export async function skillsWindowHolds(
+  row: SkillWindowRow | undefined,
+  names: readonly string[],
+  options: Pick<HydrationRecordOptions, "currentSkillDigest"> = {},
+): Promise<ReadonlySet<string>> {
+  if (!row || names.length === 0) {
+    return new Set();
+  }
+  try {
+    const only = new Set(names);
+    const have = await haveFromRow(row, options, only);
+    return new Set([...have.skills].filter((name) => only.has(name)));
+  } catch (error) {
+    log.warn("hydration record unreadable; keeping the loaded skills in the prompt", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return new Set();
   }
 }
 

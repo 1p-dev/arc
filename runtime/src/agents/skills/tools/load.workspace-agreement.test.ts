@@ -125,7 +125,7 @@ describe("skills_search and skills_load agree on workspace skills", () => {
     expect(both).not.toContain("No skills matched");
   });
 
-  it("skips a skill context_search already inlined in this chat, but still previews or pins it", async () => {
+  it("skips a skill context_search already inlined in this chat, but still previews it", async () => {
     place(join(workspace, "skills", "image-generation"), "image-generation");
     place(join(workspace, "skills", "thing-helper"), "thing-helper");
     const inlined = createSkillsLoadTool(
@@ -150,9 +150,7 @@ describe("skills_search and skills_load agree on workspace skills", () => {
     const both = (await inlined.execute("call", { skills: ["image-generation", "thing-helper"] })) as string;
     expect(both).toContain("# thing-helper body");
     expect(both).not.toContain("# image-generation body");
-    expect(both).toContain(
-      "already in this chat in full (use that text; `persistent: true` loads it again and keeps it): image-generation",
-    );
+    expect(both).toContain("already in this chat in full (use that text): image-generation");
     const preview = (await inlined.execute("call", { skill: "image-generation", preview: true })) as string;
     expect(preview).toContain("image-generation");
     expect(preview).not.toContain("already in this chat");

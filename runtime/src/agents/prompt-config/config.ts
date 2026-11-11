@@ -1695,3 +1695,15 @@ export function getCustomBasePrompt(config: PromptConfig): string | undefined {
   }
   return undefined;
 }
+
+/**
+ * Whether this agent's prompt carries the skills loaded for a session (a pin, a
+ * `persistent` load, a start's skills). It does not when the base prompt is
+ * suppressed or replaced by custom text, nor when skill preload is off: the
+ * builder (`agents/prompt/builder-hook.ts`) returns before its skills section on
+ * each of those, so a loaded skill is in such an agent's window only if a tool
+ * result put it there.
+ */
+export function promptCarriesLoadedSkills(config: PromptConfig): boolean {
+  return !shouldSuppressBasePrompt(config) && !getCustomBasePrompt(config) && config.plugin.skillPreload;
+}

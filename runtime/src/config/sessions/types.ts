@@ -593,6 +593,14 @@ export function setSessionRuntimeModel(entry: SessionEntry, runtime: { provider:
   return true;
 }
 
+/**
+ * What the question "does the model's window hold this skill" reads of a
+ * session row: the skills it keeps loaded (rebuilt into the system prompt),
+ * the hydration record and the compaction count the record is read against
+ * (`search/hydrate/record.ts`).
+ */
+export type SkillWindowRow = Pick<SessionEntry, "loadedSkills" | "hydrated" | "compactionCount">;
+
 export type SessionEntryMergePolicy = "touch-activity" | "preserve-activity";
 
 type MergeSessionEntryOptions = {

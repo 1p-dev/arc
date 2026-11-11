@@ -8,7 +8,7 @@ import { SessionStore } from "../../config/sessions.js";
 import { mergeSessionEntryPreservingLoadState } from "../../config/sessions/merge-load-state.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { forgetHydratedRecord, readAlreadyHave, recordHydrated } from "./record.runtime.js";
+import { forgetHydratedRecord, readAlreadyHave, recordHydrated, skillsWindowHolds } from "./record.runtime.js";
 
 const KEY = "agent:main:aa:hydrated";
 const ctx = { agentId: "main", sessionKey: KEY };
@@ -243,5 +243,40 @@ describe("the hydration record in the session store", () => {
 
     vi.spyOn(SessionStore, "update").mockRejectedValue(new Error("locked"));
     await expect(recordHydrated(ctx, { skills: { a: "d" } }, { storePath })).resolves.toBeUndefined();
+  });
+
+  describe("skillsWindowHolds, the question the prompt and skills_load ask of a row", () => {
+    const row = (extra: Partial<SessionEntry> = {}) =>
+      ({
+        loadedSkills: ["pinned-a", "pinned-b"],
+        compactionCount: 1,
+        hydrated: { compactionCount: 1, skills: { "pinned-a": "d-a", other: "d-o" }, notes: {} },
+        ...extra,
+      }) satisfies Partial<SessionEntry>;
+
+    it("answers for the names asked about, and only the ones the record holds this side of the compaction", async () => {
+      expect(await skillsWindowHolds(row(), ["pinned-a", "pinned-b"])).toEqual(new Set(["pinned-a"]));
+    });
+
+    it("holds nothing once a compaction has moved the count past the record", async () => {
+      expect((await skillsWindowHolds(row({ compactionCount: 2 }), ["pinned-a"])).size).toBe(0);
+    });
+
+    it("holds nothing of a skill that changed since it was loaded, and reads digests for the names asked only", async () => {
+      const read: string[] = [];
+      const held = await skillsWindowHolds(row(), ["pinned-a"], {
+        currentSkillDigest: async (name) => {
+          read.push(name);
+          return "d-new";
+        },
+      });
+      expect(held.size).toBe(0);
+      expect(read).toEqual(["pinned-a"]);
+    });
+
+    it("holds nothing for a row nobody can read, which keeps the skill in the prompt", async () => {
+      expect((await skillsWindowHolds(undefined, ["pinned-a"])).size).toBe(0);
+      expect((await skillsWindowHolds(row(), [])).size).toBe(0);
+    });
   });
 });

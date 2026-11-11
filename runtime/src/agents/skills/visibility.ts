@@ -84,6 +84,16 @@ export interface SkillVisibilityInputs {
   discoverWorkspaceSkills: (workspaceDir: string) => Promise<SearchableSkill[]>;
   /** Searchable skills of the project skill scope. */
   discoverProjectSkills: (scope: ProjectSkillScope) => Promise<SearchableSkill[]>;
+  /**
+   * Of the session's loaded skills (a pin, a `persistent` load, a start's
+   * skills), the ones this turn's prompt carries: the chat already holding a
+   * skill's full text from a tool result since its last compaction is the
+   * reason to leave it out, since the text would be in the window twice. The
+   * answer is the hydration record's, the one `skills_load` reads
+   * (`search/hydrate/record.runtime.ts`); a compaction empties it, and the
+   * skill is carried again. Absent, every loaded skill is carried.
+   */
+  promptCarriedSkills?: (loaded: readonly string[]) => Promise<readonly string[]>;
 }
 
 function promptScopeForResolvedSource(source: string): PromptSkillScope {
@@ -254,8 +264,11 @@ export async function resolveSkillVisibilityFromInputs(
   // Collect per-session loaded skills from SessionEntry.loadedSkills.
   // Names only -- content is resolved fresh each turn through the
   // stat-validated file cache, so SKILL.md edits still take effect
-  // immediately without paying a full read per turn.
-  const loadedSessionSkills = getLoadedSkills(agentId, sessionKey);
+  // immediately without paying a full read per turn. A skill the chat already
+  // holds in full is not rebuilt (`promptCarriedSkills`).
+  const keptSkills = getLoadedSkills(agentId, sessionKey);
+  const loadedSessionSkills =
+    keptSkills.length > 0 && inputs.promptCarriedSkills ? await inputs.promptCarriedSkills(keptSkills) : keptSkills;
 
   // Build the force-loaded set (config + per-session loaded + live modes).
   // Keep nano entries ahead of non-nano entries here; the prompt renderer then

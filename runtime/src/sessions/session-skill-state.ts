@@ -1,5 +1,5 @@
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
-import type { SessionEntry } from "../config/sessions/types.js";
+import type { SessionEntry, SkillWindowRow } from "../config/sessions/types.js";
 
 /** The agent's session store, by the one resolver every reader of it uses. */
 function storePathForAgent(agentId: string): string {
@@ -15,6 +15,31 @@ export function getLoadedSkills(agentId: string, sessionKey: string): string[] {
     return [...(entry?.loadedSkills ?? [])];
   } catch {
     return [];
+  }
+}
+
+/**
+ * What the skill question reads of the session row now, copied, so a later
+ * write cannot change it: the loaded skills and the hydration record. A
+ * `skills_load` takes it when its run starts, to know what that run's prompt
+ * carries, since the prompt was built from the row as it stood then.
+ */
+export function readSkillWindowRow(agentId: string, sessionKey: string): SkillWindowRow | undefined {
+  if (!agentId || !sessionKey) {
+    return undefined;
+  }
+  try {
+    const entry = SessionStore.get(storePathForAgent(agentId), sessionKey);
+    if (!entry) {
+      return undefined;
+    }
+    return {
+      loadedSkills: [...(entry.loadedSkills ?? [])],
+      ...(entry.compactionCount !== undefined ? { compactionCount: entry.compactionCount } : {}),
+      ...(entry.hydrated ? { hydrated: { ...entry.hydrated, skills: { ...entry.hydrated.skills } } } : {}),
+    };
+  } catch {
+    return undefined;
   }
 }
 
