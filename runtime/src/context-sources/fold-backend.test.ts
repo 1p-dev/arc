@@ -110,6 +110,7 @@ describe("the bundled Fold backend asks one project", () => {
     expect(calls).toEqual([["project-1", { query: "q", limit: 15, after: "2026-01-01T00:00:00Z" }, gate]]);
     expect(hits).toHaveLength(1);
     expect(backend.kind).toBe("fold");
+    expect(backend.capabilities.dateFilter).toBe(true);
   });
 
   it("answers null for a file the project does not hold, so the caller can try the next candidate path", async () => {

@@ -42,6 +42,7 @@ export function hitFromFoldResult(result: FoldSearchResult): SourceHit {
 export function createFoldBackend(client: FoldBackendClient, projectRef: string): SourceBackend {
   return {
     kind: "fold",
+    capabilities: { dateFilter: true },
     async search(params: SourceSearchParams, gate?: GateRunOptions): Promise<SourceHit[]> {
       const { results } = await client.search(projectRef, params, gate);
       return results.map(hitFromFoldResult);

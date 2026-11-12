@@ -719,6 +719,14 @@ export async function searchFoldSource(
     throw new SourceNotSearchedError("the source carries no Fold project id or slug to search");
   }
 
+  // A date-bounded search that came back unbounded would pass old notes off
+  // as recent ones, so a backend that cannot bound by date is not searched.
+  if ((after || before) && !backend.capabilities.dateFilter) {
+    throw new SourceNotSearchedError(
+      "this source cannot yet bound a search by date -- search it again without the dates",
+    );
+  }
+
   // Fetch generously, then band-trim
   const fetchLimit = Math.max(ceilings.rawFetch, softCap);
   const searchParams: { query: string; limit: number; after?: string; before?: string } = { query, limit: fetchLimit };

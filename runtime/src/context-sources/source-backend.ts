@@ -54,8 +54,17 @@ export type SourceSearchParams = {
   before?: string;
 };
 
+/** What a backend can do, read by the callers so that none of them tests
+ *  the backend's name. A capability a backend lacks is reported to the
+ *  caller as a reason, never skipped quietly. */
+export type SourceBackendCapabilities = {
+  /** Whether a search can be bounded by when a memory was created. */
+  dateFilter: boolean;
+};
+
 export type SourceBackend = {
   kind: SourceBackendKind;
+  capabilities: SourceBackendCapabilities;
   search(params: SourceSearchParams, gate?: GateRunOptions): Promise<SourceHit[]>;
   /** The file's text, or null when the source holds no file at that path.
    *  Any other failure throws. */
