@@ -12,6 +12,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
+import { emitLockClaimsEnded } from "./claim-ended.js";
 import type { LockEndReason, LockKind, LockNotice, LockRow, LockState, LockWakeMode } from "./types.js";
 
 export const LOCKS_TABLE = "locks";
@@ -138,7 +139,9 @@ export async function changeResource<R>(
   decide: (rows: LockRow[]) => { write: LockWrite; result: R },
 ): Promise<R> {
   const db = getPlayerOneDb();
-  return runPlayerOneDbWrite(() => {
+  // The rows this change ended, from the attempt that committed; told once the slot is let go.
+  let ended: readonly LockRow[] = [];
+  const outcome = await runPlayerOneDbWrite(() => {
     db.exec("BEGIN IMMEDIATE");
     try {
       const { write, result } = decide(activeRows(db, resource));
@@ -159,12 +162,15 @@ export async function changeResource<R>(
         insert.run(...values(row));
       }
       db.exec("COMMIT");
+      ended = (write.update ?? []).filter((row) => row.state === "ended");
       return result;
     } catch (error) {
       db.exec("ROLLBACK");
       throw error;
     }
   });
+  emitLockClaimsEnded(ended);
+  return outcome;
 }
 
 /** Held and waiting rows, of one resource or of all, in queue order. */
