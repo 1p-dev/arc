@@ -291,6 +291,19 @@ type Side = {
   audit: Array<{ action: AuditActionV7; details: Record<string, unknown> | undefined }>;
 };
 
+/**
+ * A side's own tick timer never fires here: every test drives `tick` itself
+ * (`until(..., next.move.tick)`). The timer would outlive its test, because
+ * the cleanup stops it and then cancels the sets still open, and that cancel
+ * raises an event that arms it again. The orchestration db is one global, so
+ * the next test's pulls are the ones such a timer polls, signed with the
+ * dead test's frozen clock. Once that test has run for more than a minute
+ * (the 201-part pull does, on a loaded lane) the old instance refuses the
+ * stale signature as `invalid_code`, and the pull ends refused for a reason
+ * of its own test never gave it.
+ */
+const SIDE_TICK_MS = 60 * 60 * 1000;
+
 async function startSide(
   name: string,
   deps: Partial<BackupMoveDeps>,
@@ -321,7 +334,12 @@ async function startSide(
     audit: (_actor, action, _target, details) => audit.push({ action, details }),
   };
   let side: Side | undefined;
-  const move = createBackupMove({ shared: () => side?.shared ?? null, deps: () => fullDeps, now: () => clock.now });
+  const move = createBackupMove({
+    shared: () => side?.shared ?? null,
+    deps: () => fullDeps,
+    now: () => clock.now,
+    tickMs: SIDE_TICK_MS,
+  });
   const listing = createBackupMoveListingHttpHandler(() => move);
   let component: ReturnType<typeof createInstanceTransfer> | undefined;
   const server: Server = createServer((req, res) => {
