@@ -81,6 +81,13 @@ async function openRowMenu(name: string) {
   return within(await screen.findByRole("menu"));
 }
 
+/** The project notice above the members; throws until it is there, so `waitFor` waits for it. */
+function projectNotice(): HTMLElement {
+  const notice = document.querySelector<HTMLElement>("[data-team-project-notice]");
+  if (!notice) throw new Error("no project notice");
+  return notice;
+}
+
 const save = (sheet: ReturnType<typeof within>, name = "Save") => fireEvent.click(sheet.getByRole("button", { name }));
 
 beforeEach(() => {
@@ -447,7 +454,7 @@ describe("members outside the selected project", () => {
   it("are all added by the notice's one press, in one call with the exact request", async () => {
     state.team = { ...makeTeam(), members: [...makeTeam().members, member("beta", { position: 3, inProject: false })] };
     renderAt();
-    const notice = await waitFor(() => document.querySelector<HTMLElement>("[data-team-project-notice]")!);
+    const notice = await waitFor(() => projectNotice());
     expect(notice).toHaveTextContent("Helper Agent and Beta Agent are not in Alpha Project, so work placed there leaves them out.");
     fireEvent.click(within(notice).getByRole("button", { name: "Add both to Alpha Project" }));
     await waitFor(() => expect(state.bulkUpdate).toHaveBeenCalledTimes(1));
@@ -463,7 +470,7 @@ describe("members outside the selected project", () => {
       members: ["lead", "helper", "beta", "public-bot", "engram"].map((id, i) => member(id, { position: i, inProject: false })),
     };
     renderAt();
-    const notice = await waitFor(() => document.querySelector<HTMLElement>("[data-team-project-notice]")!);
+    const notice = await waitFor(() => projectNotice());
     expect(notice).toHaveTextContent("5 members are not in Alpha Project, so work placed there leaves them out.");
     expect(within(notice).getByRole("button", { name: "Add 5 agents to Alpha Project" })).toBeInTheDocument();
   });
