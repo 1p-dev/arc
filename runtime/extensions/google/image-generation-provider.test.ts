@@ -423,4 +423,80 @@ describe("Google image-generation provider", () => {
     expect(isImageGenerationRefusal(failure)).toBe(false);
     expect((failure as Error).message).toContain("finishReason MAX_TOKENS");
   });
+
+  describe("a server error from Google", () => {
+    const imageReply = () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              finishReason: "STOP",
+              content: {
+                parts: [
+                  { inlineData: { mimeType: "image/jpeg", data: Buffer.from([0xff, 0xd8, 0xff]).toString("base64") } },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    const errorReply = (status: number) =>
+      new Response(
+        JSON.stringify({ error: { code: status, message: "Internal error encountered.", status: "INTERNAL" } }),
+        {
+          status,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+
+    function withReplies(...replies: Response[]) {
+      vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
+        apiKey: "google-test-key", // secret-scan-ok: a fixture, not a key
+        source: "env",
+        mode: "api-key",
+      });
+      const fetchMock = vi.fn();
+      for (const reply of replies) {
+        fetchMock.mockResolvedValueOnce(reply);
+      }
+      vi.stubGlobal("fetch", fetchMock);
+      return fetchMock;
+    }
+
+    const draw = () =>
+      buildGoogleImageGenerationProvider().generateImage({
+        provider: "google",
+        model: "gemini-nano-banana-2.1",
+        prompt: "A cartoon fox reading a book under a tree",
+        cfg: {},
+      });
+
+    it("retries a 500 once, with the same request, and returns the image the retry draws", async () => {
+      // mai, 2026-11-12: 500 INTERNAL after 14 s, then the same request drew.
+      const fetchMock = withReplies(errorReply(500), imageReply());
+
+      const result = await draw();
+
+      expect(result.images).toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const [first, second] = fetchMock.mock.calls as Array<[string, RequestInit]>;
+      expect(second[0]).toBe(first[0]);
+      expect(second[1].body).toBe(first[1].body);
+    });
+
+    it("gives up after the one retry, with Google's error", async () => {
+      const fetchMock = withReplies(errorReply(503), errorReply(503));
+
+      await expect(draw()).rejects.toThrow("Google image generation failed (HTTP 503)");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not retry a rate limit", async () => {
+      const fetchMock = withReplies(errorReply(429));
+
+      await expect(draw()).rejects.toThrow("Google image generation failed (HTTP 429)");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
 });

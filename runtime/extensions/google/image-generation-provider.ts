@@ -17,6 +17,15 @@ function isImageGenerationResolution(value: string): value is ImageGenerationRes
 }
 
 const DEFAULT_GOOGLE_IMAGE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
+
+/**
+ * Server errors a second try can clear: mai, 2026-11-12, gemini-nano-banana-2.1 answered one ordinary prompt with
+ * 500 INTERNAL ("Internal error encountered.") after 14 s, and the same request drew an image at once. A rate limit
+ * (429) is not here: an immediate second try only adds to it, and the image runtime moves on to the next candidate.
+ */
+const TRANSIENT_STATUSES: ReadonlySet<number> = new Set([500, 502, 503, 504]);
+/** The pause before that one retry. */
+const TRANSIENT_RETRY_DELAY_MS = 500;
 const DEFAULT_OUTPUT_MIME = "image/png";
 const GOOGLE_SUPPORTED_SIZES = ["1024x1024", "1024x1536", "1536x1024", "1024x1792", "1792x1024"] as const;
 const GOOGLE_SUPPORTED_ASPECT_RATIOS = [
@@ -249,25 +258,35 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
         ...(req.resolution ? { imageSize: req.resolution } : {}),
       };
 
-      const { response: res, release } = await postJsonRequest({
-        url: `${baseUrl}/models/${model}:generateContent`,
-        headers,
-        body: {
-          contents: [
-            {
-              role: "user",
-              parts: [...inputParts, { text: req.prompt }],
+      const send = () =>
+        postJsonRequest({
+          url: `${baseUrl}/models/${model}:generateContent`,
+          headers,
+          body: {
+            contents: [
+              {
+                role: "user",
+                parts: [...inputParts, { text: req.prompt }],
+              },
+            ],
+            generationConfig: {
+              responseModalities: ["TEXT", "IMAGE"],
+              ...(Object.keys(resolvedImageConfig).length > 0 ? { imageConfig: resolvedImageConfig } : {}),
             },
-          ],
-          generationConfig: {
-            responseModalities: ["TEXT", "IMAGE"],
-            ...(Object.keys(resolvedImageConfig).length > 0 ? { imageConfig: resolvedImageConfig } : {}),
           },
-        },
-        timeoutMs: 60_000,
-        fetchFn: fetch,
-        allowPrivateNetwork: allowPrivate,
-      });
+          timeoutMs: 60_000,
+          fetchFn: fetch,
+          allowPrivateNetwork: allowPrivate,
+        });
+
+      let { response: res, release } = await send();
+      if (TRANSIENT_STATUSES.has(res.status)) {
+        // Once, after a pause: the same model and prompt, so a pinned call is retried too (no model is swapped).
+        await res.arrayBuffer().catch(() => undefined);
+        await release();
+        await new Promise((resolve) => setTimeout(resolve, TRANSIENT_RETRY_DELAY_MS));
+        ({ response: res, release } = await send());
+      }
 
       try {
         await assertOkOrThrowHttpError(res, "Google image generation failed");
