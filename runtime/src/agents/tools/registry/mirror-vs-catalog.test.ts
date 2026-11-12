@@ -77,7 +77,7 @@ describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", (
       ],
       onlyCore: ["apply_patch", "memory_search", "memory_get", "sessions_send", "agent_chat", "sessions_yield"],
       sharedCount: 28,
-      sameDescription: ["read", "write"],
+      sameDescription: ["read", "write", "web_search"],
       registeredUnderOcPrefix: [
         "oc_sessions_list->sessions_list",
         "oc_sessions_history->sessions_history",
