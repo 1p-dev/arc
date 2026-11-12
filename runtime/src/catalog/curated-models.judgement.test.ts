@@ -143,6 +143,7 @@ describe("judgment models in the curated catalogue", () => {
       "microsoft/microsoft-decision-1",
       "perplexity/pplx-decider-v1.2",
       "openai/gpt-6-luna-decisions",
+      "google/gemini-decision-1",
     ]);
     for (const row of rows) {
       // Display-only specialists: no chat api, never the lead, and ranked so a key moves no existing judge.
@@ -152,9 +153,9 @@ describe("judgment models in the curated catalogue", () => {
     }
     expect(curatedJudgementChain().some((ref) => ref.startsWith("openrouter/"))).toBe(false);
     expect(curatedJudgementModelIdsForProvider("openrouter")).toEqual([]);
-    // It joins the fallbacks through its first row (Jev), after every unranked provider.
+    // It joins the fallbacks through its first row (Jev), after every unranked provider and before Google's rank.
     const fallbacks = curatedJudgementFallbackChain();
-    expect(fallbacks.at(-1)).toBe("openrouter/typesafe/jev-1.13");
+    expect(fallbacks.at(-2)).toBe("openrouter/typesafe/jev-1.13");
     expect(fallbacks.filter((ref) => ref.startsWith("openrouter/"))).toHaveLength(1);
     // Jev is the version TypeSafe's own row pins.
     expect(curatedJudgementModelIdsForProvider("typesafe")[0]?.startsWith("jev-1.13")).toBe(true);
@@ -171,8 +172,54 @@ describe("judgment models in the curated catalogue", () => {
         : [];
     };
     expect(idsAt("4.0.24")).toEqual([]);
-    expect(idsAt("4.0.25")).toHaveLength(4);
-    expect(idsAt("0.0.0")).toHaveLength(4);
+    expect(idsAt("4.0.25")).toHaveLength(5);
+    expect(idsAt("0.0.0")).toHaveLength(5);
+  });
+
+  it("offers Google's Gemini Decision only as an opt-in behind every other fallback, and only to the release with its adapter", () => {
+    const rows = Object.values(CURATED)
+      .flat()
+      .filter((row) => row.provider === "google" && row.capabilities?.judgement === "limited");
+    expect(rows.map((row) => row.id)).toEqual(["gemini-decision-1"]);
+    const [row] = rows;
+    // A display-only decision model: no chat api, never the lead, and ranked past OpenRouter's so a Google key moves
+    // no existing judge, whatever place the index gives Google.
+    expect(row.api).toBeUndefined();
+    expect(row.recommended).not.toBe(true);
+    expect(row.capabilities?.chat).toBe("unsupported");
+    expect(row.judgementFallbackRank).toBe(2);
+    expect(curatedJudgementChain().some((ref) => ref.startsWith("google/"))).toBe(false);
+    expect(curatedJudgementModelIdsForProvider("google")).toEqual([]);
+    expect(curatedJudgementOfferedModelIdsForProvider("google")).toEqual(["gemini-decision-1"]);
+    expect(curatedJudgementFallbackChain().at(-1)).toBe("google/gemini-decision-1");
+    // Google's own prices and limits, as its pricing and model pages state them.
+    expect(row.cost).toMatchObject({ input: 0.1, output: 0 });
+    expect(row.contextWindow).toBe(262144);
+    // The judge's Google adapter ships in 4.0.25, so an older runtime must not list the row.
+    const { files } = readCatalogueSources(catalogueSourceDir());
+    const idsAt = (runtimeVersion: string) => {
+      const read = readProviderFile(files.get("google"), { provider: "google", runtimeVersion });
+      expect(read.ok, runtimeVersion).toBe(true);
+      return read.ok
+        ? read.value.models.filter((model) => model.capabilities?.judgement === "limited").map((model) => model.id)
+        : [];
+    };
+    expect(idsAt("4.0.24")).toEqual([]);
+    expect(idsAt("4.0.25")).toEqual(["gemini-decision-1"]);
+  });
+
+  it("offers Gemini Decision through Vercel AI Gateway after Jev, for the release that has Vercel's adapter", () => {
+    const vercel = curatedJudgementOfferedModelIdsForProvider("vercel-ai-gateway");
+    expect(vercel.at(-1)).toBe("google/gemini-decision-1");
+    // Jev stays Vercel's fallback model: the new row is behind it in the file.
+    expect(curatedJudgementFallbackChain()).toContain("vercel-ai-gateway/typesafe-ai/jev-1.13.0");
+    const { files } = readCatalogueSources(catalogueSourceDir());
+    const idsAt = (runtimeVersion: string) => {
+      const read = readProviderFile(files.get("vercel-ai-gateway"), { provider: "vercel-ai-gateway", runtimeVersion });
+      return read.ok ? read.value.models.map((model) => model.id) : [];
+    };
+    expect(idsAt("4.0.23")).not.toContain("google/gemini-decision-1");
+    expect(idsAt("4.0.24")).toContain("google/gemini-decision-1");
   });
 
   it("connects every judgment provider as a curated built-in with discovery off", () => {

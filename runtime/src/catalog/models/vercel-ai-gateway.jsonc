@@ -638,6 +638,33 @@
       "tagline": "OpenAI's Decisions API, through Vercel",
       "description": "GPT-6 Luna on OpenAI's Decisions API through Vercel AI Gateway: typed answers with probabilities, no text. $0.10 per 1M input tokens. Judges when chosen under Admin, Models, Judgement Models.",
     },
+    // Google's Gemini Decision 1 (released 2026-11-11). Vercel lists it as an evaluation model, 262,144-token context,
+    // $0.10 per 1M input tokens, output free (api-gateway models listing and vercel.com/ai-gateway/models/gemini-decision-1,
+    // read 2026-11-12); Google's own row (google.jsonc) has the facts from Google's pages. It goes through the same
+    // OpenAI-shaped adapter as the rows above, which first shipped in 4.0.24, so the row is held to that release (the
+    // rows above predate the gate). Last, so Jev stays this provider's fallback model. Whether Vercel's OpenAI-shaped
+    // endpoint takes this id has not been called.
+    {
+      "id": "google/gemini-decision-1",
+      "name": "Gemini Decision 1",
+      "reasoning": false,
+      "input": ["text", "image", "document"],
+      "minRuntimeVersion": "4.0.24",
+      "contextWindow": 262144,
+      "cost": { "input": 0.1, "output": 0, "cacheRead": 0.1, "cacheWrite": 0 },
+      "tokenizerFamily": "vercel-google-decision",
+      "capabilities": {
+        "agentic": "limited",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "releasedAt": "2026-11-11",
+      "tagline": "Google's decision model, through Vercel",
+      "description": "Gemini Decision 1 from Google through Vercel AI Gateway: typed answers with probabilities, no text, with a 262K-token context. $0.10 per 1M input tokens. Judges when chosen under Admin, Models, Decision Models.",
+      "docs": "https://vercel.com/ai-gateway/models/gemini-decision-1",
+    },
   ],
   "superseded": {
     // Older ids Vercel still serves, each moved to a row on this provider that costs the same or less and is at least

@@ -618,8 +618,8 @@
     // versioned slug, never a `~...-latest` alias. Prices are per 1M input tokens; output is free on every one.
     // Left out: Liquid d1 (OpenRouter lists its retirement as 2026-11-20), the Baseten and Jared Palmer models
     // (contexts of 8K to 16K) and Together's experimental Tev1 4B, the models with their own state shapes (ScaleDown
-    // Classify-1, Respan Span), and the rest of the listing (Jev 1.14, Gemini Decision 1, Parallel, Cloudflare,
-    // Nace.AI and others), which the operator can add.
+    // Classify-1, Respan Span), and the rest of the listing (Jev 1.14, Parallel, Cloudflare, Nace.AI and others),
+    // which the operator can add. Gemini Decision 1 is the last row below (added 2026-11-12).
     {
       "id": "typesafe/jev-1.13",
       "name": "Jev 1.13",
@@ -715,6 +715,32 @@
       "tagline": "OpenAI's Decisions API, through OpenRouter",
       "description": "GPT-6 Luna on OpenAI's Decisions API through OpenRouter's Decisions API (an alpha endpoint), served by Azure or OpenAI: typed answers with probabilities, no text, with a 1.05M-token context. $0.10 per 1M input tokens. OpenRouter moderates it, so an input OpenAI flags is refused. Judges when chosen under Admin, Models, Decision Models.",
       "docs": "https://openrouter.ai/openai/gpt-6-luna-decisions",
+    },
+    // Google's Gemini Decision 1 (released 2026-11-11), served by Google AI Studio: the endpoint listing shows one
+    // endpoint, 262,144-token context, $0.10 per 1M input tokens, output free (the listing also carries a $0.014
+    // web-search price that a plain request does not use), not moderated (read 2026-11-12). Google's own row
+    // (google.jsonc) has the facts from Google's pages. Last, so Jev stays OpenRouter's fallback model.
+    {
+      "id": "google/gemini-decision-1",
+      "name": "Gemini Decision 1",
+      "reasoning": false,
+      "input": ["text", "image", "document"],
+      "minRuntimeVersion": "4.0.25",
+      "contextWindow": 262144,
+      "cost": { "input": 0.1, "output": 0, "cacheRead": 0.1, "cacheWrite": 0 },
+      "tokenizerFamily": "openrouter-google-decision",
+      "capabilities": {
+        "agentic": "limited",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "judgementFallbackRank": 1,
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "releasedAt": "2026-11-11",
+      "tagline": "Google's decision model, through OpenRouter",
+      "description": "Gemini Decision 1 from Google through OpenRouter's Decisions API (an alpha endpoint), served by Google AI Studio: typed answers with probabilities, no text, with a 262K-token context. $0.10 per 1M input tokens. Judges when chosen under Admin, Models, Decision Models.",
+      "docs": "https://openrouter.ai/google/gemini-decision-1",
     },
     // Image-generation specialists, for the extension's image provider (the first is its default). Display-only:
     // no api or cost, because they never chat; the image provider prices its own requests. Windows are the smaller

@@ -22,14 +22,15 @@ const sources = (endpoints: DecisionsEndpoint[]) => ({ endpoints: () => endpoint
 describe("the providers the judge can call", () => {
   it("are the catalogue's, the native ones first and then each fallback provider's first model", () => {
     const none = sources([]);
-    expect(judgementProviderIds(none)).toEqual(["typesafe", "openai", "vercel-ai-gateway", "openrouter"]);
+    expect(judgementProviderIds(none)).toEqual(["typesafe", "openai", "vercel-ai-gateway", "openrouter", "google"]);
     expect(judgementChain(none)).toEqual([...curatedJudgementChain(), ...curatedJudgementFallbackChain()]);
     expect(judgementChain(none)).toEqual([
       "typesafe/jev-1.13.0",
       "openai/gpt-6-luna",
       "vercel-ai-gateway/typesafe-ai/jev-1.13.0",
-      // Last, whatever the index's order: OpenRouter's judgementFallbackRank moves no existing judge.
+      // Last, whatever the index's order: a fallback rank moves no existing judge. OpenRouter's is 1, Google's 2.
       "openrouter/typesafe/jev-1.13",
+      "google/gemini-decision-1",
     ]);
   });
 
@@ -116,13 +117,55 @@ describe("OpenRouter's decision models in the judge's chain", () => {
     expect(tenantChain(["openrouter", "acme-decide"], [acme])).toEqual(["acme-decide/decider-1", OPENROUTER]);
   });
 
-  it("offers all four decision models for choosing, and puts only the first in the chain", () => {
+  it("offers all five decision models for choosing, and puts only the first in the chain", () => {
     expect(judgementOfferedModelIds("openrouter", sources([]))).toEqual([
       "typesafe/jev-1.13",
       "microsoft/microsoft-decision-1",
       "perplexity/pplx-decider-v1.2",
       "openai/gpt-6-luna-decisions",
+      "google/gemini-decision-1",
     ]);
     expect(judgementChain(sources([])).filter((ref) => ref.startsWith("openrouter/"))).toEqual([OPENROUTER]);
+  });
+});
+
+describe("Google's Gemini Decision in the judge's chain", () => {
+  const GOOGLE = "google/gemini-decision-1";
+  const before = ["typesafe", "openai", "vercel-ai-gateway", "openrouter"] as const;
+
+  it("moves no existing judge: for every mix of the providers that judged before it, a Google key only adds itself last", () => {
+    // Every subset of the four providers that judged before Google did. The index lists Google ahead of TypeSafe,
+    // Vercel AI Gateway and OpenRouter, so without its rank a Google key would lead the fallbacks.
+    for (let mask = 0; mask < 1 << before.length; mask++) {
+      const others = before.filter((_, bit) => mask & (1 << bit));
+      expect(tenantChain([...others, "google"]), others.join("+") || "no other key").toEqual([
+        ...tenantChain(others),
+        GOOGLE,
+      ]);
+    }
+  });
+
+  it("stands behind OpenRouter and Vercel AI Gateway although the index lists Google before both", () => {
+    expect(tenantChain(["google", "openrouter", "vercel-ai-gateway"])).toEqual([
+      "vercel-ai-gateway/typesafe-ai/jev-1.13.0",
+      "openrouter/typesafe/jev-1.13",
+      GOOGLE,
+    ]);
+  });
+
+  it("gives a tenant with only a Google key a judge, the one decision model Google serves", () => {
+    expect(tenantChain(["google"])).toEqual([GOOGLE]);
+    expect(judgementDefaultFor("google", sources([]))).toBe("gemini-decision-1");
+    expect(judgementOfferedModelIds("google", sources([]))).toEqual(["gemini-decision-1"]);
+    expect(judgementChain(sources([])).filter((ref) => ref.startsWith("google/"))).toEqual([GOOGLE]);
+  });
+
+  it("comes after a connected decisions endpoint too, which stays ahead of every fallback", () => {
+    expect(tenantChain(["google", "acme-decide"], [acme])).toEqual(["acme-decide/decider-1", GOOGLE]);
+  });
+
+  it("is called by an adapter of its own, which takes all three kinds of question", () => {
+    const adapter = judgementAdapters(sources([])).find((candidate) => candidate.provider === "google");
+    expect(adapter?.supports).toEqual(["choice", "score", "noul"]);
   });
 });
