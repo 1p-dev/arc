@@ -49,6 +49,7 @@ import {
   type FoldEndpointProjectReading,
   type FoldSourceAvailabilitySweep,
 } from "./availability.js";
+import { sourceBackendKind } from "./source-backend.js";
 import {
   deleteFoldSource,
   getFoldSource,
@@ -201,6 +202,11 @@ const _clientCache = resolveGlobalSingleton(
  * Falls back to the global client if no url/tokenVar stored.
  */
 export async function getClientForSource(source: ContextSource): Promise<FoldClient | null> {
+  // A Fold Space is not a Fold server: it is reached through its backend
+  // (`getBackendForSource`), and Fold's own management has nothing to do there.
+  if (sourceBackendKind(source) === "fold-spaces") {
+    return null;
+  }
   const cfg = source.config as Partial<FoldSourceConfig>;
   const url = source.endpointUrl || cfg.url;
   const tokenVar = cfg.tokenVar;

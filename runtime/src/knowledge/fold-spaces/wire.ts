@@ -43,6 +43,9 @@ export type FoldSpacesFileText = {
   truncated: boolean;
 };
 
+/** A space as its status names it, as far as connecting one needs. */
+export type FoldSpacesSpace = { id: string; title: string };
+
 export type FoldSpacesErrorBody = { error: string; detail: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -93,6 +96,13 @@ export function parseFoldSpacesFileText(body: unknown): FoldSpacesFileText {
     throw unreadable("a file read");
   }
   return { text: body.text, revision: body.revision, lineEnd: body.lineEnd, truncated: body.truncated === true };
+}
+
+export function parseFoldSpacesSpace(body: unknown): FoldSpacesSpace {
+  if (!isRecord(body) || !isFoldSpaceId(body.id)) {
+    throw unreadable("a space's status");
+  }
+  return { id: body.id, title: typeof body.title === "string" ? body.title : "" };
 }
 
 export function parseFoldSpacesErrorBody(body: unknown): FoldSpacesErrorBody | null {

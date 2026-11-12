@@ -2,6 +2,14 @@ import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import type { VaultRef } from "../../vault/types.js";
 import type { FoldProject } from "../fold-client.js";
+import type { FoldSpacesSpace } from "../fold-spaces/wire.js";
+import {
+  cleanFoldSourceBackend,
+  cleanFoldSpaceId,
+  foldSpaceProbeError,
+  requireFoldSpaceCredential,
+  type FoldSourceBackend,
+} from "./fold-space.js";
 import {
   FoldSourcesError,
   optionalFoldSourceCredentialRef,
@@ -29,6 +37,10 @@ export type ManualFoldSourceRecord = {
   provider?: string;
   rootPath?: string;
   credentialRef?: VaultRef;
+  /** Absent for Fold Opensource. */
+  backend?: FoldSourceBackend;
+  /** A Fold Space's control address. */
+  controlUrl?: string;
   custom: boolean;
   updatedAt: string;
 };
@@ -82,6 +94,14 @@ export type FoldSourcesServiceDependencies = {
    * there is nothing to open a foreign one with until a credential is captured.
    */
   resolveInstanceFoldProject(input: { endpointUrl: string; projectRef: string }): Awaitable<FoldProject | null>;
+  /** A Fold Space's status, read with the source's own token. */
+  probeFoldSpace(input: {
+    sourceId: string;
+    queryUrl: string;
+    space: string;
+    credentialRef: VaultRef;
+    projectId: string;
+  }): Awaitable<FoldSpacesSpace>;
   emitUpdated(projectIds: string[], payload: Record<string, unknown>): Awaitable<void>;
 };
 
@@ -223,6 +243,48 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     return foldProject;
   }
 
+  /** Opens the source on the service its backend names, which proves the
+   *  address, the id and the token together before anything is saved. */
+  async function openSource(input: {
+    backend: FoldSourceBackend;
+    sourceId: string;
+    endpointUrl: string;
+    foldProjectId: string;
+    credentialRef?: VaultRef;
+    projectId: string;
+  }): Promise<{ slug: string; provider?: string; rootPath?: string }> {
+    if (input.backend === "fold-spaces") {
+      let space: FoldSpacesSpace;
+      try {
+        space = await deps.probeFoldSpace({
+          sourceId: input.sourceId,
+          queryUrl: input.endpointUrl,
+          space: input.foldProjectId,
+          credentialRef: requireFoldSpaceCredential(input.credentialRef),
+          projectId: input.projectId,
+        });
+      } catch (error) {
+        throw foldSpaceProbeError(error);
+      }
+      if (space.id !== input.foldProjectId) {
+        throw new FoldSourcesError("fold_project_mismatch", "Fold Spaces returned a different space.");
+      }
+      // The space id is the slug, so an agent reads it as `fold:<space id>`.
+      return { slug: space.id };
+    }
+    const { backend: _backend, ...fold } = input;
+    const foldProject = await openFoldProject(fold);
+    return { slug: foldProject.slug, provider: foldProject.provider, rootPath: foldProject.root_path };
+  }
+
+  function spaceFields(backend: FoldSourceBackend, controlUrl: string | undefined) {
+    return backend === "fold-spaces" ? { backend, ...(controlUrl ? { controlUrl } : {}) } : {};
+  }
+
+  function cleanControlUrl(backend: FoldSourceBackend, value: string | undefined): string | undefined {
+    return backend === "fold-spaces" && value ? normaliseFoldEndpoint(value) : undefined;
+  }
+
   /**
    * A slug is resolved to the durable id before anything is written: the
    * identity lookup, the credential grant and the stored row all key on the
@@ -301,8 +363,10 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     return {
       id: source.id,
       displayName: source.displayName,
+      backend: source.backend ?? "fold",
       endpointUrl: source.endpointUrl,
       foldProjectId: source.foldProjectId,
+      ...(source.controlUrl ? { controlUrl: source.controlUrl } : {}),
       hasApiKey: Boolean(source.credentialRef) || (await deps.hasCredential(source.id)),
       linkedToProject: projectIds.includes(projectId),
       linkedProjectCount: projectIds.length,
@@ -338,8 +402,10 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     return {
       id: source.id,
       displayName: source.displayName,
+      backend: source.backend ?? "fold",
       endpointUrl: source.endpointUrl,
       foldProjectId: source.foldProjectId,
+      ...(source.controlUrl ? { controlUrl: source.controlUrl } : {}),
       hasApiKey: credentialSourceIds.has(source.id), // secret-scan-ok: boolean metadata only
       linkedToProject: projectIds.includes(projectId),
       linkedProjectCount: projectIds.length,
@@ -390,11 +456,22 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
   ): Promise<FoldSourceMutationResult> {
     const project = await resolveProject(input.project, context);
     const displayName = cleanName(input.displayName);
+    const backend = cleanFoldSourceBackend(input.backend);
     const endpointUrl = normaliseFoldEndpoint(input.endpointUrl);
-    const foldProjectId = await resolveProjectRef(endpointUrl, cleanProjectRef(input.foldProjectId));
+    const foldProjectId =
+      backend === "fold-spaces"
+        ? cleanFoldSpaceId(input.foldProjectId)
+        : await resolveProjectRef(endpointUrl, cleanProjectRef(input.foldProjectId));
+    const controlUrl = cleanControlUrl(backend, input.controlUrl);
     const incomingCredentialRef = mutationCredentialRef(input);
     const existing = await deps.findSourceByIdentity(endpointUrl, foldProjectId);
     const id = existing?.id ?? `manual-fold:${randomUUID()}`;
+    if (existing && (existing.backend ?? "fold") !== backend) {
+      throw new FoldSourcesError(
+        "source_already_exists",
+        "That address and id are already connected as the other kind of Fold Source.",
+      );
+    }
     if (existing) {
       // An explicit create is the operation which turns a discovered catalogue
       // identity into a custom source. Resource-owned identities stay locked.
@@ -403,13 +480,17 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     }
     const previousCredentialRef = existing?.credentialRef;
     const credentialRef = incomingCredentialRef ?? previousCredentialRef;
+    if (backend === "fold-spaces") {
+      requireFoldSpaceCredential(credentialRef);
+    }
     let grantCreated = false;
     let source: ManualFoldSourceRecord | null = null;
     try {
       if (incomingCredentialRef) {
         ({ grantCreated } = await deps.linkCredential(id, incomingCredentialRef, project.id));
       }
-      const foldProject = await openFoldProject({
+      const opened = await openSource({
+        backend,
         sourceId: id,
         endpointUrl,
         foldProjectId,
@@ -422,10 +503,11 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
           displayName,
           endpointUrl,
           foldProjectId,
-          slug: foldProject.slug,
-          provider: foldProject.provider,
-          rootPath: foldProject.root_path,
+          slug: opened.slug,
+          provider: opened.provider,
+          rootPath: opened.rootPath,
           credentialRef,
+          ...spaceFields(backend, controlUrl),
         },
         input.linkToProject === false ? undefined : project.id,
       );
@@ -466,17 +548,27 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     }
     await requireCustomStandaloneSource(current);
     await requireSourceAccess(id, context);
+    const backend = current.backend ?? "fold";
+    if (input.backend !== undefined && cleanFoldSourceBackend(input.backend) !== backend) {
+      throw new FoldSourcesError(
+        "backend_change_unsupported",
+        "A Fold Source keeps its backend. Delete it and connect the other kind instead.",
+      );
+    }
     const displayName = input.displayName === undefined ? current.displayName : cleanName(input.displayName);
     const endpointUrl =
       input.endpointUrl === undefined ? current.endpointUrl : normaliseFoldEndpoint(input.endpointUrl);
     const foldProjectId =
       input.foldProjectId === undefined
         ? current.foldProjectId
-        : await resolveProjectRef(endpointUrl, cleanProjectRef(input.foldProjectId));
+        : backend === "fold-spaces"
+          ? cleanFoldSpaceId(input.foldProjectId)
+          : await resolveProjectRef(endpointUrl, cleanProjectRef(input.foldProjectId));
+    const controlUrl = input.controlUrl === undefined ? current.controlUrl : cleanControlUrl(backend, input.controlUrl);
     const identityChanged = endpointUrl !== current.endpointUrl || foldProjectId !== current.foldProjectId;
     const incomingCredentialRef = mutationCredentialRef(input);
     const credentialRef = incomingCredentialRef ?? current.credentialRef;
-    let foldProject: FoldProject | undefined;
+    let opened: { slug: string; provider?: string; rootPath?: string } | undefined;
     if (identityChanged) {
       const collision = await deps.findSourceByIdentity(endpointUrl, foldProjectId);
       if (collision && collision.id !== id) {
@@ -490,7 +582,8 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
         ({ grantCreated } = await deps.linkCredential(id, incomingCredentialRef, project.id));
       }
       if (identityChanged || incomingCredentialRef) {
-        foldProject = await openFoldProject({
+        opened = await openSource({
+          backend,
           sourceId: id,
           endpointUrl,
           foldProjectId,
@@ -503,10 +596,11 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
         displayName,
         endpointUrl,
         foldProjectId,
-        slug: foldProject?.slug ?? current.slug,
-        provider: foldProject?.provider ?? current.provider,
-        rootPath: foldProject?.root_path ?? current.rootPath,
+        slug: opened?.slug ?? current.slug,
+        provider: opened?.provider ?? current.provider,
+        rootPath: opened?.rootPath ?? current.rootPath,
         credentialRef,
+        ...spaceFields(backend, controlUrl),
       });
       if (input.linkToProject !== undefined) {
         await deps.setSourceLinkedToProject(id, project.id, input.linkToProject);

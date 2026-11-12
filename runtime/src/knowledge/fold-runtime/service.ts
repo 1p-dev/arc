@@ -7,6 +7,7 @@ import {
   syncSources,
   type ContextSource,
 } from "../../context-sources/service.js";
+import { sourceBackendKind } from "../../context-sources/source-backend.js";
 import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import {
   listProjects as listPlayerOneProjects,
@@ -395,7 +396,7 @@ export async function mapFoldRuntimeWithConcurrency<T, R>(
   concurrency: number,
   fn: (value: T, index: number) => Promise<R>,
 ): Promise<R[]> {
-  const output = Array.from({ length: values.length }) as R[];
+  const output: R[] = Array.from({ length: values.length });
   let next = 0;
   const workers = Array.from({ length: Math.min(Math.max(1, concurrency), Math.max(1, values.length)) }, async () => {
     while (true) {
@@ -573,6 +574,10 @@ export class FoldRuntimeService {
     };
 
     for (const source of sources) {
+      if (sourceBackendKind(source) === "fold-spaces") {
+        // Fold Spaces runs its own indexing; this inventory is Fold Opensource's.
+        continue;
+      }
       const sourceSlug = (source.config as { slug?: string }).slug?.trim() || null;
       const projectRef = sourceFoldProjectId(source) || sourceSlug;
       if (!projectRef) {

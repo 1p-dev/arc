@@ -89,6 +89,24 @@ describe("a Fold Spaces search", () => {
   });
 });
 
+describe("a Fold Space's status", () => {
+  it("reads the space's own route and its id and title", async () => {
+    const { client, calls, base } = clientOver([{ body: { id: "docs-a1b2", title: "Docs", state: "ready" } }]);
+    expect(await client.getSpace("docs-a1b2")).toEqual({ id: "docs-a1b2", title: "Docs" });
+    expect(calls[0]).toMatchObject({ url: `${base}/v1/spaces/docs-a1b2`, method: "GET" });
+  });
+
+  it("refuses a status whose id is not a space id", async () => {
+    const { client } = clientOver([{ body: { id: "../other", title: "x" } }]);
+    await expect(client.getSpace("docs-a1b2")).rejects.toThrow(/does not read/);
+  });
+
+  it("carries not-found, which is also what a space the token cannot see answers", async () => {
+    const { client } = clientOver([{ status: 404, body: { error: "not-found", detail: "" } }]);
+    await expect(client.getSpace("docs-a1b2")).rejects.toMatchObject({ code: "not-found", status: 404 });
+  });
+});
+
 describe("a limit or a busy Fold that names a wait", () => {
   it("waits as long as Retry-After says and asks once more", async () => {
     const { client, calls } = clientOver([
