@@ -10,7 +10,8 @@
  * One reader per search: lookups are made once and kept for that search.
  */
 
-import { getClientForSource, getMemorySystemProvenanceByFoldSlug } from "../../context-sources/service.js";
+import { getMemorySystemProvenanceByFoldSlug } from "../../context-sources/service.js";
+import { getBackendForSource } from "../../context-sources/source-backend-resolve.js";
 import {
   AgentProtectedPathError,
   dropKeptAgentProtectedPathPolicy,
@@ -20,7 +21,6 @@ import { getSessionProjectId } from "../../projects/store.js";
 import type { Candidate } from "../context-search-candidates.js";
 import { chatSearchableFoldSources, resolveReadableFoldSource } from "../context-search-fanout.js";
 import type { ReadSpan } from "../context-search-hydrated.js";
-import { foldSourceProjectRef } from "../context-search-providers.js";
 import { memorySpaceLabel, readCandidateSpan, type SpaceProvenance, type SpanReadDeps } from "./span.js";
 
 export type SpanReaderContext = { agentId: string; sessionKey?: string };
@@ -85,12 +85,12 @@ export function createSpanReader(ctx: SpanReaderContext): (candidate: Candidate)
       if (!source) {
         return null;
       }
-      const client = await getClientForSource(source);
-      if (!client) {
+      const backend = await getBackendForSource(source);
+      if (!backend) {
         return null;
       }
       try {
-        return await client.readFile(foldSourceProjectRef(source), relativePath);
+        return await backend.readFile(relativePath);
       } catch {
         return null;
       }

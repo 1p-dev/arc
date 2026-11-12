@@ -25,11 +25,12 @@ import { searchSkills, type SearchableSkill } from "../agents/skills/sync.js";
 import { searchTools, type ToolEntry } from "../agents/tools/registry/catalog.js";
 import { toolSchemaBytes, toolsetSchemaBytes } from "../agents/tools/registry/tool-size.js";
 import { searchToolsets } from "../agents/tools/registry/toolsets.js";
-import { getClientForSource, type ContextSource } from "../context-sources/service.js";
+import { type ContextSource } from "../context-sources/service.js";
+import { foldSourceProjectRef, getBackendForSource } from "../context-sources/source-backend-resolve.js";
+import { type SourceHit } from "../context-sources/source-backend.js";
 import { searchFlowRuntime, type FlowRuntimeHit } from "../flowdown/runtime-search.js";
 import { searchFlows, type SearchableFlow } from "../flowdown/search.js";
 import { type GateRunOptions } from "../infra/request-gate.js";
-import { type FoldSearchResult } from "../knowledge/fold-client.js";
 import { toChatReference } from "../sessions/chat-reference.js";
 import { type ChatRowSpeaker } from "../sessions/chat-row-speaker.js";
 import { getAgentWorkspaceIdSync, workspaceGet, workspaceGetDefault } from "../workspaces/manager.js";
@@ -626,19 +627,8 @@ export function foldSourceSlug(source: ContextSource): string {
   return config.slug?.trim() || source.name.trim();
 }
 
-/**
- * The Fold project this source is searched against: the durable UUID when the
- * row carries one, else whatever legacy reference it has. Empty when the source
- * names none, which is one of the two ways a strand used to disappear.
- *
- * Exported because the answer names it when a source is queried and comes back
- * empty: "searched project <ref>, nothing matched" is one step from the
- * operator's own `POST /projects/<id>/search`, whereas "no results" is not.
- */
-export function foldSourceProjectRef(source: ContextSource): string {
-  const config = source.config as { slug?: string; projectId?: string };
-  return source.foldProjectId ?? config.projectId ?? config.slug ?? "";
-}
+// Kept exported from here for the callers that name the project in an answer.
+export { foldSourceProjectRef };
 
 /**
  * How long a reader trusts an `unreachable` reading before trying anyway.
@@ -716,8 +706,8 @@ export async function searchFoldSource(
   if (unavailable) {
     throw new SourceNotSearchedError(unavailable);
   }
-  const client = await getClientForSource(source);
-  if (!client) {
+  const backend = await getBackendForSource(source);
+  if (!backend) {
     throw new SourceNotSearchedError(
       "no Fold client could be built for this source -- its endpoint credential is missing or unreadable",
     );
@@ -725,8 +715,7 @@ export async function searchFoldSource(
   const slug = foldSourceSlug(source);
   // Durable UUID wins so a Fold-side rename cannot silently break recall.
   // Legacy discovered rows may still have only the slug.
-  const foldProject = foldSourceProjectRef(source);
-  if (!foldProject) {
+  if (backend.kind === "fold" && !foldSourceProjectRef(source)) {
     throw new SourceNotSearchedError("the source carries no Fold project id or slug to search");
   }
 
@@ -744,47 +733,50 @@ export async function searchFoldSource(
     searchParams.before = foldBefore;
   }
 
-  const { results } = await client.search(foldProject, searchParams, gateOpts);
-  const mapped = results.map((r: FoldSearchResult): UnifiedResult => {
-    const filePath = (r.metadata?.file_path as string) ?? "";
+  const hits = await backend.search(searchParams, gateOpts);
+  const mapped = hits.map((hit: SourceHit): UnifiedResult => {
+    const filePath = hit.filePath ?? "";
+    const lines = foldLineRange({ line_start: hit.lineStart, line_end: hit.lineEnd });
     // Non-file memories fall back to the title but keep any line span Fold
     // returned, so a ranged hit is never silently flattened.
-    const path = filePath ? `${filePath}${foldLineRange(r)}` : r.title ? `${r.title}${foldLineRange(r)}` : "";
-    const snippet = truncate(r.content || r.snippet || r.title || "", FOLD_SNIPPET_LENGTH);
+    const path = filePath ? `${filePath}${lines}` : hit.title ? `${hit.title}${lines}` : "";
+    const snippet = truncate(hit.text || hit.title || "", FOLD_SNIPPET_LENGTH);
 
     // Same-file sibling sections the server grouped under this best hit
     // (Fold >= 0.5.24). Don't dedupe them away -- surface each span so the
     // agent knows the file matched in several places and can read them
-    // directly. Field is absent on older servers, so this is a safe no-op.
-    const sections = (r.related_sections ?? [])
+    // directly. A server that groups nothing sends none, so this is a safe no-op.
+    const sections = hit.sections
       .map((s) => {
-        const sectionSnippet = truncate(s.snippet || s.content || "", 80);
+        const sectionSnippet = truncate(s.text, 80);
         return {
-          range: foldLineRange(s) || (s.title ? `(${truncate(s.title, 40)})` : ""),
-          score: s.combined_score ?? s.score,
+          range:
+            foldLineRange({ line_start: s.lineStart, line_end: s.lineEnd }) ||
+            (s.title ? `(${truncate(s.title, 40)})` : ""),
+          score: s.score,
           ...(sectionSnippet ? { snippet: sectionSnippet } : {}),
         };
       })
       .filter((s) => s.range);
 
-    const sectionTitles = (r.related_sections ?? [])
+    const sectionTitles = hit.sections
       .map((s) => s.title?.trim() ?? "")
       .filter((title): title is string => title.length > 0);
     return {
       provider: `fold:${slug}`,
-      score: r.combined_score ?? r.score,
+      score: hit.score,
       path,
       snippet,
       ...(filePath ? { filePath } : {}),
-      ...(r.line_start != null ? { lineStart: r.line_start } : {}),
-      ...(r.line_end != null ? { lineEnd: r.line_end } : {}),
+      ...(hit.lineStart != null ? { lineStart: hit.lineStart } : {}),
+      ...(hit.lineEnd != null ? { lineEnd: hit.lineEnd } : {}),
       ...(sections.length > 0 ? { sections } : {}),
       rank: {
-        ...(r.title ? { title: r.title } : {}),
-        description: r.content || r.snippet || "",
-        ...(r.created_at ? { createdAt: r.created_at } : {}),
+        ...(hit.title ? { title: hit.title } : {}),
+        description: hit.text,
+        ...(hit.createdAt ? { createdAt: hit.createdAt } : {}),
         ...(sectionTitles.length > 0 ? { sectionTitles } : {}),
-        ...(r.source ? { origin: r.source } : {}),
+        ...(hit.origin ? { origin: hit.origin } : {}),
       },
     };
   });
