@@ -1,7 +1,7 @@
 ---
 name: ui-teams
-description: "The Teams page (/manage/teams) and a team's own page under it, with the chart, Members and Projects tabs: named groups of agents, each with a role, drawn as an org chart. Load when the operator asks how to make a team, add or remove a member, set a role, title or who reports to whom, why an agent cannot be added or shows Not in this project, or what a team is for."
-tags: [teams, team, org-chart, chart, hierarchy, members, member, members-tab, projects-tab, role, manager, worker, specialist, title, reports-to, who-reports-to-whom, new-team, add-member, remove-member, delete-team, about-this-team, add-to-project, not-in-project, missing, sandboxed, customer-facing, advisory]
+description: "The Teams page (/manage/teams), a list of teams, and a team's own page under it: its members as rows beside a small chart of who reports to whom, edited in sheets with Save, and its Projects tab. Named groups of agents, each with a role. Load when the operator asks how to make a team, add or remove a member, set a role, title or who reports to whom, why an agent cannot be added or shows Not in a project, how to add a team's agents to a project, or what a team is for."
+tags: [teams, team, list, chart, hierarchy, members, member, projects-tab, role, manager, worker, specialist, other-role, title, reports-to, who-reports-to-whom, new-team, edit-team, add-member, edit-member, remove-member, delete-team, sheet, save, cancel, add-to-project, add-agents-to-project, not-in-project, missing, sandboxed, customer-facing, advisory]
 parent: ui-manage
 metadata:
   player-one:
@@ -11,31 +11,30 @@ disable-model-invocation: true
 
 # Teams (/manage/teams)
 
-A team is a named group of agents, each with a role in it, drawn as an org chart. It is advice to the system and never a rule: a team needs no manager, the chart is not a chain of command, a role guides the agent that holds it without binding it, and **Reports to** only decides where a card is drawn. Talk to the operator about "your teams" and who does what in them, not ids.
+A team is a named group of agents, each with a role in it. It is advice to the system and never a rule: a team needs no manager, the chart is not a chain of command, a role guides the agent that holds it without binding it, and **Reports to** only decides where a member sits in the chart. Talk to the operator about "your teams" and who does what in them, not ids.
 
 - **The team** has a **Name**, a one-line **Summary** and a fuller **Description** (the work it takes on and how its members share it).
-- **A member** is an agent in the team, with its **Role** (manager, worker and specialist are suggested; any text up to 40 characters is allowed, and a cleared role reads "worker" again), a **Title** (a short name for what it does here, such as "Legal reviewer"), a one-line **Summary**, a fuller **Description** (when to use it) and **Reports to**. These say what the agent is for in this team. What the agent is in general stays on its own page.
+- **A member** is an agent in the team, with its **Role** (Manager, Worker, Specialist, or Other with any text up to 40 characters), a **Title** (a short name for what it does here, such as "Legal reviewer"), a one-line **Summary**, a fuller **Description** (when to use it) and **Reports to**. These say what the agent is for in this team. What the agent is in general stays on its own page.
 - **An agent can be in several teams**, with a different role in each, and the main agent can be a member like any other. Sandboxed agents, customer-facing agents (profile public) and the two system agents, for memory and for relays, cannot be members.
-- **A team belongs to projects** the way agents and contact lists do, to one or to several. A member need not be in the team's project: the page warns where one is not, and offers **Add to project**.
+- **A team belongs to projects** the way agents and contact lists do, to one or to several. Putting a team in a project does not put its members' agents there: the team's page names the members outside the selected project and adds them with one press.
 - **Other things are also called a team**: the helper chats a job starts (the `ui-jobs` skill) and a chat shared with other installations, a team room (the `ui-sharing` skill). They have their own pages.
 
 ## Where things are
 
 | Route | What it is |
 |---|---|
-| `/manage/teams` | The Teams page: **Manage > Teams** in the sidebar, right after Agents. The teams in the project selected in the sidebar's project row, each drawn as a chart; in **All projects**, or with Projects switched off, every team. |
-| `/manage/teams/<teamId>` | A team's own page, on its first tab, labelled with the team's name: the chart, then **About this team**. |
-| `/manage/teams/<teamId>/members` | The **Members** tab. |
+| `/manage/teams` | The Teams page: **Manage > Teams** in the sidebar, right after Agents. One row a team, for the project selected in the sidebar's project row; in **All projects**, or with Projects switched off, every team. |
+| `/manage/teams/<teamId>` | A team's own page, on its first tab, labelled with the team's name: the team, then its members and the chart. |
 | `/manage/teams/<teamId>/projects` | The **Projects** tab, present only when Projects is on. |
 | `/project/manage/team` | **Resources > Teams** on the Manage Project page: which teams the selected project can use (the `ui-projects` skill). It needs a project selected; in **All projects** the Project pages are not there. |
 
-An unknown tab segment, and `/projects` with Projects off, open the chart. Switching project in the sidebar while on a team's page takes the operator to the Dashboard, since the team may not be in the new project; on the Teams page the list refreshes in place.
+An unknown tab segment, `/members` (where the members used to have a tab of their own, so old links still work) and `/projects` with Projects off open the first tab. Switching project in the sidebar while on a team's page takes the operator to the Dashboard, since the team may not be in the new project; on the Teams page the list refreshes in place.
 
 ## The Teams page
 
-Each team is a section: its name (a link to its page), its summary and member count, its chart, and **Open**, **Add member** and a **...** menu with **Open** and **Delete team**. A right-click on the name opens the same menu. **Explain more** beside the title asks this panel about teams.
+One row a team: its name, its summary, up to five member faces with "+N", the member count, and a **...** menu with **Open** and **Delete team** (a right-click on the row opens the same menu). Pressing the row opens the team. A row carries a warning when it applies: "2 not in Alpha Project" when members' agents are not in the selected project, "1 missing" when an agent no longer exists. In **All projects** a row names the team's projects instead, and nothing is checked. **Explain more** beside the title asks this panel about teams.
 
-**New team** (top right) asks for a **Name** and a one-line **Summary**, then **Create team**. The team is made in the project on screen (the Default Project when Projects is off) and opens on its Members tab, where its agents are added. In **All projects** the button is disabled with "Choose a project to create one", so a project has to be picked first. A refusal keeps what was typed and says why under the fields, marking the field it names.
+**New team** (top right) opens the team sheet (below); the team is made in the project on screen (the Default Project when Projects is off), and the sheet says so: "It will be in Alpha Project." **Create team** makes it and opens its page. In **All projects** the button is disabled with "Choose a project to create one", so a project has to be picked first.
 
 **Delete team** asks first: it deletes the team and what it says each member is for. The agents stay, with their chats and files, and so do any other teams they are in. It cannot be undone.
 
@@ -43,54 +42,75 @@ When the selected project has no teams but others do, the page says "No teams in
 
 ## A team's page
 
-A team's page has **Back to Teams**, then tabs (the team's name, **Members** with a count, and **Projects** when Projects is on) and a **Team actions** menu holding **Delete team**, after which the page returns to the list.
+A team's page has **Back to Teams**, then two tabs (the team's name, and **Projects** when Projects is on) and a **Team actions** menu holding **Delete team**, after which the page returns to the list.
 
-The first tab is the chart, then **About this team**: **Name**, **Summary** and **Description** (up to 4,000 characters), edited in place.
+The first tab, top to bottom:
 
-Two notes can sit above a tab's content. "This team is not in <project>, so its members are shown without the project's warnings" appears when the team is open under a project it is not in (a link from elsewhere, or the project just unticked on the Projects tab); the Projects tab is where to add it back. "This team has been deleted. What is shown here is how it was." appears when it is deleted while open. A team already on screen stays on screen through a failed refresh or a dropped connection; "Could not open this team" appears only when it never loaded.
+1. The team's name and summary, with **Edit team**.
+2. Its description, read only: three lines, then **Show more**. Then **Projects**: the projects the team is in, and **Change**, which opens the Projects tab.
+3. **Members**: a count, one line saying what the members are for, **Add member**, the project notice when it applies, then one row a member.
+4. **Chart**: a small panel beside the members on a wide screen, under them on a narrower one.
 
-## Reading the chart
+Two notes can sit on the first tab. "This team is not in <project>, so its members are not checked against it." appears when the team is open under a project it is not in (a link from elsewhere, or the project just unticked on the Projects tab), with a **Projects** button to put it back. "This team has been deleted. What is shown here is how it was." appears when it is deleted while open. A team already on screen stays on screen through a failed refresh or a dropped connection; "Could not open this team" appears only when it never loaded.
 
-Each member is a picture card: the agent's picture (a link to its page) with its name, a chip with its role (manager, worker and specialist capitalised, any other text as typed) and its title. Members who report to no one sit on the top row and every other member sits under the one it reports to. On a phone the same tree is indented rows. The chart follows the order members were added, and the page has no way to reorder them.
+## The members
 
-A right-click on a card offers **Open agent**, **Edit member** (the Members tab) and **Add to project** when it applies.
+A member's row shows its face, its name, its role as a chip (Manager, Worker and Specialist capitalised, any other role as typed), "Reports to <name>" when it reports to someone, then its title and summary. Pressing the row opens the member's sheet. Its **...** menu, and a right-click, hold **Edit member**, **Open agent**, **Add to <project>** when it applies, and **Remove from team**. Rows are in the order members were added, and the page has no way to reorder them.
 
-A card can say:
+A row can also say:
 
-- **Not in <project>** with **Add to project**: the agent is not in the project on screen. The member stays and nothing breaks; the warning advises adding the agent so it can take work there. **Add to project** does what the Manage Project page's Agents panel does, bringing the agent's main Memory Space and its own Workspace with it, and a sandboxed agent first asks **Confirm this project change**.
-- **Missing** with "This agent no longer exists.": the agent's files are gone without it being deleted (deleting an agent takes it out of its teams at once). Remove it with the cross on the Members tab; the runtime also drops such members the next time it starts.
-- A neutral card while the agents are still loading, never Missing.
+- **Not in <project>** with **Add**: the agent is not in the project selected in the sidebar. **Add** adds that one agent.
+- **Missing** with "This agent no longer exists.": the agent's files are gone without it being deleted (deleting an agent takes it out of its teams at once). Remove it with the row's menu or the sheet's **Remove from team**; the runtime also drops such members the next time it starts.
+- Nothing about the project, and no Missing, while the agents are still loading.
 
-The Not in warnings follow the project selected in the sidebar, so switching project changes which members carry one. With **All projects** or Projects off there is nothing to compare against, so none show.
+**Add member** opens the member sheet with an **Agent** field, the searchable agent picker. It leaves out agents already in the team, sandboxed agents and the memory and relay system agents. A customer-facing agent that is not sandboxed is offered but refused, and the sheet shows the reason. When Add member cannot be used, the reason is written under it: "A team holds at most 50 members.", "Every agent that can join is already in this team.", "Loading the agents…" or "The agents could not be loaded. Reload the page to try again."
 
-## The Members tab
+**Removing a member** asks first, from the row's menu or the sheet's foot: what the agent is for in this team goes with it, anyone who reports to it then reports to no one, and the agent itself stays. Focus moves to the member now in its place, or to Add member.
 
-**Add member** opens the agent picker (searchable) and adds the chosen agent at once, as a worker, last in the list. There is no Save. The picker leaves out agents already in the team, sandboxed agents and the memory and relay system agents. A customer-facing agent that is not sandboxed is offered but refused, and the reason appears as a message on screen. When Add member cannot be used, the reason is written under it: "A team holds at most 50 members.", "Every agent that can join is already in this team.", "Loading the agents…" or "The agents could not be loaded. Reload the page to try again."
+## The chart
 
-Each member has a card with:
+The chart shows who reports to whom, which the list cannot, and nothing else: no warnings, buttons or menus. Members who report to no one sit on the top row and every other member sits under the one it reports to; on a phone the same tree is indented lines. Each member is a small face with its name and role, and pressing one opens the same sheet its row opens. When no one reports to anyone the panel says "No one reports to anyone yet. Open a member and set Reports to." A team with no members has no chart.
 
-- **The cross** (remove from the team). It asks first: what the agent is for in this team goes with it, anyone who reports to it then reports to no one, and the agent itself stays. Focus moves to the member now in its place, or to Add member.
-- **Role** (suggests manager, worker, specialist; any text), **Title**, **Summary** and **Description**.
-- **Reports to**: **No one**, or another member. The picker leaves out the member itself and everyone below it in the chart, since either would close a loop, and the runtime refuses a loop with a sentence saying so.
+## Editing: the two sheets
 
-## The Projects tab
+Text is changed in a sheet and written with a button; who is in the team, and in a project, changes at once.
 
-Every project is a tick, and a team can be in several. A tick applies at once. The heading reads "Projects where team 'X' appears", and unticking its last project moves the team to the Default Project. A long list has a search box and an **All / Assigned / Not assigned** filter.
+- **The team sheet**, from **New team** or **Edit team**: **Name**, **Summary** and **Description**. The button reads **Create team** or **Save**.
+- **The member sheet**, from **Add member**, a row or the chart: adding, the **Agent** first; editing, the agent's face and an **Open agent** link. Then **Role**, **Title**, **Reports to**, **Summary** and **Description**. Editing, **Remove from team** sits at the left of the foot. The button reads **Add member** or **Save**.
 
-## How fields save
+**Role** is four words, always all on screen whatever the member's role is now: **Manager**, **Worker**, **Specialist** and **Other**. One press chooses one, so a worker becomes a manager in one press. **Other** shows a field for any other word, stored as typed; while it is empty the sheet says "Give the role a name, or choose one above." and cannot be saved. A new member starts as a Worker. A role stored as one of the three in another case, "Manager" say, reads as that word and is left as it is unless it is changed. A member whose role is manager may change the team with the assistant's tools; otherwise a role only guides.
 
-Every text field applies when the person leaves it (Enter does the same; in a Description, Ctrl or Cmd with Enter) and Escape puts back the saved value. A field that was only focused and left writes nothing. A refusal keeps what was typed, marks the field and shows the runtime's sentence under it. Text typed while a save is on its way is kept and saved the next time the field is left. The field then shows what was stored, which can differ from what was typed: a cleared role reads "worker".
+**Reports to** is **No one** or another member. The picker leaves out the member itself and everyone below it in the chart, since either would close a loop, and the runtime refuses a loop with a sentence saying so.
+
+**Save** is off until something has changed (and, adding, until an agent is chosen); it writes only what changed, in one go. When it is done the sheet closes and the page shows the change. **Cancel**, the cross and Escape close the sheet and write nothing; a press outside does not close a sheet holding unsaved text. There is no undo after Save: open the sheet and change it back. A refusal keeps the sheet open with everything typed and shows the runtime's sentence, under the field it names, or above the buttons when it names none (a reporting loop, an agent that cannot be a member, a team that has gone); Save can be pressed again. While a sheet is open the page still updates live and the sheet keeps what was typed. If the member being edited leaves the team meanwhile, the sheet closes and says so.
 
 Fields stop taking text at the limit: name 80 characters, role 40, title 80, summary 200, description 4,000 (team and member alike), and at most 50 members in a team.
 
-The page updates live when a team changes, so a change made elsewhere appears without a reload; a field being typed in keeps its text.
+## Projects, and the members' agents
+
+Two facts, kept apart:
+
+1. **The team's projects**: shown as chips on the first tab and changed on the Projects tab.
+2. **Whether each member's agent is in the project** selected in the sidebar. Only the selected project is checked, by name: "6 of 6 in Alpha Project", "4 of 6 in Alpha Project".
+
+When members' agents are not in it, one notice above the rows says who, why it matters and what adding brings: "Helper and Legal are not in Alpha Project, so work placed there leaves them out. Adding an agent brings its main Memory Space and its own Workspace." More than three are counted, not named. Its button adds them all in one go: **Add Helper to Alpha Project**, **Add both to Alpha Project** or **Add 3 agents to Alpha Project**. The row's **Add**, and its menu, add one. Adding does what the Manage Project page's Agents panel does, and a sandboxed agent first asks **Confirm this project change**. It is undone where an agent's projects are always changed: the agent's Projects tab, or the Manage Project page's Agents panel.
+
+In **All projects** nothing is checked: the count reads "6 members" and the page says "Select a project in the sidebar to see which members are in it." With Projects off there are no chips, no Projects tab and no checks.
+
+## The Projects tab
+
+Every project is a tick, and a team can be in several. A tick applies at once. The heading reads "Projects this team works in", with "Tick a project to make the team available there. Its members' agents are added to a project separately." Unticking its last project moves the team to the Default Project. A long list has a search box and an **All / Assigned / Not assigned** filter.
+
+The page updates live when a team changes, so a change made elsewhere appears without a reload.
 
 ## What people ask
 
-- **"How do I add someone?"** On the team's Members tab (or **Add member** on the Teams page), choose the agent. It joins as a worker; then set its role, title and who it reports to. A new team opens on that tab.
+- **"How do I add someone?"** On the team's page, **Add member**: choose the agent, set its role, title and who it reports to, then **Add member**. A new team opens on its page, ready for that.
+- **"How do I change a role?"** Press the member's row, choose the word under **Role**, then **Save**.
 - **"Why can't I add this agent?"** The picker does not offer an agent that is already a member, a sandboxed agent, or the memory and relay system agents. A customer-facing agent (profile public) is offered and refused: it serves the public, not team mates. If Add member itself is greyed out, the sentence under it says why.
-- **"What does Reports to do?"** It draws the member under the one it names, and that is all: no one is made a manager, and nothing about what either agent may do changes. Leaving it at **No one** puts the member on the top row. Removing the member someone reports to moves those members to the top row.
-- **"Why does it say Not in this project?"** The member's agent is not in the project selected in the sidebar. Nothing is blocked; **Add to project** puts it there, and switching to a project the agent is in clears the warning.
+- **"What does Reports to do?"** It puts the member under the one it names in the chart, and that is all: no one is made a manager, and nothing about what either agent may do changes. Leaving it at **No one** puts the member on the top row. Removing the member someone reports to moves those members to the top row.
+- **"Why does it say Not in Alpha Project?"** The member's agent is not in the project selected in the sidebar, so work placed there leaves it out. Nothing is blocked; **Add** puts the agent there, and the notice adds every such agent at once.
+- **"I added the team to a project; why are its agents not there?"** Putting a team in a project does not add its agents, because adding an agent brings its Memory Space and Workspace with it. Select that project, open the team and use the notice's button.
 - **"Does the manager run the team?"** No. A role is a hint, not an instruction: it says what the member is for, and nothing makes the agent or anyone else follow it. A team needs no manager.
 - **"I cannot find my team."** The list follows the selected project: look under **All projects**, or on the team's Projects tab to see which projects it is in. The Manage Project page's Teams section adds an existing team to the selected project.
 - **"What happens to the agents if I delete a team?"** Nothing: they stay with their chats and files, and keep any other team they are in.

@@ -42,7 +42,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 | `/manage/contacts` | Manage > Contacts | none | The contacts directory. |
 | `/manage/flows` | Dashboard > Flows | none | Every flow, grouped by what needs attention, with what starts it and its recent runs; tabs for runs, providers and configs. |
 | `/manage/memories` | Manage > Memories | none | Memory Spaces: browse, edit and delete what agents saved. |
-| `/manage/teams` | Manage > Teams | none | The teams in the project on screen (every team in All projects or with Projects off), each drawn as an org chart, with New team and Add member. |
+| `/manage/teams` | Manage > Teams | none | The teams in the project on screen (every team in All projects or with Projects off), one row a team, with New team. |
 | `/project` | Manage > Project | `projects` and `concreteProject` | The selected project: its details, members and resources. |
 | `/workspaces` | Manage > Files | none | Workspaces: browse and edit files, upload, and connect cloud storage. |
 
@@ -170,8 +170,8 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/manage/flows/runs` | A tab on the Flows page. | Every flow run, live ones first. |
 | `/manage/memories/:slug` | A Memory Space card on the Memories page. | One Memory Space, on its Readme tab. |
 | `/manage/memories/:slug/:tab` | A tab inside one Memory Space. | One tab of a Memory Space: `read`, `write`, `files`, `fold`, `access`, `sleep` and, when Projects is on, `projects`. |
-| `/manage/teams/:teamId` | A team's name, its Open button or Open in its menu on the Teams page. | One team, on its first tab, labelled with the team's name: its chart and what the team is for. |
-| `/manage/teams/:teamId/:tab` | A tab on a team's page; New team opens the new team on `members`, and Edit member on a chart card does too. | One tab of a team's page: `members` (each member's role, title, notes and whom it reports to, Add member, Remove) or, when Projects is on, `projects` (the projects the team is in). Any other segment, and `projects` with Projects off, goes to the team's chart. |
+| `/manage/teams/:teamId` | A team's row, or Open in its menu, on the Teams page; New team opens the new team here. | One team, on its first tab, labelled with the team's name: the team with Edit team, its description and projects, its members as rows with Add member, and a small read-only chart beside them. The team and its members are edited in sheets. |
+| `/manage/teams/:teamId/:tab` | The Projects tab on a team's page, or Change beside the team's projects. | `projects`, when Projects is on: the projects the team is in. Any other segment, `members` (the old Members tab) included, and `projects` with Projects off, goes to the team's first tab. |
 | `/project/*` | A tab on Manage > Project. | The project tabs. `/project` is Overview; the rest are `/project/agents`, `/project/automations` with `flows` and `scheduled-tasks` under it, `/project/manage` (Resources: contact lists) with `team` (Teams) and `skills` under it, `/project/knowledge` with `workspaces` and `fold-sources` under it, `/project/instructions` and `/project/advanced`. |
 | `/search` | The search box in the header. | Cross-index search over jobs, agents, chats and files. |
 | `/test-bootstrap` | By URL only. It renders outside the app shell, so there is no menu or header. | The first-run bootstrap chat, rendered outside the app shell. |

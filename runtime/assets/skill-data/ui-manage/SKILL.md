@@ -18,7 +18,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Page | Skill | For |
 |---|---|---|
 | Agents (`/agents`) | the `ui-agents` skill | the agent gallery in the global project scope; tags, counts, and concrete-project agent creation |
-| Teams (`/manage/teams`) | the `ui-teams` skill | named groups of agents, each with a role, drawn as org charts in the selected project; a team's own page with its chart, Members and Projects tabs |
+| Teams (`/manage/teams`) | the `ui-teams` skill | named groups of agents, each with a role: one row a team in the selected project; a team's own page with its members, a small chart of who reports to whom, sheets to edit them, and a Projects tab |
 | Project (`/project`) | the `ui-projects` skill | the selected concrete project: overview, agents, automations, resources, knowledge, instructions, advanced; hidden in All projects |
 | Memories (`/manage/memories`) | the `ui-memories` skill | saved long-term memories and per-agent memory |
 | Workspaces (`/workspaces`) | the `ui-workspaces` skill | workspaces, files, cloud sync and their Fold identity |
