@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
+import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { formatErrorMessage } from "../../infra/errors.js";
@@ -360,6 +361,8 @@ async function createTeamChatSession(params: {
   deviceDenial?: string;
   /** The model and effort `action=start` named for this new session, already checked. */
   pin?: TeamChatSessionPin;
+  /** Its own compaction settings, already checked; written as the agent's with its parentage. */
+  compaction?: CompactionSettings;
   /** What the starter called this chat and what it said it is for, already trimmed. */
   identity?: TeamChatSessionIdentity;
   /** The files, texts, skills and tools `start` named, already validated; pinned to the new session below. */
@@ -497,6 +500,11 @@ async function createTeamChatSession(params: {
         // Or Auto: the first turn asks the decision model and pins its answer.
         // Refused (and so rolled back) while no decision model can answer.
         ...(params.pin?.auto ? { autoModel: true } : {}),
+        // Its compaction settings, as the agent's, by the one writer
+        // (session-compaction-strategies, task 5.3): a manager's long-lived
+        // worker can start with idle on. Written before its first message, and
+        // a refusal rolls the session back with the rest.
+        ...(params.compaction ? { compaction: params.compaction, initiatedBy: "agent" } : {}),
         // What this chat is for, on the same call that records the parentage,
         // so it is unwound with the session if anything here is refused.
         ...(params.identity?.description ? { description: params.identity.description } : {}),
@@ -648,6 +656,8 @@ export async function startTeamChatExchange(params: {
   /** Only read on first contact, which is the call that creates the session. */
   pin?: TeamChatSessionPin;
   /** Only read on first contact, for the same reason as `pin`. */
+  compaction?: CompactionSettings;
+  /** Only read on first contact, for the same reason as `pin`. */
   identity?: TeamChatSessionIdentity;
   /** Only read on first contact, for the same reason as `pin`. */
   handOver?: SessionHandOver;
@@ -704,6 +714,7 @@ export async function startTeamChatExchange(params: {
             oriented,
             deps: params.deps,
             pin: params.pin,
+            ...(params.compaction ? { compaction: params.compaction } : {}),
             identity: params.identity,
             handOver: params.handOver,
             cfg: params.context.cfg,

@@ -325,3 +325,59 @@ describe("sessions_spawn passes the spawner's title and description to both runt
     );
   });
 });
+
+// A sub-agent can be created with its compaction settings, idle included
+// (session-compaction-strategies, task 5.3): the tool checks them by the
+// writer's own applier and hands them to the spawn, which writes them before
+// the child's first turn (subagent-spawn.compaction.test.ts).
+describe("sessions_spawn takes the new session's compaction settings", () => {
+  beforeEach(() => {
+    hoisted.spawnSubagentDirectMock.mockReset().mockResolvedValue({ status: "accepted" });
+    hoisted.spawnAcpDirectMock.mockReset().mockResolvedValue({ status: "accepted" });
+  });
+
+  it("hands checked settings to the subagent spawn", async () => {
+    const tool = createSessionsSpawnTool({ agentSessionKey: "agent:main:main" });
+    await tool.execute("call-compaction", {
+      task: "Watch the queue",
+      taskType: "general",
+      compaction: { idle: { enabled: true }, trigger: { percent: 70 } },
+    });
+    expect(hoisted.spawnSubagentDirectMock).toHaveBeenCalledWith(
+      expect.objectContaining({ compaction: { trigger: { percent: 70 }, idle: { enabled: true } } }),
+      expect.anything(),
+    );
+  });
+
+  it("refuses a value out of range and spawns nothing", async () => {
+    const tool = createSessionsSpawnTool({ agentSessionKey: "agent:main:main" });
+    const result = await tool.execute("call-compaction-bad", {
+      task: "Watch the queue",
+      taskType: "general",
+      compaction: { trigger: "sometimes" },
+    });
+    expect(result.details).toMatchObject({ status: "error" });
+    expect((result.details as { error?: string }).error).toContain("compaction.trigger");
+    expect(hoisted.spawnSubagentDirectMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses them for an ACP harness, which compacts its own context", async () => {
+    const tool = createSessionsSpawnTool({ agentSessionKey: "agent:main:main" });
+    const result = await tool.execute("call-compaction-acp", {
+      task: "Watch the queue",
+      taskType: "general",
+      runtime: "acp",
+      compaction: { idle: { enabled: true } },
+    });
+    expect(result.details).toMatchObject({ status: "error" });
+    expect(hoisted.spawnAcpDirectMock).not.toHaveBeenCalled();
+  });
+
+  it("describes idle in the schema an agent reads", () => {
+    const schema = createSessionsSpawnTool().parameters as {
+      properties?: { compaction?: { description?: string; properties?: { idle?: { description?: string } } } };
+    };
+    expect(schema.properties?.compaction?.description).toContain("before its first turn");
+    expect(schema.properties?.compaction?.properties?.idle?.description).toContain("prompt cache");
+  });
+});

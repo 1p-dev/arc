@@ -584,6 +584,7 @@ function createGatewaySubagentRuntime(options?: {
           thinking: params.thinking,
           ...(params.autoModel ? { autoModel: true as const } : {}),
           routeRole: params.routeRole,
+          ...(params.compaction ? { compaction: params.compaction } : {}),
           mode: "run",
           cleanup: params.cleanup ?? "keep",
           expectsCompletionMessage: params.expectsCompletionMessage,

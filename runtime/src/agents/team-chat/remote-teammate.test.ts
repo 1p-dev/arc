@@ -287,9 +287,9 @@ describe("a teammate message to an agent on another instance", () => {
   });
 
   // Arc: pinned files and texts, kept skills and loaded tools are read and
-  // loaded on this instance. Handed to an agent on another one they would be
-  // dropped in silence.
-  for (const handOver of ["pinnedFiles", "pinnedText", "skills", "tools"]) {
+  // loaded on this instance, and compaction settings are written on a row
+  // here. Handed to an agent on another one they would be dropped in silence.
+  for (const handOver of ["pinnedFiles", "pinnedText", "skills", "tools", "compaction"]) {
     it(`refuses a remote start that hands over ${handOver}, and nothing leaves`, async () => {
       const answer = await answerRemoteTeammateAction({
         action: "start",

@@ -5,6 +5,7 @@ import { createAgentChatRuntime } from "../team-chat/runtime.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
+import { compactionSettingsParameter } from "./compaction-settings-param.js";
 
 const TeammateToolSchema = Type.Object({
   action: Type.Union([Type.Literal("start"), Type.Literal("send"), Type.Literal("wait")]),
@@ -126,6 +127,7 @@ const TeammateToolSchema = Type.Object({
       },
     ),
   ),
+  compaction: compactionSettingsParameter("start only."),
   arcTeam: Type.Optional(
     Type.String({
       minLength: 1,

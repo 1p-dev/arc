@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
+import type { CompactionSettings } from "../../config/compaction-settings.js";
 import { callGateway } from "../../gateway/call.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
@@ -23,6 +24,7 @@ import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
+import { readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { claimLabelFromHolder, planLabelTakeover } from "./label-takeover.js";
@@ -56,6 +58,7 @@ const NON_START_FIELD_REFUSALS: Record<
   | "model"
   | "effort"
   | "auto"
+  | "compaction"
   | "title"
   | "description"
   | "pinnedFiles"
@@ -82,6 +85,8 @@ const NON_START_FIELD_REFUSALS: Record<
     `${action} does not accept auto. Auto chooses the model of a chat action=start creates, from its first message; a running session changes its own model with models(action=switch).`,
   effort: (action) =>
     `${action} does not accept effort. An effort level is chosen by action=start, on the session it creates; a running session changes its own with models(action=switch).`,
+  compaction: (action) =>
+    `${action} does not accept compaction. Compaction settings are given by action=start, for the session it creates.`,
   title: (action) =>
     `${action} does not accept title. A title names the chat action=start creates; rename an existing chat from the dashboard.`,
   description: (action) =>
@@ -280,6 +285,9 @@ export function createAgentChatRuntime(
     // `start` creates a session, so only `start` can carry a pin.
     let pin: TeamChatSessionPin | undefined;
     let handOver: SessionHandOver | undefined;
+    // Its compaction settings, checked here by the applier sessions.patch runs
+    // and written with its parentage, before its first turn.
+    let compaction: CompactionSettings | undefined;
     // The team the new session joins (arc) and its role.
     let arcPlace: { team?: string; role?: string } = {};
     if (action === "start") {
@@ -323,6 +331,11 @@ export function createAgentChatRuntime(
         // catalogues and two vocabularies -- the defect the inventory named.
         pin = { ...pin, model: namedModel };
       }
+      const readCompaction = readCompactionSettingsParam(args.compaction);
+      if (!readCompaction.ok) {
+        return jsonResult({ status: "error", error: readCompaction.message });
+      }
+      compaction = readCompaction.settings;
       // What the new session is handed, refused here by shape before anything
       // is created; the files and tools themselves are checked once its row
       // exists (`createTeamChatSession`).
@@ -482,6 +495,7 @@ export function createAgentChatRuntime(
         "model",
         "effort",
         "auto",
+        "compaction",
         "title",
         "description",
         "pinnedFiles",
@@ -541,6 +555,7 @@ export function createAgentChatRuntime(
       jobId,
       taskId,
       pin,
+      ...(compaction ? { compaction } : {}),
     });
     if (!started.ok) {
       return started.result;

@@ -6,6 +6,7 @@ import type { SpawnedToolContext } from "../spawned-context.js";
 import { SUBAGENT_SPAWN_MODES, spawnSubagentDirect } from "../subagent-spawn.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringParam, ToolInputError } from "./common.js";
+import { compactionSettingsParameter, readCompactionSettingsParam } from "./compaction-settings-param.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
 const SESSIONS_SPAWN_RUNTIMES = ["subagent", "acp"] as const;
@@ -93,6 +94,7 @@ const SessionsSpawnToolSchema = Type.Object({
   cleanup: optionalStringEnum(["delete", "keep"] as const),
   sandbox: optionalStringEnum(SESSIONS_SPAWN_SANDBOX_MODES),
   streamTo: optionalStringEnum(ACP_SPAWN_STREAM_TARGETS),
+  compaction: compactionSettingsParameter('runtime="subagent" only.'),
 
   // Inline attachments (snapshot-by-value).
   // NOTE: Attachment contents are redacted from transcript persistence by sanitizeToolCallInputs.
@@ -198,6 +200,18 @@ export function createSessionsSpawnTool(
         });
       }
 
+      // A harness over ACP keeps its own context and compacts it itself.
+      if (params.compaction !== undefined && runtime === "acp") {
+        return jsonResult({
+          status: "error",
+          error: "compaction is for runtime=subagent: an ACP harness compacts its own context. Remove compaction.",
+        });
+      }
+      const compaction = readCompactionSettingsParam(params.compaction);
+      if (!compaction.ok) {
+        return legacyResult({ status: "error", error: compaction.message });
+      }
+
       if (runtime === "acp") {
         if (Array.isArray(attachments) && attachments.length > 0) {
           return jsonResult({
@@ -247,6 +261,7 @@ export function createSessionsSpawnTool(
           model: modelOverride,
           routeRole,
           thinking: thinkingOverrideRaw,
+          ...(compaction.settings ? { compaction: compaction.settings } : {}),
           runTimeoutSeconds,
           thread,
           mode,

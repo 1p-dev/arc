@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readCompactionSettingsParam } from "../agents/tools/compaction-settings-param.js";
 import { validateSessionsPatchParams } from "../gateway/protocol/index.js";
 import {
   applyCompactionSettingsPatch,
@@ -10,9 +11,10 @@ import {
 } from "./compaction-settings.js";
 import { PlayerOneSchema } from "./zod-schema.js";
 
-describe("the shape's three checks agree", () => {
-  // The configuration (zod), sessions.patch (typebox) and the session's stored
-  // record (the readers) each check the same values, from the same ranges.
+describe("the shape's checks agree", () => {
+  // The configuration (zod), sessions.patch (typebox), the session's stored
+  // record (the readers) and a sub-agent's creation (the tools' parameter)
+  // each check the same values, from the same ranges.
   const cases: Array<{ field: "trigger" | "summary" | "idle"; value: unknown; valid: boolean }> = [
     { field: "trigger", value: "full", valid: true },
     { field: "trigger", value: { percent: 1 }, valid: true },
@@ -42,8 +44,14 @@ describe("the shape's three checks agree", () => {
     const inConfig = PlayerOneSchema.safeParse({ agents: { defaults: { compaction: { [field]: value } } } }).success;
     const inPatch = validateSessionsPatchParams({ key: "agent:main:main", compaction: { [field]: value } });
     const onRecord = readers[field](value) !== undefined;
+    const atCreation = readCompactionSettingsParam({ [field]: value }).ok;
 
-    expect({ inConfig, inPatch, onRecord }).toEqual({ inConfig: valid, inPatch: valid, onRecord: valid });
+    expect({ inConfig, inPatch, onRecord, atCreation }).toEqual({
+      inConfig: valid,
+      inPatch: valid,
+      onRecord: valid,
+      atCreation: valid,
+    });
   });
 });
 

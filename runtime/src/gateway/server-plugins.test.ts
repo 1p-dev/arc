@@ -427,6 +427,25 @@ describe("loadGatewayPlugins", () => {
     );
   });
 
+  test("carries the compaction settings a spawner named through to the spawn", async () => {
+    // A job's long-lived worker can be created with idle on (session
+    // compaction strategies, task 5.3); the spawn writes them before its first
+    // turn (agents/subagent-spawn.compaction.test.ts).
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    await runtime.spawn({
+      requesterSessionKey: "agent:coordinator:subagent:job-1",
+      task: "Do the job",
+      agentId: "worker",
+      sessionKey: "agent:worker:subagent:job-1-task-1",
+      compaction: { idle: { enabled: true } },
+    });
+
+    expect(spawnSubagentDirect).toHaveBeenCalledWith(
+      expect.objectContaining({ compaction: { idle: { enabled: true } } }),
+      { agentSessionKey: "agent:coordinator:subagent:job-1" },
+    );
+  });
+
   test("hands the spawning turn's device facts to the spawn, so a denied turn's worker is stamped", async () => {
     const runtime = await createSubagentRuntime(serverPluginsModule);
     const requesterDeviceTurn = {

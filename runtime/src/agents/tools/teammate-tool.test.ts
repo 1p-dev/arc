@@ -79,6 +79,20 @@ describe("teammate tool", () => {
     expect(schema.properties?.message?.description).not.toContain("acknowledgement");
   });
 
+  it("offers start the new session's compaction settings, and says what idle does", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const compaction = (
+      tool.parameters as {
+        properties?: { compaction?: { description?: string; properties?: Record<string, { description?: string }> } };
+      }
+    ).properties?.compaction;
+
+    expect(compaction?.description).toMatch(/^start only\. /);
+    expect(Object.keys(compaction?.properties ?? {})).toEqual(["trigger", "summary", "idle"]);
+    expect(compaction?.properties?.idle?.description).toContain("just before the provider's prompt cache");
+    expect(compaction?.properties?.idle?.description).toContain("long-lived worker");
+  });
+
   // A start with no agentId is placed (`team-chat/runtime.placement.test.ts`),
   // so the tool no longer refuses it; send still needs its target.
   it("leaves agentId optional on start, and describes the placement that takes its place", () => {
@@ -160,15 +174,17 @@ describe("teammate tool", () => {
   // Every session that has the tool pays for this text on every call, so it
   // stays short: it was 5,368 characters before it was cut. A new parameter may
   // need the ceiling raised; a longer sentence for an old one should not.
-  // Raised from 4,000 for team and among (core Teams' placement, 2026-11-11).
-  it("sends the model at most 4,550 characters of description, the tool's and its parameters' together", () => {
+  // Raised from 4,000 for team and among (core Teams' placement, 2026-11-11),
+  // and from 4,550 for compaction (session compaction strategies, task 5.3,
+  // 2026-11-13), whose three fields carry about 450 characters more of their own.
+  it("sends the model at most 4,650 characters of description, the tool's and its parameters' together", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
     const total = Object.values(props).reduce(
       (sum, prop) => sum + (prop.description?.length ?? 0),
       tool.description.length,
     );
-    expect(total).toBeLessThanOrEqual(4550);
+    expect(total).toBeLessThanOrEqual(4650);
   });
 
   it("advertises label targeting for send", () => {

@@ -10,6 +10,7 @@ import type {
   SessionOverrides,
 } from "../../agents/session-input/types.js";
 import type { OperatorDeviceTurn } from "../../agents/tools/policy/operator-devices.js";
+import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { ConnectionRuntime } from "../../connections/types.js";
 import type {
   EngramMemoryCoordinatorState,
@@ -130,6 +131,13 @@ export type SubagentSpawnParams = {
    */
   autoModel?: true;
   routeRole?: string;
+  /**
+   * The child's own compaction settings, in their one shape
+   * (`config/compaction-settings.ts`), written as the agent's before its first
+   * turn. A value the session's writer refuses fails the spawn, and no child
+   * is left.
+   */
+  compaction?: CompactionSettings;
   cleanup?: "delete" | "keep";
   expectsCompletionMessage?: boolean;
   suppressCompletionAnnounce?: boolean;

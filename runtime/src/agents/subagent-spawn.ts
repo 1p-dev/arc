@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import { formatThinkingLevels } from "../auto-reply/thinking.js";
 import { DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT, DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
+import type { CompactionSettings } from "../config/compaction-settings.js";
 import { loadConfig } from "../config/config.js";
 import { mergeSessionEntry, updateSessionStoreKeys } from "../config/sessions.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
@@ -94,6 +95,13 @@ export type SpawnSubagentParams = {
    * stand aside for it. Refused when no decision model can answer.
    */
   autoModel?: true;
+  /**
+   * The child's own compaction settings, in their one shape, already checked
+   * by the caller (`tools/compaction-settings-param.ts`). Written by
+   * `sessions.patch` as the agent's before its first turn; a refusal unwinds
+   * the child.
+   */
+  compaction?: CompactionSettings;
   runTimeoutSeconds?: number;
   thread?: boolean;
   mode?: SpawnSubagentMode;
@@ -800,6 +808,22 @@ export async function spawnSubagentDirect(
       };
     }
     modelApplied = true;
+  }
+  // Its compaction settings, by the one writer and as the agent's
+  // (session-compaction-strategies, task 5.3). A patch of its own, since
+  // `initiatedBy` on the first one would make an operator's configured
+  // `subagents.model` an agent's pin. Before the run, so the child's first turn
+  // already reads them; refused, the half-made child goes.
+  if (params.compaction) {
+    const compactionPatchError = await patchChildSession({ compaction: params.compaction, initiatedBy: "agent" });
+    if (compactionPatchError) {
+      await deleteHalfMadeChildSession(childSessionKey);
+      return {
+        status: "error",
+        error: compactionPatchError,
+        childSessionKey,
+      };
+    }
   }
   if (requestThreadBinding) {
     const bindResult = await ensureThreadBindingForSubagentSpawn({
