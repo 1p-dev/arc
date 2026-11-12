@@ -4,6 +4,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { initialCacheCallRoom, nextCacheCallRoom, selectCacheCallCut } from "./compaction-cache-cut.js";
 import { decodePlayerOneCompactionResponse } from "./compaction-prompt.js";
 import { detectContextOverflow } from "./context-overflow-detection.js";
+import type { PromptCacheLifetime } from "./pi-embedded-runner/prompt-cache-lifetime.js";
 import { withEphemeralModelContent } from "./pi-embedded-runner/trailing-model-context.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
 import { extractToolCallsFromAssistant } from "./tool-call-id.js";
@@ -194,6 +195,8 @@ export async function runCompactionCacheCall(params: {
   contextWindowTokens: number;
   instruction: string;
   estimatedInstructionTokens: number;
+  /** How long the route's cache keeps a request: how far back a cut may step and still be read from it. */
+  cacheLifetime: PromptCacheLifetime;
   signal: AbortSignal;
   now?: () => number;
 }): Promise<CompactionCacheCallResult> {
@@ -215,12 +218,14 @@ export async function runCompactionCacheCall(params: {
       contextWindowTokens: params.contextWindowTokens, // secret-scan-ok -- token count
       roomTokens,
       now: now(),
+      cacheLifetime: params.cacheLifetime,
       beforeIndex,
     });
     if (!cut.ok) {
       log.info(
         `evt=compaction_cache_call_declined reason=${cut.reason} attempt=${attempt} ` +
-          `room=${roomTokens} window=${params.contextWindowTokens} model=${model.provider}/${model.id}`,
+          `room=${roomTokens} window=${params.contextWindowTokens} cacheLifetime=${params.cacheLifetime} ` +
+          `model=${model.provider}/${model.id}`,
       );
       return { ok: false, reason: cut.reason, attempts: attempt - 1 };
     }
@@ -251,6 +256,8 @@ export async function runCompactionCacheCall(params: {
       `evt=compaction_cache_call_attempt attempt=${attempt} outcome=${outcome.kind}` +
         `${outcome.kind === "failed" ? ` reason=${outcome.reason}${outcome.shape ? ` ${outcome.shape}` : ""}` : ""} ` +
         `prefix=${cut.prefixTokens} room=${roomTokens} window=${params.contextWindowTokens} ` +
+        `expectedCache=${cut.expectedCache} requestAgeMs=${cut.requestAgeMs ?? "none"} ` +
+        `cacheLifetime=${params.cacheLifetime} ` +
         `cacheRead=${reply?.usage?.cacheRead ?? 0} cacheWrite=${reply?.usage?.cacheWrite ?? 0} ` +
         `input=${reply?.usage?.input ?? 0} output=${reply?.usage?.output ?? 0} ` +
         `stop=${reply?.stopReason ?? "none"} durationMs=${now() - startedAt} model=${model.provider}/${model.id}`,

@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { PromptCacheLifetime } from "./pi-embedded-runner/prompt-cache-lifetime.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "./usage.js";
 
 // Where the history is cut for a compaction call that reuses the turn's request
@@ -13,8 +14,18 @@ import { derivePromptTokens, normalizeUsage, type UsageLike } from "./usage.js";
 export const CACHE_CALL_REPLY_ROOM_TOKENS = 20_000; // secret-scan-ok -- token count
 /** An estimated size is taken as up to 40% wrong, on the side that cuts more. */
 export const CACHE_CALL_ESTIMATE_MARGIN = 1.4;
-/** A request older than this is not counted on to still be in the provider's cache. */
-export const CACHE_CALL_MAX_REQUEST_AGE_MS = 5 * 60_000;
+/** Where a route's cache lifetime is unknown, a request is counted on for five minutes, the shortest any known cache lasts. */
+export const CACHE_CALL_UNKNOWN_LIFETIME_AGE_MS = 5 * 60_000;
+/**
+ * The share of a known lifetime held back. It covers the seconds between
+ * choosing the cut and the provider looking the request up, and an expiry that
+ * is approximate. The age is already measured from before the request was sent:
+ * pi-ai stamps a reply before it sends its request. A twentieth stays inside
+ * idle's lead, a tenth of the lifetime and at least two minutes
+ * (private-repo/1p/plans/session-compaction-strategies/sections/06-idle.md),
+ * so a compaction idle starts at that lead is still counted on to read the cache.
+ */
+export const CACHE_CALL_LIFETIME_MARGIN = 0.05;
 /** Slack added when a refusal's own figures move the cut. */
 const REFUSAL_SLACK_TOKENS = 1_000; // secret-scan-ok -- token count
 
@@ -34,8 +45,27 @@ export type CacheCallCut =
       cutIndex: number;
       /** The provider's count of that earlier request, which is the size of everything before the cut. */
       prefixTokens: number;
+      /** Whether the call is expected to read the cache: "none" where the route caches nothing. */
+      expectedCache: "warm" | "none";
+      /** How long ago that earlier request was sent, where its reply has a time. */
+      requestAgeMs: number | undefined;
     }
   | { ok: false; reason: CacheCallCutRefusal };
+
+/**
+ * How old a measured request may be and still be counted on to be in the
+ * route's cache. Undefined where the route caches nothing: nothing is read
+ * either way, so no age is tested.
+ */
+export function cacheCallMaxRequestAgeMs(lifetime: PromptCacheLifetime): number | undefined {
+  if (lifetime === "none") {
+    return undefined;
+  }
+  if (lifetime === "unknown") {
+    return CACHE_CALL_UNKNOWN_LIFETIME_AGE_MS;
+  }
+  return lifetime * (1 - CACHE_CALL_LIFETIME_MARGIN);
+}
 
 type MeasuredRequest = { index: number; promptTokens: number; timestamp: number | undefined };
 
@@ -114,7 +144,8 @@ export function selectCacheCallCut(params: {
   contextWindowTokens: number;
   roomTokens: number;
   now: number;
-  maxRequestAgeMs?: number;
+  /** How long the route's cache keeps a request (prompt-cache-lifetime.ts). */
+  cacheLifetime: PromptCacheLifetime;
   beforeIndex?: number;
 }): CacheCallCut {
   const measured = measuredRequests(params.messages, params.model);
@@ -122,7 +153,7 @@ export function selectCacheCallCut(params: {
   if (!newest) {
     return { ok: false, reason: "no_measured_request" };
   }
-  const maxAgeMs = params.maxRequestAgeMs ?? CACHE_CALL_MAX_REQUEST_AGE_MS;
+  const maxAgeMs = cacheCallMaxRequestAgeMs(params.cacheLifetime);
   const limit = params.contextWindowTokens - Math.max(0, Math.ceil(params.roomTokens)); // secret-scan-ok -- token count
   for (let position = measured.length - 1; position >= 0; position -= 1) {
     const candidate = measured[position];
@@ -132,16 +163,24 @@ export function selectCacheCallCut(params: {
     if (candidate.promptTokens > limit) {
       continue;
     }
-    // The cache holds this request only if it was sent recently: an older cut
-    // would be read afresh, at more cost than the separate compactor's request.
-    if (candidate.timestamp === undefined || params.now - candidate.timestamp > maxAgeMs) {
+    const requestAgeMs = candidate.timestamp === undefined ? undefined : params.now - candidate.timestamp;
+    // The cache holds this request only while it is younger than the route's
+    // lifetime: an older cut would be read afresh, at more cost than the
+    // separate compactor's request. A route with no cache is read afresh either way.
+    if (maxAgeMs !== undefined && (requestAgeMs === undefined || requestAgeMs > maxAgeMs)) {
       return { ok: false, reason: "cache_cold" };
     }
     // A cut this far back summarizes little and keeps most of the conversation.
     if (candidate.promptTokens < newest.promptTokens * CACHE_CALL_MIN_SUMMARIZED_SHARE) {
       return { ok: false, reason: "cut_keeps_too_much" };
     }
-    return { ok: true, cutIndex: candidate.index, prefixTokens: candidate.promptTokens }; // secret-scan-ok -- token count
+    return {
+      ok: true,
+      cutIndex: candidate.index,
+      prefixTokens: candidate.promptTokens, // secret-scan-ok -- token count
+      expectedCache: maxAgeMs === undefined ? "none" : "warm",
+      requestAgeMs,
+    };
   }
   return { ok: false, reason: "no_request_leaves_room" };
 }

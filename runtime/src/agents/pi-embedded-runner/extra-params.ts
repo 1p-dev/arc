@@ -202,6 +202,8 @@ function createParallelToolCallsWrapper(baseStreamFn: StreamFn | undefined, enab
 /**
  * Apply extra params (like temperature) to an agent's streamFn.
  * Also applies verified provider-specific request wrappers, such as OpenRouter attribution.
+ * Returns the params the wrappers read, which is what each request asks for
+ * (its cache retention among them, for prompt-cache-lifetime.ts).
  *
  * @internal Exported for testing
  */
@@ -216,7 +218,7 @@ export function applyExtraParamsToAgent(
   workspaceDir?: string,
   toolPlan?: RunToolPlan,
   onToolPlanDrift?: (drift: RunToolPlanDrift) => void,
-): void {
+): Record<string, unknown> | undefined {
   const resolvedExtraParams = resolveExtraParams({
     cfg,
     provider,
@@ -392,4 +394,5 @@ export function applyExtraParamsToAgent(
   // runs after theirs: one prompt cache key per agent and model, not per chat,
   // so a new chat reuses the cache its agent's other chats wrote (#849).
   agent.streamFn = createAgentPromptCacheKeyWrapper(agent.streamFn, agentId);
+  return effectiveExtraParams;
 }

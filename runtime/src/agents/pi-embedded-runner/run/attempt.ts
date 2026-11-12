@@ -180,6 +180,7 @@ import { buildModelAliasLines } from "../model.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
 import { wrapStreamFnOutputAllowanceGuard } from "../output-allowance-guard.js";
 import { preparePinnedFiles } from "../pinned-files-context.js";
+import { resolvePromptCacheLifetime } from "../prompt-cache-lifetime.js";
 import { resolveOrdinaryAgentPromptResources } from "../prompt-resource-policy.js";
 import {
   resolveProviderFirstContentTimeoutMs,
@@ -3127,7 +3128,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
       // pi 0.82 renamed Agent.streamFn -> streamFunction; applyExtraParamsToAgent
       // still mutates a structural `streamFn` slot, so bridge it with accessors.
-      applyExtraParamsToAgent(
+      // It returns what each request asks for, which sets the route's cache lifetime.
+      const requestParams = applyExtraParamsToAgent(
         {
           get streamFn(): StreamFn {
             return activeSession.agent.streamFunction;
@@ -4449,6 +4451,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 agent: activeSession.agent,
                 readBranch: () => sessionManager?.getBranch() ?? [],
                 contextWindowTokens: effectiveContextWindowTokens, // secret-scan-ok -- token count
+                cacheLifetime: resolvePromptCacheLifetime({
+                  provider: activeSession.agent.state.model.provider,
+                  modelId: activeSession.agent.state.model.id,
+                  api: activeSession.agent.state.model.api,
+                  requestParams,
+                }),
                 compaction: params.config?.agents?.defaults?.compaction,
                 reachableTool: (name) =>
                   allowedToolNames.has(name) || (allowedToolNames.has("tools_load") && loadableToolNames.has(name)),

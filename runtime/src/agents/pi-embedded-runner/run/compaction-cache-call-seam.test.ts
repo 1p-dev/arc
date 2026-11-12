@@ -162,6 +162,7 @@ describe("runAttemptCompactionCacheCall", () => {
         agent,
         readBranch: () => entries,
         contextWindowTokens: 100_000, // secret-scan-ok -- token count
+        cacheLifetime: "unknown",
         compaction,
         reachableTool: (name) => name === "context_search",
         signal: new AbortController().signal,

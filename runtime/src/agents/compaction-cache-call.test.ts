@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Context, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
+import { captureVerboseLogs } from "../../test/helpers/extensions/log-capture.js";
 import {
   CACHE_CALL_MAX_ATTEMPTS,
   CACHE_CALL_TOOL_REFUSAL,
@@ -8,6 +9,7 @@ import {
   type CacheCallAgent,
 } from "./compaction-cache-call.js";
 import { mergeConsecutiveUserMessages } from "./pi-embedded-helpers/turns.js";
+import type { PromptCacheLifetime } from "./pi-embedded-runner/prompt-cache-lifetime.js";
 import { carriesEphemeralModelContent, getEphemeralModelContent } from "./pi-embedded-runner/trailing-model-context.js";
 
 const MODEL = { provider: "anthropic", id: "fixture-flagship" };
@@ -94,12 +96,17 @@ function makeAgent(answers: Array<AssistantMessage | Error>, messages = conversa
   return { agent, calls, transformContext, messages };
 }
 
-function run(agent: CacheCallAgent, signal = new AbortController().signal) {
+function run(
+  agent: CacheCallAgent,
+  signal = new AbortController().signal,
+  cacheLifetime: PromptCacheLifetime = "unknown",
+) {
   return runCompactionCacheCall({
     agent,
     contextWindowTokens: 100_000,
     instruction: INSTRUCTION,
     estimatedInstructionTokens: 1_000,
+    cacheLifetime,
     signal,
     now: () => NOW,
   });
@@ -311,5 +318,59 @@ describe("runCompactionCacheCall", () => {
 
     expect(await run(agent, controller.signal)).toEqual({ ok: false, reason: "aborted", attempts: 0 });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("how far back the call may cut on the route's cache", () => {
+  const HOUR = 60 * 60_000;
+  const TWENTY_MINUTES = 20 * 60_000;
+
+  /** The conversation with every request sent twenty minutes ago. */
+  function twentyMinutesOld(): AgentMessage[] {
+    return conversation().map((message) =>
+      message.role === "assistant" ? ({ ...message, timestamp: NOW - TWENTY_MINUTES } as AgentMessage) : message,
+    );
+  }
+
+  it("on a one-hour route, makes the call at a request twenty minutes old and logs it as expected warm", async () => {
+    const logs = captureVerboseLogs();
+    try {
+      const { agent, calls, messages } = makeAgent([answer()], twentyMinutesOld());
+
+      const result = await run(agent, undefined, HOUR);
+
+      expect(result).toMatchObject({ ok: true, summary: SUMMARY, firstKeptMessage: messages[3], attempts: 1 });
+      expect(calls).toHaveLength(1);
+      const attemptLine = logs
+        .text()
+        .split("\n")
+        .find((line) => line.includes("evt=compaction_cache_call_attempt"));
+      expect(attemptLine).toContain("outcome=summary");
+      expect(attemptLine).toContain("expectedCache=warm");
+      expect(attemptLine).toContain(`requestAgeMs=${TWENTY_MINUTES}`);
+      expect(attemptLine).toContain(`cacheLifetime=${HOUR}`);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  it("where the route's lifetime is unknown, declines the same cut as cold and makes no call", async () => {
+    const { agent, calls } = makeAgent([answer()], twentyMinutesOld());
+
+    expect(await run(agent)).toEqual({ ok: false, reason: "cache_cold", attempts: 0 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("on a route with no cache, makes the call however old the request, and logs that no read is expected", async () => {
+    const logs = captureVerboseLogs();
+    try {
+      const { agent, calls } = makeAgent([answer()], twentyMinutesOld());
+
+      expect(await run(agent, undefined, "none")).toMatchObject({ ok: true, attempts: 1 });
+      expect(calls).toHaveLength(1);
+      expect(logs.text()).toContain("expectedCache=none");
+    } finally {
+      logs.restore();
+    }
   });
 });

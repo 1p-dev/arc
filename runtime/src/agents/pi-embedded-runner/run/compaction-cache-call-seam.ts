@@ -8,6 +8,7 @@ import {
 import { runCompactionCacheCall, type CacheCallAgent } from "../../compaction-cache-call.js";
 import { isCompactionFailureError, isLikelyContextOverflowError } from "../../pi-embedded-helpers.js";
 import { log } from "../logger.js";
+import type { PromptCacheLifetime } from "../prompt-cache-lifetime.js";
 import { describeUnknownError } from "../utils.js";
 
 // Where a live attempt makes the compaction call itself, before it hands the
@@ -104,6 +105,8 @@ export async function runAttemptCompactionCacheCall(params: {
   agent: CacheCallAgent;
   readBranch: () => readonly unknown[];
   contextWindowTokens: number;
+  /** How long the route's cache keeps a request (prompt-cache-lifetime.ts). */
+  cacheLifetime: PromptCacheLifetime;
   compaction: AgentCompactionConfig | undefined;
   /** Whether the session can call a tool, now or by loading it. */
   reachableTool: (toolName: string) => boolean;
@@ -135,6 +138,7 @@ export async function runAttemptCompactionCacheCall(params: {
       contextWindowTokens: params.contextWindowTokens, // secret-scan-ok -- token count
       instruction,
       estimatedInstructionTokens: estimateCompactionCacheCallInstructionTokens(instruction, model), // secret-scan-ok -- token count
+      cacheLifetime: params.cacheLifetime,
       signal: params.signal,
     });
     if (!result.ok) {

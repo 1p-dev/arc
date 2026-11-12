@@ -433,6 +433,22 @@ describe("applyExtraParamsToAgent", () => {
     return calls[0]?.headers;
   }
 
+  it("returns what each request asks for, the row's own params merged with the operator's, for the cache lifetime", () => {
+    const row = CURATED.anthropic[0];
+    const { agent } = createOptionsCaptureAgent();
+    const cfg = buildAnthropicModelConfig(`anthropic/${row.id}`, { cacheRetention: "none" });
+
+    const requestParams = applyExtraParamsToAgent(
+      agent,
+      cfg as Parameters<typeof applyExtraParamsToAgent>[1],
+      "anthropic",
+      row.id,
+    );
+
+    expect(row.params).toBeDefined();
+    expect(requestParams).toMatchObject({ ...row.params, cacheRetention: "none" });
+  });
+
   it("applies the Opus catalogue cache control through the Anthropic provider path", () => {
     const payload = runResponsesPayloadMutationCase({
       applyProvider: "anthropic",
