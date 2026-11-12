@@ -64,11 +64,11 @@ describe("resolvePromptCacheLifetime", () => {
         (r) => r.provider === "anthropic-vertex" && ttlOf(r.params?.cache_control) === "1h",
       );
 
-    it("gives a row five minutes: nothing applies the row's own one-hour mark on Vertex, so pi-ai's default goes", () => {
-      expect(resolvePromptCacheLifetime(routeOf(vertexRow()))).toBe(5 * MINUTE);
+    it("gives a row the hour its own cache mark asks for, which the native wrapper applies on Vertex too", () => {
+      expect(resolvePromptCacheLifetime(routeOf(vertexRow()))).toBe(HOUR);
     });
 
-    it("ignores the operator's setting, which never reaches a Vertex request", () => {
+    it("gives pi-ai's five minutes under an operator's generic setting, which turns the row's mark off and never reaches a Vertex request", () => {
       expect(resolvePromptCacheLifetime(routeOf(vertexRow(), { cacheRetention: "long" }))).toBe(5 * MINUTE);
     });
   });

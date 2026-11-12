@@ -496,6 +496,42 @@ describe("the Bedrock request shape, the pinned payloads", () => {
     ]);
   });
 
+  it("keeps the message cache point off a one-off user turn, on the user turn before it", () => {
+    // A trailing-context copy on the call that introduces it, or the compaction
+    // call's instruction: gone from the next request, so a point there caches
+    // nothing that is read again.
+    const withOneOff = (): Json => {
+      const payload = piPayload();
+      payload.messages = [
+        ...(payload.messages as Json[]),
+        { role: "user", content: [{ text: "one-off: summarize the conversation" }] },
+      ];
+      return payload;
+    };
+    const opus = planBedrockRequest({
+      provider: PROVIDER,
+      id: "global.anthropic.claude-opus-5-5",
+      thinkingLevel: "high",
+    })!;
+    const payload = withOneOff();
+    shapeBedrockPayload(payload, opus, { ephemeralTexts: ["one-off: summarize the conversation"] });
+
+    const messages = payload.messages as Json[];
+    expect(messages.at(-1)).toEqual({ role: "user", content: [{ text: "one-off: summarize the conversation" }] });
+    expect(messages.at(-2)?.content).toEqual([
+      { toolResult: { toolUseId: "t1", content: [{ text: "ok" }], status: "success" } },
+      { cachePoint: { type: "default", ttl: "1h" } },
+    ]);
+    expect(cachePoints(payload)).toHaveLength(3);
+    // With nothing registered, the newest user turn takes the point as before.
+    const ordinary = withOneOff();
+    shapeBedrockPayload(ordinary, opus);
+    expect((ordinary.messages as Json[]).at(-1)?.content).toEqual([
+      { text: "one-off: summarize the conversation" },
+      { cachePoint: { type: "default", ttl: "1h" } },
+    ]);
+  });
+
   it("leaves an id the catalogue does not carry to pi-ai", () => {
     expect(planBedrockRequest({ provider: PROVIDER, id: "us.anthropic.claude-opus-4-6-v1" })).toBeUndefined();
   });

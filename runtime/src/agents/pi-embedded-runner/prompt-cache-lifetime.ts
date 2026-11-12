@@ -95,9 +95,10 @@ function claudeRetentionLifetime(retention: CacheRetention): PromptCacheLifetime
 
 /**
  * Anthropic direct and Claude on Vertex. The row's own mark where the native
- * wrapper applies it; otherwise pi-ai's marks, from the operator's setting
- * where it reaches the request, else pi-ai's default, "short". Nothing applies
- * a Vertex row's own mark today, so a Vertex request asks for five minutes.
+ * wrapper applies it, which it does on both; otherwise pi-ai's marks, from the
+ * operator's setting where it reaches the request, else pi-ai's default,
+ * "short". The operator's generic setting never reaches a Vertex request, so
+ * there it turns the row's mark off and leaves pi-ai's five minutes.
  */
 function claudeLifetime(route: PromptCacheRoute): PromptCacheLifetime {
   const native = appliesAnthropicNativeCacheControl(route.provider, route.modelId)

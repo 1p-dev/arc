@@ -74,6 +74,7 @@ import { AMBIENT_AUTH_MARKER, streamSimple } from "../pi-api-registry.js";
 import { type AnthropicThinkingPlan, planAnthropicThinking } from "./anthropic-request-shape.js";
 import { log } from "./logger.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
+import { carriesEphemeralModelContent, getEphemeralModelContent } from "./trailing-model-context.js";
 
 export const BEDROCK_CONVERSE_API = "bedrock-converse-stream";
 
@@ -293,8 +294,34 @@ function cachePointBlock(plan: BedrockCachePointPlan): Json {
   return { cachePoint: { type: "default", ...(plan.ttl ? { ttl: plan.ttl } : {}) } };
 }
 
-/** At most 3 points (Bedrock allows 4): the end of `system`, of the tools, and of the last user turn. */
-function placeCachePoints(payload: Json, plan: BedrockCachePointPlan | undefined): void {
+/**
+ * The user turn the messages cache point goes on: the newest one that is not
+ * this request's alone. A one-off message (a trailing-context copy on the call
+ * that introduces it, the compaction call's instruction) is gone next request,
+ * so a point on it caches text nothing reads again; the point goes on the user
+ * turn before it, which the next request sends the same, as the Anthropic and
+ * OpenRouter wrappers place their marks (placeFinalMessageCacheMarkerOnStableContent).
+ */
+function stableUserTurn(messages: unknown[], ephemeralTexts: readonly string[]): Json | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!isObject(message) || message.role !== "user") {
+      continue;
+    }
+    if (ephemeralTexts.length > 0 && carriesEphemeralModelContent(message, ephemeralTexts)) {
+      continue;
+    }
+    return message;
+  }
+  return undefined;
+}
+
+/** At most 3 points (Bedrock allows 4): the end of `system`, of the tools, and of the newest user turn that stays. */
+function placeCachePoints(
+  payload: Json,
+  plan: BedrockCachePointPlan | undefined,
+  ephemeralTexts: readonly string[],
+): void {
   const toolConfig = isObject(payload.toolConfig) ? payload.toolConfig : undefined;
   const messages = Array.isArray(payload.messages) ? (payload.messages as unknown[]) : [];
   removeCachePoints(payload.system);
@@ -314,14 +341,12 @@ function placeCachePoints(payload: Json, plan: BedrockCachePointPlan | undefined
     toolConfig.tools.push(cachePointBlock(plan));
   }
   const last = messages.at(-1);
-  if (
-    plan.fields.includes("messages") &&
-    isObject(last) &&
-    last.role === "user" &&
-    Array.isArray(last.content) &&
-    last.content.length > 0
-  ) {
-    last.content.push(cachePointBlock(plan));
+  if (!plan.fields.includes("messages") || !isObject(last) || last.role !== "user") {
+    return;
+  }
+  const target = stableUserTurn(messages, ephemeralTexts);
+  if (target && Array.isArray(target.content) && target.content.length > 0) {
+    target.content.push(cachePointBlock(plan));
   }
 }
 
@@ -379,7 +404,15 @@ function stripReasoning(payload: Json): number {
  * Shapes a Converse payload pi-ai built for a curated row, in place, from the
  * row's plan (planBedrockRequest).
  */
-export function shapeBedrockPayload(payload: Json, plan: BedrockRequestPlan, options?: { noCache?: boolean }): void {
+export function shapeBedrockPayload(
+  payload: Json,
+  plan: BedrockRequestPlan,
+  options?: {
+    noCache?: boolean;
+    /** The wire texts of this request's one-off messages (trailing-model-context.ts), which take no cache point. */
+    ephemeralTexts?: readonly string[];
+  },
+): void {
   if (plan.additionalModelRequestFields) {
     payload.additionalModelRequestFields = structuredClone(plan.additionalModelRequestFields);
   } else {
@@ -400,7 +433,7 @@ export function shapeBedrockPayload(payload: Json, plan: BedrockRequestPlan, opt
     delete payload.inferenceConfig;
   }
 
-  placeCachePoints(payload, options?.noCache ? undefined : plan.cachePoint);
+  placeCachePoints(payload, options?.noCache ? undefined : plan.cachePoint, options?.ephemeralTexts ?? []);
 
   if (plan.stripReplayedReasoning && stripReasoning(payload) > 0) {
     note(plan.ref, "earlier reasoning left out of the history, since its replay is unproven on this model");
@@ -549,8 +582,9 @@ export function createBedrockRequestShapeWrapper(
     }
     // An explicit "none" (the operator's cacheRetention) turns the row's cache points off.
     const noCache = (streamOptions as { cacheRetention?: string } | undefined)?.cacheRetention === "none";
+    const ephemeralTexts = getEphemeralModelContent(context) ?? [];
     return streamWithPayloadPatch(underlying, model, context, options as Parameters<StreamFn>[2], (payload) =>
-      shapeBedrockPayload(payload, plan, { noCache }),
+      shapeBedrockPayload(payload, plan, { noCache, ephemeralTexts }),
     );
   };
 }

@@ -296,21 +296,24 @@ export function applyExtraParamsToAgent(
   const providerWrapperHandled = pluginWrappedStreamFn !== undefined && pluginWrappedStreamFn !== providerStreamBase;
 
   if (appliesAnthropicNativeCacheControl(provider, modelId)) {
-    // Catalogue params stay provider-native. Anthropic owns cache_control;
-    // absent native params leave pi-ai's default prompt caching enabled. Either
-    // way the final message breakpoint is moved off ephemeral content.
+    // Catalogue params stay provider-native. Anthropic owns cache_control, on
+    // its own API and on Vertex; absent native params leave pi-ai's default
+    // prompt caching enabled. Either way the final message breakpoint is moved
+    // off ephemeral content. The run's tool plan shapes the tools array on
+    // Anthropic's own API only: on Vertex its deferred tools are unproven, so
+    // pi-ai's own tool placement stays.
     agent.streamFn = createAnthropicNativeCacheControlWrapper(
       agent.streamFn,
       effectiveExtraParams,
-      toolPlan,
+      provider === "anthropic-vertex" ? undefined : toolPlan,
       onToolPlanDrift,
     );
   }
-  // Every other route that sends Anthropic's message format (Claude on Vertex,
-  // Kimi, MiniMax, the gateways' Claude rows) keeps pi-ai's own marks, and
-  // nothing above translates a row's cache_control for them. The placement rule
-  // still holds there: the final message mark stays off a one-off message.
-  // Running it after the wrapper above changes nothing on Anthropic's own API.
+  // Every other route that sends Anthropic's message format (Kimi, MiniMax, the
+  // gateways' Claude rows) keeps pi-ai's own marks, and nothing above
+  // translates a row's cache_control for them. The placement rule still holds
+  // there: the final message mark stays off a one-off message. After the
+  // wrapper above it changes nothing.
   agent.streamFn = createAnthropicMessagesStableCachePlacementWrapper(agent.streamFn);
 
   if (!providerWrapperHandled && shouldApplyMoonshotPayloadCompat({ provider, modelId })) {

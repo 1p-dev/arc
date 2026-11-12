@@ -845,9 +845,16 @@ export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefi
   return createAnthropicCacheControlWrapper(baseStreamFn);
 }
 
-/** Whether the native cache-control wrapper is installed for a model: direct Anthropic, and the test harness's Anthropic models. */
+/**
+ * Whether the native cache-control wrapper is installed for a model: direct
+ * Anthropic, Claude on Vertex, and the test harness's Anthropic models. Vertex
+ * takes the rows' `ttl: "1h"` as Anthropic's API does
+ * (https://docs.cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude/prompt-caching: "You can
+ * extend the TTL to one hour by setting "ttl": "1h" within the cache_control
+ * object"), on every model but the Claude 3 ones its rows no longer carry.
+ */
 export function appliesAnthropicNativeCacheControl(provider: string, modelId: string): boolean {
-  return provider === "anthropic" || isTestHarnessAnthropicModel(provider, modelId);
+  return provider === "anthropic" || provider === "anthropic-vertex" || isTestHarnessAnthropicModel(provider, modelId);
 }
 
 /**
@@ -884,8 +891,8 @@ export function createAnthropicNativeCacheControlWrapper(
  * them, and when that message is this request's alone (a trailing-context copy
  * on the call that introduces it, the compaction call's instruction) the mark
  * is moved onto the message before it, which the next request sends the same.
- * The wrappers for Anthropic's own API do this already; this covers Vertex,
- * Kimi, MiniMax and the Claude rows of the gateways. It changes no TTL, adds no
+ * The native wrapper does this already for Anthropic's own API and Vertex;
+ * this covers Kimi, MiniMax and the Claude rows of the gateways. It changes no TTL, adds no
  * mark, and does nothing on a request that registered no one-off message.
  */
 export function createAnthropicMessagesStableCachePlacementWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
