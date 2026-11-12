@@ -1011,6 +1011,7 @@ describe("device sign-in endpoints", () => {
       redirectUri: approval.redirectUri,
       deviceName: "Frank's PC",
       platform: "windows",
+      grant: ["node", "operator", "renewal-key"],
       attempts: 0,
     });
 
@@ -1116,6 +1117,83 @@ describe("device sign-in endpoints", () => {
     }
   });
 
+  /**
+   * A computer with no browser of its own, a server signing in from a
+   * terminal, asks to come back to this page too. The page shows the person
+   * the code to paste back, and a code a person can read is meant for less, so the grant recorded when it was issued buys a node pairing and
+   * nothing else (Sidekick plan, decided 2026-11-12). Nothing the exchange
+   * sends can widen it: the record decides.
+   */
+  it("grants a computer that comes back to its own page a node pairing and nothing else", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const headers = { authorization: `Bearer ${sessionToken}`, origin: "https://instance.example" };
+
+    for (const platform of ["linux", "windows", "macos"]) {
+      const issued = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code",
+        headers,
+        body: { ...approval, deviceName: "web-01", platform, redirectUri: "https://instance.example/connect-device" },
+      });
+      expect(issued.status, platform).toBe(200);
+      const { code } = parseJson(issued) as { code: string };
+      expect(Object.values(storedCodes())[0], platform).toMatchObject({ platform, grant: ["node"] });
+
+      const exchanged = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        // A device id, and fields that try to re-describe the request: none
+        // of it buys an operator bootstrap or a renewal key.
+        body: {
+          code,
+          codeVerifier: VERIFIER,
+          deviceId: "sidekick-server-1",
+          platform: "browser",
+          redirectUri: "http://127.0.0.1:53125/callback",
+          grant: ["node", "operator", "renewal-key"],
+        },
+      });
+      expect(exchanged.status, platform).toBe(200);
+      expect(parseJson(exchanged), platform).toEqual({
+        gatewayUrl: "wss://gateway.example.test",
+        user: { id: "seed-user", username: "admin" },
+        bootstrapToken: "node-bootstrap",
+        bootstrapRole: "node",
+      });
+      expect(storedCodes(), platform).toEqual({});
+    }
+  });
+
+  it("keeps the browser extension's sign-in on its own page exactly as it was", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const issued = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers: { authorization: `Bearer ${sessionToken}`, origin: "https://instance.example" },
+      body: { ...extensionApproval, redirectUri: "https://instance.example/connect-device" },
+    });
+    const { code } = parseJson(issued) as { code: string };
+
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "sidekick-extension-1" },
+    });
+    expect(exchanged.status).toBe(200);
+    expect(parseJson(exchanged)).toEqual({
+      gatewayUrl: "wss://gateway.example.test",
+      user: { id: "seed-user", username: "admin" },
+      bootstrapToken: "node-bootstrap",
+      bootstrapRole: "node",
+      operatorBootstrapToken: "operator-bootstrap",
+      companionKey: expect.stringMatching(/^crk_[A-Za-z0-9_-]{43}$/),
+    });
+  });
+
   it("will not take its own page as a return address when nothing says which host it is", async () => {
     const service = await createDeviceCodeService();
     const handler = createPlayerOneAuthHttpHandler({ service });
@@ -1148,7 +1226,7 @@ describe("device sign-in endpoints", () => {
     expect(storedCodes()).toEqual({});
   });
 
-  it("issues a code for the browser extension's own address and exchanges it the same way", async () => {
+  it("issues a code for the browser extension's reserved address, which buys a node pairing alone", async () => {
     const service = await createDeviceCodeService();
     const handler = createPlayerOneAuthHttpHandler({ service });
     const sessionToken = await signIn(handler);
@@ -1165,19 +1243,22 @@ describe("device sign-in endpoints", () => {
       redirectUri: `https://${EXTENSION_ID}.chromiumapp.org/`,
       deviceName: "Sidekick in Brave on Windows",
       platform: "browser",
+      grant: ["node"],
     });
 
+    // Nothing has signed in this way since the extension moved to this
+    // instance's own page on 2026-09-20, so the address keeps the node half.
     const exchanged = await dispatch(handler, {
       method: "POST",
       path: "/api/auth/device-exchange",
       body: { code, codeVerifier: VERIFIER, deviceId: "sidekick-extension-1" },
     });
     expect(exchanged.status).toBe(200);
-    expect(parseJson(exchanged)).toMatchObject({
+    expect(parseJson(exchanged)).toEqual({
       gatewayUrl: "wss://gateway.example.test",
+      user: { id: "seed-user", username: "admin" },
       bootstrapToken: "node-bootstrap",
       bootstrapRole: "node",
-      operatorBootstrapToken: "operator-bootstrap",
     });
     expect(storedCodes()).toEqual({});
   });

@@ -43,6 +43,57 @@ export const DEVICE_CODE_MAX_ATTEMPTS = 3;
 export const DEVICE_CODE_PLATFORMS = ["windows", "macos", "linux", "browser"] as const;
 export type DeviceCodePlatform = (typeof DEVICE_CODE_PLATFORMS)[number];
 
+/**
+ * The only hosts a `/connect-device` approval may be redirected to on
+ * loopback. The companion listens on a random loopback port, so nothing else
+ * can be a legitimate destination and anything else is an open redirect.
+ */
+export const DEVICE_CODE_REDIRECT_HOSTS = ["127.0.0.1", "localhost"] as const;
+
+/**
+ * The parent of the address a Chromium extension is given in place of a
+ * loopback listener. `isExtensionRedirectUri` in
+ * `gateway/player-one-auth-http.ts` pins the whole shape and says why.
+ */
+export const DEVICE_CODE_EXTENSION_REDIRECT_HOST = "chromiumapp.org";
+
+/**
+ * What a code's exchange may mint: the node bootstrap every sign-in pairs
+ * with, the operator bootstrap a companion's chat windows sign in with, and
+ * the renewal key that keeps a companion signed in.
+ */
+export const DEVICE_CODE_MINTS = ["node", "operator", "renewal-key"] as const;
+export type DeviceCodeMint = (typeof DEVICE_CODE_MINTS)[number];
+
+const NODE_ONLY_GRANT: readonly DeviceCodeMint[] = ["node"];
+
+/**
+ * The grant a code carries, from where its approval goes and what is signing
+ * in (operator ruling 2026-11-12, `private-repo/1p/plans/sidekick/decisions/2026-nov/10-linux.md`).
+ *
+ * Operator authority goes only to a code that travels to the program that
+ * asked for it: a loopback listener, or the browser extension reading it from
+ * the tab it opened on this instance's own page. A computer that asks to come
+ * back to this instance's own page has nothing listening there: the page shows
+ * the code to a person, who carries it to a terminal, and a code a person can read is meant for less. So it pairs a node and nothing else, and so
+ * does the `chromiumapp.org` address, which nothing has used since 2026-09-20.
+ *
+ * The redirect passed `parseDeviceCodeRequest` when the code was issued, so it
+ * is one of those three shapes; anything this cannot place gets the node alone.
+ */
+export function deviceCodeGrantFor(params: { redirectUri: string; platform: DeviceCodePlatform }): DeviceCodeMint[] {
+  let url: URL;
+  try {
+    url = new URL(params.redirectUri);
+  } catch {
+    return [...NODE_ONLY_GRANT];
+  }
+  const host = url.hostname.toLowerCase();
+  const loopback = url.protocol === "http:" && (DEVICE_CODE_REDIRECT_HOSTS as readonly string[]).includes(host);
+  const extensionOnOwnPage = params.platform === "browser" && !host.endsWith(`.${DEVICE_CODE_EXTENSION_REDIRECT_HOST}`);
+  return loopback || extensionOnOwnPage ? [...DEVICE_CODE_MINTS] : [...NODE_ONLY_GRANT];
+}
+
 export type DeviceCodeRecord = {
   code: string;
   /** Issue time in epoch ms; the field name the shared pruner reads. */
@@ -60,6 +111,8 @@ export type DeviceCodeRecord = {
   redirectUri: string;
   deviceName: string;
   platform: DeviceCodePlatform;
+  /** What the exchange may mint, recorded at issue (`deviceCodeGrantFor`). */
+  grant: DeviceCodeMint[];
   createdAt: string;
   attempts: number;
 };
@@ -100,6 +153,19 @@ function isPlatform(value: unknown): value is DeviceCodePlatform {
   return typeof value === "string" && (DEVICE_CODE_PLATFORMS as readonly string[]).includes(value);
 }
 
+/**
+ * A stored grant, or undefined when there is none to trust. A record issued
+ * before grants existed has none, and one in flight across that deploy then
+ * gets the grant its redirect and platform would be issued today.
+ */
+function readStoredGrant(value: unknown): DeviceCodeMint[] | undefined {
+  if (!Array.isArray(value) || !value.includes("node")) {
+    return undefined;
+  }
+  const known = value.every((mint) => (DEVICE_CODE_MINTS as readonly unknown[]).includes(mint));
+  return known ? (value as DeviceCodeMint[]) : undefined;
+}
+
 /** The S256 challenge for a verifier: base64url of its SHA-256 digest. */
 export function deriveCodeChallenge(codeVerifier: string): string {
   return createHash("sha256").update(codeVerifier).digest("base64url");
@@ -131,6 +197,9 @@ function normalizeRecord(entry: unknown, fallbackKey: string): DeviceCodeRecord 
     redirectUri: record.redirectUri,
     deviceName: record.deviceName,
     platform: record.platform,
+    grant:
+      readStoredGrant(record.grant) ??
+      deviceCodeGrantFor({ redirectUri: record.redirectUri, platform: record.platform }),
     createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date(ts).toISOString(),
     attempts: typeof record.attempts === "number" && record.attempts > 0 ? record.attempts : 0,
   };
@@ -170,6 +239,7 @@ export async function issueDeviceCode(params: DeviceCodeIssueParams): Promise<De
       redirectUri: params.redirectUri,
       deviceName: params.deviceName,
       platform: params.platform,
+      grant: deviceCodeGrantFor(params),
       createdAt: new Date(issuedAtMs).toISOString(),
       attempts: 0,
     };

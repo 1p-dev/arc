@@ -1,9 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   DEVICE_CODE_MAX_ATTEMPTS,
+  DEVICE_CODE_MINTS,
   DEVICE_CODE_PLATFORMS,
   DEVICE_CODE_TTL_MS,
   deriveCodeChallenge,
@@ -156,5 +157,77 @@ describe("device sign-in codes", () => {
       reason: "code_invalid",
     });
     expect(storedRecords()).toHaveLength(1);
+  });
+});
+
+describe("what a code's exchange may mint", () => {
+  const OWN_PAGE = "https://instance.example/connect-device";
+  const EXTENSION_ADDRESS = "https://nkjfmhcjdnbakpgkhlmldcgkhbanjfpo.chromiumapp.org/";
+  const NODE_ONLY = ["node"];
+  const COMPANION = ["node", "operator", "renewal-key"];
+
+  it("grants operator authority only to a code that travels to the program that asked for it", async () => {
+    expect(DEVICE_CODE_MINTS).toEqual(COMPANION);
+    const cases: Array<[Parameters<typeof issue>[0], string[]]> = [
+      // A loopback listener on the computer that asked, as the apps sign in.
+      [{ platform: "windows", redirectUri: "http://127.0.0.1:53125/callback" }, COMPANION],
+      [{ platform: "macos", redirectUri: "http://localhost:53125/callback" }, COMPANION],
+      // The extension reading its code from the tab it opened here.
+      [{ platform: "browser", redirectUri: OWN_PAGE }, COMPANION],
+      // A computer coming back to this page has nothing listening: the page
+      // shows its code to a person, who carries it to a terminal.
+      [{ platform: "linux", redirectUri: OWN_PAGE }, NODE_ONLY],
+      [{ platform: "windows", redirectUri: OWN_PAGE }, NODE_ONLY],
+      [{ platform: "macos", redirectUri: OWN_PAGE }, NODE_ONLY],
+      // The extension's reserved address, unused since 2026-09-20.
+      [{ platform: "browser", redirectUri: EXTENSION_ADDRESS }, NODE_ONLY],
+    ];
+    for (const [overrides, grant] of cases) {
+      const issued = await issue(overrides);
+      const stored = storedRecords().find((record) => record.code === issued.code);
+      expect(stored?.grant, JSON.stringify(overrides)).toEqual(grant);
+      const redeemed = await redeemDeviceCode({ baseDir, now, code: issued.code, codeVerifier: VERIFIER });
+      expect(redeemed.ok && redeemed.record.grant, JSON.stringify(overrides)).toEqual(grant);
+    }
+  });
+
+  it("gives a code issued before grants existed the grant it would be issued today, and keeps a stored one", async () => {
+    // Codes in flight across the deploy that adds grants carry none.
+    const legacy = (code: string, redirectUri: string, platform: string, extra: object = {}) => ({
+      code,
+      ts: clock,
+      userId: "seed-user",
+      state: "state-nonce-value",
+      challenge: deriveCodeChallenge(VERIFIER),
+      redirectUri,
+      deviceName: "web-01",
+      platform,
+      createdAt: new Date(clock).toISOString(),
+      attempts: 0,
+      ...extra,
+    });
+    const file = path.join(baseDir, "devices", "device-codes.json");
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        "shown-code": legacy("shown-code", OWN_PAGE, "linux"),
+        "loopback-code": legacy("loopback-code", "http://127.0.0.1:53125/callback", "windows"),
+        // A stored grant is what the code was issued with, so it stands even
+        // where today's rule would give more.
+        "narrowed-code": legacy("narrowed-code", "http://127.0.0.1:53125/callback", "windows", { grant: ["node"] }),
+        // One this build cannot read is no grant at all, and the rule decides.
+        "unreadable-code": legacy("unreadable-code", OWN_PAGE, "linux", { grant: ["node", "admin"] }),
+      }),
+    );
+
+    const grantOf = async (code: string) => {
+      const redeemed = await redeemDeviceCode({ baseDir, now, code, codeVerifier: VERIFIER });
+      return redeemed.ok ? redeemed.record.grant : redeemed.reason;
+    };
+    expect(await grantOf("shown-code")).toEqual(NODE_ONLY);
+    expect(await grantOf("loopback-code")).toEqual(COMPANION);
+    expect(await grantOf("narrowed-code")).toEqual(NODE_ONLY);
+    expect(await grantOf("unreadable-code")).toEqual(NODE_ONLY);
   });
 });
