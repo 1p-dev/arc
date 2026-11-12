@@ -143,6 +143,7 @@ const ADVERTISED = [
   "device.token.revoke",
   "device.token.rotate",
   "doctor.memory.status",
+  "embedding.probe",
   "endpoints.list",
   "engram.coordinator.cooldown.clear",
   "engram.coordinator.reenable",

@@ -6,6 +6,7 @@ import { useGateway } from "@/gateway/hooks";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import { ModelChoiceList, type ModelChoicePick } from "@/components/settings/model-lists/ModelChoiceList";
 import { testDecisionModel } from "@/components/settings/model-lists/decision-model-test";
+import { NOT_USABLE_TEST_REASON } from "@/components/settings/model-lists/model-test";
 import { ModelTestLine, type ModelTestState } from "@/components/settings/model-lists/ModelTestLine";
 import {
   choiceKey,
@@ -36,9 +37,6 @@ const NEEDS_PROVIDER = "Needs a decision model provider connected under Admin > 
 // Automatic takes the first usable provider's default; a provider whose models are all offered only by choice has none.
 const AUTOMATIC_HAS_NONE =
   "Automatic has no decision model provider to use. Pick a model below to use it, or connect a decision model provider under Admin > Providers.";
-
-// A provider that cannot be picked cannot be tested: the judge refuses it, so the button says why.
-const NOT_USABLE = "This provider can't be used right now.";
 
 const DECISION_ASSIST_DEF = defineAssist({
   id: "settings-decision-models",
@@ -180,7 +178,7 @@ export function DecisionModelsSection() {
             <ModelTestLine
               label={`Test ${pick.row.name}, ${title}`}
               state={tests[choiceKey(pick.group.provider, pick.row.id)]}
-              disabledReason={pick.group.usable ? undefined : (pick.group.unusableText ?? NOT_USABLE)}
+              disabledReason={pick.group.usable ? undefined : (pick.group.unusableText ?? NOT_USABLE_TEST_REASON)}
               onTest={() => void test(pick)}
             />
           );

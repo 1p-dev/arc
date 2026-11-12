@@ -46,6 +46,7 @@ describe("method scope resolution", () => {
     ["providers.health", ["operator.read"]],
     ["providers.probe", ["operator.write"]],
     ["judge.probe", ["operator.write"]],
+    ["embedding.probe", ["operator.write"]],
     ["providers.setAccountName", ["operator.admin"]],
     ["system.resources.safeMode.clear", ["operator.admin"]],
     ["system.resources.diskTestOverride.set", ["operator.admin"]],

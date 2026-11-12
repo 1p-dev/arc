@@ -1,8 +1,8 @@
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { redactSensitiveText } from "../logging/redact.js";
+import { safeFailureMessage } from "../logging/safe-failure-message.js";
 import { judge, productionDeps, type JudgeServiceDeps } from "./service.js";
-import { JudgementError, withoutKey, type JudgementFailureKind } from "./types.js";
+import { JudgementError, type JudgementFailureKind } from "./types.js";
 
 /**
  * The Test button on Admin > Decision Models: ONE real call to ONE decision
@@ -33,7 +33,6 @@ const PROBE_QUESTIONS: JudgementQuestions = {
 };
 
 const PROBE_DEADLINE_MS = 15_000;
-const MAX_MESSAGE_CHARS = 300;
 
 export type JudgementProbeResult =
   | {
@@ -55,17 +54,6 @@ export type JudgementProbeResult =
       message: string;
       latencyMs: number;
     };
-
-/** A message safe to show: the keys the judge resolved, URL queries and fragments, then the secret patterns. */
-function safeMessage(message: string, keys: ReadonlySet<string>): string {
-  let text = message;
-  for (const key of keys) {
-    text = withoutKey(text, key);
-  }
-  text = text.replace(/https?:\/\/[^\s"'<>)]+/gi, (url) => url.replace(/[?#].*$/, ""));
-  text = redactSensitiveText(text, { mode: "tools" });
-  return text.length > MAX_MESSAGE_CHARS ? `${text.slice(0, MAX_MESSAGE_CHARS - 3)}...` : text;
-}
 
 export async function probeJudgementModel(
   params: { provider: string; model: string; cfg?: PlayerOneConfig; agentDir?: string },
@@ -119,7 +107,7 @@ export async function probeJudgementModel(
       provider: params.provider,
       model: params.model,
       kind: known ? error.kind : "unknown",
-      message: safeMessage(raw, keys),
+      message: safeFailureMessage(raw, { keys }),
       latencyMs: deps.now() - started,
     };
   }

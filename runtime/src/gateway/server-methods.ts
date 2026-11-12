@@ -43,6 +43,7 @@ import { debugHandlers } from "./server-methods/debug.js";
 import { deliveryLinkHandlers } from "./server-methods/delivery-links.js";
 import { deviceHandlers } from "./server-methods/devices.js";
 import { doctorHandlers } from "./server-methods/doctor.js";
+import { embeddingProbeHandlers } from "./server-methods/embedding-probe.js";
 import { engramHandlers } from "./server-methods/engram.js";
 import { examplePromptsHandlers } from "./server-methods/example-prompts.js";
 import { execApprovalsHandlers } from "./server-methods/exec-approvals.js";
@@ -222,6 +223,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...modelsHandlers,
   ...modelPurposesHandlers,
   ...judgeProbeHandlers,
+  ...embeddingProbeHandlers,
   ...routingHandlers,
   ...onboardHandlers,
   ...platformStatusHandlers,

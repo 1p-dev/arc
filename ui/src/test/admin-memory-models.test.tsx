@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
   purposes: null as unknown,
   config: {} as Record<string, unknown>,
   health: { ok: true } as { ok: boolean; error?: string; unavailable?: { reason: string; provider?: string } },
+  // What `embedding.probe` answers: the page's Test button.
+  probe: null as unknown,
 }));
 
 vi.mock("@/gateway/store", async () => {
@@ -70,6 +72,7 @@ function renderPage() {
 
 beforeEach(() => {
   state.health = { ok: true };
+  state.probe = { ok: false, error: { message: "unexpected probe" } };
   state.purposes = fixtureModelPurposes();
   const { provider, current } = rows();
   state.config = { agents: { defaults: { memorySearch: { provider: provider.settingId ?? provider.provider } } } };
@@ -94,6 +97,8 @@ beforeEach(() => {
         return { ok: true, payload: { hash: "hash-1", config: state.config } };
       case "config.patch":
         return { ok: true, payload: { ok: true } };
+      case "embedding.probe":
+        return state.probe;
       default:
         return { ok: false, error: { message: `unexpected ${method}` } };
     }
@@ -106,18 +111,18 @@ describe("Embedding Models", () => {
   it("lists the embedding rows with their vector lengths, marks the default and the saved choice", async () => {
     const { current, other } = rows();
     renderPage();
-    const currentCard = await waitFor(() => within(list()).getByRole("button", { name: new RegExp(current.name) }));
+    const currentCard = await waitFor(() => within(list()).getByRole("button", { name: new RegExp(`^${current.name},`) }));
     expect(within(currentCard).getByText("Default")).toBeTruthy();
     expect(currentCard.getAttribute("aria-pressed")).toBe("true");
     expect(within(currentCard).getByText(`${current.dimensions!.toLocaleString("en-GB")} dimensions`)).toBeTruthy();
-    const otherCard = within(list()).getByRole("button", { name: new RegExp(other.name) });
+    const otherCard = within(list()).getByRole("button", { name: new RegExp(`^${other.name},`) });
     expect(within(otherCard).getByText(/^Also /)).toBeTruthy();
   });
 
   it("saves a pick at once, with no dialog", async () => {
     const { provider, other } = rows();
     renderPage();
-    fireEvent.click(await waitFor(() => within(list()).getByRole("button", { name: new RegExp(other.name) })));
+    fireEvent.click(await waitFor(() => within(list()).getByRole("button", { name: new RegExp(`^${other.name},`) })));
     await waitFor(() =>
       expect(patches()).toEqual([
         {
@@ -133,7 +138,7 @@ describe("Embedding Models", () => {
   it("clears the setting for Automatic", async () => {
     const { current } = rows();
     renderPage();
-    await waitFor(() => within(list()).getByRole("button", { name: new RegExp(current.name) }));
+    await waitFor(() => within(list()).getByRole("button", { name: new RegExp(`^${current.name},`) }));
     fireEvent.click(within(list()).getByRole("button", { name: /^Automatic/ }));
     await waitFor(() =>
       expect(patches()).toEqual([
@@ -145,7 +150,7 @@ describe("Embedding Models", () => {
   it("writes nothing when the pick is the model already in use", async () => {
     const { current } = rows();
     renderPage();
-    fireEvent.click(await waitFor(() => within(list()).getByRole("button", { name: new RegExp(current.name) })));
+    fireEvent.click(await waitFor(() => within(list()).getByRole("button", { name: new RegExp(`^${current.name},`) })));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(patches()).toEqual([]);
   });
@@ -175,7 +180,7 @@ describe("Embedding Models", () => {
     provider.reason = "not-connected";
     renderPage();
     const card = (await waitFor(() =>
-      within(list()).getByRole("button", { name: new RegExp(other.name) }),
+      within(list()).getByRole("button", { name: new RegExp(`^${other.name},`) }),
     )) as HTMLButtonElement;
     expect(card.disabled).toBe(true);
     expect(within(card.closest("section") as HTMLElement).getByText(/Not connected\./)).toBeTruthy();
@@ -197,5 +202,145 @@ describe("Embedding Models", () => {
     const row = ADMIN_NAV.flatMap((node) => node.children ?? []).filter((node) => node.label === "Embedding Models");
     expect(row.map((node) => node.to)).toEqual(["/admin/embedding-models"]);
     expect(`${row[0]?.label} ${row[0]?.description}`).not.toMatch(/memory|fold/i);
+  });
+  describe("Test button", () => {
+    function footerOf(modelName: string): HTMLElement {
+      const card = within(list()).getByRole("button", { name: new RegExp(`^${modelName},`) });
+      return card.parentElement as HTMLElement;
+    }
+
+    it("puts a Test button beside each embedding card, outside the card's own button", async () => {
+      const { provider } = rows();
+      renderPage();
+      await waitFor(() => list());
+      expect(within(list()).getAllByRole("button", { name: /^Test / })).toHaveLength(provider.rows.length);
+      for (const row of provider.rows) {
+        const footer = footerOf(row.name);
+        expect(within(footer).getByRole("button", { name: new RegExp(`^Test ${row.name},`) })).toBeTruthy();
+        expect(footer.querySelector("[data-choice] button")).toBeNull();
+      }
+    });
+
+    it("sends one probe for the model and shows the model, the vector's length and the time, without choosing it", async () => {
+      const { provider, other } = rows();
+      state.probe = {
+        ok: true,
+        payload: {
+          result: { ok: true, provider: provider.provider, model: other.id, dimensions: 1536, latencyMs: 187 },
+        },
+      };
+      renderPage();
+      await waitFor(() => list());
+      const footer = footerOf(other.name);
+      fireEvent.click(within(footer).getByRole("button", { name: /^Test / }));
+      await waitFor(() => expect(within(footer).getByText(/187ms/)).toBeTruthy());
+      expect(within(footer).getByText(/1,536 dimensions/)).toBeTruthy();
+      expect(state.gateway.request).toHaveBeenCalledWith("embedding.probe", {
+        provider: provider.provider,
+        model: other.id,
+      });
+      expect(state.gateway.request.mock.calls.filter(([method]) => method === "embedding.probe")).toHaveLength(1);
+      // A test checks a model; it does not pick it.
+      expect(patches()).toEqual([]);
+      expect(
+        within(footer)
+          .getByRole("button", { name: new RegExp(`^${other.name},`) })
+          .getAttribute("aria-pressed"),
+      ).toBe("false");
+    });
+
+    it("gives the result a row of its own, so the card's whole width is its room", async () => {
+      const { provider, other } = rows();
+      state.probe = {
+        ok: true,
+        payload: {
+          result: { ok: true, provider: provider.provider, model: other.id, dimensions: 3072, latencyMs: 90 },
+        },
+      };
+      renderPage();
+      await waitFor(() => list());
+      const footer = footerOf(other.name);
+      const button = within(footer).getByRole("button", { name: /^Test / });
+      fireEvent.click(button);
+      // The card's own chip says "3,072 dimensions" too, so the result line is found by its own region.
+      const line = await waitFor(() => {
+        const found = footer.querySelector("[aria-live] .truncate");
+        expect(found?.textContent).toMatch(/3,072 dimensions/);
+        return found as HTMLElement;
+      });
+      expect(line.parentElement?.contains(button)).toBe(false);
+      expect(line.className).toContain("truncate");
+    });
+
+    it("says what the connection lacks, in the runtime's words, when the provider cannot embed", async () => {
+      const { provider, other } = rows();
+      state.probe = {
+        ok: true,
+        payload: {
+          result: {
+            ok: false,
+            provider: provider.provider,
+            model: other.id,
+            kind: "needs-api-key",
+            message:
+              "Gemini is connected by a sign-in, and embeddings need an API key. Add an API key to Gemini on the Providers page.",
+            latencyMs: 3,
+          },
+        },
+      };
+      renderPage();
+      await waitFor(() => list());
+      const footer = footerOf(other.name);
+      fireEvent.click(within(footer).getByRole("button", { name: /^Test / }));
+      await waitFor(() => expect(within(footer).getByText("Can't embed right now")).toBeTruthy());
+      expect(within(footer).getByText(/embeddings need an API key\. Add an API key to Gemini/)).toBeTruthy();
+      expect(footer.querySelector("[aria-live]")?.textContent ?? "").not.toMatch(/dimensions/);
+    });
+
+    it("says why a model failed when the provider answered with a refusal", async () => {
+      const { provider, other } = rows();
+      state.probe = {
+        ok: true,
+        payload: {
+          result: {
+            ok: false,
+            provider: provider.provider,
+            model: other.id,
+            kind: "auth",
+            message: "openai embeddings failed: 401 Incorrect API key provided.",
+            latencyMs: 88,
+          },
+        },
+      };
+      renderPage();
+      await waitFor(() => list());
+      const footer = footerOf(other.name);
+      fireEvent.click(within(footer).getByRole("button", { name: /^Test / }));
+      await waitFor(() => expect(within(footer).getByText("The key was refused")).toBeTruthy());
+      expect(within(footer).getByText(/Incorrect API key provided\./)).toBeTruthy();
+    });
+
+    it("shows a call the runtime refused as a failed test", async () => {
+      state.probe = { ok: false, error: { message: "missing scope: operator.write" } };
+      renderPage();
+      await waitFor(() => list());
+      fireEvent.click(within(list()).getAllByRole("button", { name: /^Test / })[0]);
+      await waitFor(() => expect(within(list()).getByText("The test could not run")).toBeTruthy());
+      expect(within(list()).getByText(/missing scope: operator\.write/)).toBeTruthy();
+    });
+
+    it("cannot test a provider that is not connected, and says why in a tooltip on the button's wrapper", async () => {
+      const { provider } = rows();
+      provider.usable = false;
+      provider.reason = "not-connected";
+      renderPage();
+      await waitFor(() => list());
+      for (const button of within(list()).getAllByRole("button", { name: /^Test / }) as HTMLButtonElement[]) {
+        expect(button.disabled).toBe(true);
+        expect((button.parentElement as HTMLElement).title).toMatch(/Not connected\./);
+      }
+      fireEvent.click(within(list()).getAllByRole("button", { name: /^Test / })[0]);
+      expect(state.gateway.request.mock.calls.some(([method]) => method === "embedding.probe")).toBe(false);
+    });
   });
 });

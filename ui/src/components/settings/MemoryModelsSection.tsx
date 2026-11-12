@@ -6,7 +6,11 @@ import { resolveProviderFamily } from "@/components/modelProviders";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useModelPurposes, type PurposeAnswer, type PurposeProvider, type PurposeRow } from "@/gateway/modelPurposesApi";
 import { ModelChoiceList, type ModelChoicePick } from "@/components/settings/model-lists/ModelChoiceList";
+import { testEmbeddingModel } from "@/components/settings/model-lists/embedding-model-test";
+import { NOT_USABLE_TEST_REASON } from "@/components/settings/model-lists/model-test";
+import { ModelTestLine, type ModelTestState } from "@/components/settings/model-lists/ModelTestLine";
 import {
+  choiceKey,
   patchConfig,
   purposeGroups,
   saveErrorText,
@@ -29,6 +33,11 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 // memory_search tools off, and agents search through Fold, which embeds on its
 // own server. So the page claims no search, and a pick saves at once: there is
 // no rebuild to warn about.
+//
+// Each card carries a Test button: one tiny embedding request to that model on
+// its provider's connection (`embedding.probe`), answered with the model, the
+// vector's length and the time, or the reason it could not embed. A test writes
+// nothing and does not choose the model.
 //
 // FOLLOW-UP: the health line makes one paid embed call on every page load
 // (`doctor.memory.status` probes the model with "ping"). A check the operator
@@ -65,13 +74,14 @@ const EMBEDDING_MODELS_ASSIST_DEF = defineAssist({
     level: "partial",
     notes:
       "The assistant can explain embedding models and recommend one; choosing the installation's embedding model " +
-      "is the operator's pick on this page (one config setting).",
+      "is the operator's pick on this page (one config setting), and Test checks that a model embeds right now.",
   },
   summary:
     "Admin → Embedding Models: pick this installation's default embedding model, the model that turns text into " +
     "embeddings (lists of numbers that let text be compared by meaning), from the embedding models of connected " +
     "providers (plus Automatic). A pick saves at once. Embeddings made with one model can't be compared with " +
-    "another's, so anything already embedded is embedded again after a change.",
+    "another's, so anything already embedded is embedded again after a change. Each model has a Test button that " +
+    "sends it one tiny request and shows the model, the vector's length and the time, or why it could not embed.",
   skills: ["ui-embedding-models"],
   panel: {
     autoOpen: true,
@@ -90,7 +100,7 @@ const EMBEDDING_MODELS_ASSIST_DEF = defineAssist({
   ],
 });
 
-function providerLabel(provider: PurposeProvider): string {
+function providerLabel(provider: Pick<PurposeProvider, "provider" | "label">): string {
   return provider.label ?? resolveProviderFamily(provider.provider).label;
 }
 
@@ -147,6 +157,8 @@ export function MemoryModelsSection() {
   const { purposes, loading, error, refresh } = useModelPurposes();
   const { health, config, reload } = useEmbeddingState();
   const [saving, setSaving] = useState<string | null>(null);
+  // Each card's last Test, by `provider/model`.
+  const [tests, setTests] = useState<Record<string, ModelTestState>>({});
 
   const answer = purposes?.purposes.embedding;
   const groups = useMemo(() => {
@@ -188,6 +200,16 @@ export function MemoryModelsSection() {
       }
     },
     [answer, configured, gw, refresh, reload],
+  );
+
+  const test = useCallback(
+    async (choice: ModelChoicePick) => {
+      const ref = choiceKey(choice.group.provider, choice.row.id);
+      setTests((prev) => ({ ...prev, [ref]: { status: "testing" } }));
+      const outcome = await testEmbeddingModel(gw, choice.group.provider, choice.row.id);
+      setTests((prev) => ({ ...prev, [ref]: outcome }));
+    },
+    [gw],
   );
 
   return (
@@ -247,6 +269,14 @@ export function MemoryModelsSection() {
           onPick={(choice) => void pick(choice)}
           saving={saving}
           empty={<>No provider that embeds is connected yet. Connect one under Admin &gt; Providers.</>}
+          renderFooter={(choice) => (
+            <ModelTestLine
+              label={`Test ${choice.row.name}, ${providerLabel(choice.group)}`}
+              state={tests[choiceKey(choice.group.provider, choice.row.id)]}
+              disabledReason={choice.group.usable ? undefined : (choice.group.unusableText ?? NOT_USABLE_TEST_REASON)}
+              onTest={() => void test(choice)}
+            />
+          )}
         />
       )}
     </section>

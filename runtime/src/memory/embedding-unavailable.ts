@@ -28,23 +28,52 @@ function embeddingProviderNames(): string {
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : (names[0] ?? "");
 }
 
-/** The plain sentence for an operator or an agent: what is missing and where to fix it. */
-export function describeEmbeddingUnavailable(unavailable: EmbeddingUnavailable): string {
-  const textOnly = "so memory search matches by text only";
+/** What is missing and where to fix it, as two clauses: the cause (no full stop) and the fix (a full sentence). */
+function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; fix: string } {
   if (unavailable.reason === "no-provider") {
-    return `No embedding provider is connected, ${textOnly}. Connect a provider that embeds (${embeddingProviderNames()}) on the Providers page.`;
+    return {
+      cause: "No embedding provider is connected",
+      fix: `Connect a provider that embeds (${embeddingProviderNames()}) on the Providers page.`,
+    };
   }
   const name = providerName(unavailable.provider);
   switch (unavailable.reason) {
     case "does-not-embed":
-      return `${name} offers no embedding models, ${textOnly}. Choose a provider that embeds on Admin > Embedding Models.`;
+      return {
+        cause: `${name} offers no embedding models`,
+        fix: "Choose a provider that embeds on Admin > Embedding Models.",
+      };
     case "not-connected":
-      return `${name} is not connected, ${textOnly}. Connect ${name} on the Providers page, or choose another embedding model.`;
+      return {
+        cause: `${name} is not connected`,
+        fix: `Connect ${name} on the Providers page, or choose another embedding model.`,
+      };
     case "switched-off":
-      return `${name} is switched off on the Providers page, ${textOnly}. Switch it on there, or choose another embedding model.`;
+      return {
+        cause: `${name} is switched off on the Providers page`,
+        fix: "Switch it on there, or choose another embedding model.",
+      };
     case "unavailable":
-      return `${name} has no account that can serve right now, ${textOnly}. Check its accounts on the Providers page.`;
+      return {
+        cause: `${name} has no account that can serve right now`,
+        fix: "Check its accounts on the Providers page.",
+      };
     case "needs-api-key":
-      return `${name} is connected by a sign-in, and embeddings need an API key, ${textOnly}. Add an API key to ${name} on the Providers page.`;
+      return {
+        cause: `${name} is connected by a sign-in, and embeddings need an API key`,
+        fix: `Add an API key to ${name} on the Providers page.`,
+      };
   }
+}
+
+/** The plain sentence for an operator or an agent: what is missing and where to fix it. */
+export function describeEmbeddingUnavailable(unavailable: EmbeddingUnavailable): string {
+  const { cause, fix } = unavailableParts(unavailable);
+  return `${cause}, so memory search matches by text only. ${fix}`;
+}
+
+/** The same reason without the memory-search consequence, for a check of one model (the Test button): the cause, then the fix. */
+export function explainEmbeddingUnavailable(unavailable: EmbeddingUnavailable): string {
+  const { cause, fix } = unavailableParts(unavailable);
+  return `${cause}. ${fix}`;
 }

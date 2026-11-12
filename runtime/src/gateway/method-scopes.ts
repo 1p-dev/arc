@@ -401,6 +401,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The judge writes no account state, but the call is billed, so it gates
     // like providers.probe and not as a READ.
     "judge.probe",
+    // One tiny embedding request (the Test button on Embedding Models): billed
+    // like judge.probe, and written to no account state.
+    "embedding.probe",
     "node.pending.enqueue",
     // Lifting a provider cooldown is an operational, reversible action (the
     // system re-applies it on the next genuine failure), so it gates like
