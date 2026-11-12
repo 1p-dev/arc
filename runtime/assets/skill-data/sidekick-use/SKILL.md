@@ -41,6 +41,8 @@ One shell per chat, living on their machine. A `cd`, an exported variable, an ac
 
 It closes after an idle period, 30 minutes by default, and every result names the session state: `new`, `reused`, `restarted after the idle timeout` or `restarted after the shell exited`. A restart resets the working directory and everything else the shell held, and the result says so. Read that line before assuming a `cd` from earlier still applies.
 
+The shell runs one command at a time. A command sent while another from this chat is still running in it (one started with `background: true`, or a `yieldMs` run that went to the background) runs in a one-off shell beside it instead, starting in the chat shell's working directory, and the result opens with `Ran in a one-off shell` and names the session it went round. A `cd` or a variable set there does not carry into the chat's shell, and variables set in the chat's shell are not there; the shell closes when its command ends. To keep the chat's state, wait for the running one (`process poll`) or end it (`process kill`) first. If a computer does not answer and the result says its shell may still be holding an earlier command, do not send the same command again: it may yet run there by itself.
+
 ## What a result tells you
 
 Nothing is done or dropped silently. Each result carries the computer and platform, the shell and version, the shell session state with its idle timeout and working directory, stdout and stderr both labelled (an empty one says `(empty)` rather than being left out), the exit code, whether it timed out, any Vault references substituted with the number of values scrubbed, and the session id for the `process` tool.

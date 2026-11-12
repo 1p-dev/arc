@@ -31,6 +31,7 @@ import {
 } from "../vault/agent-exec-use.js";
 import { getFinishedSession, getSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
+import { resetNodeShellBusyForTests } from "./bash-tools.exec-node-shell-busy.js";
 import { createProcessTool } from "./bash-tools.process.js";
 import {
   listDurableWakes,
@@ -107,6 +108,7 @@ beforeEach(() => {
   mocks.callGatewayTool.mockReset();
   resetProcessRegistryForTests();
   resetNodeShellRunsForTests();
+  resetNodeShellBusyForTests();
   resetAgentExecVaultUseHandlerForTests();
   ledgerDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-shell-wake-"));
   resetDurableWakeLedgerForTests();
@@ -116,6 +118,7 @@ beforeEach(() => {
 afterEach(() => {
   resetProcessRegistryForTests();
   resetNodeShellRunsForTests();
+  resetNodeShellBusyForTests();
   resetAgentExecVaultUseHandlerForTests();
   resetDurableWakeLedgerForTests();
   fs.rmSync(ledgerDir, { recursive: true, force: true });
