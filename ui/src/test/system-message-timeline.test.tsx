@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const assistantUi = vi.hoisted(() => ({
   message: {} as Record<string, unknown>,
@@ -38,7 +38,6 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 
 import { InlineSystemTimeline } from "@/components/assistant-ui/thread/SystemMessage";
 import { convertToThreadMessages, mapRawChatMessages } from "@/lib/message-converter";
-import { installCanvasDouble } from "./compaction-bar-doubles";
 
 describe("InlineSystemTimeline", () => {
   beforeEach(() => {
@@ -429,8 +428,6 @@ describe("the durable compaction episode row", () => {
     };
   }
 
-  // jsdom has no canvas; the episode card's sweep paints into this double.
-  let canvasDouble: ReturnType<typeof installCanvasDouble>;
   const episodeCard = () => document.querySelector<HTMLElement>("[data-compaction-episode]");
 
   beforeEach(() => {
@@ -438,11 +435,6 @@ describe("the durable compaction episode row", () => {
     compaction.live = false;
     compaction.banner = false;
     thread.isRunning = false;
-    canvasDouble = installCanvasDouble();
-  });
-
-  afterEach(() => {
-    canvasDouble.restore();
   });
 
   it("renders the episode while the runtime says a compaction is running", () => {
@@ -503,7 +495,7 @@ describe("the durable compaction episode row", () => {
 
     // The completion arrives over the live feed. Same episode id, new phase --
     // the row never changes identity, which is what the rendered component
-    // relies on to keep its canvas alive (proved directly in
+    // relies on to keep its ribbon alive (proved directly in
     // compaction-episode.test.tsx, where this harness's module-level fixture
     // does not force a fresh mount).
     completedEpisodeRow();

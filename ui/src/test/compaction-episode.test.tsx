@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => ({ request: vi.fn() }),
@@ -10,7 +10,6 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 }));
 
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
-import { installCanvasDouble } from "./compaction-bar-doubles";
 import {
   deriveCompactionEpisode,
   groupCompactionEpisodes,
@@ -28,7 +27,8 @@ import { convertToThreadMessages, type RawChatMessage } from "@/lib/message-conv
  * three loose chips that did not agree and did not survive a reload. The
  * component that replaces them covers the whole episode -- the request, the
  * work, the outcome -- so it MUST keep one DOM node across the phases: the
- * animation canvas mounts once and is torn down only at a final phase.
+ * ribbon's CSS animation runs for as long as its element does, so it mounts
+ * once and is taken away only at a final phase.
  */
 
 const REDUCTION = { sourcePrefixTokens: 394_423, replacementTokens: 6_573, savingsTokens: 387_850 };
@@ -316,17 +316,14 @@ describe("the converter's episode fold", () => {
 });
 
 describe("the episode component", () => {
-  // jsdom has no canvas; the double keeps the sweep's paint calls quiet. The
-  // bar's own behaviour is pinned in compaction-episode-card.test.tsx.
-  let canvasDouble: ReturnType<typeof installCanvasDouble>;
-  beforeEach(() => { canvasDouble = installCanvasDouble(); });
-  afterEach(() => { canvasDouble.restore(); });
-
   const episodeRoot = () => document.querySelector<HTMLElement>("[data-compaction-episode]");
+  const ribbon = () => document.querySelector<HTMLElement>("[data-compaction-episode] .compaction-ribbon-glow");
 
   it("keeps the SAME DOM node across requested -> compacting -> completed", () => {
-    // The operator's binding constraint: the canvas mounts once. A remount at
-    // any phase change restarts the animation and is the bug this pins.
+    // The ribbon's CSS animation runs for as long as its element does: a
+    // remount at any phase change would restart the sweep from its first
+    // frame, which is the bug this pins. The ribbon is the same element from
+    // the request to the outcome; the outcome takes it away.
     const episode = {
       id: "entry-1",
       operationId: "op-1",
@@ -336,23 +333,23 @@ describe("the episode component", () => {
     };
     const { rerender } = render(<CompactionEpisodeCard key={episode.id} episode={episode} />);
     const node = episodeRoot();
-    const surface = node?.querySelector("canvas");
+    const sweep = ribbon();
     expect(node).toHaveAttribute("data-compaction-episode", "entry-1");
     expect(node).toHaveAttribute("data-phase", "compacting");
-    expect(surface).not.toBeNull();
+    expect(sweep).not.toBeNull();
 
     rerender(
       <CompactionEpisodeCard key={episode.id} episode={{ ...episode, state: "running", phase: "compacting" }} />,
     );
     expect(episodeRoot()).toBe(node);
-    expect(node?.querySelector("canvas")).toBe(surface);
+    expect(ribbon()).toBe(sweep);
     expect(node).toHaveAttribute("data-phase", "compacting");
 
     rerender(
       <CompactionEpisodeCard key={episode.id} episode={{ ...episode, state: "completed", phase: "completed" }} />,
     );
     expect(episodeRoot()).toBe(node);
-    expect(node?.querySelector("canvas")).toBe(surface);
+    expect(ribbon()).toBeNull();
     expect(node).toHaveAttribute("data-phase", "completed");
     expect(screen.getByRole("status")).toHaveTextContent("Context compacted");
   });

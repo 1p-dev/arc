@@ -1602,57 +1602,71 @@
   .squiggle-zoom-in { animation: none; }
 }
 
-/* The compaction bar (components/chat/CompactionEpisodeCard.tsx): one 40 px
-   shell per compaction episode that grows from the requested badge into the
-   full-width working sweep and contracts into the result badge. The canvas
-   sweep, the width transition and the state classes live in the component; what
-   is here needs the theme tokens with alpha, a text shadow, an invisible range
-   control and two media queries Tailwind does not cover. */
-
-/* A soft feathered radial scrim under the words, not a rectangle: the sweep
-   stays visible right up to the letters. */
-.compaction-bar-label {
-  background: radial-gradient(
-    ellipse,
-    hsl(var(--muted) / 0.72),
-    hsl(var(--muted) / 0.6) 75%,
-    transparent 100%
-  );
-  text-shadow: 0 1px 3px hsl(var(--muted)), 0 0 5px hsl(var(--muted));
+/* The compaction card's ribbon (components/chat/CompactionEpisodeCard.tsx): a
+   track of 6 px bars on a 10 px pitch with one lit segment sweeping across it.
+   The animation is a transform on the compositor, so it needs no script, no
+   timer and no repaint, and it keeps going when the main thread is busy.
+   - The mask cuts the bars; `space` fits whole bars to the width, evenly.
+   - The glow is as wide as the track, with a light 36% wide in its middle (its
+     bright core is the middle 18%), and travels by translateX(-41% .. 41%) of
+     its own width, so the core reaches the first bar and the last and the
+     fading edges run off the track, where the overflow clips them.
+   - `alternate` with a sine ease slows to a stop at each end and turns back,
+     so the loop has no seam: the last frame is the first frame reversed.
+   - Reduced motion: no travel; the three-colour pattern pulses in place. */
+@layer components {
+  .compaction-ribbon {
+    position: relative;
+    overflow: hidden;
+    height: 24px;
+    background: hsl(var(--foreground) / 0.06);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='24'%3E%3Crect x='2' width='6' height='24' rx='2'/%3E%3C/svg%3E") center / 10px 100% space;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='24'%3E%3Crect x='2' width='6' height='24' rx='2'/%3E%3C/svg%3E") center / 10px 100% space;
+  }
+  .compaction-ribbon-glow {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 32%,
+      var(--player-one-bar-deep) 41%,
+      var(--player-one-bar-red) 46%,
+      var(--player-one-bar-light) 50%,
+      var(--player-one-bar-red) 54%,
+      var(--player-one-bar-deep) 59%,
+      transparent 68%
+    );
+    will-change: transform;
+    animation: compaction-ribbon-sweep 1.6s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  }
 }
-
-/* The working bar's range control. Invisible and full-size: a pointer drags
-   the head, the keyboard steps it with the arrow keys through the native
-   control. `pan-y` keeps a vertical touch scroll working over the bar. */
-.compaction-bar-scrub {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: grab;
-  touch-action: pan-y;
+@keyframes compaction-ribbon-sweep {
+  from { transform: translateX(-41%); }
+  to { transform: translateX(41%); }
 }
-.compaction-bar-scrub:active { cursor: grabbing; }
-.compaction-bar:has(.compaction-bar-scrub:focus-visible) {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 3px;
+@keyframes compaction-ribbon-pulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 0.46; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Movement is replaced by a stationary pattern in the canvas (the engine
-     reads the same preference); the width and opacity transitions go too. */
-  .compaction-bar,
-  .compaction-bar canvas,
-  .compaction-bar-squiggle { transition: none; }
+  .compaction-ribbon-glow {
+    background: linear-gradient(
+      90deg,
+      var(--player-one-bar-red),
+      var(--player-one-bar-light),
+      var(--player-one-bar-deep)
+    );
+    will-change: auto;
+    animation: compaction-ribbon-pulse 2s ease-in-out infinite;
+  }
 }
 
 @media (forced-colors: active) {
-  /* No canvas colours survive forced colours; the words and a system border do. */
+  /* No colours survive forced colours; the words and a system border do. */
+  .compaction-ribbon { display: none; }
+  .compaction-card,
   .compaction-bar { border: 1px solid CanvasText; }
-  .compaction-bar canvas { display: none; }
 }
 
 /* Chat thread open reveal -- the whole message list fades in once when a chat

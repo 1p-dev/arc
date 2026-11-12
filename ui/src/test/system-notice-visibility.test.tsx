@@ -1,7 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
-import { installCanvasDouble } from "./compaction-bar-doubles";
 
 describe("SystemNoticeCard explicit notice visibility", () => {
   it("announces an interrupted response as a polite, atomic status", () => {
@@ -66,16 +65,10 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       />,
     );
 
-    // jsdom has no canvas; the episode's sweep paints into this double.
-    const canvasDouble = installCanvasDouble();
-    try {
-      const card = document.querySelector("[data-compaction-episode]");
-      expect(card).toHaveAttribute("data-compaction-episode", "entry-1");
-      expect(card).toHaveAttribute("data-phase", "compacting");
-      expect(screen.getByRole("status")).toHaveTextContent("Compacting. Please wait.");
-    } finally {
-      canvasDouble.restore();
-    }
+    const card = document.querySelector("[data-compaction-episode]");
+    expect(card).toHaveAttribute("data-compaction-episode", "entry-1");
+    expect(card).toHaveAttribute("data-phase", "compacting");
+    expect(screen.getByRole("status")).toHaveTextContent("Compacting. Please wait.");
   });
 
   it("renders concise operator copy for a runtime restart", () => {
