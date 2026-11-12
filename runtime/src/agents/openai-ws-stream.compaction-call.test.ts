@@ -257,17 +257,14 @@ describe("the compaction call on a turn's OpenAI WebSocket stream", () => {
 
   it("never chains a whole request to a previous response", async () => {
     const stream = createOpenAIWebSocketStreamFn("sk-test", SESSION);
-    const { ask, first, second } = await chainedTurn(stream);
+    const { ask, first } = await chainedTurn(stream);
 
-    // On the live chain, a request with no new tool results goes out whole: chained, the server would read it twice.
-    await turnRequest(
-      stream,
-      [ask, first, toolResult("call_1"), second, user("and the hidden ones")],
-      response("resp_3", []),
-    );
+    // On the live chain, a request whose new messages do not start with the reply the server holds goes out
+    // whole: chained, the server would read the conversation twice.
+    await turnRequest(stream, [ask, first, toolResult("call_1"), user("and the hidden ones")], response("resp_3", []));
 
     const request = connections[0].sent[2];
     expect(request).not.toHaveProperty("previous_response_id");
-    expect(request.input).toHaveLength(5);
+    expect(request.input).toHaveLength(4);
   });
 });
