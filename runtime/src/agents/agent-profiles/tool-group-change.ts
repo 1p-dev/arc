@@ -7,7 +7,11 @@
  * or by approving a permission request, so that change is recorded here: the
  * profile of the group the operator chose, as a chosen row. Clearing the
  * override takes the choice back, and the row is again what the agent is
- * worked out to be, as a guessed one.
+ * worked out to be, as a guessed one. The exception is an agent whose chosen
+ * profile narrows its group, the coding profile today: clearing its override
+ * stores the one its creation stored and keeps the row
+ * (`profileToolOverrideOfChosenRow`), so a reset returns a coding agent to the
+ * coding profile's tools instead of making it a plain worker for good.
  *
  * The row is the agent's profile (`resolve.ts`) and is not refreshed from the
  * facts, so this is what keeps it in step with the Tools tab. An agent whose
@@ -26,10 +30,29 @@
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { ToolGroup } from "../tools/policy/agent-groups.js";
+import { planProfiledCreation, type ProfiledCreationPlan } from "./creation.js";
 import { guessAgentProfile, guessWorkerKind, profileOfToolGroup, reservedAgentProfile } from "./guess.js";
-import { recordChosenAgentProfile, recordGuessedAgentProfile } from "./store.js";
+import { readAgentProfileRow, recordChosenAgentProfile, recordGuessedAgentProfile } from "./store.js";
 
 const log = createSubsystemLogger("agent-profiles");
+
+/**
+ * The tool override a reset on the Tools tab stores for an agent whose row is
+ * a chosen profile whose creation narrows its group, the coding profile
+ * today: the one its creation stored (`planProfiledCreation`). Undefined for
+ * every other agent, whose reset removes its override; the other profiles
+ * take their group's tools as they are, so that already lands on them. Throws
+ * when the row cannot be read, so that a reset never widens an agent on a
+ * guess.
+ */
+export function profileToolOverrideOfChosenRow(agentId: string): ProfiledCreationPlan["toolConfig"] | undefined {
+  const row = readAgentProfileRow(agentId);
+  if (row?.provenance !== "chosen" || (row.profile !== "worker" && row.profile !== "coding")) {
+    return undefined;
+  }
+  const { toolConfig } = planProfiledCreation({ profile: row.profile, deny: [] });
+  return toolConfig.deny.length > 0 ? toolConfig : undefined;
+}
 
 /**
  * The operator moved the agent to `group`: its row is that group's profile,

@@ -23,6 +23,7 @@ import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
  */
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import {
+  profileToolOverrideOfChosenRow,
   recordProfileOfChosenToolGroup,
   recordProfileWithoutToolOverride,
 } from "../agent-profiles/tool-group-change.js";
@@ -174,8 +175,26 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
     !storedCurrent && isRetainedAgentToolPolicy(currentTools, agentId, isActiveSandboxMode(entry.sandbox));
 
   // Explicit "clear" removes the operator override and falls back to the
-  // role default resolved by the provisioning sweep.
+  // role default resolved by the provisioning sweep. An agent whose chosen
+  // profile narrows its group (a coding agent) goes back to the override its
+  // creation stored instead, and keeps its profile row. Not over a policy the
+  // operator wrote by hand in the agent's registration: replacing that needs
+  // the same confirmation a set asks for (`replaceAgentPolicy`).
   if (params.clear === true) {
+    let profileTools: ReturnType<typeof profileToolOverrideOfChosenRow>;
+    try {
+      profileTools = retainedAgentPolicy ? undefined : profileToolOverrideOfChosenRow(agentId);
+      if (profileTools) {
+        await setAgentToolConfig(agentId, profileTools);
+      }
+    } catch (err) {
+      ctx.respond(false, { error: "clear_failed", message: String(err) });
+      return;
+    }
+    if (profileTools) {
+      ctx.respond(true, { agentId, cleared: true, resolved: await reconcileAgentTools(agentId, logger) });
+      return;
+    }
     if (!storedCurrent) {
       const retainedResolved = retainedAgentPolicy
         ? ensureOrdinaryAgentRuntimeTools(currentTools, agentId, isActiveSandboxMode(entry.sandbox))

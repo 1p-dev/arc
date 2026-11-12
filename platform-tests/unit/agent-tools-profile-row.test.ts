@@ -18,6 +18,7 @@ vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
   };
 });
 
+import { planProfiledCreation } from "../../runtime/src/agents/agent-profiles/creation.js";
 import { guessWorkerKind, invalidateAgentProfileFactsCache } from "../../runtime/src/agents/agent-profiles/guess.js";
 import { resolveAgentProfileId } from "../../runtime/src/agents/agent-profiles/resolve.js";
 import { readAgentProfileRow, recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
@@ -28,7 +29,7 @@ import {
   setAgentToolConfig,
 } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 import { clearConfigSnapshotCache } from "../../runtime/src/config/io.js";
-import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../../runtime/src/player-one-db/database.js";
 
 /**
  * A group change on the Tools tab is in the agent's profile row (agent
@@ -41,6 +42,10 @@ import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
  * A save that keeps the group changes the lists and no row: a coding agent
  * given one tool back is still a coding agent. Without this the row would be
  * left behind the Tools tab on the day the rows become the authority.
+ *
+ * A reset of a coding agent is the exception: it stores the tool override
+ * creation gives a coding agent and keeps the chosen row, where it used to
+ * make the agent a plain worker for good (operator, 2026-11-12).
  *
  * The real RPC handlers, a real tool store in a temp state dir and a real
  * 1p.db; the harness is agent-tools-stored-override-precedence.test.ts's.
@@ -193,20 +198,79 @@ describe("clearing the override on the Tools tab", () => {
     expect(resolveAgentProfileId(AGENT)).toBe("worker");
   });
 
-  it("takes a profile chosen at creation back with the override that came with it", async () => {
+  it("returns a coding agent to the coding profile's own tools, and it stays a coding agent", async () => {
+    // The operator gave a web-interface tool back and took the shell away.
     await asCodingAgent();
+    await call("agent.tools.set", { agentId: AGENT, group: "worker", alsoAllow: ["ui_show"], deny: ["exec"] });
+    const own = planProfiledCreation({ profile: "coding", deny: [] }).toolConfig;
 
-    await call("agent.tools.set", { agentId: AGENT, clear: true });
+    const response = await call("agent.tools.set", { agentId: AGENT, clear: true });
 
-    expect(readAgentProfileRow(AGENT)).toMatchObject({ profile: "worker", provenance: "guessed" });
+    // What creation stores for a coding agent, and nothing the operator changed.
+    expect(response.ok).toBe(true);
+    expect(getAgentToolConfig(AGENT)).toMatchObject({ group: own.group, deny: own.deny, alsoAllow: own.alsoAllow });
+    expect(response.payload.cleared).toBe(true);
+    expect(response.payload.resolved.deny).toEqual(expect.arrayContaining(own.deny));
+    expect(response.payload.resolved.deny).not.toContain("exec");
+    expect(response.payload.resolved.alsoAllow).not.toContain("ui_show");
+    expect(readAgentProfileRow(AGENT)).toEqual({ agentId: AGENT, profile: "coding", provenance: "chosen" });
+    expect(resolveAgentProfileId(AGENT)).toBe("coding");
   });
 
-  it("writes nothing when there was no override to clear", async () => {
+  it("leaves a policy the operator wrote by hand in the registration as it is, even for a coding agent", async () => {
+    state.entry = { id: AGENT, tools: { allow: ["read", "tools_load"] } };
+    fs.writeFileSync(
+      path.join(directory, "agents", AGENT, "agent.json"),
+      `${JSON.stringify({ schemaVersion: 1, agent: state.entry }, null, 2)}\n`,
+    );
+    clearConfigSnapshotCache();
     await recordChosenAgentProfile({ agentId: AGENT, profile: "coding" });
 
     const response = await call("agent.tools.set", { agentId: AGENT, clear: true });
 
-    expect(response.payload).toMatchObject({ cleared: false, unchanged: true });
+    expect(response.ok).toBe(true);
+    expect(getAgentToolConfig(AGENT)).toBeNull();
+    expect(readAgentProfileRow(AGENT)).toMatchObject({ profile: "coding", provenance: "chosen" });
+  });
+
+  it("gives a coding agent whose override is gone the coding profile's tools back", async () => {
+    await recordChosenAgentProfile({ agentId: AGENT, profile: "coding" });
+
+    const response = await call("agent.tools.set", { agentId: AGENT, clear: true });
+
+    expect(response.payload).toMatchObject({ cleared: true });
+    expect(getAgentToolConfig(AGENT)).toMatchObject({
+      group: "worker",
+      deny: planProfiledCreation({ profile: "coding", deny: [] }).toolConfig.deny,
+    });
     expect(readAgentProfileRow(AGENT)).toEqual({ agentId: AGENT, profile: "coding", provenance: "chosen" });
+  });
+
+  it("takes a worker profile chosen at creation back with its override, as for any agent whose profile keeps its group", async () => {
+    await recordChosenAgentProfile({ agentId: AGENT, profile: "worker" });
+    await setAgentToolConfig(AGENT, { group: "worker", deny: ["exec"] });
+
+    await call("agent.tools.set", { agentId: AGENT, clear: true });
+
+    expect(getAgentToolConfig(AGENT)).toBeNull();
+    expect(readAgentProfileRow(AGENT)).toMatchObject({ profile: "worker", provenance: "guessed" });
+  });
+
+  it("writes nothing when there was no override to clear", async () => {
+    const response = await call("agent.tools.set", { agentId: AGENT, clear: true });
+
+    expect(response.payload).toMatchObject({ cleared: false, unchanged: true });
+    expect(getAgentToolConfig(AGENT)).toBeNull();
+    expect(readAgentProfileRow(AGENT)).toBeUndefined();
+  });
+
+  it("refuses, and changes nothing, while the profile row cannot be read", async () => {
+    await asCodingAgent();
+    getPlayerOneDb().exec("DROP TABLE agent_profiles");
+
+    const response = await call("agent.tools.set", { agentId: AGENT, clear: true });
+
+    expect(response).toMatchObject({ ok: false, payload: { error: "clear_failed" } });
+    expect(getAgentToolConfig(AGENT)).toMatchObject({ group: "worker", deny: ["ui_show"] });
   });
 });
