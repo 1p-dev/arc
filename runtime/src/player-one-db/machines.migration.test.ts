@@ -121,7 +121,8 @@ describe("the schema version", () => {
   it("is a named constant chained after locks, never a literal, so the next table chains after it", () => {
     const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
     expect(source).toMatch(/const MACHINES_SCHEMA_VERSION = LOCKS_SCHEMA_VERSION \+ 1;/);
-    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = MACHINES_SCHEMA_VERSION;/);
+    // The next table chains after this one: seat keys (64, `seat-keys.migration.test.ts`).
+    expect(source).toMatch(/const SEAT_KEYS_SCHEMA_VERSION = MACHINES_SCHEMA_VERSION \+ 1;/);
     expect(source).toMatch(/const LOCKS_SCHEMA_VERSION = TEAMS_SCHEMA_VERSION \+ 1;/);
   });
 });

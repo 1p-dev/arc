@@ -184,8 +184,13 @@ export const ROW_DUMP_DATABASE_PATHS: Readonly<Record<RowDumpDatabase, string>> 
 /** Contacts the contact-list packer does not carry: those whose list no longer exists. */
 const CONTACTS_IN_NO_LIST = "listId NOT IN (SELECT id FROM contact_lists)";
 
-/** API keys a backup carries: the customer's, never the runtime's own service key, which the target's boot provisions for itself. */
-export const API_KEYS_CARRIED = `name <> '${HISTORY_READ_SERVICE_KEY_NAME.replaceAll("'", "''")}'`;
+/**
+ * API keys a backup carries: the customer's, never the runtime's own service
+ * key, which the target's boot provisions for itself, and never a seat key: its
+ * seat, holder and vault item stay on the source, and once carried it would be
+ * an ordinary key the target's operator could reissue.
+ */
+export const API_KEYS_CARRIED = `name <> '${HISTORY_READ_SERVICE_KEY_NAME.replaceAll("'", "''")}' AND id NOT IN (SELECT key_id FROM seat_keys)`;
 
 /** A2A peers a backup carries: the paired instances, never this instance's own identity row. */
 export const A2A_PEERS_CARRIED = "is_self = 0";
@@ -733,6 +738,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "team_members",
     { owner: "instance" },
     "Each team's members: an agent's role, title and notes in that team, and whom it reports to.",
+  ),
+  table(
+    "1p.db",
+    "seat_keys",
+    { owner: "leave" },
+    "Keys agents had made for seats on machines: they name the source's claims, sessions and vault items, and end with those seats. Their api_keys rows stay behind with them.",
   ),
   table(
     "1p.db",

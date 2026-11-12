@@ -546,6 +546,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "slot",
     note: "the list of machines work can run on (machines): every write is one BEGIN IMMEDIATE through the slot, when an agent or the operator adds a server, records what it found on a machine, or removes one. Agent-paced; nothing on a turn writes but the machines tool itself.",
   },
+  "player-one-db/seat-keys-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for seat keys: creates seat_keys and its two indexes (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
   "teams/store.ts": {
     store: "1p.db",
     route: "slot",

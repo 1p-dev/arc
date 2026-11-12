@@ -17,12 +17,12 @@ export type MachineKind = (typeof MACHINE_KINDS)[number];
  */
 export const LOCAL_MACHINE_NAME = "local";
 
-/** The lock resource that holds a machine's seats. */
-export const MACHINE_SEAT_PREFIX = "machine:";
-
-export function machineSeatResource(name: string): string {
-  return `${MACHINE_SEAT_PREFIX}${name}`;
-}
+/**
+ * The lock resource that holds a machine's seats. The canon owns the name
+ * (`canon/machine-seat.ts`), which the seat keys read too; it is re-exported
+ * here under the names this module's callers use.
+ */
+export { MACHINE_SEAT_RESOURCE_PREFIX as MACHINE_SEAT_PREFIX, machineSeatResource } from "../canon/machine-seat.js";
 
 export const SETUP_KINDS = ["harness", "tool"] as const;
 export type SetupKind = (typeof SETUP_KINDS)[number];
