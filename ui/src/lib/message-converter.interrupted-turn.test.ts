@@ -1,0 +1,296 @@
+import { describe, expect, it } from "vitest";
+import {
+  convertToThreadMessages,
+  mapRawChatMessages,
+  type ThreadMessageLike,
+} from "./message-converter";
+import { collapseInterruptionNotices } from "./interrupted-turn-rows";
+
+// A deploy restarts the instance mid-reply. The runtime leaves several rows for
+// that one event: the fragment the model had written, a notice from the drain
+// ("the installation stopped") and the entry the next boot writes to resume the
+// turn ("the runtime restarted"). The chat shows the latest notice and no
+// "Stopped attempt" card when the fragment holds nothing to read. The rows below
+// have the shapes of a real transcript from mai (2026-11-12).
+
+function wire(seq: number, record: Record<string, unknown>): Record<string, unknown> {
+  return { ...record, timestamp: 1794445400000 + seq * 1000, __playerOne: { id: `row-${seq}`, seq } };
+}
+
+const user = (seq: number, text: string) => wire(seq, { role: "user", content: text });
+
+const reply = (seq: number, text: string) =>
+  wire(seq, { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" });
+
+function systemEntry(seq: number, type: string, data: Record<string, unknown> = {}) {
+  return wire(seq, {
+    role: "user",
+    content: `[system] ${type} ${seq}`,
+    provenance: { kind: "internal_system" },
+    playerOneSystem: { type, severity: "warn", forwardToModel: true, data },
+  });
+}
+
+/** The drain's note, written as the instance stops. */
+const stopNotice = (seq: number) => systemEntry(seq, "gateway-restart", { interruptedBy: "stop" });
+/** The next boot's entry, which resumes the turn. It carries no cause. */
+const restartNotice = (seq: number) => systemEntry(seq, "gateway-restart");
+
+const cutOffCall = { type: "toolCall", id: "call-cut", name: "exec", arguments: { command: "ls" } };
+const thinking = { type: "thinking", thinking: "The user wants the files listed.", thinkingSignature: "sig" };
+
+/** An attempt the stop cut off. */
+const stopped = (seq: number, content: Record<string, unknown>[], usage?: Record<string, number>) =>
+  wire(seq, { role: "assistant", content, stopReason: "aborted", ...(usage ? { usage } : {}) });
+
+function convert(rows: Record<string, unknown>[]): ThreadMessageLike[] {
+  return convertToThreadMessages(mapRawChatMessages(rows));
+}
+
+type Timeline = Array<{ id: string; custom?: { system?: { data?: Record<string, unknown> } } }>;
+
+function timelineOf(message: ThreadMessageLike | undefined): Timeline {
+  const custom = message?.metadata?.custom as { timelineAfter?: Timeline } | undefined;
+  return custom?.timelineAfter ?? [];
+}
+
+function noticesIn(thread: ThreadMessageLike[]): Timeline {
+  return thread.flatMap((message) => timelineOf(message));
+}
+
+const failedAttemptsIn = (thread: ThreadMessageLike[]) =>
+  thread.filter((message) => message.metadata?.custom?.failedAttempt !== undefined);
+
+describe("interruption notices next to each other", () => {
+  it("shows the latest of two, not both", () => {
+    const thread = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      stopNotice(3),
+      restartNotice(4),
+      reply(5, "Here they are."),
+    ]);
+
+    const notices = noticesIn(thread);
+    expect(notices.map((notice) => notice.id)).toEqual(["msg-seq-4"]);
+    // The one kept is the boot's entry, which has no cause: the later of the two.
+    expect(notices[0]?.custom?.system?.data?.interruptedBy).toBeUndefined();
+  });
+
+  it("shows only the last of three", () => {
+    const thread = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      stopNotice(3),
+      restartNotice(4),
+      systemEntry(5, "gateway-restart", { recoveryStopped: true }),
+    ]);
+
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-5"]);
+  });
+
+  it("collapses the whole family, whatever the cause each carries", () => {
+    const thread = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      systemEntry(3, "gateway-restart", { resumeExpired: true }),
+      systemEntry(4, "gateway-restart", { interruptedBy: "restart" }),
+    ]);
+
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-4"]);
+  });
+
+  it("shows both when a message of the conversation sits between them", () => {
+    const thread = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      stopNotice(3),
+      user(4, "are you there?"),
+      restartNotice(5),
+    ]);
+
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-3", "msg-seq-5"]);
+  });
+
+  it("shows both when an entry that draws something sits between them", () => {
+    const thread = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      stopNotice(3),
+      systemEntry(4, "model-fallback", { fromModel: "a", toModel: "b" }),
+      restartNotice(5),
+    ]);
+
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual([
+      "msg-seq-3",
+      "msg-seq-4",
+      "msg-seq-5",
+    ]);
+  });
+
+  it("is not parted by a row that draws nothing", () => {
+    const thread = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      stopNotice(3),
+      wire(4, { role: "assistant", content: [], stopReason: "error" }),
+      restartNotice(5),
+    ]);
+
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-5"]);
+  });
+
+  it("collapses notices that have no row to follow", () => {
+    const thread = convert([stopNotice(1), restartNotice(2)]);
+
+    expect(thread.map((message) => message.id)).toEqual(["msg-seq-2"]);
+  });
+
+  it("leaves a single notice alone", () => {
+    const thread = convert([user(1, "list the files"), reply(2, "Looking."), stopNotice(3)]);
+
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-3"]);
+  });
+
+  it("hands the earlier notices' sequence numbers to the one kept", () => {
+    const rows = mapRawChatMessages([stopNotice(3), restartNotice(4)]);
+    const kept = collapseInterruptionNotices(rows, () => true);
+
+    expect(kept).toHaveLength(1);
+    expect(kept[0]?.transcriptSeqs).toEqual([4]);
+    expect(kept[0]?.coveredSeqs).toEqual([3]);
+  });
+});
+
+describe("a stopped attempt with nothing to read", () => {
+  it("draws no card for thinking and a tool call the stop cut off", () => {
+    const thread = convert([
+      user(1, "list the files"),
+      stopped(2, [thinking, cutOffCall], { input: 4600, output: 3 }),
+      stopNotice(3),
+      restartNotice(4),
+      reply(5, "Here they are."),
+    ]);
+
+    expect(failedAttemptsIn(thread)).toEqual([]);
+    // The user's message, then the answer after the notice. Nothing in between.
+    expect(thread.map((message) => message.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("draws no card for thinking alone", () => {
+    const thread = convert([user(1, "hello"), stopped(2, [thinking]), reply(3, "Hello.")]);
+
+    expect(failedAttemptsIn(thread)).toEqual([]);
+    expect(thread.map((message) => message.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("draws no card for text that is only whitespace", () => {
+    const thread = convert([
+      user(1, "hello"),
+      stopped(2, [{ type: "text", text: "  \n " }, cutOffCall]),
+      stopNotice(3),
+    ]);
+
+    expect(failedAttemptsIn(thread)).toEqual([]);
+  });
+
+  it("treats a failed attempt the same way", () => {
+    const thread = convert([
+      user(1, "hello"),
+      wire(2, { role: "assistant", content: [thinking, cutOffCall], stopReason: "error" }),
+      reply(3, "Hello."),
+    ]);
+
+    expect(failedAttemptsIn(thread)).toEqual([]);
+  });
+
+  it("folds into the answer that follows and keeps what it cost", () => {
+    const thread = convert([
+      user(1, "hello"),
+      stopped(2, [thinking, cutOffCall], { input: 4600, output: 3 }),
+      wire(3, {
+        role: "assistant",
+        content: [{ type: "text", text: "Hello." }],
+        stopReason: "stop",
+        usage: { input: 100, output: 20 },
+      }),
+    ]);
+
+    expect(thread.map((message) => message.role)).toEqual(["user", "assistant"]);
+    expect(failedAttemptsIn(thread)).toEqual([]);
+    expect(thread[1]?.metadata?.custom?.usage).toMatchObject({ input: 4700, output: 23 });
+  });
+
+  it("keeps a stopped attempt that wrote something", () => {
+    const thread = convert([
+      user(1, "migrate it"),
+      stopped(2, [{ type: "text", text: "Starting on the migration" }, cutOffCall]),
+      stopNotice(3),
+    ]);
+
+    const [card] = failedAttemptsIn(thread);
+    expect(card?.metadata?.custom?.failedAttempt).toEqual({ reason: "aborted" });
+    expect(JSON.stringify(card?.content)).toContain("Starting on the migration");
+  });
+
+  it("keeps a stopped attempt whose tool call had finished", () => {
+    const thread = convert([
+      user(1, "list the files"),
+      stopped(2, [cutOffCall]),
+      wire(3, {
+        role: "toolResult",
+        toolCallId: "call-cut",
+        toolName: "exec",
+        content: [{ type: "text", text: "a.txt\nb.txt" }],
+      }),
+    ]);
+
+    expect(failedAttemptsIn(thread)).toHaveLength(1);
+  });
+
+  it("reads a fragment stored as a plain string the same way", () => {
+    const withWords = convert([
+      user(1, "migrate it"),
+      wire(2, { role: "assistant", content: "Starting on the migration", stopReason: "aborted" }),
+    ]);
+    const withoutWords = convert([
+      user(1, "migrate it"),
+      wire(2, { role: "assistant", content: "  \n ", stopReason: "aborted" }),
+    ]);
+
+    expect(failedAttemptsIn(withWords)).toHaveLength(1);
+    expect(failedAttemptsIn(withoutWords)).toEqual([]);
+  });
+
+  it("keeps a stopped attempt that produced an image", () => {
+    const thread = convert([
+      user(1, "draw it"),
+      stopped(2, [{ type: "image", data: "aGk=", mimeType: "image/png" }]),
+    ]);
+
+    expect(failedAttemptsIn(thread)).toHaveLength(1);
+  });
+});
+
+describe("the operator's three in a row", () => {
+  it("leaves the earlier steps, the one notice and the new reply", () => {
+    const thread = convert([
+      user(1, "list the files"),
+      wire(2, { role: "assistant", content: [cutOffCall], stopReason: "toolUse" }),
+      wire(3, {
+        role: "toolResult",
+        toolCallId: "call-cut",
+        toolName: "exec",
+        content: [{ type: "text", text: "a.txt" }],
+      }),
+      stopped(4, [thinking, { ...cutOffCall, id: "call-2" }], { input: 4600, output: 3 }),
+      stopNotice(5),
+      restartNotice(6),
+      reply(7, "Here they are."),
+    ]);
+
+    expect(thread.map((message) => message.role)).toEqual(["user", "assistant", "assistant"]);
+    expect(failedAttemptsIn(thread)).toEqual([]);
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-6"]);
+  });
+});

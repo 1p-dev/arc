@@ -15,6 +15,7 @@ import { extractAttachmentManifest } from "./chat-attachment-store";
 import { isForgeBootstrapMessage } from "./forgeBootstrap";
 import { LEGACY_TRANSCRIPT_KEYS } from "./legacy-transcript-keys";
 import { isAbortNoticeText } from "./abort-notice";
+import { collapseInterruptionNotices, silenceUnreadableFailedFragments } from "./interrupted-turn-rows";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
 import {
   CHAT_IMPORT_ENTRY_TYPE,
@@ -2665,14 +2666,26 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
   // yielded command and are no turn of their own.
   const withoutExecResumeRows = collapseExecResumeEntries(withoutDuplicateToolsLoadedRows);
 
-  // Fourth pass: merge consecutive assistant messages into one
-  const merged = mergeConsecutiveAssistant(withoutExecResumeRows);
+  // Fourth pass: merge consecutive assistant messages into one. A stopped or
+  // failed attempt with nothing to read is emptied first, so it folds into the
+  // answer after it or draws nothing, instead of a bare "Stopped attempt" card.
+  const merged = mergeConsecutiveAssistant(
+    silenceUnreadableFailedFragments(withoutExecResumeRows, convertContentBlocks),
+  );
+
+  // Interruption notices that sit next to each other say one thing: keep the
+  // latest. Done on the rows, before they fold, so a notice in a timeline and
+  // one standing alone are treated alike.
+  const withoutRepeatedNotices = collapseInterruptionNotices(
+    merged,
+    (row, index) => convertMessage(row, index) !== null,
+  );
 
   // Fifth pass: keep rendered system markers out of assistant-ui's indexed
   // message list when there is a stable row immediately before them. They are
   // rendered after that row instead, preserving chronology without shifting
   // or remounting every message below the insertion point.
-  const foldedRows = foldSystemTimelineEntries(merged);
+  const foldedRows = foldSystemTimelineEntries(withoutRepeatedNotices);
 
   const result: ThreadMessageLike[] = [];
   const seenIds = new Set<string>();
