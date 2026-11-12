@@ -100,12 +100,14 @@ function run(
   agent: CacheCallAgent,
   signal = new AbortController().signal,
   cacheLifetime: PromptCacheLifetime = "unknown",
+  replyRoomTokens = 20_000,
 ) {
   return runCompactionCacheCall({
     agent,
     contextWindowTokens: 100_000,
     instruction: INSTRUCTION,
     estimatedInstructionTokens: 1_000,
+    replyRoomTokens,
     cacheLifetime,
     signal,
     now: () => NOW,
@@ -139,6 +141,16 @@ describe("runCompactionCacheCall", () => {
     expect(sent).toHaveLength(4);
     expect((sent[3] as { role?: string }).role).toBe("user");
     expect(textOf(sent[3])).toBe(INSTRUCTION);
+  });
+
+  it("leaves the reply room the session's summary size gives, so a larger summary cuts further back", async () => {
+    const { agent, messages } = makeAgent([answer()]);
+
+    // A 30,000-token summary leaves 40,000 for the reply: 70,000 no longer leaves
+    // 41,400 of 100,000 free, and 50,000 does.
+    const result = await run(agent, undefined, "unknown", 40_000);
+
+    expect(result).toMatchObject({ ok: true, firstKeptMessage: messages[1], prefixTokens: 50_000 });
   });
 
   it("sends the turn's own system prompt, tools, model and options", async () => {

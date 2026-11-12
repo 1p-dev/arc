@@ -223,6 +223,7 @@ async function turnThenCompaction(transport: Transport, ending: "message" | "too
     contextWindowTokens: model.contextWindow, // secret-scan-ok -- token count
     instruction: `${PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER}\n\nSummarize the conversation.`,
     estimatedInstructionTokens: 200, // secret-scan-ok -- token count
+    replyRoomTokens: 20_000, // secret-scan-ok -- token count
     cacheLifetime: "unknown",
     wholeRequestOptions: resolveCompactionCacheCallTransport({ api: transport.api }).wholeRequestOptions,
     signal: new AbortController().signal,

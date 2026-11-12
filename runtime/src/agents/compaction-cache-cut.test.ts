@@ -4,7 +4,6 @@ import {
   CACHE_CALL_ESTIMATE_MARGIN,
   CACHE_CALL_LIFETIME_MARGIN,
   CACHE_CALL_MIN_SUMMARIZED_SHARE,
-  CACHE_CALL_REPLY_ROOM_TOKENS,
   CACHE_CALL_UNKNOWN_LIFETIME_AGE_MS,
   cacheCallMaxRequestAgeMs,
   initialCacheCallRoom,
@@ -238,9 +237,10 @@ describe("how old a request may be and still be counted on", () => {
 });
 
 describe("the room a compaction call leaves", () => {
-  it("is the instruction, taken as up to 40% larger than estimated, plus the reply's ballpark", () => {
+  it("is the instruction, taken as up to 40% larger than estimated, plus the reply room the summary size gives", () => {
     expect(CACHE_CALL_ESTIMATE_MARGIN).toBe(1.4);
-    expect(initialCacheCallRoom(1_000)).toBe(1_400 + CACHE_CALL_REPLY_ROOM_TOKENS);
+    expect(initialCacheCallRoom(1_000, 20_000)).toBe(1_400 + 20_000);
+    expect(initialCacheCallRoom(1_000, 70_000)).toBe(1_400 + 70_000);
   });
 
   it("grows by what the provider said was over, when a refusal states its figures", () => {

@@ -98,6 +98,7 @@ async function turnAndCall(model: Model<Api>, streamFunction: StreamFn, onPayloa
     contextWindowTokens: model.contextWindow, // secret-scan-ok -- token count
     instruction: INSTRUCTION,
     estimatedInstructionTokens: 100, // secret-scan-ok -- token count
+    replyRoomTokens: 20_000, // secret-scan-ok -- token count
     cacheLifetime: "unknown",
     signal: new AbortController().signal,
   });

@@ -14532,7 +14532,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction.summary": {
       label: "Compaction Summary Size",
-      help: "The size the compaction summary is asked to be, unless a session's own settings say otherwise: { tokens: n } or { percent: 1-50 } of the whole window (default: { tokens: 10000 }). It is a target, never a limit.",
+      help: "The size the compaction summary is asked to be, unless a session's own settings say otherwise: { tokens: n } or { percent: 1-50 } of the whole window (default: { tokens: 10000 }). It is a target, never a limit, and it is capped so the model is never asked for more than it can write in one reply.",
       tags: ["advanced"],
     },
     "agents.defaults.compaction.idle": {

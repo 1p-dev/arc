@@ -121,7 +121,7 @@ Memory search keeps no key, endpoint or header of its own: a remote provider emb
 ```
 compaction.mode                          -- "default" | "safeguard"
 compaction.trigger                       -- "full" | { percent: 1-100 } (default { percent: 95 })
-compaction.summary                       -- { tokens: n } | { percent: 1-50 } of the window (default { tokens: 10000 })
+compaction.summary                       -- { tokens: n } | { percent: 1-50 } of the window (default { tokens: 10000 }); capped at what the model can write
 compaction.idle.enabled / percent        -- compact while idle (default: on at 40 for the operator's chats, off for sub-agents and scheduled tasks)
 compaction.reserveTokens
 compaction.keepRecentTokens

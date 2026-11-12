@@ -104,4 +104,20 @@ describe("buildEmbeddedExtensionFactories", () => {
       checkpointOutputAllowanceTokens: 20_000,
     });
   });
+
+  it("never asks the separate compactor for more summary than the model can write", () => {
+    const cfg = { agents: { defaults: { compaction: { mode: "safeguard" } } } } as PlayerOneConfig;
+    const sessionManager = {} as SessionManager;
+
+    buildEmbeddedExtensionFactories({
+      cfg,
+      sessionManager,
+      provider: "ollama",
+      modelId: "small",
+      model: { id: "small", contextWindow: 128_000, maxTokens: 8_192 } as Model<Api>,
+      compactionSettings: resolveCompactionSettings({ config: cfg }),
+    });
+
+    expect(getCompactionSafeguardRuntime(sessionManager)).toMatchObject({ checkpointOutputAllowanceTokens: 4_096 });
+  });
 });

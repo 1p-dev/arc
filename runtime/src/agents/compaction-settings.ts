@@ -101,11 +101,3 @@ export function resolveCompactionSettings(params: {
     },
   };
 }
-
-/** The summary size in tokens on a window: a percentage is of the whole window, with no base offset. */
-export function compactionSummaryTokens(summary: CompactionSummarySetting, contextWindowTokens: number): number {
-  if ("tokens" in summary) {
-    return summary.tokens;
-  }
-  return Math.max(1, Math.floor((Math.max(0, contextWindowTokens) * summary.percent) / 100));
-}

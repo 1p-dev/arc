@@ -10,8 +10,6 @@ import { derivePromptTokens, normalizeUsage, type UsageLike } from "./usage.js";
 // is its size the provider's own count, and is the sequence one the provider
 // accepted, with every tool call followed by its result.
 
-/** Room kept for the reply, summary and thinking together. A ballpark for choosing the cut, never a limit. */
-export const CACHE_CALL_REPLY_ROOM_TOKENS = 20_000; // secret-scan-ok -- token count
 /** An estimated size is taken as up to 40% wrong, on the side that cuts more. */
 export const CACHE_CALL_ESTIMATE_MARGIN = 1.4;
 /** Where a route's cache lifetime is unknown, a request is counted on for five minutes, the shortest any known cache lasts. */
@@ -185,9 +183,16 @@ export function selectCacheCallCut(params: {
   return { ok: false, reason: "no_request_leaves_room" };
 }
 
-/** Room for the first attempt: the instruction, estimated and so given its margin, and the reply. */
-export function initialCacheCallRoom(estimatedInstructionTokens: number): number {
-  return Math.ceil(Math.max(0, estimatedInstructionTokens) * CACHE_CALL_ESTIMATE_MARGIN) + CACHE_CALL_REPLY_ROOM_TOKENS;
+/**
+ * Room for the first attempt: the instruction, estimated and so given its
+ * margin, and the reply room the session's summary size gives
+ * (compaction-summary-size.ts): a ballpark for choosing the cut, never a limit.
+ */
+export function initialCacheCallRoom(estimatedInstructionTokens: number, replyRoomTokens: number): number {
+  return (
+    Math.ceil(Math.max(0, estimatedInstructionTokens) * CACHE_CALL_ESTIMATE_MARGIN) +
+    Math.max(0, Math.ceil(replyRoomTokens))
+  );
 }
 
 /**

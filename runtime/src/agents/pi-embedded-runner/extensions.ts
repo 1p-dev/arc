@@ -2,7 +2,8 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { compactionSummaryTokens, type EffectiveCompactionSettings } from "../compaction-settings.js";
+import type { EffectiveCompactionSettings } from "../compaction-settings.js";
+import { resolveCompactionSummarySize } from "../compaction-summary-size.js";
 import { resolveContextWindowInfo } from "../context-window-guard.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { setCompactionSafeguardRuntime } from "../pi-extensions/compaction-safeguard-runtime.js";
@@ -61,10 +62,12 @@ export function buildEmbeddedExtensionFactories(params: {
       sessionKey: params.sessionKey,
       runId: params.runId,
       recentTurnsPreserve: compactionCfg?.recentTurnsPreserve,
-      checkpointOutputAllowanceTokens: /* secret-scan-ok -- token count */ compactionSummaryTokens(
-        params.compactionSettings.summary,
-        contextWindowInfo.tokens,
-      ),
+      // The session's summary size on this window, capped by what the model can write.
+      checkpointOutputAllowanceTokens: /* secret-scan-ok -- token count */ resolveCompactionSummarySize({
+        summary: params.compactionSettings.summary,
+        contextWindowTokens: contextWindowInfo.tokens, // secret-scan-ok -- token count
+        maxOutputTokens: params.model?.maxTokens, // secret-scan-ok -- token count
+      }).targetTokens,
       reportOutputAllowanceTokens: compactionCfg?.reportOutputAllowanceTokens,
       reportInstructions: compactionCfg?.reportInstructions,
     });

@@ -85,7 +85,8 @@ import {
   type PlayerOneCompactionRequest,
   type PlayerOneCompactionSafeSeamPause,
 } from "../../compaction-scheduler.js";
-import { compactionSummaryTokens, resolveCompactionSettings } from "../../compaction-settings.js";
+import { resolveCompactionSettings } from "../../compaction-settings.js";
+import { resolveCompactionSummarySize } from "../../compaction-summary-size.js";
 import {
   createCompactionWarningMonitor,
   emitCompactionWarning,
@@ -2586,13 +2587,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           params.contextTokenBudget ?? params.model.contextWindow ?? params.model.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
         ),
       );
-      // The summary size the session's settings come to on this window: the
-      // size the compaction call asks for, and the summary in the boundary
-      // resolver's floor.
-      const compactionSummaryTargetTokens = /* secret-scan-ok -- token count */ compactionSummaryTokens(
-        compactionSettings.summary,
-        effectiveContextWindowTokens,
-      );
+      // The summary size the session's settings come to on this window and
+      // model: the size the compaction call asks for and its reply room, and
+      // the summary in the boundary resolver's floor.
+      const compactionSummarySize = resolveCompactionSummarySize({
+        summary: compactionSettings.summary,
+        contextWindowTokens: effectiveContextWindowTokens, // secret-scan-ok -- token count
+        maxOutputTokens: params.model.maxTokens, // secret-scan-ok -- token count
+      });
       const warningSessionKey = params.sessionKey?.trim();
       let compactionBoundaries: CompactionBoundaries | undefined;
       let estimatedImmutablePromptTokens = 0;
@@ -3915,7 +3917,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                     compactionKeepRecentTokens,
                     // The session's summary size: a larger summary raises the
                     // lowest trigger that still frees something.
-                    checkpointOutputAllowanceTokens: compactionSummaryTargetTokens, // secret-scan-ok -- token count
+                    checkpointOutputAllowanceTokens: compactionSummarySize.targetTokens, // secret-scan-ok -- token count
                   }
                 : {}),
               // Safeguard mode disables Pi's reserve threshold. Player One observes
@@ -4481,7 +4483,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                   requestParams,
                 }),
                 compaction: params.config?.agents?.defaults?.compaction,
-                summaryTargetTokens: compactionSummaryTargetTokens, // secret-scan-ok -- token count
+                summarySize: compactionSummarySize,
                 reachableTool: (name) =>
                   allowedToolNames.has(name) || (allowedToolNames.has("tools_load") && loadableToolNames.has(name)),
                 turnTransport: compactionCacheCallTurnTransport,

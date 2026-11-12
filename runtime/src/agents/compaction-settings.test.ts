@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
-import {
-  compactionSummaryTokens,
-  isCompactionIdleOnByDefault,
-  resolveCompactionSettings,
-} from "./compaction-settings.js";
+import { isCompactionIdleOnByDefault, resolveCompactionSettings } from "./compaction-settings.js";
 
 const CHAT = "agent:main:chat:one";
 
@@ -87,16 +83,5 @@ describe("isCompactionIdleOnByDefault", () => {
     { name: "a run with no session", key: undefined, entry: undefined, on: false },
   ])("is $on for $name", ({ key, entry, on }) => {
     expect(isCompactionIdleOnByDefault(key, entry)).toBe(on);
-  });
-});
-
-describe("compactionSummaryTokens", () => {
-  it("gives a fixed size as it is, whatever the window", () => {
-    expect(compactionSummaryTokens({ tokens: 12_000 }, 200_000)).toBe(12_000);
-  });
-
-  it("takes a percentage of the whole window, with no base offset", () => {
-    expect(compactionSummaryTokens({ percent: 10 }, 200_000)).toBe(20_000);
-    expect(compactionSummaryTokens({ percent: 10 }, 1_000_000)).toBe(100_000);
   });
 });

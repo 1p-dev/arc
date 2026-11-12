@@ -109,6 +109,7 @@ describe("the compaction call against a real pi session", () => {
       contextWindowTokens: testModel.contextWindow, // secret-scan-ok -- token count
       instruction: INSTRUCTION,
       estimatedInstructionTokens: 100, // secret-scan-ok -- token count
+      replyRoomTokens: 20_000, // secret-scan-ok -- token count
       cacheLifetime: "unknown",
       signal: new AbortController().signal,
     });
@@ -143,6 +144,7 @@ describe("the compaction call against a real pi session", () => {
       contextWindowTokens: testModel.contextWindow, // secret-scan-ok -- token count
       instruction: INSTRUCTION,
       estimatedInstructionTokens: 100, // secret-scan-ok -- token count
+      replyRoomTokens: 20_000, // secret-scan-ok -- token count
       cacheLifetime: "unknown",
       signal: new AbortController().signal,
     });

@@ -165,14 +165,17 @@ describe("runAttemptCompactionCacheCall", () => {
     } as unknown as CacheCallAgent;
     const entries =
       options.entries?.(messages) ?? messages.map((message, index) => ({ type: "message", id: `e-${index}`, message }));
-    const call = (compaction?: AgentCompactionConfig, summaryTargetTokens = 10_000) =>
+    const call = (
+      compaction?: AgentCompactionConfig,
+      summarySize = { targetTokens: 10_000, replyRoomTokens: 20_000 }, // secret-scan-ok -- token count
+    ) =>
       runAttemptCompactionCacheCall({
         agent,
         readBranch: () => entries,
         contextWindowTokens: 100_000, // secret-scan-ok -- token count
         cacheLifetime: "unknown",
         compaction,
-        summaryTargetTokens,
+        summarySize,
         reachableTool: (name) => name === "context_search",
         turnTransport: options.turnTransport,
         signal: new AbortController().signal,
@@ -285,14 +288,16 @@ describe("runAttemptCompactionCacheCall", () => {
     expect(streamFunction).toHaveBeenCalledTimes(1);
   });
 
-  it("asks for the summary size the session's settings give", async () => {
+  it("asks for the summary size the session's settings give, and leaves its reply room", async () => {
     const { call, streamFunction } = setup();
 
-    await call(undefined, 4_000);
+    // A 40,000-token room cuts at the 50,000 request: the 70,000 one leaves too little of 100,000.
+    const checkpoint = await call(undefined, { targetTokens: 30_000, replyRoomTokens: 40_000 }); // secret-scan-ok -- token count
 
     const context = (streamFunction.mock.calls[0] as unknown[] | undefined)?.[1] as
       | { messages: Array<{ role: string; content: unknown }> }
       | undefined;
-    expect(JSON.stringify(context?.messages.at(-1)?.content)).toContain("4,000 tokens");
+    expect(JSON.stringify(context?.messages.at(-1)?.content)).toContain("30,000 tokens");
+    expect(checkpoint?.firstKeptEntryId).toBe("e-1");
   });
 });

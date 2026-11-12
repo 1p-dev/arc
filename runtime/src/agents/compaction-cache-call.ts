@@ -198,6 +198,8 @@ export async function runCompactionCacheCall(params: {
   contextWindowTokens: number;
   instruction: string;
   estimatedInstructionTokens: number;
+  /** The room the cut leaves for the reply, from the session's summary size (compaction-summary-size.ts). */
+  replyRoomTokens: number;
   /** How long the route's cache keeps a request: how far back a cut may step and still be read from it. */
   cacheLifetime: PromptCacheLifetime;
   /** Added to the call's stream options so its request goes out whole (compaction-cache-call-transport.ts). */
@@ -208,7 +210,7 @@ export async function runCompactionCacheCall(params: {
   const now = params.now ?? Date.now;
   const messages = params.agent.state.messages;
   const model = { provider: params.agent.state.model.provider, id: params.agent.state.model.id };
-  let roomTokens = initialCacheCallRoom(params.estimatedInstructionTokens); // secret-scan-ok -- token count
+  let roomTokens = initialCacheCallRoom(params.estimatedInstructionTokens, params.replyRoomTokens); // secret-scan-ok -- token count
   let beforeIndex: number | undefined;
   // A reply that calls a tool is answered once, at the same cut; a second one fails.
   let answered: { cutIndex: number; instruction: AgentMessage; messages: AgentMessage[] } | undefined;

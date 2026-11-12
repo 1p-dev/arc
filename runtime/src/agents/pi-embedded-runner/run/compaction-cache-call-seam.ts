@@ -10,6 +10,7 @@ import {
   type CompactionCacheCallTransport,
 } from "../../compaction-cache-call-transport.js";
 import { runCompactionCacheCall, type CacheCallAgent } from "../../compaction-cache-call.js";
+import type { CompactionSummarySize } from "../../compaction-summary-size.js";
 import { isCompactionFailureError, isLikelyContextOverflowError } from "../../pi-embedded-helpers.js";
 import { log } from "../logger.js";
 import type { PromptCacheLifetime } from "../prompt-cache-lifetime.js";
@@ -105,8 +106,8 @@ export async function runAttemptCompactionCacheCall(params: {
   /** How long the route's cache keeps a request (prompt-cache-lifetime.ts). */
   cacheLifetime: PromptCacheLifetime;
   compaction: AgentCompactionConfig | undefined;
-  /** The summary size the instruction asks for, from the session's settings (compaction-settings.ts). */
-  summaryTargetTokens: number;
+  /** The size the instruction asks for and the reply room, from the session's summary setting (compaction-summary-size.ts). */
+  summarySize: Pick<CompactionSummarySize, "targetTokens" | "replyRoomTokens">;
   /** Whether the session can call a tool, now or by loading it. */
   reachableTool: (toolName: string) => boolean;
   /** The transport the attempt installed in place of the model's API, when it keeps state between requests. */
@@ -128,7 +129,7 @@ export async function runAttemptCompactionCacheCall(params: {
   const transport = resolveCompactionCacheCallTransport({ api, turnTransport: params.turnTransport });
   try {
     const instruction = renderCompactionCacheCallInstruction({
-      targetTokens: params.summaryTargetTokens, // secret-scan-ok -- token target
+      targetTokens: params.summarySize.targetTokens, // secret-scan-ok -- token target
     });
     params.setCallInFlight(true);
     const result = await runCompactionCacheCall({
@@ -136,6 +137,7 @@ export async function runAttemptCompactionCacheCall(params: {
       contextWindowTokens: params.contextWindowTokens, // secret-scan-ok -- token count
       instruction,
       estimatedInstructionTokens: estimateCompactionCacheCallInstructionTokens(instruction, model), // secret-scan-ok -- token count
+      replyRoomTokens: params.summarySize.replyRoomTokens, // secret-scan-ok -- token count
       cacheLifetime: params.cacheLifetime,
       wholeRequestOptions: transport.wholeRequestOptions,
       signal: params.signal,

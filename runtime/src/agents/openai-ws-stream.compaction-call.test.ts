@@ -199,6 +199,7 @@ describe("the compaction call on a turn's OpenAI WebSocket stream", () => {
       contextWindowTokens: MODEL.contextWindow, // secret-scan-ok -- token count
       instruction: INSTRUCTION,
       estimatedInstructionTokens: 100, // secret-scan-ok -- token count
+      replyRoomTokens: 20_000, // secret-scan-ok -- token count
       cacheLifetime: "unknown",
       wholeRequestOptions: OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT.wholeRequestOptions,
       signal: new AbortController().signal,
@@ -225,6 +226,7 @@ describe("the compaction call on a turn's OpenAI WebSocket stream", () => {
       contextWindowTokens: MODEL.contextWindow, // secret-scan-ok -- token count
       instruction: INSTRUCTION,
       estimatedInstructionTokens: 100, // secret-scan-ok -- token count
+      replyRoomTokens: 20_000, // secret-scan-ok -- token count
       cacheLifetime: "unknown",
       wholeRequestOptions: OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT.wholeRequestOptions,
       signal: new AbortController().signal,
