@@ -212,8 +212,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "perplexity",
-      "sha256": "422c676dacd2b425bff6fe78794ca7ef9f409215b4ed9dbcf3c3deb2103030e7",
-      "url": "perplexity.422c676dacd2b425.json"
+      "sha256": "902ca80d511a25bd0a8fba6a7a6b5e0fb738996673c52a5550755315a753e294",
+      "url": "perplexity.902ca80d511a25bd.json"
     }
   ],
   "rankingSources": [
@@ -14310,7 +14310,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "off",
-        "default": "low",
+        "default": "high",
         "note": "Thinks only from low up; off sends reasoning.effort none."
       },
       "tagline": "Perplexity's own small model, without its web search",

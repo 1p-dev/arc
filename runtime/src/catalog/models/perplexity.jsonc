@@ -321,11 +321,12 @@
       "capabilities": { "agentic": "limited" },
       // none and an unset effort do not think (0 reasoning tokens, a moderate sum wrong 3 of 3); low 71 to 93, medium 81
       // to 100, high 112 to 125, xhigh 106 to 132, max 117 to 139 (2026-11-12). xhigh sits with high and max, so it is left
-      // out.
+      // out. A new session starts at high, the platform's effort floor for a row that can express it
+      // (curated-models.effort.test.ts).
       "effort": {
         "levels": ["off", "low", "medium", "high", "max"],
         "native": "off",
-        "default": "low",
+        "default": "high",
         "note": "Thinks only from low up; off sends reasoning.effort none.",
       },
       "tagline": "Perplexity's own small model, without its web search",
