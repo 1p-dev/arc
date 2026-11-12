@@ -18,6 +18,7 @@ import {
   parseAgentSessionKey,
   type ParsedAgentSessionKey,
 } from "../routing/session-key.js";
+import { endSeatKeysOfSession } from "../seat-keys/end.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { isSessionAncestor } from "../sessions/session-subtree.js";
 import {
@@ -697,7 +698,7 @@ async function haltStoppedBranch(params: {
 }): Promise<BranchHaltResult> {
   const nameOf = (key: string) =>
     resolveSessionEntryForKey({ cfg: params.cfg, key, cache: params.cache }).entry?.label?.trim() || undefined;
-  return await haltSessionBranch({
+  const result = await haltSessionBranch({
     sessionKey: params.sessionKey,
     includeSelf: params.includeSelf,
     stopperKey: params.stopperKey,
@@ -722,6 +723,16 @@ async function haltStoppedBranch(params: {
       nameOf,
     },
   });
+  // A halt leaves the sessions' lock claims as they are, so it ends the seat
+  // keys made for them here, for every session the halt walked, idle ones the
+  // halt left included: a harness on another machine stops with its starter
+  // (private-repo/1p/plans/machines/PLAN.md, "Inference, usage and the
+  // seat's key"). The gate also refuses a seat key while a halt stands on its
+  // holder, should this miss one.
+  for (const key of new Set([...result.halted, ...result.left, ...result.failed])) {
+    await endSeatKeysOfSession(key, "halted");
+  }
+  return result;
 }
 
 /** The session that manages `sessionKey`: its run's controller, else the session that spawned it. */

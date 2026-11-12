@@ -551,6 +551,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "schema step for seat keys: creates seat_keys and its two indexes (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
+  "seat-keys/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "seat keys (seat_keys): every write is one statement through the slot, when an agent has a key made for a seat it holds, the key ends (its seat ended, its holder was halted, the switch went off, the operator revoked it, it lapsed) or its vault item is removed. Agent- and operator-paced; a model call only reads it.",
+  },
   "teams/store.ts": {
     store: "1p.db",
     route: "slot",

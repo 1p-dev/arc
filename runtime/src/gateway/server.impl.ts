@@ -119,6 +119,7 @@ import { onProjectsChanged } from "../projects/events.js";
 import { registerScheduledTaskProjectEntityPresenceCheck } from "../projects/scheduled-task-presence.js";
 import { installLegacyDirectResumeProbe } from "../routing/legacy-dm-resume.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { startSeatKeys } from "../seat-keys/boot.js";
 import type { CommandSecretAssignment } from "../secrets/command-config.js";
 import {
   collectCredentialDegradation,
@@ -2343,6 +2344,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // current runtime context without relying on a startup snapshot.
   setFallbackGatewayContextResolver(() => gatewayRequestContext);
 
+  // Seat keys: wired with the lock pool below, so a non-minimal boot refuses no
+  // live seat key it can check and a minimal one refuses every seat key.
+  let stopSeatKeys: (() => void) | undefined;
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
@@ -2381,6 +2385,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // The installation's locks: settle the time-outs that fell due while the
       // gateway was down, send the wakes a restart cut off, and arm for the next
       // deadline. After the queue is bound, since every wake goes through it.
+      // The seat keys listen first, so the time-outs that first tick settles
+      // end the keys made for those seats.
+      stopSeatKeys = startSeatKeys();
       void startLockService().catch((err) =>
         logSessionInput.warn(`evt=lock-service-start-failed error=${String(err)}`),
       );
@@ -2757,6 +2764,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {
       stopLockService();
+      stopSeatKeys?.();
       sessionInputService?.stop();
       clearGatewaySessionInputRuntime();
       clearGatewayConnectionRuntime(connectionService?.runtime);

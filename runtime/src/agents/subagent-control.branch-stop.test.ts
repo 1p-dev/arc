@@ -6,8 +6,10 @@ import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTe
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionEntry } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { createApiKey, listApiKeys, mintApiKeyId } from "../gateway/api-keys-store.js";
 import { abortChatRunsForSessionKey, type ChatAbortControllerEntry } from "../gateway/chat-abort.js";
 import { registerSessionStopper, type SessionStopper } from "../gateway/session-run-stop.js";
+import { insertSeatKeyRow, readSeatKeyRow } from "../seat-keys/store.js";
 import { isPidAlive } from "../shared/pid-alive.js";
 import { readAbortReason } from "./abort-reason.js";
 import {
@@ -1133,5 +1135,38 @@ describe("a halt is on the row and in the tree", () => {
     await haltManagerBranch();
     expect(rowOf(OUTSIDER)?.haltedAt).toBeUndefined();
     expect(rowOf(MAIN)?.haltedAt).toBeUndefined();
+  });
+
+  // A halt leaves lock claims held, so a seat key made for one of the branch's
+  // seats would go on working for a harness on another machine. The halt ends
+  // them, for every session it walked, the finished one it left as `done`
+  // included (private-repo/1p/plans/machines/PLAN.md).
+  it("ends the seat keys of every session it walked, and of none outside the branch", async () => {
+    seedFinishedWorkerUnderManager();
+    const keyOf = new Map<string, string>();
+    for (const [index, key] of [MANAGER, FINISHED, OUTSIDER, MAIN].entries()) {
+      const keyId = mintApiKeyId();
+      createApiKey({ id: keyId, name: `seat ${index}`, scopes: ["completions"], expiresAt: Date.now() + 60_000 });
+      await insertSeatKeyRow({
+        keyId,
+        claimId: `claim-${index}`,
+        resource: `machine:box-${index}`,
+        sessionKey: key,
+        agentId: "main",
+        projectId: "project-a",
+        vaultItemId: `item-${index}`,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+      });
+      keyOf.set(key, keyId);
+    }
+    await haltManagerBranch();
+    for (const key of [MANAGER, FINISHED]) {
+      expect(readSeatKeyRow(keyOf.get(key) ?? "")?.endReason, key).toBe("halted");
+      expect(listApiKeys().find((record) => record.id === keyOf.get(key))?.revokedAt, key).not.toBeNull();
+    }
+    for (const key of [OUTSIDER, MAIN]) {
+      expect(readSeatKeyRow(keyOf.get(key) ?? "")?.endedAt, key).toBeUndefined();
+    }
   });
 });

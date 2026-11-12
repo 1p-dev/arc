@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { type ApiKeyScope, isApiKeyScope, isMcpScope } from "../canon/api-key-scopes.js";
 import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { apiKeyStandsForRequest } from "../seat-keys/gate.js";
 
 // Scoped runtime API keys for service HTTP endpoints. Tokens are
 // shown in plaintext exactly once at creation; only the sha256/base64url hash
@@ -71,14 +72,35 @@ export function hashApiKey(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("base64url");
 }
 
-export function generateApiKey(): { token: string; keyPrefix: string; keyHash: string } {
+/**
+ * The domain a seat key's hash is taken in (`seat-keys/`). A seat key is
+ * stored as `sha256("seat:" + token)`, never `sha256(token)`, so a resolver
+ * that knows nothing of seat keys (an older image rolled back onto this 1p.db)
+ * finds no row for its token and cannot let it in past the seat checks it does
+ * not have. Only `resolveApiKeyByToken` here looks this form up, and only with
+ * the gate's seat check.
+ */
+const SEAT_KEY_HASH_DOMAIN = "seat:";
+
+export function hashSeatApiKey(token: string): string {
+  return hashApiKey(`${SEAT_KEY_HASH_DOMAIN}${token}`);
+}
+
+export function generateApiKey(hash: ApiKeyHashDomain = "plain"): {
+  token: string;
+  keyPrefix: string;
+  keyHash: string;
+} {
   const token = `${API_KEY_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`; // secret-scan-ok
   return {
     token,
     keyPrefix: token.slice(0, KEY_PREFIX_DISPLAY_LENGTH),
-    keyHash: hashApiKey(token),
+    keyHash: hash === "seat" ? hashSeatApiKey(token) : hashApiKey(token),
   };
 }
+
+/** How a key's hash is stored: `plain` for every key but a seat key (`hashSeatApiKey`). */
+export type ApiKeyHashDomain = "plain" | "seat";
 
 function parseScopes(value: string): ApiKeyScope[] {
   try {
@@ -152,6 +174,8 @@ export function createApiKey(input: {
   scopes?: ApiKeyScope[];
   expiresAt?: number | null;
   contactId?: string | null;
+  /** `seat` for a seat key only: its hash is taken in the seat domain (`hashSeatApiKey`). */
+  hash?: ApiKeyHashDomain;
 }): {
   record: ApiKeyRecord;
   token: string;
@@ -182,7 +206,7 @@ export function createApiKey(input: {
     throw new Error(`API key ids start with ${API_KEY_ID_PREFIX}`);
   }
 
-  const { token, keyPrefix, keyHash } = generateApiKey();
+  const { token, keyPrefix, keyHash } = generateApiKey(input.hash ?? "plain");
   const createdAt = Date.now();
   getPlayerOneDb()
     .prepare(
@@ -294,7 +318,8 @@ export function reissueApiKey(id: string, nowMs: number = Date.now()): { record:
     .prepare(
       `UPDATE api_keys
           SET key_hash = ?, key_prefix = ?
-        WHERE id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`,
+        WHERE id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+          AND id NOT IN (SELECT key_id FROM seat_keys)`,
     )
     .run(keyHash, keyPrefix, id, nowMs);
   if (Number(result.changes) === 0) {
@@ -315,33 +340,61 @@ export function revokeApiKey(id: string): boolean {
 /**
  * Resolves a presented bearer token to its key record. Fails closed: unknown,
  * wrong-prefix, revoked and expired tokens all return null, as does any
- * storage error — a lookup failure must never authenticate.
+ * storage error — a lookup failure must never authenticate. A seat key
+ * (`seat-keys/`) also returns null once its seat, its holder or the operator's
+ * switch no longer allows it (`apiKeyStandsForRequest`): every route that
+ * takes a key resolves it here, so that is checked on every request.
  */
 export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
   if (!token.startsWith(API_KEY_TOKEN_PREFIX)) {
     return null;
   }
   try {
-    const row = getPlayerOneDb()
-      .prepare(
-        `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
+    const select = getPlayerOneDb().prepare(
+      `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
               use_count, store_preview, contact_id
-           FROM api_keys
-          WHERE key_hash = ?`,
-      )
-      .get(hashApiKey(token)) as ApiKeyRow | undefined;
+         FROM api_keys
+        WHERE key_hash = ?`,
+    );
+    const plain = select.get(hashApiKey(token)) as ApiKeyRow | undefined;
+    // A key found only by its seat-domain hash is a seat key, and must have its seat.
+    const row = plain ?? (select.get(hashSeatApiKey(token)) as ApiKeyRow | undefined);
     if (!row) {
       return null;
     }
     if (row.revoked_at !== null) {
       return null;
     }
-    if (row.expires_at !== null && row.expires_at <= Date.now()) {
+    const now = Date.now();
+    if (row.expires_at !== null && row.expires_at <= now) {
+      return null;
+    }
+    if (!apiKeyStandsForRequest(row.id, now, { mustBeSeat: plain === undefined })) {
       return null;
     }
     return toRecord(row);
   } catch {
     return null;
+  }
+}
+
+/**
+ * Whether `token` is a seat key's, live or not: its seat-domain hash names a
+ * row. For the auth path's failure counter (`gateway/auth.ts`), so a harness
+ * still presenting a seat key that has ended does not lock every key at its
+ * address out. Fails closed to false: an unknown token, or a storage error,
+ * counts as a failure as before.
+ */
+export function isKnownSeatKeyToken(token: string): boolean {
+  if (!token.startsWith(API_KEY_TOKEN_PREFIX)) {
+    return false;
+  }
+  try {
+    return (
+      getPlayerOneDb().prepare("SELECT 1 FROM api_keys WHERE key_hash = ?").get(hashSeatApiKey(token)) !== undefined
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -385,7 +438,8 @@ export function touchApiKeyUsage(id: string, nowMs: number = Date.now()): void {
  * storage error all answer null. For a caller that holds a key's id rather
  * than its token, such as a queued harness turn asking whether the owner
  * switch still stands (`gateway/mcp-owner-delegation.ts`), so revoking a key
- * also covers what it queued.
+ * also covers what it queued. A seat key whose seat no longer allows it is not
+ * live either.
  */
 export function resolveLiveApiKeyById(id: string, nowMs: number = Date.now()): ApiKeyRecord | null {
   try {
@@ -401,6 +455,9 @@ export function resolveLiveApiKeyById(id: string, nowMs: number = Date.now()): A
       return null;
     }
     if (row.expires_at !== null && row.expires_at <= nowMs) {
+      return null;
+    }
+    if (!apiKeyStandsForRequest(row.id, nowMs)) {
       return null;
     }
     return toRecord(row);
