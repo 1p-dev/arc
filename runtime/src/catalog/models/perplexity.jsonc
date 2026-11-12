@@ -337,4 +337,51 @@
   "superseded": {},
   "removed": [],
   "disabled": [],
+  // Embeddings (a kind block), served on POST https://api.perplexity.ai/v1/embeddings. Read 2026-11-12 from
+  // https://docs.perplexity.ai/docs/embeddings/quickstart and probed with a live key (a few millionths of a dollar):
+  //   - "32K" context for every model; the page gives no separate limit per input, so maxInputTokens is 32,000. A
+  //     request takes up to 512 texts and 120,000 tokens in all (the page; not probed, it would cost dollars).
+  //   - pplx-embed-v1-4b: 2,560 dimensions, $0.03 per 1M tokens. pplx-embed-v1-0.6b: 1,024 dimensions, $0.004 per 1M
+  //     tokens (the page; the live usage.cost agreed: 4e-9 for one token). The 4b also takes `dimensions` from 256 to 2,560
+  //     (probed: 1,024 answered 1,024 bytes, 3,000 answered 400); the adapter never asks for a length, so no
+  //     dimensionOptions.
+  //   - The direct route answers only base64-encoded signed int8, never floats: a request with no encoding_format and one
+  //     with "base64_int8" both answer base64 strings of one byte per dimension, and "float" answers 400. A vector is each
+  //     byte read as a signed int8, divided by 128 (memory/embeddings-perplexity.ts). The same vectors come back as floats
+  //     from OpenRouter's perplexity/pplx-embed-v1-4b (cosine 1.000000 on 24 texts, checked by the operator's Fold team).
+  //   - Takes no input_type and no instruction prefix: a plain OpenAI-style request works.
+  //   - Retention: Perplexity's API terms (23 January 2026) bar it from training on customer content; its zero data
+  //     retention is for eligible accounts under a written agreement, so by default the direct API keeps content under
+  //     those terms. The catalogue has no retention field for embeddings, so it is said here and in the tagline.
+  //   - Not curated: pplx-embed-context-v1-0.6b ($0.008) and pplx-embed-context-v1-4b ($0.05), the contextual models,
+  //     which embed a document's chunks together; their request shape was not probed and memory search sends texts alone.
+  // The 4b is the default: it is the stronger of the two, and costs $0.03 per million tokens.
+  "embedding": {
+    "models": [
+      {
+        "id": "pplx-embed-v1-4b",
+        "name": "Perplexity Embed v1 4B",
+        "defaultFor": ["embedding"],
+        "input": ["text"],
+        "dimensions": 2560,
+        "maxInputTokens": 32000,
+        "price": { "textInput": 0.03 },
+        "tagline": "Perplexity's retrieval embeddings; Perplexity keeps requests under its API terms",
+        "docs": "https://docs.perplexity.ai/docs/embeddings/quickstart",
+      },
+      {
+        "id": "pplx-embed-v1-0.6b",
+        "name": "Perplexity Embed v1 0.6B",
+        "input": ["text"],
+        "dimensions": 1024,
+        "maxInputTokens": 32000,
+        "price": { "textInput": 0.004 },
+        "tagline": "Perplexity's small, cheap retrieval embeddings",
+        "docs": "https://docs.perplexity.ai/docs/embeddings/quickstart",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
 }

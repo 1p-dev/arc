@@ -162,7 +162,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.memorySearch.enabled` | boolean |  | Master toggle for memory search indexing and retrieval behavior on this agent profile. | next read |
 | `agents.defaults.memorySearch.experimental.sessionMemory` | boolean |  | Indexes session transcripts into memory search so responses can reference prior chat turns. | next read |
 | `agents.defaults.memorySearch.extraPaths` | string[] |  | Adds extra directories or.md files to the memory index beyond default memory files. | next read |
-| `agents.defaults.memorySearch.fallback` | `openai` \| `gemini` \| `local` \| `voyage` \| `mistral` \| `ollama` \| `none` |  | Backup provider used when primary embeddings fail: "openai", "gemini", "voyage", "mistral", "ollama", "local", or "none". | next read |
+| `agents.defaults.memorySearch.fallback` | `openai` \| `gemini` \| `local` \| `voyage` \| `mistral` \| `perplexity` \| `ollama` \| `none` |  | Backup provider used when primary embeddings fail: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or "none". | next read |
 | `agents.defaults.memorySearch.local.modelPath` | string |  | Specifies the local embedding model source for local memory search, such as a GGUF file path or `hf:` URI. | next read |
 | `agents.defaults.memorySearch.model` | string |  | Embedding model override used by the selected memory provider when a non-default model is required. | next read |
 | `agents.defaults.memorySearch.multimodal` | object |  | Optional multimodal memory settings for indexing image and audio files from configured extra paths. | next read |
@@ -170,7 +170,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.memorySearch.multimodal.maxFileBytes` | integer |  | Sets the maximum bytes allowed per multimodal file before it is skipped during memory indexing. | next read |
 | `agents.defaults.memorySearch.multimodal.modalities` | `image` \| `audio` \| `all`[] |  | Selects which multimodal file types are indexed from extraPaths: "image", "audio", or "all". | next read |
 | `agents.defaults.memorySearch.outputDimensionality` | integer |  | Gemini embedding-2 only: chooses the output vector size for memory embeddings. | next read |
-| `agents.defaults.memorySearch.provider` | `openai` \| `local` \| `gemini` \| `voyage` \| `mistral` \| `ollama` |  | Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "ollama", or "local". | next read |
+| `agents.defaults.memorySearch.provider` | `openai` \| `local` \| `gemini` \| `voyage` \| `mistral` \| `perplexity` \| `ollama` |  | Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", or "local". | next read |
 | `agents.defaults.memorySearch.query.hybrid.candidateMultiplier` | integer | `4` | Expands the candidate pool before reranking. | next read |
 | `agents.defaults.memorySearch.query.hybrid.enabled` | boolean |  | Combines BM25 keyword matching with vector similarity for better recall on mixed exact + semantic queries. | next read |
 | `agents.defaults.memorySearch.query.hybrid.mmr.enabled` | boolean |  | Adds MMR reranking to diversify results and reduce near-duplicate snippets in a single answer window. | next read |
