@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
+import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 import {
   canonicalizeAssistantContent,
   dropFailedAssistantTurns,
@@ -10,6 +11,7 @@ import {
   stripToolResultDetails,
   stripTrailingAssistantPrefillTurns,
 } from "./session-transcript-repair.js";
+import { prepareSystemMessagesForModel } from "./system-message-context.js";
 import { castAgentMessage, castAgentMessages } from "./test-helpers/agent-message-fixtures.js";
 
 const TOOL_CALL_BLOCK_TYPES = new Set(["toolCall", "toolUse", "functionCall"]);
@@ -234,6 +236,97 @@ describe("sanitizeToolUseResultPairing", () => {
     expect(result.messages[1]?.role).toBe("user");
     // No synthetic results should be added
     expect(result.added).toHaveLength(0);
+  });
+});
+
+describe("a tool call a gateway restart cut off", () => {
+  // mai, 2026-11-12: the gateway restarted while main's `exec` ran on a Sidekick node. The call has
+  // no result, and the entry the gateway wrote for the interrupted turn comes after it.
+  const execCall = {
+    role: "assistant",
+    content: [{ type: "toolCall", id: "call_exec", name: "exec", arguments: {} }],
+  };
+  const restartEntry = () =>
+    buildSystemEntryMessage({
+      type: "gateway-restart",
+      text: "The gateway restarted while this conversation was mid-response.",
+      severity: "warn",
+      rollupKey: "gateway-restart",
+      data: { runId: "run-1", interruptedAt: 1, restartId: "restart-1", restartCount: 1, rootRunId: "run-1" },
+    });
+  const modeChangeEntry = () =>
+    buildSystemEntryMessage({ type: "sidekick-mode-changed", text: "Sidekick disconnected" });
+
+  const syntheticTextFor = (out: AgentMessage[], toolCallId: string): string => {
+    const result = out.find(
+      (message) => message.role === "toolResult" && (message as { toolCallId?: string }).toolCallId === toolCallId,
+    ) as { content?: Array<{ text?: string }>; isError?: boolean } | undefined;
+    expect(result?.isError).toBe(true);
+    return result?.content?.[0]?.text ?? "";
+  };
+
+  it("reads as the restart it was, which may or may not have finished", () => {
+    const out = sanitizeToolUseResultPairing(
+      castAgentMessages([execCall, modeChangeEntry(), restartEntry(), { role: "user", content: "carry on" }]),
+    );
+
+    const text = syntheticTextFor(out, "call_exec");
+    expect(text).toContain("The gateway restarted while this tool call was running");
+    expect(text).toContain("may or may not have finished");
+    expect(text).toContain("run it again");
+    expect(text).not.toContain("missing tool result");
+  });
+
+  it("reads the same when the history was converted for the model first, as a replay is", () => {
+    // `prepareSystemMessagesForModel` drops the typed metadata, so the restart is told by its wire stamp.
+    const converted = prepareSystemMessagesForModel(castAgentMessages([execCall, modeChangeEntry(), restartEntry()]));
+    expect((converted[2] as unknown as Record<string, unknown>).playerOneSystem).toBeUndefined();
+
+    const text = syntheticTextFor(sanitizeToolUseResultPairing(converted), "call_exec");
+
+    expect(text).toContain("The gateway restarted while this tool call was running");
+  });
+
+  it("keeps today's wording when nothing says a restart cut the call off", () => {
+    for (const following of [
+      [],
+      [{ role: "user", content: "hello" }],
+      [modeChangeEntry()],
+      // A restart entry belongs to the turn it follows, not to an earlier one.
+      [{ role: "assistant", content: [{ type: "text", text: "done" }] }, restartEntry()],
+    ]) {
+      const out = sanitizeToolUseResultPairing(castAgentMessages([execCall, ...following]));
+      expect(syntheticTextFor(out, "call_exec")).toContain("missing tool result in session history");
+    }
+  });
+
+  it("words each call by its own turn: the restart is for the call it cut off, not an earlier one", () => {
+    const out = sanitizeToolUseResultPairing(
+      castAgentMessages([
+        execCall,
+        { role: "user", content: "next" },
+        { role: "assistant", content: [{ type: "toolCall", id: "call_two", name: "read", arguments: {} }] },
+        restartEntry(),
+      ]),
+    );
+
+    expect(syntheticTextFor(out, "call_exec")).toContain("missing tool result in session history");
+    expect(syntheticTextFor(out, "call_two")).toContain("The gateway restarted while this tool call was running");
+  });
+
+  it("leaves a result the call did get alone", () => {
+    const real = {
+      role: "toolResult",
+      toolCallId: "call_exec",
+      toolName: "exec",
+      content: [{ type: "text", text: "built" }],
+      isError: false,
+    };
+
+    const report = repairToolUseResultPairing(castAgentMessages([execCall, real, restartEntry()]));
+
+    expect(report.added).toHaveLength(0);
+    expect(report.messages[1]).toMatchObject({ toolCallId: "call_exec", isError: false });
   });
 });
 

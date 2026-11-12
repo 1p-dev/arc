@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { readToolsLoadNameList } from "../canon/tools-load-call.js";
+import { isGatewayRestartMessage } from "./system-message-context.js";
 import { extractToolCallsFromAssistant, extractToolResultId } from "./tool-call-id.js";
 
 const TOOL_CALL_NAME_MAX_CHARS = 64;
@@ -150,9 +151,22 @@ function sanitizeToolCallBlock(block: RawToolCallBlock): RawToolCallBlock {
   return next as RawToolCallBlock;
 }
 
+const MISSING_TOOL_RESULT_TEXT =
+  "[player-one] missing tool result in session history; inserted synthetic error result for transcript repair.";
+
+/**
+ * What a tool call that a gateway restart cut off reads as. The restart is what
+ * the agent needs to hear about, not a damaged transcript, and the one thing it
+ * cannot know is whether the call finished before the process went down.
+ */
+const GATEWAY_RESTART_TOOL_RESULT_TEXT =
+  "[player-one] The gateway restarted while this tool call was running, so its result was lost. It may or may not have finished: check what it did before relying on it, or run it again.";
+
 function makeMissingToolResult(params: {
   toolCallId: string;
   toolName?: string;
+  /** A `gateway-restart` entry follows the call's turn: the restart is why there is no result. */
+  interruptedByGatewayRestart?: boolean;
 }): Extract<AgentMessage, { role: "toolResult" }> {
   return {
     role: "toolResult",
@@ -161,7 +175,7 @@ function makeMissingToolResult(params: {
     content: [
       {
         type: "text",
-        text: "[player-one] missing tool result in session history; inserted synthetic error result for transcript repair.",
+        text: params.interruptedByGatewayRestart ? GATEWAY_RESTART_TOOL_RESULT_TEXT : MISSING_TOOL_RESULT_TEXT,
       },
     ],
     isError: true,
@@ -626,6 +640,11 @@ export function repairToolUseResultPairing(
       changed = true;
     }
 
+    // The gateway writes a `gateway-restart` entry for a turn that a restart or a
+    // stop cut short, and it lands after that turn, before the next assistant
+    // message: so one in this turn's span is why a call has no result.
+    const interruptedByGatewayRestart = remainder.some(isGatewayRestartMessage);
+
     for (const call of toolCalls) {
       const existing = spanResultsById.get(call.id);
       if (existing) {
@@ -634,6 +653,7 @@ export function repairToolUseResultPairing(
         const missing = makeMissingToolResult({
           toolCallId: call.id,
           toolName: call.name,
+          interruptedByGatewayRestart,
         });
         added.push(missing);
         changed = true;

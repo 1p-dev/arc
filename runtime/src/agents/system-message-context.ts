@@ -46,6 +46,12 @@ export const PINNED_FILES_WIRE_STAMP = "playerOnePinnedFiles";
  * read as part of that person's message.
  */
 export const CONTEXT_NOTICE_WIRE_STAMP = "playerOneContextNotice";
+/**
+ * Wire-only marker naming a converted `gateway-restart` entry, so the transcript
+ * repair can tell, on a replayed history where conversion has already deleted
+ * `playerOneSystem`, that a restart cut the turn before it short.
+ */
+export const GATEWAY_RESTART_WIRE_STAMP = "playerOneGatewayRestart";
 
 /**
  * Marks the text block a converted typed entry carries, so the per-call
@@ -190,6 +196,9 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
   if (meta.type === "context-notice") {
     next[CONTEXT_NOTICE_WIRE_STAMP] = true;
   }
+  if (meta.type === "gateway-restart") {
+    next[GATEWAY_RESTART_WIRE_STAMP] = true;
+  }
   return next as unknown as AgentMessage;
 }
 
@@ -227,6 +236,14 @@ export function isPinnedFilesMessage(message: unknown): boolean {
  */
 export function isRedeliveredContextMessage(message: unknown): boolean {
   return isAgentTurnContextMessage(message) || isPinnedFilesMessage(message) || isContextNoticeMessage(message);
+}
+
+/**
+ * Is this message the entry that records a gateway restart (or a stop) cutting a
+ * turn short (`gateway-restart`), live, converted or replayed?
+ */
+export function isGatewayRestartMessage(message: unknown): boolean {
+  return isTypedEntryMessage(message, "gateway-restart", GATEWAY_RESTART_WIRE_STAMP);
 }
 
 /** Is this message a context notice (`context-notice`), live, converted or replayed? */
