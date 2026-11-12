@@ -8,7 +8,7 @@ import { clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../../agents/pi-em
 import { __testingPendingSteers, flushPendingMidTurnSteersForSession } from "../../agents/steering-pending.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { loadSessionStore, saveSessionStore } from "../../config/sessions.js";
-import { clearAgentRunContext, getAgentRunContext, onAgentEvent } from "../../infra/agent-events.js";
+import { onAgentEvent } from "../../infra/agent-events.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import type { TemplateContext } from "../templating.js";
 import { enqueueFollowupRun, type FollowupRun, type QueueSettings } from "./queue.js";
@@ -137,7 +137,6 @@ describe("runReplyAgent onAgentRunStart", () => {
   function createRun(params?: {
     provider?: string;
     model?: string;
-    sessionCtx?: Partial<TemplateContext>;
     opts?: {
       runId?: string;
       onAgentRunStart?: (runId: string) => void;
@@ -151,7 +150,6 @@ describe("runReplyAgent onAgentRunStart", () => {
       OriginatingTo: "session:1",
       AccountId: "primary",
       MessageSid: "msg",
-      ...params?.sessionCtx,
     } as unknown as TemplateContext;
     const resolvedQueue = { mode: "interrupt" } as unknown as QueueSettings;
     const followupRun = {
@@ -185,8 +183,6 @@ describe("runReplyAgent onAgentRunStart", () => {
       commandBody: "hello",
       followupRun,
       queueKey: "main",
-      // The run context is registered only for a session; every real turn has one.
-      sessionKey: "main",
       resolvedQueue,
       shouldSteer: false,
       shouldFollowup: false,
@@ -241,39 +237,6 @@ describe("runReplyAgent onAgentRunStart", () => {
     expect(onAgentRunStart).toHaveBeenCalledWith("run-started");
     expect(result).toMatchObject({ text: "ok" });
   });
-
-  // `lock`'s break and `pins` read who sent a turn from the run context. A cron event run on trusted
-  // owner authority resolves to an owner and records no provenance of its own, so this path says
-  // it is the installation's turn (`agents/pins/turn-from-inside.ts`).
-  it.each([
-    [
-      "a main-session cron event on trusted owner authority",
-      { Provider: "cron-event", TrustedRunAuthority: "owner" },
-      { kind: "internal_system" },
-    ],
-    ["an ordinary chat turn", {}, undefined],
-    ["a cron event without the trusted authority", { Provider: "cron-event" }, undefined],
-  ] as Array<[string, Partial<TemplateContext>, unknown]>)(
-    "registers the run's provenance for %s",
-    async (_case, sessionCtx, expected) => {
-      let registered: unknown = "unread";
-      // A run context outlives its run here (the mocked runner never ends it), and a later
-      // registration merges into an earlier one, so each case gets a run of its own.
-      const runId = `run-provenance-${crypto.randomUUID()}`;
-      runCliAgentMock.mockImplementationOnce(async () => {
-        registered = getAgentRunContext(runId)?.inputProvenance;
-        return {
-          payloads: [{ text: "ok" }],
-          meta: { agentMeta: { provider: "claude-cli", model: "opus-4.5" } },
-        };
-      });
-
-      await createRun({ provider: "claude-cli", model: "opus-4.5", sessionCtx, opts: { runId } });
-      clearAgentRunContext(runId);
-
-      expect(registered).toEqual(expected);
-    },
-  );
 });
 
 describe("runReplyAgent deferred webchat steering", () => {

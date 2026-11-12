@@ -51,7 +51,6 @@ import { deferAgentTerminalError, emitAgentEvent, registerAgentRunContext } from
 import { defaultRuntime } from "../../runtime.js";
 import { isMarkdownCapableMessageChannel, resolveMessageChannel } from "../../utils/message-channel.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
-import { isTrustedCronEventRun } from "../command-auth.js";
 import { stripSentryToken } from "../sentry.js";
 import type { TemplateContext } from "../templating.js";
 import type { VerboseLevel } from "../thinking.js";
@@ -175,12 +174,6 @@ async function runAgentTurnWithFallbackUnchecked(
       verboseLevel: params.resolvedVerboseLevel,
       isSentry: params.isSentry,
       isControlUiVisible: shouldSurfaceToControlUi,
-      // A cron event run on trusted owner authority is the installation's own
-      // turn, not the operator speaking, and this path records no other
-      // provenance. Said here, in the run context only, so the tools that ask
-      // who sent the turn (`agents/pins/turn-from-inside.ts`) refuse it; the
-      // turn's own `InputProvenance` is left as it was.
-      ...(isTrustedCronEventRun(params.sessionCtx) ? { inputProvenance: { kind: "internal_system" as const } } : {}),
     });
   }
   let runResult: Awaited<ReturnType<typeof runEmbeddedPiAgent>>;

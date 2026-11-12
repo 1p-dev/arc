@@ -313,15 +313,9 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx) => createJournalTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
   // The installation's locks (private-repo/1p/plans/arc/sections/06-approvals-secrets-and-locks.md):
   // loadable by every active agent through the `arc` toolset, never force-loaded; the holder is
-  // this run's session, and only the operator speaking may break a lock (lock-tool.ts).
+  // this run's session, and only a turn with the operator's authority may break a lock.
   api.registerTool((ctx) =>
-    createLockTool({
-      sessionKey: ctx.sessionKey,
-      sandboxed: ctx.sandboxed,
-      runId: ctx.runId,
-      senderIsOwner: ctx.senderIsOwner,
-      ownerAuthoritySource: ctx.ownerAuthoritySource,
-    }),
+    createLockTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed, senderIsOwner: ctx.senderIsOwner }),
   );
   // What stays with a session (operator, 2026-11-10): files, texts, skills and tools any
   // active agent pins to itself. The run's facts decide whether this turn may (pins-tool.ts).

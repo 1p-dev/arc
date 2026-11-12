@@ -11,17 +11,6 @@ import {
 } from "../utils/message-channel.js";
 import type { MsgContext } from "./templating.js";
 
-/**
- * A turn the runtime itself runs on a cron job's behalf: a main-session cron
- * event the sentry runner drains, carrying the owner authority the cron
- * service gave it (`gateway/server-cron.ts`). It is the owner by trusted run
- * authority, not by anybody speaking, so it is owner authority without an
- * operator in the chat.
- */
-export function isTrustedCronEventRun(ctx: Pick<MsgContext, "Provider" | "TrustedRunAuthority">): boolean {
-  return ctx.Provider === "cron-event" && ctx.TrustedRunAuthority === "owner";
-}
-
 export type CommandAuthorization = {
   providerId?: ChannelId;
   ownerList: string[];
@@ -552,7 +541,7 @@ export function resolveCommandAuthorization(params: {
     plugin?.commands?.enforceOwnerForCommands ?? resolveFallbackCommandOptions(providerId).enforceOwnerForCommands,
   );
   const senderIsOwnerByIdentity = Boolean(matchedSender);
-  const senderIsOwnerByTrustedRunAuthority = isTrustedCronEventRun(ctx);
+  const senderIsOwnerByTrustedRunAuthority = ctx.Provider === "cron-event" && ctx.TrustedRunAuthority === "owner";
   const ownerAllowlistConfigured = ownerAllowAll || explicitOwners.length > 0;
   // The one owner-authority resolver, for the channel path and for chat.send
   // alike (`agents/session-owner-authority.ts`). Its connection arm is this
