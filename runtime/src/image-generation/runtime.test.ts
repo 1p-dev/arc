@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
+import { curatedImageModelIdsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
+import { imageGenerationRefusal } from "./refusal.js";
 
 let generateImage: typeof import("./runtime.js").generateImage;
 let listRuntimeImageGenerationProviders: typeof import("./runtime.js").listRuntimeImageGenerationProviders;
@@ -724,5 +726,78 @@ describe("image-generation runtime helpers", () => {
     await expect(generateImage({ cfg, prompt: "edit this", resolution: "2K", inputImages })).rejects.toThrow(
       "plugin-img edit resolution must be one of 1K.",
     );
+  });
+
+  describe("a prompt the model declined to draw", () => {
+    /** Registers a Google image provider whose `refuses` models decline every prompt, and gives it a key. */
+    function googleRefusing(refuses: ReadonlySet<string>) {
+      const calls: string[] = [];
+      const pluginRegistry = createEmptyPluginRegistry();
+      pluginRegistry.imageGenerationProviders.push({
+        pluginId: "google",
+        pluginName: "Google",
+        source: "test",
+        provider: {
+          id: "google",
+          defaultModel: "gemini-test-1",
+          capabilities: { generate: {}, edit: { enabled: false } },
+          generateImage: async (req) => {
+            const model = req.model ?? "";
+            calls.push(model);
+            if (refuses.has(model)) {
+              throw imageGenerationRefusal(
+                `Google declined to draw this prompt with ${model} (IMAGE_RECITATION).`,
+                "IMAGE_RECITATION",
+              );
+            }
+            return { images: [{ buffer: Buffer.from("img"), mimeType: "image/png" }], model };
+          },
+        },
+      });
+      setActivePluginRegistry(pluginRegistry);
+      vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+      return calls;
+    }
+
+    it("tries the provider's next image row when its lead was our own suggestion", async () => {
+      const [lead, next] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set([lead]));
+
+      const result = await generateImage({ cfg: {} as PlayerOneConfig, prompt: "a small plain red circle" });
+
+      expect(calls).toEqual([lead, next]);
+      expect(result).toMatchObject({ provider: "google", model: next });
+      // The refusal is recorded, so the swap is visible.
+      expect(result.attempts).toEqual([
+        expect.objectContaining({ provider: "google", model: lead, error: expect.stringContaining("declined") }),
+      ]);
+    });
+
+    it("tries each next row at most once, and reports the refusal when every row declines", async () => {
+      const rows = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set(rows));
+
+      await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "a red circle" })).rejects.toThrow(/declined/);
+      expect(calls).toEqual(rows);
+    });
+
+    it("never swaps a pinned model: its refusal reaches the caller", async () => {
+      const [lead] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set([lead]));
+
+      await expect(
+        generateImage({ cfg: {} as PlayerOneConfig, prompt: "a red circle", modelOverride: `google/${lead}` }),
+      ).rejects.toThrow(`Google declined to draw this prompt with ${lead} (IMAGE_RECITATION).`);
+      expect(calls).toEqual([lead]);
+    });
+
+    it("never swaps a model the operator chose for another of the same provider", async () => {
+      const [lead] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set([lead]));
+      const cfg = { agents: { defaults: { imageGenerationModel: { primary: `google/${lead}` } } } } as PlayerOneConfig;
+
+      await expect(generateImage({ cfg, prompt: "a red circle" })).rejects.toThrow(/declined/);
+      expect(calls).toEqual([lead]);
+    });
   });
 });

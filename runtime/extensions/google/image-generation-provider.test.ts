@@ -1,3 +1,4 @@
+import { isImageGenerationRefusal } from "player-one/plugin-sdk/image-generation-core";
 import * as providerAuth from "player-one/plugin-sdk/provider-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
@@ -361,5 +362,65 @@ describe("Google image-generation provider", () => {
     ).rejects.toThrow(
       'Google image generation response missing image data (gemini-nano-banana-2.1: 1 candidate; finishReason STOP; parts: thought, text; text: "I can describe the scene, but which colour should the bicycle be?")',
     );
+  });
+
+  /** A provider whose one reply is `reply`, with a test key. */
+  function replying(reply: unknown) {
+    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
+      apiKey: "google-test-key", // secret-scan-ok: a fixture, not a key
+      source: "env",
+      mode: "api-key",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify(reply), { status: 200, headers: { "Content-Type": "application/json" } }),
+        ),
+    );
+    return buildGoogleImageGenerationProvider();
+  }
+
+  it("marks a prompt Google declined to draw as a refusal, with Google's own reason and detail", async () => {
+    // mai, 2026-11-12: "a small plain red circle on a white background" on gemini-nano-banana-2.1 came back 200 with
+    // this candidate, in generateContent with and without IMAGE only.
+    const provider = replying({
+      candidates: [
+        {
+          finishReason: "IMAGE_RECITATION",
+          finishMessage: "The image closely resembles existing content.",
+          content: {},
+        },
+      ],
+    });
+    const failure = await provider
+      .generateImage({ provider: "google", model: "gemini-nano-banana-2.1", prompt: "a red circle", cfg: {} })
+      .catch((error: unknown) => error);
+    expect(isImageGenerationRefusal(failure)).toBe(true);
+    expect(failure).toMatchObject({
+      reason: "IMAGE_RECITATION",
+      message:
+        "Google declined to draw this prompt with gemini-nano-banana-2.1 (IMAGE_RECITATION: The image closely resembles existing content.). Reword the prompt, or choose another image model.",
+    });
+  });
+
+  it("marks a blocked prompt as a refusal too", async () => {
+    const provider = replying({ promptFeedback: { blockReason: "PROHIBITED_CONTENT" } });
+    const failure = await provider
+      .generateImage({ provider: "google", model: "gemini-3.1-flash-image", prompt: "x", cfg: {} })
+      .catch((error: unknown) => error);
+    expect(isImageGenerationRefusal(failure)).toBe(true);
+    expect(failure).toMatchObject({ reason: "PROHIBITED_CONTENT" });
+    expect((failure as Error).message).toContain("(prompt blocked: PROHIBITED_CONTENT)");
+  });
+
+  it("does not call a reply with no image a refusal when Google gave no refusal reason", async () => {
+    const provider = replying({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: "..." }] } }] });
+    const failure = await provider
+      .generateImage({ provider: "google", model: "gemini-nano-banana-2.1", prompt: "x", cfg: {} })
+      .catch((error: unknown) => error);
+    expect(isImageGenerationRefusal(failure)).toBe(false);
+    expect((failure as Error).message).toContain("finishReason MAX_TOKENS");
   });
 });

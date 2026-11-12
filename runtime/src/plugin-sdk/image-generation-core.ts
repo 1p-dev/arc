@@ -9,6 +9,12 @@ export type {
   ImageGenerationResult,
   ImageGenerationSourceImage,
 } from "../image-generation/types.js";
+export type { ImageGenerationRefusal } from "../image-generation/refusal.js";
+export {
+  IMAGE_GENERATION_REFUSED,
+  imageGenerationRefusal,
+  isImageGenerationRefusal,
+} from "../image-generation/refusal.js";
 
 export { resolveApiKeyForProvider } from "../agents/model-auth.js";
 export { normalizeGoogleModelId } from "../agents/model-id-normalization.js";

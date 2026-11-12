@@ -3,7 +3,7 @@ import { describeFailoverError, isFailoverError } from "../agents/failover-error
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import type { FallbackAttempt } from "../agents/model-fallback.types.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
-import { curatedImageGenerationChain } from "../catalog/curated-models.js";
+import { curatedImageGenerationChain, curatedImageModelIdsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -14,6 +14,7 @@ import {
   resolveServableImageGenerationResolution,
 } from "./capabilities.js";
 import { getImageGenerationProvider, listImageGenerationProviders } from "./provider-registry.js";
+import { isImageGenerationRefusal } from "./refusal.js";
 import type {
   GeneratedImageAsset,
   ImageGenerationResolution,
@@ -405,15 +406,17 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
     allowFallback: params.allowFallback,
     request,
   });
-  const candidates = plan.candidates;
+  const candidates = [...plan.candidates];
   if (candidates.length === 0) {
     throw new Error(buildEmptySelectionPlanMessage({ cfg: params.cfg, plan }));
   }
 
   const attempts: FallbackAttempt[] = [];
   let lastError: unknown;
+  const chosen = chosenImageModelKeys(params);
 
-  for (const candidate of candidates) {
+  for (let index = 0; index < candidates.length; index++) {
+    const candidate = candidates[index];
     const provider = getImageGenerationProvider(candidate.provider, params.cfg);
     if (!provider) {
       const error = `No image-generation provider registered for ${candidate.provider}`;
@@ -472,8 +475,62 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
         code: described?.code,
       });
       log.debug(`image-generation candidate failed: ${candidate.provider}/${candidate.model}`);
+      // A model that declined the prompt is not a broken provider: the same key may draw it on the provider's next
+      // image row. Only for our own suggestion. A pinned model or one the operator chose is never swapped for
+      // another of the same provider; its refusal reaches the agent, or the operator's own fallbacks.
+      if (!plan.pinned && isImageGenerationRefusal(err) && !chosen.has(imageModelKey(candidate))) {
+        const next = nextImageRowAfterRefusal({ provider, candidate, request, candidates });
+        if (next) {
+          log.debug(`image-generation retrying a refused prompt on ${next.provider}/${next.model}`);
+          candidates.splice(index + 1, 0, next);
+        }
+      }
     }
   }
 
   throwImageGenerationFailure({ attempts, lastError });
+}
+
+function imageModelKey(ref: { provider: string; model: string }): string {
+  return `${normalizeProviderId(ref.provider) ?? ref.provider}/${ref.model}`;
+}
+
+/** The models the caller or the operator chose: the override and the configured image model and its fallbacks. */
+function chosenImageModelKeys(params: GenerateImageParams): Set<string> {
+  const refs = [
+    params.modelOverride,
+    resolveAgentModelPrimaryValue(params.cfg.agents?.defaults?.imageGenerationModel),
+    ...resolveAgentModelFallbackValues(params.cfg.agents?.defaults?.imageGenerationModel),
+  ];
+  return new Set(
+    refs.flatMap((raw) => {
+      const parsed = parseModelRef(raw);
+      return parsed ? [imageModelKey(parsed)] : [];
+    }),
+  );
+}
+
+/**
+ * After `candidate` refused a prompt: the provider's next catalogue image row, in catalogue order, that can serve the
+ * request and is not already queued. Undefined when there is none.
+ */
+function nextImageRowAfterRefusal(params: {
+  provider: NonNullable<ReturnType<typeof getImageGenerationProvider>>;
+  candidate: { provider: string; model: string };
+  request?: ImageGenerationRequestShape;
+  candidates: ReadonlyArray<{ provider: string; model: string }>;
+}): { provider: string; model: string } | undefined {
+  const rows = curatedImageModelIdsForProvider(params.provider.id);
+  const queued = new Set(params.candidates.map(imageModelKey));
+  for (const model of rows.slice(rows.indexOf(params.candidate.model) + 1)) {
+    const next = { provider: params.candidate.provider, model };
+    if (queued.has(imageModelKey(next))) {
+      continue;
+    }
+    if (params.request && findImageGenerationCapabilityIssue(params.provider, params.request, model)) {
+      continue;
+    }
+    return next;
+  }
+  return undefined;
 }

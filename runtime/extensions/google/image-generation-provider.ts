@@ -4,6 +4,7 @@ import {
   curatedImageModelIdsForProvider,
 } from "player-one/plugin-sdk/curated-models";
 import type { ImageGenerationProvider, ImageGenerationResolution } from "player-one/plugin-sdk/image-generation";
+import { imageGenerationRefusal } from "player-one/plugin-sdk/image-generation-core";
 import { assertOkOrThrowHttpError, normalizeBaseUrl, postJsonRequest } from "player-one/plugin-sdk/media-understanding";
 import { resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
 import { parseGeminiAuth } from "player-one/plugin-sdk/provider-google";
@@ -47,12 +48,54 @@ type GoogleResponsePart = {
 type GoogleGenerateImageResponse = {
   candidates?: Array<{
     finishReason?: string;
+    finishMessage?: string;
     content?: {
       parts?: GoogleResponsePart[];
     };
   }>;
   promptFeedback?: { blockReason?: string };
 };
+
+/**
+ * The finish reasons with which Google stops a candidate it declined to draw, from the generateContent reference's
+ * FinishReason (https://aistudio.google.com/docs/api-reference/generate-content, read 2026-11-12): a safety, content,
+ * recitation or personal-data filter, or "The model was expected to generate an image, but none was generated."
+ * (NO_IMAGE). MAX_TOKENS, OTHER and the tool-call reasons are not refusals of the prompt, so they are not here.
+ */
+const REFUSAL_FINISH_REASONS: ReadonlySet<string> = new Set([
+  "SAFETY",
+  "RECITATION",
+  "BLOCKLIST",
+  "PROHIBITED_CONTENT",
+  "SPII",
+  "IMAGE_SAFETY",
+  "IMAGE_PROHIBITED_CONTENT",
+  "IMAGE_RECITATION",
+  "IMAGE_OTHER",
+  "NO_IMAGE",
+]);
+
+/**
+ * A refusal, when Google declined the prompt: a prompt block (`promptFeedback.blockReason`, "the prompt was blocked
+ * and no candidates are returned") or a candidate stopped for a refusal reason. Its message says so plainly, with
+ * Google's own detail (`finishMessage`) when it gave one, so a pinned call tells the agent what to do next.
+ */
+function refusalOf(payload: GoogleGenerateImageResponse, model: string) {
+  const blocked = payload.promptFeedback?.blockReason;
+  const stopped = (payload.candidates ?? []).find(
+    (candidate) => candidate.finishReason && REFUSAL_FINISH_REASONS.has(candidate.finishReason),
+  );
+  const reason = blocked ? `prompt blocked: ${blocked}` : stopped?.finishReason;
+  if (!reason) {
+    return undefined;
+  }
+  const detail = stopped?.finishMessage?.trim();
+  const said = detail ? `: ${detail.length > 200 ? `${detail.slice(0, 200)}...` : detail}` : "";
+  return imageGenerationRefusal(
+    `Google declined to draw this prompt with ${model} (${reason}${said}). Reword the prompt, or choose another image model.`,
+    blocked ?? stopped?.finishReason ?? "refused",
+  );
+}
 
 /**
  * Why a successful reply held no image, in Google's own terms: each candidate's finish reason, a prompt block, the
@@ -251,6 +294,10 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
           .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
         if (images.length === 0) {
+          const refusal = refusalOf(payload, model);
+          if (refusal) {
+            throw refusal;
+          }
           throw new Error(
             `Google image generation response missing image data (${model}: ${describeMissingImage(payload)})`,
           );
