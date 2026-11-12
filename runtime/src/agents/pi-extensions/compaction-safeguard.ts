@@ -194,44 +194,17 @@ function coveredRangeOfDiscardedEntries(discardedEntries: readonly SessionEntry[
   };
 }
 
-// The closing note of a summary made in advance. Pi shows a summary as "the
-// conversation history before this point", but this one covers everything up
-// to its cut, so a kept part that starts earlier shows its end again just after
-// it, and the request to compact follows. Without the note, the next reply told
-// the operator of a second compaction and of steps done twice (dev host, rolls
-// 13 and 14).
-const SUMMARY_NOTE_KEPT_PART_REPEATS =
-  "Note from the runtime: the messages just after this summary repeat, word for word, the latest part of what it " +
-  "covers, so a step both show happened once. A request to compact straight after them is the one this compaction " +
-  "answered, not a second compaction.";
-const SUMMARY_NOTE_NOTHING_REPEATED =
-  "Note from the runtime: a request to compact straight after this summary is the one this compaction answered, " +
-  "not a second compaction.";
-
-/** The summary with its note, and with no note a model copied from an earlier summary. */
-function withPrecomputedSummaryNote(summary: string, keptPartRepeatsItsEnd: boolean): string {
-  let text = summary;
-  for (const note of [SUMMARY_NOTE_KEPT_PART_REPEATS, SUMMARY_NOTE_NOTHING_REPEATED]) {
-    text = text.split(note).join("");
-  }
-  const note = keptPartRepeatsItsEnd ? SUMMARY_NOTE_KEPT_PART_REPEATS : SUMMARY_NOTE_NOTHING_REPEATED;
-  return `${text.trimEnd()}\n\n${note}`;
-}
-
 /**
  * The result for a summary a live attempt already made from the turn's own
  * request (private-repo/1p/plans/compaction-cache-reuse): nothing is sent to
  * a model here, only the range the summary replaces and the file lists are
  * worked out. Undefined when that range cannot be read from the branch.
- * `summaryEndEntryId` is the entry the summary was cut at, if known: a kept part
- * that starts before it repeats the summary's end.
  */
 function buildPrecomputedSummaryResult(params: {
   summary: string;
   operationId: string;
   preparation: CompactionPreparation;
   branchEntries: readonly SessionEntry[];
-  summaryEndEntryId?: string;
 }) {
   const boundaryStart = resolveCompactionBranchBoundaryStart(params.branchEntries);
   const firstKeptEntryIndex = params.branchEntries.findIndex(
@@ -245,11 +218,9 @@ function buildPrecomputedSummaryResult(params: {
     return undefined;
   }
   const { readFiles, modifiedFiles } = computeFileLists(params.preparation.fileOps);
-  const keptPartRepeatsItsEnd =
-    params.summaryEndEntryId !== undefined && params.summaryEndEntryId !== params.preparation.firstKeptEntryId;
   return {
     compaction: {
-      summary: withPrecomputedSummaryNote(params.summary, keptPartRepeatsItsEnd),
+      summary: params.summary,
       firstKeptEntryId: params.preparation.firstKeptEntryId,
       tokensBefore: params.preparation.tokensBefore, // secret-scan-ok -- token count
       details: { readFiles, modifiedFiles, operationId: params.operationId, coveredRange },
@@ -1239,7 +1210,6 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         operationId: runtime.activeOperationId,
         preparation,
         branchEntries: event.branchEntries,
-        summaryEndEntryId: runtime.forcedFirstKeptEntryId,
       });
       if (precomputed) {
         return precomputed;

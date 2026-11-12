@@ -89,13 +89,6 @@ function context(sessionManager: object) {
 }
 
 const SUMMARY = "## Goal\n- write the report\n\n## Next steps\n- read the last file";
-const NOTE_REPEATS =
-  "Note from the runtime: the messages just after this summary repeat, word for word, the latest part of what it " +
-  "covers, so a step both show happened once. A request to compact straight after them is the one this compaction " +
-  "answered, not a second compaction.";
-const NOTE_NOTHING_REPEATED =
-  "Note from the runtime: a request to compact straight after this summary is the one this compaction answered, " +
-  "not a second compaction.";
 
 describe("the safeguard with a summary the attempt already made", () => {
   it("writes that summary at a cut in the middle of the turn, with no compactor call", async () => {
@@ -116,8 +109,7 @@ describe("the safeguard with a summary the attempt already made", () => {
       };
     };
 
-    // Nothing kept is covered by the summary, so the note speaks only of the request to compact.
-    expect(result.compaction?.summary).toBe(`${SUMMARY}\n\n${NOTE_NOTHING_REPEATED}`);
+    expect(result.compaction?.summary).toBe(SUMMARY);
     expect(result.compaction?.firstKeptEntryId).toBe("a-2");
     expect(result.compaction?.tokensBefore).toBe(4_321);
     expect(result.compaction?.details).toMatchObject({
@@ -175,7 +167,7 @@ describe("the safeguard's minimum kept part", () => {
     const base = event(longerBranch() as unknown as ReturnType<typeof branch>);
     return { ...base, preparation: { ...base.preparation, firstKeptEntryId } };
   }
-  type Written = { compaction?: { summary: string; firstKeptEntryId: string; details?: Record<string, unknown> } };
+  type Written = { compaction?: { firstKeptEntryId: string; details?: Record<string, unknown> } };
 
   it("moves a forced cut that keeps only the last reply back to the step before it", async () => {
     const sessionManager = {};
@@ -194,24 +186,6 @@ describe("the safeguard's minimum kept part", () => {
     expect(result.compaction?.details).toMatchObject({
       coveredRange: { firstEntryId: "u-1", lastEntryId: "u-2" },
     });
-    // The summary covers up to a-3, so the kept part shows its end again: the
-    // note says so, or the next reply counts those steps, and the compaction, twice.
-    expect(result.compaction?.summary).toBe(`${SUMMARY}\n\n${NOTE_REPEATS}`);
-  });
-
-  it("carries no note a summary copied from the earlier one, only its own", async () => {
-    const sessionManager = {};
-    setCompactionSafeguardRuntime(sessionManager, {
-      activeOperationId: "op-3b",
-      forcedFirstKeptEntryId: "a-3",
-      precomputedSummary: `${SUMMARY}\n\n${NOTE_REPEATS}\n`,
-      keptPartMinimumTokens: 200, // secret-scan-ok -- token count
-    });
-    const { ctx } = context(sessionManager);
-
-    const result = (await registerHandler()(eventCutAt("a-1"), ctx)) as Written;
-
-    expect(result.compaction?.summary).toBe(`${SUMMARY}\n\n${NOTE_REPEATS}`);
   });
 
   it("moves a cut Pi chose itself in the same way", async () => {
