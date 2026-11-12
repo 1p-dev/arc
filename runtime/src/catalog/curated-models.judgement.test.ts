@@ -135,7 +135,9 @@ describe("judgment models in the curated catalogue", () => {
   });
 
   it("offers OpenRouter's decision models only as ranked opt-ins, behind the fallbacks that came before", () => {
-    const rows = CURATED.openrouter.filter((row) => row.capabilities?.judgement === "limited");
+    const rows = Object.values(CURATED)
+      .flat()
+      .filter((row) => row.provider === "openrouter" && row.capabilities?.judgement === "limited");
     expect(rows.map((row) => row.id)).toEqual([
       "typesafe/jev-1.13",
       "microsoft/microsoft-decision-1",
