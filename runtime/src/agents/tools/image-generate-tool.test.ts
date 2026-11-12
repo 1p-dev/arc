@@ -892,8 +892,9 @@ describe("createImageGenerateTool", () => {
     ).selection;
     expect(selection.pinned).toBe(false);
     // openai was excluded for capability, and the runtime chain leads with a
-    // provider that can actually honor aspectRatio.
-    expect(selection.candidates[0]).toBe("google/gemini-3.1-flash-image");
+    // provider that can actually honor aspectRatio: Google, at its catalogue
+    // image default (the first image row, Nano Banana 2.1).
+    expect(selection.candidates[0]).toBe("google/gemini-nano-banana-2.1");
     expect(selection.excluded).toEqual(
       expect.arrayContaining([expect.objectContaining({ ref: "openai/gpt-image-1", reason: "unsupported-params" })]),
     );
