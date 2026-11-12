@@ -20,8 +20,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * same rows as fresh objects, a reconnect, and a refetch that duplicates or
  * reorders rows.
  *
- * Mounts are counted by DOM node identity: the episode's root and, while the
- * compaction is open, its ribbon (a remount replaces both).
+ * Mounts are counted by DOM node identity: the episode's root and its light (a
+ * remount replaces both). The row stays under the result pill, so the light
+ * keeps its identity through the outcome too.
  */
 
 const holder = vi.hoisted(() => ({ MessageContext: undefined as unknown as React.Context<unknown> }));
@@ -223,11 +224,11 @@ describe("the compaction episode mounts once", () => {
     expect(node).toHaveAttribute("data-phase", "compacting");
     expect(sweep).not.toBeNull();
 
-    // The root never changes; the ribbon is the same element for as long as
-    // the compaction is open, and the result takes it away.
-    const stillTheSame = (why: string, open = true) => {
+    // The root never changes, and neither does the light: the result fades
+    // its row out under the pill rather than replacing it.
+    const stillTheSame = (why: string) => {
       expect(shell(), why).toBe(node);
-      expect(ribbon(), why).toBe(open ? sweep : null);
+      expect(ribbon(), why).toBe(sweep);
     };
 
     // The running edge.
@@ -260,7 +261,7 @@ describe("the compaction episode mounts once", () => {
     // The completed edge, with the real figures.
     const whole = [...base, requested, running, marker, completed];
     rerender(<MiniThread rows={whole} />);
-    stillTheSame("completed edge", false);
+    stillTheSame("completed edge");
     expect(node).toHaveAttribute("data-phase", "completed");
     expect(node).toHaveAttribute("data-entry-id", "cmp-live");
 
@@ -268,15 +269,15 @@ describe("the compaction episode mounts once", () => {
     compactionFlags.live = false;
     thread.isRunning = false;
     rerender(<MiniThread rows={whole} />);
-    stillTheSame("liveness flags drop", false);
+    stillTheSame("liveness flags drop");
 
     // A chat.history.page refetch: same rows, all fresh objects.
     rerender(<MiniThread rows={refetched(whole)} />);
-    stillTheSame("history refetch", false);
+    stillTheSame("history refetch");
 
     // A reconnect that re-delivers the page and duplicates the tail rows.
     rerender(<MiniThread rows={[...refetched(whole), refetched([marker, completed])].flat()} />);
-    stillTheSame("reconnect with duplicates", false);
+    stillTheSame("reconnect with duplicates");
     expect(node).toHaveAttribute("data-phase", "completed");
   });
 

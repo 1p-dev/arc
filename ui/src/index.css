@@ -1602,10 +1602,13 @@
   .squiggle-zoom-in { animation: none; }
 }
 
-/* The compaction card's ribbon (components/chat/CompactionEpisodeCard.tsx): a
-   track of 6 px bars on a 10 px pitch with one lit segment sweeping across it.
-   The animation is a transform on the compositor, so it needs no script, no
-   timer and no repaint, and it keeps going when the main thread is busy.
+/* The compaction card (components/chat/CompactionEpisodeCard.tsx): one 40 px
+   row, the same for every stage before the result, so a stage change moves
+   nothing. The notice surface (shadow, no grey fill) holds a track of 6 px
+   bars on a 10 px pitch with one lit segment sweeping across it, and the
+   stage's label sits centred over the track in a small blurred chip.
+   - The animation is a transform on the compositor, so it needs no script, no
+     timer and no repaint, and it keeps going when the main thread is busy.
    - The mask cuts the bars; `space` fits whole bars to the width, evenly.
    - The glow is as wide as the track, with a light 36% wide in its middle (its
      bright core is the middle 18%), and travels by translateX(-41% .. 41%) of
@@ -1613,15 +1616,23 @@
      fading edges run off the track, where the overflow clips them.
    - `alternate` with a sine ease slows to a stop at each end and turns back,
      so the loop has no seam: the last frame is the first frame reversed.
-   - Reduced motion: no travel; the three-colour pattern pulses in place. */
+   - A stage changes the label, the edge colour and whether the light runs, by
+     opacity alone in about 200 ms: every stage's label is in the DOM and only
+     the current one is visible, so the labels trade places without a script.
+   - Reduced motion: no travel; the three-colour pattern pulses in place.
+   - The chip's text sits on a translucent, blurred ground, by the operator's
+     ruling of 2026-11-12, so it is greyscale on Windows where the rest of the
+     chat's text is sharp (windows-cleartype-opaque-paint). The light moving
+     behind it makes the blur redraw each frame on the GPU; the chip is about
+     150 by 32 px, which is what keeps that cheap. */
 @layer components {
   .compaction-ribbon {
     position: relative;
     overflow: hidden;
-    height: 24px;
+    height: 32px;
     background: hsl(var(--foreground) / 0.06);
-    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='24'%3E%3Crect x='2' width='6' height='24' rx='2'/%3E%3C/svg%3E") center / 10px 100% space;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='24'%3E%3Crect x='2' width='6' height='24' rx='2'/%3E%3C/svg%3E") center / 10px 100% space;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='32'%3E%3Crect x='2' width='6' height='32' rx='2'/%3E%3C/svg%3E") center / 10px 100% space;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='32'%3E%3Crect x='2' width='6' height='32' rx='2'/%3E%3C/svg%3E") center / 10px 100% space;
   }
   .compaction-ribbon-glow {
     position: absolute;
@@ -1638,6 +1649,59 @@
     );
     will-change: transform;
     animation: compaction-ribbon-sweep 1.6s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+    transition: opacity 200ms ease-out;
+  }
+  /* A request is the same light, dimmed; an ending stops it and takes it away */
+  .compaction-card[data-stage="requested"] .compaction-ribbon-glow {
+    opacity: 0.7;
+  }
+  .compaction-card:is([data-stage="cancelled"], [data-stage="failed"], [data-stage="skipped"], [data-stage="completed"]) .compaction-ribbon-glow {
+    opacity: 0;
+    animation-play-state: paused;
+  }
+
+  /* The edge: the notice accent bar, always there and shown for the endings that
+     need a second look, so a stage change fades it rather than adding a shadow */
+  .compaction-card-edge {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 3px;
+    background: hsl(var(--notice-tone));
+    opacity: 0;
+    transition: opacity 200ms ease-out, background-color 200ms ease-out;
+  }
+  .compaction-card:is(.notice-danger, .notice-warning) .compaction-card-edge {
+    opacity: 1;
+  }
+
+  /* The label: 8 px on every side of the icon and the words, which makes it as tall
+     as the bar, over a blurred ground where backdrop-filter exists and a firmer
+     one where it does not */
+  .compaction-chip {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 12px;
+    white-space: nowrap;
+    background: hsl(var(--card) / 0.88);
+    opacity: 0;
+    transition: opacity 90ms ease-out;
+  }
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .compaction-chip {
+      background: hsl(var(--card) / 0.6);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+    }
+  }
+  /* The label going out fades first and the one coming in follows it, so two labels
+     are never both half there over the same bar: 70 ms of delay and 110 ms of fade */
+  .compaction-chip[data-active="true"] {
+    opacity: 1;
+    transition: opacity 110ms ease-out 70ms;
   }
 }
 @keyframes compaction-ribbon-sweep {
@@ -1660,6 +1724,16 @@
     will-change: auto;
     animation: compaction-ribbon-pulse 2s ease-in-out infinite;
   }
+  /* An ending shows no light at all, which the pulse above would otherwise override */
+  .compaction-card:is([data-stage="cancelled"], [data-stage="failed"], [data-stage="skipped"], [data-stage="completed"]) .compaction-ribbon-glow {
+    animation: none;
+    opacity: 0;
+  }
+  .compaction-ribbon-glow,
+  .compaction-card-edge,
+  .compaction-chip {
+    transition: none;
+  }
 }
 
 @media (forced-colors: active) {
@@ -1667,6 +1741,7 @@
   .compaction-ribbon { display: none; }
   .compaction-card,
   .compaction-bar { border: 1px solid CanvasText; }
+  .compaction-chip { background: Canvas; backdrop-filter: none; }
 }
 
 /* Chat thread open reveal -- the whole message list fades in once when a chat

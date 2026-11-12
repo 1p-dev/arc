@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  COMPACTION_CARD_STAGES,
   compactionBarState,
   compactionBarTitle,
   compactionBarTooltip,
@@ -26,11 +27,23 @@ describe("phase to state", () => {
 
   it("has a title for every state and the design's words for the three main ones", () => {
     expect(compactionBarTitle({ state: "requested" })).toBe("Compaction requested");
-    expect(compactionBarTitle({ state: "running" })).toBe("Compacting. Please wait.");
+    expect(compactionBarTitle({ state: "running" })).toBe("Compacting");
     expect(compactionBarTitle({ state: "completed" })).toBe("Context compacted");
     expect(compactionBarTitle({ state: "cancelled" })).toBe("Compaction stopped");
     expect(compactionBarTitle({ state: "failed" })).toBe("Compaction failed");
-    expect(compactionBarTitle({ state: "skipped" })).toBe("Compaction was not needed");
+    expect(compactionBarTitle({ state: "skipped" })).toBe("Compaction not needed");
+  });
+
+  it("labels the card's stages briefly, each with a label of its own, and leaves the result to the pill", () => {
+    // Every state but the completed one is drawn as a chip on the row; a new state must be placed here.
+    expect([...COMPACTION_CARD_STAGES].sort()).toEqual(
+      COMPACTION_STATUS_STATES.filter((state) => state !== "completed").sort(),
+    );
+    const labels = COMPACTION_CARD_STAGES.map((stage) => compactionBarTitle({ state: stage }));
+    expect(new Set(labels).size, "two stages share a label").toBe(labels.length);
+    // Short: the chip is padded evenly and sits over the bar, so a long label would hide it.
+    for (const label of labels) expect(label.length, label).toBeLessThanOrEqual(22);
+    expect(labels.join(" ")).not.toMatch(/please wait/i);
   });
 
   it("shows the real saved-token figure, and only for a completed compaction", () => {

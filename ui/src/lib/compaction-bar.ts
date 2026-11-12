@@ -1,6 +1,6 @@
 /**
  * What the compaction card says, per lifecycle state: which of its three
- * presentations a state shows, the words, and the saved-token figure.
+ * presentations a state shows, the short label, and the saved-token figure.
  *
  * The card (`components/chat/CompactionEpisodeCard.tsx`) draws the ribbon with
  * CSS alone (`.compaction-ribbon` in `index.css`). Until 2026-11-12 a canvas
@@ -27,12 +27,24 @@ export function compactionBarState(state: CompactionStatusState): CompactionBarS
   return "result";
 }
 
+/**
+ * The stages the card draws a label for, in the order of the lifecycle. A
+ * completed compaction is the result pill, which has no label of this kind.
+ */
+export const COMPACTION_CARD_STAGES = [
+  "requested",
+  "running",
+  "cancelled",
+  "failed",
+  "skipped",
+] as const satisfies readonly CompactionStatusState[];
+
 export function compactionBarTitle(episode: Pick<CompactionEpisode, "state">): string {
   switch (episode.state) {
     case "requested":
       return "Compaction requested";
     case "running":
-      return "Compacting. Please wait.";
+      return "Compacting";
     case "completed":
       return "Context compacted";
     case "cancelled":
@@ -40,7 +52,7 @@ export function compactionBarTitle(episode: Pick<CompactionEpisode, "state">): s
     case "failed":
       return "Compaction failed";
     case "skipped":
-      return "Compaction was not needed";
+      return "Compaction not needed";
   }
 }
 

@@ -69,7 +69,7 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     const card = document.querySelector("[data-compaction-episode]");
     expect(card).toHaveAttribute("data-compaction-episode", "entry-1");
     expect(card).toHaveAttribute("data-phase", "compacting");
-    expect(screen.getByRole("status")).toHaveTextContent("Compacting. Please wait.");
+    expect(screen.getByRole("status")).toHaveTextContent("Compacting");
   });
 
   it("renders concise operator copy for a runtime restart", () => {

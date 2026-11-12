@@ -28,7 +28,7 @@ import { convertToThreadMessages, type RawChatMessage } from "@/lib/message-conv
  * component that replaces them covers the whole episode -- the request, the
  * work, the outcome -- so it MUST keep one DOM node across the phases: the
  * ribbon's CSS animation runs for as long as its element does, so it mounts
- * once and is taken away only at a final phase.
+ * once and stays for the life of the episode.
  */
 
 const REDUCTION = { sourcePrefixTokens: 394_423, replacementTokens: 6_573, savingsTokens: 387_850 };
@@ -320,10 +320,10 @@ describe("the episode component", () => {
   const ribbon = () => document.querySelector<HTMLElement>("[data-compaction-episode] .compaction-ribbon-glow");
 
   it("keeps the SAME DOM node across requested -> compacting -> completed", () => {
-    // The ribbon's CSS animation runs for as long as its element does: a
+    // The light's CSS animation runs for as long as its element does: a
     // remount at any phase change would restart the sweep from its first
-    // frame, which is the bug this pins. The ribbon is the same element from
-    // the request to the outcome; the outcome takes it away.
+    // frame, which is the bug this pins. The light is the same element from
+    // the request to the outcome; the outcome fades its row out under the pill.
     const episode = {
       id: "entry-1",
       operationId: "op-1",
@@ -332,7 +332,7 @@ describe("the episode component", () => {
       requestSource: "user" as const,
     };
     const { rerender } = render(<CompactionEpisodeCard key={episode.id} episode={episode} />);
-    const node = episodeRoot();
+    const node = episodeRoot() as HTMLElement;
     const sweep = ribbon();
     expect(node).toHaveAttribute("data-compaction-episode", "entry-1");
     expect(node).toHaveAttribute("data-phase", "compacting");
@@ -349,7 +349,8 @@ describe("the episode component", () => {
       <CompactionEpisodeCard key={episode.id} episode={{ ...episode, state: "completed", phase: "completed" }} />,
     );
     expect(episodeRoot()).toBe(node);
-    expect(ribbon()).toBeNull();
+    expect(ribbon()).toBe(sweep);
+    expect(node.querySelector("[data-compaction-row]")).toHaveAttribute("aria-hidden", "true");
     expect(node).toHaveAttribute("data-phase", "completed");
     expect(screen.getByRole("status")).toHaveTextContent("Context compacted");
   });
