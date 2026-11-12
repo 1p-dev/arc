@@ -26,8 +26,21 @@ describe("arc skill routes", () => {
     expect(read("skill-data/arc-manager")).toContain("5. Write the directive for your workers as `space-<name>.md` in your team's folder");
   });
 
-  it("links a finished product by its path", () => {
-    expect(read("skill-data/arc-manager")).toContain("A finished product gets each file linked by its path");
+  it("links a finished product by its path from ARC.md, never from the arc-repo", () => {
+    const manager = read("skill-data/arc-manager");
+    expect(manager).toContain("A finished product gets each file linked by its path from your team's line in `ARC.md`, taken from the task's report, and never from the arc-repo");
+    expect(manager).not.toContain("README.md` too");
+  });
+
+  // Frank, 2026-11-12: every finished product, code or not, lives outside the
+  // arc-repo, which holds only planning and orchestration.
+  it("keeps every finished product out of the arc-repo, stated once where the layout is taught", () => {
+    const repository = read("skill-data/arc-repository");
+    expect(repository).toContain("An arc-repo holds only planning and orchestration: goal, plan, decisions, tasks, research and the like. Output, code or not, goes anywhere outside it");
+    expect(repository).toContain("never in the arc-repo");
+    expect(repository).not.toContain("a folder named for what it is");
+    expect(repository).not.toContain("no other home");
+    expect(read("skill-data/arc-hand-down")).toContain("outside any arc-repo");
   });
 
   it("has a session look around one folder at a time, never with workspace_list", () => {
