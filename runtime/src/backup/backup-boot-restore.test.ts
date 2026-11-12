@@ -501,4 +501,35 @@ describe("mergeStagedConfigKeys", () => {
     ]);
     expect(again).toEqual(live);
   });
+
+  it("drops memory search's retired key settings from an older build's archive, so the merge still applies", () => {
+    const live: Record<string, unknown> = { agents: { list: [{ id: "main" }] } };
+    const staged = {
+      agents: {
+        defaults: {
+          memorySearch: {
+            provider: "gemini",
+            remote: {
+              apiKey: { source: "vault", provider: "player-one", id: "fixture-item" },
+              baseUrl: "https://proxy.example/v1",
+              batch: { enabled: true },
+            },
+          },
+        },
+      },
+    };
+    mergeStagedConfigKeys(live, staged, ["agents"]);
+    expect(live).toEqual({
+      agents: {
+        defaults: { memorySearch: { provider: "gemini", remote: { batch: { enabled: true } } } },
+        list: [{ id: "main" }],
+      },
+    });
+    // The archive itself is read, never changed.
+    expect(staged.agents.defaults.memorySearch.remote.apiKey).toEqual({
+      source: "vault",
+      provider: "player-one",
+      id: "fixture-item",
+    });
+  });
 });

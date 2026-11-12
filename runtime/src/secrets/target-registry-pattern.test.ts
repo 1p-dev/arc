@@ -44,7 +44,7 @@ describe("target registry pattern helpers", () => {
   it("expands wildcard and array patterns over config objects", () => {
     const root = {
       agents: {
-        list: [{ memorySearch: { remote: { apiKey: "a" } } }, { memorySearch: { remote: { apiKey: "b" } } }],
+        list: [{ sandbox: { ssh: { identityData: "a" } } }, { sandbox: { ssh: { identityData: "b" } } }],
       },
       talk: {
         providers: {
@@ -54,7 +54,7 @@ describe("target registry pattern helpers", () => {
       },
     };
 
-    const arrayMatches = expandPathTokens(root, parsePathPattern("agents.list[].memorySearch.remote.apiKey"));
+    const arrayMatches = expandPathTokens(root, parsePathPattern("agents.list[].sandbox.ssh.identityData"));
     expect(
       arrayMatches.map((entry) => ({
         segments: entry.segments.join("."),
@@ -63,12 +63,12 @@ describe("target registry pattern helpers", () => {
       })),
     ).toEqual([
       {
-        segments: "agents.list.0.memorySearch.remote.apiKey",
+        segments: "agents.list.0.sandbox.ssh.identityData",
         captures: ["0"],
         value: "a",
       },
       {
-        segments: "agents.list.1.memorySearch.remote.apiKey",
+        segments: "agents.list.1.sandbox.ssh.identityData",
         captures: ["1"],
         value: "b",
       },

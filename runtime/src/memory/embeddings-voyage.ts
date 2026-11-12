@@ -1,6 +1,6 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveEmbeddingModel } from "./embedding-catalogue.js";
-import { resolveRemoteEmbeddingBearerClient } from "./embeddings-remote-client.js";
+import { type EmbeddingConnection, remoteEmbeddingBearerClient } from "./embeddings-remote-client.js";
 import { fetchRemoteEmbeddingVectors } from "./embeddings-remote-fetch.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./embeddings.js";
 
@@ -11,16 +11,16 @@ export type VoyageEmbeddingClient = {
   model: string;
 };
 
-const DEFAULT_VOYAGE_BASE_URL = "https://api.voyageai.com/v1";
 /** The configured model (as the catalogue's current id), else the catalogue's Voyage embedding default. */
 export function normalizeVoyageModel(model: string): string {
   return resolveEmbeddingModel({ provider: "voyage", model, prefixes: ["voyage/"] });
 }
 
-export async function createVoyageEmbeddingProvider(
+export function createVoyageEmbeddingProvider(
   options: EmbeddingProviderOptions,
-): Promise<{ provider: EmbeddingProvider; client: VoyageEmbeddingClient }> {
-  const client = await resolveVoyageEmbeddingClient(options);
+  connection: EmbeddingConnection,
+): { provider: EmbeddingProvider; client: VoyageEmbeddingClient } {
+  const client = resolveVoyageEmbeddingClient(options, connection);
   const url = `${client.baseUrl.replace(/\/$/, "")}/embeddings`;
 
   const embed = async (input: string[], input_type?: "query" | "document"): Promise<number[][]> => {
@@ -58,12 +58,11 @@ export async function createVoyageEmbeddingProvider(
   };
 }
 
-export async function resolveVoyageEmbeddingClient(options: EmbeddingProviderOptions): Promise<VoyageEmbeddingClient> {
-  const { baseUrl, headers, ssrfPolicy } = await resolveRemoteEmbeddingBearerClient({
-    provider: "voyage",
-    options,
-    defaultBaseUrl: DEFAULT_VOYAGE_BASE_URL,
-  });
+export function resolveVoyageEmbeddingClient(
+  options: EmbeddingProviderOptions,
+  connection: EmbeddingConnection,
+): VoyageEmbeddingClient {
+  const { baseUrl, headers, ssrfPolicy } = remoteEmbeddingBearerClient(connection);
   const model = normalizeVoyageModel(options.model);
   return { baseUrl, headers, ssrfPolicy, model };
 }

@@ -81,6 +81,7 @@ const UNUSABLE: Readonly<Record<PurposeUnusableReason, string>> = {
   "no-key": "is connected, but this job reads a key of its own (a voice or web-search key) that is not set",
   "switched-off": "is switched off on the Providers page",
   unavailable: "has no account that can serve right now (each is cooling down or unavailable)",
+  "needs-api-key": "is connected only by a sign-in, and this job needs an API key added to the same provider",
 };
 
 const EMBEDDING_WARNING =

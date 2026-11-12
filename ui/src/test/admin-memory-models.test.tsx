@@ -25,7 +25,7 @@ const state = vi.hoisted(() => ({
   },
   purposes: null as unknown,
   config: {} as Record<string, unknown>,
-  health: { ok: true } as { ok: boolean; error?: string },
+  health: { ok: true } as { ok: boolean; error?: string; unavailable?: { reason: string; provider?: string } },
 }));
 
 vi.mock("@/gateway/store", async () => {
@@ -157,6 +157,16 @@ describe("Embedding Models", () => {
     await waitFor(() =>
       expect(screen.getByText(`${current.name} can't embed right now: the provider's quota is exhausted.`)).toBeTruthy(),
     );
+  });
+
+  it("says plainly when no embedding provider is connected, and links to Providers", async () => {
+    const sentence = "No embedding provider is connected, so memory search matches by text only.";
+    state.health = { ok: false, error: sentence, unavailable: { reason: "no-provider" } };
+    renderPage();
+    await waitFor(() => expect(screen.getByText(sentence, { exact: false })).toBeTruthy());
+    expect(screen.queryByText(/can't embed right now/)).toBeNull();
+    const links = screen.getAllByRole("link", { name: "Providers" }).map((link) => link.getAttribute("href"));
+    expect(links).toContain("/admin/providers");
   });
 
   it("greys out a provider that is not connected, and cannot pick it", async () => {

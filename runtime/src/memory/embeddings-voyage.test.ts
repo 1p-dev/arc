@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type FetchMock, withFetchPreconnect } from "../test-utils/fetch-mock.js";
 import { mockPublicPinnedHostname } from "./test-helpers/ssrf.js";
 
-vi.mock("../agents/model-auth.js", async () => {
-  const { createModelAuthMockModule } = await import("../test-utils/model-auth-mock.js");
-  return createModelAuthMockModule();
-});
+/** The Voyage connection the provider access seam hands over: its key and the registry's endpoint. */
+const VOYAGE_CONNECTION = {
+  apiKey: "voyage-key-123", // secret-scan-ok: inert fixture
+  baseUrl: "https://api.voyageai.com/v1",
+};
 
 const createFetchMock = () => {
   const fetchMock = vi.fn<FetchMock>(
@@ -18,7 +19,6 @@ const createFetchMock = () => {
   return withFetchPreconnect(fetchMock);
 };
 
-let authModule: typeof import("../agents/model-auth.js");
 let createVoyageEmbeddingProvider: typeof import("./embeddings-voyage.js").createVoyageEmbeddingProvider;
 let normalizeVoyageModel: typeof import("./embeddings-voyage.js").normalizeVoyageModel;
 
@@ -26,28 +26,16 @@ beforeEach(async () => {
   vi.useRealTimers();
   vi.doUnmock("undici");
   vi.resetModules();
-  authModule = await import("../agents/model-auth.js");
   ({ createVoyageEmbeddingProvider, normalizeVoyageModel } = await import("./embeddings-voyage.js"));
 });
-
-function mockVoyageApiKey() {
-  vi.mocked(authModule.resolveApiKeyForProvider).mockResolvedValue({
-    apiKey: "voyage-key-123",
-    mode: "api-key",
-    source: "test",
-  });
-}
 
 async function createDefaultVoyageProvider(model: string, fetchMock: ReturnType<typeof createFetchMock>) {
   vi.stubGlobal("fetch", fetchMock);
   mockPublicPinnedHostname();
-  mockVoyageApiKey();
-  return createVoyageEmbeddingProvider({
-    config: {} as never,
-    provider: "voyage",
-    model,
-    fallback: "none",
-  });
+  return createVoyageEmbeddingProvider(
+    { config: {} as never, provider: "voyage", model, fallback: "none" },
+    VOYAGE_CONNECTION,
+  );
 }
 
 describe("voyage embedding provider", () => {
@@ -62,8 +50,6 @@ describe("voyage embedding provider", () => {
     const result = await createDefaultVoyageProvider("voyage-4-large", fetchMock);
 
     await result.provider.embedQuery("test query");
-
-    expect(authModule.resolveApiKeyForProvider).toHaveBeenCalledWith(expect.objectContaining({ provider: "voyage" }));
 
     const call = fetchMock.mock.calls[0];
     expect(call).toBeDefined();
@@ -82,33 +68,25 @@ describe("voyage embedding provider", () => {
     });
   });
 
-  it("respects remote overrides for baseUrl and apiKey", async () => {
+  it("embeds at the endpoint the connection names, with only its own key and headers", async () => {
     const fetchMock = createFetchMock();
     vi.stubGlobal("fetch", fetchMock);
     mockPublicPinnedHostname();
 
-    const result = await createVoyageEmbeddingProvider({
-      config: {} as never,
-      provider: "voyage",
-      model: "voyage-4-lite",
-      fallback: "none",
-      remote: {
-        baseUrl: "https://example.com",
-        apiKey: "remote-override-key",
-        headers: { "X-Custom": "123" },
-      },
-    });
+    const result = createVoyageEmbeddingProvider(
+      { config: {} as never, provider: "voyage", model: "voyage-4-lite", fallback: "none" },
+      { apiKey: "connection-key", baseUrl: "https://example.com/voyage/v1" }, // secret-scan-ok: inert fixture
+    );
 
     await result.provider.embedQuery("test");
 
     const call = fetchMock.mock.calls[0];
     expect(call).toBeDefined();
     const [url, init] = call as [RequestInfo | URL, RequestInit | undefined];
-    expect(url).toBe("https://example.com/embeddings");
+    expect(url).toBe("https://example.com/voyage/v1/embeddings");
 
     const headers = (init?.headers ?? {}) as Record<string, string>;
-    expect(headers.Authorization).toBe("Bearer remote-override-key");
-    expect(headers["X-Custom"]).toBe("123");
+    expect(headers).toEqual({ "Content-Type": "application/json", Authorization: "Bearer connection-key" });
   });
 
   it("passes input_type=document for embedBatch", async () => {

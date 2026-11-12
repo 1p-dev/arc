@@ -1,6 +1,6 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveEmbeddingModel } from "./embedding-catalogue.js";
-import { resolveRemoteEmbeddingBearerClient } from "./embeddings-remote-client.js";
+import { type EmbeddingConnection, remoteEmbeddingBearerClient } from "./embeddings-remote-client.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./embeddings.js";
 import { postJson } from "./post-json.js";
 
@@ -11,7 +11,6 @@ export type PerplexityEmbeddingClient = {
   model: string;
 };
 
-const DEFAULT_PERPLEXITY_BASE_URL = "https://api.perplexity.ai/v1";
 const PERPLEXITY_API_HOST = "api.perplexity.ai";
 
 /** The configured model (as the catalogue's current id), else the catalogue's Perplexity embedding default. */
@@ -45,10 +44,11 @@ function asksPerplexityHost(baseUrl: string): boolean {
   }
 }
 
-export async function createPerplexityEmbeddingProvider(
+export function createPerplexityEmbeddingProvider(
   options: EmbeddingProviderOptions,
-): Promise<{ provider: EmbeddingProvider; client: PerplexityEmbeddingClient }> {
-  const client = await resolvePerplexityEmbeddingClient(options);
+  connection: EmbeddingConnection,
+): { provider: EmbeddingProvider; client: PerplexityEmbeddingClient } {
+  const client = resolvePerplexityEmbeddingClient(options, connection);
   const url = `${client.baseUrl.replace(/\/$/, "")}/embeddings`;
   const int8 = asksPerplexityHost(client.baseUrl);
 
@@ -87,14 +87,11 @@ export async function createPerplexityEmbeddingProvider(
   };
 }
 
-export async function resolvePerplexityEmbeddingClient(
+export function resolvePerplexityEmbeddingClient(
   options: EmbeddingProviderOptions,
-): Promise<PerplexityEmbeddingClient> {
-  const { baseUrl, headers, ssrfPolicy } = await resolveRemoteEmbeddingBearerClient({
-    provider: "perplexity",
-    options,
-    defaultBaseUrl: DEFAULT_PERPLEXITY_BASE_URL,
-  });
+  connection: EmbeddingConnection,
+): PerplexityEmbeddingClient {
+  const { baseUrl, headers, ssrfPolicy } = remoteEmbeddingBearerClient(connection);
   const model = normalizePerplexityModel(options.model);
   return { baseUrl, headers, ssrfPolicy, model };
 }

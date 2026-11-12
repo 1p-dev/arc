@@ -60,9 +60,6 @@ export function vaultConsumerForSecretPath(path: string): string {
   if (parts[0] === "skills" && parts[1] === "entries") {
     return `skill:${parts[2] ?? "default"}`;
   }
-  if (parts[0] === "agents" && parts.includes("memorySearch")) {
-    return "memory-search";
-  }
   if (parts[0] === "gateway") {
     return "gateway";
   }

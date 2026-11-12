@@ -10,20 +10,17 @@ function idsByPrefix(prefixes: readonly string[]): string[] {
 }
 
 const COMMAND_SECRET_TARGETS = {
-  memory: ["agents.defaults.memorySearch.remote.apiKey", "agents.list[].memorySearch.remote.apiKey"],
   qrRemote: ["gateway.remote.token", "gateway.remote.password"],
   channels: idsByPrefix(["channels."]),
   models: idsByPrefix(["models.providers."]),
   agentRuntime: idsByPrefix([
     "models.providers.",
-    "agents.defaults.memorySearch.remote.",
-    "agents.list[].memorySearch.remote.",
     "skills.entries.",
     "messages.tts.",
     "tools.web.search",
     "tools.web.fetch.firecrawl.",
   ]),
-  status: idsByPrefix(["channels.", "agents.defaults.memorySearch.remote.", "agents.list[].memorySearch.remote."]),
+  status: idsByPrefix(["channels."]),
   securityAudit: idsByPrefix(["channels.", "gateway.auth.", "gateway.remote."]),
 } as const;
 
@@ -86,10 +83,6 @@ export function getScopedChannelsCommandSecretTargets(params: {
     }
   }
   return { targetIds, allowedPaths };
-}
-
-export function getMemoryCommandSecretTargetIds(): Set<string> {
-  return toTargetIdSet(COMMAND_SECRET_TARGETS.memory);
 }
 
 export function getQrRemoteCommandSecretTargetIds(): Set<string> {

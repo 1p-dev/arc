@@ -14,17 +14,45 @@ import {
  */
 
 /**
- * The remote providers memory search can embed with, by memory's own ids, in
- * the order `provider: "auto"` tries them. Ollama is left out on purpose, so
- * "auto" never assumes a local Ollama is running; it and `local` are chosen
- * by name and have no catalogue rows.
+ * THE ONE LIST of the remote embedding adapters memory search has: memory's
+ * own id for each (the value `agents.*.memorySearch.provider` takes), the
+ * catalogue provider whose `embedding` block and connection it uses, in the
+ * order `provider: "auto"` tries them. An adapter is code for a wire format;
+ * which providers embed is the catalogue's, and a test holds the two together
+ * (every provider file with an `embedding` block has an adapter here, and
+ * every adapter a block). OpenAI, Google, Voyage and Mistral keep the order
+ * "auto" always had, so an install that embedded on one keeps it; Perplexity
+ * (catalogue revision 204) comes last. Ollama and `local` are not here: they
+ * are chosen by name, have no catalogue rows and no connection to share.
+ *
+ * Memory calls Google `gemini`: a spelling of the provider, not a second store.
  */
-export const MEMORY_REMOTE_EMBEDDING_PROVIDERS = ["openai", "gemini", "voyage", "mistral"] as const;
+export const MEMORY_EMBEDDING_ADAPTERS = [
+  { id: "openai", provider: "openai" },
+  { id: "gemini", provider: "google" },
+  { id: "voyage", provider: "voyage" },
+  { id: "mistral", provider: "mistral" },
+  { id: "perplexity", provider: "perplexity" },
+] as const;
 
-/** The catalogue provider whose embedding block a memory embedding provider reads: memory calls Google `gemini`. */
+export type MemoryEmbeddingAdapter = (typeof MEMORY_EMBEDDING_ADAPTERS)[number];
+export type RemoteEmbeddingProviderId = MemoryEmbeddingAdapter["id"];
+
+/** Memory's ids for its remote adapters, in "auto" order. */
+export const MEMORY_REMOTE_EMBEDDING_PROVIDERS: readonly RemoteEmbeddingProviderId[] = MEMORY_EMBEDDING_ADAPTERS.map(
+  (adapter) => adapter.id,
+);
+
+/** The adapter memory's id (or the catalogue's id, `google`) names, or undefined for local, Ollama and a custom connection. */
+export function memoryEmbeddingAdapter(provider: string): MemoryEmbeddingAdapter | undefined {
+  const id = provider.trim().toLowerCase();
+  return MEMORY_EMBEDDING_ADAPTERS.find((adapter) => adapter.id === id || adapter.provider === id);
+}
+
+/** The catalogue provider whose embedding block (and connection) a memory embedding provider uses: memory calls Google `gemini`. */
 export function embeddingCatalogueProvider(provider: string): string {
   const id = provider.trim().toLowerCase();
-  return id === "gemini" ? "google" : id;
+  return memoryEmbeddingAdapter(id)?.provider ?? id;
 }
 
 /** The provider's `embedding` default in the catalogue in hand, or undefined when it has none. */

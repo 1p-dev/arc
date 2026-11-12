@@ -162,7 +162,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.memorySearch.enabled` | boolean |  | Master toggle for memory search indexing and retrieval behavior on this agent profile. | next read |
 | `agents.defaults.memorySearch.experimental.sessionMemory` | boolean |  | Indexes session transcripts into memory search so responses can reference prior chat turns. | next read |
 | `agents.defaults.memorySearch.extraPaths` | string[] |  | Adds extra directories or.md files to the memory index beyond default memory files. | next read |
-| `agents.defaults.memorySearch.fallback` | `openai` \| `gemini` \| `local` \| `voyage` \| `mistral` \| `perplexity` \| `ollama` \| `none` |  | Backup provider used when primary embeddings fail: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or "none". | next read |
+| `agents.defaults.memorySearch.fallback` | string |  | Backup provider used when the primary cannot embed: one of the values `provider` takes, or "none". | next read |
 | `agents.defaults.memorySearch.local.modelPath` | string |  | Specifies the local embedding model source for local memory search, such as a GGUF file path or `hf:` URI. | next read |
 | `agents.defaults.memorySearch.model` | string |  | Embedding model override used by the selected memory provider when a non-default model is required. | next read |
 | `agents.defaults.memorySearch.multimodal` | object |  | Optional multimodal memory settings for indexing image and audio files from configured extra paths. | next read |
@@ -170,7 +170,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.memorySearch.multimodal.maxFileBytes` | integer |  | Sets the maximum bytes allowed per multimodal file before it is skipped during memory indexing. | next read |
 | `agents.defaults.memorySearch.multimodal.modalities` | `image` \| `audio` \| `all`[] |  | Selects which multimodal file types are indexed from extraPaths: "image", "audio", or "all". | next read |
 | `agents.defaults.memorySearch.outputDimensionality` | integer |  | Gemini embedding-2 only: chooses the output vector size for memory embeddings. | next read |
-| `agents.defaults.memorySearch.provider` | `openai` \| `local` \| `gemini` \| `voyage` \| `mistral` \| `perplexity` \| `ollama` |  | Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", or "local". | next read |
+| `agents.defaults.memorySearch.provider` | string |  | Selects the embedding backend: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or a custom provider connection's id. A remote provider embeds on its provider's connection (Admin > Providers), with no key or endpoint of its own; unset picks the first connected provider that embeds. | next read |
 | `agents.defaults.memorySearch.query.hybrid.candidateMultiplier` | integer | `4` | Expands the candidate pool before reranking. | next read |
 | `agents.defaults.memorySearch.query.hybrid.enabled` | boolean |  | Combines BM25 keyword matching with vector similarity for better recall on mixed exact + semantic queries. | next read |
 | `agents.defaults.memorySearch.query.hybrid.mmr.enabled` | boolean |  | Adds MMR reranking to diversify results and reduce near-duplicate snippets in a single answer window. | next read |
@@ -181,14 +181,11 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.memorySearch.query.hybrid.vectorWeight` | number |  | Controls how strongly semantic similarity influences hybrid ranking (0-1). | next read |
 | `agents.defaults.memorySearch.query.maxResults` | integer |  | Maximum number of memory hits returned from search before downstream reranking and prompt injection. | next read |
 | `agents.defaults.memorySearch.query.minScore` | number |  | Minimum relevance score threshold for including memory results in final recall output. | next read |
-| `agents.defaults.memorySearch.remote.apiKey` | string \| SecretRef |  | Supplies a dedicated API key for remote embedding calls used by memory indexing and query-time embeddings. | next read |
-| `agents.defaults.memorySearch.remote.baseUrl` | string |  | Overrides the embedding API endpoint, such as an OpenAI-compatible proxy or custom Gemini base URL. | next read |
 | `agents.defaults.memorySearch.remote.batch.concurrency` | integer | `2` | Limits how many embedding batch jobs run at the same time during indexing. | next read |
 | `agents.defaults.memorySearch.remote.batch.enabled` | boolean |  | Enables provider batch APIs for embedding jobs when supported (OpenAI/Gemini), improving throughput on larger index runs. | next read |
 | `agents.defaults.memorySearch.remote.batch.pollIntervalMs` | integer | `2000` | Controls how often the system polls provider APIs for batch job status in milliseconds. | next read |
 | `agents.defaults.memorySearch.remote.batch.timeoutMinutes` | integer | `60` | Sets the maximum wait time for a full embedding batch operation in minutes. | next read |
 | `agents.defaults.memorySearch.remote.batch.wait` | boolean |  | Waits for batch embedding jobs to fully finish before the indexing operation completes. | next read |
-| `agents.defaults.memorySearch.remote.headers` | record of string |  | Adds custom HTTP headers to remote embedding requests, merged with provider defaults. | next read |
 | `agents.defaults.memorySearch.sources` | `memory` \| `sessions`[] |  | Chooses which sources are indexed: "memory" reads MEMORY.md + memory files, and "sessions" includes transcript history. | next read |
 | `agents.defaults.memorySearch.store.path` | string |  | Sets where the SQLite memory index is stored on disk for each agent. | next read |
 | `agents.defaults.memorySearch.store.vector.enabled` | boolean | `true` | Enables the sqlite-vec extension used for vector similarity queries in memory search. | next read |
@@ -243,7 +240,6 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.list[].identity` | object |  |  | next read |
 | `agents.list[].identity.avatar` | string |  | Avatar image path (relative to the agent workspace only) or a remote URL/data URL. | next read |
 | `agents.list[].memorySearch` | object |  |  | next read |
-| `agents.list[].memorySearch.remote.apiKey` | string \| SecretRef |  |  | next read |
 | `agents.list[].model` | string \| object |  |  | next read |
 | `agents.list[].name` | string |  |  | next read |
 | `agents.list[].params` | object |  |  | next read |

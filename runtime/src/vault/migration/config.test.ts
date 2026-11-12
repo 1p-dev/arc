@@ -246,48 +246,6 @@ describe("Player One config vault migration", () => {
     expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
   });
 
-  it("resolves a legacy memory environment marker before storing it", async () => {
-    const secret = "legacy-memory-provider-secret"; // secret-scan-ok
-    const config = {
-      agents: {
-        defaults: {
-          memorySearch: {
-            provider: "gemini",
-            remote: { apiKey: "GEMINI_API_KEY" }, // secret-scan-ok
-          },
-        },
-      },
-    } as PlayerOneConfig;
-    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-    const service = await getVaultService();
-
-    const cutover = await cutoverPlayerOneConfigMigration({
-      service,
-      context: operator,
-      config,
-      env: { ...process.env, GEMINI_API_KEY: secret },
-    });
-    const itemId = cutover.imported.records[0]?.ref?.id;
-    expect(itemId).toBeTruthy();
-    await expect(
-      service.resolveForIntegration(
-        {
-          principalType: "integration",
-          principalId: "memory-search",
-          consumer: "memory-search",
-          purpose: "test migrated memory key",
-        },
-        itemId!,
-      ),
-    ).resolves.toEqual(Buffer.from(secret));
-    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
-    expect(written.agents?.defaults?.memorySearch?.remote?.apiKey).toEqual({
-      source: "vault",
-      provider: "player-one",
-      id: itemId,
-    });
-  });
-
   it("fails closed when the resolved config file is not the scanned config", async () => {
     const scannedSecret = "scanned-config-secret"; // secret-scan-ok
     const liveSecret = "unrelated-live-secret"; // secret-scan-ok

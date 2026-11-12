@@ -1,4 +1,5 @@
 import type { LegacyConfigRule } from "./legacy.shared.js";
+import { retiredMemorySearchKeysIn } from "./retired-memory-search-keys.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -54,6 +55,25 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
   {
     path: ["agents", "defaults", "contextPruning"],
     message: "agents.defaults.contextPruning was removed and is stripped automatically on load.",
+  },
+  {
+    path: ["agents", "defaults", "memorySearch"],
+    message:
+      "agents.defaults.memorySearch.remote.apiKey, baseUrl and headers were retired (a remote provider embeds on its connection, and Ollama on models.providers.ollama) and are removed automatically on load.",
+    match: (value) => retiredMemorySearchKeysIn(value).length > 0,
+  },
+  {
+    path: ["agents", "list"],
+    message:
+      "agents.list[].memorySearch.remote.apiKey, baseUrl and headers were retired (a remote provider embeds on its connection, and Ollama on models.providers.ollama) and are removed automatically on load.",
+    match: (value) =>
+      Array.isArray(value) &&
+      value.some(
+        (entry) =>
+          Boolean(entry) &&
+          typeof entry === "object" &&
+          retiredMemorySearchKeysIn((entry as { memorySearch?: unknown }).memorySearch).length > 0,
+      ),
   },
   {
     path: ["whatsapp"],

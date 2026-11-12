@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import * as authModule from "../agents/model-auth.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import { mockPublicPinnedHostname } from "./test-helpers/ssrf.js";
 
-vi.mock("../agents/model-auth.js", async () => {
-  const { createModelAuthMockModule } = await import("../test-utils/model-auth-mock.js");
-  return createModelAuthMockModule();
-});
+/** The Google connection the provider access seam hands over: a key and the registry's endpoint. */
+const GOOGLE_CONNECTION = {
+  apiKey: "test-key", // secret-scan-ok: inert fixture
+  baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+};
 
 const createGeminiFetchMock = (embeddingValues = [1, 2, 3]) =>
   vi.fn(async (_input?: unknown, _init?: unknown) => ({
@@ -62,14 +62,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mockResolvedProviderKey(apiKey = "test-key") {
-  vi.mocked(authModule.resolveApiKeyForProvider).mockResolvedValue({
-    apiKey,
-    mode: "api-key",
-    source: "test",
-  });
-}
-
 type GeminiFetchMock = ReturnType<typeof createGeminiFetchMock> | ReturnType<typeof createGeminiBatchFetchMock>;
 
 async function createProviderWithFetch(
@@ -78,13 +70,15 @@ async function createProviderWithFetch(
 ) {
   vi.stubGlobal("fetch", fetchMock);
   mockPublicPinnedHostname();
-  mockResolvedProviderKey();
-  const { provider } = await createGeminiEmbeddingProvider({
-    config: {} as never,
-    provider: "gemini",
-    fallback: "none",
-    ...options,
-  });
+  const { provider } = createGeminiEmbeddingProvider(
+    {
+      config: {} as never,
+      provider: "gemini",
+      fallback: "none",
+      ...options,
+    },
+    GOOGLE_CONNECTION,
+  );
   return provider;
 }
 
@@ -394,18 +388,19 @@ describe("the Gemini multimodal embedding model", () => {
     ]);
   });
 
-  it("throws for an outputDimensionality the row does not list", async () => {
-    mockResolvedProviderKey();
-
-    await expect(
-      createGeminiEmbeddingProvider({
-        config: {} as never,
-        provider: "gemini",
-        model: geminiMultimodal().id,
-        fallback: "none",
-        outputDimensionality: 512,
-      }),
-    ).rejects.toThrow(/Invalid outputDimensionality 512/);
+  it("throws for an outputDimensionality the row does not list", () => {
+    expect(() =>
+      createGeminiEmbeddingProvider(
+        {
+          config: {} as never,
+          provider: "gemini",
+          model: geminiMultimodal().id,
+          fallback: "none",
+          outputDimensionality: 512,
+        },
+        GOOGLE_CONNECTION,
+      ),
+    ).toThrow(/Invalid outputDimensionality 512/);
   });
 
   it("sanitizes non-finite values before normalization", async () => {
@@ -415,6 +410,19 @@ describe("the Gemini multimodal embedding model", () => {
     const embedding = await provider.embedQuery("test");
 
     expect(embedding).toEqual([1, 0, 0, 0]);
+  });
+
+  it("sends the connection's one key as x-goog-api-key, on every request of a batch too", async () => {
+    const fetchMock = createGeminiBatchFetchMock(2);
+    const provider = await createProviderWithFetch(fetchMock, { model: geminiMultimodal().id });
+
+    await provider.embedBatch(["a", "b"]);
+
+    const { init } = readFirstFetchRequest(fetchMock);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    expect(headers["x-goog-api-key"]).toBe(GOOGLE_CONNECTION.apiKey);
+    expect(headers["Content-Type"]).toBe("application/json");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("uses its own endpoint URL", async () => {
@@ -460,42 +468,31 @@ describe("gemini model normalization", () => {
   it("defaults to the catalogue's Gemini embedding default when model is empty", async () => {
     const fetchMock = createGeminiFetchMock();
     vi.stubGlobal("fetch", fetchMock);
-    mockResolvedProviderKey();
 
-    const { provider, client } = await createGeminiEmbeddingProvider({
-      config: {} as never,
-      provider: "gemini",
-      model: "",
-      fallback: "none",
-    });
+    const { provider, client } = createGeminiEmbeddingProvider(
+      { config: {} as never, provider: "gemini", model: "", fallback: "none" },
+      GOOGLE_CONNECTION,
+    );
 
     expect(client.model).toBe(geminiDefault().id);
     expect(provider.model).toBe(geminiDefault().id);
   });
 
   it("returns empty array for blank query text", async () => {
-    mockResolvedProviderKey();
-
-    const { provider } = await createGeminiEmbeddingProvider({
-      config: {} as never,
-      provider: "gemini",
-      model: geminiMultimodal().id,
-      fallback: "none",
-    });
+    const { provider } = createGeminiEmbeddingProvider(
+      { config: {} as never, provider: "gemini", model: geminiMultimodal().id, fallback: "none" },
+      GOOGLE_CONNECTION,
+    );
 
     const result = await provider.embedQuery("   ");
     expect(result).toEqual([]);
   });
 
   it("returns empty array for empty batch", async () => {
-    mockResolvedProviderKey();
-
-    const { provider } = await createGeminiEmbeddingProvider({
-      config: {} as never,
-      provider: "gemini",
-      model: geminiMultimodal().id,
-      fallback: "none",
-    });
+    const { provider } = createGeminiEmbeddingProvider(
+      { config: {} as never, provider: "gemini", model: geminiMultimodal().id, fallback: "none" },
+      GOOGLE_CONNECTION,
+    );
 
     const result = await provider.embedBatch([]);
     expect(result).toEqual([]);

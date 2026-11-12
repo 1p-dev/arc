@@ -113,6 +113,7 @@ const UNUSABLE_TEXT: Readonly<Record<PurposeUnusableReason, string>> = {
   "no-key": "the provider is connected, but this use reads a key of its own (a voice or web-search key)",
   "switched-off": "the operator switched this provider off on the Providers page",
   unavailable: "the provider's accounts can't be used right now (each is cooling down or unavailable)",
+  "needs-api-key": "the provider is connected only by a sign-in, and this use needs an API key on the same provider",
 };
 
 /** A `models.list` row, as far as the image-generation list reads it. */

@@ -609,22 +609,17 @@ export const MemorySearchSchema = z
       })
       .strict()
       .optional(),
-    provider: z
-      .union([
-        z.literal("openai"),
-        z.literal("local"),
-        z.literal("gemini"),
-        z.literal("voyage"),
-        z.literal("mistral"),
-        z.literal("perplexity"),
-        z.literal("ollama"),
-      ])
-      .optional(),
+    // A memory embedding adapter's id, `local`, `ollama` or a custom provider
+    // connection's id: memory/embedding-catalogue.ts owns the adapter list, so
+    // the schema keeps no copy of it. A name no connection serves loads and
+    // memory search reports it, matching by text (plan one-provider-connection).
+    provider: z.string().min(1).optional(),
+    // `remote.apiKey`, `remote.baseUrl` and `remote.headers` were retired on
+    // 2026-11-12 (a remote provider embeds on its connection); a stored config
+    // that still carries them loses them on load (legacy.rules.ts,
+    // legacy.migrations.part-3.ts, agent-files.ts).
     remote: z
       .object({
-        baseUrl: z.string().optional(),
-        apiKey: SecretInputSchema.optional().register(sensitive),
-        headers: z.record(z.string(), z.string()).optional(),
         batch: z
           .object({
             enabled: z.boolean().optional(),
@@ -638,18 +633,7 @@ export const MemorySearchSchema = z
       })
       .strict()
       .optional(),
-    fallback: z
-      .union([
-        z.literal("openai"),
-        z.literal("gemini"),
-        z.literal("local"),
-        z.literal("voyage"),
-        z.literal("mistral"),
-        z.literal("perplexity"),
-        z.literal("ollama"),
-        z.literal("none"),
-      ])
-      .optional(),
+    fallback: z.string().min(1).optional(),
     model: z.string().optional(),
     outputDimensionality: z.number().int().positive().optional(),
     local: z

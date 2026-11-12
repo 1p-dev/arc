@@ -29,11 +29,12 @@ describe("embeddings-ollama", () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const { provider } = await createOllamaEmbeddingProvider({
-      config: {} as PlayerOneConfig,
+      config: {
+        models: { providers: { ollama: { baseUrl: "http://127.0.0.1:11434", models: [] } } },
+      } as unknown as PlayerOneConfig,
       provider: "ollama",
       model: "local-embed-fixture",
       fallback: "none",
-      remote: { baseUrl: "http://127.0.0.1:11434" },
     });
 
     const v = await provider.embedQuery("hi");
@@ -96,21 +97,6 @@ describe("embeddings-ollama", () => {
         }),
       }),
     );
-  });
-
-  it("fails fast when memory-search remote apiKey is an unresolved SecretRef", async () => {
-    await expect(
-      createOllamaEmbeddingProvider({
-        config: {} as PlayerOneConfig,
-        provider: "ollama",
-        model: "local-embed-fixture",
-        fallback: "none",
-        remote: {
-          baseUrl: "http://127.0.0.1:11434",
-          apiKey: { source: "env", provider: "default", id: "OLLAMA_API_KEY" },
-        },
-      }),
-    ).rejects.toThrow(/agents\.\*\.memorySearch\.remote\.apiKey: unresolved SecretRef/i);
   });
 
   it("falls back to env key when models.providers.ollama.apiKey is an unresolved SecretRef", async () => {

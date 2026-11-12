@@ -1,28 +1,24 @@
-import { collectProviderApiKeysForExecution, executeWithApiKeyRotation } from "../agents/api-key-rotation.js";
-import { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { parseGeminiAuth } from "../infra/gemini-auth.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { embeddingModelRow, resolveEmbeddingModel } from "./embedding-catalogue.js";
 import type { EmbeddingInput } from "./embedding-inputs.js";
 import { sanitizeAndNormalizeEmbedding } from "./embedding-vectors.js";
 import { debugEmbeddingsLog } from "./embeddings-debug.js";
+import type { EmbeddingConnection } from "./embeddings-remote-client.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./embeddings.js";
 import { buildRemoteBaseUrlPolicy, withRemoteHttpResponse } from "./remote-http.js";
-import { resolveMemorySecretInputString } from "./secret-input.js";
 
 export type GeminiEmbeddingClient = {
   baseUrl: string;
+  /** The connection's key as Gemini takes it (`x-goog-api-key`), which the batch requests send too. */
   headers: Record<string, string>;
   ssrfPolicy?: SsrFPolicy;
   model: string;
   modelPath: string;
-  apiKeys: string[];
   outputDimensionality?: number;
   /** False when the model's catalogue row takes no task type (Gemini Embedding 2 refuses one). */
   sendsTaskType: boolean;
 };
-
-const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 
 export type GeminiTaskType =
   | "RETRIEVAL_QUERY"
@@ -110,20 +106,6 @@ function geminiSendsTaskType(model: string): boolean {
   const row = embeddingModelRow("gemini", model);
   return row ? row.taskTypes === true : true;
 }
-function resolveRemoteApiKey(remoteApiKey: unknown): string | undefined {
-  const trimmed = resolveMemorySecretInputString({
-    value: remoteApiKey,
-    path: "agents.*.memorySearch.remote.apiKey",
-  });
-  if (!trimmed) {
-    return undefined;
-  }
-  if (trimmed === "GOOGLE_API_KEY" || trimmed === "GEMINI_API_KEY") {
-    return undefined;
-  }
-  return trimmed;
-}
-
 /** The configured model (without a `models/`, `gemini/` or `google/` prefix, as the catalogue's current id), else the catalogue's Gemini default. */
 export function normalizeGeminiModel(model: string): string {
   return resolveEmbeddingModel({
@@ -141,34 +123,23 @@ async function fetchGeminiEmbeddingPayload(params: {
   embedding?: { values?: number[] };
   embeddings?: Array<{ values?: number[] }>;
 }> {
-  return await executeWithApiKeyRotation({
-    provider: "google",
-    apiKeys: params.client.apiKeys,
-    execute: async (apiKey) => {
-      const authHeaders = parseGeminiAuth(apiKey);
-      const headers = {
-        ...authHeaders.headers,
-        ...params.client.headers,
+  return await withRemoteHttpResponse({
+    url: params.endpoint,
+    ssrfPolicy: params.client.ssrfPolicy,
+    init: {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...params.client.headers },
+      body: JSON.stringify(params.body),
+    },
+    onResponse: async (res) => {
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`gemini embeddings failed: ${res.status} ${text}`);
+      }
+      return (await res.json()) as {
+        embedding?: { values?: number[] };
+        embeddings?: Array<{ values?: number[] }>;
       };
-      return await withRemoteHttpResponse({
-        url: params.endpoint,
-        ssrfPolicy: params.client.ssrfPolicy,
-        init: {
-          method: "POST",
-          headers,
-          body: JSON.stringify(params.body),
-        },
-        onResponse: async (res) => {
-          if (!res.ok) {
-            const text = await res.text();
-            throw new Error(`gemini embeddings failed: ${res.status} ${text}`);
-          }
-          return (await res.json()) as {
-            embedding?: { values?: number[] };
-            embeddings?: Array<{ values?: number[] }>;
-          };
-        },
-      });
     },
   });
 }
@@ -186,10 +157,11 @@ function buildGeminiModelPath(model: string): string {
   return model.startsWith("models/") ? model : `models/${model}`;
 }
 
-export async function createGeminiEmbeddingProvider(
+export function createGeminiEmbeddingProvider(
   options: EmbeddingProviderOptions,
-): Promise<{ provider: EmbeddingProvider; client: GeminiEmbeddingClient }> {
-  const client = await resolveGeminiEmbeddingClient(options);
+  connection: EmbeddingConnection,
+): { provider: EmbeddingProvider; client: GeminiEmbeddingClient } {
+  const client = resolveGeminiEmbeddingClient(options, connection);
   const baseUrl = client.baseUrl.replace(/\/$/, "");
   const embedUrl = `${baseUrl}/${client.modelPath}:embedContent`;
   const batchUrl = `${baseUrl}/${client.modelPath}:batchEmbedContents`;
@@ -254,33 +226,26 @@ export async function createGeminiEmbeddingProvider(
   };
 }
 
-export async function resolveGeminiEmbeddingClient(options: EmbeddingProviderOptions): Promise<GeminiEmbeddingClient> {
-  const remote = options.remote;
-  const remoteApiKey = resolveRemoteApiKey(remote?.apiKey);
-  const remoteBaseUrl = remote?.baseUrl?.trim();
-
-  const resolvedAuth = remoteApiKey
-    ? undefined
-    : await resolveApiKeyForProvider({
-        provider: "google",
-        cfg: options.config,
-        agentDir: options.agentDir,
-      });
-  const apiKey = remoteApiKey ?? requireApiKey(resolvedAuth!, "google"); // secret-scan-ok
-
-  const providerConfig = options.config.models?.providers?.google;
-  const rawBaseUrl = remoteBaseUrl || providerConfig?.baseUrl?.trim() || DEFAULT_GEMINI_BASE_URL;
+/**
+ * The Gemini client on the Google connection: its one key, as the connection's
+ * chosen account holds it, and its endpoint. No environment key list and no
+ * rotation across keys: which account serves is the provider access seam's.
+ */
+export function resolveGeminiEmbeddingClient(
+  options: EmbeddingProviderOptions,
+  connection: EmbeddingConnection,
+): GeminiEmbeddingClient {
+  const rawBaseUrl = connection.baseUrl.trim();
   const baseUrl = normalizeGeminiBaseUrl(rawBaseUrl);
   const ssrfPolicy = buildRemoteBaseUrlPolicy(baseUrl);
-  const headerOverrides = Object.assign({}, providerConfig?.headers, remote?.headers);
-  const headers: Record<string, string> = {
-    ...headerOverrides,
-  };
-  const apiKeys = collectProviderApiKeysForExecution({
-    provider: "google",
-    primaryApiKey: apiKey,
-    includeEnvironment: remoteApiKey === undefined && resolvedAuth?.environmentFallbacksDisabled !== true,
-  });
+  // Only the key's own header: the content type goes with each request, so
+  // the client's headers (which the index's provider key reads, auth left
+  // out) stay what they were before the key moved to the connection.
+  const headers = Object.fromEntries(
+    Object.entries(parseGeminiAuth(connection.apiKey).headers).filter(
+      ([name]) => name.toLowerCase() !== "content-type",
+    ),
+  );
   const model = normalizeGeminiModel(options.model);
   const modelPath = buildGeminiModelPath(model);
   const outputDimensionality = resolveGeminiOutputDimensionality(model, options.outputDimensionality);
@@ -299,7 +264,6 @@ export async function resolveGeminiEmbeddingClient(options: EmbeddingProviderOpt
     ssrfPolicy,
     model,
     modelPath,
-    apiKeys,
     outputDimensionality,
     sendsTaskType: geminiSendsTaskType(model),
   };

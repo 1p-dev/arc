@@ -2,10 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type FetchMock, withFetchPreconnect } from "../test-utils/fetch-mock.js";
 import { mockPublicPinnedHostname } from "./test-helpers/ssrf.js";
 
-vi.mock("../agents/model-auth.js", async () => {
-  const { createModelAuthMockModule } = await import("../test-utils/model-auth-mock.js");
-  return createModelAuthMockModule();
-});
+/** The Perplexity connection the provider access seam hands over. */
+const PERPLEXITY_KEY = "perplexity-test-key"; // secret-scan-ok: inert fixture
+const PERPLEXITY_ENDPOINT = "https://api.perplexity.ai/v1";
 
 /** Signed int8 bytes as Perplexity sends them: base64, one byte per dimension. */
 const int8Base64 = (values: number[]) => Buffer.from(Int8Array.from(values).buffer).toString("base64");
@@ -24,7 +23,6 @@ const createFetchMock = (embeddings: unknown[]) => {
   return withFetchPreconnect(fetchMock);
 };
 
-let authModule: typeof import("../agents/model-auth.js");
 let createPerplexityEmbeddingProvider: typeof import("./embeddings-perplexity.js").createPerplexityEmbeddingProvider;
 let decodePerplexityEmbedding: typeof import("./embeddings-perplexity.js").decodePerplexityEmbedding;
 let normalizePerplexityModel: typeof import("./embeddings-perplexity.js").normalizePerplexityModel;
@@ -33,33 +31,17 @@ beforeEach(async () => {
   vi.useRealTimers();
   vi.doUnmock("undici");
   vi.resetModules();
-  authModule = await import("../agents/model-auth.js");
   ({ createPerplexityEmbeddingProvider, decodePerplexityEmbedding, normalizePerplexityModel } =
     await import("./embeddings-perplexity.js"));
 });
 
-function mockPerplexityApiKey() {
-  vi.mocked(authModule.resolveApiKeyForProvider).mockResolvedValue({
-    apiKey: "perplexity-test-key", // pragma: allowlist secret secret-scan-ok
-    mode: "api-key",
-    source: "test",
-  });
-}
-
-async function createProvider(
-  fetchMock: ReturnType<typeof createFetchMock>,
-  extra: { remote?: { baseUrl?: string } } = {},
-) {
+function createProvider(fetchMock: ReturnType<typeof createFetchMock>, baseUrl = PERPLEXITY_ENDPOINT) {
   vi.stubGlobal("fetch", fetchMock);
   mockPublicPinnedHostname();
-  mockPerplexityApiKey();
-  return createPerplexityEmbeddingProvider({
-    config: {} as never,
-    provider: "perplexity",
-    model: "pplx-embed-v1-4b",
-    fallback: "none",
-    ...extra,
-  });
+  return createPerplexityEmbeddingProvider(
+    { config: {} as never, provider: "perplexity", model: "pplx-embed-v1-4b", fallback: "none" },
+    { apiKey: PERPLEXITY_KEY, baseUrl }, // secret-scan-ok: inert fixture
+  );
 }
 
 describe("decodePerplexityEmbedding", () => {
@@ -94,13 +76,10 @@ describe("perplexity embedding provider", () => {
 
   it("asks Perplexity for base64 int8 and returns the decoded vectors in order", async () => {
     const fetchMock = createFetchMock([int8Base64([64, -64]), int8Base64([-128, 127])]);
-    const { provider } = await createProvider(fetchMock);
+    const { provider } = createProvider(fetchMock);
 
     const vectors = await provider.embedBatch(["first", "second"]);
 
-    expect(authModule.resolveApiKeyForProvider).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: "perplexity" }),
-    );
     const [url, init] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit | undefined];
     expect(url).toBe("https://api.perplexity.ai/v1/embeddings");
     const headers = (init?.headers ?? {}) as Record<string, string>;
@@ -118,7 +97,7 @@ describe("perplexity embedding provider", () => {
 
   it("embeds a query as one text", async () => {
     const fetchMock = createFetchMock([int8Base64([128 - 256, 32])]);
-    const { provider } = await createProvider(fetchMock);
+    const { provider } = createProvider(fetchMock);
 
     expect(await provider.embedQuery("hello")).toEqual([-1, 0.25]);
     const [, init] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit | undefined];
@@ -127,7 +106,7 @@ describe("perplexity embedding provider", () => {
 
   it("sends nothing for no texts", async () => {
     const fetchMock = createFetchMock([]);
-    const { provider } = await createProvider(fetchMock);
+    const { provider } = createProvider(fetchMock);
 
     expect(await provider.embedBatch([])).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -135,7 +114,7 @@ describe("perplexity embedding provider", () => {
 
   it("leaves the encoding to another host and reads the floats it returns", async () => {
     const fetchMock = createFetchMock([[0.1, 0.2, 0.3]]);
-    const { provider } = await createProvider(fetchMock, { remote: { baseUrl: "https://openrouter.ai/api/v1" } });
+    const { provider } = createProvider(fetchMock, "https://openrouter.ai/api/v1");
 
     expect(await provider.embedQuery("hello")).toEqual([0.1, 0.2, 0.3]);
     const [url, init] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit | undefined];

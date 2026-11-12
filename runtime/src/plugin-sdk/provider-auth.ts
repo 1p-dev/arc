@@ -58,6 +58,16 @@ export {
   resolveNonEnvSecretRefApiKeyMarker,
 } from "../agents/model-auth-markers.js";
 export { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
+// The one way a part other than chat asks for a provider's key and endpoint:
+// from its connection only, or a reason (plan one-provider-connection).
+export {
+  PROVIDER_ACCESS_REASONS,
+  providerAccessStatus,
+  resolveProviderAccess,
+  type ProviderAccess,
+  type ProviderAccessReason,
+  type ProviderAccessStatus,
+} from "../agents/providers/provider-access.js";
 export { deriveCodexAccountId } from "../agents/codex-account-id.js";
 export { formatApiKeyPreview, normalizeApiKeyInput, validateApiKeyInput } from "../plugins/provider-auth-input.js";
 export {

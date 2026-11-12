@@ -149,15 +149,6 @@ describe("secrets runtime snapshot", () => {
 
   it("resolves env refs for config and auth profiles", async () => {
     const config = asConfig({
-      agents: {
-        defaults: {
-          memorySearch: {
-            remote: {
-              apiKey: { source: "env", provider: "default", id: "MEMORY_REMOTE_API_KEY" },
-            },
-          },
-        },
-      },
       models: {
         providers: {
           openai: {
@@ -249,7 +240,6 @@ describe("secrets runtime snapshot", () => {
         GITHUB_TOKEN: "ghp-env-token", // pragma: allowlist secret
         REVIEW_SKILL_API_KEY: "sk-skill-ref", // pragma: allowlist secret
         REVIEW_SERVICE_TOKEN_REF: "review-service-ref", // pragma: allowlist secret
-        MEMORY_REMOTE_API_KEY: "mem-ref-key", // pragma: allowlist secret
         TALK_API_KEY: "talk-ref-key", // pragma: allowlist secret
         TALK_PROVIDER_API_KEY: "talk-provider-ref-key", // pragma: allowlist secret
         REMOTE_GATEWAY_TOKEN: "remote-token-ref",
@@ -292,7 +282,6 @@ describe("secrets runtime snapshot", () => {
       REVIEW_SERVICE_TOKEN: "review-service-ref",
       REVIEW_REGION: "eu",
     });
-    expect(snapshot.config.agents?.defaults?.memorySearch?.remote?.apiKey).toBe("mem-ref-key");
     expect(snapshot.config.talk?.apiKey).toBe("talk-ref-key");
     expect(snapshot.config.talk?.providers?.elevenlabs?.apiKey).toBe("talk-provider-ref-key");
     expect(snapshot.config.gateway?.remote?.token).toBe("remote-token-ref");
@@ -800,16 +789,6 @@ describe("secrets runtime snapshot", () => {
 
   it("skips inactive-surface refs and emits diagnostics", async () => {
     const config = asConfig({
-      agents: {
-        defaults: {
-          memorySearch: {
-            enabled: false,
-            remote: {
-              apiKey: { source: "env", provider: "default", id: "DISABLED_MEMORY_API_KEY" },
-            },
-          },
-        },
-      },
       gateway: {
         auth: {
           mode: "token",
@@ -861,11 +840,10 @@ describe("secrets runtime snapshot", () => {
       id: "DISABLED_TELEGRAM_BASE_TOKEN",
     });
     expect(snapshot.warnings.filter((warning) => warning.code === "SECRETS_REF_IGNORED_INACTIVE_SURFACE")).toHaveLength(
-      10,
+      9,
     );
     expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
       expect.arrayContaining([
-        "agents.defaults.memorySearch.remote.apiKey",
         "gateway.auth.password",
         "channels.telegram.botToken",
         "channels.telegram.accounts.disabled.botToken",
@@ -1422,44 +1400,6 @@ describe("secrets runtime snapshot", () => {
     expect(snapshot.config.gateway?.remote?.password).toBe("tailscale-remote-password");
     expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("gateway.remote.token");
     expect(snapshot.warnings.map((warning) => warning.path)).not.toContain("gateway.remote.password");
-  });
-
-  it("treats defaults memorySearch ref as inactive when all enabled agents disable memorySearch", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        agents: {
-          defaults: {
-            memorySearch: {
-              remote: {
-                apiKey: {
-                  source: "env",
-                  provider: "default",
-                  id: "DEFAULT_MEMORY_REMOTE_API_KEY",
-                },
-              },
-            },
-          },
-          list: [
-            {
-              enabled: true,
-              memorySearch: {
-                enabled: false,
-              },
-            },
-          ],
-        },
-      }),
-      env: {},
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(snapshot.config.agents?.defaults?.memorySearch?.remote?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "DEFAULT_MEMORY_REMOTE_API_KEY",
-    });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain("agents.defaults.memorySearch.remote.apiKey");
   });
 
   it("degrades (does not throw) when enabled channel surfaces contain unresolved refs", async () => {

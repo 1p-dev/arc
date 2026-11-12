@@ -245,6 +245,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
   fal: { name: "fal (image generation)", color: "bg-sky-500/10 text-sky-600" },
   typesafe: { name: "TypeSafe (decision models)", color: "bg-emerald-500/10 text-emerald-600" },
+  voyage: { name: "Voyage AI (embedding models)", color: "bg-neutral-500/10 text-neutral-600" },
   kimi: { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
   "kimi-code": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
   "kimi-coding": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },

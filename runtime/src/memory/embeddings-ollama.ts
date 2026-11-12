@@ -7,7 +7,6 @@ import { resolveEmbeddingModel } from "./embedding-catalogue.js";
 import { sanitizeAndNormalizeEmbedding } from "./embedding-vectors.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./embeddings.js";
 import { buildRemoteBaseUrlPolicy, withRemoteHttpResponse } from "./remote-http.js";
-import { resolveMemorySecretInputString } from "./secret-input.js";
 
 export type OllamaEmbeddingClient = {
   baseUrl: string;
@@ -26,14 +25,12 @@ function normalizeOllamaModel(model: string): string {
   return resolveEmbeddingModel({ provider: "ollama", model, prefixes: ["ollama/"] });
 }
 
+/**
+ * A local Ollama's optional key, from its own `models.providers.ollama` block
+ * or its environment, as chat reads it: a local model has no connection in the
+ * credential store to share (plan one-provider-connection, out of scope).
+ */
 function resolveOllamaApiKey(options: EmbeddingProviderOptions): string | undefined {
-  const remoteApiKey = resolveMemorySecretInputString({
-    value: options.remote?.apiKey,
-    path: "agents.*.memorySearch.remote.apiKey",
-  });
-  if (remoteApiKey) {
-    return remoteApiKey;
-  }
   const providerApiKey = normalizeOptionalSecretInput(options.config.models?.providers?.ollama?.apiKey);
   if (providerApiKey) {
     return providerApiKey;
@@ -43,10 +40,10 @@ function resolveOllamaApiKey(options: EmbeddingProviderOptions): string | undefi
 
 function resolveOllamaEmbeddingClient(options: EmbeddingProviderOptions): OllamaEmbeddingClientConfig {
   const providerConfig = options.config.models?.providers?.ollama;
-  const rawBaseUrl = options.remote?.baseUrl?.trim() || providerConfig?.baseUrl?.trim();
+  const rawBaseUrl = providerConfig?.baseUrl?.trim();
   const baseUrl = resolveOllamaApiBase(rawBaseUrl);
   const model = normalizeOllamaModel(options.model);
-  const headerOverrides = Object.assign({}, providerConfig?.headers, options.remote?.headers);
+  const headerOverrides = Object.assign({}, providerConfig?.headers);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...headerOverrides,

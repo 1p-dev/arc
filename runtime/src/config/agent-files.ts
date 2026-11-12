@@ -29,6 +29,7 @@ import { normalizeLegacyAgentEntryPaths } from "../canon/legacy-names.js";
 import { resolvePlayerOneAgentsDir } from "../canon/paths.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import type { PlayerOneConfig } from "./config.js";
+import { withoutRetiredAgentEntryKeys } from "./retired-memory-search-keys.js";
 import { assertConfigWriteLeaseForPath, ConfigWriteConflictError, type ConfigWriteLease } from "./write-transaction.js";
 import { AgentEntrySchema } from "./zod-schema.agent-runtime.js";
 
@@ -72,6 +73,16 @@ export function agentFilesMode(env: NodeJS.ProcessEnv = process.env): AgentFiles
     return "off";
   }
   return env.VITEST ? "off" : "only";
+}
+
+/**
+ * An agent file's entry as the strict schema reads it: this build's path
+ * spellings (ruling 45), and without memory search's retired provider settings,
+ * so an agent whose file still carries `memorySearch.remote.apiKey` loads with
+ * the setting gone instead of being skipped as invalid (one-provider-connection).
+ */
+function readableAgentEntry(entry: unknown): unknown {
+  return withoutRetiredAgentEntryKeys(normalizeLegacyAgentEntryPaths(entry, resolveConfigHome()));
 }
 
 export function agentFilesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -396,7 +407,7 @@ export function listAgentEntryFiles(
       result.issues.push(`${filePath}: missing "agent" field`);
       continue;
     }
-    const validated = AgentEntrySchema.safeParse(normalizeLegacyAgentEntryPaths(wrapper.agent, resolveConfigHome()));
+    const validated = AgentEntrySchema.safeParse(readableAgentEntry(wrapper.agent));
     if (!validated.success) {
       const detail = validated.error.issues
         .map((iss) => `${iss.path.join(".") || "<root>"}: ${iss.message}`)
@@ -435,7 +446,7 @@ export function readAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = pro
   try {
     const raw = fs.readFileSync(agentFilePath(agentId, env), "utf-8");
     const agent = (JSON.parse(raw) as { agent?: unknown })?.agent;
-    const validated = AgentEntrySchema.safeParse(normalizeLegacyAgentEntryPaths(agent, resolveConfigHome()));
+    const validated = AgentEntrySchema.safeParse(readableAgentEntry(agent));
     if (!validated.success) {
       return undefined;
     }

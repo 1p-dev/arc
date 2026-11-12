@@ -16,6 +16,7 @@ import {
 } from "./legacy.shared.js";
 import { DEFAULT_GATEWAY_PORT } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
+import { RETIRED_MEMORY_SEARCH_KEYS_NOTE, stripRetiredMemorySearchKeys } from "./retired-memory-search-keys.js";
 
 const AGENT_HEARTBEAT_KEYS = new Set([
   "every",
@@ -466,6 +467,27 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
       }
       delete defaults.contextPruning;
       changes.push("Removed agents.defaults.contextPruning, which no longer exists.");
+    },
+  },
+  {
+    id: "remove-memory-search-own-provider-settings",
+    describe: "Remove memory search's own key, endpoint and header settings, retired for the provider's connection",
+    // Operator, 2026-11-12: "providers are providers". A remote embedding
+    // provider embeds on its provider's connection; no value is moved there
+    // and none is logged (plan one-provider-connection, no migration).
+    apply: (raw, changes) => {
+      const agents = getRecord(raw.agents);
+      const defaults = getRecord(agents?.defaults);
+      for (const key of stripRetiredMemorySearchKeys(defaults?.memorySearch)) {
+        changes.push(`Removed retired agents.defaults.memorySearch.${key}: ${RETIRED_MEMORY_SEARCH_KEYS_NOTE}.`);
+      }
+      const list = Array.isArray(agents?.list) ? agents.list : [];
+      list.forEach((entry, index) => {
+        const agent = getRecord(entry);
+        for (const key of stripRetiredMemorySearchKeys(agent?.memorySearch)) {
+          changes.push(`Removed retired agents.list.${index}.memorySearch.${key}: ${RETIRED_MEMORY_SEARCH_KEYS_NOTE}.`);
+        }
+      });
     },
   },
 ];

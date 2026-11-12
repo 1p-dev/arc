@@ -430,6 +430,8 @@ Provider keys are recognised by provider id. The map is generated from the exten
 
 Setting a provider key in the environment is the fallback path. The supported path is to connect the provider, which stores the credential in the vault; see [Models, providers and routing](../subsystems/models.md).
 
+Memory search's embeddings never read these names, nor the rotation set: they embed on the provider's connection only, through the provider access seam (`runtime/src/agents/providers/provider-access.ts`). A key that is only in the environment leaves memory search with no embedding provider, matching by text, until the provider is connected on the Providers page.
+
 Two names in this table are platform credentials, which no provider key lookup reads: `GOOGLE_API_KEY` is Fold's embedding key and `GROQ_API_KEY` is Player One Provider's voice key (`runtime/src/vault/platform-credential-env.ts`).
 
 A name in this table is sent as that provider's key, so a name that only a feature reads stays out of it. Perplexity's web search can also run on `OPENROUTER_API_KEY`, which an extension lists as `webSearchEnvVars` in its manifest (generated into `BUNDLED_WEB_SEARCH_ENV_VAR_CANDIDATES`, keyed by plugin id). The search reads it; the Perplexity chat provider never does.

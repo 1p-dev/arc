@@ -11,6 +11,7 @@ import { agentProfilePath, readAgentProfile } from "../agents/agent-registry.js"
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { resolvePlayerOneConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
+import { withoutRetiredAgentEntryKeys } from "../config/retired-memory-search-keys.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { applyAgentCardFromPack } from "./agent-card-pack.js";
@@ -302,7 +303,11 @@ export const agentApplier: EntityApplier = {
       return false;
     }
 
-    const rawIncoming = readJsonFromStaging<PlayerOneAgentEntry>(ctx.stagingDir, `agents/${entity.id}/config.json`);
+    // An archive an older build wrote may carry memory search's retired key
+    // settings, which the strict schema now refuses: they are dropped, not applied.
+    const rawIncoming = withoutRetiredAgentEntryKeys(
+      readJsonFromStaging<PlayerOneAgentEntry>(ctx.stagingDir, `agents/${entity.id}/config.json`),
+    );
     const wsRowPath = join(ctx.stagingDir, "agents", entity.id, "workspace-row.json");
     const rawWsRow = existsSync(wsRowPath)
       ? (JSON.parse(readFileSync(wsRowPath, "utf-8")) as Record<string, unknown>)

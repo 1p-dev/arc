@@ -2080,138 +2080,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     additionalProperties: false,
                   },
                   provider: {
-                    anyOf: [
-                      {
-                        type: "string",
-                        const: "openai",
-                      },
-                      {
-                        type: "string",
-                        const: "local",
-                      },
-                      {
-                        type: "string",
-                        const: "gemini",
-                      },
-                      {
-                        type: "string",
-                        const: "voyage",
-                      },
-                      {
-                        type: "string",
-                        const: "mistral",
-                      },
-                      {
-                        type: "string",
-                        const: "perplexity",
-                      },
-                      {
-                        type: "string",
-                        const: "ollama",
-                      },
-                    ],
+                    type: "string",
+                    minLength: 1,
                   },
                   remote: {
                     type: "object",
                     properties: {
-                      baseUrl: {
-                        type: "string",
-                      },
-                      apiKey: {
-                        anyOf: [
-                          {
-                            type: "string",
-                          },
-                          {
-                            oneOf: [
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "env",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "file",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "exec",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                  },
-                                  id: {
-                                    type: "string",
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                              {
-                                type: "object",
-                                properties: {
-                                  source: {
-                                    type: "string",
-                                    const: "vault",
-                                  },
-                                  provider: {
-                                    type: "string",
-                                    const: "player-one",
-                                  },
-                                  id: {
-                                    type: "string",
-                                    minLength: 1,
-                                    maxLength: 128,
-                                  },
-                                },
-                                required: ["source", "provider", "id"],
-                                additionalProperties: false,
-                              },
-                            ],
-                          },
-                        ],
-                      },
-                      headers: {
-                        type: "object",
-                        propertyNames: {
-                          type: "string",
-                        },
-                        additionalProperties: {
-                          type: "string",
-                        },
-                      },
                       batch: {
                         type: "object",
                         properties: {
@@ -2243,40 +2117,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     additionalProperties: false,
                   },
                   fallback: {
-                    anyOf: [
-                      {
-                        type: "string",
-                        const: "openai",
-                      },
-                      {
-                        type: "string",
-                        const: "gemini",
-                      },
-                      {
-                        type: "string",
-                        const: "local",
-                      },
-                      {
-                        type: "string",
-                        const: "voyage",
-                      },
-                      {
-                        type: "string",
-                        const: "mistral",
-                      },
-                      {
-                        type: "string",
-                        const: "perplexity",
-                      },
-                      {
-                        type: "string",
-                        const: "ollama",
-                      },
-                      {
-                        type: "string",
-                        const: "none",
-                      },
-                    ],
+                    type: "string",
+                    minLength: 1,
                   },
                   model: {
                     type: "string",
@@ -3784,138 +3626,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                       additionalProperties: false,
                     },
                     provider: {
-                      anyOf: [
-                        {
-                          type: "string",
-                          const: "openai",
-                        },
-                        {
-                          type: "string",
-                          const: "local",
-                        },
-                        {
-                          type: "string",
-                          const: "gemini",
-                        },
-                        {
-                          type: "string",
-                          const: "voyage",
-                        },
-                        {
-                          type: "string",
-                          const: "mistral",
-                        },
-                        {
-                          type: "string",
-                          const: "perplexity",
-                        },
-                        {
-                          type: "string",
-                          const: "ollama",
-                        },
-                      ],
+                      type: "string",
+                      minLength: 1,
                     },
                     remote: {
                       type: "object",
                       properties: {
-                        baseUrl: {
-                          type: "string",
-                        },
-                        apiKey: {
-                          anyOf: [
-                            {
-                              type: "string",
-                            },
-                            {
-                              oneOf: [
-                                {
-                                  type: "object",
-                                  properties: {
-                                    source: {
-                                      type: "string",
-                                      const: "env",
-                                    },
-                                    provider: {
-                                      type: "string",
-                                      pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                    },
-                                    id: {
-                                      type: "string",
-                                      pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                                    },
-                                  },
-                                  required: ["source", "provider", "id"],
-                                  additionalProperties: false,
-                                },
-                                {
-                                  type: "object",
-                                  properties: {
-                                    source: {
-                                      type: "string",
-                                      const: "file",
-                                    },
-                                    provider: {
-                                      type: "string",
-                                      pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                    },
-                                    id: {
-                                      type: "string",
-                                    },
-                                  },
-                                  required: ["source", "provider", "id"],
-                                  additionalProperties: false,
-                                },
-                                {
-                                  type: "object",
-                                  properties: {
-                                    source: {
-                                      type: "string",
-                                      const: "exec",
-                                    },
-                                    provider: {
-                                      type: "string",
-                                      pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                                    },
-                                    id: {
-                                      type: "string",
-                                    },
-                                  },
-                                  required: ["source", "provider", "id"],
-                                  additionalProperties: false,
-                                },
-                                {
-                                  type: "object",
-                                  properties: {
-                                    source: {
-                                      type: "string",
-                                      const: "vault",
-                                    },
-                                    provider: {
-                                      type: "string",
-                                      const: "player-one",
-                                    },
-                                    id: {
-                                      type: "string",
-                                      minLength: 1,
-                                      maxLength: 128,
-                                    },
-                                  },
-                                  required: ["source", "provider", "id"],
-                                  additionalProperties: false,
-                                },
-                              ],
-                            },
-                          ],
-                        },
-                        headers: {
-                          type: "object",
-                          propertyNames: {
-                            type: "string",
-                          },
-                          additionalProperties: {
-                            type: "string",
-                          },
-                        },
                         batch: {
                           type: "object",
                           properties: {
@@ -3947,40 +3663,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                       additionalProperties: false,
                     },
                     fallback: {
-                      anyOf: [
-                        {
-                          type: "string",
-                          const: "openai",
-                        },
-                        {
-                          type: "string",
-                          const: "gemini",
-                        },
-                        {
-                          type: "string",
-                          const: "local",
-                        },
-                        {
-                          type: "string",
-                          const: "voyage",
-                        },
-                        {
-                          type: "string",
-                          const: "mistral",
-                        },
-                        {
-                          type: "string",
-                          const: "perplexity",
-                        },
-                        {
-                          type: "string",
-                          const: "ollama",
-                        },
-                        {
-                          type: "string",
-                          const: "none",
-                        },
-                      ],
+                      type: "string",
+                      minLength: 1,
                     },
                     model: {
                       type: "string",
@@ -14824,23 +14508,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.memorySearch.provider": {
       label: "Memory Search Provider",
-      help: 'Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", or "local". Keep your most reliable provider here and configure fallback for resilience.',
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.remote.baseUrl": {
-      label: "Remote Embedding Base URL",
-      help: "Overrides the embedding API endpoint, such as an OpenAI-compatible proxy or custom Gemini base URL. Use this only when routing through your own gateway or vendor endpoint; keep provider defaults otherwise.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.remote.apiKey": {
-      label: "Remote Embedding API Key",
-      help: "Supplies a dedicated API key for remote embedding calls used by memory indexing and query-time embeddings. Use this when memory embeddings should use different credentials than global defaults or environment variables.",
-      tags: ["security", "auth"],
-      sensitive: true,
-    },
-    "agents.defaults.memorySearch.remote.headers": {
-      label: "Remote Embedding Headers",
-      help: "Adds custom HTTP headers to remote embedding requests, merged with provider defaults. Use this for proxy auth and tenant routing headers, and keep values minimal to avoid leaking sensitive metadata.",
+      help: 'Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or the id of a custom provider connection. A remote provider embeds on its provider\'s connection (Providers page), with no key or endpoint of its own; unset picks the first connected provider that embeds.',
       tags: ["advanced"],
     },
     "agents.defaults.memorySearch.remote.batch.enabled": {
@@ -17805,10 +17473,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "agents.defaults.sandbox.ssh.knownHostsData": {
       sensitive: true,
       tags: ["security", "storage"],
-    },
-    "agents.list[].memorySearch.remote.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth"],
     },
     "agents.list[].sandbox.ssh.identityData": {
       sensitive: true,

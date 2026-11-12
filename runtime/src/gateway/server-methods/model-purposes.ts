@@ -2,6 +2,7 @@ import { accountKindForCredential } from "../../agents/account-plan-predicate.js
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { accountKindServed } from "../../agents/model-billing.js";
+import { providerAccessStatus } from "../../agents/providers/provider-access.js";
 import { getProvider } from "../../agents/providers/store.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
@@ -29,7 +30,7 @@ import {
   judgementDefaultFor,
   judgementOfferedModelIds,
 } from "../../judge/judgement-providers.js";
-import { type JudgementAccount, judgementAccountFor, judgementAdapterProviders } from "../../judge/service.js";
+import { judgementAdapterProviders } from "../../judge/service.js";
 import { defaultAudioModelFor, defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";
 import { listManagedInfrastructureProviders } from "../../media-understanding/recording-transcriber.js";
@@ -115,7 +116,9 @@ export type PurposeUnusableReason =
   /** The operator switched the provider, or every account it has, off on the Providers page, and this use honours that. */
   | "switched-off"
   /** Connected, but none of its accounts can serve right now (cooling down or failed). */
-  | "unavailable";
+  | "unavailable"
+  /** Connected only by a sign-in, and this use needs an API key on the same provider (the provider access seam's answer). */
+  | "needs-api-key";
 
 /**
  * The instance's saved choice for a purpose on one provider, as the runtime
@@ -179,9 +182,14 @@ export type ModelPurposesDeps = {
   platformProviders: () => readonly string[];
   voiceProviders: () => readonly string[];
   memoryEmbeddingProviders: () => readonly string[];
+  /**
+   * Whether a provider's connection can serve a part other than chat, by the
+   * provider access seam (agents/providers/provider-access.ts), which reads
+   * the connection and nothing else: embeddings and decision models are
+   * reached through it, so their pages answer as it does.
+   */
+  connectionAccess: (provider: string) => { usable: true } | { usable: false; reason: PurposeUnusableReason };
   judgementProviders: () => string[];
-  /** The account the judge would use on a provider (judge/service.ts). Absent: nothing is known against any account. */
-  judgementAccount?: (provider: string) => JudgementAccount;
   /** The provider's account kind from its stored accounts (agents/model-billing.ts). Absent: none is known. */
   accountKind?: (provider: string) => AccountKind | undefined;
   webSearchProviders: (cfg: PlayerOneConfig) => ReturnType<typeof listWebSearchProviders>;
@@ -219,8 +227,11 @@ function productionDeps(): ModelPurposesDeps {
     platformProviders: listManagedInfrastructureProviders,
     voiceProviders: () => VOICE_CALL_PROVIDERS,
     memoryEmbeddingProviders: () => MEMORY_REMOTE_EMBEDDING_PROVIDERS,
+    connectionAccess: (provider) => {
+      const status = providerAccessStatus({ provider, cfg, agentDir });
+      return status.ok ? { usable: true } : { usable: false, reason: status.reason };
+    },
     judgementProviders: judgementAdapterProviders,
-    judgementAccount: (provider) => judgementAccountFor(provider, { cfg, agentDir }),
     accountKind: (provider) => {
       try {
         return accountKindServed(provider);
@@ -396,17 +407,6 @@ function kindField(kind: AccountKind | undefined): { accountKind?: AccountKind }
   return kind ? { accountKind: kind } : {};
 }
 
-/** A decision model provider's accounts as the page says it: every one switched off reads as switched off. */
-function judgementAccountState(account: JudgementAccount | undefined): {
-  usable: boolean;
-  reason?: PurposeUnusableReason;
-} {
-  if (!account || account.usable) {
-    return { usable: true };
-  }
-  return { usable: false, reason: account.reason === "accounts-off" ? "switched-off" : "unavailable" };
-}
-
 /** The catalogue's provider order, then anything the catalogue has no file for. */
 function inCatalogueOrder(providers: Iterable<string>): string[] {
   const wanted = new Set(providers);
@@ -548,16 +548,19 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   });
 
   // Embedding: the installation's embedding model (Admin > Embedding Models). The setting keeps an older
-  // name, agents.defaults.memorySearch, and its providers are the remote ones that setting names, as it names them.
+  // name, agents.defaults.memorySearch, and its providers are memory's adapter table (embedding-catalogue.ts),
+  // named as that setting names them. Each embeds on its provider's connection, so connected is usable.
   const memorySearch = cfg.agents?.defaults?.memorySearch;
   const memoryProvider = memorySearch?.provider;
+  const isEmbeddingAdapter = (id: string) =>
+    deps.memoryEmbeddingProviders().some((memoryId) => memoryId === id || embeddingCatalogueProvider(memoryId) === id);
   const memoryModel = memorySearch?.model?.trim();
   const embedding: PurposeAnswer = {
     providers: deps
       .memoryEmbeddingProviders()
       .map((memoryId) => {
         const provider = embeddingCatalogueProvider(memoryId);
-        const base = entry("embedding", provider, accountFor(provider), {
+        const base = entry("embedding", provider, deps.connectionAccess(provider), {
           ...(memoryId === provider ? {} : { settingId: memoryId }),
           ...accountsKind(provider),
         });
@@ -565,8 +568,10 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         return withCurrent("embedding", base, saved);
       })
       .filter((provider) => provider.rows.length > 0),
-    // A local model or Ollama: set by hand, with no catalogue rows to show.
-    ...(memoryProvider === "local" || memoryProvider === "ollama" ? { custom: true as const } : {}),
+    // A local model, Ollama or a custom provider connection: set by hand, with no catalogue rows to show.
+    ...(memoryProvider && memoryProvider !== "auto" && !isEmbeddingAdapter(memoryProvider)
+      ? { custom: true as const }
+      : {}),
   };
 
   // Web search: every search provider; those that run a model carry the catalogue's row.
@@ -625,11 +630,8 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         entry(
           "judgement",
           provider,
-          !deps.hasProviderAuth(provider)
-            ? { usable: false, reason: "not-connected" }
-            : deps.isSwitchedOff(provider)
-              ? { usable: false, reason: "switched-off" }
-              : judgementAccountState(deps.judgementAccount?.(provider)),
+          // The judge takes its key through the provider access seam, so the page answers as the seam does.
+          deps.connectionAccess(provider),
           accountsKind(provider),
         ),
       )

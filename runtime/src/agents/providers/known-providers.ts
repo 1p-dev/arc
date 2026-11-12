@@ -680,6 +680,34 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     curated: true,
     agentConnectableAuth: "api_key",
   },
+  // Voyage AI -- EMBEDDING models only (catalog/models/voyage.jsonc, its
+  // `embedding` block). Like TypeSafe it has no chat models and no plugin, so
+  // `agentConnectableAuth` lists it for an agent's `providers` tool, and the
+  // card lists it on the Providers page. curated:true keeps discovery off (its
+  // GET /v1/models answers 404). `type`/`api` are the store's connection tags
+  // only: memory search's Voyage adapter owns the wire format and reaches the
+  // key through the provider access seam (provider-access.ts).
+  voyage: {
+    id: "voyage",
+    displayName: "Voyage AI",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.voyageai.com/v1",
+    curated: true,
+    envVars: ["VOYAGE_API_KEY"],
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Embedding models for memory search, billed per token",
+      keyPlaceholder: "pa-...",
+      keyHelp: {
+        url: "https://dashboard.voyageai.com/organization/api-keys",
+        linkText: "Create a Voyage API key",
+      },
+      docsUrl: "https://docs.voyageai.com/docs/embeddings",
+      logo: "voyage.svg",
+    },
+  },
   // Venice: an OpenAI-compatible aggregator. Its models are the curated
   // catalogue's venice rows (curated:true keeps the live /models scan off).
   // Key help: https://docs.venice.ai/overview/guides/generating-api-key.

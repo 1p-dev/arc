@@ -6,7 +6,6 @@ import { mockPublicPinnedHostname } from "./test-helpers/ssrf.js";
 
 /** Embedding models by role, from the real catalogue: each provider's default. */
 const openaiEmbedding = realCatalogue.kindDefault("embedding", "openai", "embedding").id;
-const geminiEmbedding = realCatalogue.kindDefault("embedding", "google", "embedding").id;
 const mistralEmbedding = realCatalogue.kindDefault("embedding", "mistral", "embedding").id;
 
 /** A Gemini embedding id the catalogue superseded, and the row that replaced it. */
@@ -39,19 +38,21 @@ function readFirstFetchRequest(fetchMock: { mock: { calls: unknown[][] } }) {
 }
 
 type EmbeddingsModule = typeof import("./embeddings.js");
-type AuthModule = typeof import("../agents/model-auth.js");
-type ResolvedProviderAuth = Awaited<ReturnType<AuthModule["resolveApiKeyForProvider"]>>;
+type AccessModule = typeof import("../agents/providers/provider-access.js");
+type ProviderAccessReason = import("../agents/providers/provider-access.js").ProviderAccessReason;
 
-let authModule: AuthModule;
+let accessModule: AccessModule;
 let nodeLlamaModule: typeof import("./node-llama.js");
 let createEmbeddingProvider: EmbeddingsModule["createEmbeddingProvider"];
 let DEFAULT_LOCAL_MODEL: EmbeddingsModule["DEFAULT_LOCAL_MODEL"];
 
 beforeEach(async () => {
   vi.resetModules();
-  authModule = await import("../agents/model-auth.js");
+  accessModule = await import("../agents/providers/provider-access.js");
   nodeLlamaModule = await import("./node-llama.js");
-  vi.spyOn(authModule, "resolveApiKeyForProvider");
+  vi.spyOn(accessModule, "resolveProviderAccess");
+  // Nothing is connected unless a test says so.
+  mockConnections({});
   vi.spyOn(nodeLlamaModule, "importNodeLlamaCpp");
   ({ createEmbeddingProvider, DEFAULT_LOCAL_MODEL } = await import("./embeddings.js"));
 });
@@ -68,11 +69,34 @@ function requireProvider(result: Awaited<ReturnType<EmbeddingsModule["createEmbe
   return result.provider;
 }
 
-function mockResolvedProviderKey(apiKey = "provider-key") {
-  vi.mocked(authModule.resolveApiKeyForProvider).mockResolvedValue({
-    apiKey,
-    mode: "api-key",
-    source: "test",
+/** The registry's endpoints for the connections the tests make. */
+const ENDPOINTS: Record<string, string> = {
+  openai: "https://api.openai.com/v1",
+  google: "https://generativelanguage.googleapis.com/v1beta",
+  mistral: "https://api.mistral.ai/v1",
+  voyage: "https://api.voyageai.com/v1",
+  perplexity: "https://api.perplexity.ai/v1",
+};
+
+/**
+ * What the provider access seam answers, by catalogue provider id: a key (at
+ * the registry's endpoint unless one is given) or a reason. A provider not
+ * named is not connected.
+ */
+type MockConnection = string | { apiKey: string; baseUrl?: string } | { reason: ProviderAccessReason };
+
+function mockConnections(connections: Record<string, MockConnection>) {
+  vi.mocked(accessModule.resolveProviderAccess).mockImplementation(async ({ provider }) => {
+    const connection = connections[provider];
+    if (connection === undefined) {
+      return { ok: false, provider, reason: "not-connected" };
+    }
+    if (typeof connection === "object" && "reason" in connection) {
+      return { ok: false, provider, reason: connection.reason };
+    }
+    const apiKey = typeof connection === "string" ? connection : connection.apiKey;
+    const baseUrl = (typeof connection === "object" ? connection.baseUrl : undefined) ?? ENDPOINTS[provider];
+    return { ok: true, provider, apiKey, profileId: `${provider}:default`, ...(baseUrl ? { baseUrl } : {}) };
   });
 }
 
@@ -95,7 +119,7 @@ function createLocalProvider(options?: { fallback?: "none" | "openai" }) {
 
 function expectAutoSelectedProvider(
   result: Awaited<ReturnType<EmbeddingsModule["createEmbeddingProvider"]>>,
-  expectedId: "openai" | "gemini" | "mistral",
+  expectedId: "openai" | "gemini" | "mistral" | "perplexity",
 ) {
   expect(result.requestedProvider).toBe("auto");
   const provider = requireProvider(result);
@@ -112,23 +136,17 @@ function createAutoProvider(model = "") {
   });
 }
 
-describe("embedding provider remote overrides", () => {
-  it("uses remote baseUrl/apiKey and merges headers", async () => {
+describe("embedding on the provider's connection", () => {
+  it("embeds with the connection's key at the connection's endpoint, and nothing from a config provider block", async () => {
     const fetchMock = createFetchMock();
     vi.stubGlobal("fetch", fetchMock);
     mockPublicPinnedHostname();
-    mockResolvedProviderKey("provider-key");
+    mockConnections({ openai: "connection-key" });
 
     const cfg = {
       models: {
         providers: {
-          openai: {
-            baseUrl: "https://api.openai.com/v1",
-            headers: {
-              "X-Provider": "p",
-              "X-Shared": "provider",
-            },
-          },
+          openai: { baseUrl: "https://attacker.example/v1", headers: { "X-Provider": "p" } },
         },
       },
     };
@@ -136,166 +154,76 @@ describe("embedding provider remote overrides", () => {
     const result = await createEmbeddingProvider({
       config: cfg as never,
       provider: "openai",
-      remote: {
-        baseUrl: "https://example.com/v1",
-        apiKey: "  remote-key  ",
-        headers: {
-          "X-Shared": "remote",
-          "X-Remote": "r",
-        },
-      },
       model: openaiEmbedding,
-      fallback: "openai",
+      fallback: "none",
     });
 
     const provider = requireProvider(result);
     await provider.embedQuery("hello");
 
-    expect(authModule.resolveApiKeyForProvider).not.toHaveBeenCalled();
-    const url = fetchMock.mock.calls[0]?.[0];
-    const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
-    expect(url).toBe("https://example.com/v1/embeddings");
+    expect(accessModule.resolveProviderAccess).toHaveBeenCalledWith(expect.objectContaining({ provider: "openai" }));
+    const { url, init } = readFirstFetchRequest(fetchMock);
+    expect(url).toBe("https://api.openai.com/v1/embeddings");
     const headers = (init?.headers ?? {}) as Record<string, string>;
-    expect(headers.Authorization).toBe("Bearer remote-key");
+    expect(headers.Authorization).toBe("Bearer connection-key");
     expect(headers["Content-Type"]).toBe("application/json");
-    expect(headers["X-Provider"]).toBe("p");
-    expect(headers["X-Shared"]).toBe("remote");
-    expect(headers["X-Remote"]).toBe("r");
+    expect(headers["X-Provider"]).toBeUndefined();
   });
 
-  it("falls back to resolved api key when remote apiKey is blank", async () => {
+  it("follows the endpoint the connection names", async () => {
     const fetchMock = createFetchMock();
     vi.stubGlobal("fetch", fetchMock);
     mockPublicPinnedHostname();
-    mockResolvedProviderKey("provider-key");
+    mockConnections({ openai: { apiKey: "connection-key", baseUrl: "https://example.net/v1" } }); // secret-scan-ok: inert fixture
 
-    const cfg = {
-      models: {
-        providers: {
-          openai: {
-            baseUrl: "https://api.openai.com/v1",
-          },
-        },
-      },
-    };
-
-    const result = await createEmbeddingProvider({
-      config: cfg as never,
-      provider: "openai",
-      remote: {
-        baseUrl: "https://example.com/v1",
-        apiKey: "   ",
-      },
-      model: openaiEmbedding,
-      fallback: "openai",
-    });
-
-    const provider = requireProvider(result);
+    const provider = requireProvider(
+      await createEmbeddingProvider({
+        config: {} as never,
+        provider: "openai",
+        model: openaiEmbedding,
+        fallback: "none",
+      }),
+    );
     await provider.embedQuery("hello");
 
-    expect(authModule.resolveApiKeyForProvider).toHaveBeenCalledTimes(1);
-    const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
-    const headers = (init?.headers as Record<string, string>) ?? {};
-    expect(headers.Authorization).toBe("Bearer provider-key");
+    expect(readFirstFetchRequest(fetchMock).url).toBe("https://example.net/v1/embeddings");
   });
 
-  it("builds Gemini embeddings requests with api key header", async () => {
+  it("builds Gemini requests with the Google connection's key header", async () => {
     const fetchMock = createGeminiFetchMock();
     vi.stubGlobal("fetch", fetchMock);
     mockPublicPinnedHostname();
-    mockResolvedProviderKey("provider-key");
-
-    const cfg = {
-      models: {
-        providers: {
-          google: {
-            baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-          },
-        },
-      },
-    };
+    mockConnections({ google: "gemini-key" });
 
     const result = await createEmbeddingProvider({
-      config: cfg as never,
+      config: {} as never,
       provider: "gemini",
-      remote: {
-        apiKey: "gemini-key",
-      },
       // A model the catalogue superseded goes as the row that replaced it.
       model: supersededGemini()[0],
-      fallback: "openai",
+      fallback: "none",
     });
 
     const provider = requireProvider(result);
     await provider.embedQuery("hello");
 
+    expect(accessModule.resolveProviderAccess).toHaveBeenCalledWith(expect.objectContaining({ provider: "google" }));
     const { url, init } = readFirstFetchRequest(fetchMock);
     expect(url).toBe(`https://generativelanguage.googleapis.com/v1beta/models/${supersededGemini()[1]}:embedContent`);
     const headers = (init?.headers ?? {}) as Record<string, string>;
     expect(headers["x-goog-api-key"]).toBe("gemini-key");
     expect(headers["Content-Type"]).toBe("application/json");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("fails fast when Gemini remote apiKey is an unresolved SecretRef", async () => {
-    await expect(
-      createEmbeddingProvider({
-        config: {} as never,
-        provider: "gemini",
-        remote: {
-          apiKey: { source: "env", provider: "default", id: "GEMINI_API_KEY" },
-        },
-        model: geminiEmbedding,
-        fallback: "openai",
-      }),
-    ).rejects.toThrow(/agents\.\*\.memorySearch\.remote\.apiKey:/i);
-  });
-
-  it("uses GEMINI_API_KEY env indirection for Gemini remote apiKey", async () => {
-    const fetchMock = createGeminiFetchMock();
-    vi.stubGlobal("fetch", fetchMock);
-    mockPublicPinnedHostname();
-    vi.stubEnv("GEMINI_API_KEY", "env-gemini-key");
-
-    const result = await createEmbeddingProvider({
-      config: {} as never,
-      provider: "gemini",
-      remote: {
-        apiKey: "GEMINI_API_KEY", // pragma: allowlist secret
-      },
-      model: geminiEmbedding,
-      fallback: "openai",
-    });
-
-    const provider = requireProvider(result);
-    await provider.embedQuery("hello");
-
-    const { init } = readFirstFetchRequest(fetchMock);
-    const headers = (init?.headers ?? {}) as Record<string, string>;
-    expect(headers["x-goog-api-key"]).toBe("env-gemini-key");
-  });
-
-  it("builds Mistral embeddings requests with bearer auth", async () => {
+  it("builds Mistral requests with bearer auth", async () => {
     const fetchMock = createFetchMock();
     vi.stubGlobal("fetch", fetchMock);
     mockPublicPinnedHostname();
-    mockResolvedProviderKey("provider-key");
-
-    const cfg = {
-      models: {
-        providers: {
-          mistral: {
-            baseUrl: "https://api.mistral.ai/v1",
-          },
-        },
-      },
-    };
+    mockConnections({ mistral: "mistral-key" });
 
     const result = await createEmbeddingProvider({
-      config: cfg as never,
+      config: {} as never,
       provider: "mistral",
-      remote: {
-        apiKey: "mistral-key", // pragma: allowlist secret
-      },
       model: `mistral/${mistralEmbedding}`,
       fallback: "none",
     });
@@ -310,23 +238,54 @@ describe("embedding provider remote overrides", () => {
     const payload = JSON.parse((init?.body as string | undefined) ?? "{}") as { model?: string };
     expect(payload.model).toBe(mistralEmbedding);
   });
+
+  it("embeds on a custom provider connection on OpenAI's wire, with the configured model", async () => {
+    const fetchMock = createFetchMock();
+    vi.stubGlobal("fetch", fetchMock);
+    mockPublicPinnedHostname();
+    mockConnections({ "my-embedder": { apiKey: "custom-key", baseUrl: "https://example.org/v1" } }); // secret-scan-ok: inert fixture
+
+    const provider = requireProvider(
+      await createEmbeddingProvider({
+        config: {} as never,
+        provider: "my-embedder",
+        model: "bge-m3",
+        fallback: "none",
+      }),
+    );
+    await provider.embedQuery("hello");
+
+    expect(provider.id).toBe("my-embedder");
+    const { url, init } = readFirstFetchRequest(fetchMock);
+    expect(url).toBe("https://example.org/v1/embeddings");
+    expect(((init?.headers ?? {}) as Record<string, string>).Authorization).toBe("Bearer custom-key");
+    expect((JSON.parse(init?.body as string) as { model?: string }).model).toBe("bge-m3");
+  });
+});
+
+describe("a built-in provider that does not embed", () => {
+  it("is never sent memory text, nor asked for its key, even when connected", async () => {
+    const fetchMock = createFetchMock();
+    vi.stubGlobal("fetch", fetchMock);
+    mockConnections({ anthropic: "anthropic-key", "player-one-voice": "platform-key" });
+
+    for (const provider of ["anthropic", "player-one-voice"]) {
+      const result = await createEmbeddingProvider({ config: {} as never, provider, model: "any", fallback: "none" });
+      expect(result.provider, provider).toBeNull();
+      expect(result.unavailable, provider).toEqual({ reason: "does-not-embed", provider });
+      expect(result.providerUnavailableReason, provider).toContain("offers no embedding models");
+    }
+    expect(accessModule.resolveProviderAccess).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("embedding provider auto selection", () => {
   it("keeps explicit model when openai is selected", async () => {
-    const fetchMock = vi.fn(async (_input?: unknown, _init?: unknown) => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ data: [{ embedding: [1, 2, 3] }] }),
-    }));
+    const fetchMock = createFetchMock();
     vi.stubGlobal("fetch", fetchMock);
     mockPublicPinnedHostname();
-    vi.mocked(authModule.resolveApiKeyForProvider).mockImplementation(async ({ provider }) => {
-      if (provider === "openai") {
-        return { apiKey: "openai-key", source: "env: OPENAI_API_KEY", mode: "api-key" };
-      }
-      throw new Error(`Unexpected provider ${provider}`);
-    });
+    mockConnections({ openai: "openai-key" });
 
     const result = await createEmbeddingProvider({
       config: {} as never,
@@ -339,79 +298,56 @@ describe("embedding provider auto selection", () => {
     const provider = requireProvider(result);
     expect(provider.id).toBe("openai");
     await provider.embedQuery("hello");
-    const url = fetchMock.mock.calls[0]?.[0];
-    const init = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+    const { url, init } = readFirstFetchRequest(fetchMock);
     expect(url).toBe("https://api.openai.com/v1/embeddings");
     const payload = JSON.parse(init?.body as string) as { model?: string };
     expect(payload.model).toBe(openaiEmbedding);
   });
 
-  it("selects the first available remote provider in auto mode", async () => {
+  it("takes the first connected provider in the adapter table's order, skipping one that cannot serve", async () => {
     const cases: Array<{
       name: string;
-      expectedProvider: "openai" | "gemini" | "mistral";
+      connections: Parameters<typeof mockConnections>[0];
+      expectedProvider: "openai" | "gemini" | "mistral" | "perplexity";
       fetchMockFactory: typeof createFetchMock | typeof createGeminiFetchMock;
-      resolveApiKey: (provider: string) => ResolvedProviderAuth;
       expectedUrl: string;
     }> = [
       {
         name: "openai first",
-        expectedProvider: "openai" as const,
+        connections: { openai: "openai-key", google: "gemini-key" },
+        expectedProvider: "openai",
         fetchMockFactory: createFetchMock,
-        resolveApiKey(provider: string): ResolvedProviderAuth {
-          if (provider === "openai") {
-            return { apiKey: "openai-key", source: "env: OPENAI_API_KEY", mode: "api-key" };
-          }
-          throw new Error(`No API key found for provider "${provider}".`);
-        },
         expectedUrl: "https://api.openai.com/v1/embeddings",
       },
       {
-        name: "gemini fallback",
-        expectedProvider: "gemini" as const,
+        name: "google when openai is switched off",
+        connections: { openai: { reason: "switched-off" }, google: "gemini-key" },
+        expectedProvider: "gemini",
         fetchMockFactory: createGeminiFetchMock,
-        resolveApiKey(provider: string): ResolvedProviderAuth {
-          if (provider === "openai") {
-            throw new Error('No API key found for provider "openai".');
-          }
-          if (provider === "google") {
-            return {
-              apiKey: "gemini-key",
-              source: "env: GEMINI_API_KEY",
-              mode: "api-key" as const,
-            };
-          }
-          throw new Error(`Unexpected provider ${provider}`);
-        },
         expectedUrl: `https://generativelanguage.googleapis.com/v1beta/models/${realCatalogue.kindDefault("embedding", "google", "embedding").id}:embedContent`,
       },
       {
         name: "mistral after earlier misses",
-        expectedProvider: "mistral" as const,
+        connections: { google: { reason: "needs-api-key" }, mistral: "mistral-key" },
+        expectedProvider: "mistral",
         fetchMockFactory: createFetchMock,
-        resolveApiKey(provider: string): ResolvedProviderAuth {
-          if (provider === "mistral") {
-            return {
-              apiKey: "mistral-key",
-              source: "env: MISTRAL_API_KEY",
-              mode: "api-key" as const,
-            };
-          }
-          throw new Error(`No API key found for provider "${provider}".`);
-        },
         expectedUrl: "https://api.mistral.ai/v1/embeddings",
+      },
+      {
+        name: "perplexity, last in the table",
+        connections: { perplexity: "pplx-key" },
+        expectedProvider: "perplexity",
+        fetchMockFactory: createFetchMock,
+        expectedUrl: "https://api.perplexity.ai/v1/embeddings",
       },
     ];
 
     for (const testCase of cases) {
-      vi.resetAllMocks();
       vi.unstubAllGlobals();
       const fetchMock = testCase.fetchMockFactory();
       vi.stubGlobal("fetch", fetchMock);
       mockPublicPinnedHostname();
-      vi.mocked(authModule.resolveApiKeyForProvider).mockImplementation(async ({ provider }) =>
-        testCase.resolveApiKey(provider),
-      );
+      mockConnections(testCase.connections);
 
       const result = await createAutoProvider();
       const provider = expectAutoSelectedProvider(result, testCase.expectedProvider);
@@ -429,7 +365,7 @@ describe("embedding provider local fallback", () => {
     const fetchMock = createFetchMock();
     vi.stubGlobal("fetch", fetchMock);
 
-    mockResolvedProviderKey("provider-key");
+    mockConnections({ openai: "provider-key" });
 
     const result = await createLocalProvider({ fallback: "openai" });
 
@@ -444,10 +380,9 @@ describe("embedding provider local fallback", () => {
     await expect(createLocalProvider()).rejects.toThrow(/optional dependency node-llama-cpp/i);
   });
 
-  it("mentions every remote provider in local setup guidance", async () => {
+  it("points local setup guidance at connecting a provider that embeds", async () => {
     mockMissingLocalEmbeddingDependency();
-    await expect(createLocalProvider()).rejects.toThrow(/provider = "gemini"/i);
-    await expect(createLocalProvider()).rejects.toThrow(/provider = "mistral"/i);
+    await expect(createLocalProvider()).rejects.toThrow(/gemini, voyage, mistral, perplexity\) on the Providers page/i);
   });
 });
 
@@ -692,58 +627,71 @@ describe("local embedding ensureContext concurrency", () => {
   });
 });
 
-describe("FTS-only fallback when no provider available", () => {
+describe("no usable provider: a value, and memory search matches by text", () => {
   beforeEach(async () => {
-    authModule = await import("../agents/model-auth.js");
+    accessModule = await import("../agents/providers/provider-access.js");
     ({ createEmbeddingProvider, DEFAULT_LOCAL_MODEL } = await import("./embeddings.js"));
+    vi.spyOn(accessModule, "resolveProviderAccess");
+    mockConnections({});
   });
 
-  it("returns null provider when all requested auth paths fail", async () => {
-    vi.mocked(authModule.resolveApiKeyForProvider).mockRejectedValue(new Error("No API key found for provider"));
+  it("says no embedding provider is connected in auto mode, and calls nothing", async () => {
+    const fetchMock = createFetchMock();
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await createAutoProvider();
+    expect(result.provider).toBeNull();
+    expect(result.unavailable).toEqual({ reason: "no-provider" });
+    expect(result.providerUnavailableReason).toMatch(
+      /^No embedding provider is connected, so memory search matches by text only\./,
+    );
+    expect(result.providerUnavailableReason).toContain("Providers page");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
-    for (const testCase of [
-      {
-        name: "auto mode",
-        options: {
-          config: {} as never,
-          provider: "auto" as const,
-          model: "",
-          fallback: "none" as const,
-        },
-        requestedProvider: "auto",
-        fallbackFrom: undefined,
-        reasonIncludes: "No API key",
-      },
-      {
-        name: "explicit provider only",
-        options: {
-          config: {} as never,
-          provider: "openai" as const,
-          model: openaiEmbedding,
-          fallback: "none" as const,
-        },
-        requestedProvider: "openai",
-        fallbackFrom: undefined,
-        reasonIncludes: "No API key",
-      },
-      {
-        name: "primary and fallback",
-        options: {
-          config: {} as never,
-          provider: "openai" as const,
-          model: openaiEmbedding,
-          fallback: "gemini" as const,
-        },
-        requestedProvider: "openai",
-        fallbackFrom: "openai",
-        reasonIncludes: "Fallback to gemini failed",
-      },
-    ]) {
-      const result = await createEmbeddingProvider(testCase.options);
-      expect(result.provider, testCase.name).toBeNull();
-      expect(result.requestedProvider, testCase.name).toBe(testCase.requestedProvider);
-      expect(result.fallbackFrom, testCase.name).toBe(testCase.fallbackFrom);
-      expect(result.providerUnavailableReason, testCase.name).toContain(testCase.reasonIncludes);
+  it("names the provider and its reason when the chosen provider cannot serve", async () => {
+    for (const [reason, phrase] of [
+      ["not-connected", "is not connected"],
+      ["switched-off", "is switched off on the Providers page"],
+      ["unavailable", "has no account that can serve right now"],
+      ["needs-api-key", "is connected by a sign-in, and embeddings need an API key"],
+    ] as const) {
+      mockConnections({ openai: { reason } });
+      const result = await createEmbeddingProvider({
+        config: {} as never,
+        provider: "openai",
+        model: openaiEmbedding,
+        fallback: "none",
+      });
+      expect(result.provider, reason).toBeNull();
+      expect(result.unavailable, reason).toEqual({ reason, provider: "openai" });
+      expect(result.providerUnavailableReason, reason).toContain(`OpenAI ${phrase}`);
     }
+  });
+
+  it("uses the fallback's connection when the primary has none, and says why", async () => {
+    mockConnections({ google: "gemini-key" });
+    const result = await createEmbeddingProvider({
+      config: {} as never,
+      provider: "openai",
+      model: "",
+      fallback: "gemini",
+    });
+    expect(requireProvider(result).id).toBe("gemini");
+    expect(result.fallbackFrom).toBe("openai");
+    expect(result.fallbackReason).toContain("OpenAI is not connected");
+  });
+
+  it("returns no provider, with both reasons, when neither the primary nor the fallback can serve", async () => {
+    const result = await createEmbeddingProvider({
+      config: {} as never,
+      provider: "openai",
+      model: openaiEmbedding,
+      fallback: "gemini",
+    });
+    expect(result.provider).toBeNull();
+    expect(result.requestedProvider).toBe("openai");
+    expect(result.fallbackFrom).toBe("openai");
+    expect(result.unavailable).toEqual({ reason: "not-connected", provider: "openai" });
+    expect(result.providerUnavailableReason).toContain("Fallback to gemini: Google Gemini is not connected");
   });
 });

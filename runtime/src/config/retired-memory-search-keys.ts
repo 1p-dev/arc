@@ -1,0 +1,72 @@
+/**
+ * Memory search's own provider settings, retired on 2026-11-12 (plan
+ * one-provider-connection, phase 1): a remote embedding provider embeds on its
+ * provider's connection, so `memorySearch.remote.apiKey`, `.baseUrl` and
+ * `.headers` are no longer read. The config schema is strict, so a stored
+ * config that still carries one must lose it on load or the runtime would not
+ * boot: the boot's legacy migration removes them from `1p.json`
+ * (legacy.rules.ts, legacy.migrations.part-3.ts), and the agent-file readers
+ * drop them from an agent's `agent.json` before validating it (agent-files.ts),
+ * so an agent never goes missing over one. No value is copied anywhere and no
+ * value is logged; a Vault item a reference pointed at stays in the Vault.
+ *
+ * The names of what was removed are what the re-add notice (phase 2) reads.
+ */
+
+/**
+ * Where what a retired setting held lives now, for the boot's change log: a
+ * remote provider's key and endpoint are its connection's, and a local
+ * Ollama's host, key and headers are its own `models.providers.ollama` block.
+ */
+export const RETIRED_MEMORY_SEARCH_KEYS_NOTE =
+  "a remote provider embeds on its connection (Providers page), and Ollama on models.providers.ollama";
+
+/** The retired keys under `memorySearch.remote`. */
+export const RETIRED_MEMORY_SEARCH_REMOTE_KEYS = ["apiKey", "baseUrl", "headers"] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** The retired keys a `memorySearch` block carries, by name. */
+export function retiredMemorySearchKeysIn(memorySearch: unknown): string[] {
+  const remote = isRecord(memorySearch) ? memorySearch.remote : undefined;
+  if (!isRecord(remote)) {
+    return [];
+  }
+  return RETIRED_MEMORY_SEARCH_REMOTE_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(remote, key));
+}
+
+/**
+ * Remove the retired keys from a `memorySearch` block in place, and `remote`
+ * itself when nothing is left in it. Returns the names removed (`remote.apiKey`
+ * and so on); empty when there were none, in which case nothing changed.
+ */
+export function stripRetiredMemorySearchKeys(memorySearch: unknown): string[] {
+  const found = retiredMemorySearchKeysIn(memorySearch);
+  if (found.length === 0 || !isRecord(memorySearch) || !isRecord(memorySearch.remote)) {
+    return [];
+  }
+  const remote = memorySearch.remote;
+  for (const key of found) {
+    delete remote[key];
+  }
+  if (Object.keys(remote).length === 0) {
+    delete memorySearch.remote;
+  }
+  return found.map((key) => `remote.${key}`);
+}
+
+/**
+ * An agent entry without the retired keys, for a reader that validates it
+ * against the strict schema. The entry handed in is never changed: a copy is
+ * returned when there was something to drop, the same object otherwise.
+ */
+export function withoutRetiredAgentEntryKeys<T>(entry: T): T {
+  if (!isRecord(entry) || retiredMemorySearchKeysIn(entry.memorySearch).length === 0) {
+    return entry;
+  }
+  const copy = structuredClone(entry) as Record<string, unknown>;
+  stripRetiredMemorySearchKeys(copy.memorySearch);
+  return copy as T;
+}

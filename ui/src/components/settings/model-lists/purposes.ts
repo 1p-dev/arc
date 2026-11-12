@@ -22,6 +22,8 @@ export function unusableText(reason: PurposeUnusableReason | undefined, noKeyTex
       return "Switched off.";
     case "unavailable":
       return "Its accounts can't be used right now.";
+    case "needs-api-key":
+      return "Connected by a sign-in. Add an API key to it on the Providers page.";
     default:
       return "Not connected.";
   }

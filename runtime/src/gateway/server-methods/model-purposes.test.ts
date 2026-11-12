@@ -68,7 +68,15 @@ function deps(
   overrides: Partial<ModelPurposesDeps> & { cfg?: PlayerOneConfig; connected?: string[] } = {},
 ): ModelPurposesDeps {
   const connected = new Set(overrides.connected ?? [IMAGE, API, KINDS, SEARCH, JUDGE]);
+  const isSwitchedOff = overrides.isSwitchedOff ?? (() => false);
   return {
+    // What the provider access seam answers: connected and not switched off is usable.
+    connectionAccess: (provider) =>
+      !connected.has(provider)
+        ? { usable: false, reason: "not-connected" }
+        : isSwitchedOff(provider)
+          ? { usable: false, reason: "switched-off" }
+          : { usable: true },
     cfg: overrides.cfg ?? {},
     hasProviderAuth: (provider) => connected.has(provider),
     isSwitchedOff: () => false,
@@ -377,7 +385,7 @@ describe("models.purposes", () => {
           modelPurposesPayload(
             deps({
               cfg: {
-                agents: { defaults: { memorySearch: { provider: KINDS as never, ...(model ? { model } : {}) } } },
+                agents: { defaults: { memorySearch: { provider: KINDS, ...(model ? { model } : {}) } } },
               },
             }),
           ),
@@ -387,6 +395,35 @@ describe("models.purposes", () => {
       expect(read("embed-text-v1")).toEqual({ saved: "embed-text-v1", row: "embed-text", status: "current" });
       expect(read()).toEqual({ saved: "embed-text", row: "embed-text", status: "current" });
       expect(read("embed-old")).toEqual({ saved: "embed-old", row: "embed-text", status: "replaced" });
+    });
+
+    it("is usable only when the provider's connection can serve, by the provider access seam", () => {
+      // An environment key alone made hasProviderAuth true; memory search no longer reads it.
+      const notConnected = provider(
+        modelPurposesPayload(deps({ connectionAccess: () => ({ usable: false, reason: "not-connected" }) })),
+        "embedding",
+        KINDS,
+      );
+      expect(notConnected).toMatchObject({ usable: false, reason: "not-connected" });
+      const signInOnly = provider(
+        modelPurposesPayload(deps({ connectionAccess: () => ({ usable: false, reason: "needs-api-key" }) })),
+        "embedding",
+        KINDS,
+      );
+      expect(signInOnly).toMatchObject({ usable: false, reason: "needs-api-key" });
+      const connected = provider(
+        modelPurposesPayload(deps({ connected: [], connectionAccess: () => ({ usable: true }) })),
+        "embedding",
+        KINDS,
+      );
+      expect(connected.usable).toBe(true);
+    });
+
+    it("calls a custom provider connection custom, as it does a local model", () => {
+      const custom = { agents: { defaults: { memorySearch: { provider: "my-embedder", model: "bge-m3" } } } };
+      expect(modelPurposesPayload(deps({ cfg: custom })).purposes.embedding.custom).toBe(true);
+      const adapter = { agents: { defaults: { memorySearch: { provider: KINDS } } } };
+      expect(modelPurposesPayload(deps({ cfg: adapter })).purposes.embedding.custom).toBeUndefined();
     });
 
     it("calls a local model custom, and shows nothing as chosen on auto", () => {
@@ -525,14 +562,16 @@ describe("models.purposes", () => {
       expect(provider(off, "judgement", JUDGE)).toMatchObject({ usable: false, reason: "switched-off" });
     });
 
-    it("says a provider whose accounts cannot serve is not usable, by the judge's own account rule (#836)", () => {
-      const every = modelPurposesPayload(deps({ judgementAccount: () => ({ usable: false, reason: "accounts-off" }) }));
+    it("says a provider whose accounts cannot serve is not usable, as the provider access seam answers (#836)", () => {
+      const every = modelPurposesPayload(deps({ connectionAccess: () => ({ usable: false, reason: "switched-off" }) }));
       expect(provider(every, "judgement", JUDGE)).toMatchObject({ usable: false, reason: "switched-off" });
-      const cooled = modelPurposesPayload(
-        deps({ judgementAccount: () => ({ usable: false, reason: "accounts-unavailable" }) }),
-      );
+      const cooled = modelPurposesPayload(deps({ connectionAccess: () => ({ usable: false, reason: "unavailable" }) }));
       expect(provider(cooled, "judgement", JUDGE)).toMatchObject({ usable: false, reason: "unavailable" });
-      const serving = modelPurposesPayload(deps({ judgementAccount: () => ({ usable: true, profileId: "p" }) }));
+      const signIn = modelPurposesPayload(
+        deps({ connectionAccess: () => ({ usable: false, reason: "needs-api-key" }) }),
+      );
+      expect(provider(signIn, "judgement", JUDGE)).toMatchObject({ usable: false, reason: "needs-api-key" });
+      const serving = modelPurposesPayload(deps({ connectionAccess: () => ({ usable: true }) }));
       expect(provider(serving, "judgement", JUDGE)).toMatchObject({ usable: true });
       expect(provider(serving, "judgement", JUDGE)).not.toHaveProperty("reason");
     });

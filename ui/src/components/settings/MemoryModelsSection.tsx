@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { resolveProviderFamily } from "@/components/modelProviders";
@@ -36,7 +37,11 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 type EmbeddingHealth = {
   /** The model the runtime embeds with now, as it resolves the setting. */
   model?: string;
-  embedding: { ok: boolean; error?: string };
+  /**
+   * `unavailable`: why there is no embedding provider, as a value. Memory search
+   * embeds on a provider's connection only, so each reason is fixed on Providers.
+   */
+  embedding: { ok: boolean; error?: string; unavailable?: { reason: string; provider?: string } };
 };
 
 type EmbeddingConfig = {
@@ -191,7 +196,16 @@ export function MemoryModelsSection() {
         Embeddings made with one model can't be compared with another's, so anything already embedded is embedded
         again after a change. Agents with their own embedding setting keep theirs.
       </p>
-      {health && !health.embedding.ok ? (
+      {health && !health.embedding.ok && health.embedding.unavailable ? (
+        <Notice tone="warning" accent>
+          <NoticeText>
+            {health.embedding.error ?? "No embedding provider is connected, so memory search matches by text only."}{" "}
+            <Link to="/admin/providers" className="underline underline-offset-2">
+              Providers
+            </Link>
+          </NoticeText>
+        </Notice>
+      ) : health && !health.embedding.ok ? (
         <Notice tone="danger" accent>
           <NoticeText>
             {currentName} can't embed right now: {health.embedding.error ?? "no embedding provider is available"}.

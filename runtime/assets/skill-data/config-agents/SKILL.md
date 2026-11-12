@@ -93,11 +93,10 @@ memorySearch.sources                          -- "memory" | "sessions" array
 memorySearch.extraPaths                       -- string array
 memorySearch.multimodal.enabled               -- requires Gemini embedding-2
 memorySearch.multimodal.modalities            -- "image" | "audio" | "all"
-memorySearch.provider                         -- "openai" | "gemini" | "voyage" | "mistral" | "ollama" | "local"
-memorySearch.fallback                         -- same enum + "none"
+memorySearch.provider                         -- "openai" | "gemini" | "voyage" | "mistral" | "perplexity" | "ollama" | "local" | a custom provider connection's id
+memorySearch.fallback                         -- same values + "none"
 memorySearch.model                            -- provider and model are set on Admin > Embedding Models (the installation's embedding model)
 memorySearch.outputDimensionality             -- Gemini embedding-2 only: 768 | 1536 | 3072
-memorySearch.remote.baseUrl / apiKey / headers
 memorySearch.remote.batch.enabled / wait / concurrency / pollIntervalMs / timeoutMinutes
 memorySearch.local.modelPath
 memorySearch.store.path                       -- default <stateDir>/memory/{agentId}.sqlite
@@ -114,6 +113,8 @@ memorySearch.sync.sessions.deltaBytes / deltaMessages / postCompactionForce
 ```
 
 Changing `outputDimensionality` requires a full reindex -- stored vectors must match.
+
+Memory search keeps no key, endpoint or header of its own: a remote provider embeds on that provider's connection (Providers page, or the `providers` tool), the same one chat uses. Never write a key into `memorySearch`; `remote.apiKey`, `remote.baseUrl` and `remote.headers` were retired and are removed on load. A custom endpoint is a custom provider connection named as `memorySearch.provider`, with `memorySearch.model` set. A local Ollama's host, key and headers are its own `models.providers.ollama` block.
 
 ### Compaction
 

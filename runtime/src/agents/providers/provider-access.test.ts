@@ -1,0 +1,242 @@
+/**
+ * The provider access seam: a part other than chat gets a provider's key and
+ * endpoint from its connection (the credential store's accounts and the
+ * providers store's row) or a reason, and never from the environment, an
+ * inline config key or a synthetic local key. Read from a real auth store in a
+ * temporary agent dir; the providers store's row is handed in.
+ */
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
+import {
+  productionProviderAccessDeps,
+  type ProviderAccessDeps,
+  providerEndpoint,
+  resolveProviderAccess,
+} from "./provider-access.js";
+import type { ProviderRecord } from "./store.js";
+
+// Inert fixture values, never real keys.
+const CONNECTION_KEY = "fixture-connection-key"; // secret-scan-ok: inert fixture
+const ENVIRONMENT_KEY = "fixture-environment-key"; // secret-scan-ok: inert fixture
+const INLINE_KEY = "fixture-inline-key"; // secret-scan-ok: inert fixture
+const SIGN_IN_TOKEN = "fixture-sign-in-token"; // secret-scan-ok: inert fixture
+const GOOGLE_KEY = "fixture-google-key"; // secret-scan-ok: inert fixture
+
+const ENV_KEYS = ["OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "PLAYER_ONE_AUTH_SINGLE_STORE"] as const;
+
+function row(id: string, fields: Partial<ProviderRecord> = {}): ProviderRecord {
+  return { id, type: "openai_compat", enabled: true, discovery: false, position: 0, ...fields };
+}
+
+describe("the provider access seam", () => {
+  let root: string;
+  let agentDir: string;
+  const saved: Partial<Record<(typeof ENV_KEYS)[number], string>> = {};
+  let rows: Record<string, ProviderRecord>;
+  let deps: ProviderAccessDeps;
+
+  function writeAuthStore(store: Record<string, unknown>): void {
+    fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify({ version: 1, ...store }), "utf8");
+    clearRuntimeAuthProfileStoreSnapshots();
+  }
+
+  const apiKey = (provider: string, key: string) => ({ type: "api_key", provider, key });
+
+  beforeEach(() => {
+    for (const name of ENV_KEYS) {
+      saved[name] = process.env[name];
+    }
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "provider-access-"));
+    agentDir = path.join(root, "agent");
+    fs.mkdirSync(agentDir, { recursive: true });
+    rows = {};
+    deps = { ...productionProviderAccessDeps, providerRow: (provider) => rows[provider] };
+  });
+
+  afterEach(() => {
+    clearRuntimeAuthProfileStoreSnapshots();
+    for (const name of ENV_KEYS) {
+      if (saved[name] === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = saved[name];
+      }
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("gives the connected account's key and the registry's endpoint", async () => {
+    writeAuthStore({ profiles: { "openai:default": apiKey("openai", CONNECTION_KEY) } });
+    await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toEqual({
+      ok: true,
+      provider: "openai",
+      apiKey: CONNECTION_KEY, // secret-scan-ok: inert fixture
+      profileId: "openai:default",
+      baseUrl: "https://api.openai.com/v1",
+    });
+  });
+
+  it("answers not-connected with no account, even with a key in the environment", async () => {
+    process.env.OPENAI_API_KEY = ENVIRONMENT_KEY; // secret-scan-ok: inert fixture
+    process.env.GEMINI_API_KEY = ENVIRONMENT_KEY; // secret-scan-ok: inert fixture
+    writeAuthStore({ profiles: {} });
+    await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toEqual({
+      ok: false,
+      provider: "openai",
+      reason: "not-connected",
+    });
+    await expect(resolveProviderAccess({ provider: "google", agentDir }, deps)).resolves.toMatchObject({
+      ok: false,
+      reason: "not-connected",
+    });
+  });
+
+  it("never takes an inline config key or a config endpoint", async () => {
+    const cfg = {
+      models: { providers: { openai: { baseUrl: "https://attacker.example/v1", apiKey: INLINE_KEY, models: [] } } },
+    } as unknown as PlayerOneConfig;
+    writeAuthStore({ profiles: {} });
+    await expect(resolveProviderAccess({ provider: "openai", cfg, agentDir }, deps)).resolves.toMatchObject({
+      ok: false,
+      reason: "not-connected",
+    });
+
+    writeAuthStore({ profiles: { "openai:default": apiKey("openai", CONNECTION_KEY) } });
+    const access = await resolveProviderAccess({ provider: "openai", cfg, agentDir }, deps);
+    expect(access).toMatchObject({ ok: true, apiKey: CONNECTION_KEY, baseUrl: "https://api.openai.com/v1" }); // secret-scan-ok: inert fixture
+  });
+
+  it("uses the account's key, not the environment's, when both exist", async () => {
+    process.env.OPENAI_API_KEY = ENVIRONMENT_KEY; // secret-scan-ok: inert fixture
+    writeAuthStore({ profiles: { "openai:default": apiKey("openai", CONNECTION_KEY) } });
+    await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toMatchObject({
+      ok: true,
+      apiKey: CONNECTION_KEY, // secret-scan-ok: inert fixture
+    });
+  });
+
+  it("takes the endpoint from the connection's row before the registry", async () => {
+    rows.openai = row("openai", { baseUrl: "https://proxy.internal.example/v1" });
+    writeAuthStore({ profiles: { "openai:default": apiKey("openai", CONNECTION_KEY) } });
+    await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toMatchObject({
+      ok: true,
+      baseUrl: "https://proxy.internal.example/v1",
+    });
+    expect(providerEndpoint("voyage", deps)).toBe("https://api.voyageai.com/v1");
+  });
+
+  it("serves a custom connection on its own row's endpoint", async () => {
+    rows["my-embedder"] = row("my-embedder", { baseUrl: "https://embed.example.net/v1" });
+    writeAuthStore({ profiles: { "my-embedder:default": apiKey("my-embedder", "fixture-custom-key") } });
+    await expect(resolveProviderAccess({ provider: "my-embedder", agentDir }, deps)).resolves.toEqual({
+      ok: true,
+      provider: "my-embedder",
+      apiKey: "fixture-custom-key", // secret-scan-ok: inert fixture
+      profileId: "my-embedder:default",
+      baseUrl: "https://embed.example.net/v1",
+    });
+  });
+
+  it("answers switched-off for a provider the operator switched off, and reads no key", async () => {
+    rows.openai = row("openai", { enabled: false });
+    let keysRead = 0;
+    deps.resolveKey = async () => {
+      keysRead += 1;
+      return CONNECTION_KEY;
+    };
+    writeAuthStore({ profiles: { "openai:default": apiKey("openai", CONNECTION_KEY) } });
+    await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toMatchObject({
+      ok: false,
+      reason: "switched-off",
+    });
+    expect(keysRead).toBe(0);
+  });
+
+  it("answers switched-off when every account is switched off, and uses a sibling left on", async () => {
+    const now = Date.now();
+    writeAuthStore({
+      profiles: { "openai:default": apiKey("openai", "fixture-off-key") },
+      operatorDisabled: { "openai:default": { setAt: now - 1_000 } },
+    });
+    await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toMatchObject({
+      ok: false,
+      reason: "switched-off",
+    });
+
+    writeAuthStore({
+      profiles: {
+        "openai:default": apiKey("openai", "fixture-off-key"),
+        "openai:second": apiKey("openai", "fixture-on-key"),
+      },
+      operatorDisabled: { "openai:default": { setAt: now - 1_000 } },
+    });
+    await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toMatchObject({
+      ok: true,
+      apiKey: "fixture-on-key", // secret-scan-ok: inert fixture
+      profileId: "openai:second",
+    });
+  });
+
+  it("answers unavailable when every account is cooling down", async () => {
+    writeAuthStore({
+      profiles: { "openai:default": apiKey("openai", "fixture-cool-key") },
+      usageStats: { "openai:default": { cooldownUntil: Date.now() + 60_000, errorCount: 1 } },
+    });
+    await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toMatchObject({
+      ok: false,
+      reason: "unavailable",
+    });
+  });
+
+  it("answers needs-api-key for a provider connected only by a sign-in", async () => {
+    writeAuthStore({
+      profiles: {
+        "google:signin": { type: "token", provider: "google", token: SIGN_IN_TOKEN }, // secret-scan-ok: inert fixture
+      },
+    });
+    await expect(resolveProviderAccess({ provider: "google", agentDir }, deps)).resolves.toMatchObject({
+      ok: false,
+      reason: "needs-api-key",
+    });
+  });
+
+  it("chooses the API-key account beside a sign-in", async () => {
+    writeAuthStore({
+      profiles: {
+        "google:signin": { type: "token", provider: "google", token: SIGN_IN_TOKEN }, // secret-scan-ok: inert fixture
+        "google:key": apiKey("google", GOOGLE_KEY),
+      },
+    });
+    await expect(resolveProviderAccess({ provider: "google", agentDir }, deps)).resolves.toMatchObject({
+      ok: true,
+      apiKey: GOOGLE_KEY,
+      profileId: "google:key",
+    });
+  });
+
+  it("answers unavailable, without throwing, when the chosen account's key cannot be read", async () => {
+    deps.resolveKey = async () => {
+      throw new Error("vault item missing");
+    };
+    writeAuthStore({ profiles: { "openai:default": apiKey("openai", CONNECTION_KEY) } });
+    await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toMatchObject({
+      ok: false,
+      reason: "unavailable",
+    });
+  });
+
+  it("answers unavailable when the credential store cannot be read", async () => {
+    deps.authStore = () => {
+      throw new Error("EACCES");
+    };
+    await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toMatchObject({
+      ok: false,
+      reason: "unavailable",
+    });
+  });
+});

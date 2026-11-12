@@ -1,11 +1,11 @@
-import { selectAuthProfile } from "../agents/auth-profiles/select.js";
-import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
-import { resolveApiKeyForProvider } from "../agents/model-auth.js";
-import { getKnownProvider } from "../agents/providers/known-providers.js";
-import { getProvider } from "../agents/providers/store.js";
+import {
+  isProviderSwitchedOff,
+  providerAccessStatus,
+  providerEndpoint,
+  type ProviderAccount,
+  resolveProviderAccess,
+} from "../agents/providers/provider-access.js";
 import type { HelperModelContext } from "../agents/routing/helper-model.runtime.js";
-import { hasAuthForProvider } from "../agents/tools/model-config.helpers.js";
-import { isOperatorDisableActive } from "../canon/availability.js";
 import {
   validateJudgementRequest,
   type JudgementQuestions,
@@ -69,43 +69,30 @@ export interface JudgementTarget {
  * Whether a provider's stored accounts can serve a call, and which one would.
  * `accounts-off`: every account is switched off by the operator;
  * `accounts-unavailable`: none can serve for another reason (cooling down,
- * failed). A provider with no stored account is usable here: its key comes
- * from the environment or the config, which `isConnected` vouches for.
+ * failed). The rule is the provider access seam's (agents/providers/
+ * provider-access.ts), which is also where a judgement call's key comes from.
  */
-export type JudgementAccount =
-  | { usable: true; profileId?: string }
-  | { usable: false; reason: "accounts-off" | "accounts-unavailable" };
+export type JudgementAccount = ProviderAccount;
 
 /**
- * The account a judgement call on `provider` would use, by the one rule chat
- * dispatch uses: `selectAuthProfile` over the canon availability verdict, so
- * an account the operator switched off (for a while or for good) is never
- * chosen and its key is never read. Used by the judge and by models.purposes,
- * so the Decision Models page and the judge agree.
+ * The account a judgement call on `provider` would use, as the provider access
+ * seam answers it: the API-key account chosen by the rule chat dispatch uses
+ * (an account the operator switched off, or one cooling down, never serves),
+ * or why none can. A provider with no account reads as usable here, because
+ * `isConnected` answers for it.
  */
 export function judgementAccountFor(
   provider: string,
   params: { cfg?: PlayerOneConfig; agentDir?: string },
 ): JudgementAccount {
-  let store: ReturnType<typeof ensureAuthProfileStore>;
-  try {
-    store = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
-  } catch {
-    // No store to read: nothing is known against the provider's accounts.
+  const status = providerAccessStatus({ provider, cfg: params.cfg, agentDir: params.agentDir });
+  if (status.ok) {
+    return { usable: true, profileId: status.profileId };
+  }
+  if (status.reason === "not-connected") {
     return { usable: true };
   }
-  const now = Date.now();
-  const selection = selectAuthProfile({ cfg: params.cfg, store, provider, now });
-  if (selection.order.length === 0) {
-    return { usable: true };
-  }
-  if (selection.profileId && !selection.allInCooldown) {
-    return { usable: true, profileId: selection.profileId };
-  }
-  const everyOff = selection.order.every((profileId) =>
-    isOperatorDisableActive(store.operatorDisabled?.[profileId], now),
-  );
-  return { usable: false, reason: everyOff ? "accounts-off" : "accounts-unavailable" };
+  return { usable: false, reason: status.reason === "switched-off" ? "accounts-off" : "accounts-unavailable" };
 }
 
 /** Seams a test replaces; production uses the real catalogue, auth and store. */
@@ -132,34 +119,29 @@ export interface JudgeServiceDeps {
   tokenizerFamily?: (provider: string, model: string) => string;
 }
 
+/**
+ * Production wiring: a decision provider is used on its connection and on
+ * nothing else, through the provider access seam (agents/providers/
+ * provider-access.ts): connected means it has an account in the credential
+ * store, and its key and endpoint are the seam's. A key in the environment or
+ * inline in the config is never used (operator, 2026-11-12).
+ */
 export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: string }): JudgeServiceDeps {
-  const readStore = (provider: string) => {
-    try {
-      return getProvider(provider);
-    } catch {
-      // The providers store is absent in some embedded and test contexts. No
-      // row means no operator override: fall back to the registry's facts.
-      return undefined;
-    }
-  };
   return {
     chain: () => judgementChain(),
     optIns: judgementOptInRefs,
     adapters: judgementAdapters(),
-    isConnected: (provider) => hasAuthForProvider({ provider, agentDir: params.agentDir, cfg: params.cfg }),
-    isSwitchedOff: (provider) => readStore(provider)?.enabled === false,
+    isConnected: (provider) => {
+      const answer = providerAccessStatus({ provider, cfg: params.cfg, agentDir: params.agentDir });
+      return answer.ok || answer.reason !== "not-connected";
+    },
+    isSwitchedOff: (provider) => isProviderSwitchedOff(provider),
     account: (provider) => judgementAccountFor(provider, params),
-    resolveApiKey: async (provider, profileId) =>
-      (
-        await resolveApiKeyForProvider({
-          provider,
-          cfg: params.cfg,
-          agentDir: params.agentDir,
-          apiKeyOnly: true,
-          ...(profileId ? { profileId } : {}),
-        })
-      ).apiKey,
-    resolveBaseUrl: (provider) => readStore(provider)?.baseUrl ?? getKnownProvider(provider)?.baseUrl,
+    resolveApiKey: async (provider) => {
+      const access = await resolveProviderAccess({ provider, cfg: params.cfg, agentDir: params.agentDir });
+      return access.ok ? access.apiKey : undefined;
+    },
+    resolveBaseUrl: (provider) => providerEndpoint(provider),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
     dispatchModelId: curatedDispatchModelId,

@@ -16,6 +16,7 @@
 // is what lets the boot step repeat the merge after a crash.
 
 import { isInstanceBoundConfigPath } from "../canon/instance-bound-config.js";
+import { stripRetiredMemorySearchKeys } from "../config/retired-memory-search-keys.js";
 import { SECRET_SENTINEL } from "./redact.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -109,6 +110,12 @@ export function mergeStagedConfigKeys(
       delete merged.list;
       if (liveAgents.list !== undefined) {
         merged.list = liveAgents.list;
+      }
+      // An archive an older build wrote may carry memory search's retired key
+      // settings, which the strict schema now refuses and would fail the whole
+      // merge with: they are dropped (one-provider-connection, no migration).
+      if (isRecord(merged.defaults)) {
+        stripRetiredMemorySearchKeys(merged.defaults.memorySearch);
       }
       value = merged;
     }

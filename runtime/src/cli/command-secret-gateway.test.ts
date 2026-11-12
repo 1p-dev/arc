@@ -96,32 +96,23 @@ describe("resolveCommandSecretRefsViaGateway", () => {
 
   it("skips gateway resolution when all configured target refs are inactive", async () => {
     const config = {
-      agents: {
-        list: [
-          {
-            id: "main",
-            memorySearch: {
-              enabled: false,
-              remote: {
-                apiKey: { source: "env", provider: "default", id: "AGENT_MEMORY_API_KEY" },
-              },
-            },
-          },
-        ],
+      gateway: {
+        auth: {
+          mode: "token",
+          password: { source: "env", provider: "default", id: "INACTIVE_GATEWAY_PASSWORD" },
+        },
       },
     } as unknown as PlayerOneConfig;
 
     const result = await resolveCommandSecretRefsViaGateway({
       config,
       commandName: "status",
-      targetIds: new Set(["agents.list[].memorySearch.remote.apiKey"]),
+      targetIds: new Set(["gateway.auth.password"]),
     });
 
     expect(callGateway).not.toHaveBeenCalled();
     expect(result.resolvedConfig).toEqual(config);
-    expect(result.diagnostics).toEqual([
-      "agents.list.0.memorySearch.remote.apiKey: agent or memorySearch override is disabled.",
-    ]);
+    expect(result.diagnostics).toEqual([expect.stringContaining("gateway.auth.password")]);
   });
 
   it("hydrates requested SecretRef targets from gateway snapshot assignments", async () => {
@@ -438,40 +429,33 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     expect(result.diagnostics).toEqual(["talk api key inactive"]);
   });
 
-  it("allows unresolved array-index refs when gateway marks concrete paths inactive", async () => {
+  it("allows unresolved wildcard refs when gateway marks concrete paths inactive", async () => {
     callGateway.mockResolvedValueOnce({
       assignments: [],
-      diagnostics: ["memory search ref inactive"],
-      inactiveRefPaths: ["agents.list.0.memorySearch.remote.apiKey"],
+      diagnostics: ["talk provider ref inactive"],
+      inactiveRefPaths: ["talk.providers.elevenlabs.apiKey"],
     });
 
     const config = {
-      agents: {
-        list: [
-          {
-            id: "main",
-            memorySearch: {
-              remote: {
-                apiKey: { source: "env", provider: "default", id: "MISSING_MEMORY_API_KEY" },
-              },
-            },
-          },
-        ],
+      talk: {
+        providers: {
+          elevenlabs: { apiKey: { source: "env", provider: "default", id: "MISSING_TALK_PROVIDER_KEY" } },
+        },
       },
     } as unknown as PlayerOneConfig;
 
     const result = await resolveCommandSecretRefsViaGateway({
       config,
-      commandName: "memory status",
-      targetIds: new Set(["agents.list[].memorySearch.remote.apiKey"]),
+      commandName: "talk",
+      targetIds: new Set(["talk.providers.*.apiKey"]),
     });
 
-    expect(result.resolvedConfig.agents?.list?.[0]?.memorySearch?.remote?.apiKey).toEqual({
+    expect(result.resolvedConfig.talk?.providers?.elevenlabs?.apiKey).toEqual({
       source: "env",
       provider: "default",
-      id: "MISSING_MEMORY_API_KEY",
+      id: "MISSING_TALK_PROVIDER_KEY",
     });
-    expect(result.diagnostics).toEqual(["memory search ref inactive"]);
+    expect(result.diagnostics).toEqual(["talk provider ref inactive"]);
   });
 
   it("degrades unresolved refs in read-only status mode instead of throwing", async () => {

@@ -2,17 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   getAgentRuntimeCommandSecretTargetIds,
   getChannelsCommandSecretTargetIds,
-  getMemoryCommandSecretTargetIds,
   getScopedChannelsCommandSecretTargets,
   getSecurityAuditCommandSecretTargetIds,
 } from "./command-secret-targets.js";
 
 describe("command secret target ids", () => {
-  it("includes memorySearch remote targets for agent runtime commands", () => {
+  it("includes the runtime's secret targets for agent runtime commands, and no memory search key (retired)", () => {
     const ids = getAgentRuntimeCommandSecretTargetIds();
-    expect(ids.has("agents.defaults.memorySearch.remote.apiKey")).toBe(true);
-    expect(ids.has("agents.list[].memorySearch.remote.apiKey")).toBe(true);
     expect(ids.has("tools.web.fetch.firecrawl.apiKey")).toBe(true);
+    expect(ids.has("agents.defaults.memorySearch.remote.apiKey")).toBe(false);
+    expect(ids.has("agents.list[].memorySearch.remote.apiKey")).toBe(false);
   });
 
   it("does not require channel credentials for agent runtime commands", () => {
@@ -22,13 +21,6 @@ describe("command secret target ids", () => {
     expect(channelIds.size).toBeGreaterThan(0);
     expect([...channelIds].every((id) => id.startsWith("channels."))).toBe(true);
     expect([...channelIds].every((id) => !agentRuntimeIds.has(id))).toBe(true);
-  });
-
-  it("keeps memory command target set focused on memorySearch remote credentials", () => {
-    const ids = getMemoryCommandSecretTargetIds();
-    expect(ids).toEqual(
-      new Set(["agents.defaults.memorySearch.remote.apiKey", "agents.list[].memorySearch.remote.apiKey"]),
-    );
   });
 
   it("includes gateway auth and channel targets for security audit", () => {

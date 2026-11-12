@@ -1,5 +1,5 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
-import { resolveRemoteEmbeddingBearerClient, type RemoteEmbeddingProviderId } from "./embeddings-remote-client.js";
+import { type EmbeddingConnection, remoteEmbeddingBearerClient } from "./embeddings-remote-client.js";
 import { fetchRemoteEmbeddingVectors } from "./embeddings-remote-fetch.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./embeddings.js";
 
@@ -44,17 +44,13 @@ export function createRemoteEmbeddingProvider(params: {
   };
 }
 
-export async function resolveRemoteEmbeddingClient(params: {
-  provider: RemoteEmbeddingProviderId;
+/** The OpenAI-shaped client on a connection, with the configured model as `normalizeModel` reads it. */
+export function resolveRemoteEmbeddingClient(params: {
+  connection: EmbeddingConnection;
   options: EmbeddingProviderOptions;
-  defaultBaseUrl: string;
   normalizeModel: (model: string) => string;
-}): Promise<RemoteEmbeddingClient> {
-  const { baseUrl, headers, ssrfPolicy } = await resolveRemoteEmbeddingBearerClient({
-    provider: params.provider,
-    options: params.options,
-    defaultBaseUrl: params.defaultBaseUrl,
-  });
+}): RemoteEmbeddingClient {
+  const { baseUrl, headers, ssrfPolicy } = remoteEmbeddingBearerClient(params.connection);
   const model = params.normalizeModel(params.options.model);
   return { baseUrl, headers, ssrfPolicy, model };
 }

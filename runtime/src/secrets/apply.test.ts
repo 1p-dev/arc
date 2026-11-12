@@ -860,30 +860,7 @@ describe("secrets apply", () => {
     expect(nextConfig.models?.providers?.openai?.headers?.["x-api-key"]).toEqual(OPENAI_API_KEY_ENV_REF);
   });
 
-  it("applies array-indexed targets for agent memory search", async () => {
-    await fs.writeFile(
-      fixture.configPath,
-      `${JSON.stringify(
-        {
-          agents: {
-            list: [
-              {
-                id: "main",
-                memorySearch: {
-                  remote: {
-                    apiKey: "sk-memory-plaintext", // pragma: allowlist secret
-                  },
-                },
-              },
-            ],
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
-
+  it("refuses memory search's retired key as a target, so no plan can write it back", async () => {
     const plan: SecretsApplyPlan = {
       version: 1,
       protocolVersion: 1,
@@ -897,33 +874,9 @@ describe("secrets apply", () => {
           ref: { source: "env", provider: "default", id: "MEMORY_REMOTE_API_KEY" },
         },
       ],
-      options: {
-        scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
-        scrubLegacyAuthJson: false,
-      },
     };
 
-    fixture.env.MEMORY_REMOTE_API_KEY = "sk-memory-live-env"; // pragma: allowlist secret
-    const result = await runSecretsApply({ plan, env: fixture.env, write: true });
-    expect(result.changed).toBe(true);
-
-    const nextConfig = JSON.parse(await fs.readFile(fixture.configPath, "utf8")) as {
-      agents?: {
-        list?: Array<{
-          memorySearch?: {
-            remote?: {
-              apiKey?: unknown;
-            };
-          };
-        }>;
-      };
-    };
-    expect(nextConfig.agents?.list?.[0]?.memorySearch?.remote?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "MEMORY_REMOTE_API_KEY",
-    });
+    await expect(runSecretsApply({ plan, env: fixture.env, write: false })).rejects.toThrow("Invalid plan target path");
   });
 
   it("rejects plan targets that do not match allowed secret-bearing paths", async () => {

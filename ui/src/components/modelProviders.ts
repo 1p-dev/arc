@@ -77,6 +77,9 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // Judgement-only (no chat models): listed for its label; its rows only ever
   // show in a picker that includes non-chat specialists.
   { id: "typesafe", label: "TypeSafe", providers: ["typesafe"], logo: "/provider-logos/typesafe.png" },
+  // Embedding-only (no chat models): listed for its label on Admin > Embedding
+  // Models and its connection on Providers.
+  { id: "voyage", label: "Voyage AI", providers: ["voyage"], logo: "/provider-logos/voyage.svg" },
   // Voice-only (no chat models): the platform's own transcription, included
   // with Player One. Its name is the runtime's (canon/player-one-voice.ts), which
   // models.purposes also sends as the group's label.

@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
+import { getKnownProvider } from "../agents/providers/known-providers.js";
+import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import {
   defaultEmbeddingModelFor,
   embeddingCatalogueProvider,
   embeddingModelRow,
+  MEMORY_EMBEDDING_ADAPTERS,
+  memoryEmbeddingAdapter,
   resolveEmbeddingModel,
 } from "./embedding-catalogue.js";
 import { resolveEmbeddingMaxInputTokens } from "./embedding-model-limits.js";
@@ -25,6 +29,47 @@ function onFixture(run: () => void): void {
   }
 }
 
+describe("memory's embedding adapter table", () => {
+  const catalogueEmbedders = () =>
+    bundledCatalogue()
+      .providers.filter((entry) => (entry.kinds?.embedding?.models.length ?? 0) > 0)
+      .map((entry) => entry.id);
+
+  it("has an adapter for every provider file with an embedding block, and a block for every adapter", () => {
+    const adapters = MEMORY_EMBEDDING_ADAPTERS.map((adapter) => adapter.provider).toSorted();
+    expect(adapters).toEqual(catalogueEmbedders().toSorted());
+  });
+
+  it("keeps the order 'auto' always had, so an install that embedded on one keeps it", () => {
+    expect(MEMORY_EMBEDDING_ADAPTERS.map((adapter) => adapter.id)).toEqual([
+      "openai",
+      "gemini",
+      "voyage",
+      "mistral",
+      "perplexity",
+    ]);
+  });
+
+  it("can reach every adapter's provider through its connection: a registry entry with an endpoint", () => {
+    for (const adapter of MEMORY_EMBEDDING_ADAPTERS) {
+      const known = getKnownProvider(adapter.provider);
+      expect(known?.baseUrl, adapter.provider).toMatch(/^https:\/\//);
+    }
+    // Voyage has no plugin and no chat models: its connect card and agent auth are what make it connectable.
+    expect(getKnownProvider("voyage")?.card?.auth).toBe("api_key");
+    expect(getKnownProvider("voyage")?.agentConnectableAuth).toBe("api_key");
+  });
+
+  it("reads memory's own ids and the catalogue's, and nothing else, as adapters", () => {
+    expect(memoryEmbeddingAdapter("gemini")?.provider).toBe("google");
+    expect(memoryEmbeddingAdapter("google")?.id).toBe("gemini");
+    expect(memoryEmbeddingAdapter(" Perplexity ")?.id).toBe("perplexity");
+    for (const notAnAdapter of ["local", "ollama", "auto", "my-embedder", "anthropic"]) {
+      expect(memoryEmbeddingAdapter(notAnAdapter), notAnAdapter).toBeUndefined();
+    }
+  });
+});
+
 describe("the catalogue provider memory reads", () => {
   it("reads Google's file for memory's gemini provider, and each other provider's own", () => {
     expect(embeddingCatalogueProvider("gemini")).toBe("google");
@@ -38,6 +83,7 @@ describe("the catalogue provider memory reads", () => {
       ["gemini", "google"],
       ["voyage", "voyage"],
       ["mistral", "mistral"],
+      ["perplexity", "perplexity"],
     ] as const) {
       expect(defaultEmbeddingModelFor(memoryProvider), memoryProvider).toBe(
         realCatalogue.kindDefault("embedding", catalogueProvider, "embedding").id,

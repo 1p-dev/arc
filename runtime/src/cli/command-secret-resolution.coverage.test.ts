@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readCommandSource } from "./command-source.test-helpers.js";
 
+// The memory commands left this list on 2026-11-12: memory search keeps no key
+// of its own to resolve (one-provider-connection, phase 1).
 const SECRET_TARGET_CALLSITES = [
-  "src/cli/memory-cli.runtime.ts",
   "src/cli/qr-cli.ts",
   "src/commands/agent.ts",
   "src/commands/channels/resolve.ts",

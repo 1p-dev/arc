@@ -1,5 +1,6 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveEmbeddingModel } from "./embedding-catalogue.js";
+import type { EmbeddingConnection } from "./embeddings-remote-client.js";
 import { createRemoteEmbeddingProvider, resolveRemoteEmbeddingClient } from "./embeddings-remote-provider.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./embeddings.js";
 
@@ -10,16 +11,16 @@ export type OpenAiEmbeddingClient = {
   model: string;
 };
 
-const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 /** The configured model (as the catalogue's current id), else the catalogue's OpenAI embedding default. */
 export function normalizeOpenAiModel(model: string): string {
   return resolveEmbeddingModel({ provider: "openai", model, prefixes: ["openai/"] });
 }
 
-export async function createOpenAiEmbeddingProvider(
+export function createOpenAiEmbeddingProvider(
   options: EmbeddingProviderOptions,
-): Promise<{ provider: EmbeddingProvider; client: OpenAiEmbeddingClient }> {
-  const client = await resolveOpenAiEmbeddingClient(options);
+  connection: EmbeddingConnection,
+): { provider: EmbeddingProvider; client: OpenAiEmbeddingClient } {
+  const client = resolveOpenAiEmbeddingClient(options, connection);
 
   return {
     provider: createRemoteEmbeddingProvider({
@@ -31,11 +32,9 @@ export async function createOpenAiEmbeddingProvider(
   };
 }
 
-export async function resolveOpenAiEmbeddingClient(options: EmbeddingProviderOptions): Promise<OpenAiEmbeddingClient> {
-  return await resolveRemoteEmbeddingClient({
-    provider: "openai",
-    options,
-    defaultBaseUrl: DEFAULT_OPENAI_BASE_URL,
-    normalizeModel: normalizeOpenAiModel,
-  });
+export function resolveOpenAiEmbeddingClient(
+  options: EmbeddingProviderOptions,
+  connection: EmbeddingConnection,
+): OpenAiEmbeddingClient {
+  return resolveRemoteEmbeddingClient({ connection, options, normalizeModel: normalizeOpenAiModel });
 }

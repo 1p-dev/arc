@@ -230,6 +230,34 @@ describe("composeAgentsListFromFiles", () => {
     expect(warnings.length).toBe(6);
   });
 
+  it("loads an agent whose file still carries memory search's retired key settings, without them", () => {
+    // Retired 2026-11-12 (one-provider-connection): the strict schema would
+    // refuse the file and the agent would go missing, so the reader drops them.
+    writeAgentFile("helper", {
+      id: "helper",
+      name: "FromFile",
+      memorySearch: {
+        provider: "gemini",
+        remote: {
+          apiKey: { source: "vault", provider: "player-one", id: "fixture-item" },
+          baseUrl: "https://proxy.example/v1",
+          headers: { "X-Tenant": "a" },
+          batch: { enabled: true },
+        },
+      },
+    });
+    const warnings: string[] = [];
+    const composed = composeAgentsListFromFiles(baseConfig(), {
+      env,
+      logger: { warn: (msg: string) => warnings.push(msg) },
+    });
+    expect(warnings).toEqual([]);
+    const helper = composed.agents?.list?.find((entry) => entry.id === "helper");
+    expect(helper?.name).toBe("FromFile");
+    expect(helper?.memorySearch).toEqual({ provider: "gemini", remote: { batch: { enabled: true } } });
+    expect(listAgentEntryFiles(env).issues).toEqual([]);
+  });
+
   it("allows file-only agents that share another agent's workspace", () => {
     // e.g. a voice agent deliberately rides the main agent's workspace --
     // the runtime only rejects duplicate agentDirs, never shared workspaces.

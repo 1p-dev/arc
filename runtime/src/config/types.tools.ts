@@ -365,12 +365,16 @@ export type MemorySearchConfig = {
     /** Enable session transcript indexing (experimental, default: false). */
     sessionMemory?: boolean;
   };
-  /** Embedding provider mode. */
-  provider?: "openai" | "gemini" | "local" | "voyage" | "mistral" | "perplexity" | "ollama";
+  /**
+   * The embedding provider: one of memory search's adapters (`openai`,
+   * `gemini`, `voyage`, `mistral`, `perplexity`; memory/embedding-catalogue.ts),
+   * `local`, `ollama`, or a custom provider connection's id. Unset is "auto".
+   * A remote provider embeds on its provider's connection (Providers page):
+   * memory keeps no key, endpoint or header of its own.
+   */
+  provider?: string;
+  /** Remote batching: the one remote setting, since it is behaviour. */
   remote?: {
-    baseUrl?: string;
-    apiKey?: SecretInput;
-    headers?: Record<string, string>;
     batch?: {
       /** Enable batch API for embedding indexing (OpenAI/Gemini; default: true). */
       enabled?: boolean;
@@ -385,7 +389,7 @@ export type MemorySearchConfig = {
     };
   };
   /** Fallback behavior when embeddings fail. */
-  fallback?: "openai" | "gemini" | "local" | "voyage" | "mistral" | "perplexity" | "ollama" | "none";
+  fallback?: string;
   /** Embedding model id (remote) or alias (local). */
   model?: string;
   /**
