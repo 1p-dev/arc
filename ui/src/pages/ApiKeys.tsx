@@ -29,6 +29,8 @@ import {
 } from "@/lib/apiKeysTabs";
 import { HarnessConnect } from "@/components/mcp/HarnessSetup";
 import { HarnessKeyPicker } from "@/components/mcp/HarnessKeyPicker";
+import { SeatKeysSection, type SeatKeyRow } from "@/components/api-keys/SeatKeysSection";
+import type { SeatKeyView } from "@/lib/seatKeys";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -96,7 +98,13 @@ type ApiKeyRecord = {
   useCount: number;
   /** The contact a harness key speaks as; null on every other key. */
   contactId?: string | null;
+  /** Present on a seat key an agent had made: which machine, whose seat, why it ended. */
+  seat?: SeatKeyView;
 };
+
+function isSeatKey(k: ApiKeyRecord): k is ApiKeyRecord & SeatKeyRow {
+  return k.seat !== undefined;
+}
 
 /**
  * What `apikeys.create` answers with. The plaintext token is TOP-LEVEL, beside
@@ -206,7 +214,11 @@ const API_KEYS_ASSIST_DEF = defineAssist({
     "Each row shows the key's name, its safe prefix, when it was made, when it expires, when it was last used, and " +
     "what it has spent over the last 30 days in tokens and cost. The MCP tab beside it holds the keys coding " +
     "harnesses use. The full key is shown exactly once, at creation. Revoking one cuts off every app using it " +
-    "immediately. The endpoints themselves are on Admin > LLM Endpoints.",
+    "immediately. The endpoints themselves are on Admin > LLM Endpoints. Below the keys, 'Seat keys made by " +
+    "agents' holds the operator's switch that lets an agent working on another machine have a key made for its " +
+    "seat there, and lists those keys with their machine, holder and expiry; each can be revoked, none is " +
+    "shown in full, and every one stops working when its seat ends, its agent is halted, after a day, or " +
+    "when the switch is turned off.",
   context:
     "Requests and Spend deliberately count different things, and operators do ask why they disagree. Requests " +
     "counts every time the key was accepted, including listing the available models and calls a provider then " +
@@ -338,6 +350,9 @@ export default function ApiKeys() {
   );
 
   const [keys, setKeys] = useState<ApiKeyRecord[] | null>(null);
+  // The operator's switch that lets agents make seat keys, as apikeys.list reports it.
+  const [seatKeysEnabled, setSeatKeysEnabled] = useState(false);
+  const [togglingSeatKeys, setTogglingSeatKeys] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -376,7 +391,10 @@ export default function ApiKeys() {
   }, [keys]);
   // Each key in its own section: a harness key opens no model endpoint and a
   // model key opens no harness surface, so neither list shows the other's.
-  const modelKeys = useMemo(() => sortedKeys.filter((k) => !isHarnessKey(k)), [sortedKeys]);
+  // A seat key opens the model endpoints too, but an agent made it, so it is
+  // listed with its seat in its own section, not among the operator's keys.
+  const modelKeys = useMemo(() => sortedKeys.filter((k) => !isHarnessKey(k) && !isSeatKey(k)), [sortedKeys]);
+  const seatKeys = useMemo(() => sortedKeys.filter(isSeatKey), [sortedKeys]);
   const harnessKeys = useMemo(() => sortedKeys.filter(isHarnessKey), [sortedKeys]);
   const liveHarnessKeys = useMemo(() => harnessKeys.filter((k) => isLiveKey(k)), [harnessKeys]);
 
@@ -384,8 +402,9 @@ export default function ApiKeys() {
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const ks = await gwCall<{ keys: ApiKeyRecord[] }>(gw, "apikeys.list");
+        const ks = await gwCall<{ keys: ApiKeyRecord[]; seatKeys?: { enabled?: boolean } }>(gw, "apikeys.list");
         setKeys(Array.isArray(ks.keys) ? ks.keys : []);
+        setSeatKeysEnabled(ks.seatKeys?.enabled === true);
         setError(null);
       } catch (e) {
         setError((e as Error).message);
@@ -482,6 +501,30 @@ export default function ApiKeys() {
       setRevoking(false);
     }
   }, [gw, revokeTarget, refresh]);
+
+  const toggleSeatKeys = useCallback(
+    async (enabled: boolean) => {
+      setTogglingSeatKeys(true);
+      try {
+        const res = await gwCall<{ enabled: boolean; ended?: number }>(gw, "apikeys.setSeatKeys", { enabled });
+        setSeatKeysEnabled(res.enabled === true);
+        const ended = res.ended ?? 0;
+        toast.success(
+          enabled
+            ? "Agents can now make seat keys."
+            : ended > 0
+              ? `Agents can no longer make seat keys. ${ended} seat key${ended === 1 ? "" : "s"} stopped working.`
+              : "Agents can no longer make seat keys.",
+        );
+        void refresh(true);
+      } catch (e) {
+        toast.error((e as Error).message);
+      } finally {
+        setTogglingSeatKeys(false);
+      }
+    },
+    [gw, refresh],
+  );
 
   const stickyHeader = (
     <ResponsiveTabHeader role="navigation" aria-label="API keys sections">
@@ -662,6 +705,15 @@ export default function ApiKeys() {
                 })}
               </div>
             </section>
+
+            <SeatKeysSection
+              enabled={seatKeysEnabled}
+              toggling={togglingSeatKeys}
+              onToggle={(enabled) => void toggleSeatKeys(enabled)}
+              keys={seatKeys}
+              onRevoke={(row) => setRevokeTarget(seatKeys.find((k) => k.id === row.id) ?? null)}
+              formatWhen={relTime}
+            />
 
             <p className="text-xs text-muted-foreground">
               The endpoints these keys open are on{" "}
