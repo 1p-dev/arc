@@ -84,6 +84,7 @@ export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {
   // Player One Provider, the platform's included voice provider: Player One's own mark.
   "player-one-voice": { src: "/icon-192.png" },
   venice: file("venice.svg"),
+  perplexity: file("perplexity.svg"),
   xiaomi: XIAOMI,
   "xiaomi-token-plan": XIAOMI,
   together: file("together.svg"),
@@ -135,6 +136,7 @@ export const MENU_LOGO_PLATES: Record<string, string> = {
   opencode: "bg-white",
   "opencode-go": "bg-white",
   venice: "bg-white",
+  perplexity: "bg-white",
   chutes: "bg-white",
   "vercel-ai-gateway": "bg-white",
   synthetic: "bg-white",

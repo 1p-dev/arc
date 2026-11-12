@@ -148,6 +148,7 @@ const DARK_MARKS = [
   "openai-codex",
   "opencode",
   "opencode-go",
+  "perplexity",
   "sglang",
   "synthetic",
   "venice",

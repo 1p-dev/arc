@@ -240,6 +240,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
   deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
   groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
+  perplexity: { name: "Perplexity", color: "bg-teal-500/10 text-teal-600" },
   xai: { name: "xAI", color: "bg-neutral-500/10 text-neutral-600" },
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
   fal: { name: "fal (image generation)", color: "bg-sky-500/10 text-sky-600" },

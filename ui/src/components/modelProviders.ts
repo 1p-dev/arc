@@ -70,6 +70,7 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"], logo: "/provider-logos/deepseek.svg" },
   { id: "groq", label: "Groq", providers: ["groq"], logo: "/provider-logos/groq.svg" },
   { id: "mistral", label: "Mistral", providers: ["mistral"], logo: "/provider-logos/mistral.svg" },
+  { id: "perplexity", label: "Perplexity", providers: ["perplexity"], logo: "/provider-logos/perplexity.svg" },
   // No logo: AWS's marks are not used in the product interface (NO_LOGO in
   // src/test/provider-logos.test.tsx), so the family shows its generic mark.
   { id: "amazon-bedrock", label: "Amazon Bedrock", providers: ["amazon-bedrock", "bedrock", "aws-bedrock"] },
