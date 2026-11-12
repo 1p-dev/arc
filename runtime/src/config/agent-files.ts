@@ -29,7 +29,7 @@ import { normalizeLegacyAgentEntryPaths } from "../canon/legacy-names.js";
 import { resolvePlayerOneAgentsDir } from "../canon/paths.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import type { PlayerOneConfig } from "./config.js";
-import { withoutRetiredAgentEntryKeys } from "./retired-memory-search-keys.js";
+import { retiredMemorySearchSettingsInAgentEntry, withoutRetiredAgentEntryKeys } from "./retired-memory-search-keys.js";
 import { assertConfigWriteLeaseForPath, ConfigWriteConflictError, type ConfigWriteLease } from "./write-transaction.js";
 import { AgentEntrySchema } from "./zod-schema.agent-runtime.js";
 
@@ -365,6 +365,13 @@ export function hasAgentDeletionTombstone(agentId: string, env: NodeJS.ProcessEn
 export type AgentEntryFileReadResult = {
   entries: AgentEntry[];
   issues: string[];
+  /**
+   * The retired settings the reader dropped from the files before validating
+   * them, as config paths (`agents.list[<id>].memorySearch.remote.apiKey`),
+   * never a value. A file keeps them until its agent is next written, so the
+   * re-add check reads them here (gateway/provider-readd-notice.ts).
+   */
+  retired: string[];
 };
 
 /**
@@ -376,7 +383,7 @@ export function listAgentEntryFiles(
   env: NodeJS.ProcessEnv = process.env,
   fsModule: typeof fs = fs,
 ): AgentEntryFileReadResult {
-  const result: AgentEntryFileReadResult = { entries: [], issues: [] };
+  const result: AgentEntryFileReadResult = { entries: [], issues: [], retired: [] };
   const agentsDir = resolveAgentsDir(env);
   let dirs: fs.Dirent[];
   try {
@@ -427,6 +434,7 @@ export function listAgentEntryFiles(
       continue;
     }
     result.entries.push(entry);
+    result.retired.push(...retiredMemorySearchSettingsInAgentEntry(entry.id, wrapper.agent));
   }
   return result;
 }

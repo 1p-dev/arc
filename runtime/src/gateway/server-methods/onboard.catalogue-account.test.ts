@@ -158,6 +158,23 @@ describe("onboard.status rows, for the provider panel", () => {
     expect(rows.get("self-hosted-endpoint:default")).not.toHaveProperty("catalogueIncluded");
   });
 
+  it("carry the kinds of model each provider's catalogue file offers, and none for a provider with no file", async () => {
+    state.store.profiles = {
+      [`${api}:default`]: apiKey(api),
+      ["player-one-fixture-l6:default"]: apiKey("player-one-fixture-l6"),
+      ["self-hosted-endpoint:default"]: apiKey("self-hosted-endpoint"),
+    };
+    const rows = new Map((await status()).map((row) => [row.id, row]));
+    expect(rows.get("player-one-fixture-l6:default")?.catalogueKinds).toEqual([
+      "embedding",
+      "speech",
+      "transcription",
+      "realtime-voice",
+    ]);
+    expect(rows.get(`${api}:default`)?.catalogueKinds).toContain("chat");
+    expect(rows.get("self-hosted-endpoint:default")).not.toHaveProperty("catalogueKinds");
+  });
+
   it("resolve an env row by its canonical provider, not the name it was found under", () => {
     const envRow: Row = {
       id: "env:FIXTURE_NOTES_KEY",

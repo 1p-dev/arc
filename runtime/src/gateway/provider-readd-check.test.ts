@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+import {
+  decideProviderReadd,
+  EMPTY_READD_RECORD,
+  findingKey,
+  type ReaddDecision,
+  type ReaddFinding,
+  type ReaddInputs,
+  type ReaddRecord,
+  type RetiredSetting,
+  savedChoiceFindings,
+} from "./provider-readd-check.js";
+import type { ModelPurposesPayload, PurposeAnswer, PurposeProvider } from "./server-methods/model-purposes.js";
+
+// The re-add check decides, from what it finds and what it last announced,
+// whether the bell says anything (plan one-provider-connection, phase 2): once
+// for what was lost, again only for something new, and gone once nothing is
+// missing.
+
+const VOYAGE: ReaddFinding = { kind: "choice", purpose: "embedding", provider: "voyage", reason: "not-connected" };
+const JUDGE: ReaddFinding = { kind: "choice", purpose: "judgement", provider: "openai", reason: "needs-api-key" };
+const KEY: RetiredSetting = { purpose: "embedding", setting: "agents.defaults.memorySearch.remote.apiKey" };
+const AGENT_URL: RetiredSetting = { purpose: "embedding", setting: "agents.list[helper].memorySearch.remote.baseUrl" };
+
+const inputs = (over: Partial<ReaddInputs> = {}): ReaddInputs => ({
+  record: EMPTY_READD_RECORD,
+  noticePending: false,
+  choices: [],
+  retiredNow: [],
+  ...over,
+});
+
+/** Run one boot on `record` and return what it decided plus the record it leaves, with the notice it raised. */
+function boot(over: Partial<ReaddInputs>, requestId = "req-1"): { decision: ReaddDecision; record: ReaddRecord } {
+  const decision = decideProviderReadd(inputs(over));
+  const record = decision.action === "announce" ? { ...decision.record, requestId } : decision.record;
+  return { decision, record };
+}
+
+describe("the re-add decision", () => {
+  it("says nothing when nothing was lost", () => {
+    expect(decideProviderReadd(inputs())).toEqual({
+      action: "clear",
+      cancelPending: false,
+      record: EMPTY_READD_RECORD,
+    });
+  });
+
+  it("announces one feature whose saved choice names a provider that is not connected", () => {
+    const decision = decideProviderReadd(inputs({ choices: [VOYAGE] }));
+    expect(decision).toMatchObject({ action: "announce", findings: [VOYAGE] });
+  });
+
+  it("announces a retired setting the config held, by its name", () => {
+    const decision = decideProviderReadd(inputs({ retiredNow: [KEY] }));
+    expect(decision).toMatchObject({ action: "announce", findings: [{ kind: "retired", ...KEY }] });
+    expect(decision.record.retired).toEqual([KEY]);
+  });
+
+  it("announces the same result once across two boots", () => {
+    const first = boot({ choices: [VOYAGE] });
+    expect(first.decision.action).toBe("announce");
+    const second = boot({ record: first.record, noticePending: true, choices: [VOYAGE] });
+    expect(second.decision.action).toBe("keep");
+    // Dismissed, and still lost: the operator has been told, so the bell stays quiet.
+    const third = boot({ record: second.record, noticePending: false, choices: [VOYAGE] });
+    expect(third.decision.action).toBe("keep");
+  });
+
+  it("announces a new loss after an old one, with both, replacing the notice still in the bell", () => {
+    const first = boot({ choices: [VOYAGE] });
+    const second = decideProviderReadd(inputs({ record: first.record, noticePending: true, choices: [VOYAGE, JUDGE] }));
+    expect(second).toMatchObject({ action: "announce", findings: [VOYAGE, JUDGE] });
+  });
+
+  it("keeps a retired setting in the record while its notice is in the bell, after the migration that found it", () => {
+    const first = boot({ retiredNow: [KEY] });
+    // The next boot no longer sees it in 1p.json; the notice the operator has not opened still names it.
+    const second = boot({ record: first.record, noticePending: true });
+    expect(second.decision.action).toBe("keep");
+    expect(second.record.retired).toEqual([KEY]);
+    // Opened or dismissed: settled, and with nothing else missing the record empties.
+    const third = boot({ record: second.record, noticePending: false });
+    expect(third.decision).toEqual({ action: "clear", cancelPending: false, record: EMPTY_READD_RECORD });
+  });
+
+  it("does not announce again an agent file's retired setting it finds on every boot", () => {
+    // The boot's capture has already put it in the record when the check runs.
+    const captured = { ...EMPTY_READD_RECORD, retired: [AGENT_URL] };
+    const first = boot({ record: captured, retiredNow: [AGENT_URL] });
+    expect(first.decision.action).toBe("announce");
+    for (let restart = 0; restart < 3; restart += 1) {
+      const next = boot({
+        record: { ...first.record, retired: [AGENT_URL] },
+        noticePending: false,
+        retiredNow: [AGENT_URL],
+      });
+      expect(next.decision.action).toBe("keep");
+      expect(next.record.retired).toEqual([AGENT_URL]);
+    }
+    // Once the agent is written without it, it is settled and the record empties.
+    expect(boot({ record: first.record, noticePending: false }).decision.action).toBe("clear");
+  });
+
+  it("announces a setting the boot captured and a restart cut off before the check", () => {
+    const captured = { ...EMPTY_READD_RECORD, retired: [KEY] };
+    // The next boot no longer finds it in 1p.json: the record still holds it, never announced.
+    const decision = decideProviderReadd(inputs({ record: captured }));
+    expect(decision).toMatchObject({ action: "announce", findings: [{ kind: "retired", ...KEY }] });
+  });
+
+  it("takes the notice out of the bell once nothing is missing", () => {
+    const first = boot({ choices: [VOYAGE] });
+    expect(decideProviderReadd(inputs({ record: first.record, noticePending: true }))).toEqual({
+      action: "clear",
+      cancelPending: true,
+      record: EMPTY_READD_RECORD,
+    });
+  });
+
+  it("announces a loss again when it comes back after it was resolved", () => {
+    const first = boot({ choices: [VOYAGE] });
+    const resolved = boot({ record: first.record, noticePending: true });
+    expect(resolved.decision.action).toBe("clear");
+    expect(boot({ record: resolved.record, choices: [VOYAGE] }).decision.action).toBe("announce");
+  });
+
+  it("names a finding by its values: the purpose, the provider and the seam's reason, or the setting", () => {
+    expect(findingKey(VOYAGE)).toBe("choice:embedding:voyage:not-connected");
+    expect(findingKey({ kind: "retired", ...KEY })).toBe("retired:agents.defaults.memorySearch.remote.apiKey");
+  });
+});
+
+function provider(over: Partial<PurposeProvider>): PurposeProvider {
+  return { provider: "openai", rows: [], usable: true, ...over };
+}
+
+function payload(purposes: Partial<Record<string, PurposeAnswer>>): ModelPurposesPayload {
+  const empty: PurposeAnswer = { providers: [] };
+  return {
+    revision: 1,
+    purposes: {
+      "image-description": empty,
+      "web-search": empty,
+      "audio-description": empty,
+      transcription: empty,
+      "realtime-transcription": empty,
+      speech: empty,
+      narration: empty,
+      "realtime-voice": empty,
+      embedding: empty,
+      judgement: empty,
+      ...purposes,
+    } as ModelPurposesPayload["purposes"],
+  };
+}
+
+describe("the saved choices that lost their provider", () => {
+  const saved = { saved: "voyage-3", status: "current" as const };
+
+  it("are the chosen providers that are not connected, or connected only by a sign-in", () => {
+    const found = savedChoiceFindings(
+      payload({
+        embedding: {
+          providers: [
+            provider({ provider: "openai", usable: false, reason: "not-connected" }),
+            provider({ provider: "voyage", usable: false, reason: "not-connected", current: saved }),
+          ],
+        },
+        judgement: {
+          providers: [provider({ provider: "google", usable: false, reason: "needs-api-key", current: saved })],
+        },
+      }),
+    );
+    expect(found).toEqual([
+      { kind: "choice", purpose: "embedding", provider: "voyage", reason: "not-connected" },
+      { kind: "choice", purpose: "judgement", provider: "google", reason: "needs-api-key" },
+    ]);
+  });
+
+  it("leave out a provider the operator switched off, one cooling down, and one that serves", () => {
+    const found = savedChoiceFindings(
+      payload({
+        embedding: { providers: [provider({ usable: false, reason: "switched-off", current: saved })] },
+        judgement: {
+          providers: [
+            provider({ provider: "google", usable: false, reason: "unavailable", current: saved }),
+            provider({ provider: "openai", usable: true, current: saved }),
+          ],
+        },
+      }),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it("cover only the purposes whose part takes its provider from the connection alone", () => {
+    // Voice still reads a key of its own until its phase lands: a pick there is not a lost provider yet.
+    const found = savedChoiceFindings(
+      payload({ speech: { providers: [provider({ usable: false, reason: "not-connected", current: saved })] } }),
+    );
+    expect(found).toEqual([]);
+  });
+});

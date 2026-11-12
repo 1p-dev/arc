@@ -11,6 +11,7 @@
  * catalogue file) are read by lib/provider-links.ts.
  */
 import { parseProviderLinks, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
+import { parseProviderOfferKinds, type ProviderOfferKind } from "@/lib/provider-kinds";
 
 /** A provider's account notes and switches, as its catalogue file declares them. */
 export interface ProviderAccountNotes {
@@ -58,6 +59,8 @@ export interface ConnectableProvider {
   account?: ProviderAccountNotes;
   /** The provider's own pages (key, pricing, docs, terms, data use), from its catalogue file. */
   links?: ProviderPageLinks;
+  /** The kinds of model it offers, from its catalogue file, in the page's order. */
+  kinds?: ProviderOfferKind[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -137,6 +140,7 @@ export function parseConnectableProviders(payload: unknown): ConnectableProvider
     const card = parseCard(row.card);
     const account = parseAccountNotes(row.account);
     const links = parseProviderLinks(row.links);
+    const kinds = parseProviderOfferKinds(row.kinds);
     const baseUrl = text(row.baseUrl);
     return [
       {
@@ -146,6 +150,7 @@ export function parseConnectableProviders(payload: unknown): ConnectableProvider
         ...(card ? { card } : {}),
         ...(account ? { account } : {}),
         ...(links ? { links } : {}),
+        ...(kinds.length > 0 ? { kinds } : {}),
       },
     ];
   });

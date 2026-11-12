@@ -1,3 +1,5 @@
+import { isValidAgentId } from "../routing/session-key.js";
+
 /**
  * Memory search's own provider settings, retired on 2026-11-12 (plan
  * one-provider-connection, phase 1): a remote embedding provider embeds on its
@@ -55,6 +57,34 @@ export function stripRetiredMemorySearchKeys(memorySearch: unknown): string[] {
     delete memorySearch.remote;
   }
   return found.map((key) => `remote.${key}`);
+}
+
+/** The retired settings an agent entry carries, as config paths (`agents.list[<id>].memorySearch.remote.apiKey`). */
+export function retiredMemorySearchSettingsInAgentEntry(agentId: string, entry: unknown): string[] {
+  const memorySearch = isRecord(entry) ? entry.memorySearch : undefined;
+  return retiredMemorySearchKeysIn(memorySearch).map((key) => `agents.list[${agentId}].memorySearch.remote.${key}`);
+}
+
+/**
+ * The retired settings a raw config (`1p.json` as read, before its load's
+ * migration removes them) carries, as config paths: names only, never a value.
+ * The boot hands them to the re-add check (gateway/provider-readd-notice.ts),
+ * since after the migration's write nothing else remembers them.
+ */
+export function retiredMemorySearchSettingsInConfig(raw: unknown): string[] {
+  const agents = isRecord(raw) && isRecord(raw.agents) ? raw.agents : undefined;
+  const defaults = isRecord(agents?.defaults) ? agents.defaults : undefined;
+  const found = retiredMemorySearchKeysIn(defaults?.memorySearch).map(
+    (key) => `agents.defaults.memorySearch.remote.${key}`,
+  );
+  const list = Array.isArray(agents?.list) ? agents.list : [];
+  list.forEach((entry, index) => {
+    // The id reaches the re-add notice's prompt, so only a valid agent id is named; otherwise the entry's place.
+    const id =
+      isRecord(entry) && typeof entry.id === "string" && isValidAgentId(entry.id) ? entry.id.trim() : String(index);
+    found.push(...retiredMemorySearchSettingsInAgentEntry(id, entry));
+  });
+  return found;
 }
 
 /**

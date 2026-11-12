@@ -98,3 +98,47 @@ describe("the Providers page's account cards", () => {
     expect(cards[0]?.textContent).not.toContain("Claude Subscription");
   });
 });
+
+describe("what each connected provider offers", () => {
+  it("is listed once for a provider, from its catalogue kinds, and not at all for a provider with none", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              { id: "anthropic:work", provider: "anthropic", source: "profile", type: "api_key", catalogueKinds: ["chat"] },
+              { id: "anthropic:max", provider: "anthropic", source: "profile", type: "oauth", catalogueKinds: ["chat"] },
+              // A kind this build cannot name is left out; the rest keep the page's order.
+              {
+                id: "voyage:default",
+                provider: "voyage",
+                source: "profile",
+                type: "api_key",
+                catalogueKinds: ["no-such-kind", "embedding"],
+              },
+              // A sign-in serves chat on its plan: the other kinds need an API key on the same provider.
+              {
+                id: "xai:default",
+                provider: "xai",
+                source: "profile",
+                type: "oauth",
+                catalogueKinds: ["chat", "image-generation", "web-search"],
+              },
+              { id: "self-hosted:default", provider: "self-hosted", source: "profile", type: "api_key" },
+            ],
+            accountOrder: { anthropic: ["anthropic:work", "anthropic:max"] },
+          },
+        };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "routing.flagships") return { ok: true, payload: { flagships: {} } };
+      return { ok: true, payload: {} };
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(screen.getAllByTitle("View provider details")).toHaveLength(5));
+    const lines = [...document.querySelectorAll("[data-provider-offers]")].map((line) => line.textContent);
+    // Anthropic's two accounts share one line, at the provider's header.
+    expect(lines).toEqual(["Offers: Chat", "Offers: Embeddings", "Offers: Chat"]);
+  });
+});

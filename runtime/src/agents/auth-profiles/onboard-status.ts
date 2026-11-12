@@ -32,6 +32,7 @@ import {
   resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
+import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
@@ -310,6 +311,10 @@ export type ProviderInfo = {
    *  pricing, terms and the rest; never the models endpoint), attached by the
    *  same handler; absent when the provider's catalogue file declares none. */
   catalogueLinks?: Omit<ProviderLinks, "modelsEndpoint">;
+  /** The kinds of model the catalogue provider this row belongs to offers
+   *  (catalog/provider-offers.ts), attached by the same handler, so the card
+   *  lists them; absent when its file offers none or there is no file. */
+  catalogueKinds?: ProviderOfferKind[];
   /** This account's last sign-in attempt, when it failed or never finished
    *  within the last day and nothing has signed the account in since. Read
    *  from the durable trail by the gateway's onboard.status handler, so the

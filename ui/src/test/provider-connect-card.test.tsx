@@ -416,6 +416,40 @@ describe("a card whose catalogue file links the provider's pages", () => {
   });
 });
 
+describe("what each card's provider offers", () => {
+  it("is listed on each API-key card, generic or hand-written, and on no subscription sign-in", async () => {
+    mocks.rows = [
+      ...fixtureRows().map((row) =>
+        (row as { id: string }).id === notes ? { ...(row as object), kinds: ["chat", "embedding"] } : row,
+      ),
+      { id: "openai", label: "OpenAI", authKinds: ["api_key"], kinds: ["chat", "embedding", "judgement"] },
+      { id: "openai-codex", label: "ChatGPT", authKinds: ["oauth"], kinds: ["chat"] },
+    ];
+    render(<ProviderSetupScreen embedded recheck={() => {}} />);
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.available", {}));
+    // A subscription sign-in serves chat on its plan: its card lists nothing.
+    const chatgpt = await screen.findByRole("button", { name: /ChatGPT Subscription/ });
+    expect(chatgpt.querySelector("[data-provider-offers]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /More providers/ }));
+    const generic = await screen.findByRole("button", { name: /Fixture Notes/ });
+    expect(generic.querySelector("[data-provider-offers]")?.textContent).toBe("Offers: Chat \u00b7 Embeddings");
+    const openai = screen.getByRole("button", { name: /OpenAI API key/ });
+    expect(openai.querySelector("[data-provider-offers]")?.textContent).toBe(
+      "Offers: Chat \u00b7 Embeddings \u00b7 Decisions",
+    );
+    // A provider whose row carries no kinds shows no line.
+    expect(screen.getByRole("button", { name: /Fixture Plan/ }).querySelector("[data-provider-offers]")).toBeNull();
+  });
+
+  it("reads a row's kinds as the page can name them", () => {
+    const [row] = parseConnectableProviders({
+      providers: [{ id: "voyage", label: "Voyage AI", kinds: ["embedding", "bogus"] }],
+    });
+    expect(row.kinds).toEqual(["embedding"]);
+    expect(parseConnectableProviders({ providers: [{ id: "x", label: "X", kinds: [] }] })[0]).not.toHaveProperty("kinds");
+  });
+});
+
 describe("the data-terms box's links", () => {
   const box = (kind: "api_key" | "subscription" | "custom_endpoint") =>
     render(

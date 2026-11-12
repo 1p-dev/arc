@@ -14,6 +14,7 @@ import {
   readProviders,
   setProvidersDbPathForTests,
 } from "../../agents/providers/store.js";
+import { curatedProviderOffers } from "../../catalog/provider-offers.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { connectCardFields, providersHandlers } from "./providers.js";
 
@@ -189,6 +190,12 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+/** The kinds field a row carries: what the provider's catalogue file offers, when it offers anything. */
+function offered(provider: string): { kinds?: string[] } {
+  const kinds = curatedProviderOffers(provider);
+  return kinds.length > 0 ? { kinds } : {};
+}
+
 describe("what a connectable row adds for the connect card", () => {
   it("is the registry's card copy and the catalogue's account block, where each is declared", () => {
     expect(connectCardFields(notes)).toEqual({
@@ -197,13 +204,26 @@ describe("what a connectable row adds for the connect card", () => {
         termsNote: "The fixture's terms allow evaluation use only.",
         billingNote: "The fixture bills each request at list price.",
       },
+      ...offered(notes),
     });
     expect(connectCardFields(plan).account?.accountPlan).toBe(true);
     expect(connectCardFields(plan).card?.endpoints).toEqual(FIXTURE_KNOWN[plan].card?.endpoints);
   });
 
-  it("is nothing for a provider that declares neither", () => {
-    expect(connectCardFields(api)).toEqual({});
+  it("is only what the provider offers for a provider that declares neither", () => {
+    expect(connectCardFields(api)).toEqual(offered(api));
+  });
+
+  it("carries the kinds of model the provider's catalogue file offers, so the card can list them", () => {
+    expect(connectCardFields("player-one-fixture-l6").kinds).toEqual([
+      "embedding",
+      "speech",
+      "transcription",
+      "realtime-voice",
+    ]);
+    expect(connectCardFields(api).kinds).toContain("chat");
+    // A provider the catalogue has no file for offers nothing it can name.
+    expect(connectCardFields("my-custom-endpoint")).not.toHaveProperty("kinds");
   });
 
   it("carries the catalogue's page links, never its models endpoint, and takes the card's key link from them", () => {
@@ -272,6 +292,9 @@ describe("providers.available, the connectable list", () => {
     expect(byId.get(api)).not.toHaveProperty("card");
     expect(byId.get(api)).not.toHaveProperty("account");
     expect(byId.get(api)).not.toHaveProperty("links");
+    // Every row says what its provider offers, card or none.
+    expect(byId.get(api)?.kinds).toEqual(curatedProviderOffers(api));
+    expect(byId.get(api)?.kinds).toContain("chat");
     expect(byId.get(linked)).toMatchObject({ links: LINKED_PAGES, card: { keyHelp: { url: LINKED_PAGES.keys } } });
     expect(byId.get("custom")).not.toHaveProperty("card");
   });

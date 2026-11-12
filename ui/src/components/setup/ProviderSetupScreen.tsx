@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { ProviderAccountNotesBox } from "@/components/ProviderAccountNotes";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import { ProviderOffersLine } from "@/components/ProviderOffersLine";
 import { GateScreen } from "@/components/setup/GateScreen";
 import {
   Dialog,
@@ -31,6 +32,7 @@ import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vau
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { ProviderDataTermsConsent } from "@/components/setup/ProviderDataTermsConsent";
 import { dataTermsLinks, type ProviderPageLinks } from "@/lib/provider-links";
+import type { ProviderOfferKind } from "@/lib/provider-kinds";
 import {
   connectionKindForAuthMethod,
   customEndpointProviderId,
@@ -536,6 +538,17 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     ? (selected.links ??
       linksById.get((selected.connect?.providerId ?? selected.oauthProvider ?? selected.id).toLowerCase()))
     : undefined;
+  // What each card's provider offers, by the catalogue id it connects as. A
+  // subscription sign-in serves chat on its plan, so its card lists none: the
+  // line is for a key, which brings every kind.
+  const kindsById = useMemo(
+    () => new Map(connectable.flatMap((row) => (row.kinds ? [[row.id, row.kinds] as const] : []))),
+    [connectable],
+  );
+  const offersFor = (p: ProviderDef): readonly ProviderOfferKind[] | undefined =>
+    p.auth === "api-key"
+      ? kindsById.get((p.connect?.providerId ?? p.oauthProvider ?? p.id).toLowerCase())
+      : undefined;
   // Surface the current selection's name to an embedding modal for its title.
   useEffect(() => {
     onSelectedNameChange?.(selected?.name ?? null);
@@ -1118,11 +1131,11 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
           {phase === "select" && (
             <div className="space-y-2">
               {PROVIDERS_SUBSCRIPTION.map((p) => (
-                <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
+                <ProviderCard key={p.id} provider={p} offers={offersFor(p)} onClick={() => handleSelect(p)} />
               ))}
               <div className="py-2"><div className="border-t border-border" /></div>
               {PROVIDERS_OTHER.map((p) => (
-                <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
+                <ProviderCard key={p.id} provider={p} offers={offersFor(p)} onClick={() => handleSelect(p)} />
               ))}
               <div className="pt-2">
                 <button
@@ -1140,10 +1153,10 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
             <div className="space-y-2">
               <CostWarning />
               {API_KEY_PROVIDERS.map((p) => (
-                <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
+                <ProviderCard key={p.id} provider={p} offers={offersFor(p)} onClick={() => handleSelect(p)} />
               ))}
               {genericDefs.map((p) => (
-                <ProviderCard key={p.id} provider={p} onClick={() => handleSelect(p)} />
+                <ProviderCard key={p.id} provider={p} offers={offersFor(p)} onClick={() => handleSelect(p)} />
               ))}
               <ProviderCard
                 provider={{
@@ -1964,10 +1977,13 @@ function CostWarning() {
 function ProviderCard({
   provider,
   icon,
+  offers,
   onClick,
 }: {
   provider: Pick<ProviderDef, "id" | "name" | "description" | "color" | "logoSrc">;
   icon?: React.ReactNode;
+  /** The kinds of model the provider offers, from its catalogue file. */
+  offers?: readonly ProviderOfferKind[];
   onClick: () => void;
 }) {
   const initials = provider.name.slice(0, 2).toUpperCase();
@@ -1990,6 +2006,7 @@ function ProviderCard({
         <div className="min-w-0">
           <div className="text-sm font-medium text-foreground">{provider.name}</div>
           <div className="text-xs text-muted-foreground truncate">{provider.description}</div>
+          <ProviderOffersLine kinds={offers} />
         </div>
       </div>
       <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />

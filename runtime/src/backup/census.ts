@@ -271,6 +271,12 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "state", "npm-cache", "A package cache."),
   pathOwner("leave", "state", "plugin-runtimes", "Plugin runtime scratch, rebuilt by the plugins that own it."),
   pathOwner("leave", "state", "fold-unindexed-notices.json", "Transient notices about Fold indexing."),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "provider-readd-notice.json",
+    "What this instance's re-add check last announced in its bell; the target's check announces its own.",
+  ),
 
   // -------------------------------------------------------------------------
   // state/: databases

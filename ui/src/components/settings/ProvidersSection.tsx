@@ -19,6 +19,7 @@ import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { ProviderOffersLine } from "@/components/ProviderOffersLine";
 import {
   Dialog,
   DialogContent,
@@ -53,6 +54,7 @@ import { parseAccountNotes, type ProviderAccountNotes } from "@/lib/providerConn
 import type { AccountKind } from "@/lib/accountKind";
 import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
+import { kindsServedByAccount, parseProviderOfferKinds, type ProviderOfferKind } from "@/lib/provider-kinds";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
@@ -112,6 +114,9 @@ type ProviderInfo = {
   catalogueAccount?: ProviderAccountNotes;
   /** The catalogue's links to the provider's own pages, parsed so only https URLs remain. */
   catalogueLinks?: ProviderPageLinks;
+  /** The kinds of model the row's provider offers, from its catalogue file
+   *  (onboard.status), parsed so only kinds this build can name remain. */
+  catalogueKinds?: ProviderOfferKind[];
   /** This account's kind ("API", "Subscription" or "Included"), from its own
    *  credential and its provider's catalogue facts, read before the account
    *  block is cut down to its notes. */
@@ -660,9 +665,11 @@ export function ProvidersSection({
         accountOrder?: Record<string, string[]>;
       };
       const list = (statusPayload.providers ?? []).map((row) => {
-        const { catalogueAccount, catalogueLinks, lastSignIn: rawLastSignIn, ...rest } = row;
+        const { catalogueAccount, catalogueLinks, catalogueKinds, lastSignIn: rawLastSignIn, ...rest } = row;
         const notes = parseAccountNotes(catalogueAccount);
         const links = parseProviderLinks(catalogueLinks);
+        // What this account serves of what its provider offers: a sign-in serves chat.
+        const kinds = kindsServedByAccount(parseProviderOfferKinds(catalogueKinds), row.type);
         const lastSignIn = parseLastSignIn(rawLastSignIn);
         // The card's kind comes from its own credential: two accounts of one
         // provider (an API key and a Claude Max sign-in) say different things.
@@ -671,6 +678,7 @@ export function ProvidersSection({
           ...rest,
           ...(notes ? { catalogueAccount: notes } : {}),
           ...(links ? { catalogueLinks: links } : {}),
+          ...(kinds.length > 0 ? { catalogueKinds: kinds } : {}),
           ...(accountKind ? { accountKind } : {}),
           ...(lastSignIn ? { lastSignIn } : {}),
         };
@@ -1484,6 +1492,12 @@ export function ProvidersSection({
             // where it is actually informative: two accounts of one provider
             // CAN differ (an API key beside a sign-in), and stating one kind
             // for the whole group there would just be wrong.
+            // What the provider's accounts serve together: an API key beside a sign-in brings every kind.
+            const groupKinds = parseProviderOfferKinds(
+              orderedProviders
+                .filter((entry) => entry.provider === p.provider)
+                .flatMap((entry) => entry.catalogueKinds ?? []),
+            );
             const kindVariesInGroup =
               new Set(
                 orderedProviders.filter((entry) => entry.provider === p.provider).map((entry) => entry.accountKind),
@@ -1565,6 +1579,7 @@ export function ProvidersSection({
                           Default: <span className="font-mono">{flagships[p.provider]}</span>
                         </div>
                       )}
+                      {accountsInGroup > 1 && <ProviderOffersLine kinds={groupKinds} />}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -1730,6 +1745,7 @@ export function ProvidersSection({
                               Default: <span className="font-mono">{flagships[p.provider]}</span>
                             </div>
                           )}
+                          <ProviderOffersLine kinds={p.catalogueKinds} />
                         </>
                       )}
                       {/* Credential-type line. Hidden for OAuth providers --

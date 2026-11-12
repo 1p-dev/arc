@@ -1,0 +1,121 @@
+import type { ModelPurpose, ModelPurposesPayload, PurposeUnusableReason } from "./server-methods/model-purposes.js";
+
+/**
+ * The re-add check's decision (plan one-provider-connection, phase 2): which
+ * features were left without a provider when their own settings were retired
+ * for the provider's one connection, and whether the bell should say so now.
+ * Pure: the readers and the bell are the caller's (provider-readd-notice.ts).
+ *
+ * Two kinds of finding, both by name and never by value:
+ *
+ * - A **saved choice** whose provider cannot serve: a purpose in
+ *   `models.purposes` whose chosen provider is `not-connected`, or connected
+ *   only by a sign-in where the part needs an API key (`needs-api-key`). A
+ *   provider the operator switched off is their choice, and one cooling down
+ *   heals itself, so neither is a loss.
+ * - A **retired setting** the config carried: found at the load whose
+ *   migration removed it from `1p.json`, or for as long as an agent's file
+ *   still holds it. The boot adds it to the record before anything can remove
+ *   it (provider-readd-record.ts), and it is held there until the notice that
+ *   announced it has left the bell, so the operator hears of it even when they
+ *   first look a few restarts later.
+ *
+ * The notice is raised once for what it lists. A later boot raises it again
+ * only when it finds something not yet announced (a new loss, or a later phase
+ * retiring more), and takes it out of the bell once nothing is missing.
+ */
+
+/**
+ * The purposes whose part takes its provider only from the connection, so a
+ * saved choice on a provider that is not connected is a feature that lost it.
+ * Embeddings and decision models are on the provider access seam (phase 1);
+ * each later phase adds the purposes it moves onto the connection.
+ */
+export const READD_PURPOSES = ["embedding", "judgement"] as const satisfies readonly ModelPurpose[];
+
+/** The seam's reasons that mean the provider has to be connected (again) for the feature to work. */
+const LOST_REASONS: ReadonlySet<PurposeUnusableReason> = new Set(["not-connected", "needs-api-key"]);
+
+/** A retired setting by its config path, and the feature it served. */
+export type RetiredSetting = { purpose: ModelPurpose; setting: string };
+
+export type ReaddFinding =
+  | { kind: "choice"; purpose: ModelPurpose; provider: string; reason: PurposeUnusableReason }
+  | ({ kind: "retired" } & RetiredSetting);
+
+/** What the state directory remembers between boots. */
+export type ReaddRecord = {
+  version: 1;
+  /** The notice last raised, while it may still be in the bell. */
+  requestId?: string;
+  /** The findings that notice, or an earlier one, announced, by key. */
+  announced: string[];
+  /** Retired settings found and not yet settled. */
+  retired: RetiredSetting[];
+};
+
+export const EMPTY_READD_RECORD: ReaddRecord = { version: 1, announced: [], retired: [] };
+
+export function findingKey(finding: ReaddFinding): string {
+  return finding.kind === "choice"
+    ? `choice:${finding.purpose}:${finding.provider}:${finding.reason}`
+    : `retired:${finding.setting}`;
+}
+
+/** The saved choices, among the purposes the check covers, whose provider cannot serve until it is connected. */
+export function savedChoiceFindings(payload: ModelPurposesPayload): ReaddFinding[] {
+  return READD_PURPOSES.flatMap((purpose) =>
+    payload.purposes[purpose].providers.flatMap((entry): ReaddFinding[] =>
+      entry.current && !entry.usable && entry.reason && LOST_REASONS.has(entry.reason)
+        ? [{ kind: "choice", purpose, provider: entry.provider, reason: entry.reason }]
+        : [],
+    ),
+  );
+}
+
+export type ReaddInputs = {
+  record: ReaddRecord;
+  /** The record's notice is still in the bell, not yet clicked or dismissed. */
+  noticePending: boolean;
+  choices: readonly ReaddFinding[];
+  /**
+   * Retired settings found at this load: in `1p.json` before its migration, or
+   * still in an agent's file. One found now is never settled, so a file that
+   * keeps it is not announced again every other boot.
+   */
+  retiredNow: readonly RetiredSetting[];
+};
+
+export type ReaddDecision =
+  /** Something not yet announced: raise the notice for every finding, replacing one still in the bell. */
+  | { action: "announce"; findings: ReaddFinding[]; record: Omit<ReaddRecord, "requestId"> }
+  /** Everything found is already announced: leave the bell as it is. */
+  | { action: "keep"; record: ReaddRecord }
+  /** Nothing is missing: take the notice out of the bell and forget what was announced. */
+  | { action: "clear"; cancelPending: boolean; record: ReaddRecord };
+
+export function decideProviderReadd(inputs: ReaddInputs): ReaddDecision {
+  const { record, noticePending } = inputs;
+  const announced = new Set(record.announced);
+  const foundNow = new Set(inputs.retiredNow.map((setting) => setting.setting));
+  const settled = (setting: RetiredSetting) =>
+    announced.has(findingKey({ kind: "retired", ...setting })) && !noticePending && !foundNow.has(setting.setting);
+  const retired: RetiredSetting[] = [];
+  for (const setting of [...record.retired.filter((held) => !settled(held)), ...inputs.retiredNow]) {
+    if (!retired.some((seen) => seen.setting === setting.setting)) {
+      retired.push(setting);
+    }
+  }
+  const findings: ReaddFinding[] = [
+    ...inputs.choices,
+    ...retired.map((setting): ReaddFinding => ({ kind: "retired", ...setting })),
+  ];
+  if (findings.length === 0) {
+    return { action: "clear", cancelPending: noticePending, record: EMPTY_READD_RECORD };
+  }
+  const keys = findings.map(findingKey);
+  if (keys.some((key) => !announced.has(key))) {
+    return { action: "announce", findings, record: { version: 1, announced: keys, retired } };
+  }
+  return { action: "keep", record: { ...record, announced: keys, retired } };
+}

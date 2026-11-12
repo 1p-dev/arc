@@ -57,6 +57,7 @@ import { recheckEngramModelAdmission, startEngramCoordinator, stopEngramCoordina
 import { engramOperatorBellNotice, formatEngramOperatorFaultNotice } from "../engram/operator-notices.js";
 import { createGatewayEngramRuntimeAdapter } from "../engram/runtime-adapter.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
+import { sleepWithAbort } from "../infra/backoff.js";
 import { startBootCpuProfiler } from "../infra/boot-cpu-profiler.js";
 import { bootTimeSync } from "../infra/boot-profiler.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
@@ -176,6 +177,8 @@ import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one
 import { installPlayerOneRegistrations } from "./player-one-registrations/install.js";
 import { reportProviderConfigNotices } from "./provider-config-notices.js";
 import { installProviderDiscoveryNotices } from "./provider-discovery-notices.js";
+import { PROVIDER_READD_CHECK_DELAY_MS, runProviderReaddCheck } from "./provider-readd-notice.js";
+import { captureRetiredProviderSettings } from "./provider-readd-record.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
 import {
   installResourceDiskNotices,
@@ -620,6 +623,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // migration must then run before any ordinary writer can project a
   // files-only root or reconcile paths used during plugin discovery.
   let configSnapshot = await readGatewayBootConfigSnapshot();
+  // The provider settings retired for the provider's connection that this
+  // load still finds, by name only, recorded before the first writer below:
+  // the legacy migration removes them from 1p.json and any config write
+  // rewrites an agent's file without them. The re-add check further down
+  // tells the operator what they served (one-provider-connection, phase 2).
+  const retiredSettingsAtLoad = minimalTestGateway ? [] : await captureRetiredProviderSettings(configSnapshot.parsed);
   try {
     await migrateAgentsListToFiles({
       config: configSnapshot.config,
@@ -1575,6 +1584,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // never sit in front of the listener, and it swallows its own failures.
   if (!minimalTestGateway) {
     bootJobs.start("provider-config-notices", () => reportProviderConfigNotices());
+  }
+  // The re-add notice: one bell notice, once, when a feature lost its provider
+  // as its own settings were retired for the provider's connection. After a
+  // settle, so the providers store and the plugins' search providers are in
+  // place; it swallows its own failures (provider-readd-notice.ts).
+  if (!minimalTestGateway) {
+    bootJobs.start("provider-readd-check", async (signal) => {
+      await sleepWithAbort(PROVIDER_READD_CHECK_DELAY_MS, signal);
+      await runProviderReaddCheck({ retiredAtLoad: retiredSettingsAtLoad });
+    });
   }
   if (!minimalTestGateway) {
     // Eager skill-catalog init: validates every source signature against the

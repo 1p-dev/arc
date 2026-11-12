@@ -766,6 +766,15 @@ function providerFilePart<T>(provider: string, part: (entry: LoadedProvider) => 
   return (found ? part(found) : undefined) ?? (byNormalized ? part(byNormalized) : undefined);
 }
 
+/**
+ * The id of the catalogue file `provider` belongs to, matched as the account
+ * notes and links are (exactly, then through `normalizeProviderId`), or
+ * undefined when the catalogue has no file for it.
+ */
+export function curatedProviderFileId(provider: string): string | undefined {
+  return providerFilePart(provider, (entry) => entry.id);
+}
+
 /** The catalogue in hand's revision (a whole number that goes up with every published change). */
 export function curatedCatalogueRevision(): number {
   return currentCatalogue().revision;

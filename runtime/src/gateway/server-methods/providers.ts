@@ -56,6 +56,7 @@ import {
   curatedProviderPageLinks,
   type ProviderPageLinks,
 } from "../../catalog/curated-models.js";
+import { curatedProviderOffers, type ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
@@ -227,10 +228,13 @@ export function connectCardFields(providerId: string): {
   card?: KnownProviderCard;
   account?: ProviderAccount;
   links?: ProviderPageLinks;
+  kinds?: ProviderOfferKind[];
 } {
   const card = getKnownProvider(providerId)?.card;
   const account = curatedProviderAccount(providerId);
   const links = curatedProviderPageLinks(providerId);
+  // What the provider offers, from its catalogue file: the card lists it.
+  const kinds = curatedProviderOffers(providerId);
   return {
     ...(card
       ? {
@@ -243,6 +247,7 @@ export function connectCardFields(providerId: string): {
       : {}),
     ...(account ? { account } : {}),
     ...(links ? { links } : {}),
+    ...(kinds.length > 0 ? { kinds } : {}),
   };
 }
 
