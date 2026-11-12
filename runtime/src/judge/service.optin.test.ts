@@ -117,6 +117,19 @@ describe("`limited` judgement models outside the chain", () => {
     ).rejects.toMatchObject({ kind: "not_connected" });
   });
 
+  it("name a model once in the refusal when it is both a chain fallback and an opt-in", async () => {
+    // OpenAI's gpt-6-luna is in the chain as the provider's fallback and in the opt-ins as a `limited` row.
+    const both = deps({ chain: () => ["specialist/judge-1", "generalist/chat-1"] });
+    // A pin on a provider the judge has no adapter for is refused, naming what is usable.
+    const error = await judge({ state: { text: "hi" }, questions, model: "acme/judge-9" }, both).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ kind: "invalid_request" });
+    const message = (error as Error).message;
+    expect(message).toContain("Usable now: specialist/judge-1, generalist/chat-1");
+    expect(message.split("generalist/chat-1")).toHaveLength(2);
+  });
+
   it("run through their own adapter with their own provider's key", async () => {
     const judgeSpy = vi.fn(async ({ model }: { model: string }) => ({
       model,

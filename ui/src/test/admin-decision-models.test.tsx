@@ -233,6 +233,25 @@ describe("Admin > Decision Models", () => {
       expect(automatic(list).getAttribute("aria-pressed")).toBe("true");
     });
 
+    it("gives the result a row of its own, so the card's whole width is its room and only a real overflow is cut", async () => {
+      const provider = judgement();
+      const row = provider.rows[0];
+      state.probe = {
+        ok: true,
+        payload: { result: { ok: true, provider: provider.provider, model: row.id, latencyMs: 2481, yes: 1 } },
+      };
+      renderPage();
+      const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
+      const footer = cardFor(list, provider.provider, row.id).parentElement as HTMLElement;
+      const button = within(footer).getByRole("button", { name: /^Test / });
+      fireEvent.click(button);
+      const line = await waitFor(() => within(footer).getByText(/Said yes \(100%\)/));
+      // Beside the button it was cut at "(10…" with room to spare: it sits in a row the button does not share.
+      expect(line.parentElement?.contains(button)).toBe(false);
+      expect(line.className).toContain("truncate");
+      expect(line.className).toContain("min-w-0");
+    });
+
     it("says why a model failed, in words, with the provider's message", async () => {
       const provider = judgement();
       const row = provider.rows[0];

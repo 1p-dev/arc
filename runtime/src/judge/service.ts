@@ -212,7 +212,10 @@ function pinNotUsable(pin: string | undefined, deps: JudgeServiceDeps): Judgemen
   if (!wanted) {
     return undefined;
   }
-  const usable = [...usableTargets(deps), ...usableOptIns(deps)].map((target) => `${target.provider}/${target.model}`);
+  // A model can be in both lists (the chain's fallback row for a provider is also one of its opt-ins): name it once.
+  const usable = [
+    ...new Set([...usableTargets(deps), ...usableOptIns(deps)].map((target) => `${target.provider}/${target.model}`)),
+  ];
   return usable.length === 0
     ? undefined
     : new JudgementError("invalid_request", `the judge cannot use "${wanted}" here. Usable now: ${usable.join(", ")}`);
