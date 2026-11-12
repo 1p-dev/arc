@@ -540,6 +540,8 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
 | `gateway.allowRealIpFallback` | boolean |  | Enables x-real-ip fallback when x-forwarded-for is missing in proxy scenarios. | restart |
+| `gateway.apiKeys` | object |  | API keys Player One makes itself rather than the operator on the API keys page. | next read |
+| `gateway.apiKeys.seatKeys` | boolean | `false` | Let agents have a key made for a seat they hold on a machine, so a coding harness there takes its inference from this installation's LLM endpoint without signing in on that machine (default: false). | next read |
 | `gateway.auth` | object |  | Authentication policy for runtime HTTP/WebSocket access including mode, credentials, trusted-proxy behavior, and rate limiting. | restart |
 | `gateway.auth.allowTailscale` | boolean |  | Allows trusted Tailscale identity paths to satisfy runtime auth checks when configured. | restart |
 | `gateway.auth.mode` | `none` \| `token` \| `password` \| `trusted-proxy` |  | Runtime auth mode: "none", "token", "password", or "trusted-proxy" depending on your edge architecture. | restart |
