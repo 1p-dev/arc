@@ -208,6 +208,9 @@ export interface PromptCacheOptions {
   ttl?: "30m";
 }
 
+/** The cache lifetime a request asks for on a model that takes `prompt_cache_options`. */
+export const OPENAI_PROMPT_CACHE_TTL = "30m" satisfies NonNullable<PromptCacheOptions["ttl"]>;
+
 export type ContentPart =
   | { type: "input_text"; text: string; prompt_cache_breakpoint?: PromptCacheBreakpoint }
   | { type: "output_text"; text: string }

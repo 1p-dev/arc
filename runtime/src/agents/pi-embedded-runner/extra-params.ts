@@ -9,7 +9,6 @@ import {
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
 import { streamSimple } from "../pi-api-registry.js";
-import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
 import {
   createAnthropicBetaHeadersWrapper,
   createAnthropicEffortWrapper,
@@ -38,7 +37,10 @@ import {
   createOpenAICodexEffortWrapper,
 } from "./openai-stream-wrappers.js";
 import { createAgentPromptCacheKeyWrapper } from "./prompt-cache-key.js";
-import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
+import {
+  appliesAnthropicNativeCacheControl,
+  createAnthropicNativeCacheControlWrapper,
+} from "./proxy-stream-wrappers.js";
 import type { RunToolPlan, RunToolPlanDrift } from "./run-tool-plan.js";
 import { createXaiEffortWrapper, createXaiPromptCacheAffinityWrapper } from "./xai-stream-wrappers.js";
 import { createZaiEffortWrapper } from "./zai-stream-wrappers.js";
@@ -290,7 +292,7 @@ export function applyExtraParamsToAgent(
   agent.streamFn = pluginWrappedStreamFn ?? providerStreamBase;
   const providerWrapperHandled = pluginWrappedStreamFn !== undefined && pluginWrappedStreamFn !== providerStreamBase;
 
-  if (provider === "anthropic" || isTestHarnessAnthropicModel(provider, modelId)) {
+  if (appliesAnthropicNativeCacheControl(provider, modelId)) {
     // Catalogue params stay provider-native. Anthropic owns cache_control;
     // absent native params leave pi-ai's default prompt caching enabled. Either
     // way the final message breakpoint is moved off ephemeral content.

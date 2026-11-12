@@ -2,6 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
+import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
 import { promptCacheRoutingKey } from "./prompt-cache-key.js";
 import {
   type RunToolPlan,
@@ -20,7 +21,7 @@ function resolveKilocodeAppHeaders(): Record<string, string> {
   return { [KILOCODE_FEATURE_HEADER]: feature };
 }
 
-function isOpenRouterAnthropicModel(provider: string, modelId: string): boolean {
+export function isOpenRouterAnthropicModel(provider: string, modelId: string): boolean {
   return provider.toLowerCase() === "openrouter" && modelId.toLowerCase().startsWith("anthropic/");
 }
 
@@ -64,24 +65,27 @@ function normalizeProxyReasoningPayload(payload: unknown, thinkingLevel?: ThinkL
   }
 }
 
+export type AnthropicCacheControl = {
+  type: "ephemeral";
+  ttl?: "5m" | "1h";
+};
+
+/** The mark the OpenRouter wrapper gives its Claude rows: no ttl, so Anthropic's default lifetime. */
+export const OPENROUTER_ANTHROPIC_CACHE_CONTROL: Readonly<AnthropicCacheControl> = { type: "ephemeral" };
+
 // Marks the last item in an array (system message content blocks, or tool
-// definitions) with cache_control: { type: "ephemeral" }. Anthropic caches
-// from the start of the payload up to and including each cache breakpoint,
-// so a single marker on the last entry caches the entire prefix.
+// definitions) with OpenRouter's Claude mark. Anthropic caches from the start
+// of the payload up to and including each cache breakpoint, so a single
+// marker on the last entry caches the entire prefix.
 function markLastEntryEphemeral(arr: unknown[]): void {
   if (arr.length === 0) {
     return;
   }
   const last = arr[arr.length - 1];
   if (last && typeof last === "object") {
-    (last as Record<string, unknown>).cache_control = { type: "ephemeral" };
+    (last as Record<string, unknown>).cache_control = { ...OPENROUTER_ANTHROPIC_CACHE_CONTROL };
   }
 }
-
-type AnthropicCacheControl = {
-  type: "ephemeral";
-  ttl?: "5m" | "1h";
-};
 
 function normalizeAnthropicCacheControl(value: unknown): AnthropicCacheControl | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -659,7 +663,9 @@ export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | unde
               continue;
             }
             if (typeof msg.content === "string") {
-              msg.content = [{ type: "text", text: msg.content, cache_control: { type: "ephemeral" } }];
+              msg.content = [
+                { type: "text", text: msg.content, cache_control: { ...OPENROUTER_ANTHROPIC_CACHE_CONTROL } },
+              ];
             } else if (Array.isArray(msg.content) && msg.content.length > 0) {
               markLastEntryEphemeral(msg.content);
             }
@@ -839,6 +845,25 @@ export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefi
   return createAnthropicCacheControlWrapper(baseStreamFn);
 }
 
+/** Whether the native cache-control wrapper is installed for a model: direct Anthropic, and the test harness's Anthropic models. */
+export function appliesAnthropicNativeCacheControl(provider: string, modelId: string): boolean {
+  return provider === "anthropic" || isTestHarnessAnthropicModel(provider, modelId);
+}
+
+/**
+ * The cache_control the native wrapper applies: the catalogue's or the
+ * config's own entry. Undefined when there is none, and when an explicit
+ * generic setting owns the TTL: pi-ai's markers are then left as they are
+ * rather than overlaid with a translation of the native param.
+ */
+export function resolveAnthropicNativeCacheControl(
+  extraParams: Record<string, unknown> | undefined,
+): AnthropicCacheControl | undefined {
+  return hasExplicitGenericAnthropicCacheSetting(extraParams)
+    ? undefined
+    : normalizeAnthropicCacheControl(extraParams?.cache_control);
+}
+
 /** Apply Anthropic's own cache_control catalogue/config entry without translating it. */
 export function createAnthropicNativeCacheControlWrapper(
   baseStreamFn: StreamFn | undefined,
@@ -847,11 +872,7 @@ export function createAnthropicNativeCacheControlWrapper(
   onPlanDrift?: (drift: RunToolPlanDrift) => void,
 ): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
-  // An explicit generic setting owns the TTL: leave pi-ai's markers as they are
-  // rather than overlaying a translation of the catalogue's native param.
-  const nativeCacheControl = hasExplicitGenericAnthropicCacheSetting(extraParams)
-    ? undefined
-    : normalizeAnthropicCacheControl(extraParams?.cache_control);
+  const nativeCacheControl = resolveAnthropicNativeCacheControl(extraParams);
   return nativeCacheControl
     ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl, toolPlan, onPlanDrift)
     : createAnthropicMessageCachePlacementWrapper(underlying, toolPlan, onPlanDrift);

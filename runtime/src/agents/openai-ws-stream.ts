@@ -36,6 +36,7 @@ import type {
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { curatedSupportsExplicitPromptCacheMode } from "../catalog/curated-models.js";
 import {
+  OPENAI_PROMPT_CACHE_TTL,
   OpenAIWebSocketManager,
   type ContentPart,
   type FunctionToolDefinition,
@@ -679,7 +680,7 @@ function applyPromptCachePolicy(params: {
         prompt_cache_key: params.sessionId,
         prompt_cache_options: {
           mode: "implicit",
-          ttl: "30m",
+          ttl: OPENAI_PROMPT_CACHE_TTL,
         } satisfies PromptCacheOptions,
         ...(params.retention === "long" ? { prompt_cache_retention: "24h" } : {}),
       },
