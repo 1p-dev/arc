@@ -21,6 +21,15 @@ export type PluginManifest = {
   /** Cheap provider-auth env lookup without booting plugin runtime. */
   providerAuthEnvVars?: Record<string, string[]>;
   /**
+   * Environment variables that can carry the key of the plugin's web-search
+   * provider, as the search reads them. They are not a provider's chat
+   * credential and are never merged into `providerAuthEnvVars`: Perplexity
+   * searches through an OPENROUTER_API_KEY too, and that must never reach the
+   * Perplexity chat API as its key. Read without booting the plugin, to switch
+   * a keyed search plugin on (`hasBundledWebSearchPluginKey`).
+   */
+  webSearchEnvVars?: string[];
+  /**
    * The plugin's provider catalog (or discovery) hook can contribute with no
    * credential and no `models.providers` entry, such as a local server probe.
    * The models.json build loads every other bundled provider plugin only when
@@ -239,6 +248,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   const channels = normalizeStringList(raw.channels);
   const providers = normalizeStringList(raw.providers);
   const providerAuthEnvVars = normalizeStringListRecord(raw.providerAuthEnvVars);
+  const webSearchEnvVars = normalizeStringList(raw.webSearchEnvVars);
   const providerCatalogWithoutAuth = raw.providerCatalogWithoutAuth === true;
   const providerLabels = normalizeStringRecord(raw.providerLabels);
   const providerAuthChoices = normalizeProviderAuthChoices(raw.providerAuthChoices);
@@ -259,6 +269,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
       channels,
       providers,
       providerAuthEnvVars,
+      ...(webSearchEnvVars.length > 0 ? { webSearchEnvVars } : {}),
       ...(providerCatalogWithoutAuth ? { providerCatalogWithoutAuth } : {}),
       ...(providerLabels ? { providerLabels } : {}),
       providerAuthChoices,

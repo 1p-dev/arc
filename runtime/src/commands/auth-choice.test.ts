@@ -15,6 +15,7 @@ import openAIPlugin from "../../extensions/openai/index.js";
 import opencodeGoPlugin from "../../extensions/opencode-go/index.js";
 import opencodePlugin from "../../extensions/opencode/index.js";
 import openrouterPlugin from "../../extensions/openrouter/index.js";
+import perplexityPlugin from "../../extensions/perplexity/index.js";
 import qianfanPlugin from "../../extensions/qianfan/index.js";
 import syntheticPlugin from "../../extensions/synthetic/index.js";
 import togetherPlugin from "../../extensions/together/index.js";
@@ -177,6 +178,7 @@ function createDefaultProviderPlugins() {
     opencodeGoPlugin,
     opencodePlugin,
     openrouterPlugin,
+    perplexityPlugin,
     qianfanPlugin,
     syntheticPlugin,
     togetherPlugin,
@@ -206,6 +208,7 @@ describe("applyAuthChoice", () => {
     "GEMINI_API_KEY",
     "XIAOMI_API_KEY",
     "VENICE_API_KEY",
+    "PERPLEXITY_API_KEY",
     "OPENCODE_API_KEY",
     "TOGETHER_API_KEY",
     "QIANFAN_API_KEY",
@@ -689,6 +692,13 @@ describe("applyAuthChoice", () => {
       modelPrefix: "venice/",
     },
     {
+      authChoice: "perplexity-api-key",
+      tokenProvider: "perplexity",
+      profileId: "perplexity:default",
+      provider: "perplexity",
+      modelPrefix: "perplexity/",
+    },
+    {
       authChoice: "opencode-zen",
       tokenProvider: "opencode",
       profileId: "opencode:default",
@@ -820,6 +830,54 @@ describe("applyAuthChoice", () => {
       mode: "api_key",
     });
     expect(await resolveStoredApiKey(await readAuthProfile("venice:default"))).toBe("sk-venice-manual");
+  });
+
+  it("prompts for a Perplexity API key and shows the Perplexity note when no token is provided", async () => {
+    await setupTempState();
+    process.env.PERPLEXITY_API_KEY = "";
+
+    const note = vi.fn(async () => {});
+    const text = vi.fn(async () => "pplx-manual");
+    const prompter = createPrompter({ note, text });
+    const runtime = createExitThrowingRuntime();
+
+    const result = await applyAuthChoice({
+      authChoice: "perplexity-api-key",
+      config: {},
+      prompter,
+      runtime,
+      setDefaultModel: true,
+    });
+
+    expect(note).toHaveBeenCalledWith(expect.stringContaining("console.perplexity.ai/project/keys"), "Perplexity");
+    expect(text).toHaveBeenCalledWith(expect.objectContaining({ message: "Enter Perplexity API key" }));
+    expect(result.config.auth?.profiles?.["perplexity:default"]).toMatchObject({
+      provider: "perplexity",
+      mode: "api_key",
+    });
+    expect(await resolveStoredApiKey(await readAuthProfile("perplexity:default"))).toBe("pplx-manual");
+  });
+
+  it("does not take an OpenRouter key from the environment as the Perplexity key", async () => {
+    await setupTempState();
+    process.env.PERPLEXITY_API_KEY = "";
+    process.env.OPENROUTER_API_KEY = "sk-or-v1-env-not-perplexity"; // secret-scan-ok
+
+    const confirm = vi.fn(async () => true);
+    const text = vi.fn(async () => "pplx-typed");
+    const prompter = createPrompter({ confirm, text });
+
+    await applyAuthChoice({
+      authChoice: "perplexity-api-key",
+      config: {},
+      prompter,
+      runtime: createExitThrowingRuntime(),
+      setDefaultModel: false,
+    });
+
+    // The OpenRouter variable was never offered as an existing Perplexity key, so the key was asked for.
+    expect(text).toHaveBeenCalled();
+    expect(await resolveStoredApiKey(await readAuthProfile("perplexity:default"))).toBe("pplx-typed");
   });
 
   it("uses existing env API keys for selected providers", async () => {

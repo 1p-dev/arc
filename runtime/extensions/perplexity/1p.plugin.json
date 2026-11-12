@@ -1,8 +1,29 @@
 {
   "id": "perplexity",
-  "providerAuthEnvVars": {
-    "perplexity": ["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"]
+  "providers": ["perplexity"],
+  "providerLabels": {
+    "perplexity": "Perplexity"
   },
+  "providerAuthEnvVars": {
+    "perplexity": ["PERPLEXITY_API_KEY"]
+  },
+  "webSearchEnvVars": ["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"],
+  "providerAuthChoices": [
+    {
+      "provider": "perplexity",
+      "method": "api-key",
+      "kind": "api_key",
+      "choiceId": "perplexity-api-key",
+      "choiceLabel": "Perplexity API key",
+      "groupId": "perplexity",
+      "groupLabel": "Perplexity",
+      "groupHint": "Kimi K3, GLM 5.3 and more, billed per token",
+      "optionKey": "perplexityApiKey",
+      "cliFlag": "--perplexity-api-key",
+      "cliOption": "--perplexity-api-key <key>",
+      "cliDescription": "Perplexity API key"
+    }
+  ],
   "uiHints": {
     "webSearch.apiKey": {
       "label": "Perplexity API Key",

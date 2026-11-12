@@ -4,7 +4,10 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { coerceSecretRef, normalizeSecretInputString } from "../config/types.secrets.js";
 import { DEV_FAKE_CHANNEL_GATE_REASON, DEV_FAKE_CHANNEL_ID, isDevFakeChannelEnabled } from "../dev-fake/gate.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
-import { BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES } from "./bundled-provider-auth-env-vars.generated.js";
+import {
+  BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES,
+  BUNDLED_WEB_SEARCH_ENV_VAR_CANDIDATES,
+} from "./bundled-provider-auth-env-vars.generated.js";
 import {
   listBundledWebSearchProviderIdsForPlugin,
   SHARED_WEB_SEARCH_API_KEY_PROVIDER_ID,
@@ -59,6 +62,7 @@ export const BUNDLED_ENABLED_BY_DEFAULT = new Set<string>([
   "opencode",
   "opencode-go",
   "openrouter",
+  "perplexity",
   "phone-control",
   "qianfan",
   "sglang",
@@ -412,8 +416,11 @@ function hasSecretInput(value: unknown): boolean {
  *   which is how a key shared through the Vault reaches the plugin;
  * - `tools.web.search.<provider>.apiKey`, and for Brave also the shared
  *   `tools.web.search.apiKey` (`SHARED_WEB_SEARCH_API_KEY_PROVIDER_ID`);
- * - the environment variable the plugin's auth declares
- *   (`bundled-provider-auth-env-vars.generated.ts`).
+ * - the environment variables the plugin's auth declares, and the ones its
+ *   search alone reads (`webSearchEnvVars`), both from
+ *   `bundled-provider-auth-env-vars.generated.ts`. They stay two lists: Perplexity
+ *   searches through an OPENROUTER_API_KEY, which switches its search on but is
+ *   never its chat key.
  *
  * A reference counts without being resolved, as it does for the search tool,
  * which resolves only the selected provider's. A plugin that serves no search
@@ -439,10 +446,13 @@ export function hasBundledWebSearchPluginKey(params: {
   if (configKeys.some(hasSecretInput)) {
     return true;
   }
-  const envVars: readonly string[] =
+  const authEnvVars: readonly string[] =
     BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES[
       params.pluginId as keyof typeof BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES
     ] ?? [];
+  const searchEnvVars: readonly string[] =
+    BUNDLED_WEB_SEARCH_ENV_VAR_CANDIDATES[params.pluginId as keyof typeof BUNDLED_WEB_SEARCH_ENV_VAR_CANDIDATES] ?? [];
+  const envVars = [...authEnvVars, ...searchEnvVars];
   const env = params.env ?? process.env;
   return envVars.some((name) => Boolean(normalizeSecretInput(env[name])));
 }

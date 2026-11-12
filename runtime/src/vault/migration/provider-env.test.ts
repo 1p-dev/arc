@@ -25,8 +25,10 @@ describe("provider environment migration discovery", () => {
       expect.objectContaining({ conflictGroupId: expect.stringMatching(/^provider-conflict:/) }),
       expect.objectContaining({ conflictGroupId: expect.stringMatching(/^provider-conflict:/) }),
     ]);
+    // An OpenRouter key is OpenRouter's alone: Perplexity's search can run on it, but a candidate that named
+    // Perplexity would be stored as a Perplexity profile and sent to api.perplexity.ai as its key.
     expect(discovered.candidates.find((candidate) => candidate.sourceName === "OPENROUTER_API_KEY")?.providers).toEqual(
-      expect.arrayContaining(["openrouter", "perplexity"]),
+      ["openrouter"],
     );
     expect(discovered.candidates).toContainEqual(
       expect.objectContaining({

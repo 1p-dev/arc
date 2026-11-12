@@ -139,6 +139,7 @@ export async function modelsStatusCommand(
     "moonshot",
     "kimi",
     "mistral",
+    "perplexity",
     "synthetic",
     "xiaomi",
     "xiaomi-token-plan",

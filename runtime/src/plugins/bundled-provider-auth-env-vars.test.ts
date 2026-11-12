@@ -5,9 +5,13 @@ import { describe, expect, it } from "vitest";
 import { afterEach } from "vitest";
 import {
   collectBundledProviderAuthEnvVars,
+  collectBundledWebSearchEnvVars,
   writeBundledProviderAuthEnvVarModule,
 } from "../../scripts/generate-bundled-provider-auth-env-vars.mjs";
-import { BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES } from "./bundled-provider-auth-env-vars.js";
+import {
+  BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES,
+  BUNDLED_WEB_SEARCH_ENV_VAR_CANDIDATES,
+} from "./bundled-provider-auth-env-vars.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const tempDirs: string[] = [];
@@ -26,6 +30,7 @@ afterEach(() => {
 describe("bundled provider auth env vars", () => {
   it("matches the generated manifest snapshot", () => {
     expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES).toEqual(collectBundledProviderAuthEnvVars({ repoRoot }));
+    expect(BUNDLED_WEB_SEARCH_ENV_VAR_CANDIDATES).toEqual(collectBundledWebSearchEnvVars({ repoRoot }));
   });
 
   it("reads bundled provider auth env vars from plugin manifests", () => {
@@ -36,7 +41,7 @@ describe("bundled provider auth env vars", () => {
       "GH_TOKEN",
       "GITHUB_TOKEN",
     ]);
-    expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.perplexity).toEqual(["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"]);
+    expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.perplexity).toEqual(["PERPLEXITY_API_KEY"]);
     expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.tavily).toEqual(["TAVILY_API_KEY"]);
     expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES["minimax-portal"]).toEqual([
       "MINIMAX_OAUTH_TOKEN",
@@ -45,6 +50,13 @@ describe("bundled provider auth env vars", () => {
     expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.openai).toEqual(["OPENAI_API_KEY"]);
     expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.fal).toEqual(["FAL_KEY"]);
     expect("openai-codex" in BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES).toBe(false);
+  });
+
+  it("keeps the variables a search alone reads out of the provider's chat credentials", () => {
+    // Perplexity's web search can run on an OpenRouter key. A provider's auth variables are sent as its key, so
+    // that one is listed apart (webSearchEnvVars), under the plugin id, and never under the provider.
+    expect(BUNDLED_WEB_SEARCH_ENV_VAR_CANDIDATES.perplexity).toEqual(["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"]);
+    expect(BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES.perplexity).not.toContain("OPENROUTER_API_KEY");
   });
 
   it("supports check mode for stale generated artifacts", () => {

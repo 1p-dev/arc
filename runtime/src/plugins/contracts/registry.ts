@@ -25,6 +25,7 @@ import openAIPlugin from "../../../extensions/openai/index.js";
 import opencodeGoPlugin from "../../../extensions/opencode-go/index.js";
 import opencodePlugin from "../../../extensions/opencode/index.js";
 import openrouterPlugin from "../../../extensions/openrouter/index.js";
+import perplexityPlugin from "../../../extensions/perplexity/index.js";
 import qianfanPlugin from "../../../extensions/qianfan/index.js";
 import sglangPlugin from "../../../extensions/sglang/index.js";
 import syntheticPlugin from "../../../extensions/synthetic/index.js";
@@ -350,6 +351,7 @@ const bundledProviderPlugins = dedupePlugins([
   opencodePlugin,
   opencodeGoPlugin,
   openrouterPlugin,
+  perplexityPlugin,
   qianfanPlugin,
   sglangPlugin,
   syntheticPlugin,

@@ -242,6 +242,47 @@ describe("provider auth-profile vault cutover", () => {
     );
   });
 
+  it("binds an OpenRouter environment key to Perplexity's search config and to no Perplexity profile", () => {
+    const candidates = discoverProviderEnvironmentCandidates({
+      env: { OPENROUTER_API_KEY: "openrouter-shared-key" }, // secret-scan-ok
+    }).candidates;
+    const refs = new Map<string, VaultRef>(
+      candidates.map((candidate, index) => [
+        candidate.sourceId,
+        { source: "vault", provider: "player-one", id: `openrouter-item-${index}` },
+      ]),
+    );
+
+    // Perplexity's search runs on that key, so it binds to the search config...
+    expect(buildProviderWebVaultTargets({ config: {}, candidates, refs }).map((target) => target.path)).toContain(
+      "plugins.entries.perplexity.config.webSearch.apiKey",
+    );
+
+    // ...but the key is OpenRouter's: the auth store gets an OpenRouter profile and no Perplexity one, which would
+    // otherwise make Perplexity's chat provider send the OpenRouter key to api.perplexity.ai.
+    const authStore: AuthProfileStore = { version: 1, profiles: {} };
+    const applied = applyVaultProfilesToAuthStore({ store: authStore, candidates, refs });
+    expect(applied.records.map((record) => record.provider)).toEqual(["openrouter"]);
+    expect(Object.values(authStore.profiles).map((credential) => credential.provider)).toEqual(["openrouter"]);
+  });
+
+  it("prefers a Perplexity key to an OpenRouter one for Perplexity's search config", () => {
+    const candidates = discoverProviderEnvironmentCandidates({
+      env: { OPENROUTER_API_KEY: "openrouter-shared-key", PERPLEXITY_API_KEY: "perplexity-own-key" }, // secret-scan-ok
+    }).candidates;
+    const refs = new Map<string, VaultRef>(
+      candidates.map((candidate) => [
+        candidate.sourceId,
+        { source: "vault", provider: "player-one", id: `ref-${candidate.sourceName}` },
+      ]),
+    );
+
+    const target = buildProviderWebVaultTargets({ config: {}, candidates, refs }).find(
+      (entry) => entry.path === "plugins.entries.perplexity.config.webSearch.apiKey",
+    );
+    expect(target?.ref.id).toBe("ref-PERPLEXITY_API_KEY");
+  });
+
   it("binds only observed TTS environment credentials", () => {
     const candidates = discoverProviderEnvironmentCandidates({
       env: {

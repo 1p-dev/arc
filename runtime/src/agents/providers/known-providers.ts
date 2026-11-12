@@ -780,6 +780,34 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       logo: "synthetic.svg",
     },
   },
+  // Perplexity: its Agent API, which speaks OpenAI's Responses format at
+  // /v1/responses. Its models are the curated catalogue's perplexity rows
+  // (curated:true keeps the live /models scan off), billed per token. The key is a
+  // PERPLEXITY_API_KEY and nothing else: the web-search plugin also searches
+  // through an OPENROUTER_API_KEY, but that is an OpenRouter credential, so it is
+  // never listed here (the plugin's webSearchEnvVars carries it). The Orchestrator
+  // API (Chat Completions) is in private preview and not used.
+  perplexity: {
+    id: "perplexity",
+    displayName: "Perplexity",
+    type: "openai_compat",
+    api: "openai-responses",
+    baseUrl: "https://api.perplexity.ai/v1",
+    curated: true,
+    envVars: ["PERPLEXITY_API_KEY"],
+    card: {
+      auth: "api_key",
+      description: "Kimi K3, GLM 5.3, DeepSeek V4 Pro and Sonar, billed per token",
+      keyPlaceholder: "pplx-...",
+      keyHelp: {
+        url: "https://console.perplexity.ai/project/keys",
+        linkText: "Create a Perplexity API key",
+        hint: "copy the key at once: Perplexity shows it only once.",
+      },
+      docsUrl: "https://docs.perplexity.ai/docs/agent-api/models",
+      logo: "perplexity.svg",
+    },
+  },
   // Amazon Bedrock with a long-term Bedrock API key, kept in the vault and sent
   // as a bearer token. A key works only in the region it was created in, so the
   // card asks which, and every request on the connection is pinned to it

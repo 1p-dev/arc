@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { DEV_FAKE_CHANNEL_GATE_REASON } from "../dev-fake/gate.js";
-import { normalizePluginsConfig, resolveEffectiveEnableState, resolveEnableState } from "./config-state.js";
+import {
+  hasBundledWebSearchPluginKey,
+  normalizePluginsConfig,
+  resolveEffectiveEnableState,
+  resolveEnableState,
+} from "./config-state.js";
 
 describe("normalizePluginsConfig", () => {
   it("uses default memory slot when not specified", () => {
@@ -584,18 +589,27 @@ describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
     ["brave", "BRAVE_API_KEY"],
     ["exa", "EXA_API_KEY"],
     ["firecrawl", "FIRECRAWL_API_KEY"],
-    ["perplexity", "PERPLEXITY_API_KEY"],
-    ["perplexity", "OPENROUTER_API_KEY"],
     ["tavily", "TAVILY_API_KEY"],
   ])("is enabled by the environment variable its auth declares (%s, %s)", (id, envVar) => {
     expect(resolveSearchPlugin(id, {}, { [envVar]: "key-from-env" })).toEqual(enabledByKey);
+  });
+
+  it("is on by default for Perplexity, which also serves chat, and still finds its search key in an OpenRouter variable", () => {
+    // Perplexity is a chat provider as well, so its plugin ships enabled and no key switches it on. Its search keeps
+    // reading an OpenRouter key (webSearchEnvVars), which this check still counts as a search key.
+    expect(resolveSearchPlugin("perplexity", {})).toEqual({ enabled: true });
+    expect(hasBundledWebSearchPluginKey({ pluginId: "perplexity", env: { PERPLEXITY_API_KEY: "key" } })).toBe(true);
+    expect(hasBundledWebSearchPluginKey({ pluginId: "perplexity", env: { OPENROUTER_API_KEY: "key" } })).toBe(true);
+    expect(hasBundledWebSearchPluginKey({ pluginId: "perplexity", env: { OPENROUTER_API_KEY: "  " } })).toBe(false);
+    // The OpenRouter variable is Perplexity's search alone: no other search plugin counts it.
+    expect(hasBundledWebSearchPluginKey({ pluginId: "brave", env: { OPENROUTER_API_KEY: "key" } })).toBe(false);
   });
 
   it("is enabled by tools.web.search.<provider>.apiKey, and Brave also by the shared tools.web.search.apiKey", () => {
     const scoped = (provider: string): PlayerOneConfig => ({
       tools: { web: { search: { [provider]: { apiKey: "scoped-key" } } } }, // pragma: allowlist secret
     });
-    expect(resolveSearchPlugin("perplexity", scoped("perplexity"))).toEqual(enabledByKey);
+    expect(resolveSearchPlugin("exa", scoped("exa"))).toEqual(enabledByKey);
     expect(resolveSearchPlugin("firecrawl", scoped("firecrawl"))).toEqual(enabledByKey);
     expect(resolveSearchPlugin("brave", scoped("brave"))).toEqual(enabledByKey);
     const shared: PlayerOneConfig = { tools: { web: { search: { apiKey: vaultRef } } } };

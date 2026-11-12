@@ -23,6 +23,7 @@ export type BuiltInAuthChoice =
   | "kimi-code-api-key"
   | "synthetic-api-key"
   | "venice-api-key"
+  | "perplexity-api-key"
   | "together-api-key"
   | "huggingface-api-key"
   | "codex-cli"
@@ -76,6 +77,7 @@ export type BuiltInAuthChoiceGroupId =
   | "minimax"
   | "synthetic"
   | "venice"
+  | "perplexity"
   | "mistral"
   | "nvidia"
   | "together"
@@ -139,6 +141,7 @@ export type OnboardOptions = {
   minimaxTokenPlanKey?: string;
   syntheticApiKey?: string;
   veniceApiKey?: string;
+  perplexityApiKey?: string;
   togetherApiKey?: string;
   huggingfaceApiKey?: string;
   opencodeZenApiKey?: string;

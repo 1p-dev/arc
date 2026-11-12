@@ -36,15 +36,31 @@ export interface VaultProfileCutoverResult {
   applied?: SecretsApplyResult;
 }
 
-const WEB_SEARCH_BINDINGS = [
+type WebSearchBinding = {
+  /** The provider whose environment credential binds to the search plugin's key. */
+  provider: string;
+  pluginId: string;
+  searchIds: readonly string[];
+  /**
+   * Providers whose credential binds when `provider` has none, for a search that
+   * can run on another provider's key. The key stays that provider's: it binds to
+   * the search config only, and never becomes a profile of `provider`.
+   */
+  fallbackProviders?: readonly string[];
+};
+
+const WEB_SEARCH_BINDINGS: readonly WebSearchBinding[] = [
   { provider: "brave", pluginId: "brave", searchIds: ["brave"] },
   { provider: "exa", pluginId: "exa", searchIds: ["exa"] },
   { provider: "firecrawl", pluginId: "firecrawl", searchIds: ["firecrawl"] },
   { provider: "google", pluginId: "google", searchIds: ["gemini", "google"] },
   { provider: "moonshot", pluginId: "moonshot", searchIds: ["kimi", "moonshot"] },
-  { provider: "perplexity", pluginId: "perplexity", searchIds: ["perplexity"] },
+  // Perplexity's search also runs through an OpenRouter key. That key is an OpenRouter
+  // credential (provider-env.ts lists OPENROUTER_API_KEY under openrouter alone), so it
+  // binds to the search config here and to nothing of Perplexity's chat provider.
+  { provider: "perplexity", pluginId: "perplexity", searchIds: ["perplexity"], fallbackProviders: ["openrouter"] },
   { provider: "tavily", pluginId: "tavily", searchIds: ["tavily"] },
-] as const;
+];
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -160,13 +176,15 @@ export function buildProviderWebVaultTargets(params: {
 
   const configuredSearchId = search && typeof search.provider === "string" ? search.provider.trim().toLowerCase() : "";
   const bindings = configuredSearchId
-    ? WEB_SEARCH_BINDINGS.filter((binding) => binding.searchIds.includes(configuredSearchId as never))
+    ? WEB_SEARCH_BINDINGS.filter((binding) => binding.searchIds.includes(configuredSearchId))
     : WEB_SEARCH_BINDINGS;
   for (const binding of bindings) {
     if (!bundledPluginIds.has(binding.pluginId)) {
       continue;
     }
-    const candidate = preferredEnvironmentCandidate(params.candidates, binding.provider);
+    const candidate = [binding.provider, ...(binding.fallbackProviders ?? [])]
+      .map((provider) => preferredEnvironmentCandidate(params.candidates, provider))
+      .find((found) => found !== undefined);
     const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
     if (!ref) {
       continue;
