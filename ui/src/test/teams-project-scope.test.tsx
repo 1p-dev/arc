@@ -30,6 +30,10 @@ vi.mock("@/contexts/ProjectContext", () => ({
       allProjects: state.allProjects,
       scopeProjectId: concrete ? "project-a" : undefined,
       selectedProject: state.allProjects ? null : { id: "project-a", name: "Alpha Project" },
+      projects: [
+        { id: "project-a", name: "Alpha Project" },
+        { id: "project-b", name: "Beta Project" },
+      ],
       lastProjectId: "project-a",
       requireProjectId: () => (concrete ? "project-a" : null),
       setAllProjects: vi.fn(),
@@ -58,7 +62,12 @@ vi.mock("@/gateway/hooks", () => ({
 
 vi.mock("@/monitors/hooks", () => ({
   useAgentsMonitor: () => ({
-    data: { agents: [{ id: "lead", name: "Lead Agent", isDefault: false, sessions: { count: 0 } }] },
+    data: {
+      agents: [
+        { id: "lead", name: "Lead Agent", isDefault: false, sessions: { count: 0 } },
+        { id: "helper", name: "Helper Agent", isDefault: false, sessions: { count: 0 } },
+      ],
+    },
     loading: false,
     error: null,
   }),
@@ -81,6 +90,10 @@ vi.mock("@/components/ProjectScopedEmptyState", () => ({
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Teams from "@/pages/Teams";
+
+/** A team's row on the list, found by its link, whose name starts with the team's. */
+const rowLink = (name: string) => screen.findByRole("link", { name: new RegExp(`^${name}`) });
+const queryRowLink = (name: string) => screen.queryByRole("link", { name: new RegExp(`^${name}`) });
 
 function team(id: string, name: string): Team {
   return {
@@ -112,6 +125,7 @@ function renderPage() {
           <Where />
           <Routes>
             <Route path="/manage/teams" element={<Teams />} />
+            <Route path="/manage/teams/:teamId" element={<p>Team page</p>} />
             <Route path="/manage/teams/:teamId/:tab" element={<p>Team page</p>} />
           </Routes>
         </MemoryRouter>
@@ -145,7 +159,7 @@ afterEach(() => {
 describe("deleting a team from the Teams page", () => {
   async function confirmDelete() {
     renderPage();
-    await screen.findByRole("heading", { name: "Alpha team" });
+    await rowLink("Alpha team");
     await act(async () => {
       fireEvent.keyDown(screen.getByRole("button", { name: "Alpha team actions" }), { key: "Enter" });
       await Promise.resolve();
@@ -158,39 +172,59 @@ describe("deleting a team from the Teams page", () => {
   it("asks, deletes, and the team leaves the page", async () => {
     await confirmDelete();
     await waitFor(() => expect(state.deleteTeam).toHaveBeenCalledWith(gateway, "t-a"));
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Alpha team" })).not.toBeInTheDocument());
+    await waitFor(() => expect(queryRowLink("Alpha team")).not.toBeInTheDocument());
   });
 
   it("keeps the team and says why when the runtime refuses", async () => {
     state.deleteTeam.mockRejectedValue(new Error("There is no team t-a."));
     await confirmDelete();
     await waitFor(() => expect(state.toastError).toHaveBeenCalledWith('Couldn\'t delete "Alpha team"', expect.objectContaining({ description: "There is no team t-a." })));
-    expect(screen.getByRole("heading", { name: "Alpha team" })).toBeInTheDocument();
+    expect(await rowLink("Alpha team")).toBeInTheDocument();
   });
 });
 
-describe("Add member on the Teams list", () => {
-  it("says why it is unavailable on the page, and as the button's description, at fifty members", async () => {
-    const full: Team = {
+describe("the Teams list is rows", () => {
+  it("one a team, with its summary, its count and how many members are not in the project, and no chart or member actions", async () => {
+    const research: Team = {
       ...team("t-a", "Alpha team"),
-      members: Array.from({ length: 50 }, (_, i) => ({ ...team("t-a", "Alpha team").members[0], agentId: `m${i}`, position: i })),
+      summary: "Finds things out",
+      members: [
+        ...team("t-a", "Alpha team").members,
+        { agentId: "helper", role: "worker", title: "", summary: "", description: "", reportsTo: null, position: 1, inProject: false },
+        { agentId: "gone", role: "worker", title: "", summary: "", description: "", reportsTo: null, position: 2, inProject: true },
+      ],
     };
-    state.teamsByScope = { "project-a": [full], "*": [full] };
+    state.teamsByScope = { "project-a": [research], "*": [research] };
     renderPage();
-    await screen.findByRole("heading", { name: "Alpha team" });
-    const add = screen.getByRole("button", { name: "Add member" });
-    expect(add).toBeDisabled();
-    expect(screen.getByText("A team holds at most 50 members.")).toBeInTheDocument();
-    expect(add).toHaveAccessibleDescription("A team holds at most 50 members.");
-    expect(add).not.toHaveAttribute("title");
+    const row = await rowLink("Alpha team");
+    expect(row).toHaveTextContent("Finds things out");
+    expect(row).toHaveTextContent("3 members");
+    expect(row).toHaveTextContent("1 not in Alpha Project · 1 missing");
+    expect(screen.queryByRole("button", { name: "Add member" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: /chart/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Add to/)).not.toBeInTheDocument();
+  });
+
+  it("opens the team when its row is pressed", async () => {
+    renderPage();
+    fireEvent.click(await rowLink("Alpha team"));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/manage\/teams\/t-a$/));
+  });
+
+  it("names each team's projects in All projects, and checks no member against a project", async () => {
+    state.allProjects = true;
+    state.teamsByScope["*"] = [team("t-a", "Alpha team"), { ...team("t-b", "Beta team"), projectIds: ["project-a", "project-b"] }];
+    renderPage();
+    expect(await rowLink("Beta team")).toHaveTextContent("In Alpha Project, Beta Project");
+    expect(screen.queryByText(/not in/)).not.toBeInTheDocument();
   });
 });
 
 describe("the Teams page follows the project on screen", () => {
   it("reads only the selected project's teams, asking the runtime by project", async () => {
     renderPage();
-    expect(await screen.findByRole("heading", { name: "Alpha team" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Beta team" })).not.toBeInTheDocument();
+    expect(await rowLink("Alpha team")).toBeInTheDocument();
+    expect(queryRowLink("Beta team")).not.toBeInTheDocument();
     expect(state.listTeams).toHaveBeenCalledWith(gateway, "project-a");
     expect(screen.getByText(/Showing teams in Alpha Project/)).toBeInTheDocument();
   });
@@ -198,7 +232,7 @@ describe("the Teams page follows the project on screen", () => {
   it("reads every team in All projects, and New team is unavailable there with the reason", async () => {
     state.allProjects = true;
     renderPage();
-    expect(await screen.findByRole("heading", { name: "Beta team" })).toBeInTheDocument();
+    expect(await rowLink("Beta team")).toBeInTheDocument();
     expect(state.listTeams).toHaveBeenCalledWith(gateway, undefined);
     const button = screen.getByRole("button", { name: "New team" });
     expect(button).toBeDisabled();
@@ -210,29 +244,47 @@ describe("the Teams page follows the project on screen", () => {
     state.projectsEnabled = false;
     state.createTeam.mockResolvedValue(team("t-new", "Gamma"));
     renderPage();
-    expect(await screen.findByRole("heading", { name: "Beta team" })).toBeInTheDocument();
+    expect(await rowLink("Beta team")).toBeInTheDocument();
     expect(state.listTeams).toHaveBeenCalledWith(gateway, undefined);
     fireEvent.click(screen.getByRole("button", { name: "New team" }));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gamma" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "New team" }));
+    expect(sheet.queryByText(/It will be in/)).not.toBeInTheDocument();
+    fireEvent.change(sheet.getByLabelText("Name"), { target: { value: "Gamma" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Create team" }));
     await waitFor(() => expect(state.createTeam).toHaveBeenCalledWith(gateway, { id: expect.stringMatching(TEAM_ID), name: "Gamma" }));
   });
 
-  it("makes a new team in the project on screen and opens its Members tab", async () => {
+  it("makes a new team in the sheet, in the project on screen, with all its words in one call, and opens its page", async () => {
     state.createTeam.mockResolvedValue(team("t-new", "Gamma"));
     renderPage();
-    await screen.findByRole("heading", { name: "Alpha team" });
+    await rowLink("Alpha team");
     fireEvent.click(screen.getByRole("button", { name: "New team" }));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "  Gamma  " } });
-    fireEvent.change(screen.getByLabelText("Summary"), { target: { value: "Writes things" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "New team" }));
+    expect(sheet.getByText(/It will be in Alpha Project\./)).toBeInTheDocument();
+    expect(sheet.getByRole("button", { name: "Create team" })).toBeDisabled();
+    fireEvent.change(sheet.getByLabelText("Name"), { target: { value: "  Gamma  " } });
+    fireEvent.change(sheet.getByLabelText("Summary"), { target: { value: "Writes things" } });
+    fireEvent.change(sheet.getByLabelText("Description"), { target: { value: "Drafts and edits." } });
+    fireEvent.click(sheet.getByRole("button", { name: "Create team" }));
     await waitFor(() => expect(state.createTeam).toHaveBeenCalledWith(gateway, {
       id: expect.stringMatching(TEAM_ID),
       name: "Gamma",
       summary: "Writes things",
+      description: "Drafts and edits.",
       projectIds: ["project-a"],
     }));
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/manage/teams/t-new/members"));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/manage\/teams\/t-new$/));
+  });
+
+  it("writes nothing when the new team's sheet is cancelled", async () => {
+    renderPage();
+    await rowLink("Alpha team");
+    fireEvent.click(screen.getByRole("button", { name: "New team" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "New team" }));
+    fireEvent.change(sheet.getByLabelText("Name"), { target: { value: "Gamma" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New team" })).not.toBeInTheDocument());
+    expect(state.createTeam).not.toHaveBeenCalled();
   });
 
   it("says none are in this project when other projects have teams", async () => {
@@ -255,12 +307,12 @@ describe("the Teams page follows the project on screen", () => {
     expect(await screen.findByText(/Could not load teams: The teams store is not ready\./)).toBeInTheDocument();
     state.listTeams.mockResolvedValue([team("t-a", "Alpha team")]);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("heading", { name: "Alpha team" })).toBeInTheDocument();
+    expect(await rowLink("Alpha team")).toBeInTheDocument();
   });
 
   it("keeps the teams on screen through a connection blip that takes the scope away", async () => {
     const page = renderPage();
-    await screen.findByRole("heading", { name: "Alpha team" });
+    await rowLink("Alpha team");
     // The blip: the gateway is not connected, and Projects reads as off until the features return,
     // so the list's key moves from the project to every team.
     state.projectsEnabled = false;
@@ -268,8 +320,8 @@ describe("the Teams page follows the project on screen", () => {
     page.rerenderPage();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText("Loading teams...")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Alpha team" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Beta team" })).not.toBeInTheDocument();
+    expect(queryRowLink("Alpha team")).toBeInTheDocument();
+    expect(queryRowLink("Beta team")).not.toBeInTheDocument();
     expect(state.listTeams).toHaveBeenCalledTimes(1);
   });
 
@@ -287,12 +339,12 @@ describe("the Teams page follows the project on screen", () => {
   });
 });
 
-describe("the New team dialog", () => {
+describe("the New team sheet", () => {
   async function openDialog() {
     renderPage();
-    await screen.findByRole("heading", { name: "Alpha team" });
+    await rowLink("Alpha team");
     fireEvent.click(screen.getByRole("button", { name: "New team" }));
-    return within(await screen.findByRole("dialog"));
+    return within(await screen.findByRole("dialog", { name: "New team" }));
   }
 
   it("sends one team id for every submit from one opening, and a new one when it opens again", async () => {
@@ -312,7 +364,7 @@ describe("the New team dialog", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "New team" }));
-    const reopened = within(await screen.findByRole("dialog"));
+    const reopened = within(await screen.findByRole("dialog", { name: "New team" }));
     fireEvent.change(reopened.getByLabelText("Name"), { target: { value: "Gamma" } });
     fireEvent.click(reopened.getByRole("button", { name: "Create team" }));
     await waitFor(() => expect(state.createTeam).toHaveBeenCalledTimes(3));
@@ -320,10 +372,11 @@ describe("the New team dialog", () => {
     expect(sent()[2]).not.toBe(first);
   });
 
-  it("caps the name and the summary at the contract's length", async () => {
+  it("caps the name, the summary and the description at the contract's length", async () => {
     const dialog = await openDialog();
     expect(dialog.getByLabelText("Name")).toHaveAttribute("maxLength", "80");
     expect(dialog.getByLabelText("Summary")).toHaveAttribute("maxLength", "200");
+    expect(dialog.getByLabelText("Description")).toHaveAttribute("maxLength", "4000");
   });
 
   it("keeps both fields' text on a refusal that names the summary, and marks only the summary", async () => {
@@ -338,20 +391,20 @@ describe("the New team dialog", () => {
     expect(summary).toHaveAccessibleDescription(sentence);
     expect(summary).toHaveValue("Writes things");
     expect(dialog.getByLabelText("Name")).toHaveValue("Gamma");
-    expect(dialog.getByLabelText("Name")).not.toHaveAttribute("aria-invalid");
+    expect(dialog.getByLabelText("Name")).toHaveAttribute("aria-invalid", "false");
   });
 
   it.each([
     ["a refusal that names no field", new TeamRefusalError("There is no project project-z.", "project_not_found")],
     ["a dropped frame", new TeamRefusalError("The connection closed.", "UNAVAILABLE", undefined, false)],
-  ])("says %s for the dialog as a whole and marks no field", async (_case, refusal) => {
+  ])("says %s above the buttons and marks no field", async (_case, refusal) => {
     state.createTeam.mockRejectedValue(refusal);
     const dialog = await openDialog();
     fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Gamma" } });
     fireEvent.click(dialog.getByRole("button", { name: "Create team" }));
     expect(await dialog.findByText(refusal.message)).toBeInTheDocument();
-    expect(dialog.getByLabelText("Name")).not.toHaveAttribute("aria-invalid");
-    expect(dialog.getByLabelText("Summary")).not.toHaveAttribute("aria-invalid");
+    expect(dialog.getByLabelText("Name")).toHaveAttribute("aria-invalid", "false");
+    expect(dialog.getByLabelText("Summary")).toHaveAttribute("aria-invalid", "false");
     expect(dialog.getByLabelText("Name")).toHaveValue("Gamma");
   });
 });

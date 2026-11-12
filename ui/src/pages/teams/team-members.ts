@@ -3,7 +3,7 @@ import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-polic
 import type { AgentEntry } from "@/monitors/agents";
 import { TEAM_LIMITS } from "./team-limits";
 
-/** The roles the role field offers. Any other text is allowed too. */
+/** The roles the role control offers by name. Any other text is allowed too, under Other. */
 export const COMMON_ROLES = ["manager", "worker", "specialist"] as const;
 
 /** A role as a person reads it: the common ones capitalised, anything else as written. */
@@ -13,6 +13,33 @@ export function roleLabel(role: string): string {
   return (COMMON_ROLES as readonly string[]).includes(trimmed.toLowerCase())
     ? trimmed[0].toUpperCase() + trimmed.slice(1).toLowerCase()
     : trimmed;
+}
+
+/** The role control's four choices: the three common roles, and Other for any other word. */
+export type RoleChoice = (typeof COMMON_ROLES)[number] | "other";
+
+/**
+ * A stored role as the role control reads it: one of the three, in any case
+ * and with any space round it, chooses that word; anything else is Other with
+ * its text. An empty role is the runtime's default, a worker.
+ */
+export function readRole(stored: string): { choice: RoleChoice; other: string } {
+  const trimmed = stored.trim();
+  if (!trimmed) return { choice: "worker", other: "" };
+  const common = COMMON_ROLES.find((role) => role === trimmed.toLowerCase());
+  return common ? { choice: common, other: "" } : { choice: "other", other: trimmed };
+}
+
+/** What the role control stores: the common role, or the other text as typed, trimmed as the runtime trims it. */
+export function roleValue(choice: RoleChoice, other: string): string {
+  return choice === "other" ? other.trim() : choice;
+}
+
+const NAME_LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
+/** Names as a sentence lists them: "Helper", "Helper and Legal", "Ada, Ben and Cy". */
+export function listNames(names: readonly string[]): string {
+  return NAME_LIST.format(names);
 }
 
 /**

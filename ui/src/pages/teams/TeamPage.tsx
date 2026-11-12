@@ -1,25 +1,26 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
-import { Info, Loader2, MoreHorizontal, Network, SearchX, Trash2 } from "lucide-react";
+import { Info, Loader2, MoreHorizontal, Network, Pencil, SearchX, Trash2 } from "lucide-react";
 
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
+import { ShowMoreClamp } from "@/components/chat/ShowMoreClamp";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { PageBackButton } from "@/components/shell/PageBackButton";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Notice, NoticeText } from "@/components/ui/notice";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGatewayStatus } from "@/gateway/hooks";
-import { teamRefusalCode } from "@/gateway/teamsApi";
+import { teamRefusalCode, type Team } from "@/gateway/teamsApi";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
-import { TeamAbout } from "./TeamAbout";
-import { TeamChart } from "./TeamChart";
-import { TeamMembersTab } from "./TeamMembersTab";
+import { TeamMembers } from "./TeamMembers";
+import { TeamSheet } from "./TeamSheet";
 import { teamRoster } from "./team-members";
 import { useTeamsLiveRefresh } from "./team-queries";
 import { TEAMS_ROUTE, teamPageHref, teamPageTab, type TeamPageTab } from "./team-routes";
@@ -27,15 +28,41 @@ import { TEAM_PAGE_ASSIST_DEFS, teamAssistId } from "./teams-assist";
 import { useTeamDelete } from "./useTeamDelete";
 import { useTeamOnScreen } from "./useTeamOnScreen";
 
-const TAB_LABEL: Record<Exclude<TeamPageTab, "chart">, string> = { members: "Members", projects: "Projects" };
+/** The team's description, read only, and the projects it is in, with the way to change them. */
+function TeamDetails({ team, showProjects, onChangeProjects }: { team: Team; showProjects: boolean; onChangeProjects: () => void }) {
+  const { projects } = useProject();
+  const names = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
+  if (!team.description && !showProjects) return null;
+  return (
+    <div className="space-y-3">
+      {team.description ? (
+        <ShowMoreClamp storeKey={`team-description:${team.id}`}>
+          <p className="whitespace-pre-wrap break-words text-sm text-foreground">{team.description}</p>
+        </ShowMoreClamp>
+      ) : null}
+      {showProjects ? (
+        <div className="flex flex-wrap items-center gap-2" data-team-projects>
+          <span className="text-sm font-medium text-foreground">Projects</span>
+          {team.projectIds.map((id) => (
+            <Badge key={id} variant="secondary" className="font-medium">{names.get(id) ?? id}</Badge>
+          ))}
+          <Button type="button" size="sm" variant="ghost" className="h-11 px-2 text-xs sm:h-7" onClick={onChangeProjects}>
+            Change<span className="sr-only"> the team's projects</span>
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * A team's own page, in the frame of every detail page (FlowDetail, the agent
  * page): the back button and the menu at the top, the team's name as its first
- * tab, which holds the chart and the team's own words; Members and Projects
- * open straight under the menu. Once the team is on screen it stays there:
- * a failed refresh or a connection blip never swaps it for an error or a
- * loading state, which would unmount a field being edited.
+ * tab and Projects beside it. The first tab is the team: its name, summary and
+ * Edit team, its description and projects, then its members with the chart
+ * beside them. Once the team is on screen it stays there: a failed refresh or
+ * a connection blip never swaps it for an error or a loading state, which
+ * would unmount a sheet being typed in.
  */
 export default function TeamPage() {
   const params = useParams<{ teamId: string; tab?: string }>();
@@ -45,19 +72,35 @@ export default function TeamPage() {
   useTeamsLiveRefresh();
   const navigate = useNavigate();
   const { status } = useGatewayStatus();
-  const { enabled: projectsEnabled, selectedProject } = useProject();
+  const { enabled: projectsEnabled, allProjects, selectedProject } = useProject();
   const { scopeReady, team, error, outsideProject } = useTeamOnScreen(teamId);
   const agentsSnapshot = useAgentsMonitor();
   const roster = useMemo(() => teamRoster(agentsSnapshot), [agentsSnapshot]);
   const teamDelete = useTeamDelete({ onDeleted: () => navigate(TEAMS_ROUTE, { replace: true }) });
+  const [editing, setEditing] = useState(false);
 
   // Projects off is read from the gateway's features, which a reconnect clears for a moment: only a
   // connected gateway's answer sends the page off its Projects tab.
   const projectsOff = !projectsEnabled && status === "connected";
   if (!tab || (tab === "projects" && projectsOff)) return <Navigate to={teamPageHref(teamId)} replace />;
 
-  const tabs: TeamPageTab[] = projectsOff ? ["chart", "members"] : ["chart", "members", "projects"];
-  const tabLabel = (value: TeamPageTab) => (value === "chart" ? team?.name ?? "Team" : TAB_LABEL[value]);
+  const tabs: TeamPageTab[] = projectsOff ? ["team"] : ["team", "projects"];
+  const projectName = selectedProject?.name ?? "the selected project";
+  // Checked against the selected project only (operator, 2026-11-12), and only when the team is in it.
+  const checkedIn = projectsEnabled && !allProjects && !outsideProject ? projectName : null;
+  const note = !projectsEnabled ? null : allProjects ? (
+    <p className="text-sm text-muted-foreground">Select a project in the sidebar to see which members are in it.</p>
+  ) : outsideProject ? (
+    <Notice tone="info" accent compact className="w-full" data-team-outside-project>
+      <Info aria-hidden />
+      <NoticeText>This team is not in {projectName}, so its members are not checked against it.</NoticeText>
+      <NoticeEnd>
+        <Button type="button" size="sm" variant="secondary" className="h-11 text-xs sm:h-8" onClick={() => navigate(teamPageHref(teamId, "projects"))}>
+          Projects
+        </Button>
+      </NoticeEnd>
+    </Notice>
+  ) : null;
   const menu: RowAction[] = team ? [{
     key: "delete",
     label: teamDelete.deletingId === team.id ? "Deleting…" : "Delete team",
@@ -89,13 +132,8 @@ export default function TeamPage() {
       ) : undefined}
     >
       {tabs.map((value) => (
-        <ResponsiveTab
-          key={value}
-          active={tab === value}
-          count={value === "members" && team ? team.members.length : undefined}
-          onClick={() => navigate(teamPageHref(teamId, value))}
-        >
-          {tabLabel(value)}
+        <ResponsiveTab key={value} active={tab === value} onClick={() => navigate(teamPageHref(teamId, value))}>
+          {value === "team" ? team?.name ?? "Team" : "Projects"}
         </ResponsiveTab>
       ))}
     </ResponsiveTabHeader>
@@ -105,34 +143,33 @@ export default function TeamPage() {
     <PageShell
       fullBleedHeader
       stickyHeader={stickyHeader}
-      pageHeader={tab === "chart" && team ? (
-        <PageHeader icon={Network} title={team.name} description={team.summary || "No summary yet."} />
+      pageHeader={tab === "team" && team ? (
+        <PageHeader
+          icon={Network}
+          title={team.name}
+          description={team.summary || "No summary yet."}
+          actions={(
+            <Button type="button" size="sm" variant="secondary" className="h-11 gap-1.5 px-3 text-xs sm:h-8" onClick={() => setEditing(true)}>
+              <Pencil aria-hidden className="h-3.5 w-3.5" />
+              Edit team
+            </Button>
+          )}
+        />
       ) : undefined}
     >
-      <div data-assist-surface={`Team > ${tab === "chart" ? "Chart" : TAB_LABEL[tab]}`} className="space-y-4">
+      <div data-assist-surface={tab === "team" ? "Team > Members" : "Team > Projects"} className="space-y-6">
         {team && teamRefusalCode(error) === "team_not_found" ? (
           <Notice tone="warning" accent compact className="w-full">
             <Info aria-hidden />
             <NoticeText>This team has been deleted. What is shown here is how it was.</NoticeText>
           </Notice>
         ) : null}
-        {team && outsideProject ? (
-          <Notice tone="info" accent compact className="w-full" data-team-outside-project>
-            <Info aria-hidden />
-            <NoticeText>
-              This team is not in {selectedProject?.name ?? "the selected project"}, so its members are shown without
-              the project's warnings. Add it to the project on the Projects tab.
-            </NoticeText>
-          </Notice>
-        ) : null}
         {team ? (
-          tab === "chart" ? (
-            <div className="space-y-8">
-              <TeamChart teamId={team.id} members={team.members} roster={roster} label={`${team.name} chart`} />
-              <TeamAbout team={team} />
-            </div>
-          ) : tab === "members" ? (
-            <TeamMembersTab team={team} roster={roster} />
+          tab === "team" ? (
+            <>
+              <TeamDetails team={team} showProjects={projectsEnabled} onChangeProjects={() => navigate(teamPageHref(teamId, "projects"))} />
+              <TeamMembers team={team} roster={roster} project={checkedIn} note={note} />
+            </>
           ) : (
             <EntityProjectsTab entityType="team" entityId={team.id} entityLabel={`team '${team.name}'`} />
           )
@@ -150,6 +187,7 @@ export default function TeamPage() {
           </div>
         )}
       </div>
+      {team ? <TeamSheet open={editing} onOpenChange={setEditing} team={team} /> : null}
       {teamDelete.dialog}
     </PageShell>
   );

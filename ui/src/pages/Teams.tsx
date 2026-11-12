@@ -6,6 +6,7 @@ import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { useProject } from "@/contexts/ProjectContext";
@@ -13,8 +14,9 @@ import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-import { NewTeamDialog } from "./teams/NewTeamDialog";
-import { TeamSection } from "./teams/TeamSection";
+import { cn } from "@/lib/utils";
+import { TeamRow } from "./teams/TeamRow";
+import { TeamSheet } from "./teams/TeamSheet";
 import { teamRoster } from "./teams/team-members";
 import { useTeams, useTeamsLiveRefresh } from "./teams/team-queries";
 import { TEAMS_ASSIST_DEF } from "./teams/teams-assist";
@@ -41,13 +43,15 @@ export default function Teams() {
 }
 
 /**
- * The project on screen narrows the list on the runtime (`teams.list` with
- * `projectId`), the one read that also says which members are in it; All
- * projects, or Projects off, reads every team.
+ * Every team as a row, in the style of the Project page's tables. The project
+ * on screen narrows the list on the runtime (`teams.list` with `projectId`),
+ * the one read that also says which members are in it, so a row can say how
+ * many are not; All projects, or Projects off, reads every team, and in All
+ * projects a row names the team's projects instead.
  */
 function ResolvedTeams() {
   useTeamsLiveRefresh();
-  const { enabled: projectsEnabled, allProjects, selectedProject, scopeProjectId } = useProject();
+  const { enabled: projectsEnabled, allProjects, selectedProject, scopeProjectId, projects } = useProject();
   const createGuard = useProjectActionGuard("create");
   const [creating, setCreating] = useState(false);
   const scoped = useTeams(scopeProjectId);
@@ -57,6 +61,8 @@ function ResolvedTeams() {
   const agentsSnapshot = useAgentsMonitor();
   const roster = useMemo(() => teamRoster(agentsSnapshot), [agentsSnapshot]);
   const teamDelete = useTeamDelete();
+  const projectNamesById = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
+  const checkedIn = scopeProjectId !== undefined ? selectedProject?.name ?? "the selected project" : null;
 
   const description = !projectsEnabled
     ? TEAMS_LEAD
@@ -86,7 +92,7 @@ function ResolvedTeams() {
           description={description}
           titleAction={(
             <AssistExplainButton
-              prompt="Explain what teams are in Player One: what a member's role and title mean, how agents use a team to decide who takes a piece of work, and why the chart is advice rather than a rule."
+              prompt="Explain what teams are in Player One: what a member's role and title mean, how agents use a team to decide who takes a piece of work, and why a team is advice rather than a rule."
               title="Help with teams"
             />
           )}
@@ -94,7 +100,7 @@ function ResolvedTeams() {
         />
       )}
     >
-      <div className="space-y-8" data-assist-surface="Teams">
+      <div data-assist-surface="Teams">
         {scoped.isPending || (scoped.isSuccess && teams.length === 0 && !emptySettled) ? (
           <div role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
             <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
@@ -123,18 +129,22 @@ function ResolvedTeams() {
             />
           )
         ) : (
-          teams.map((team) => (
-            <TeamSection
-              key={team.id}
-              team={team}
-              roster={roster}
-              deleting={teamDelete.deletingId === team.id}
-              onDelete={teamDelete.requestDelete}
-            />
-          ))
+          <ul aria-label="Teams" className={cn(SECTION_LIST_CLASS, "overflow-hidden")}>
+            {teams.map((team) => (
+              <TeamRow
+                key={team.id}
+                team={team}
+                roster={roster}
+                project={checkedIn}
+                projectNames={projectsEnabled && allProjects ? team.projectIds.map((id) => projectNamesById.get(id) ?? id) : null}
+                deleting={teamDelete.deletingId === team.id}
+                onDelete={teamDelete.requestDelete}
+              />
+            ))}
+          </ul>
         )}
       </div>
-      <NewTeamDialog open={creating} onOpenChange={setCreating} />
+      <TeamSheet open={creating} onOpenChange={setCreating} />
       {teamDelete.dialog}
     </PageShell>
   );

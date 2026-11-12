@@ -47,8 +47,9 @@ describe("the ui-teams skill", () => {
       expect(app, route).toContain(`path="${route}"`);
     }
     const tabs = /TEAM_PAGE_TABS = \[([^\]]*)\]/.exec(read("ui/src/pages/teams/team-routes.ts"))?.[1] ?? "";
-    expect(tabs.match(/"(\w+)"/g)?.map((tab) => tab.replaceAll('"', ""))).toEqual(["chart", "members", "projects"]);
-    const named = ["/manage/teams", "/manage/teams/<teamId>/members", "/manage/teams/<teamId>/projects", "/project/manage/team"];
+    // The members are on the team's first tab, at the bare path; Projects is the only other tab.
+    expect(tabs.match(/"(\w+)"/g)?.map((tab) => tab.replaceAll('"', ""))).toEqual(["team", "projects"]);
+    const named = ["/manage/teams", "/manage/teams/<teamId>", "/manage/teams/<teamId>/projects", "/project/manage/team"];
     for (const route of named) {
       expect(skill, route).toContain(`\`${route}\``);
     }
@@ -58,11 +59,11 @@ describe("the ui-teams skill", () => {
 });
 
 describe("the pages that lead to the ui-teams skill", () => {
-  it("every Teams definition on the page names the skill", () => {
+  it("every Teams definition on the page names the skill: the list, the team's first tab and its Projects tab", () => {
     const assist = read("ui/src/pages/teams/teams-assist.ts");
     expect(assist).toContain('const TEAMS_SKILLS = ["ui-teams"];');
     const definitions = assist.match(/^\s+coverage: \{ level:/gm) ?? [];
-    expect(definitions).toHaveLength(4);
+    expect(definitions).toHaveLength(3);
     expect(assist.match(/skills: TEAMS_SKILLS,/g)).toHaveLength(definitions.length);
   });
 

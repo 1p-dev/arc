@@ -1,0 +1,321 @@
+import { forwardRef, useId, useMemo, useState, type ComponentPropsWithoutRef, type MutableRefObject, type ReactNode } from "react";
+import { ChevronDown, Loader2 } from "lucide-react";
+import { useForm } from "react-hook-form";
+import { Link } from "react-router-dom";
+
+import { AgentPicker } from "@/components/AgentPicker";
+import { Button } from "@/components/ui/button";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
+import { TeamRefusalError, type MemberInput, type Team, type TeamMember } from "@/gateway/teamsApi";
+import type { AgentEntry } from "@/monitors/agents";
+import { MemberFace } from "./MemberFace";
+import { RemoveMemberDialog } from "./RemoveMemberDialog";
+import { RoleField, type RoleFields } from "./RoleField";
+import { TeamFormSheet, TeamSheetFoot, type SheetGuard } from "./TeamFormSheet";
+import { reportsToChoices } from "./team-chart";
+import { TEAM_LIMITS } from "./team-limits";
+import { useTeamActions } from "./team-queries";
+import { placeholderAgent, readRole, resolveMemberAgent, roleValue, type TeamRoster } from "./team-members";
+
+type MemberFields = RoleFields & {
+  agentId: string;
+  title: string;
+  reportsTo: string | null;
+  summary: string;
+  description: string;
+};
+
+const NOTES = ["title", "summary", "description"] as const;
+
+/** The picker's "No one" row. Not an agent id: ids never hold a colon. */
+const NO_ONE = "no-one:";
+
+function fieldsOf(member: TeamMember | undefined): MemberFields {
+  const role = readRole(member?.role ?? "");
+  return {
+    agentId: member?.agentId ?? "",
+    roleChoice: role.choice,
+    roleOther: role.other,
+    title: member?.title ?? "",
+    reportsTo: member?.reportsTo ?? null,
+    summary: member?.summary ?? "",
+    description: member?.description ?? "",
+  };
+}
+
+/**
+ * Add member and Edit member, one sheet: the agent (chosen when adding), its
+ * role, title and who it reports to, and its notes, written with one
+ * `teams.member.set` on Save. A new member's place is left to the runtime,
+ * which puts it last. Editing, the foot holds Remove from team, which asks
+ * first; `onRemove` removes and answers whether it did.
+ */
+export function MemberSheet({
+  open,
+  onOpenChange,
+  team,
+  member,
+  roster,
+  choices,
+  onRemove,
+  returnFocus,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  team: Team;
+  /** The member to edit; none adds one. */
+  member?: TeamMember;
+  roster: TeamRoster;
+  /** The agents that may join, for adding. */
+  choices: AgentEntry[];
+  onRemove: (member: TeamMember) => Promise<boolean>;
+  returnFocus?: () => HTMLElement | null | undefined;
+}) {
+  return (
+    <TeamFormSheet open={open} onOpenChange={onOpenChange} surface={member ? "Edit member" : "Add member"} returnFocus={returnFocus}>
+      {(guard) => (
+        <MemberForm
+          team={team}
+          member={member}
+          roster={roster}
+          choices={choices}
+          guard={guard}
+          onDone={() => onOpenChange(false)}
+          onRemove={onRemove}
+        />
+      )}
+    </TeamFormSheet>
+  );
+}
+
+/**
+ * A picker's trigger in the look of a field, named by the label over it and
+ * what it holds. It takes the popover's props and ref, as a trigger must.
+ */
+const PickerTrigger = forwardRef<
+  HTMLButtonElement,
+  ComponentPropsWithoutRef<"button"> & { labelId: string; face?: ReactNode; text: string; muted?: boolean }
+>(({ labelId, face, text, muted, ...props }, ref) => {
+  const valueId = useId();
+  return (
+    <Button
+      ref={ref}
+      type="button"
+      variant="outline"
+      aria-labelledby={`${labelId} ${valueId}`}
+      className="h-10 w-full justify-between gap-2 px-3 font-normal"
+      {...props}
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        {face}
+        <span id={valueId} className={muted ? "truncate text-muted-foreground" : "truncate"}>{text}</span>
+      </span>
+      <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+    </Button>
+  );
+});
+PickerTrigger.displayName = "PickerTrigger";
+
+function MemberForm({
+  team,
+  member,
+  roster,
+  choices,
+  guard,
+  onDone,
+  onRemove,
+}: {
+  team: Team;
+  member?: TeamMember;
+  roster: TeamRoster;
+  choices: AgentEntry[];
+  guard: MutableRefObject<SheetGuard>;
+  onDone: () => void;
+  onRemove: (member: TeamMember) => Promise<boolean>;
+}) {
+  const actions = useTeamActions();
+  const agentLabelId = useId();
+  const reportsLabelId = useId();
+  // What the sheet opened with: only what differs from it is written.
+  const [opened] = useState(() => fieldsOf(member));
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const form = useForm<MemberFields>({ defaultValues: opened });
+  const values = form.watch();
+  const saving = form.formState.isSubmitting;
+
+  const agentId = member?.agentId ?? values.agentId;
+  const role = roleValue(values.roleChoice, values.roleOther);
+  const changes: Omit<MemberInput, "agentId"> = {};
+  // A role read as one of the three and left alone is not written back in that word's case.
+  if (role !== roleValue(opened.roleChoice, opened.roleOther)) changes.role = role;
+  for (const field of NOTES) {
+    if (values[field].trim() !== opened[field].trim()) changes[field] = values[field].trim();
+  }
+  if (values.reportsTo !== opened.reportsTo) changes.reportsTo = values.reportsTo;
+  const changed = Object.keys(changes).length > 0;
+  const canSave = role !== "" && (member ? changed : agentId !== "");
+  guard.current = { dirty: changed || (!member && agentId !== ""), saving: saving || removing };
+
+  const reportsTo = useMemo(
+    () => reportsToChoices(team.members, agentId).map((m) => roster.byId.get(m.agentId) ?? placeholderAgent(m.agentId)),
+    [agentId, roster.byId, team.members],
+  );
+  const agent = member ? resolveMemberAgent(member, roster) : null;
+  const chosen = member ? null : choices.find((entry) => entry.id === values.agentId) ?? null;
+  const reportsToName = values.reportsTo ? roster.byId.get(values.reportsTo)?.name || values.reportsTo : "No one";
+  const reportsToAgent = values.reportsTo ? roster.byId.get(values.reportsTo) : undefined;
+
+  const save = async (fields: MemberFields) => {
+    setRefusal(null);
+    try {
+      if (member) {
+        await actions.setMember(team.id, { agentId: member.agentId, ...changes });
+      } else {
+        const notes: Pick<MemberInput, (typeof NOTES)[number]> = {};
+        for (const field of NOTES) {
+          if (fields[field].trim()) notes[field] = fields[field].trim();
+        }
+        // No position: the runtime puts a new member last, within the highest
+        // position it takes, where one counted here could pass it and be refused.
+        await actions.setMember(team.id, {
+          agentId: fields.agentId,
+          role,
+          ...notes,
+          ...(fields.reportsTo ? { reportsTo: fields.reportsTo } : {}),
+        });
+      }
+      onDone();
+    } catch (cause) {
+      const named = cause instanceof TeamRefusalError ? cause.field : undefined;
+      const field = named === "role" && fields.roleChoice === "other" ? "roleOther" : NOTES.find((name) => name === named);
+      const message = cause instanceof Error ? cause.message : member ? "Could not save the member." : "Could not add the member.";
+      if (field) form.setError(field, { type: "server", message });
+      else setRefusal(message);
+    }
+  };
+
+  const remove = async () => {
+    if (!member) return;
+    setConfirming(false);
+    setRemoving(true);
+    // On success the page closes the sheet; it stays, and can be used again, when the removal fails.
+    if (!(await onRemove(member))) setRemoving(false);
+  };
+
+  const textField = (name: (typeof NOTES)[number], label: string, limit: number, placeholder: string, multiline = false) => (
+    <FormField
+      control={form.control}
+      name={name}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>{label}</FormLabel>
+          <FormControl>
+            {multiline ? (
+              <Textarea {...field} rows={5} maxLength={limit} placeholder={placeholder} />
+            ) : (
+              <Input {...field} maxLength={limit} placeholder={placeholder} autoComplete="off" />
+            )}
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+
+  return (
+    <Form {...form}>
+      <form onSubmit={(event) => void form.handleSubmit(save)(event)} noValidate>
+        <SheetHeader className="pr-8">
+          <SheetTitle>{member ? "Edit member" : "Add member"}</SheetTitle>
+          <SheetDescription>
+            {member ? `What this agent is for in ${team.name}.` : `Choose an agent and say what it is for in ${team.name}.`}
+          </SheetDescription>
+        </SheetHeader>
+        <div className="mt-6 space-y-5">
+          {member && agent ? (
+            <div className="flex items-center gap-3">
+              <MemberFace agent={agent} shape="round" className="h-10 w-10" />
+              <p className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{agent.name}</p>
+              {agent.kind === "agent" ? (
+                <Link to={`/agents/${encodeURIComponent(member.agentId)}`} className="shrink-0 text-sm font-medium text-foreground underline underline-offset-4 hover:text-primary">
+                  Open agent
+                </Link>
+              ) : null}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Label id={agentLabelId}>Agent</Label>
+              <AgentPicker
+                agents={choices}
+                value={values.agentId}
+                onChange={(next) => form.setValue("agentId", next, { shouldDirty: true })}
+                trigger={(
+                  <PickerTrigger
+                    labelId={agentLabelId}
+                    face={chosen ? <MemberFace agent={{ kind: "agent", agent: chosen, name: chosen.name }} shape="round" className="h-5 w-5" /> : undefined}
+                    text={chosen ? chosen.name || chosen.id : "Choose an agent"}
+                    muted={!chosen}
+                  />
+                )}
+              />
+            </div>
+          )}
+          <RoleField />
+          {textField("title", "Title", TEAM_LIMITS.title, "Legal reviewer")}
+          <div className="space-y-2">
+            <Label id={reportsLabelId}>Reports to</Label>
+            <AgentPicker
+              agents={reportsTo}
+              value={values.reportsTo ?? NO_ONE}
+              specialOption={{ value: NO_ONE, label: "No one" }}
+              onChange={(next) => form.setValue("reportsTo", next === NO_ONE ? null : next, { shouldDirty: true })}
+              trigger={(
+                <PickerTrigger
+                  labelId={reportsLabelId}
+                  face={reportsToAgent ? <MemberFace agent={{ kind: "agent", agent: reportsToAgent, name: reportsToName }} shape="round" className="h-5 w-5" /> : undefined}
+                  text={reportsToName}
+                />
+              )}
+            />
+          </div>
+          {textField("summary", "Summary", TEAM_LIMITS.summary, "What it is for in this team, in one line")}
+          {textField("description", "Description", TEAM_LIMITS.description, "When to use it: the work it takes in this team", true)}
+        </div>
+        <TeamSheetFoot
+          refusal={refusal}
+          saving={saving}
+          canSave={canSave && !removing}
+          saveLabel={member ? "Save" : "Add member"}
+          onCancel={onDone}
+          start={member ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              disabled={saving || removing}
+              onClick={() => setConfirming(true)}
+            >
+              {removing ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : null}
+              Remove from team
+            </Button>
+          ) : undefined}
+        />
+      </form>
+      {member && agent ? (
+        <RemoveMemberDialog
+          open={confirming}
+          name={agent.name}
+          teamName={team.name}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => void remove()}
+        />
+      ) : null}
+    </Form>
+  );
+}

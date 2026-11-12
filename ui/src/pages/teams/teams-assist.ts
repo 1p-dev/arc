@@ -26,13 +26,12 @@ export const TEAMS_ASSIST_DEF = defineAssist({
   coverage: { level: "full", notes: TEAMS_NOTE },
   skills: TEAMS_SKILLS,
   summary:
-    "The Teams page: every team in the selected project (or in every project when All projects is on), each drawn " +
-    "as an org chart of its agents' picture cards. A card shows the member's role (manager, worker, specialist or " +
-    "any other word) and its title, under the member it reports to; members who report to no one sit on the top " +
-    "row. A card warns when the agent is not in the project on screen and offers Add to project; a card for an " +
-    "agent that no longer exists says Missing. Right-click a card for Open agent, Edit member and Add to project. " +
-    "Each team has Open, Add member and a menu with Open and Delete team. New team makes a team in the selected " +
-    "project and is unavailable in All projects.",
+    "The Teams page: every team in the selected project (or in every project when All projects is on), one row " +
+    "a team. A row shows the team's name and summary, up to five member faces and the member count, and a warning " +
+    "such as \"2 not in Alpha Project\" when some members' agents are not in the selected project, or \"1 missing\" " +
+    "when an agent no longer exists; in All projects it names the team's projects instead. Pressing a row opens " +
+    "the team; its ... menu, or a right-click, holds Open and Delete team. New team opens a sheet for the name, " +
+    "summary and description, and is unavailable in All projects.",
   panel: {
     title: "Teams",
     placeholder: "Ask about your teams…",
@@ -42,35 +41,27 @@ export const TEAMS_ASSIST_DEF = defineAssist({
     {
       id: "explain-teams",
       label: "What are teams for?",
-      prompt: "Explain what a team is in Player One, what a member's role and title do, and why the chart is only advice.",
+      prompt: "Explain what a team is in Player One, what a member's role and title do, and why a team is only advice.",
     },
   ],
 });
 
 const TEAM_TAB_DEFS: Record<TeamPageTab, SiteAssistDefinition> = {
-  chart: defineAssist({
-    id: "team-chart",
-    title: "Team: Chart",
-    coverage: { level: "full", notes: TEAMS_NOTE },
-    skills: TEAMS_SKILLS,
-    summary:
-      "One team's own page, first tab, labelled with the team's name: its org chart, then About this team, where " +
-      "the name, the one-line summary and the description are edited in place and apply as soon as a field is " +
-      "left. When the team is not in the selected project, a note says so and the member warnings are left out. " +
-      "The menu at the top right holds Delete team.",
-  }),
-  members: defineAssist({
+  team: defineAssist({
     id: "team-members",
     title: "Team: Members",
     coverage: { level: "full", notes: TEAMS_NOTE },
     skills: TEAMS_SKILLS,
     summary:
-      "The team's Members tab. Add member opens the agent picker and adds the chosen agent at once, as a worker; a " +
-      "team holds at most 50. For each member: Role (suggests manager, worker and specialist, takes any text), " +
-      "Title, Reports to (No one, or another member; members below it are not offered, since that would make a " +
-      "loop), Summary and Description, each applied as soon as it is left, with no Save button. A refused change " +
-      "keeps what was typed and shows why under the field. The cross asks before removing a member. A member whose " +
-      "agent is not in the project on screen carries a warning with Add to project.",
+      "One team's own page, first tab, labelled with the team's name. At the top: the name, the summary and Edit " +
+      "team, which opens a sheet for the name, summary and description; then the description and the team's " +
+      "projects with Change, which opens the Projects tab. Then Members: a count (\"4 of 6 in Alpha Project\" with " +
+      "a project selected), Add member, and one row a member with its role, who it reports to, its title and " +
+      "summary. Pressing a row, or a member in the chart beside the list, opens the member's sheet: Role (Manager, " +
+      "Worker, Specialist or Other with any word), Title, Reports to, Summary and Description, written on Save; " +
+      "Cancel writes nothing, and Remove from team asks first. When members' agents are not in the selected " +
+      "project, a notice names them with one button that adds them all, and each such row has Add. The chart is " +
+      "read only and shows who reports to whom.",
   }),
   projects: defineAssist({
     id: "team-projects",
@@ -78,9 +69,10 @@ const TEAM_TAB_DEFS: Record<TeamPageTab, SiteAssistDefinition> = {
     coverage: { level: "full", notes: PROJECTS_NOTE },
     skills: TEAMS_SKILLS,
     summary:
-      "The team's Projects tab: the projects it belongs to, as checkboxes, since a team can be in several. Ticking " +
-      "or clearing one applies at once, and clearing its last project moves it to the Default Project. The team's " +
-      "members need not be in its projects; the chart warns where one is not.",
+      "The team's Projects tab, headed \"Projects this team works in\": the projects it belongs to, as checkboxes, " +
+      "since a team can be in several. Ticking or clearing one applies at once, and clearing its last project " +
+      "moves it to the Default Project. Putting a team in a project does not add its members' agents to it; they " +
+      "are added from the team's first tab.",
   }),
 };
 

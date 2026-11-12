@@ -24,7 +24,7 @@ export function makeTeam(withProjectFacts = true): Team {
     updatedAt: "",
     members: [
       member("lead", { role: "manager", title: "Head of research", position: 0, ...fact(true) }),
-      member("helper", { title: "Fact checker", reportsTo: "lead", position: 1, ...fact(false) }),
+      member("helper", { title: "Fact checker", summary: "Checks each claim", reportsTo: "lead", position: 1, ...fact(false) }),
       member("gone", { role: "specialist", reportsTo: "lead", position: 2, ...fact(true) }),
     ],
     projectIds: ["project-a"],
@@ -70,14 +70,37 @@ export function renderTeamRoutes(path: string, page: ReactElement, list: ReactEl
   return { ...result, rerenderPage: () => result.rerender(tree()) };
 }
 
-export function editorOf(agentId: string): HTMLElement {
-  const editor = document.querySelector<HTMLElement>(`[data-team-member-editor="${agentId}"]`);
-  if (!editor) throw new Error(`no editor for ${agentId}`);
-  return editor;
+/** The projects the selector knows, by name. */
+export const PROJECTS = [
+  { id: "project-a", name: "Alpha Project" },
+  { id: "project-b", name: "Beta Project" },
+];
+
+/** A member's row on the team's page. */
+export function rowOf(agentId: string): HTMLElement {
+  const row = document.querySelector<HTMLElement>(`[data-team-member-row="${agentId}"]`);
+  if (!row) throw new Error(`no row for ${agentId}`);
+  return row;
 }
 
-export function cardOf(agentId: string): HTMLElement {
-  const card = document.querySelector<HTMLElement>(`[data-team-member="${agentId}"]`);
-  if (!card) throw new Error(`no card for ${agentId}`);
-  return card;
+/** The control on a member's row that opens its sheet. */
+export function openerOf(agentId: string): HTMLElement {
+  const opener = rowOf(agentId).querySelector<HTMLElement>("[data-member-open]");
+  if (!opener) throw new Error(`no open control for ${agentId}`);
+  return opener;
+}
+
+/** A member in the chart. */
+export function nodeOf(agentId: string): HTMLElement {
+  const node = document.querySelector<HTMLElement>(`[data-team-chart-node="${agentId}"]`);
+  if (!node) throw new Error(`no chart node for ${agentId}`);
+  return node;
+}
+
+/** The agent picker's popover that is open. */
+export function openPicker(): HTMLElement {
+  const search = document.querySelector<HTMLElement>('input[aria-label="Search agents"]');
+  const picker = search?.closest<HTMLElement>('[role="dialog"]');
+  if (!picker) throw new Error("no agent picker open");
+  return picker;
 }
