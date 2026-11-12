@@ -1,37 +1,63 @@
-import { describe, expect, it } from "vitest";
-import plugin from "./index.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { providerAccessStatus } = vi.hoisted(() => ({ providerAccessStatus: vi.fn() }));
+
+vi.mock("player-one/plugin-sdk/provider-auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/provider-auth")>()),
+  providerAccessStatus,
+}));
+
+type ToolFactory = (ctx: { config?: unknown }) => Array<{ name: string }> | null;
+
+async function register() {
+  const { default: plugin } = await import("./index.js");
+  const registrations = {
+    webSearchProviders: [] as Array<Record<string, unknown>>,
+    tools: [] as Array<{ factory: ToolFactory; names?: string[] }>,
+  };
+  plugin.register({
+    registerWebSearchProvider(provider: Record<string, unknown>) {
+      registrations.webSearchProviders.push(provider);
+    },
+    registerTool(factory: ToolFactory, opts?: { names?: string[] }) {
+      registrations.tools.push({ factory, names: opts?.names });
+    },
+    config: {},
+  } as never);
+  return { plugin, registrations };
+}
 
 describe("tavily plugin", () => {
-  it("registers web search provider and two tools", () => {
-    const registrations: {
-      webSearchProviders: unknown[];
-      tools: unknown[];
-    } = { webSearchProviders: [], tools: [] };
+  beforeEach(() => {
+    vi.resetModules();
+    providerAccessStatus.mockReset();
+  });
 
-    const mockApi = {
-      registerWebSearchProvider(provider: unknown) {
-        registrations.webSearchProviders.push(provider);
-      },
-      registerTool(tool: unknown) {
-        registrations.tools.push(tool);
-      },
-      config: {},
-    };
-
-    plugin.register(mockApi as never);
+  it("registers the web search provider on the Tavily connection, and its two tools as one factory", async () => {
+    const { plugin, registrations } = await register();
 
     expect(plugin.id).toBe("tavily");
     expect(plugin.name).toBe("Tavily Plugin");
     expect(registrations.webSearchProviders).toHaveLength(1);
-    expect(registrations.tools).toHaveLength(2);
+    expect(registrations.webSearchProviders[0]).toMatchObject({
+      id: "tavily",
+      autoDetectOrder: 70,
+      connection: "tavily",
+    });
+    expect(registrations.tools).toHaveLength(1);
+    expect(registrations.tools[0]?.names).toEqual(["tavily_search", "tavily_extract"]);
+  });
 
-    const provider = registrations.webSearchProviders[0] as Record<string, unknown>;
-    expect(provider.id).toBe("tavily");
-    expect(provider.autoDetectOrder).toBe(70);
-    expect(provider.envVars).toEqual(["TAVILY_API_KEY"]);
+  it("shows an agent the tools only while the Tavily connection can serve", async () => {
+    const { registrations } = await register();
+    const factory = registrations.tools[0]?.factory;
+    const config = { tools: {} };
 
-    const toolNames = registrations.tools.map((t) => (t as Record<string, unknown>).name);
-    expect(toolNames).toContain("tavily_search");
-    expect(toolNames).toContain("tavily_extract");
+    providerAccessStatus.mockReturnValue({ ok: false, provider: "tavily", reason: "not-connected" });
+    expect(factory?.({ config })).toBeNull();
+    expect(providerAccessStatus).toHaveBeenCalledWith({ provider: "tavily", cfg: config });
+
+    providerAccessStatus.mockReturnValue({ ok: true, provider: "tavily", profileId: "tavily:default" });
+    expect(factory?.({ config })?.map((tool) => tool.name)).toEqual(["tavily_search", "tavily_extract"]);
   });
 });

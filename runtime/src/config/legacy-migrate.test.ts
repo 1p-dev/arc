@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { migrateLegacyConfig } from "./legacy-migrate.js";
 import { WHISPER_BASE_AUDIO_MODEL } from "./legacy-migrate.test-helpers.js";
 import { findLegacyConfigIssues } from "./legacy.js";
+import { RETIRED_WEB_SEARCH_KEY_PATHS } from "./retired-web-search-keys.js";
 
 describe("legacy migrate audio transcription", () => {
   it("moves routing.transcribeAudio into tools.media.audio.models", () => {
@@ -183,6 +184,114 @@ describe("legacy migrate retired memory search provider settings", () => {
       agents: { defaults: { memorySearch: { provider: "gemini", remote: { batch: { enabled: false } } } } },
     });
     expect(res.changes.filter((change) => change.includes("memorySearch"))).toEqual([]);
+  });
+});
+
+describe("legacy migrate retired web search provider settings", () => {
+  // Inert fixture values, never real keys.
+  const STALE_KEY = "fixture-stale-search-key"; // secret-scan-ok: inert fixture
+  const VAULT_REF = { source: "vault", provider: "player-one", id: "fixture-search-item" } as const;
+  const NOTE = "web search runs on its provider's connection (Providers page)";
+
+  it("removes the shared slot and a legacy block's key and endpoint, and keeps the settings that move to the plugin", () => {
+    const res = migrateLegacyConfig({
+      tools: {
+        web: {
+          search: {
+            provider: "gemini",
+            apiKey: STALE_KEY,
+            gemini: { apiKey: VAULT_REF, baseUrl: "https://proxy.example/v1beta", model: "gemini-2.5-flash" },
+            kimi: { apiKey: STALE_KEY, mode: "basic" },
+            perplexity: { apiKey: STALE_KEY, baseUrl: "https://proxy.example", model: "sonar" },
+          },
+          fetch: { firecrawl: { apiKey: STALE_KEY, baseUrl: "https://proxy.example", onlyMainContent: false } },
+        },
+      },
+    });
+
+    expect(res.config?.tools?.web?.search).toEqual({ provider: "gemini" });
+    expect(res.config?.tools?.web?.fetch).toEqual({ firecrawl: { onlyMainContent: false } });
+    expect(res.config?.plugins?.entries?.google?.config).toEqual({ webSearch: { model: "gemini-2.5-flash" } });
+    expect(res.config?.plugins?.entries?.moonshot?.config).toEqual({ webSearch: { mode: "basic" } });
+    expect(res.config?.plugins?.entries?.perplexity).toBeUndefined();
+    expect(res.changes).toEqual(
+      expect.arrayContaining([
+        `Removed retired tools.web.search.apiKey: ${NOTE}.`,
+        `Removed retired tools.web.search.gemini.apiKey: ${NOTE}.`,
+        `Removed retired tools.web.search.gemini.baseUrl: ${NOTE}.`,
+        `Removed retired tools.web.search.kimi.apiKey: ${NOTE}.`,
+        `Removed retired tools.web.search.perplexity.apiKey: ${NOTE}.`,
+        `Removed retired tools.web.search.perplexity.baseUrl: ${NOTE}.`,
+        `Removed retired tools.web.search.perplexity.model: ${NOTE}.`,
+        `Removed retired tools.web.fetch.firecrawl.apiKey: ${NOTE}.`,
+        `Removed retired tools.web.fetch.firecrawl.baseUrl: ${NOTE}.`,
+      ]),
+    );
+    // Names only: no value reaches the change log the boot prints.
+    const log = res.changes.join("\n");
+    expect(log).not.toContain(STALE_KEY);
+    expect(log).not.toContain("fixture-search-item");
+    expect(log).not.toContain("proxy.example");
+    expect(JSON.stringify(res.config)).not.toContain(STALE_KEY);
+    expect(JSON.stringify(res.config)).not.toContain("fixture-search-item");
+  });
+
+  it("removes a search plugin's key, endpoint and Perplexity model, and the webSearch block they leave empty", () => {
+    const res = migrateLegacyConfig({
+      plugins: {
+        entries: {
+          brave: { enabled: true, config: { webSearch: { apiKey: VAULT_REF, mode: "llm-context" } } },
+          tavily: { enabled: true, config: { webSearch: { apiKey: STALE_KEY, baseUrl: "https://proxy.example" } } },
+          perplexity: { config: { webSearch: { apiKey: VAULT_REF, model: "perplexity/sonar-pro" } } },
+          exa: { config: { webSearch: { apiKey: STALE_KEY } } },
+        },
+      },
+    });
+
+    expect(res.config?.plugins?.entries?.brave).toEqual({
+      enabled: true,
+      config: { webSearch: { mode: "llm-context" } },
+    });
+    expect(res.config?.plugins?.entries?.tavily).toEqual({ enabled: true, config: {} });
+    expect(res.config?.plugins?.entries?.perplexity?.config).toEqual({});
+    expect(res.changes).toEqual(
+      expect.arrayContaining([
+        `Removed retired plugins.entries.brave.config.webSearch.apiKey: ${NOTE}.`,
+        `Removed retired plugins.entries.tavily.config.webSearch.apiKey: ${NOTE}.`,
+        `Removed retired plugins.entries.tavily.config.webSearch.baseUrl: ${NOTE}.`,
+        `Removed retired plugins.entries.perplexity.config.webSearch.apiKey: ${NOTE}.`,
+        `Removed retired plugins.entries.perplexity.config.webSearch.model: ${NOTE}.`,
+        `Removed retired plugins.entries.exa.config.webSearch.apiKey: ${NOTE}.`,
+      ]),
+    );
+    expect(res.changes.join("\n")).not.toContain(STALE_KEY);
+    expect(JSON.stringify(res.config)).not.toContain("fixture-search-item");
+  });
+
+  it("is flagged on load at each retired path, so the boot runs the migration, and not flagged once it has", () => {
+    const stored = {
+      tools: { web: { search: { gemini: { apiKey: STALE_KEY } }, fetch: { firecrawl: { baseUrl: "https://x" } } } },
+      plugins: { entries: { xai: { config: { webSearch: { apiKey: VAULT_REF } } } } },
+    };
+    expect(findLegacyConfigIssues(stored).map((issue) => issue.path)).toEqual(
+      expect.arrayContaining([
+        "tools.web.search.gemini.apiKey",
+        "tools.web.fetch.firecrawl.baseUrl",
+        "plugins.entries.xai.config.webSearch.apiKey",
+      ]),
+    );
+    const migrated = migrateLegacyConfig(stored).config;
+    expect(
+      findLegacyConfigIssues(migrated).filter((issue) => RETIRED_WEB_SEARCH_KEY_PATHS.includes(issue.path)),
+    ).toEqual([]);
+  });
+
+  it("changes nothing when no retired setting is there", () => {
+    const res = migrateLegacyConfig({
+      tools: { web: { search: { provider: "brave", maxResults: 5 }, fetch: { firecrawl: { enabled: false } } } },
+      plugins: { entries: { brave: { config: { webSearch: { mode: "web" } } } } },
+    });
+    expect(res.changes.filter((change) => change.includes("retired"))).toEqual([]);
   });
 });
 

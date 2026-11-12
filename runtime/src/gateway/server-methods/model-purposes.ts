@@ -37,13 +37,8 @@ import { listManagedInfrastructureProviders } from "../../media-understanding/re
 import { resolveModelEntries } from "../../media-understanding/resolve.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import { embeddingCatalogueProvider, MEMORY_REMOTE_EMBEDDING_PROVIDERS } from "../../memory/embedding-catalogue.js";
-import { getActiveRuntimeWebToolsMetadata } from "../../secrets/runtime.js";
 import { listVoiceCredentials } from "../../voice/credentials.js";
-import {
-  hasWebSearchProviderCredential,
-  listWebSearchProviders,
-  resolveWebSearchProviderId,
-} from "../../web-search/runtime.js";
+import { listWebSearchProviders, resolveWebSearchProviderId } from "../../web-search/runtime.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -111,7 +106,7 @@ export type PurposeRow = {
 export type PurposeUnusableReason =
   /** No account for the provider at all. */
   | "not-connected"
-  /** The provider is connected, but this use reads a key of its own (a voice key, a web-search key). */
+  /** The provider is connected, but this use reads a key of its own (a voice key, until voice runs on the connection). */
   | "no-key"
   /** The operator switched the provider, or every account it has, off on the Providers page, and this use honours that. */
   | "switched-off"
@@ -240,11 +235,8 @@ function productionDeps(): ModelPurposesDeps {
       }
     },
     webSearchProviders: (config) => listWebSearchProviders({ config }),
+    // "Auto" is decided live, on the connections as they are now (web-search/runtime.ts).
     activeWebSearchProvider: (config) => {
-      const selected = getActiveRuntimeWebToolsMetadata()?.search.selectedProvider;
-      if (selected) {
-        return selected;
-      }
       try {
         return resolveWebSearchProviderId({ config, search: config.tools?.web?.search }) || undefined;
       } catch {
@@ -574,31 +566,26 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       : {}),
   };
 
-  // Web search: every search provider; those that run a model carry the catalogue's row.
+  // Web search: every search provider, each on its provider's connection (plan
+  // one-provider-connection, phase 4), so it is usable exactly when the provider
+  // access seam says that connection serves; those that run a model carry the
+  // catalogue's row. A keyless provider (DuckDuckGo) has no account, so no kind.
   const search = cfg.tools?.web?.search as Record<string, unknown> | undefined;
   const configuredSearch = typeof search?.provider === "string" ? search.provider.trim().toLowerCase() : "";
   const webSearch: PurposeAnswer = {
     providers: deps.webSearchProviders(cfg).map((plugin) => {
-      const runsModel = curatedDefaultFor(plugin.pluginId, "web-search") !== undefined;
-      const credential = hasWebSearchProviderCredential(plugin, cfg);
-      // A provider connected for chat still needs a search key of its own, unless
-      // its search runs on the connected account (Kimi: the Kimi API account),
-      // which the credential check counts. Such an account makes the provider
-      // ready here; it never makes it the active one (see resolveWebSearchProviderId).
-      const usable = credential
-        ? { usable: true }
-        : {
-            usable: false,
-            reason: (deps.hasProviderAuth(plugin.pluginId) ? "no-key" : "not-connected") as PurposeUnusableReason,
-          };
-      if (!runsModel) {
-        // A search service that needs no key has no account at all, so no kind.
-        const keyKind = plugin.requiresCredential === false ? {} : ownKeyKind(plugin.pluginId);
-        return { provider: plugin.id, label: plugin.label, rows: [], ...usable, ...keyKind };
+      const connection = plugin.connection;
+      const usable = connection ? deps.connectionAccess(connection) : { usable: true };
+      const kind = connection ? accountsKind(connection) : {};
+      if (!connection || curatedDefaultFor(connection, "web-search") === undefined) {
+        // Named by the provider whose connection it runs on (`moonshot` for Kimi, whose
+        // search id is also the Kimi Code provider's), with its search id as the setting.
+        const settingId = connection && plugin.id !== connection ? { settingId: plugin.id } : {};
+        return { provider: connection ?? plugin.id, label: plugin.label, rows: [], ...settingId, ...usable, ...kind };
       }
-      const base = entry("web-search", plugin.pluginId, usable, {
-        ...(plugin.id === plugin.pluginId ? {} : { settingId: plugin.id }),
-        ...ownKeyKind(plugin.pluginId),
+      const base = entry("web-search", connection, usable, {
+        ...(plugin.id === connection ? {} : { settingId: plugin.id }),
+        ...kind,
       });
       const scoped = search?.[plugin.id] as { model?: unknown } | undefined;
       const pluginConfig = resolveProviderWebSearchPluginConfig(cfg, plugin.pluginId);

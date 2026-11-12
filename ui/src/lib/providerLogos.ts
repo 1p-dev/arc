@@ -52,6 +52,12 @@ export const PROVIDERS_WITHOUT_LOGO: Readonly<Record<string, string>> = {
   "amazon-bedrock": "AWS's terms do not cover its marks in a product interface",
   "copilot-proxy": "the operator's own local proxy, with no brand of its own",
   "player-one-dev-fake": "a development fixture",
+  // The search-only providers web search runs on: none has a mark cleared for
+  // use in the product yet, so their connect cards show initials.
+  brave: "no Brave Search mark cleared for use in the product yet",
+  exa: "no Exa mark cleared for use in the product yet",
+  tavily: "no Tavily mark cleared for use in the product yet",
+  firecrawl: "no Firecrawl mark cleared for use in the product yet",
 };
 
 export const PROVIDER_LOGOS: Record<string, ProviderLogoAsset> = {

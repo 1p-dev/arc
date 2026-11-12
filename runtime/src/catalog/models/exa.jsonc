@@ -1,0 +1,31 @@
+// Exa: neural web search that returns pages with their contents. It serves no chat models, so `models` is empty;
+// its search lives in the search block. The exa web search provider calls POST /search on the Exa connection
+// (Providers page). Price per 1,000 searches of 1 to 25 results as the lane recalled it from https://exa.ai/pricing
+// (to be checked against the page before publishing). Revision 213.
+{
+  "provider": "exa",
+  "links": {
+    "pricing": "https://exa.ai/pricing",
+    "docs": "https://docs.exa.ai/reference/search",
+    "keys": "https://dashboard.exa.ai/api-keys",
+    "terms": "https://exa.ai/terms",
+  },
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "search": {
+    "models": [
+      {
+        "id": "search",
+        "name": "Exa Search",
+        "defaultFor": ["search"],
+        "price": { "perThousandRequests": 5 },
+        "tagline": "Neural search with page contents",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+}

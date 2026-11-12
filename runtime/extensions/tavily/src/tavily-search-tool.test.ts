@@ -1,31 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { runTavilySearch } = vi.hoisted(() => ({
-  runTavilySearch: vi.fn(async (params: Record<string, unknown>) => ({
-    ok: true,
-    params,
-  })),
+const { runTavilySearch, resolveWebToolConnection } = vi.hoisted(() => ({
+  runTavilySearch: vi.fn(async (params: Record<string, unknown>) => ({ ok: true, params })),
+  resolveWebToolConnection: vi.fn(),
 }));
 
-vi.mock("./tavily-client.js", () => ({
-  runTavilySearch,
+vi.mock("./tavily-client.js", () => ({ runTavilySearch }));
+vi.mock("player-one/plugin-sdk/provider-web-search", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/provider-web-search")>()),
+  resolveWebToolConnection,
 }));
 
-describe("tavily search tool", () => {
+const CONNECTION = { apiKey: "fixture-tavily-connection-key" }; // secret-scan-ok: inert fixture
+const CONFIG = { tools: { web: { search: { provider: "tavily" } } } };
+
+describe("tavily_search", () => {
   beforeEach(() => {
     vi.resetModules();
-    runTavilySearch.mockReset();
-    runTavilySearch.mockImplementation(async (params: Record<string, unknown>) => ({
-      ok: true,
-      params,
-    }));
+    runTavilySearch.mockClear();
+    resolveWebToolConnection.mockReset();
+    resolveWebToolConnection.mockResolvedValue({ ok: true, connection: CONNECTION });
   });
 
-  it("normalizes optional parameters before invoking Tavily", async () => {
+  it("reads the Tavily connection when it runs and normalizes optional parameters before invoking Tavily", async () => {
     const { createTavilySearchTool } = await import("./tavily-search-tool.js");
-    const tool = createTavilySearchTool({
-      config: { env: "test" },
-    } as never);
+    const tool = createTavilySearchTool({ config: CONFIG });
 
     const result = await tool.execute("call-1", {
       query: "best docs",
@@ -38,8 +37,13 @@ describe("tavily search tool", () => {
       exclude_domains: ["bad.example", ""],
     });
 
+    expect(resolveWebToolConnection).toHaveBeenCalledWith({
+      tool: "tavily_search",
+      provider: "tavily",
+      config: CONFIG,
+    });
     expect(runTavilySearch).toHaveBeenCalledWith({
-      cfg: { env: "test" },
+      connection: CONNECTION,
       query: "best docs",
       searchDepth: "advanced",
       topic: "news",
@@ -49,48 +53,33 @@ describe("tavily search tool", () => {
       includeDomains: ["docs.example.com", "example.com"],
       excludeDomains: ["bad.example"],
     });
-    expect(result).toMatchObject({
-      details: {
-        ok: true,
-        params: {
-          cfg: { env: "test" },
-          query: "best docs",
-          searchDepth: "advanced",
-          topic: "news",
-          maxResults: 5,
-          includeAnswer: true,
-          timeRange: "week",
-          includeDomains: ["docs.example.com", "example.com"],
-          excludeDomains: ["bad.example"],
-        },
-      },
-    });
-    expect(result.content[0]).toMatchObject({
-      type: "text",
-    });
+    expect(result.content[0]).toMatchObject({ type: "text" });
   });
 
-  it("requires a query and drops empty domain arrays", async () => {
+  it("drops empty domain arrays", async () => {
     const { createTavilySearchTool } = await import("./tavily-search-tool.js");
-    const tool = createTavilySearchTool({
-      config: { env: "test" },
-    } as never);
+    const tool = createTavilySearchTool({ config: CONFIG });
 
-    await expect(
-      tool.execute("call-2", {
+    await tool.execute("call-2", { query: "simple", include_domains: [""], exclude_domains: [] });
+
+    expect(runTavilySearch).toHaveBeenCalledWith(
+      expect.objectContaining({
         query: "simple",
-        include_domains: [""],
-        exclude_domains: [],
+        includeAnswer: false,
+        includeDomains: undefined,
+        excludeDomains: undefined,
       }),
-    ).resolves.toMatchObject({
-      details: {
-        ok: true,
-        params: {
-          cfg: { env: "test" },
-          query: "simple",
-          includeAnswer: false,
-        },
-      },
-    });
+    );
+  });
+
+  it("answers with the connection's reason, and never calls Tavily, while Tavily is not connected", async () => {
+    const refusal = { error: "provider_not_connected", provider: "tavily", reason: "not-connected", message: "x" };
+    resolveWebToolConnection.mockResolvedValue({ ok: false, reason: "not-connected", result: refusal });
+    const { createTavilySearchTool } = await import("./tavily-search-tool.js");
+
+    const result = await createTavilySearchTool({ config: CONFIG }).execute("call-3", { query: "not connected" });
+
+    expect(runTavilySearch).not.toHaveBeenCalled();
+    expect(result.details).toEqual(refusal);
   });
 });

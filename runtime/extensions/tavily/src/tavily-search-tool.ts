@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { jsonResult, readNumberParam, readStringParam } from "player-one/plugin-sdk/agent-runtime";
-import type { PlayerOnePluginApi } from "player-one/plugin-sdk/plugin-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/plugin-entry";
+import { resolveWebToolConnection } from "player-one/plugin-sdk/provider-web-search";
 import { runTavilySearch } from "./tavily-client.js";
 
 function optionalStringEnum<const T extends readonly string[]>(values: T, options: { description?: string } = {}) {
@@ -51,7 +52,8 @@ const TavilySearchToolSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export function createTavilySearchTool(api: PlayerOnePluginApi) {
+/** The tool runs on the Tavily connection, read when it runs; not connected, it answers why. */
+export function createTavilySearchTool(ctx: { config?: PlayerOneConfig }) {
   return {
     name: "tavily_search",
     label: "Tavily Search",
@@ -72,9 +74,17 @@ export function createTavilySearchTool(api: PlayerOnePluginApi) {
         ? (rawParams.exclude_domains as string[]).filter(Boolean)
         : undefined;
 
+      const resolved = await resolveWebToolConnection({
+        tool: "tavily_search",
+        provider: "tavily",
+        config: ctx.config,
+      });
+      if (!resolved.ok) {
+        return jsonResult(resolved.result);
+      }
       return jsonResult(
         await runTavilySearch({
-          cfg: api.config,
+          connection: resolved.connection,
           query,
           searchDepth,
           topic,

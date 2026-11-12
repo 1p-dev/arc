@@ -1150,15 +1150,13 @@ describe("config cli", () => {
             vaultfile: { source: "file", path: "/tmp/secrets.json", mode: "json" },
           },
         },
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              apiKey: {
-                source: "file",
-                provider: "vaultfile",
-                id: "/providers/search/apiKey",
-              },
+        channels: {
+          discord: {
+            enabled: true,
+            token: {
+              source: "file",
+              provider: "vaultfile",
+              id: "/providers/discord/token",
             },
           },
         } as never,
@@ -1186,15 +1184,13 @@ describe("config cli", () => {
             vaultfile: { source: "file", path: "/tmp/secrets.json", mode: "json" },
           },
         },
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              apiKey: {
-                source: "file",
-                provider: "vaultfile",
-                id: "/providers/search/apiKey",
-              },
+        channels: {
+          discord: {
+            enabled: true,
+            token: {
+              source: "file",
+              provider: "vaultfile",
+              id: "/providers/discord/token",
             },
           },
         } as never,
@@ -1218,7 +1214,7 @@ describe("config cli", () => {
       expect(mockResolveSecretRefValue).toHaveBeenCalledWith(
         expect.objectContaining({
           provider: "vaultfile",
-          id: "/providers/search/apiKey",
+          id: "/providers/discord/token",
         }),
         expect.any(Object),
       );

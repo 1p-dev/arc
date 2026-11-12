@@ -1,6 +1,7 @@
 import { playerOneStatePath } from "../canon/paths.js";
 import { agentFilesEnabled, listAgentEntryFiles } from "../config/agent-files.js";
 import { retiredMemorySearchSettingsInConfig } from "../config/retired-memory-search-keys.js";
+import { retiredWebSearchKeysIn } from "../config/retired-web-search-keys.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { readJsonFile, writeJsonAtomic } from "../infra/json-files.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -19,6 +20,8 @@ import { MODEL_PURPOSES, type ModelPurpose } from "./server-methods/model-purpos
 /** Each retired setting's owner, and the feature the setting served. A later phase that retires more adds its reader here. */
 const RETIRED_SETTING_READERS: ReadonlyArray<{ purpose: ModelPurpose; inConfig: (raw: unknown) => string[] }> = [
   { purpose: "embedding", inConfig: retiredMemorySearchSettingsInConfig },
+  // Phase 4: web search's and web fetch's own key and endpoint settings (config/retired-web-search-keys.ts).
+  { purpose: "web-search", inConfig: (raw) => retiredWebSearchKeysIn(raw) },
 ];
 
 /** The retired settings a raw config (`1p.json` as read, before its migration) carries, with the feature each served. */

@@ -365,40 +365,29 @@ describe("runSetupWizard", () => {
   });
 
   it("shows the web search hint at the end of setup", async () => {
-    const prevBraveKey = process.env.BRAVE_API_KEY;
-    delete process.env.BRAVE_API_KEY;
+    const note: WizardPrompter["note"] = vi.fn(async () => {});
+    const prompter = buildWizardPrompter({ note });
+    const runtime = createRuntime();
 
-    try {
-      const note: WizardPrompter["note"] = vi.fn(async () => {});
-      const prompter = buildWizardPrompter({ note });
-      const runtime = createRuntime();
+    await runSetupWizard(
+      {
+        acceptRisk: true,
+        flow: "quickstart",
+        authChoice: "skip",
+        installDaemon: false,
+        skipProviders: true,
+        skipSkills: true,
+        skipSearch: true,
+        skipHealth: true,
+        skipUi: true,
+      },
+      runtime,
+      prompter,
+    );
 
-      await runSetupWizard(
-        {
-          acceptRisk: true,
-          flow: "quickstart",
-          authChoice: "skip",
-          installDaemon: false,
-          skipProviders: true,
-          skipSkills: true,
-          skipSearch: true,
-          skipHealth: true,
-          skipUi: true,
-        },
-        runtime,
-        prompter,
-      );
-
-      const calls = (note as unknown as { mock: { calls: unknown[][] } }).mock.calls;
-      expect(calls.length).toBeGreaterThan(0);
-      expect(calls.some((call) => call?.[1] === "Web search")).toBe(true);
-    } finally {
-      if (prevBraveKey === undefined) {
-        delete process.env.BRAVE_API_KEY;
-      } else {
-        process.env.BRAVE_API_KEY = prevBraveKey;
-      }
-    }
+    const calls = (note as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.some((call) => call?.[1] === "Web search")).toBe(true);
   });
 
   it("prompts for a model during explicit interactive Ollama setup", async () => {

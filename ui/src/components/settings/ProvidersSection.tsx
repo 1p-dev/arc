@@ -256,6 +256,11 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   "kimi-coding": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
   moonshot: { name: "Kimi API", color: "bg-teal-500/10 text-teal-600" },
   "amazon-bedrock": { name: "Amazon Bedrock", color: "bg-orange-500/10 text-orange-600" },
+  // Search-only (no chat models): web search runs on their connection.
+  brave: { name: "Brave Search", color: "bg-orange-500/10 text-orange-600" },
+  exa: { name: "Exa", color: "bg-indigo-500/10 text-indigo-600" },
+  tavily: { name: "Tavily", color: "bg-sky-500/10 text-sky-600" },
+  firecrawl: { name: "Firecrawl", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
 };
 
 /** Map from ProviderInfo.provider to ProviderSetupScreen's ProviderDef id. */

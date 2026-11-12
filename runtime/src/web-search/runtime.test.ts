@@ -1,224 +1,76 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProviderAccessReason } from "../agents/providers/provider-access.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
-import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
-import { hasWebSearchProviderCredential, resolveWebSearchProviderId, runWebSearch } from "./runtime.js";
+import type { PluginWebSearchProviderEntry, WebSearchConnection } from "../plugins/types.js";
+import { resolveWebSearchProviderId, runWebSearch } from "./runtime.js";
 
-type TestPluginWebSearchConfig = {
-  webSearch?: {
-    apiKey?: unknown;
+// The provider access seam, as each test connects it: a provider answers with
+// its reason, or serves with its connection's key and endpoint. Unlisted means
+// not connected.
+const access = vi.hoisted(() => ({ state: new Map<string, ProviderAccessReason | "ok">() }));
+
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/providers/provider-access.js")>();
+  const stateOf = (provider: string) => access.state.get(provider) ?? "not-connected";
+  return {
+    ...actual,
+    providerAccessStatus: ({ provider }: { provider: string }) => {
+      const state = stateOf(provider);
+      return state === "ok"
+        ? { ok: true, provider, profileId: `${provider}:default` }
+        : { ok: false, provider, reason: state };
+    },
+    resolveProviderAccess: async ({ provider }: { provider: string }) => {
+      const state = stateOf(provider);
+      return state === "ok"
+        ? {
+            ok: true,
+            provider,
+            apiKey: `${provider}-connection-key`, // secret-scan-ok: inert fixture or the connection's key passed on
+            baseUrl: `https://${provider}.connection.test/v1`,
+            profileId: `${provider}:default`,
+          } // secret-scan-ok: inert fixture
+        : { ok: false, provider, reason: state };
+    },
   };
-};
-
-describe("web search runtime", () => {
-  afterEach(() => {
-    setActivePluginRegistry(createEmptyPluginRegistry());
-  });
-
-  it("executes searches through the active plugin registry", async () => {
-    const registry = createEmptyPluginRegistry();
-    registry.webSearchProviders.push({
-      pluginId: "custom-search",
-      pluginName: "Custom Search",
-      provider: {
-        id: "custom",
-        label: "Custom Search",
-        hint: "Custom runtime provider",
-        envVars: ["CUSTOM_SEARCH_API_KEY"],
-        placeholder: "custom-...",
-        signupUrl: "https://example.com/signup",
-        credentialPath: "tools.web.search.custom.apiKey",
-        autoDetectOrder: 1,
-        getCredentialValue: () => "configured",
-        setCredentialValue: () => {},
-        createTool: () => ({
-          description: "custom",
-          parameters: {},
-          execute: async (args) => ({ ...args, ok: true }),
-        }),
-      },
-      source: "test",
-    });
-    setActivePluginRegistry(registry);
-
-    await expect(
-      runWebSearch({
-        config: {},
-        args: { query: "hello" },
-      }),
-    ).resolves.toEqual({
-      provider: "custom",
-      result: { query: "hello", ok: true },
-    });
-  });
-
-  it("auto-detects a provider from canonical plugin-owned credentials", async () => {
-    const registry = createEmptyPluginRegistry();
-    registry.webSearchProviders.push({
-      pluginId: "custom-search",
-      pluginName: "Custom Search",
-      provider: {
-        id: "custom",
-        label: "Custom Search",
-        hint: "Custom runtime provider",
-        envVars: ["CUSTOM_SEARCH_API_KEY"],
-        placeholder: "custom-...",
-        signupUrl: "https://example.com/signup",
-        credentialPath: "plugins.entries.custom-search.config.webSearch.apiKey",
-        autoDetectOrder: 1,
-        getCredentialValue: () => undefined,
-        setCredentialValue: () => {},
-        getConfiguredCredentialValue: (config) => {
-          const pluginConfig = config?.plugins?.entries?.["custom-search"]?.config as
-            | TestPluginWebSearchConfig
-            | undefined;
-          return pluginConfig?.webSearch?.apiKey;
-        },
-        setConfiguredCredentialValue: (configTarget, value) => {
-          configTarget.plugins = {
-            ...configTarget.plugins,
-            entries: {
-              ...configTarget.plugins?.entries,
-              "custom-search": {
-                enabled: true,
-                config: { webSearch: { apiKey: value } },
-              },
-            },
-          };
-        },
-        createTool: () => ({
-          description: "custom",
-          parameters: {},
-          execute: async (args) => ({ ...args, ok: true }),
-        }),
-      },
-      source: "test",
-    });
-    setActivePluginRegistry(registry);
-
-    const config: PlayerOneConfig = {
-      plugins: {
-        entries: {
-          "custom-search": {
-            enabled: true,
-            config: {
-              webSearch: {
-                apiKey: "custom-config-key",
-              },
-            },
-          },
-        },
-      },
-    };
-
-    await expect(
-      runWebSearch({
-        config,
-        args: { query: "hello" },
-      }),
-    ).resolves.toEqual({
-      provider: "custom",
-      result: { query: "hello", ok: true },
-    });
-  });
-
-  it("falls back to a keyless provider when no credentials are available", async () => {
-    const registry = createEmptyPluginRegistry();
-    registry.webSearchProviders.push({
-      pluginId: "duckduckgo",
-      pluginName: "DuckDuckGo",
-      provider: {
-        id: "duckduckgo",
-        label: "DuckDuckGo Search (experimental)",
-        hint: "Keyless fallback",
-        requiresCredential: false,
-        envVars: [],
-        placeholder: "(no key needed)",
-        signupUrl: "https://duckduckgo.com/",
-        credentialPath: "",
-        autoDetectOrder: 100,
-        getCredentialValue: () => "duckduckgo-no-key-needed",
-        setCredentialValue: () => {},
-        createTool: () => ({
-          description: "duckduckgo",
-          parameters: {},
-          execute: async (args) => ({ ...args, provider: "duckduckgo" }),
-        }),
-      },
-      source: "test",
-    });
-    setActivePluginRegistry(registry);
-
-    await expect(
-      runWebSearch({
-        config: {},
-        args: { query: "fallback" },
-      }),
-    ).resolves.toEqual({
-      provider: "duckduckgo",
-      result: { query: "fallback", provider: "duckduckgo" },
-    });
-  });
 });
 
-/**
- * A search provider as the bundled ones register: a search key in
- * `tools.web.search.<id>.apiKey` or an environment variable, or, for Kimi, a
- * connected provider account (`hasConnectedAccount`).
- */
-function searchProvider(params: {
-  id: string;
-  pluginId?: string;
-  order: number;
-  keyless?: boolean;
-  account?: () => boolean;
-}): PluginWebSearchProviderEntry {
+type Executed = { provider: string; connection?: WebSearchConnection };
+
+/** A search provider as the bundled ones register; its execute records the connection it was handed. */
+function searchProvider(
+  params: { id: string; connection?: string; order: number },
+  executed: Executed[],
+): PluginWebSearchProviderEntry {
   return {
     id: params.id,
-    pluginId: params.pluginId ?? params.id,
+    pluginId: params.id,
     label: params.id,
     hint: `${params.id} test provider`,
-    ...(params.keyless ? { requiresCredential: false } : {}),
-    envVars: params.keyless ? [] : [`${params.id.toUpperCase()}_TEST_SEARCH_KEY`],
-    placeholder: "...",
-    signupUrl: `https://example.com/${params.id}`,
+    ...(params.connection ? { connection: params.connection } : {}),
     autoDetectOrder: params.order,
-    credentialPath: params.keyless ? "" : `tools.web.search.${params.id}.apiKey`,
-    getCredentialValue: (search) => {
-      const scoped = search?.[params.id];
-      return scoped && typeof scoped === "object" ? (scoped as { apiKey?: unknown }).apiKey : undefined;
-    },
-    setCredentialValue: () => {},
-    ...(params.account ? { hasConnectedAccount: params.account } : {}),
     createTool: () => ({
       description: params.id,
       parameters: {},
-      execute: async (args) => ({ ...args, provider: params.id }),
+      execute: async (args, connection) => {
+        executed.push({ provider: params.id, connection });
+        return { ...args, provider: params.id };
+      },
     }),
   };
 }
 
-// The bundled auto-detect order: Brave 10, Kimi 40, Perplexity 50, DuckDuckGo 100.
-function bundledLikeProviders(kimiAccount: () => boolean): PluginWebSearchProviderEntry[] {
+// The bundled auto-detect order: Brave 10, Gemini 20, Kimi 40, Perplexity 50, DuckDuckGo 100.
+function bundledLikeProviders(executed: Executed[]): PluginWebSearchProviderEntry[] {
   return [
-    searchProvider({ id: "brave", order: 10 }),
-    searchProvider({ id: "kimi", pluginId: "moonshot", order: 40, account: kimiAccount }),
-    searchProvider({ id: "perplexity", order: 50 }),
-    searchProvider({ id: "duckduckgo", order: 100, keyless: true }),
+    searchProvider({ id: "brave", connection: "brave", order: 10 }, executed),
+    searchProvider({ id: "gemini", connection: "google", order: 20 }, executed),
+    searchProvider({ id: "kimi", connection: "moonshot", order: 40 }, executed),
+    searchProvider({ id: "perplexity", connection: "perplexity", order: 50 }, executed),
+    searchProvider({ id: "duckduckgo", order: 100 }, executed),
   ];
-}
-
-function kimiOf(providers: PluginWebSearchProviderEntry[]): PluginWebSearchProviderEntry {
-  const kimi = providers.find((provider) => provider.id === "kimi");
-  if (!kimi) {
-    throw new Error("no kimi provider");
-  }
-  return kimi;
-}
-
-function searchConfig(search: Record<string, unknown>): PlayerOneConfig {
-  return { tools: { web: { search } } } as PlayerOneConfig;
 }
 
 /** Registers `providers` as the active plugin registry, as the gateway loads them. */
@@ -235,65 +87,117 @@ function activate(providers: PluginWebSearchProviderEntry[]): void {
   setActivePluginRegistry(registry);
 }
 
-// Operator ruling: a connected account makes its provider keyed (Settings shows
-// it ready) but never picks it, so connecting an account for chat cannot switch
-// search to a paid provider.
-describe("web search: a connected provider account as a search key (#850)", () => {
+function searchConfig(search: Record<string, unknown>): PlayerOneConfig {
+  return { tools: { web: { search } } } as PlayerOneConfig;
+}
+
+describe("web search runs on its provider's connection", () => {
+  let executed: Executed[];
+
+  beforeEach(() => {
+    executed = [];
+    access.state.clear();
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
     setActivePluginRegistry(createEmptyPluginRegistry());
   });
 
-  it("with only a Kimi API account and no search config, Kimi is keyed but auto-detect still picks the keyless provider", async () => {
-    const providers = bundledLikeProviders(() => true);
-
-    expect(hasWebSearchProviderCredential(kimiOf(providers), {})).toBe(true);
-    expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("duckduckgo");
-
+  it("auto picks the first connected provider in auto-detect order and hands it that connection", async () => {
+    access.state.set("moonshot", "ok");
+    access.state.set("perplexity", "ok");
+    const providers = bundledLikeProviders(executed);
     activate(providers);
-    await expect(runWebSearch({ config: {}, args: { query: "account only" } })).resolves.toEqual({
-      provider: "duckduckgo",
-      result: { query: "account only", provider: "duckduckgo" },
-    });
-  });
 
-  it("with the account and provider kimi configured, the search runs on Kimi with no search key", async () => {
-    const providers = bundledLikeProviders(() => true);
-    const chosen = searchConfig({ provider: "kimi" });
-
-    expect(resolveWebSearchProviderId({ config: chosen, search: chosen.tools?.web?.search, providers })).toBe("kimi");
-
-    activate(providers);
-    await expect(runWebSearch({ config: chosen, args: { query: "configured kimi" } })).resolves.toEqual({
+    expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("kimi");
+    await expect(runWebSearch({ config: {}, args: { query: "first connected" } })).resolves.toEqual({
       provider: "kimi",
-      result: { query: "configured kimi", provider: "kimi" },
+      result: { query: "first connected", provider: "kimi" },
     });
+    expect(executed).toEqual([
+      {
+        provider: "kimi",
+        connection: { apiKey: "moonshot-connection-key", baseUrl: "https://moonshot.connection.test/v1" }, // secret-scan-ok: inert fixture
+      },
+    ]);
   });
 
-  it("an explicit search key is still auto-detected, in auto-detect order", () => {
-    const providers = bundledLikeProviders(() => true);
-    const keyed = searchConfig({ perplexity: { apiKey: "pplx-config-key" } }); // pragma: allowlist secret // secret-scan-ok
+  it.each(["switched-off", "unavailable", "needs-api-key", "not-connected"] as const)(
+    "auto skips a provider whose connection is %s",
+    (reason) => {
+      access.state.set("brave", reason);
+      access.state.set("google", "ok");
+      expect(resolveWebSearchProviderId({ config: {}, providers: bundledLikeProviders(executed) })).toBe("gemini");
+    },
+  );
 
-    expect(resolveWebSearchProviderId({ config: keyed, search: keyed.tools?.web?.search, providers })).toBe(
-      "perplexity",
-    );
+  it("with none connected, auto searches on DuckDuckGo and its answer says no search provider is connected", async () => {
+    activate(bundledLikeProviders(executed));
 
-    vi.stubEnv("PERPLEXITY_TEST_SEARCH_KEY", "pplx-env-key"); // pragma: allowlist secret
-    expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("perplexity");
+    const { provider, result } = await runWebSearch({ config: {}, args: { query: "nothing connected" } });
+
+    expect(provider).toBe("duckduckgo");
+    expect(result).toMatchObject({ query: "nothing connected", provider: "duckduckgo" });
+    expect(String(result.notice)).toContain("No search provider is connected");
+    expect(String(result.notice)).toContain("Providers page");
+    expect(executed).toEqual([{ provider: "duckduckgo", connection: undefined }]);
   });
 
-  it("with no account and no key, Kimi has no key and the keyless provider is picked", () => {
-    const providers = bundledLikeProviders(() => false);
-
-    expect(hasWebSearchProviderCredential(kimiOf(providers), {})).toBe(false);
-    expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("duckduckgo");
-  });
-
-  it("an account check that throws counts as no account", () => {
-    const providers = bundledLikeProviders(() => {
-      throw new Error("auth store unreadable");
+  it("an environment key or a config key never makes a provider usable", () => {
+    vi.stubEnv("BRAVE_API_KEY", "fixture-brave-environment-key"); // secret-scan-ok: inert fixture
+    const keyed = searchConfig({
+      apiKey: "fixture-brave-config-key", // secret-scan-ok: inert fixture
+      brave: { apiKey: "fixture-brave-config-key" }, // secret-scan-ok: inert fixture
+      perplexity: { apiKey: "fixture-pplx-config-key" }, // secret-scan-ok: inert fixture
     });
 
-    expect(hasWebSearchProviderCredential(kimiOf(providers), {})).toBe(false);
+    expect(
+      resolveWebSearchProviderId({
+        config: keyed,
+        search: keyed.tools?.web?.search,
+        providers: bundledLikeProviders(executed),
+      }),
+    ).toBe("duckduckgo");
+  });
+
+  it("a configured provider that is not connected answers with the reason and is never called", async () => {
+    activate(bundledLikeProviders(executed));
+    const chosen = searchConfig({ provider: "brave" });
+
+    const { provider, result } = await runWebSearch({ config: chosen, args: { query: "configured brave" } });
+
+    expect(provider).toBe("brave");
+    expect(result).toMatchObject({ error: "provider_not_connected", reason: "not-connected", provider: "brave" });
+    expect(String(result.message)).toContain("web_search (brave) cannot run");
+    expect(executed).toEqual([]);
+  });
+
+  it.each([
+    ["not-connected", "provider_not_connected"],
+    ["switched-off", "provider_switched_off"],
+    ["unavailable", "provider_unavailable"],
+    ["needs-api-key", "provider_needs_api_key"],
+  ] as const)("a configured provider whose connection is %s answers %s", async (reason, code) => {
+    access.state.set("google", reason);
+    activate(bundledLikeProviders(executed));
+
+    const { result } = await runWebSearch({ config: searchConfig({ provider: "gemini" }), args: { query: reason } });
+
+    expect(result).toMatchObject({ error: code, reason, provider: "google" });
+    expect(executed).toEqual([]);
+  });
+
+  it("a configured provider that is connected runs on its connection, with no notice", async () => {
+    access.state.set("perplexity", "ok");
+    activate(bundledLikeProviders(executed));
+
+    const { result } = await runWebSearch({
+      config: searchConfig({ provider: "perplexity" }),
+      args: { query: "pplx" },
+    });
+
+    expect(result).toEqual({ query: "pplx", provider: "perplexity" });
+    expect(executed[0]?.connection?.apiKey).toBe("perplexity-connection-key");
   });
 });

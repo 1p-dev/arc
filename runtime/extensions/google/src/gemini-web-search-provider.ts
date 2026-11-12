@@ -3,23 +3,20 @@ import { curatedDefaultFor, curatedDispatchModelId } from "player-one/plugin-sdk
 import {
   buildSearchCacheKey,
   buildUnsupportedSearchFilterResponse,
+  connectionEndpoint,
   DEFAULT_SEARCH_COUNT,
-  getScopedCredentialValue,
   MAX_SEARCH_COUNT,
   mergeScopedSearchConfig,
   readCachedSearchPayload,
-  readConfiguredSecretString,
   readNumberParam,
-  readProviderEnvValue,
   readStringParam,
   resolveCitationRedirectUrl,
   resolveProviderWebSearchPluginConfig,
   resolveSearchCacheTtlMs,
   resolveSearchCount,
   resolveSearchTimeoutSeconds,
-  setScopedCredentialValue,
-  setProviderWebSearchPluginConfigValue,
   type SearchConfigRecord,
+  type WebSearchConnection,
   type WebSearchProviderPlugin,
   type WebSearchProviderToolDefinition,
   withTrustedWebSearchEndpoint,
@@ -27,10 +24,10 @@ import {
   writeCachedSearchPayload,
 } from "player-one/plugin-sdk/provider-web-search";
 
-const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
+/** The Gemini API root when the Google connection names none. */
+const GEMINI_DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 
 type GeminiConfig = {
-  apiKey?: string;
   model?: string;
 };
 
@@ -62,13 +59,6 @@ function resolveGeminiConfig(searchConfig?: SearchConfigRecord): GeminiConfig {
   return gemini && typeof gemini === "object" && !Array.isArray(gemini) ? (gemini as GeminiConfig) : {};
 }
 
-function resolveGeminiApiKey(gemini?: GeminiConfig): string | undefined {
-  return (
-    readConfiguredSecretString(gemini?.apiKey, "tools.web.search.gemini.apiKey") ??
-    readProviderEnvValue(["GEMINI_API_KEY"])
-  );
-}
-
 /**
  * The model a search runs on: the configured one (as the catalogue's current
  * id), else the catalogue's Google row for web search, read when asked.
@@ -87,11 +77,11 @@ function resolveGeminiModel(gemini?: GeminiConfig): string {
 
 async function runGeminiSearch(params: {
   query: string;
-  apiKey: string;
+  connection: WebSearchConnection;
   model: string;
   timeoutSeconds: number;
 }): Promise<{ content: string; citations: Array<{ url: string; title?: string }> }> {
-  const endpoint = `${GEMINI_API_BASE}/models/${params.model}:generateContent`;
+  const endpoint = `${connectionEndpoint(params.connection, GEMINI_DEFAULT_BASE_URL)}/models/${params.model}:generateContent`;
 
   return withTrustedWebSearchEndpoint(
     {
@@ -101,7 +91,7 @@ async function runGeminiSearch(params: {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-goog-api-key": params.apiKey,
+          "x-goog-api-key": params.connection.apiKey,
         },
         body: JSON.stringify({
           contents: [{ parts: [{ text: params.query }] }],
@@ -181,7 +171,10 @@ function createGeminiToolDefinition(searchConfig?: SearchConfigRecord): WebSearc
     description:
       "Search the web using Gemini with Google Search grounding. Returns AI-synthesized answers with citations from Google Search.",
     parameters: createGeminiSchema(),
-    execute: async (args) => {
+    execute: async (args, connection) => {
+      if (!connection) {
+        throw new Error("web_search (gemini) ran without its connection");
+      }
       const params = args as Record<string, unknown>;
       const unsupportedResponse = buildUnsupportedSearchFilterResponse(params, "gemini");
       if (unsupportedResponse) {
@@ -189,19 +182,17 @@ function createGeminiToolDefinition(searchConfig?: SearchConfigRecord): WebSearc
       }
 
       const geminiConfig = resolveGeminiConfig(searchConfig);
-      const apiKey = resolveGeminiApiKey(geminiConfig);
-      if (!apiKey) {
-        return {
-          error: "missing_gemini_api_key",
-          message:
-            "web_search (gemini) needs an API key. Set GEMINI_API_KEY in the Gateway environment, or configure tools.web.search.gemini.apiKey.",
-        };
-      }
 
       const query = readStringParam(params, "query", { required: true });
       const count = readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined;
       const model = resolveGeminiModel(geminiConfig);
-      const cacheKey = buildSearchCacheKey(["gemini", query, resolveSearchCount(count, DEFAULT_SEARCH_COUNT), model]);
+      const cacheKey = buildSearchCacheKey([
+        "gemini",
+        connectionEndpoint(connection, GEMINI_DEFAULT_BASE_URL),
+        query,
+        resolveSearchCount(count, DEFAULT_SEARCH_COUNT),
+        model,
+      ]);
       const cached = readCachedSearchPayload(cacheKey);
       if (cached) {
         return cached;
@@ -210,7 +201,7 @@ function createGeminiToolDefinition(searchConfig?: SearchConfigRecord): WebSearc
       const start = Date.now();
       const result = await runGeminiSearch({
         query,
-        apiKey,
+        connection,
         model,
         timeoutSeconds: resolveSearchTimeoutSeconds(searchConfig),
       });
@@ -238,20 +229,9 @@ export function createGeminiWebSearchProvider(): WebSearchProviderPlugin {
   return {
     id: "gemini",
     label: "Gemini (Google Search)",
-    hint: "Requires Google Gemini API key · Google Search grounding",
-    credentialLabel: "Google Gemini API key",
-    envVars: ["GEMINI_API_KEY"],
-    placeholder: "AIza...",
-    signupUrl: "https://aistudio.google.com/apikey",
+    hint: "Runs on the Google connection · Google Search grounding",
+    connection: "google",
     autoDetectOrder: 20,
-    credentialPath: "plugins.entries.google.config.webSearch.apiKey",
-    inactiveSecretPaths: ["plugins.entries.google.config.webSearch.apiKey"],
-    getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "gemini"),
-    setCredentialValue: (searchConfigTarget, value) => setScopedCredentialValue(searchConfigTarget, "gemini", value),
-    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "google")?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      setProviderWebSearchPluginConfigValue(configTarget, "google", "apiKey", value);
-    },
     createTool: (ctx) =>
       createGeminiToolDefinition(
         mergeScopedSearchConfig(
@@ -264,6 +244,5 @@ export function createGeminiWebSearchProvider(): WebSearchProviderPlugin {
 }
 
 export const __testing = {
-  resolveGeminiApiKey,
   resolveGeminiModel,
 } as const;

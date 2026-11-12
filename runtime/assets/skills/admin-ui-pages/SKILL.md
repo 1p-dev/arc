@@ -49,7 +49,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/models/effort` | Agent Models: Effort | Installation-wide thinking defaults, global and per-model. An explicit chat setting still wins. |
 | `/admin/models/routing` | Agent Models: Advanced Routing | First-match rules sending particular work to particular models. Rules auto-save; a non-agentic chain gets a warning. |
 | `/admin/models/simulate` | Agent Models: Simulate | Try a request without sending it and see which rule catches it and which model would answer. |
-| `/admin/models/web-search` | Agent Models: Web Search | The model agents search the web with: one per search provider that runs a model, or Automatic. Each search provider needs its own key. |
+| `/admin/models/web-search` | Agent Models: Web Search | The model agents search the web with: one per search provider that runs a model, or Automatic. Each search provider runs on its provider's connection, made on Providers. |
 | `/admin/decision-models` | Decision Models | The model the decide tool asks typed questions with, answered with probabilities, when a call names none; or Automatic, the catalogue's lead. Providers not connected are greyed out. |
 | `/admin/images` | Image Models: Generation | The model that creates new images, the default the image generation tool uses; or Automatic. Separate from the agent chain. |
 | `/admin/images/vision` | Image Models: Vision | The model that describes an image agents are sent when their chat model cannot see it, and the image tool's model; or Automatic. |

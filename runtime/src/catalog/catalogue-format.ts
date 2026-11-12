@@ -315,7 +315,7 @@ const INPUT_KINDS = ["text", "image", "document"] as const;
  *   input, and it dispatches (has `api`).
  *
  * The purposes of the other model kinds (speech, transcription, realtime,
- * embedding) are KIND_PURPOSES, each valid only in its own block.
+ * embedding, search) are KIND_PURPOSES, each valid only in its own block.
  */
 export const DEFAULT_PURPOSES = ["image-description", "web-search", "audio-description", "video-description"] as const;
 export type DefaultPurpose = (typeof DEFAULT_PURPOSES)[number];
@@ -326,13 +326,16 @@ const DISPATCHED_PURPOSES = ["web-search", "audio-description", "video-descripti
 /**
  * The kinds of model a provider file holds OUTSIDE its chat `models`, each in
  * a top-level block of its own (`speech`, `transcription`, `realtime`,
- * `embedding`) with its own row schema. They never share `models`: whether a
+ * `embedding`, `search`) with its own row schema. `search` is a web search
+ * product that runs no chat model (Brave's, Exa's, Kimi's and Perplexity's
+ * search APIs); a grounded search by a chat model stays a chat row marked for
+ * `web-search`. They never share `models`: whether a
  * provider is curated, its first row, dispatch, the pickers, the router, pin
  * repair and the allowlist all read `models`, so a speech row can reach none
  * of them. An older runtime drops a block it does not know as an unknown
  * top-level field, so it never sees these rows at all.
  */
-export const MODEL_KINDS = ["speech", "transcription", "realtime", "embedding"] as const;
+export const MODEL_KINDS = ["speech", "transcription", "realtime", "embedding", "search"] as const;
 export type ModelKind = (typeof MODEL_KINDS)[number];
 
 /**
@@ -345,12 +348,15 @@ export type ModelKind = (typeof MODEL_KINDS)[number];
  * - `realtime-transcription`: transcribing a live call; the row has `realtime: true`.
  * - `realtime-voice`: a speech-to-speech live call.
  * - `embedding`: text embeddings, the installation's embedding model.
+ * - `search`: the provider's default web search product, the one its search
+ *   provider calls. Its own name, kept apart from the chat purpose `web-search`.
  */
 export const KIND_PURPOSES = {
   speech: ["speech", "narration"],
   transcription: ["transcription", "realtime-transcription"],
   realtime: ["realtime-voice"],
   embedding: ["embedding"],
+  search: ["search"],
 } as const;
 export type KindPurpose<K extends ModelKind = ModelKind> = (typeof KIND_PURPOSES)[K][number];
 
@@ -366,7 +372,8 @@ export type EmbeddingInputKind = (typeof EMBEDDING_INPUT_KINDS)[number];
 /**
  * The rates a kind row's `price` can carry, all USD. The token rates are per
  * 1M tokens of what they name; `perMinute` and `perHour` are per minute or hour
- * of audio; `perMillionCharacters` is per 1M characters of text. A row carries
+ * of audio; `perMillionCharacters` is per 1M characters of text;
+ * `perThousandRequests` is per 1,000 calls (a search API). A row carries
  * the rates its provider publishes for the surface Player One calls, in the unit the
  * provider publishes them in.
  */
@@ -382,6 +389,7 @@ export const PRICE_FIELDS = [
   "perMinute",
   "perHour",
   "perMillionCharacters",
+  "perThousandRequests",
 ] as const;
 
 /**
@@ -1109,12 +1117,16 @@ export interface EmbeddingRow extends KindRowBase<"embedding"> {
   taskTypes?: boolean;
 }
 
+/** A web search product that runs no chat model (the `search` block): the common fields only. */
+export type SearchRow = KindRowBase<"search">;
+
 /** The row schema of each kind. */
 export interface KindRowByKind {
   speech: SpeechRow;
   transcription: TranscriptionRow;
   realtime: RealtimeRow;
   embedding: EmbeddingRow;
+  search: SearchRow;
 }
 export type KindRow<K extends ModelKind = ModelKind> = KindRowByKind[K];
 
@@ -1195,6 +1207,7 @@ export interface ProviderFile {
   transcription?: KindBlock<"transcription">;
   realtime?: KindBlock<"realtime">;
   embedding?: KindBlock<"embedding">;
+  search?: KindBlock<"search">;
 }
 
 /**
@@ -1573,6 +1586,7 @@ const KIND_ROW_FIELDS: Readonly<Record<ModelKind, readonly string[]>> = {
   transcription: [...KIND_ROW_COMMON_FIELDS, "realtime"],
   realtime: [...KIND_ROW_COMMON_FIELDS, "voices", "voiceDetails"],
   embedding: [...KIND_ROW_COMMON_FIELDS, "input", "dimensions", "dimensionOptions", "maxInputTokens", "taskTypes"],
+  search: KIND_ROW_COMMON_FIELDS,
 };
 // Every fact a kind row carries is explicit, as on a chat row.
 const VOICE_DETAIL_FIELDS = ["gender", "accent", "description", "useCases"] as const;
@@ -1581,6 +1595,7 @@ const KIND_ROW_REQUIRED: Readonly<Record<ModelKind, readonly string[]>> = {
   transcription: ["id", "name", "price", "realtime"],
   realtime: ["id", "name", "price", "voices"],
   embedding: ["id", "name", "price", "input", "dimensions", "maxInputTokens"],
+  search: ["id", "name", "price"],
 };
 const INDEX_FIELDS = [
   "schemaVersion",

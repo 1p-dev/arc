@@ -3,14 +3,11 @@
 export const BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES = {
   "amazon-bedrock": ["AWS_BEARER_TOKEN_BEDROCK"],
   anthropic: ["ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
-  brave: ["BRAVE_API_KEY"],
   byteplus: ["BYTEPLUS_API_KEY"],
   chutes: ["CHUTES_API_KEY", "CHUTES_OAUTH_TOKEN"],
   "cloudflare-ai-gateway": ["CLOUDFLARE_AI_GATEWAY_API_KEY"],
   deepseek: ["DEEPSEEK_API_KEY"],
-  exa: ["EXA_API_KEY"],
   fal: ["FAL_KEY"],
-  firecrawl: ["FIRECRAWL_API_KEY"],
   "github-copilot": ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
   google: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
   huggingface: ["HUGGINGFACE_HUB_TOKEN", "HF_TOKEN"],
@@ -34,7 +31,6 @@ export const BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES = {
   "qianfan-token-plan": ["QIANFAN_TOKEN_PLAN_API_KEY"],
   sglang: ["SGLANG_API_KEY"],
   synthetic: ["SYNTHETIC_API_KEY"],
-  tavily: ["TAVILY_API_KEY"],
   together: ["TOGETHER_API_KEY"],
   venice: ["VENICE_API_KEY"],
   "vercel-ai-gateway": ["AI_GATEWAY_API_KEY"],
@@ -45,9 +41,4 @@ export const BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES = {
   xiaomi: ["XIAOMI_API_KEY"],
   "xiaomi-token-plan": ["XIAOMI_TOKEN_PLAN_API_KEY"],
   zai: ["ZAI_API_KEY", "Z_AI_API_KEY"],
-} as const satisfies Record<string, readonly string[]>;
-
-// Keyed by plugin id, not provider id: the variables a bundled web-search plugin's key can sit in.
-export const BUNDLED_WEB_SEARCH_ENV_VAR_CANDIDATES = {
-  perplexity: ["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"],
 } as const satisfies Record<string, readonly string[]>;

@@ -1162,8 +1162,6 @@ Global tool policy: what is allowed and denied, exec policy, subagents, sandboxi
 | `tools.web.fetch` | object |  |  | next read |
 | `tools.web.fetch.cacheTtlMinutes` | number |  | Cache TTL in minutes for web_fetch results. | next read |
 | `tools.web.fetch.enabled` | boolean |  | Enable the web_fetch tool (lightweight HTTP fetch). | next read |
-| `tools.web.fetch.firecrawl.apiKey` | string \| SecretRef |  | Firecrawl API key (fallback: FIRECRAWL_API_KEY env var). | next read |
-| `tools.web.fetch.firecrawl.baseUrl` | string |  | Firecrawl base URL (e.g. https://api.firecrawl.dev or custom endpoint). | next read |
 | `tools.web.fetch.firecrawl.enabled` | boolean |  | Enable Firecrawl fallback for web_fetch (if configured). | next read |
 | `tools.web.fetch.firecrawl.maxAgeMs` | integer |  | Firecrawl maxAge (ms) for cached results when supported by the API. | next read |
 | `tools.web.fetch.firecrawl.onlyMainContent` | boolean | `true` | When true, Firecrawl returns only the main content. | next read |
@@ -1175,30 +1173,17 @@ Global tool policy: what is allowed and denied, exec policy, subagents, sandboxi
 | `tools.web.fetch.timeoutSeconds` | integer |  | Timeout in seconds for web_fetch requests. | next read |
 | `tools.web.fetch.userAgent` | string |  | Override User-Agent header for web_fetch requests. | next read |
 | `tools.web.search` | object |  |  | next read |
-| `tools.web.search.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.brave.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.brave.baseUrl` | string |  |  | next read |
 | `tools.web.search.brave.mode` | string |  |  | next read |
 | `tools.web.search.brave.model` | string |  |  | next read |
 | `tools.web.search.cacheTtlMinutes` | number |  | Cache TTL in minutes for web_search results. | next read |
 | `tools.web.search.enabled` | boolean |  | Enable the web_search tool (requires a provider API key). | next read |
-| `tools.web.search.firecrawl.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.firecrawl.baseUrl` | string |  |  | next read |
 | `tools.web.search.firecrawl.model` | string |  |  | next read |
-| `tools.web.search.gemini.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.gemini.baseUrl` | string |  |  | next read |
 | `tools.web.search.gemini.model` | string |  |  | next read |
-| `tools.web.search.grok.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.grok.baseUrl` | string |  |  | next read |
 | `tools.web.search.grok.inlineCitations` | boolean |  |  | next read |
 | `tools.web.search.grok.model` | string |  |  | next read |
-| `tools.web.search.kimi.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.kimi.baseUrl` | string |  |  | next read |
 | `tools.web.search.kimi.mode` | `pro` \| `basic` | `pro` | Kimi search API tier: "pro" (default) returns each result with the page passages most relevant to the query; "basic" returns a snippet per result and costs less per call (https://platform.kimi.ai/docs/pricing/websearch). | next read |
 | `tools.web.search.kimi.model` | string |  | Deprecated compatibility key. | next read |
 | `tools.web.search.maxResults` | integer |  | Number of results to return (1-10). | next read |
-| `tools.web.search.perplexity.apiKey` | string \| SecretRef |  |  | next read |
-| `tools.web.search.perplexity.baseUrl` | string |  |  | next read |
 | `tools.web.search.perplexity.model` | string |  |  | next read |
 | `tools.web.search.provider` | string |  | Search provider id. Auto-detected from available API keys if omitted. | next read |
 | `tools.web.search.timeoutSeconds` | integer |  | Timeout in seconds for web_search requests. | next read |

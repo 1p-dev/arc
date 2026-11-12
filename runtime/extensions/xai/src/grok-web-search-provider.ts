@@ -2,21 +2,17 @@ import { Type } from "@sinclair/typebox";
 import {
   buildSearchCacheKey,
   buildUnsupportedSearchFilterResponse,
+  connectionEndpoint,
   DEFAULT_SEARCH_COUNT,
-  getScopedCredentialValue,
   MAX_SEARCH_COUNT,
   readCachedSearchPayload,
-  readConfiguredSecretString,
   readNumberParam,
-  readProviderEnvValue,
   readStringParam,
   mergeScopedSearchConfig,
   resolveProviderWebSearchPluginConfig,
   resolveSearchCacheTtlMs,
   resolveSearchCount,
   resolveSearchTimeoutSeconds,
-  setScopedCredentialValue,
-  setProviderWebSearchPluginConfigValue,
   type SearchConfigRecord,
   type WebSearchProviderPlugin,
   type WebSearchProviderToolDefinition,
@@ -29,13 +25,8 @@ import {
   resolveXaiInlineCitations,
   resolveXaiSearchConfig,
   resolveXaiWebSearchModel,
+  XAI_DEFAULT_BASE_URL,
 } from "./web-search-shared.js";
-
-function resolveGrokApiKey(grok?: Record<string, unknown>): string | undefined {
-  return (
-    readConfiguredSecretString(grok?.apiKey, "tools.web.search.grok.apiKey") ?? readProviderEnvValue(["XAI_API_KEY"])
-  );
-}
 
 function createGrokSchema() {
   return Type.Object({
@@ -60,21 +51,14 @@ function createGrokToolDefinition(searchConfig?: SearchConfigRecord): WebSearchP
     description:
       "Search the web using xAI Grok. Returns AI-synthesized answers with citations from real-time web search.",
     parameters: createGrokSchema(),
-    execute: async (args) => {
+    execute: async (args, connection) => {
+      if (!connection) {
+        throw new Error("web_search (grok) ran without its connection");
+      }
       const params = args as Record<string, unknown>;
       const unsupportedResponse = buildUnsupportedSearchFilterResponse(params, "grok");
       if (unsupportedResponse) {
         return unsupportedResponse;
-      }
-
-      const grokConfig = resolveXaiSearchConfig(searchConfig);
-      const apiKey = resolveGrokApiKey(grokConfig);
-      if (!apiKey) {
-        return {
-          error: "missing_xai_api_key",
-          message:
-            "web_search (grok) needs an xAI API key. Set XAI_API_KEY in the Gateway environment, or configure tools.web.search.grok.apiKey.",
-        };
       }
 
       const query = readStringParam(params, "query", { required: true });
@@ -83,6 +67,7 @@ function createGrokToolDefinition(searchConfig?: SearchConfigRecord): WebSearchP
       const inlineCitations = resolveXaiInlineCitations(searchConfig);
       const cacheKey = buildSearchCacheKey([
         "grok",
+        connectionEndpoint(connection, XAI_DEFAULT_BASE_URL),
         query,
         resolveSearchCount(count, DEFAULT_SEARCH_COUNT),
         model,
@@ -96,7 +81,7 @@ function createGrokToolDefinition(searchConfig?: SearchConfigRecord): WebSearchP
       const start = Date.now();
       const result = await requestXaiWebSearch({
         query,
-        apiKey,
+        connection,
         model,
         timeoutSeconds: resolveSearchTimeoutSeconds(searchConfig),
         inlineCitations,
@@ -120,20 +105,9 @@ export function createGrokWebSearchProvider(): WebSearchProviderPlugin {
   return {
     id: "grok",
     label: "Grok (xAI)",
-    hint: "Requires xAI API key · xAI web-grounded responses",
-    credentialLabel: "xAI API key",
-    envVars: ["XAI_API_KEY"],
-    placeholder: "xai-...",
-    signupUrl: "https://console.x.ai/",
+    hint: "Runs on the xAI connection · xAI web-grounded responses",
+    connection: "xai",
     autoDetectOrder: 30,
-    credentialPath: "plugins.entries.xai.config.webSearch.apiKey",
-    inactiveSecretPaths: ["plugins.entries.xai.config.webSearch.apiKey"],
-    getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "grok"),
-    setCredentialValue: (searchConfigTarget, value) => setScopedCredentialValue(searchConfigTarget, "grok", value),
-    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "xai")?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      setProviderWebSearchPluginConfigValue(configTarget, "xai", "apiKey", value);
-    },
     createTool: (ctx) =>
       createGrokToolDefinition(
         mergeScopedSearchConfig(
@@ -146,7 +120,6 @@ export function createGrokWebSearchProvider(): WebSearchProviderPlugin {
 }
 
 export const __testing = {
-  resolveGrokApiKey,
   resolveGrokModel: (grok?: Record<string, unknown>) => resolveXaiWebSearchModel(grok ? { grok } : undefined),
   resolveGrokInlineCitations: (grok?: Record<string, unknown>) =>
     resolveXaiInlineCitations(grok ? { grok } : undefined),

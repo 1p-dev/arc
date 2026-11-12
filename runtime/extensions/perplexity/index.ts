@@ -4,10 +4,9 @@ import { buildPerplexityProvider, PERPLEXITY_PROVIDER_ID } from "./provider-cata
 import { createPerplexityWebSearchProvider } from "./src/perplexity-web-search-provider.js";
 
 // One plugin, two registrations: the chat provider (Perplexity's Agent API, a
-// PERPLEXITY_API_KEY only) and the web-search provider, which keeps its own key
-// lookup (config, PERPLEXITY_API_KEY, then OPENROUTER_API_KEY). The manifest
-// lists the two sets of environment variables apart, so the OpenRouter key that
-// can search through OpenRouter is never a Perplexity chat credential.
+// Perplexity key only) and the web-search provider (the Search API), which runs
+// on the Perplexity connection only. An OpenRouter key serves neither: Sonar on
+// an OpenRouter key is OpenRouter's own search provider (extensions/openrouter).
 export default defineSingleProviderPluginEntry({
   id: PERPLEXITY_PROVIDER_ID,
   name: "Perplexity Plugin",

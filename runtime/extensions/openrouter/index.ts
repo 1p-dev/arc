@@ -9,6 +9,7 @@ import {
 } from "player-one/plugin-sdk/provider-stream";
 import { applyOpenrouterConfig, openrouterDefaultModelRef } from "./onboard.js";
 import { buildOpenrouterProvider, OPENROUTER_PROVIDER_ID } from "./provider-catalog.js";
+import { createOpenRouterWebSearchProvider } from "./src/openrouter-web-search-provider.js";
 
 /**
  * pi 0.82 widens Model<Api>["compat"] to a union of per-API compat shapes, so
@@ -125,5 +126,6 @@ export default definePluginEntry({
         return streamFn;
       },
     });
+    api.registerWebSearchProvider(createOpenRouterWebSearchProvider());
   },
 });

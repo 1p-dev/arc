@@ -34,13 +34,10 @@ const readSystemdUserLingerStatus = vi.hoisted(() =>
   vi.fn(async () => ({ user: "test-user", linger: "yes" as const })),
 );
 const resolveSetupSecretInputString = vi.hoisted(() => vi.fn<() => Promise<string | undefined>>(async () => undefined));
-const resolveExistingKey = vi.hoisted(() =>
-  vi.fn<(config: PlayerOneConfig, provider: string) => string | undefined>(() => undefined),
-);
-const hasExistingKey = vi.hoisted(() => vi.fn<(config: PlayerOneConfig, provider: string) => boolean>(() => false));
-const hasKeyInEnv = vi.hoisted(() =>
-  vi.fn<(entry: Pick<PluginWebSearchProviderEntry, "envVars">) => boolean>(() => false),
-);
+/** The providers whose connection can serve; any other is not connected. */
+const connected = vi.hoisted(() => new Set<string>());
+/** The provider "auto" picks, as web-search/runtime decides it (tested there). */
+const resolveWebSearchProviderId = vi.hoisted(() => vi.fn<() => string>(() => ""));
 const listConfiguredWebSearchProviders = vi.hoisted(() =>
   vi.fn<(params?: { config?: PlayerOneConfig }) => PluginWebSearchProviderEntry[]>(() => []),
 );
@@ -79,16 +76,19 @@ vi.mock("../commands/health.js", () => ({
   healthCommand: vi.fn(async () => {}),
 }));
 
-vi.mock("../commands/onboard-search.js", () => ({
-  SEARCH_PROVIDER_OPTIONS: [],
-  resolveSearchProviderOptions: () => [],
-  hasExistingKey,
-  hasKeyInEnv,
-  resolveExistingKey,
-}));
-
 vi.mock("../web-search/runtime.js", () => ({
   listConfiguredWebSearchProviders,
+  resolveWebSearchProviderId,
+  webSearchProviderAccess: (entry: { connection?: string }) =>
+    !entry.connection || connected.has(entry.connection)
+      ? { usable: true }
+      : { usable: false, reason: "not-connected" },
+}));
+
+vi.mock("../agents/providers/provider-access.js", () => ({
+  productionProviderAccessDeps: {},
+  resolveProviderAccess: vi.fn(),
+  providerAccessStatus: vi.fn(),
 }));
 
 vi.mock("../daemon/service.js", () => ({
@@ -147,15 +147,10 @@ function createRuntime(): RuntimeEnv {
 }
 
 function createWebSearchProviderEntry(
-  provider: Pick<
-    PluginWebSearchProviderEntry,
-    "id" | "label" | "hint" | "envVars" | "placeholder" | "signupUrl" | "credentialPath"
-  >,
+  provider: Pick<PluginWebSearchProviderEntry, "id" | "label" | "hint" | "connection">,
 ): PluginWebSearchProviderEntry {
   return {
     pluginId: `plugin-${provider.id}`,
-    getCredentialValue: () => undefined,
-    setCredentialValue: () => {},
     createTool: () => null,
     ...provider,
   };
@@ -186,12 +181,9 @@ describe("finalizeSetupWizard", () => {
     readSystemdUserLingerStatus.mockResolvedValue({ user: "test-user", linger: "yes" });
     resolveSetupSecretInputString.mockReset();
     resolveSetupSecretInputString.mockResolvedValue(undefined);
-    resolveExistingKey.mockReset();
-    resolveExistingKey.mockReturnValue(undefined);
-    hasExistingKey.mockReset();
-    hasExistingKey.mockReturnValue(false);
-    hasKeyInEnv.mockReset();
-    hasKeyInEnv.mockReturnValue(false);
+    connected.clear();
+    resolveWebSearchProviderId.mockReset();
+    resolveWebSearchProviderId.mockReturnValue("");
     listConfiguredWebSearchProviders.mockReset();
     listConfiguredWebSearchProviders.mockReturnValue([]);
   });
@@ -231,13 +223,6 @@ describe("finalizeSetupWizard", () => {
                 source: "env",
                 provider: "default",
                 id: "PLAYER_ONE_GATEWAY_PASSWORD",
-              },
-            },
-          },
-          tools: {
-            web: {
-              search: {
-                apiKey: "",
               },
             },
           },
@@ -414,29 +399,26 @@ describe("finalizeSetupWizard", () => {
       expect.stringContaining("selected but unavailable under the current plugin policy"),
       "Web search",
     );
-    expect(resolveExistingKey).not.toHaveBeenCalled();
-    expect(hasExistingKey).not.toHaveBeenCalled();
   });
 
-  it("only reports legacy auto-detect for runtime-visible providers", async () => {
-    listConfiguredWebSearchProviders.mockReturnValue([
-      createWebSearchProviderEntry({
-        id: "perplexity",
-        label: "Perplexity Search",
-        hint: "Fast web answers",
-        envVars: ["PERPLEXITY_API_KEY"],
-        placeholder: "pplx-...",
-        signupUrl: "https://www.perplexity.ai/",
-        credentialPath: "plugins.entries.perplexity.config.webSearch.apiKey",
-      }),
-    ]);
-    hasExistingKey.mockImplementation((_config, provider) => provider === "perplexity");
+  const PERPLEXITY = {
+    id: "perplexity",
+    label: "Perplexity Search",
+    hint: "Fast web answers",
+    connection: "perplexity",
+  } as const;
+  const FIRECRAWL = {
+    id: "firecrawl",
+    label: "Firecrawl Search",
+    hint: "Structured results",
+    connection: "firecrawl",
+  } as const;
 
+  async function finalizeWith(nextConfig: PlayerOneConfig) {
     const prompter = buildWizardPrompter({
       select: vi.fn(async () => "later") as never,
       confirm: vi.fn(async () => false),
     });
-
     await finalizeSetupWizard({
       flow: "advanced",
       opts: {
@@ -447,7 +429,7 @@ describe("finalizeSetupWizard", () => {
         skipUi: true,
       },
       baseConfig: {},
-      nextConfig: {},
+      nextConfig,
       workspaceDir: "/tmp",
       settings: {
         port: 18789,
@@ -460,68 +442,81 @@ describe("finalizeSetupWizard", () => {
       prompter,
       runtime: createRuntime(),
     });
+    return (prompter.note as unknown as { mock: { calls: Array<[string, string?]> } }).mock.calls
+      .filter(([, title]) => title === "Web search")
+      .map(([message]) => message);
+  }
 
-    expect(prompter.note).toHaveBeenCalledWith(
-      expect.stringContaining("Web search is available via Perplexity Search (auto-detected)."),
-      "Web search",
-    );
+  const searchConfig = (provider: string): PlayerOneConfig => ({
+    tools: { web: { search: { provider, enabled: true } } },
   });
 
-  it("uses configured provider resolution instead of the active runtime registry", async () => {
-    listConfiguredWebSearchProviders.mockReturnValue([
-      createWebSearchProviderEntry({
-        id: "firecrawl",
-        label: "Firecrawl Search",
-        hint: "Structured results",
-        envVars: ["FIRECRAWL_API_KEY"],
-        placeholder: "fc-...",
-        signupUrl: "https://www.firecrawl.dev/",
-        credentialPath: "plugins.entries.firecrawl.config.webSearch.apiKey",
-      }),
-    ]);
-    hasExistingKey.mockImplementation((_config, provider) => provider === "firecrawl");
+  it("says a chosen provider that is connected runs on its connection", async () => {
+    listConfiguredWebSearchProviders.mockReturnValue([createWebSearchProviderEntry(FIRECRAWL)]);
+    connected.add("firecrawl");
 
-    const prompter = buildWizardPrompter({
-      select: vi.fn(async () => "later") as never,
-      confirm: vi.fn(async () => false),
-    });
+    const [note] = await finalizeWith(searchConfig("firecrawl"));
 
-    await finalizeSetupWizard({
-      flow: "advanced",
-      opts: {
-        acceptRisk: true,
-        authChoice: "skip",
-        installDaemon: false,
-        skipHealth: true,
-        skipUi: true,
-      },
-      baseConfig: {},
-      nextConfig: {
-        tools: {
-          web: {
-            search: {
-              provider: "firecrawl",
-              enabled: true,
-            },
-          },
-        },
-      },
-      workspaceDir: "/tmp",
-      settings: {
-        port: 18789,
-        bind: "loopback",
-        authMode: "token",
-        gatewayToken: undefined,
-        tailscaleMode: "off",
-        tailscaleResetOnExit: false,
-      },
-      prompter,
-      runtime: createRuntime(),
-    });
+    expect(note).toContain("Web search is enabled, so your agent can look things up online when needed.");
+    expect(note).toContain("Firecrawl Search runs on your Firecrawl connection.");
+  });
 
-    expect(prompter.note).toHaveBeenCalledWith(
-      expect.stringContaining("Web search is enabled, so your agent can look things up online when needed."),
-      "Web search",
+  it("says a chosen provider that is not connected will not search until it is connected on the Providers page", async () => {
+    listConfiguredWebSearchProviders.mockReturnValue([createWebSearchProviderEntry(FIRECRAWL)]);
+
+    const [note] = await finalizeWith(searchConfig("firecrawl"));
+
+    expect(note).toContain("web_search will not work until it can serve");
+    expect(note).toContain(
+      "Firecrawl is not connected. Connect Firecrawl on the Providers page (Settings, Providers).",
     );
+    expect(note).not.toMatch(/API key: |env var|Get your key/);
+  });
+
+  it("an environment key changes nothing: a provider that is not connected is still reported as not connected", async () => {
+    vi.stubEnv("FIRECRAWL_API_KEY", "fc-env-fixture"); // secret-scan-ok: inert fixture
+    listConfiguredWebSearchProviders.mockReturnValue([createWebSearchProviderEntry(FIRECRAWL)]);
+    try {
+      const [note] = await finalizeWith(searchConfig("firecrawl"));
+      expect(note).toContain("Firecrawl is not connected.");
+      expect(note).not.toContain("FIRECRAWL_API_KEY");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("names the provider auto found from its connection when none is chosen", async () => {
+    listConfiguredWebSearchProviders.mockReturnValue([createWebSearchProviderEntry(PERPLEXITY)]);
+    connected.add("perplexity");
+    resolveWebSearchProviderId.mockReturnValue("perplexity");
+
+    const [note] = await finalizeWith({});
+
+    expect(note).toContain("Web search is available via Perplexity Search (auto-detected).");
+    expect(note).toContain("Perplexity Search runs on your Perplexity connection.");
+  });
+
+  it("says auto searches on the keyless provider until a search provider is connected", async () => {
+    listConfiguredWebSearchProviders.mockReturnValue([
+      createWebSearchProviderEntry(PERPLEXITY),
+      createWebSearchProviderEntry({ id: "duckduckgo", label: "DuckDuckGo Search", hint: "Free fallback" }),
+    ]);
+    resolveWebSearchProviderId.mockReturnValue("duckduckgo");
+
+    const [note] = await finalizeWith({});
+
+    expect(note).toContain(
+      "Web search will use DuckDuckGo Search, which needs no key, until a search provider is connected.",
+    );
+    expect(note).toContain("Connect one on the Providers page (Settings, Providers)");
+  });
+
+  it("says search was skipped when auto finds nothing that can search", async () => {
+    listConfiguredWebSearchProviders.mockReturnValue([createWebSearchProviderEntry(PERPLEXITY)]);
+    resolveWebSearchProviderId.mockReturnValue("perplexity");
+
+    const [note] = await finalizeWith({});
+
+    expect(note).toContain("Web search was skipped. You can enable it later:");
   });
 });

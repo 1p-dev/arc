@@ -166,11 +166,8 @@ describe("web search provider config", () => {
     const res = validateConfigObject(
       buildWebSearchProviderConfig({
         provider: "kimi",
-        providerConfig: {
-          apiKey: "test-key",
-          baseUrl: "https://api.moonshot.ai/v1",
-          model: "moonshot-v1-128k",
-        },
+        // Its key and endpoint are the Moonshot connection's; only its own settings remain.
+        providerConfig: { mode: "basic" },
       }),
     );
 

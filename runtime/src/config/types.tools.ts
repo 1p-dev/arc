@@ -1,7 +1,6 @@
 import type { ChatType } from "../channels/chat-type.js";
 import type { SafeBinProfileFixture } from "../infra/exec-safe-bin-policy.js";
 import type { AgentElevatedAllowFromConfig, SessionSendPolicyAction } from "./types.base.js";
-import type { SecretInput } from "./types.secrets.js";
 
 export type MediaUnderstandingScopeMatch = {
   channel?: string;
@@ -480,9 +479,13 @@ export type MemorySearchConfig = {
   };
 };
 
+/**
+ * A legacy `tools.web.search.<provider>` block's non-secret settings, which
+ * validation moves under the provider's plugin. Its `apiKey` and `baseUrl` were
+ * retired on 2026-11-12 (web search runs on its provider's connection) and are
+ * removed on load (retired-web-search-keys.ts).
+ */
 type WebSearchLegacyProviderConfig = {
-  apiKey?: SecretInput;
-  baseUrl?: string;
   model?: string;
   mode?: string;
   inlineCitations?: boolean;
@@ -499,12 +502,10 @@ export type ToolsConfig = {
   byProvider?: Record<string, ToolPolicyConfig>;
   web?: {
     search?: {
-      /** Enable web search tool (default: true when API key is present). */
+      /** Enable web search tool (default: true). */
       enabled?: boolean;
-      /** Search provider id. */
+      /** Search provider id; unset picks the first connected provider. */
       provider?: string;
-      /** Shared API key slot used by providers that do not need nested config. */
-      apiKey?: SecretInput;
       /** Default search results count (1-10). */
       maxResults?: number;
       /** Timeout in seconds for search requests. */
@@ -521,8 +522,8 @@ export type ToolsConfig = {
       grok?: WebSearchLegacyProviderConfig;
       /** @deprecated Legacy Kimi scoped config. */
       kimi?: WebSearchLegacyProviderConfig;
-      /** @deprecated Legacy Perplexity scoped config. */
-      perplexity?: WebSearchLegacyProviderConfig;
+      /** @deprecated Legacy Perplexity scoped config: every setting it held is retired. */
+      perplexity?: Record<string, never>;
     } & Record<string, unknown>;
     fetch?: {
       /** Enable web fetch tool (default: true). */
@@ -542,12 +543,11 @@ export type ToolsConfig = {
       /** Use Readability to extract main content (default: true). */
       readability?: boolean;
       firecrawl?: {
-        /** Enable Firecrawl fallback (default: true when apiKey is set). */
+        /**
+         * Enable the Firecrawl step (default: true). It runs on the Firecrawl
+         * provider's connection (Providers page), with no key or endpoint of its own.
+         */
         enabled?: boolean;
-        /** Firecrawl API key (optional; defaults to FIRECRAWL_API_KEY env var). */
-        apiKey?: SecretInput;
-        /** Firecrawl base URL (default: https://api.firecrawl.dev). */
-        baseUrl?: string;
         /** Whether to keep only main content (default: true). */
         onlyMainContent?: boolean;
         /** Max age (ms) for cached Firecrawl content. */

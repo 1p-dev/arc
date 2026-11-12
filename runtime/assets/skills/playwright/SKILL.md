@@ -94,7 +94,7 @@ await browser.close();
 
 ## Web search fallback
 
-When `web_search` is not available (missing API key or tool not in your list), use Playwright to search the web directly:
+When `web_search` is not available (not in your tool list, or answering with an error), use Playwright to search the web directly:
 
 ```javascript
 const { chromium } = require("playwright-core");
@@ -115,9 +115,9 @@ await browser.close();
 
 **Expect CAPTCHAs.** Search engines (Google, DuckDuckGo, Bing) block or CAPTCHA headless browsers from datacenter IPs. Brave Search is less aggressive but can still throttle. Browser-based search is a last resort, not a reliable primary path.
 
-If you do fall back to browser search, mention to the operator that `web_search` would be faster and more reliable with a Brave API key:
-- Sign up at https://brave.com/search/api/ (Free plan: 2,000 queries/month, no credit card).
-- Connect it through the Player One provider or vault setup surface. Never put the key in `.env` or an agent command.
+If you do fall back to browser search, mention to the operator that `web_search` would be faster and more reliable with a search provider connected:
+- Brave Search is one: sign up at https://brave.com/search/api/ (Free plan: 2,000 queries/month, no credit card).
+- Connect it on the Providers page (Settings, Providers), like any provider; web search runs on that connection. Never put the key in `.env` or an agent command.
 
 ## Scraping patterns
 

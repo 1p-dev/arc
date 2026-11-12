@@ -17,7 +17,7 @@ Quick guide to your web search, research, and browsing capabilities. Pick the li
 |------|:---:|---|:---:|
 | `web_fetch` | No | Fetching a known URL, reading a page, a quick is-it-there check | Fast |
 | `curl` via `exec` | No | Status, headers, redirects, raw HTML or JSON, non-GET, auth, file downloads | Fast |
-| `web_search` | BRAVE_API_KEY | Quick web search queries | Fast |
+| `web_search` | No (a connected search provider, else DuckDuckGo) | Quick web search queries | Fast |
 | Keiro `/search` | KEIRO_API_KEY | Web search with content extraction | Medium |
 | Keiro `/research` | KEIRO_API_KEY | Deep multi-source research with summaries | Slow |
 | Keiro `/answer` | KEIRO_API_KEY | Direct AI answer with sources | Medium |
@@ -28,13 +28,13 @@ Quick guide to your web search, research, and browsing capabilities. Pick the li
 
 1. **Fetching a known URL, or checking whether something is on a page?** Use `web_fetch`. Simplest option.
 2. **Inspecting or interacting rather than reading?** Status code, headers, redirect chain, raw markup or JSON exactly as served, a non-GET, custom headers or auth, a file to disk, or debugging TLS/DNS: `curl -sSL -D - <url> | head -c 20000` via `exec`, and `grep` for the one thing you are checking. Raw HTML of a normal page is around ten times the tokens of the `web_fetch` extract, so only pull it when the markup itself is the question.
-3. **Quick search, just need results?** Use `web_search` (if BRAVE_API_KEY is set) or Keiro `/search-engine`.
+3. **Quick search, just need results?** Use `web_search` or Keiro `/search-engine`. `web_search` runs on the search provider connected on the Providers page (Settings, Providers); with none connected it searches DuckDuckGo and its answer says so, which is the moment to suggest the operator connect one there.
 4. **Search + need page content extracted?** Use Keiro `/search` or `/search-pro`.
 5. **Deep research across multiple sources?** Use Keiro `/research` or `/research-pro`.
 6. **Direct answer to a question?** Use Keiro `/answer`.
 7. **Need to interact with a page (click, fill forms, screenshot)?** Use Playwright.
 8. **JS-rendered page that `web_fetch` cannot read?** Use Keiro `/web-crawler` or Playwright.
-9. **No API keys available?** Use `web_fetch` for known URLs. For search, fall back to Playwright with Brave Search (expect CAPTCHAs).
+9. **`web_search` missing from your tools, or failing?** Use `web_fetch` for known URLs. For search, fall back to Playwright with Brave Search (expect CAPTCHAs).
 
 ## Quick looks and API-first scans
 

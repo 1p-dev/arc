@@ -1,6 +1,4 @@
 import type { PlayerOneConfig } from "../../config/config.js";
-import { normalizeResolvedSecretInputString } from "../../config/types.secrets.js";
-import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import { withTrustedWebToolsEndpoint } from "./web-guarded-fetch.js";
 import {
   CacheEntry,
@@ -53,20 +51,6 @@ export function resolveSearchCount(value: unknown, fallback: number): number {
   const parsed = typeof value === "number" && Number.isFinite(value) ? value : fallback;
   const clamped = Math.max(1, Math.min(MAX_SEARCH_COUNT, Math.floor(parsed)));
   return clamped;
-}
-
-export function readConfiguredSecretString(value: unknown, path: string): string | undefined {
-  return normalizeSecretInput(normalizeResolvedSecretInputString({ value, path })) || undefined;
-}
-
-export function readProviderEnvValue(envVars: string[]): string | undefined {
-  for (const envVar of envVars) {
-    const value = normalizeSecretInput(process.env[envVar]);
-    if (value) {
-      return value;
-    }
-  }
-  return undefined;
 }
 
 export async function withTrustedWebSearchEndpoint<T>(

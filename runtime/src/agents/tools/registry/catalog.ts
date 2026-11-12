@@ -70,7 +70,7 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   { name: "edit", description: "Make precise edits to files" },
   { name: "exec", description: "Run shell commands (pty available for TTY-required CLIs)" },
   { name: "process", description: "Manage background exec sessions" },
-  { name: "web_search", description: "Search the web (Brave API)" },
+  { name: "web_search", description: "Search the web" },
   { name: "web_fetch", description: "Fetch and extract readable content from a URL" },
   {
     name: "gateway",

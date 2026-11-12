@@ -5,20 +5,9 @@ import { __testing as perplexityTesting } from "../../../extensions/perplexity/w
 import { __testing as xaiTesting } from "../../../extensions/xai/src/grok-web-search-provider.js";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { buildUnsupportedSearchFilterResponse, mergeScopedSearchConfig } from "../../plugin-sdk/provider-web-search.js";
-import { withEnv, withEnvAsync } from "../../test-utils/env.js";
-const {
-  inferPerplexityBaseUrlFromApiKey,
-  resolvePerplexityBaseUrl,
-  resolvePerplexityModel,
-  resolvePerplexityTransport,
-  isDirectPerplexityBaseUrl,
-  resolvePerplexityRequestModel,
-  resolvePerplexityApiKey,
-  normalizeToIsoDate,
-  isoToPerplexityDate,
-} = perplexityTesting;
+const { perplexitySearchEndpoint, normalizeToIsoDate, isoToPerplexityDate } = perplexityTesting;
 const { normalizeBraveLanguageParams, normalizeFreshness, resolveBraveMode, mapBraveLlmContextResults } = braveTesting;
-const { resolveGrokApiKey, resolveGrokModel, resolveGrokInlineCitations, extractGrokContent } = xaiTesting;
+const { resolveGrokModel, resolveGrokInlineCitations, extractGrokContent } = xaiTesting;
 
 // A provider's web-search default is its catalogue row tagged for it, found by that fact.
 const webSearchDefault = (provider: string) =>
@@ -26,84 +15,25 @@ const webSearchDefault = (provider: string) =>
     `a ${provider} row that is the web-search default`,
     (row) => row.provider === provider && (row.defaultFor ?? []).includes("web-search"),
   );
-const { resolveKimiCredential, resolveKimiMode, resolveKimiBaseUrl, extractKimiCitations } = moonshotTesting;
+const { resolveKimiMode, resolveKimiEndpoint, extractKimiCitations } = moonshotTesting;
 
-const moonshotApiKeyEnv = ["MOONSHOT_API", "KEY"].join("_");
-const openRouterApiKeyEnv = ["OPENROUTER_API", "KEY"].join("_");
-const perplexityApiKeyEnv = ["PERPLEXITY_API", "KEY"].join("_");
-const openRouterPerplexityApiKey = ["sk", "or", "v1", "test"].join("-");
-const directPerplexityApiKey = ["pplx", "test"].join("-");
-const enterprisePerplexityApiKey = ["enterprise", "perplexity", "test"].join("-");
-
-describe("web_search perplexity compatibility routing", () => {
-  it("detects API key prefixes", () => {
-    expect(inferPerplexityBaseUrlFromApiKey("pplx-123")).toBe("direct");
-    expect(inferPerplexityBaseUrlFromApiKey("sk-or-v1-123")).toBe("openrouter");
-    expect(inferPerplexityBaseUrlFromApiKey("unknown-key")).toBeUndefined();
-  });
-
-  it("prefers explicit baseUrl over key-based defaults", () => {
-    expect(resolvePerplexityBaseUrl({ baseUrl: "https://example.com" }, "config", "pplx-123")).toBe(
-      "https://example.com",
+// Perplexity search is the Search API on the Perplexity connection only: no key
+// prefix routes it elsewhere, and an OpenRouter key never serves it.
+describe("web_search perplexity Search API endpoint", () => {
+  it("searches at the connection host's /search, the chat API's /v1 taken off", () => {
+    expect(perplexitySearchEndpoint({ apiKey: "k", baseUrl: "https://api.perplexity.ai/v1" })).toBe(
+      "https://api.perplexity.ai/search",
     );
-  });
-
-  it("resolves OpenRouter env auth and transport", () => {
-    withEnv({ [perplexityApiKeyEnv]: undefined, [openRouterApiKeyEnv]: openRouterPerplexityApiKey }, () => {
-      expect(resolvePerplexityApiKey(undefined)).toEqual({
-        apiKey: openRouterPerplexityApiKey,
-        source: "openrouter_env",
-      });
-      expect(resolvePerplexityTransport(undefined)).toMatchObject({
-        baseUrl: "https://openrouter.ai/api/v1",
-        model: "perplexity/sonar-pro",
-        transport: "chat_completions",
-      });
-    });
-  });
-
-  it("uses native Search API for direct Perplexity when no legacy overrides exist", () => {
-    withEnv({ [perplexityApiKeyEnv]: directPerplexityApiKey, [openRouterApiKeyEnv]: undefined }, () => {
-      expect(resolvePerplexityTransport(undefined)).toMatchObject({
-        baseUrl: "https://api.perplexity.ai",
-        model: "perplexity/sonar-pro",
-        transport: "search_api",
-      });
-    });
-  });
-
-  it("switches direct Perplexity to chat completions when model override is configured", () => {
-    expect(resolvePerplexityModel({ model: "perplexity/sonar-reasoning-pro" })).toBe("perplexity/sonar-reasoning-pro");
-    expect(
-      resolvePerplexityTransport({
-        apiKey: directPerplexityApiKey,
-        model: "perplexity/sonar-reasoning-pro",
-      }),
-    ).toMatchObject({
-      baseUrl: "https://api.perplexity.ai",
-      model: "perplexity/sonar-reasoning-pro",
-      transport: "chat_completions",
-    });
-  });
-
-  it("treats unrecognized configured keys as direct Perplexity by default", () => {
-    expect(
-      resolvePerplexityTransport({
-        apiKey: enterprisePerplexityApiKey,
-      }),
-    ).toMatchObject({
-      baseUrl: "https://api.perplexity.ai",
-      transport: "search_api",
-    });
-  });
-
-  it("normalizes direct Perplexity models for chat completions", () => {
-    expect(isDirectPerplexityBaseUrl("https://api.perplexity.ai")).toBe(true);
-    expect(isDirectPerplexityBaseUrl("https://openrouter.ai/api/v1")).toBe(false);
-    expect(resolvePerplexityRequestModel("https://api.perplexity.ai", "perplexity/sonar-pro")).toBe("sonar-pro");
-    expect(resolvePerplexityRequestModel("https://openrouter.ai/api/v1", "perplexity/sonar-pro")).toBe(
-      "perplexity/sonar-pro",
+    expect(perplexitySearchEndpoint({ apiKey: "k", baseUrl: "https://pplx-proxy.example.test/v1//" })).toBe(
+      "https://pplx-proxy.example.test/search",
     );
+    expect(perplexitySearchEndpoint({ apiKey: "k" })).toBe("https://api.perplexity.ai/search");
+  });
+
+  it("goes to the connection's host whatever the key looks like", () => {
+    // An OpenRouter-shaped key on the Perplexity connection still goes to Perplexity.
+    const connection = { apiKey: "sk-or-v1-fixture", baseUrl: "https://api.perplexity.ai/v1" }; // secret-scan-ok: inert fixture
+    expect(perplexitySearchEndpoint(connection)).toBe("https://api.perplexity.ai/search");
   });
 });
 
@@ -222,57 +152,27 @@ describe("web_search scoped config merge", () => {
     expect(
       mergeScopedSearchConfig({ provider: "grok", grok: { model: "old-model" } }, "grok", {
         model: "new-model",
-        apiKey: "xai-test-key",
+        inlineCitations: true,
       }),
     ).toEqual({
       provider: "grok",
-      grok: { model: "new-model", apiKey: "xai-test-key" },
-    });
-  });
-
-  it("can mirror the plugin apiKey to the top level config", () => {
-    expect(
-      mergeScopedSearchConfig(
-        { provider: "brave", brave: { count: 5 } },
-        "brave",
-        { apiKey: "brave-test-key" },
-        { mirrorApiKeyToTopLevel: true },
-      ),
-    ).toEqual({
-      provider: "brave",
-      apiKey: "brave-test-key",
-      brave: { count: 5, apiKey: "brave-test-key" },
+      grok: { model: "new-model", inlineCitations: true },
     });
   });
 });
 
-describe("web_search kimi config resolution", () => {
-  it("uses config apiKey when no Kimi API account is connected", async () => {
-    expect(await resolveKimiCredential({ apiKey: "kimi-test-key" })).toEqual({
-      credential: { apiKey: "kimi-test-key", baseUrl: "https://api.moonshot.ai/v1" },
-    });
-  });
-
-  it("falls back to env apiKey", async () => {
-    await withEnvAsync({ [moonshotApiKeyEnv]: "kimi-env-key" }, async () => {
-      expect(await resolveKimiCredential({})).toEqual({
-        credential: { apiKey: "kimi-env-key", baseUrl: "https://api.moonshot.ai/v1" },
-      });
-    });
-  });
-
+describe("web_search kimi mode and endpoint", () => {
   it("searches with Pro unless the config asks for Basic", () => {
     expect(resolveKimiMode({})).toBe("pro");
     expect(resolveKimiMode({ mode: "basic" })).toBe("basic");
     expect(resolveKimiMode({ mode: "pro" })).toBe("pro");
   });
 
-  it("uses config baseUrl when provided", () => {
-    expect(resolveKimiBaseUrl({ baseUrl: "https://kimi.example/v1" })).toBe("https://kimi.example/v1");
-  });
-
-  it("falls back to default baseUrl", () => {
-    expect(resolveKimiBaseUrl({})).toBe("https://api.moonshot.ai/v1");
+  it("takes the endpoint from the Moonshot connection, else the international platform", () => {
+    expect(resolveKimiEndpoint({ apiKey: "k", baseUrl: "https://api.moonshot.cn/v1/" }, "pro")).toBe(
+      "https://api.moonshot.cn/v1/tools/search_pro",
+    );
+    expect(resolveKimiEndpoint({ apiKey: "k" }, "basic")).toBe("https://api.moonshot.ai/v1/tools/search");
   });
 
   it("extracts citations from search_results", () => {
@@ -313,16 +213,6 @@ describe("web_search brave mode resolution", () => {
 });
 
 describe("web_search grok config resolution", () => {
-  it("uses config apiKey when provided", () => {
-    expect(resolveGrokApiKey({ apiKey: "xai-test-key" })).toBe("xai-test-key");
-  });
-
-  it("falls back to env apiKey", () => {
-    withEnv({ XAI_API_KEY: "xai-env-key" }, () => {
-      expect(resolveGrokApiKey({})).toBe("xai-env-key");
-    });
-  });
-
   it("uses config model when provided", () => {
     const current = realCatalogue.recommended("xai");
     expect(resolveGrokModel({ model: current.id })).toBe(current.id);

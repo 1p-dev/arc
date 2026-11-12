@@ -1,5 +1,60 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  installWireFetch,
+  restoreWireFetch,
+  wireBody,
+  wireHeaders,
+} from "../../../test/helpers/extensions/web-search-wire.js";
 import { __testing, createExaWebSearchProvider } from "./exa-web-search-provider.js";
+
+// The fetch guard resolves a host before it fetches: every host is public here.
+vi.mock("node:dns/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:dns/promises")>();
+  return { ...actual, lookup: async () => [{ address: "93.184.216.34", family: 4 }] };
+});
+
+// Inert fixture values, never real keys.
+const CONNECTION_KEY = "fixture-exa-connection-key"; // secret-scan-ok: inert fixture
+const CONNECTION = { apiKey: CONNECTION_KEY }; // secret-scan-ok: inert fixture or the connection's key passed on
+
+function exaTool() {
+  const tool = createExaWebSearchProvider().createTool({
+    config: {},
+    // Retired settings a stale config may still carry: never read.
+    searchConfig: { exa: { apiKey: "fixture-exa-config-key", baseUrl: "https://config-endpoint.example.test" } }, // secret-scan-ok: inert fixture
+  });
+  if (!tool) {
+    throw new Error("Expected tool definition");
+  }
+  return tool;
+}
+
+describe("exa web search runs on the Exa connection", () => {
+  afterEach(() => {
+    restoreWireFetch();
+    vi.unstubAllEnvs();
+  });
+
+  it("POSTs Exa's /search with the connection's key in x-api-key, never an environment or config key", async () => {
+    vi.stubEnv("EXA_API_KEY", "fixture-exa-environment-key"); // secret-scan-ok: inert fixture
+    const calls = installWireFetch({ results: [] });
+    await exaTool().execute({ query: "exa connection key" }, CONNECTION);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://api.exa.ai/search");
+    expect(wireHeaders(calls[0])["x-api-key"]).toBe(CONNECTION_KEY);
+    expect(wireBody(calls[0]).query).toBe("exa connection key");
+  });
+
+  it("honours the connection's store-row endpoint, trailing slashes taken off", async () => {
+    const calls = installWireFetch({ results: [] });
+    await exaTool().execute(
+      { query: "exa store row" },
+      { apiKey: CONNECTION_KEY, baseUrl: "https://exa-proxy.example.test/exa///" }, // secret-scan-ok: inert fixture or the connection's key passed on
+    );
+    expect(calls[0]?.url).toBe("https://exa-proxy.example.test/exa/search");
+  });
+});
 
 describe("exa web search provider", () => {
   it("exposes the expected metadata and selection wiring", () => {
@@ -10,12 +65,8 @@ describe("exa web search provider", () => {
     const applied = provider.applySelectionConfig({});
 
     expect(provider.id).toBe("exa");
-    expect(provider.credentialPath).toBe("plugins.entries.exa.config.webSearch.apiKey");
+    expect(provider.connection).toBe("exa");
     expect(applied.plugins?.entries?.exa?.enabled).toBe(true);
-  });
-
-  it("prefers scoped configured api keys over environment fallbacks", () => {
-    expect(__testing.resolveExaApiKey({ apiKey: "exa-secret" })).toBe("exa-secret");
   });
 
   it("normalizes Exa result descriptions from highlights before text", () => {
@@ -70,14 +121,7 @@ describe("exa web search provider", () => {
   });
 
   it("exposes newer documented Exa search types and count limits", () => {
-    const provider = createExaWebSearchProvider();
-    const tool = provider.createTool({
-      config: {},
-      searchConfig: { exa: { apiKey: "exa-secret" } },
-    });
-    if (!tool) {
-      throw new Error("Expected tool definition");
-    }
+    const tool = exaTool();
 
     const parameters = tool.parameters as {
       properties?: {
@@ -93,20 +137,14 @@ describe("exa web search provider", () => {
   });
 
   it("returns validation errors for conflicting time filters", async () => {
-    const provider = createExaWebSearchProvider();
-    const tool = provider.createTool({
-      config: {},
-      searchConfig: { exa: { apiKey: "exa-secret" } },
-    });
-    if (!tool) {
-      throw new Error("Expected tool definition");
-    }
-
-    const result = await tool.execute({
-      query: "latest gpu news",
-      freshness: "day",
-      date_after: "2026-03-01",
-    });
+    const result = await exaTool().execute(
+      {
+        query: "latest gpu news",
+        freshness: "day",
+        date_after: "2026-03-01",
+      },
+      CONNECTION,
+    );
 
     expect(result).toMatchObject({
       error: "conflicting_time_filters",

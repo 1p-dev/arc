@@ -532,4 +532,43 @@ describe("mergeStagedConfigKeys", () => {
       id: "fixture-item",
     });
   });
+
+  it("drops web search's retired key and endpoint settings from an older build's archive, so the merge still applies", () => {
+    const vaultRef = { source: "vault", provider: "player-one", id: "fixture-search-item" };
+    const live: Record<string, unknown> = {};
+    const staged = {
+      tools: {
+        web: {
+          search: { provider: "gemini", apiKey: "fixture-inert-key", gemini: { apiKey: vaultRef, model: "m" } }, // secret-scan-ok: inert fixture
+          fetch: { firecrawl: { apiKey: vaultRef, baseUrl: "https://proxy.example", onlyMainContent: true } },
+        },
+      },
+      plugins: {
+        entries: {
+          tavily: { enabled: true, config: { webSearch: { apiKey: vaultRef } } },
+          perplexity: { config: { webSearch: { apiKey: "fixture-inert-key", model: "sonar" } } }, // secret-scan-ok: inert fixture
+          brave: { config: { webSearch: { baseUrl: "https://proxy.example", mode: "web" } } },
+        },
+      },
+    };
+    mergeStagedConfigKeys(live, staged, ["tools", "plugins"]);
+    expect(live).toEqual({
+      tools: {
+        web: {
+          search: { provider: "gemini", gemini: { model: "m" } },
+          fetch: { firecrawl: { onlyMainContent: true } },
+        },
+      },
+      plugins: {
+        entries: {
+          tavily: { enabled: true, config: {} },
+          perplexity: { config: {} },
+          brave: { config: { webSearch: { mode: "web" } } },
+        },
+      },
+    });
+    // The archive itself is read, never changed.
+    expect(staged.plugins.entries.tavily.config.webSearch.apiKey).toEqual(vaultRef);
+    expect(staged.tools.web.search.apiKey).toBe("fixture-inert-key");
+  });
 });

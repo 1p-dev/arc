@@ -1,65 +1,40 @@
 import { Type } from "@sinclair/typebox";
-import { curatedDefaultFor, curatedDispatchModelId } from "player-one/plugin-sdk/curated-models";
-import { readNumberParam, readStringArrayParam, readStringParam } from "player-one/plugin-sdk/provider-web-search";
 import {
   buildSearchCacheKey,
+  connectionEndpoint,
   DEFAULT_SEARCH_COUNT,
-  getScopedCredentialValue,
   MAX_SEARCH_COUNT,
   isoToPerplexityDate,
   mergeScopedSearchConfig,
   normalizeFreshness,
   normalizeToIsoDate,
   readCachedSearchPayload,
-  readConfiguredSecretString,
-  readProviderEnvValue,
+  readNumberParam,
+  readStringArrayParam,
+  readStringParam,
   resolveProviderWebSearchPluginConfig,
   resolveSearchCacheTtlMs,
   resolveSearchCount,
   resolveSearchTimeoutSeconds,
   resolveSiteName,
-  setScopedCredentialValue,
-  setProviderWebSearchPluginConfigValue,
   throwWebSearchApiError,
   type SearchConfigRecord,
-  type WebSearchCredentialResolutionSource,
+  type WebSearchConnection,
   type WebSearchProviderPlugin,
   type WebSearchProviderToolDefinition,
   withTrustedWebSearchEndpoint,
   wrapWebContent,
   writeCachedSearchPayload,
 } from "player-one/plugin-sdk/provider-web-search";
+import { PERPLEXITY_BASE_URL, PERPLEXITY_PROVIDER_ID } from "../provider-catalog.js";
 
-const DEFAULT_PERPLEXITY_BASE_URL = "https://openrouter.ai/api/v1";
-const PERPLEXITY_DIRECT_BASE_URL = "https://api.perplexity.ai";
-const PERPLEXITY_SEARCH_ENDPOINT = "https://api.perplexity.ai/search";
-const PERPLEXITY_KEY_PREFIXES = ["pplx-"];
-const OPENROUTER_KEY_PREFIXES = ["sk-or-"];
-
-type PerplexityConfig = {
-  apiKey?: string;
-  baseUrl?: string;
-  model?: string;
-};
-
-type PerplexityTransport = "search_api" | "chat_completions";
-type PerplexityBaseUrlHint = "direct" | "openrouter";
-
-type PerplexitySearchResponse = {
-  choices?: Array<{
-    message?: {
-      content?: string;
-      annotations?: Array<{
-        type?: string;
-        url?: string;
-        url_citation?: {
-          url?: string;
-        };
-      }>;
-    };
-  }>;
-  citations?: string[];
-};
+// Perplexity web search: Perplexity's Search API (POST /search on the API
+// host), on the Perplexity connection only (Settings, Providers). The core hands
+// the search that connection's key and endpoint when it runs; nothing here reads
+// a key or a base URL from the config or the environment, and an OpenRouter key
+// never serves it: Perplexity's Sonar on an OpenRouter key is OpenRouter's own
+// search provider (extensions/openrouter), on the OpenRouter connection (plan
+// one-provider-connection, phase 4).
 
 type PerplexitySearchApiResponse = {
   results?: Array<{
@@ -70,147 +45,18 @@ type PerplexitySearchApiResponse = {
   }>;
 };
 
-function resolvePerplexityConfig(searchConfig?: SearchConfigRecord): PerplexityConfig {
-  const perplexity = searchConfig?.perplexity;
-  return perplexity && typeof perplexity === "object" && !Array.isArray(perplexity)
-    ? (perplexity as PerplexityConfig)
-    : {};
-}
-
-function inferPerplexityBaseUrlFromApiKey(apiKey?: string): PerplexityBaseUrlHint | undefined {
-  if (!apiKey) {
-    return undefined;
-  }
-  const normalized = apiKey.toLowerCase();
-  if (PERPLEXITY_KEY_PREFIXES.some((prefix) => normalized.startsWith(prefix))) {
-    return "direct";
-  }
-  if (OPENROUTER_KEY_PREFIXES.some((prefix) => normalized.startsWith(prefix))) {
-    return "openrouter";
-  }
-  return undefined;
-}
-
-function resolvePerplexityApiKey(perplexity?: PerplexityConfig): {
-  apiKey?: string;
-  source: "config" | "perplexity_env" | "openrouter_env" | "none";
-} {
-  const fromConfig = readConfiguredSecretString(perplexity?.apiKey, "tools.web.search.perplexity.apiKey");
-  if (fromConfig) {
-    return { apiKey: fromConfig, source: "config" };
-  }
-  const fromPerplexityEnv = readProviderEnvValue(["PERPLEXITY_API_KEY"]);
-  if (fromPerplexityEnv) {
-    return { apiKey: fromPerplexityEnv, source: "perplexity_env" };
-  }
-  const fromOpenRouterEnv = readProviderEnvValue(["OPENROUTER_API_KEY"]);
-  if (fromOpenRouterEnv) {
-    return { apiKey: fromOpenRouterEnv, source: "openrouter_env" };
-  }
-  return { apiKey: undefined, source: "none" };
-}
-
-function resolvePerplexityBaseUrl(
-  perplexity?: PerplexityConfig,
-  authSource: "config" | "perplexity_env" | "openrouter_env" | "none" = "none",
-  configuredKey?: string,
-): string {
-  const fromConfig = typeof perplexity?.baseUrl === "string" ? perplexity.baseUrl.trim() : "";
-  if (fromConfig) {
-    return fromConfig;
-  }
-  if (authSource === "perplexity_env") {
-    return PERPLEXITY_DIRECT_BASE_URL;
-  }
-  if (authSource === "openrouter_env") {
-    return DEFAULT_PERPLEXITY_BASE_URL;
-  }
-  if (authSource === "config") {
-    return inferPerplexityBaseUrlFromApiKey(configuredKey) === "openrouter"
-      ? DEFAULT_PERPLEXITY_BASE_URL
-      : PERPLEXITY_DIRECT_BASE_URL;
-  }
-  return DEFAULT_PERPLEXITY_BASE_URL;
-}
-
 /**
- * The model a chat-completions search runs on: the configured one (an
- * OpenRouter id goes as the catalogue's current id for it), else the model
- * catalogue's OpenRouter row for web search (Perplexity's Sonar, which this
- * provider reaches through OpenRouter by default), read when asked. Undefined
- * when there is neither; a Search API search runs no model and never asks.
+ * The Search API's address: the connection's host, with the chat API's `/v1`
+ * taken off (https://api.perplexity.ai/v1 searches at https://api.perplexity.ai/search).
  */
-function resolvePerplexityModel(perplexity?: PerplexityConfig): string | undefined {
-  const model = typeof perplexity?.model === "string" ? perplexity.model.trim() : "";
-  return model ? curatedDispatchModelId("openrouter", model) : curatedDefaultFor("openrouter", "web-search");
-}
-
-function isDirectPerplexityBaseUrl(baseUrl: string): boolean {
-  try {
-    return new URL(baseUrl.trim()).hostname.toLowerCase() === "api.perplexity.ai";
-  } catch {
-    return false;
-  }
-}
-
-function resolvePerplexityRequestModel(baseUrl: string, model: string): string {
-  if (!isDirectPerplexityBaseUrl(baseUrl)) {
-    return model;
-  }
-  return model.startsWith("perplexity/") ? model.slice("perplexity/".length) : model;
-}
-
-function resolvePerplexityTransport(perplexity?: PerplexityConfig): {
-  apiKey?: string;
-  source: "config" | "perplexity_env" | "openrouter_env" | "none";
-  baseUrl: string;
-  model: string | undefined;
-  transport: PerplexityTransport;
-} {
-  const auth = resolvePerplexityApiKey(perplexity);
-  const baseUrl = resolvePerplexityBaseUrl(perplexity, auth.source, auth.apiKey);
-  const model = resolvePerplexityModel(perplexity);
-  const hasLegacyOverride = Boolean(
-    (perplexity?.baseUrl && perplexity.baseUrl.trim()) || (perplexity?.model && perplexity.model.trim()),
-  );
-  return {
-    ...auth,
-    baseUrl,
-    model,
-    transport: hasLegacyOverride || !isDirectPerplexityBaseUrl(baseUrl) ? "chat_completions" : "search_api",
-  };
-}
-
-function extractPerplexityCitations(data: PerplexitySearchResponse): string[] {
-  const topLevel = (data.citations ?? []).filter(
-    (url): url is string => typeof url === "string" && Boolean(url.trim()),
-  );
-  if (topLevel.length > 0) {
-    return [...new Set(topLevel)];
-  }
-  const citations: string[] = [];
-  for (const choice of data.choices ?? []) {
-    for (const annotation of choice.message?.annotations ?? []) {
-      if (annotation.type !== "url_citation") {
-        continue;
-      }
-      const url =
-        typeof annotation.url_citation?.url === "string"
-          ? annotation.url_citation.url
-          : typeof annotation.url === "string"
-            ? annotation.url
-            : undefined;
-      if (url?.trim()) {
-        citations.push(url.trim());
-      }
-    }
-  }
-  return [...new Set(citations)];
+function perplexitySearchEndpoint(connection: WebSearchConnection): string {
+  const base = connectionEndpoint(connection, PERPLEXITY_BASE_URL).replace(/\/v1$/i, "");
+  return `${base}/search`;
 }
 
 async function runPerplexitySearchApi(params: {
   query: string;
-  apiKey: string;
+  connection: WebSearchConnection;
   count: number;
   timeoutSeconds: number;
   country?: string;
@@ -237,14 +83,14 @@ async function runPerplexitySearchApi(params: {
 
   return withTrustedWebSearchEndpoint(
     {
-      url: PERPLEXITY_SEARCH_ENDPOINT,
+      url: perplexitySearchEndpoint(params.connection),
       timeoutSeconds: params.timeoutSeconds,
       init: {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
-          Authorization: `Bearer ${params.apiKey}`,
+          Authorization: `Bearer ${params.connection.apiKey}`,
           "HTTP-Referer": "https://1p.dev",
           "X-Title": "Player One Web Search",
         },
@@ -267,86 +113,8 @@ async function runPerplexitySearchApi(params: {
   );
 }
 
-async function runPerplexitySearch(params: {
-  query: string;
-  apiKey: string;
-  baseUrl: string;
-  model: string;
-  timeoutSeconds: number;
-  freshness?: string;
-}): Promise<{ content: string; citations: string[] }> {
-  const endpoint = `${params.baseUrl.trim().replace(/\/$/, "")}/chat/completions`;
-  const body: Record<string, unknown> = {
-    model: resolvePerplexityRequestModel(params.baseUrl, params.model),
-    messages: [{ role: "user", content: params.query }],
-  };
-  if (params.freshness) {
-    body.search_recency_filter = params.freshness;
-  }
-
-  return withTrustedWebSearchEndpoint(
-    {
-      url: endpoint,
-      timeoutSeconds: params.timeoutSeconds,
-      init: {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${params.apiKey}`,
-          "HTTP-Referer": "https://1p.dev",
-          "X-Title": "Player One Web Search",
-        },
-        body: JSON.stringify(body),
-      },
-    },
-    async (res) => {
-      if (!res.ok) {
-        return await throwWebSearchApiError(res, "Perplexity");
-      }
-      const data = (await res.json()) as PerplexitySearchResponse;
-      return {
-        content: data.choices?.[0]?.message?.content ?? "No response",
-        citations: extractPerplexityCitations(data),
-      };
-    },
-  );
-}
-
-function resolveRuntimeTransport(params: {
-  searchConfig?: Record<string, unknown>;
-  resolvedKey?: string;
-  keySource: WebSearchCredentialResolutionSource;
-  fallbackEnvVar?: string;
-}): PerplexityTransport | undefined {
-  const perplexity = params.searchConfig?.perplexity;
-  const scoped =
-    perplexity && typeof perplexity === "object" && !Array.isArray(perplexity)
-      ? (perplexity as { baseUrl?: string; model?: string })
-      : undefined;
-  const configuredBaseUrl = typeof scoped?.baseUrl === "string" ? scoped.baseUrl.trim() : "";
-  const configuredModel = typeof scoped?.model === "string" ? scoped.model.trim() : "";
-  const baseUrl = (() => {
-    if (configuredBaseUrl) {
-      return configuredBaseUrl;
-    }
-    if (params.keySource === "env") {
-      if (params.fallbackEnvVar === "PERPLEXITY_API_KEY") return PERPLEXITY_DIRECT_BASE_URL;
-      if (params.fallbackEnvVar === "OPENROUTER_API_KEY") return DEFAULT_PERPLEXITY_BASE_URL;
-    }
-    if ((params.keySource === "config" || params.keySource === "secretRef") && params.resolvedKey) {
-      return inferPerplexityBaseUrlFromApiKey(params.resolvedKey) === "openrouter"
-        ? DEFAULT_PERPLEXITY_BASE_URL
-        : PERPLEXITY_DIRECT_BASE_URL;
-    }
-    return DEFAULT_PERPLEXITY_BASE_URL;
-  })();
-  return configuredBaseUrl || configuredModel || !isDirectPerplexityBaseUrl(baseUrl)
-    ? "chat_completions"
-    : "search_api";
-}
-
-function createPerplexitySchema(transport?: PerplexityTransport) {
-  const querySchema = {
+function createPerplexitySchema() {
+  return Type.Object({
     query: Type.String({ description: "Search query string." }),
     count: Type.Optional(
       Type.Number({
@@ -356,79 +124,36 @@ function createPerplexitySchema(transport?: PerplexityTransport) {
       }),
     ),
     freshness: Type.Optional(Type.String({ description: "Filter by time: 'day' (24h), 'week', 'month', or 'year'." })),
-  };
-  if (transport === "chat_completions") {
-    return Type.Object(querySchema);
-  }
-  return Type.Object({
-    ...querySchema,
-    country: Type.Optional(Type.String({ description: "Native Perplexity Search API only. 2-letter country code." })),
-    language: Type.Optional(
-      Type.String({ description: "Native Perplexity Search API only. ISO 639-1 language code." }),
-    ),
-    date_after: Type.Optional(
-      Type.String({
-        description: "Native Perplexity Search API only. Only results published after this date (YYYY-MM-DD).",
-      }),
-    ),
-    date_before: Type.Optional(
-      Type.String({
-        description: "Native Perplexity Search API only. Only results published before this date (YYYY-MM-DD).",
-      }),
-    ),
-    domain_filter: Type.Optional(
-      Type.Array(Type.String(), {
-        description: "Native Perplexity Search API only. Domain filter (max 20).",
-      }),
-    ),
+    country: Type.Optional(Type.String({ description: "2-letter country code." })),
+    language: Type.Optional(Type.String({ description: "ISO 639-1 language code." })),
+    date_after: Type.Optional(Type.String({ description: "Only results published after this date (YYYY-MM-DD)." })),
+    date_before: Type.Optional(Type.String({ description: "Only results published before this date (YYYY-MM-DD)." })),
+    domain_filter: Type.Optional(Type.Array(Type.String(), { description: "Domain filter (max 20)." })),
     max_tokens: Type.Optional(
       Type.Number({
-        description: "Native Perplexity Search API only. Total content budget across all results.",
+        description: "Total content budget across all results.",
         minimum: 1,
         maximum: 1000000,
       }),
     ),
     max_tokens_per_page: Type.Optional(
       Type.Number({
-        description: "Native Perplexity Search API only. Max tokens extracted per page.",
+        description: "Max tokens extracted per page.",
         minimum: 1,
       }),
     ),
   });
 }
 
-function createPerplexityToolDefinition(
-  searchConfig?: SearchConfigRecord,
-  runtimeTransport?: PerplexityTransport,
-): WebSearchProviderToolDefinition {
-  const perplexityConfig = resolvePerplexityConfig(searchConfig);
-  const schemaTransport =
-    runtimeTransport ?? (perplexityConfig.baseUrl || perplexityConfig.model ? "chat_completions" : undefined);
-
+function createPerplexityToolDefinition(searchConfig?: SearchConfigRecord): WebSearchProviderToolDefinition {
   return {
     description:
-      schemaTransport === "chat_completions"
-        ? "Search the web using Perplexity Sonar via Perplexity/OpenRouter chat completions. Returns AI-synthesized answers with citations from web-grounded search."
-        : "Search the web using Perplexity. Runtime routing decides between native Search API and Sonar chat-completions compatibility. Structured filters are available on the native Search API path.",
-    parameters: createPerplexitySchema(schemaTransport),
-    execute: async (args) => {
-      const runtime = resolvePerplexityTransport(perplexityConfig);
-      if (!runtime.apiKey) {
-        return {
-          error: "missing_perplexity_api_key",
-          message:
-            "web_search (perplexity) needs an API key. Set PERPLEXITY_API_KEY or OPENROUTER_API_KEY in the Gateway environment, or configure tools.web.search.perplexity.apiKey.",
-        };
+      "Search the web using the Perplexity Search API. Returns ranked results with snippets, and supports country, language, date and domain filters.",
+    parameters: createPerplexitySchema(),
+    execute: async (args, connection) => {
+      if (!connection) {
+        throw new Error("web_search (perplexity) ran without its connection");
       }
-
-      if (runtime.transport === "chat_completions" && !runtime.model) {
-        return {
-          error: "missing_perplexity_model",
-          message:
-            "web_search (perplexity) has no model to search with: the model catalogue names none. Set tools.web.search.perplexity.model.",
-        };
-      }
-
       const params = args as Record<string, unknown>;
       const query = readStringParam(params, "query", { required: true });
       const count = readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined;
@@ -441,7 +166,6 @@ function createPerplexityToolDefinition(
         };
       }
 
-      const structured = runtime.transport === "search_api";
       const country = readStringParam(params, "country");
       const language = readStringParam(params, "language");
       const rawDateAfter = readStringParam(params, "date_after");
@@ -449,44 +173,6 @@ function createPerplexityToolDefinition(
       const domainFilter = readStringArrayParam(params, "domain_filter");
       const maxTokens = readNumberParam(params, "max_tokens", { integer: true });
       const maxTokensPerPage = readNumberParam(params, "max_tokens_per_page", { integer: true });
-
-      if (!structured) {
-        if (country) {
-          return {
-            error: "unsupported_country",
-            message:
-              "country filtering is only supported by the native Perplexity Search API path. Remove Perplexity baseUrl/model overrides or use a direct PERPLEXITY_API_KEY to enable it.",
-          };
-        }
-        if (language) {
-          return {
-            error: "unsupported_language",
-            message:
-              "language filtering is only supported by the native Perplexity Search API path. Remove Perplexity baseUrl/model overrides or use a direct PERPLEXITY_API_KEY to enable it.",
-          };
-        }
-        if (rawDateAfter || rawDateBefore) {
-          return {
-            error: "unsupported_date_filter",
-            message:
-              "date_after/date_before are only supported by the native Perplexity Search API path. Remove Perplexity baseUrl/model overrides or use a direct PERPLEXITY_API_KEY to enable them.",
-          };
-        }
-        if (domainFilter?.length) {
-          return {
-            error: "unsupported_domain_filter",
-            message:
-              "domain_filter is only supported by the native Perplexity Search API path. Remove Perplexity baseUrl/model overrides or use a direct PERPLEXITY_API_KEY to enable it.",
-          };
-        }
-        if (maxTokens !== undefined || maxTokensPerPage !== undefined) {
-          return {
-            error: "unsupported_content_budget",
-            message:
-              "max_tokens and max_tokens_per_page are only supported by the native Perplexity Search API path. Remove Perplexity baseUrl/model overrides or use a direct PERPLEXITY_API_KEY to enable them.",
-          };
-        }
-      }
 
       if (language && !/^[a-z]{2}$/i.test(language)) {
         return {
@@ -539,13 +225,13 @@ function createPerplexityToolDefinition(
         }
       }
 
+      const endpoint = perplexitySearchEndpoint(connection);
+      const searchCount = resolveSearchCount(count, DEFAULT_SEARCH_COUNT);
       const cacheKey = buildSearchCacheKey([
         "perplexity",
-        runtime.transport,
-        runtime.baseUrl,
-        runtime.model,
+        endpoint,
         query,
-        resolveSearchCount(count, DEFAULT_SEARCH_COUNT),
+        searchCount,
         country,
         language,
         freshness,
@@ -561,69 +247,33 @@ function createPerplexityToolDefinition(
       }
 
       const start = Date.now();
-      const timeoutSeconds = resolveSearchTimeoutSeconds(searchConfig);
-      const payload =
-        runtime.transport === "chat_completions"
-          ? {
-              query,
-              provider: "perplexity",
-              model: runtime.model,
-              tookMs: Date.now() - start,
-              externalContent: {
-                untrusted: true,
-                source: "web_search",
-                provider: "perplexity",
-                wrapped: true,
-              },
-              ...(await (async () => {
-                const result = await runPerplexitySearch({
-                  query,
-                  apiKey: runtime.apiKey!,
-                  baseUrl: runtime.baseUrl,
-                  model: runtime.model!,
-                  timeoutSeconds,
-                  freshness,
-                });
-                return {
-                  content: wrapWebContent(result.content, "web_search"),
-                  citations: result.citations,
-                };
-              })()),
-            }
-          : {
-              query,
-              provider: "perplexity",
-              count: 0,
-              tookMs: Date.now() - start,
-              externalContent: {
-                untrusted: true,
-                source: "web_search",
-                provider: "perplexity",
-                wrapped: true,
-              },
-              results: await runPerplexitySearchApi({
-                query,
-                apiKey: runtime.apiKey!,
-                count: resolveSearchCount(count, DEFAULT_SEARCH_COUNT),
-                timeoutSeconds,
-                country: country ?? undefined,
-                searchDomainFilter: domainFilter,
-                searchRecencyFilter: freshness,
-                searchLanguageFilter: language ? [language] : undefined,
-                searchAfterDate: dateAfter ? isoToPerplexityDate(dateAfter) : undefined,
-                searchBeforeDate: dateBefore ? isoToPerplexityDate(dateBefore) : undefined,
-                maxTokens: maxTokens ?? undefined,
-                maxTokensPerPage: maxTokensPerPage ?? undefined,
-              }),
-            };
-
-      if (Array.isArray((payload as { results?: unknown[] }).results)) {
-        (payload as { count: number }).count = (payload as { results: unknown[] }).results.length;
-        (payload as { tookMs: number }).tookMs = Date.now() - start;
-      } else {
-        (payload as { tookMs: number }).tookMs = Date.now() - start;
-      }
-
+      const results = await runPerplexitySearchApi({
+        query,
+        connection,
+        count: searchCount,
+        timeoutSeconds: resolveSearchTimeoutSeconds(searchConfig),
+        country: country ?? undefined,
+        searchDomainFilter: domainFilter,
+        searchRecencyFilter: freshness,
+        searchLanguageFilter: language ? [language] : undefined,
+        searchAfterDate: dateAfter ? isoToPerplexityDate(dateAfter) : undefined,
+        searchBeforeDate: dateBefore ? isoToPerplexityDate(dateBefore) : undefined,
+        maxTokens: maxTokens ?? undefined,
+        maxTokensPerPage: maxTokensPerPage ?? undefined,
+      });
+      const payload = {
+        query,
+        provider: "perplexity",
+        count: results.length,
+        tookMs: Date.now() - start,
+        externalContent: {
+          untrusted: true,
+          source: "web_search",
+          provider: "perplexity",
+          wrapped: true,
+        },
+        results,
+      };
       writeCachedSearchPayload(cacheKey, payload, resolveSearchCacheTtlMs(searchConfig));
       return payload;
     },
@@ -634,33 +284,9 @@ export function createPerplexityWebSearchProvider(): WebSearchProviderPlugin {
   return {
     id: "perplexity",
     label: "Perplexity Search",
-    hint: "Requires Perplexity API key or OpenRouter API key · structured results",
-    credentialLabel: "Perplexity API key",
-    envVars: ["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"],
-    placeholder: "pplx-...",
-    signupUrl: "https://www.perplexity.ai/settings/api",
+    hint: "Runs on the Perplexity connection · structured results",
+    connection: PERPLEXITY_PROVIDER_ID,
     autoDetectOrder: 50,
-    credentialPath: "plugins.entries.perplexity.config.webSearch.apiKey",
-    inactiveSecretPaths: ["plugins.entries.perplexity.config.webSearch.apiKey"],
-    getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "perplexity"),
-    setCredentialValue: (searchConfigTarget, value) =>
-      setScopedCredentialValue(searchConfigTarget, "perplexity", value),
-    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "perplexity")?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      setProviderWebSearchPluginConfigValue(configTarget, "perplexity", "apiKey", value);
-    },
-    resolveRuntimeMetadata: (ctx) => ({
-      perplexityTransport: resolveRuntimeTransport({
-        searchConfig: mergeScopedSearchConfig(
-          ctx.searchConfig as SearchConfigRecord | undefined,
-          "perplexity",
-          resolveProviderWebSearchPluginConfig(ctx.config, "perplexity"),
-        ) as SearchConfigRecord | undefined,
-        resolvedKey: ctx.resolvedCredential?.value,
-        keySource: ctx.resolvedCredential?.source ?? "missing",
-        fallbackEnvVar: ctx.resolvedCredential?.fallbackEnvVar,
-      }),
-    }),
     createTool: (ctx) =>
       createPerplexityToolDefinition(
         mergeScopedSearchConfig(
@@ -668,19 +294,12 @@ export function createPerplexityWebSearchProvider(): WebSearchProviderPlugin {
           "perplexity",
           resolveProviderWebSearchPluginConfig(ctx.config, "perplexity"),
         ) as SearchConfigRecord | undefined,
-        ctx.runtimeMetadata?.perplexityTransport as PerplexityTransport | undefined,
       ),
   };
 }
 
 export const __testing = {
-  inferPerplexityBaseUrlFromApiKey,
-  resolvePerplexityBaseUrl,
-  resolvePerplexityModel,
-  resolvePerplexityTransport,
-  isDirectPerplexityBaseUrl,
-  resolvePerplexityRequestModel,
-  resolvePerplexityApiKey,
+  perplexitySearchEndpoint,
   normalizeToIsoDate,
   isoToPerplexityDate,
 } as const;

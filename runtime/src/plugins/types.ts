@@ -860,10 +860,24 @@ export type ProviderPlugin = {
 
 export type WebSearchProviderId = string;
 
+/**
+ * The key and endpoint a search runs with: the connection (Settings, Providers)
+ * of the provider the plugin names in `connection`, handed over by the provider
+ * access seam just before the call. Never a key from the environment or the
+ * config (plan one-provider-connection, phase 4).
+ */
+export type WebSearchConnection = { apiKey: string; baseUrl?: string };
+
 export type WebSearchProviderToolDefinition = {
   description: string;
   parameters: Record<string, unknown>;
-  execute: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  /**
+   * Runs one search. A provider that names a `connection` is called with it,
+   * resolved by the core (web-search/runtime.ts); when the connection cannot
+   * serve, the core answers with the reason and `execute` is never called. A
+   * keyless provider is called with none.
+   */
+  execute: (args: Record<string, unknown>, connection?: WebSearchConnection) => Promise<Record<string, unknown>>;
 };
 
 export type WebSearchProviderContext = {
@@ -872,49 +886,21 @@ export type WebSearchProviderContext = {
   runtimeMetadata?: RuntimeWebSearchMetadata;
 };
 
-export type WebSearchCredentialResolutionSource = "config" | "secretRef" | "env" | "missing";
-
-export type WebSearchRuntimeMetadataContext = {
-  config?: PlayerOneConfig;
-  searchConfig?: Record<string, unknown>;
-  runtimeMetadata?: RuntimeWebSearchMetadata;
-  resolvedCredential?: {
-    value?: string;
-    source: WebSearchCredentialResolutionSource;
-    fallbackEnvVar?: string;
-  };
-};
-
 export type WebSearchProviderPlugin = {
   id: WebSearchProviderId;
   label: string;
   hint: string;
-  requiresCredential?: boolean;
-  credentialLabel?: string;
-  envVars: string[];
-  placeholder: string;
-  signupUrl: string;
+  /**
+   * The provider whose connection the search runs on (`google` for Gemini,
+   * `brave` for Brave): its key and endpoint, through the provider access seam.
+   * Connecting it is all a search needs, and "auto" considers a provider only
+   * while its connection can serve. Absent for a search that needs no key
+   * (DuckDuckGo).
+   */
+  connection?: string;
   docsUrl?: string;
   autoDetectOrder?: number;
-  credentialPath: string;
-  inactiveSecretPaths?: string[];
-  getCredentialValue: (searchConfig?: Record<string, unknown>) => unknown;
-  setCredentialValue: (searchConfigTarget: Record<string, unknown>, value: unknown) => void;
-  getConfiguredCredentialValue?: (config?: PlayerOneConfig) => unknown;
-  setConfiguredCredentialValue?: (configTarget: PlayerOneConfig, value: unknown) => void;
-  /**
-   * Whether a connected provider account (Settings → Providers) gives this
-   * provider a key to search with, the account its `createTool` searches with
-   * (Kimi: the connected Kimi API account). It makes the provider keyed, so a
-   * configured `tools.web.search.provider` runs on it, but auto-detect never
-   * picks a provider on it: no silent switch to a paid search provider. Read
-   * live; the account's key is read when a search runs, not here.
-   */
-  hasConnectedAccount?: (config?: PlayerOneConfig) => boolean;
   applySelectionConfig?: (config: PlayerOneConfig) => PlayerOneConfig;
-  resolveRuntimeMetadata?: (
-    ctx: WebSearchRuntimeMetadataContext,
-  ) => Partial<RuntimeWebSearchMetadata> | Promise<Partial<RuntimeWebSearchMetadata>>;
   createTool: (ctx: WebSearchProviderContext) => WebSearchProviderToolDefinition | null;
 };
 

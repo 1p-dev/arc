@@ -6,8 +6,9 @@ import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 
-type WebProviderUnderTest = "brave" | "gemini" | "grok" | "kimi" | "perplexity" | "firecrawl";
-
+// Web search holds no key in the snapshot any more (its keys were retired,
+// 2026-11-12): the snapshot only reports the configured provider, so these
+// providers carry nothing but their ids.
 const { resolveBundledPluginWebSearchProvidersMock, resolvePluginWebSearchProvidersMock } = vi.hoisted(() => ({
   resolveBundledPluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
   resolvePluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
@@ -27,66 +28,24 @@ function asConfig(value: unknown): PlayerOneConfig {
   return value as PlayerOneConfig;
 }
 
-function createTestProvider(params: {
-  id: WebProviderUnderTest;
-  pluginId: string;
-  order: number;
-}): PluginWebSearchProviderEntry {
-  const credentialPath = `plugins.entries.${params.pluginId}.config.webSearch.apiKey`;
-  const readSearchConfigKey = (searchConfig?: Record<string, unknown>): unknown => {
-    const providerConfig =
-      searchConfig?.[params.id] && typeof searchConfig[params.id] === "object"
-        ? (searchConfig[params.id] as { apiKey?: unknown })
-        : undefined;
-    return providerConfig?.apiKey ?? searchConfig?.apiKey;
-  };
-  return {
-    pluginId: params.pluginId,
-    id: params.id,
-    label: params.id,
-    hint: `${params.id} test provider`,
-    envVars: [`${params.id.toUpperCase()}_API_KEY`],
-    placeholder: `${params.id}-...`,
-    signupUrl: `https://example.com/${params.id}`,
-    autoDetectOrder: params.order,
-    credentialPath,
-    inactiveSecretPaths: [credentialPath],
-    getCredentialValue: readSearchConfigKey,
-    setCredentialValue: (searchConfigTarget, value) => {
-      const providerConfig =
-        params.id === "brave" || params.id === "firecrawl"
-          ? searchConfigTarget
-          : ((searchConfigTarget[params.id] ??= {}) as { apiKey?: unknown });
-      providerConfig.apiKey = value;
-    },
-    getConfiguredCredentialValue: (config) =>
-      (config?.plugins?.entries?.[params.pluginId]?.config as { webSearch?: { apiKey?: unknown } })?.webSearch?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      const plugins = (configTarget.plugins ??= {}) as { entries?: Record<string, unknown> };
-      const entries = (plugins.entries ??= {});
-      const entry = (entries[params.pluginId] ??= {}) as { config?: Record<string, unknown> };
-      const config = (entry.config ??= {});
-      const webSearch = (config.webSearch ??= {}) as { apiKey?: unknown };
-      webSearch.apiKey = value;
-    },
-    resolveRuntimeMetadata:
-      params.id === "perplexity"
-        ? () => ({
-            perplexityTransport: "search_api" as const,
-          })
-        : undefined,
-    createTool: () => null,
-  };
-}
-
 function buildTestWebSearchProviders(): PluginWebSearchProviderEntry[] {
   return [
-    createTestProvider({ id: "brave", pluginId: "brave", order: 10 }),
-    createTestProvider({ id: "gemini", pluginId: "google", order: 20 }),
-    createTestProvider({ id: "grok", pluginId: "xai", order: 30 }),
-    createTestProvider({ id: "kimi", pluginId: "moonshot", order: 40 }),
-    createTestProvider({ id: "perplexity", pluginId: "perplexity", order: 50 }),
-    createTestProvider({ id: "firecrawl", pluginId: "firecrawl", order: 60 }),
+    {
+      id: "brave",
+      pluginId: "brave",
+      label: "brave",
+      hint: "brave test provider",
+      connection: "brave",
+      createTool: () => null,
+    },
+    {
+      id: "gemini",
+      pluginId: "google",
+      label: "gemini",
+      hint: "gemini test provider",
+      connection: "google",
+      createTool: () => null,
+    },
   ];
 }
 
@@ -223,13 +182,6 @@ describe("secrets runtime snapshot", () => {
           },
         },
       },
-      tools: {
-        web: {
-          search: {
-            apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_API_KEY" },
-          },
-        },
-      },
     });
 
     const snapshot = await prepareSecretsRuntimeSnapshot({
@@ -250,7 +202,6 @@ describe("secrets runtime snapshot", () => {
         SLACK_SIGNING_SECRET_REF: "slack-signing-ref", // pragma: allowlist secret
         SLACK_WORK_BOT_TOKEN_REF: "slack-work-bot-ref",
         SLACK_WORK_APP_TOKEN_REF: "slack-work-app-ref",
-        WEB_SEARCH_API_KEY: "web-search-ref", // pragma: allowlist secret
       },
       agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () =>
@@ -300,7 +251,6 @@ describe("secrets runtime snapshot", () => {
       provider: "default",
       id: "SLACK_WORK_APP_TOKEN_REF",
     });
-    expect(snapshot.config.tools?.web?.search?.apiKey).toBe("web-search-ref");
     expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
       expect.arrayContaining(["channels.slack.accounts.work.appToken"]),
     );
@@ -471,198 +421,10 @@ describe("secrets runtime snapshot", () => {
     expect(profile.key).toBe("primary-key-value");
   });
 
-  it("treats non-selected web search provider refs as inactive", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              provider: "brave",
-              apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_API_KEY" },
-              grok: {
-                apiKey: { source: "env", provider: "default", id: "MISSING_GROK_API_KEY" },
-              },
-            },
-          },
-        },
-      }),
-      env: {
-        WEB_SEARCH_API_KEY: "web-search-ref", // pragma: allowlist secret
-      },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(snapshot.config.tools?.web?.search?.apiKey).toBe("web-search-ref");
-    expect(snapshot.config.tools?.web?.search?.grok?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "MISSING_GROK_API_KEY",
-    });
-    expect(snapshot.warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: "SECRETS_REF_IGNORED_INACTIVE_SURFACE",
-          path: "plugins.entries.xai.config.webSearch.apiKey",
-        }),
-      ]),
-    );
-  });
-
-  it("keeps non-selected provider refs inactive in web search auto mode", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_API_KEY" },
-              gemini: {
-                apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_GEMINI_API_KEY" },
-              },
-            },
-          },
-        },
-      }),
-      env: {
-        WEB_SEARCH_API_KEY: "web-search-ref", // pragma: allowlist secret
-        WEB_SEARCH_GEMINI_API_KEY: "web-search-gemini-ref", // pragma: allowlist secret
-      },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(snapshot.config.tools?.web?.search?.apiKey).toBe("web-search-ref");
-    expect(snapshot.config.tools?.web?.search?.gemini?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "WEB_SEARCH_GEMINI_API_KEY",
-    });
-    expect(snapshot.webTools.search.selectedProvider).toBe("brave");
-    expect(snapshot.warnings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: "SECRETS_REF_IGNORED_INACTIVE_SURFACE",
-          path: "plugins.entries.google.config.webSearch.apiKey",
-        }),
-      ]),
-    );
-  });
-
-  it("resolves a migrated plugin web-search ref without a top-level search config", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        plugins: {
-          entries: {
-            google: {
-              enabled: true,
-              config: {
-                webSearch: {
-                  apiKey: { source: "env", provider: "default", id: "MIGRATED_GOOGLE_REF" },
-                },
-              },
-            },
-          },
-        },
-      }),
-      env: {
-        MIGRATED_GOOGLE_REF: "migrated-google-key", // pragma: allowlist secret
-      },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(
-      (
-        snapshot.config.plugins?.entries?.google?.config as {
-          webSearch?: { apiKey?: unknown };
-        }
-      )?.webSearch?.apiKey,
-    ).toBe("migrated-google-key");
-    expect(snapshot.config.tools?.web?.search?.gemini?.apiKey).toBe("migrated-google-key");
-    expect(snapshot.webTools.search.providerSource).toBe("auto-detect");
-    expect(snapshot.webTools.search.selectedProvider).toBe("gemini");
-    expect(snapshot.webTools.search.selectedProviderKeySource).toBe("secretRef");
-  });
-
-  it("resolves selected web search provider ref even when provider config is disabled", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              provider: "gemini",
-              gemini: {
-                enabled: false,
-                apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_GEMINI_API_KEY" },
-              },
-            },
-          },
-        },
-      }),
-      env: {
-        WEB_SEARCH_GEMINI_API_KEY: "web-search-gemini-ref", // pragma: allowlist secret
-      },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(snapshot.config.tools?.web?.search?.gemini?.apiKey).toBe("web-search-gemini-ref");
-    expect(snapshot.warnings.map((warning) => warning.path)).not.toContain(
-      "plugins.entries.google.config.webSearch.apiKey",
-    );
-  });
-
-  it("starts degraded when the selected web search provider ref is unresolved", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              provider: "gemini",
-              gemini: {
-                apiKey: {
-                  source: "env",
-                  provider: "default",
-                  id: "MISSING_WEB_SEARCH_GEMINI_API_KEY",
-                },
-              },
-            },
-          },
-        },
-      }),
-      env: {},
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(snapshot.webTools.search.selectedProviderKeySource).toBe("missing");
-    expect(snapshot.config.tools?.web?.search?.gemini?.apiKey).toBeUndefined();
-    expect(snapshot.warnings).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" })]),
-    );
-  });
-
   it("exposes active runtime web tool metadata as a defensive clone", async () => {
     const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        tools: {
-          web: {
-            search: {
-              provider: "gemini",
-              gemini: {
-                apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_GEMINI_API_KEY" },
-              },
-            },
-          },
-        },
-      }),
-      env: {
-        WEB_SEARCH_GEMINI_API_KEY: "web-search-gemini-ref", // pragma: allowlist secret
-      },
+      config: asConfig({ tools: { web: { search: { provider: "gemini" } } } }),
+      env: {},
       agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
@@ -671,17 +433,14 @@ describe("secrets runtime snapshot", () => {
 
     const first = getActiveRuntimeWebToolsMetadata();
     expect(first?.search.providerConfigured).toBe("gemini");
-    expect(first?.search.selectedProvider).toBe("gemini");
-    expect(first?.search.selectedProviderKeySource).toBe("secretRef");
+    expect(first?.search.providerSource).toBe("configured");
     if (!first) {
       throw new Error("missing runtime web tools metadata");
     }
     first.search.providerConfigured = "brave";
-    first.search.selectedProvider = "brave";
 
     const second = getActiveRuntimeWebToolsMetadata();
     expect(second?.search.providerConfigured).toBe("gemini");
-    expect(second?.search.selectedProvider).toBe("gemini");
   });
 
   it("resolves file refs via configured file provider", async () => {
@@ -810,21 +569,6 @@ describe("secrets runtime snapshot", () => {
           },
         },
       },
-      tools: {
-        web: {
-          search: {
-            enabled: false,
-            apiKey: { source: "env", provider: "default", id: "DISABLED_WEB_SEARCH_API_KEY" },
-            gemini: {
-              apiKey: {
-                source: "env",
-                provider: "default",
-                id: "DISABLED_WEB_SEARCH_GEMINI_API_KEY",
-              },
-            },
-          },
-        },
-      },
     });
 
     const snapshot = await prepareSecretsRuntimeSnapshot({
@@ -840,15 +584,13 @@ describe("secrets runtime snapshot", () => {
       id: "DISABLED_TELEGRAM_BASE_TOKEN",
     });
     expect(snapshot.warnings.filter((warning) => warning.code === "SECRETS_REF_IGNORED_INACTIVE_SURFACE")).toHaveLength(
-      9,
+      3,
     );
     expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
       expect.arrayContaining([
         "gateway.auth.password",
         "channels.telegram.botToken",
         "channels.telegram.accounts.disabled.botToken",
-        "plugins.entries.brave.config.webSearch.apiKey",
-        "plugins.entries.google.config.webSearch.apiKey",
       ]),
     );
   });

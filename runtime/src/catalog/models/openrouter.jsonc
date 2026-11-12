@@ -581,10 +581,10 @@
       "description": "DeepSeek V4 Pro 0813 through OpenRouter, routed to DeepSeek's own endpoint: the GA build of DeepSeek's 1.6T-parameter MoE for reasoning, coding and long-horizon agentic work, with a 1M-token context and 384K output. Text only. $1.32/$3.96 per 1M tokens at DeepSeek's standard rate; if DeepSeek's endpoint is down another provider serves it at its own price.",
       "docs": "https://openrouter.ai/deepseek/deepseek-v4-pro-0813",
     },
-    // Perplexity Sonar Pro, the model the Perplexity web-search provider runs on when it searches through
-    // chat completions (an OpenRouter key, or a base URL or model override; extensions/perplexity), so it carries
-    // the web-search purpose here. With a direct Perplexity key the provider uses Perplexity's Search API, which runs
-    // no model. Perplexity's own endpoint, from https://openrouter.ai/api/v1/models/perplexity/sonar-pro/endpoints
+    // Perplexity Sonar Pro, the model OpenRouter's own web search provider runs on, on the OpenRouter connection
+    // (extensions/openrouter/src/openrouter-web-search-provider.ts), so it carries the web-search purpose here. The
+    // Perplexity search provider runs on the Perplexity connection only, on Perplexity's Search API, which runs no
+    // model (revision 213). Perplexity's own endpoint, from https://openrouter.ai/api/v1/models/perplexity/sonar-pro/endpoints
     // (read 2026-09-24): a 200,000-token context, 8,000 output tokens, $3/$15 per 1M tokens, no cache price (so
     // cacheRead equals input), and no tools or reasoning among its parameters. OpenRouter also bills $0.005 per
     // search request, which a row's per-token cost cannot carry. Its creation date on OpenRouter is 2025-03-07.

@@ -384,4 +384,23 @@
     "removed": [],
     "disabled": [],
   },
+  // Perplexity's Search API (POST /search on api.perplexity.ai), which returns ranked results with no model call: the
+  // perplexity web search provider, on the Perplexity connection only. $5 per 1,000 requests
+  // (https://docs.perplexity.ai/getting-started/pricing; price as the lane recalled it, to be checked against the page
+  // before publishing). Revision 213.
+  "search": {
+    "models": [
+      {
+        "id": "search",
+        "name": "Perplexity Search",
+        "defaultFor": ["search"],
+        "price": { "perThousandRequests": 5 },
+        "tagline": "Ranked web results with page snippets, no model call",
+        "docs": "https://docs.perplexity.ai/guides/search-guide",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
 }

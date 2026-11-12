@@ -1,34 +1,26 @@
 import type { PlayerOneConfig } from "../config/config.js";
-import {
-  DEFAULT_SECRET_PROVIDER_ALIAS,
-  type SecretInput,
-  type SecretRef,
-  hasConfiguredSecretInput,
-  normalizeSecretInputString,
-} from "../config/types.secrets.js";
 import { listBundledWebSearchProviders, resolveBundledWebSearchPluginId } from "../plugins/bundled-web-search.js";
 import { enablePluginInConfig } from "../plugins/enable.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
-import { sortWebSearchProviders } from "../plugins/web-search-providers.shared.js";
+import { sortWebSearchProviders, sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
-import type { SecretInputMode } from "./onboard-types.js";
+import {
+  describeSearchProviderConnection,
+  searchProviderHint,
+  searchProviderReady,
+} from "./onboard-search-connection.js";
+
+// The wizards that load this module lazily (`1p configure --section web`) read
+// the connection wording through it, so that module has one way in.
+export { describeSearchProviderConnection, searchProviderHint, searchProviderReady };
 
 export type SearchProvider = NonNullable<
   NonNullable<NonNullable<NonNullable<PlayerOneConfig["tools"]>["web"]>["search"]>["provider"]
 >;
 type SearchConfig = NonNullable<NonNullable<NonNullable<PlayerOneConfig["tools"]>["web"]>["search"]>;
 type MutableSearchConfig = SearchConfig & Record<string, unknown>;
-
-function resolveSearchProviderCredentialLabel(
-  entry: Pick<PluginWebSearchProviderEntry, "label" | "credentialLabel" | "requiresCredential">,
-): string {
-  if (entry.requiresCredential === false) {
-    return `${entry.label} setup`;
-  }
-  return entry.credentialLabel?.trim() || `${entry.label} API key`;
-}
 
 export const SEARCH_PROVIDER_OPTIONS: readonly PluginWebSearchProviderEntry[] = resolvePluginWebSearchProviders({
   bundledAllowlistCompat: true,
@@ -76,93 +68,6 @@ function resolveSearchProviderEntry(
   provider: SearchProvider,
 ): PluginWebSearchProviderEntry | undefined {
   return resolveSearchProviderOptions(config).find((entry) => entry.id === provider);
-}
-
-export function hasKeyInEnv(entry: Pick<PluginWebSearchProviderEntry, "envVars">): boolean {
-  return entry.envVars.some((k) => Boolean(process.env[k]?.trim()));
-}
-
-function providerNeedsCredential(entry: Pick<PluginWebSearchProviderEntry, "requiresCredential">): boolean {
-  return entry.requiresCredential !== false;
-}
-
-function providerIsReady(
-  config: PlayerOneConfig,
-  entry: Pick<PluginWebSearchProviderEntry, "id" | "envVars" | "requiresCredential">,
-): boolean {
-  if (!providerNeedsCredential(entry)) {
-    return true;
-  }
-  return hasExistingKey(config, entry.id) || hasKeyInEnv(entry);
-}
-
-function rawKeyValue(config: PlayerOneConfig, provider: SearchProvider): unknown {
-  const search = config.tools?.web?.search;
-  const entry = resolveSearchProviderEntry(config, provider);
-  return (
-    entry?.getConfiguredCredentialValue?.(config) ??
-    entry?.getCredentialValue(search as Record<string, unknown> | undefined)
-  );
-}
-
-/** Returns the plaintext key string, or undefined for SecretRefs/missing. */
-export function resolveExistingKey(config: PlayerOneConfig, provider: SearchProvider): string | undefined {
-  return normalizeSecretInputString(rawKeyValue(config, provider));
-}
-
-/** Returns true if a key is configured (plaintext string or SecretRef). */
-export function hasExistingKey(config: PlayerOneConfig, provider: SearchProvider): boolean {
-  return hasConfiguredSecretInput(rawKeyValue(config, provider));
-}
-
-/** Build an env-backed SecretRef for a search provider. */
-function buildSearchEnvRef(config: PlayerOneConfig, provider: SearchProvider): SecretRef {
-  const entry =
-    resolveSearchProviderEntry(config, provider) ??
-    SEARCH_PROVIDER_OPTIONS.find((candidate) => candidate.id === provider) ??
-    listBundledWebSearchProviders().find((candidate) => candidate.id === provider);
-  const envVar = entry?.envVars.find((k) => Boolean(process.env[k]?.trim())) ?? entry?.envVars[0];
-  if (!envVar) {
-    throw new Error(
-      `No env var mapping for search provider "${provider}" at ${entry?.credentialPath ?? "unknown path"} in secret-input-mode=ref.`,
-    );
-  }
-  return { source: "env", provider: DEFAULT_SECRET_PROVIDER_ALIAS, id: envVar };
-}
-
-/** Resolve a plaintext key into the appropriate SecretInput based on mode. */
-function resolveSearchSecretInput(
-  config: PlayerOneConfig,
-  provider: SearchProvider,
-  key: string,
-  secretInputMode?: SecretInputMode,
-): SecretInput {
-  const useSecretRefMode = secretInputMode === "ref"; // pragma: allowlist secret
-  if (useSecretRefMode) {
-    return buildSearchEnvRef(config, provider);
-  }
-  return key;
-}
-
-export function applySearchKey(config: PlayerOneConfig, provider: SearchProvider, key: SecretInput): PlayerOneConfig {
-  const providerEntry = resolveSearchProviderEntry(config, provider);
-  if (!providerEntry) {
-    return config;
-  }
-  const search: MutableSearchConfig = { ...config.tools?.web?.search, provider, enabled: true };
-  if (!providerEntry.setConfiguredCredentialValue) {
-    providerEntry.setCredentialValue(search, key);
-  }
-  const nextBase: PlayerOneConfig = {
-    ...config,
-    tools: {
-      ...config.tools,
-      web: { ...config.tools?.web, search },
-    },
-  };
-  const next = applySearchProviderSelectionConfig(nextBase, providerEntry);
-  providerEntry.setConfiguredCredentialValue?.(next, key);
-  return next;
 }
 
 function applySearchProviderSelectionConfig(
@@ -257,16 +162,35 @@ function preserveDisabledState(original: PlayerOneConfig, result: PlayerOneConfi
   };
 }
 
-export type SetupSearchOptions = {
-  quickstartDefaults?: boolean;
-  secretInputMode?: SecretInputMode;
-};
+/**
+ * The provider a wizard offers first: the one already chosen, else the one
+ * "auto" would use now (the first in auto-detect order whose connection can
+ * serve, else one that needs no key), else the first listed.
+ */
+export function resolveDefaultSearchProvider(
+  config: PlayerOneConfig,
+  providerOptions: readonly PluginWebSearchProviderEntry[],
+): SearchProvider {
+  const existingProvider = config.tools?.web?.search?.provider;
+  if (existingProvider && providerOptions.some((entry) => entry.id === existingProvider)) {
+    return existingProvider;
+  }
+  const byAutoDetect = sortWebSearchProvidersForAutoDetect([...providerOptions]);
+  const connected = byAutoDetect.find((entry) => entry.connection && searchProviderReady(entry, config));
+  const keyless = byAutoDetect.find((entry) => !entry.connection);
+  return (connected ?? keyless ?? providerOptions[0]).id;
+}
 
+/**
+ * The web search step of `1p onboard`: choose a provider, or skip. A provider
+ * runs on its provider's connection, so no key is asked for, read from the
+ * environment or written; the wizard says what the choice runs on and, when
+ * that connection cannot serve, to connect it on the Providers page.
+ */
 export async function setupSearch(
   config: PlayerOneConfig,
   _runtime: RuntimeEnv,
   prompter: WizardPrompter,
-  opts?: SetupSearchOptions,
 ): Promise<PlayerOneConfig> {
   const providerOptions = resolveSearchProviderOptions(config);
   if (providerOptions.length === 0) {
@@ -283,45 +207,26 @@ export async function setupSearch(
   await prompter.note(
     [
       "Web search lets your agent look things up online.",
-      "Choose a provider. Some providers need an API key, and some work key-free.",
+      "Choose a provider. Each runs on that provider's connection from the Providers page; some need none.",
     ].join("\n"),
     "Web search",
   );
 
-  const existingProvider = config.tools?.web?.search?.provider;
-
-  const options = providerOptions.map((entry) => {
-    const hint =
-      entry.requiresCredential === false
-        ? `${entry.hint} · key-free`
-        : providerIsReady(config, entry)
-          ? `${entry.hint} · configured`
-          : entry.hint;
-    return { value: entry.id, label: entry.label, hint };
-  });
-
-  const defaultProvider: SearchProvider = (() => {
-    if (existingProvider && providerOptions.some((entry) => entry.id === existingProvider)) {
-      return existingProvider;
-    }
-    const detected = providerOptions.find((entry) => providerIsReady(config, entry));
-    if (detected) {
-      return detected.id;
-    }
-    return providerOptions[0].id;
-  })();
-
   const choice = await prompter.select({
     message: "Search provider",
     options: [
-      ...options,
+      ...providerOptions.map((entry) => ({
+        value: entry.id,
+        label: entry.label,
+        hint: searchProviderHint(entry, config),
+      })),
       {
         value: "__skip__" as const,
         label: "Skip for now",
         hint: "Configure later with 1p configure --section web",
       },
     ],
-    initialValue: defaultProvider,
+    initialValue: resolveDefaultSearchProvider(config, providerOptions),
   });
 
   if (choice === "__skip__") {
@@ -332,91 +237,14 @@ export async function setupSearch(
   if (!entry) {
     return config;
   }
-  const credentialLabel = resolveSearchProviderCredentialLabel(entry);
-  const existingKey = resolveExistingKey(config, choice);
-  const keyConfigured = hasExistingKey(config, choice);
-  const envAvailable = hasKeyInEnv(entry);
-  const needsCredential = providerNeedsCredential(entry);
-
-  if (opts?.quickstartDefaults && (keyConfigured || envAvailable)) {
-    const result = existingKey
-      ? applySearchKey(config, choice, existingKey)
-      : applySearchProviderSelection(config, choice);
-    return preserveDisabledState(config, result);
-  }
-
-  if (!needsCredential) {
-    await prompter.note(
-      [
-        `${entry.label} works without an API key.`,
-        "Player One will enable the plugin and use it as your web_search provider.",
-        ...(entry.docsUrl ? [`Docs: ${entry.docsUrl}`] : []),
-      ].join("\n"),
-      "Web search",
-    );
-    return preserveDisabledState(config, applySearchProviderSelection(config, choice));
-  }
-
-  const useSecretRefMode = opts?.secretInputMode === "ref"; // pragma: allowlist secret
-  if (useSecretRefMode) {
-    if (keyConfigured) {
-      return preserveDisabledState(config, applySearchProviderSelection(config, choice));
-    }
-    const ref = buildSearchEnvRef(config, choice);
-    await prompter.note(
-      [
-        "Secret references enabled — Player One will store a reference instead of the API key.",
-        `Env var: ${ref.id}${envAvailable ? " (detected)" : ""}.`,
-        ...(envAvailable ? [] : [`Set ${ref.id} in the Gateway environment.`]),
-      ].join("\n"),
-      "Web search",
-    );
-    return applySearchKey(config, choice, ref);
-  }
-
-  const keyInput = await prompter.text({
-    message: keyConfigured
-      ? `${credentialLabel} (leave blank to keep current)`
-      : envAvailable
-        ? `${credentialLabel} (leave blank to use env var)`
-        : credentialLabel,
-    placeholder: keyConfigured ? "Leave blank to keep current" : entry.placeholder,
-  });
-
-  const key = keyInput?.trim() ?? "";
-  if (key) {
-    const secretInput = resolveSearchSecretInput(config, choice, key, opts?.secretInputMode);
-    return applySearchKey(config, choice, secretInput);
-  }
-
-  if (existingKey) {
-    return preserveDisabledState(config, applySearchKey(config, choice, existingKey));
-  }
-
-  if (keyConfigured || envAvailable) {
-    return preserveDisabledState(config, applySearchProviderSelection(config, choice));
-  }
 
   await prompter.note(
     [
-      `No ${credentialLabel} stored — web_search won't work until a key is available.`,
-      `Get your key at: ${entry.signupUrl}`,
+      ...describeSearchProviderConnection(entry, config),
+      `Player One will use ${entry.label} as your web_search provider.`,
+      ...(entry.docsUrl ? [`Docs: ${entry.docsUrl}`] : []),
     ].join("\n"),
     "Web search",
   );
-
-  const search: SearchConfig = {
-    ...config.tools?.web?.search,
-    provider: choice,
-  };
-  return {
-    ...config,
-    tools: {
-      ...config.tools,
-      web: {
-        ...config.tools?.web,
-        search,
-      },
-    },
-  };
+  return preserveDisabledState(config, applySearchProviderSelection(config, choice));
 }

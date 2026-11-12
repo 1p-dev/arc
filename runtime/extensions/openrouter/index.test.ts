@@ -14,6 +14,7 @@ function registerOpenRouterPlugin() {
   const speechProviders: unknown[] = [];
   const mediaProviders: unknown[] = [];
   const imageProviders: unknown[] = [];
+  const webSearchProviders: Array<{ id: string; connection?: string }> = [];
 
   plugin.register(
     createTestPluginApi({
@@ -34,10 +35,13 @@ function registerOpenRouterPlugin() {
       registerImageGenerationProvider: (provider) => {
         imageProviders.push(provider);
       },
+      registerWebSearchProvider: (provider) => {
+        webSearchProviders.push(provider);
+      },
     }),
   );
 
-  return { providers, speechProviders, mediaProviders, imageProviders };
+  return { providers, speechProviders, mediaProviders, imageProviders, webSearchProviders };
 }
 
 describe("openrouter plugin", () => {
@@ -55,6 +59,13 @@ describe("openrouter plugin", () => {
     expect(speechProviders).toHaveLength(0);
     expect(mediaProviders).toHaveLength(0);
     expect(imageProviders).toHaveLength(0);
+  });
+
+  it("registers OpenRouter's own web search, on the OpenRouter connection", () => {
+    const { webSearchProviders } = registerOpenRouterPlugin();
+    expect(webSearchProviders.map((provider) => [provider.id, provider.connection])).toEqual([
+      ["openrouter", "openrouter"],
+    ]);
   });
 });
 

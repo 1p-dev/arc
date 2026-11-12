@@ -17,6 +17,7 @@ import {
 import { DEFAULT_GATEWAY_PORT } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
 import { RETIRED_MEMORY_SEARCH_KEYS_NOTE, stripRetiredMemorySearchKeys } from "./retired-memory-search-keys.js";
+import { RETIRED_WEB_SEARCH_KEYS_NOTE, stripRetiredWebSearchKeys } from "./retired-web-search-keys.js";
 
 const AGENT_HEARTBEAT_KEYS = new Set([
   "every",
@@ -488,6 +489,21 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
           changes.push(`Removed retired agents.list.${index}.memorySearch.${key}: ${RETIRED_MEMORY_SEARCH_KEYS_NOTE}.`);
         }
       });
+    },
+  },
+  {
+    id: "remove-web-search-own-provider-settings",
+    describe:
+      "Remove web search's and web fetch's own key and endpoint settings, retired for the provider's connection",
+    // Operator, 2026-11-12: "providers are providers". Web search runs on its
+    // provider's connection; no value is moved there and none is logged (plan
+    // one-provider-connection, phase 4, no migration). Runs on the raw config,
+    // so the legacy web search normaliser in validation never sees a retired
+    // key to carry.
+    apply: (raw, changes) => {
+      for (const path of stripRetiredWebSearchKeys(raw)) {
+        changes.push(`Removed retired ${path}: ${RETIRED_WEB_SEARCH_KEYS_NOTE}.`);
+      }
     },
   },
 ];

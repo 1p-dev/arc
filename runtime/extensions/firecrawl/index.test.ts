@@ -1,6 +1,44 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import plugin from "./index.js";
 import { __testing as firecrawlClientTesting } from "./src/firecrawl-client.js";
+
+const { providerAccessStatus } = vi.hoisted(() => ({ providerAccessStatus: vi.fn() }));
+
+vi.mock("player-one/plugin-sdk/provider-auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/provider-auth")>()),
+  providerAccessStatus,
+}));
+
+type ToolFactory = (ctx: { config?: unknown }) => Array<{ name: string }> | null;
+
+describe("firecrawl plugin registration", () => {
+  it("registers its search provider on the Firecrawl connection, and shows its tools only while Firecrawl can serve", () => {
+    const webSearchProviders: Array<Record<string, unknown>> = [];
+    const tools: Array<{ factory: ToolFactory; names?: string[] }> = [];
+    plugin.register({
+      registerWebSearchProvider(provider: Record<string, unknown>) {
+        webSearchProviders.push(provider);
+      },
+      registerTool(factory: ToolFactory, opts?: { names?: string[] }) {
+        tools.push({ factory, names: opts?.names });
+      },
+      config: {},
+    } as never);
+
+    expect(webSearchProviders[0]).toMatchObject({ id: "firecrawl", connection: "firecrawl", autoDetectOrder: 60 });
+    expect(tools).toHaveLength(1);
+    expect(tools[0]?.names).toEqual(["firecrawl_search", "firecrawl_scrape"]);
+
+    providerAccessStatus.mockReturnValue({ ok: false, provider: "firecrawl", reason: "switched-off" });
+    expect(tools[0]?.factory({ config: {} })).toBeNull();
+    providerAccessStatus.mockReturnValue({ ok: true, provider: "firecrawl", profileId: "firecrawl:default" });
+    expect(tools[0]?.factory({ config: {} })?.map((tool) => tool.name)).toEqual([
+      "firecrawl_search",
+      "firecrawl_scrape",
+    ]);
+    expect(providerAccessStatus).toHaveBeenCalledWith({ provider: "firecrawl", cfg: {} });
+  });
+});
 
 describe("firecrawl plugin", () => {
   it("parses scrape payloads into wrapped external-content results", () => {

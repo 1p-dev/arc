@@ -833,16 +833,6 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
                 code: "NATIVE_VAULT_REF_UNRESOLVED",
                 message: warning.message,
               });
-            } else if (warning.code === "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK") {
-              markStartupDegraded({
-                code: "WEB_SEARCH_SECRET_UNRESOLVED",
-                message: warning.message,
-              });
-            } else if (warning.code === "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK") {
-              markStartupDegraded({
-                code: "WEB_FETCH_SECRET_UNRESOLVED",
-                message: warning.message,
-              });
             } else if (warning.code === "SECRET_UNRESOLVED_DISABLED") {
               markStartupDegraded({
                 code: "CREDENTIAL_UNRESOLVED",

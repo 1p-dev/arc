@@ -1,17 +1,14 @@
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
-import { normalizeSecretInput } from "player-one/plugin-sdk/provider-auth";
-import { normalizeResolvedSecretInputString } from "player-one/plugin-sdk/secret-input";
+
+// Firecrawl's defaults and its non-secret scrape settings. The key and endpoint
+// come only from the Firecrawl connection (Settings, Providers), handed over
+// when a call runs; nothing here reads a key or an endpoint from the config or
+// the environment.
 
 export const DEFAULT_FIRECRAWL_BASE_URL = "https://api.firecrawl.dev";
 export const DEFAULT_FIRECRAWL_SEARCH_TIMEOUT_SECONDS = 30;
 export const DEFAULT_FIRECRAWL_SCRAPE_TIMEOUT_SECONDS = 60;
 export const DEFAULT_FIRECRAWL_MAX_AGE_MS = 172_800_000;
-
-type WebSearchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
-  ? Web extends { search?: infer Search }
-    ? Search
-    : undefined
-  : undefined;
 
 type WebFetchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
   ? Web extends { fetch?: infer Fetch }
@@ -19,39 +16,13 @@ type WebFetchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer
     : undefined
   : undefined;
 
-type FirecrawlSearchConfig =
-  | {
-      apiKey?: unknown;
-      baseUrl?: string;
-    }
-  | undefined;
-
-type PluginEntryConfig =
-  | {
-      webSearch?: {
-        apiKey?: unknown;
-        baseUrl?: string;
-      };
-    }
-  | undefined;
-
 type FirecrawlFetchConfig =
   | {
-      apiKey?: unknown;
-      baseUrl?: string;
       onlyMainContent?: boolean;
       maxAgeMs?: number;
       timeoutSeconds?: number;
     }
   | undefined;
-
-function resolveSearchConfig(cfg?: PlayerOneConfig): WebSearchConfig {
-  const search = cfg?.tools?.web?.search;
-  if (!search || typeof search !== "object") {
-    return undefined;
-  }
-  return search as WebSearchConfig;
-}
 
 function resolveFetchConfig(cfg?: PlayerOneConfig): WebFetchConfig {
   const fetch = cfg?.tools?.web?.fetch;
@@ -59,23 +30,6 @@ function resolveFetchConfig(cfg?: PlayerOneConfig): WebFetchConfig {
     return undefined;
   }
   return fetch as WebFetchConfig;
-}
-
-export function resolveFirecrawlSearchConfig(cfg?: PlayerOneConfig): FirecrawlSearchConfig {
-  const pluginConfig = cfg?.plugins?.entries?.firecrawl?.config as PluginEntryConfig;
-  const pluginWebSearch = pluginConfig?.webSearch;
-  if (pluginWebSearch && typeof pluginWebSearch === "object" && !Array.isArray(pluginWebSearch)) {
-    return pluginWebSearch;
-  }
-  const search = resolveSearchConfig(cfg);
-  if (!search || typeof search !== "object") {
-    return undefined;
-  }
-  const firecrawl = "firecrawl" in search ? search.firecrawl : undefined;
-  if (!firecrawl || typeof firecrawl !== "object") {
-    return undefined;
-  }
-  return firecrawl as FirecrawlSearchConfig;
 }
 
 export function resolveFirecrawlFetchConfig(cfg?: PlayerOneConfig): FirecrawlFetchConfig {
@@ -88,38 +42,6 @@ export function resolveFirecrawlFetchConfig(cfg?: PlayerOneConfig): FirecrawlFet
     return undefined;
   }
   return firecrawl as FirecrawlFetchConfig;
-}
-
-function normalizeConfiguredSecret(value: unknown, path: string): string | undefined {
-  return normalizeSecretInput(
-    normalizeResolvedSecretInputString({
-      value,
-      path,
-    }),
-  );
-}
-
-export function resolveFirecrawlApiKey(cfg?: PlayerOneConfig): string | undefined {
-  const search = resolveFirecrawlSearchConfig(cfg);
-  const fetch = resolveFirecrawlFetchConfig(cfg);
-  return (
-    normalizeConfiguredSecret(search?.apiKey, "plugins.entries.firecrawl.config.webSearch.apiKey") ||
-    normalizeConfiguredSecret(search?.apiKey, "tools.web.search.firecrawl.apiKey") ||
-    normalizeConfiguredSecret(fetch?.apiKey, "tools.web.fetch.firecrawl.apiKey") ||
-    normalizeSecretInput(process.env.FIRECRAWL_API_KEY) ||
-    undefined
-  );
-}
-
-export function resolveFirecrawlBaseUrl(cfg?: PlayerOneConfig): string {
-  const search = resolveFirecrawlSearchConfig(cfg);
-  const fetch = resolveFirecrawlFetchConfig(cfg);
-  const configured =
-    (typeof search?.baseUrl === "string" ? search.baseUrl.trim() : "") ||
-    (typeof fetch?.baseUrl === "string" ? fetch.baseUrl.trim() : "") ||
-    normalizeSecretInput(process.env.FIRECRAWL_BASE_URL) ||
-    "";
-  return configured || DEFAULT_FIRECRAWL_BASE_URL;
 }
 
 export function resolveFirecrawlOnlyMainContent(cfg?: PlayerOneConfig, override?: boolean): boolean {

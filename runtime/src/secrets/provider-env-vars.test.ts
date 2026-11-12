@@ -74,4 +74,16 @@ describe("provider env vars", () => {
     expect(listKnownProviderAuthEnvVarNames(env)).not.toContain("UNRELATED_API_KEY_3");
     expect(listKnownSecretEnvVarNames(env)).toEqual(expect.arrayContaining(["OPENAI_API_KEYS", "OPENAI_API_KEY_3"]));
   });
+
+  it("keeps the search providers' old environment keys on the scrub lists, and never as a provider's key", () => {
+    // A search runs on its provider's connection (one-provider-connection, phase 4),
+    // but a host may still carry the old key: a child process must not inherit it.
+    for (const name of ["BRAVE_API_KEY", "EXA_API_KEY", "TAVILY_API_KEY", "FIRECRAWL_API_KEY"]) {
+      expect(listKnownSecretEnvVarNames()).toContain(name);
+      expect(listKnownProviderAuthEnvVarNames()).toContain(name);
+    }
+    for (const provider of ["brave", "exa", "tavily", "firecrawl"]) {
+      expect(getProviderEnvVars(provider)).toEqual([]);
+    }
+  });
 });

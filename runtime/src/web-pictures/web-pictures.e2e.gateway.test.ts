@@ -13,9 +13,11 @@
  *   the addresses served by the REAL avatar handler on a real HTTP server ->
  *     the bytes the picture host sent, as the type they sniffed as.
  *
- * Stubbed: the Brave API and the page (the global fetch the web tools use),
- * the page host's name lookup, and the picture transport, which carries the
- * real guarded request to a loopback server.
+ * Stubbed: the Brave connection (the provider access seam, which hands web
+ * search the connection's key when it runs), the Brave API and the page (the
+ * global fetch the web tools use), the page host's name lookup, and the
+ * picture transport, which carries the real guarded request to a loopback
+ * server.
  */
 
 import fs from "node:fs";
@@ -25,6 +27,23 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewayRequestContext } from "../gateway/server-methods/types.js";
 import type { CardRecord } from "../ui-cards/types.js";
+
+// Brave is connected and nothing else is: web search reads the connection's
+// key through the seam when it runs (plan one-provider-connection, phase 4).
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/providers/provider-access.js")>();
+  return {
+    ...actual,
+    providerAccessStatus: ({ provider }: { provider: string }) =>
+      provider === "brave"
+        ? { ok: true, provider, profileId: "brave:default" }
+        : { ok: false, provider, reason: "not-connected" },
+    resolveProviderAccess: async ({ provider }: { provider: string }) =>
+      provider === "brave"
+        ? { ok: true, provider, apiKey: "fixture-brave-connection-key", profileId: "brave:default" } // secret-scan-ok: inert fixture
+        : { ok: false, provider, reason: "not-connected" },
+  };
+});
 
 const { createA2aTestEnvironment } = await import("../a2a/a2a.test-helpers.js");
 const { installUiCardsAtBoot } = await import("../ui-cards/boot.js");
@@ -140,7 +159,6 @@ beforeEach(async () => {
   env.writeAgentsConfig([{ id: "main", default: true }]);
   vi.stubEnv("PLAYER_ONE_PUBLIC_URL", ORIGIN);
   vi.stubEnv("PLAYER_ONE_GATEWAY_PUBLIC_URL", "");
-  vi.stubEnv("BRAVE_API_KEY", "brave-e2e-test"); // pragma: allowlist secret
   runtime = installUiCardsAtBoot();
 
   upstream = await startUpstream({
@@ -190,7 +208,7 @@ describe("a research card's pictures, end to end", () => {
     const config = {
       tools: {
         web: {
-          search: { provider: "brave", apiKey: "brave-e2e-test" }, // pragma: allowlist secret, secret-scan-ok: test fixture
+          search: { provider: "brave" },
           fetch: { cacheTtlMinutes: 0, firecrawl: { enabled: false } },
         },
       },

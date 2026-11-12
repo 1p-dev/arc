@@ -4,7 +4,6 @@ import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store
 import type { AuthProfileCredential, AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../../agents/model-selection.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { listBundledWebSearchPluginIds } from "../../plugins/bundled-web-search-ids.js";
 import {
   runSecretsApply,
   type SecretsApplyEnvironmentMigrationEntry,
@@ -35,32 +34,6 @@ export interface VaultProfileCutoverResult {
   changed: boolean;
   applied?: SecretsApplyResult;
 }
-
-type WebSearchBinding = {
-  /** The provider whose environment credential binds to the search plugin's key. */
-  provider: string;
-  pluginId: string;
-  searchIds: readonly string[];
-  /**
-   * Providers whose credential binds when `provider` has none, for a search that
-   * can run on another provider's key. The key stays that provider's: it binds to
-   * the search config only, and never becomes a profile of `provider`.
-   */
-  fallbackProviders?: readonly string[];
-};
-
-const WEB_SEARCH_BINDINGS: readonly WebSearchBinding[] = [
-  { provider: "brave", pluginId: "brave", searchIds: ["brave"] },
-  { provider: "exa", pluginId: "exa", searchIds: ["exa"] },
-  { provider: "firecrawl", pluginId: "firecrawl", searchIds: ["firecrawl"] },
-  { provider: "google", pluginId: "google", searchIds: ["gemini", "google"] },
-  { provider: "moonshot", pluginId: "moonshot", searchIds: ["kimi", "moonshot"] },
-  // Perplexity's search also runs through an OpenRouter key. That key is an OpenRouter
-  // credential (provider-env.ts lists OPENROUTER_API_KEY under openrouter alone), so it
-  // binds to the search config here and to nothing of Perplexity's chat provider.
-  { provider: "perplexity", pluginId: "perplexity", searchIds: ["perplexity"], fallbackProviders: ["openrouter"] },
-  { provider: "tavily", pluginId: "tavily", searchIds: ["tavily"] },
-];
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -159,49 +132,6 @@ export function buildIntegrationEnvironmentVaultTargets(params: {
     }
     targets.push(target);
   }
-  return targets;
-}
-
-/** Binds configured web surfaces and observed environment-backed auto-detection. */
-export function buildProviderWebVaultTargets(params: {
-  config?: PlayerOneConfig;
-  candidates: VaultMigrationCandidate[];
-  refs: Map<string, VaultRef>;
-}): SecretsPlanTarget[] {
-  const tools = record(params.config?.tools);
-  const web = record(tools?.web);
-  const search = record(web?.search);
-  const targets: SecretsPlanTarget[] = [];
-  const bundledPluginIds = new Set(listBundledWebSearchPluginIds());
-
-  const configuredSearchId = search && typeof search.provider === "string" ? search.provider.trim().toLowerCase() : "";
-  const bindings = configuredSearchId
-    ? WEB_SEARCH_BINDINGS.filter((binding) => binding.searchIds.includes(configuredSearchId))
-    : WEB_SEARCH_BINDINGS;
-  for (const binding of bindings) {
-    if (!bundledPluginIds.has(binding.pluginId)) {
-      continue;
-    }
-    const candidate = [binding.provider, ...(binding.fallbackProviders ?? [])]
-      .map((provider) => preferredEnvironmentCandidate(params.candidates, provider))
-      .find((found) => found !== undefined);
-    const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
-    if (!ref) {
-      continue;
-    }
-    const target = planTargetForPath(`plugins.entries.${binding.pluginId}.config.webSearch.apiKey`, ref);
-    if (target) {
-      targets.push(target);
-    }
-  }
-
-  const candidate = preferredEnvironmentCandidate(params.candidates, "firecrawl");
-  const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
-  const target = ref ? planTargetForPath("tools.web.fetch.firecrawl.apiKey", ref) : undefined;
-  if (target) {
-    targets.push(target);
-  }
-
   return targets;
 }
 
@@ -554,11 +484,8 @@ export async function cutoverProviderEnvironmentMigration(
       candidates,
       refs,
     }),
-    ...buildProviderWebVaultTargets({
-      config: input.config,
-      candidates,
-      refs,
-    }),
+    // No web search or web fetch binding: they run on their provider's
+    // connection and keep no key of their own (one-provider-connection, phase 4).
     ...buildProviderTtsVaultTargets({ config: input.config, candidates, refs }),
   ];
   const plan: SecretsApplyPlan = {

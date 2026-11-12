@@ -43,3 +43,12 @@ describe("the kinds a provider offers", () => {
     }
   });
 });
+
+// One provider connection, phase 4: a search product that runs no chat model is a
+// `search` block, and it is what a search provider's card says it offers.
+describe("a search block offers web search", () => {
+  it("lists web search for Brave, which has no chat models, and for Kimi beside its chat", () => {
+    expect(curatedProviderOffers("brave")).toEqual(["web-search"]);
+    expect(curatedProviderOffers("moonshot")).toEqual(expect.arrayContaining(["chat", "web-search"]));
+  });
+});

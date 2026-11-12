@@ -12,12 +12,24 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../plugins/web-search-providers.runtime.js", () => ({
   resolvePluginWebSearchProviders: mocks.resolvePluginWebSearchProviders,
+  resolveRuntimeWebSearchProviders: vi.fn(() => []),
 }));
 
 vi.mock("../plugins/bundled-web-search.js", () => ({
   listBundledWebSearchProviders: mocks.listBundledWebSearchProviders,
   resolveBundledWebSearchPluginId: mocks.resolveBundledWebSearchPluginId,
+  resolveBundledWebSearchPluginIds: vi.fn(() => []),
 }));
+
+// No provider is connected in these tests: the seam answers so without reading
+// the machine's credential store.
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/providers/provider-access.js")>();
+  return {
+    ...actual,
+    providerAccessStatus: ({ provider }: { provider: string }) => ({ ok: false, provider, reason: "not-connected" }),
+  };
+});
 
 function createCustomProviderEntry(): PluginWebSearchProviderEntry {
   return {
@@ -25,22 +37,7 @@ function createCustomProviderEntry(): PluginWebSearchProviderEntry {
     pluginId: "custom-plugin",
     label: "Custom Search",
     hint: "Custom provider",
-    envVars: ["CUSTOM_SEARCH_API_KEY"],
-    placeholder: "custom-...",
-    signupUrl: "https://example.com/custom",
-    credentialPath: "plugins.entries.custom-plugin.config.webSearch.apiKey",
-    getCredentialValue: () => undefined,
-    setCredentialValue: () => {},
-    getConfiguredCredentialValue: (config) =>
-      (config?.plugins?.entries?.["custom-plugin"]?.config as { webSearch?: { apiKey?: unknown } } | undefined)
-        ?.webSearch?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      const entries = ((configTarget.plugins ??= {}).entries ??= {});
-      const pluginEntry = (entries["custom-plugin"] ??= {});
-      const pluginConfig = ((pluginEntry as Record<string, unknown>).config ??= {}) as Record<string, unknown>;
-      const webSearch = (pluginConfig.webSearch ??= {}) as Record<string, unknown>;
-      webSearch.apiKey = value;
-    },
+    connection: "custom-provider",
     createTool: () => null,
   };
 }
@@ -51,16 +48,7 @@ function createBundledFirecrawlEntry(): PluginWebSearchProviderEntry {
     pluginId: "firecrawl",
     label: "Firecrawl Search",
     hint: "Structured results",
-    envVars: ["FIRECRAWL_API_KEY"],
-    placeholder: "fc-...",
-    signupUrl: "https://example.com/firecrawl",
-    credentialPath: "plugins.entries.firecrawl.config.webSearch.apiKey",
-    getCredentialValue: () => undefined,
-    setCredentialValue: () => {},
-    getConfiguredCredentialValue: (config) =>
-      (config?.plugins?.entries?.firecrawl?.config as { webSearch?: { apiKey?: unknown } } | undefined)?.webSearch
-        ?.apiKey,
-    setConfiguredCredentialValue: () => {},
+    connection: "firecrawl",
     createTool: () => null,
   };
 }
@@ -71,15 +59,27 @@ function createBundledDuckDuckGoEntry(): PluginWebSearchProviderEntry {
     pluginId: "duckduckgo",
     label: "DuckDuckGo Search (experimental)",
     hint: "Free fallback",
-    requiresCredential: false,
-    envVars: [],
-    placeholder: "(no key needed)",
-    signupUrl: "https://duckduckgo.com/",
-    credentialPath: "",
-    getCredentialValue: () => "duckduckgo-no-key-needed",
-    setCredentialValue: () => {},
     createTool: () => null,
   };
+}
+
+function createPrompter(selectValue: string) {
+  const notes: string[] = [];
+  const prompter = {
+    intro: vi.fn(async () => {}),
+    outro: vi.fn(async () => {}),
+    note: vi.fn(async (message: string) => {
+      notes.push(message);
+    }),
+    select: vi.fn(async () => selectValue),
+    multiselect: vi.fn(async () => []),
+    text: vi.fn(async () => {
+      throw new Error("web search setup must never ask for text (a key)");
+    }),
+    confirm: vi.fn(async () => true),
+    progress: vi.fn(() => ({ update: vi.fn(), stop: vi.fn() })),
+  };
+  return { prompter, notes };
 }
 
 describe("onboard-search provider resolution", () => {
@@ -88,147 +88,52 @@ describe("onboard-search provider resolution", () => {
     vi.clearAllMocks();
   });
 
-  it("uses config-aware non-bundled provider hooks when resolving existing keys", async () => {
+  it("selects a config-aware non-bundled provider without a key, and says to connect its provider", async () => {
     const customEntry = createCustomProviderEntry();
     mocks.resolvePluginWebSearchProviders.mockImplementation((params) => (params?.config ? [customEntry] : []));
 
     const mod = await import("./onboard-search.js");
     const cfg: PlayerOneConfig = {
-      tools: {
-        web: {
-          search: {
-            provider: "custom-search" as never,
-          },
-        },
-      },
-      plugins: {
-        entries: {
-          "custom-plugin": {
-            config: {
-              webSearch: {
-                apiKey: "custom-key",
-              },
-            },
-          },
-        },
-      },
+      plugins: { installs: { "custom-plugin": { installPath: "/tmp/custom-plugin", source: "path" } } },
     };
+    const { prompter, notes } = createPrompter("custom-search");
 
-    expect(mod.hasExistingKey(cfg, "custom-search" as never)).toBe(true);
-    expect(mod.resolveExistingKey(cfg, "custom-search" as never)).toBe("custom-key");
-
-    const updated = mod.applySearchKey(cfg, "custom-search" as never, "next-key");
-    expect(
-      (updated.plugins?.entries?.["custom-plugin"]?.config as { webSearch?: { apiKey?: unknown } } | undefined)
-        ?.webSearch?.apiKey,
-    ).toBe("next-key");
-  });
-
-  it("uses config-aware non-bundled providers when building secret refs", async () => {
-    const customEntry = createCustomProviderEntry();
-    mocks.resolvePluginWebSearchProviders.mockImplementation((params) => (params?.config ? [customEntry] : []));
-
-    const mod = await import("./onboard-search.js");
-    const cfg: PlayerOneConfig = {
-      plugins: {
-        installs: {
-          "custom-plugin": {
-            installPath: "/tmp/custom-plugin",
-            source: "path",
-          },
-        },
-      },
-    };
-    const notes: Array<{ title?: string; message: string }> = [];
-    const prompter = {
-      intro: vi.fn(async () => {}),
-      outro: vi.fn(async () => {}),
-      note: vi.fn(async (message: string, title?: string) => {
-        notes.push({ title, message });
-      }),
-      select: vi.fn(async () => "custom-search"),
-      multiselect: vi.fn(async () => []),
-      text: vi.fn(async () => ""),
-      confirm: vi.fn(async () => true),
-      progress: vi.fn(() => ({ update: vi.fn(), stop: vi.fn() })),
-    };
-
-    const result = await mod.setupSearch(cfg, {} as never, prompter as never, {
-      secretInputMode: "ref",
-    });
+    const result = await mod.setupSearch(cfg, {} as never, prompter as never);
 
     expect(result.tools?.web?.search?.provider).toBe("custom-search");
     expect(result.tools?.web?.search?.enabled).toBe(true);
-    expect(
-      (result.plugins?.entries?.["custom-plugin"]?.config as { webSearch?: { apiKey?: unknown } } | undefined)
-        ?.webSearch?.apiKey,
-    ).toEqual({
-      source: "env",
-      provider: "default",
-      id: "CUSTOM_SEARCH_API_KEY",
-    });
-    expect(notes.some((note) => note.message.includes("CUSTOM_SEARCH_API_KEY"))).toBe(true);
+    expect(result.plugins?.entries?.["custom-plugin"]?.enabled).toBe(true);
+    expect(result.plugins?.entries?.["custom-plugin"]?.config).toBeUndefined();
+    expect(prompter.text).not.toHaveBeenCalled();
+    expect(notes.at(-1)).toContain("Custom Search runs on your custom-provider connection.");
+    expect(notes.at(-1)).toContain("Connect custom-provider on the Providers page");
   });
 
-  it("does not treat hard-disabled bundled providers as selectable credentials", async () => {
-    const firecrawlEntry = createBundledFirecrawlEntry();
+  it("does not select a bundled provider the plugin policy switches off", async () => {
     mocks.resolvePluginWebSearchProviders.mockReturnValue([]);
-    mocks.listBundledWebSearchProviders.mockReturnValue([firecrawlEntry]);
+    mocks.listBundledWebSearchProviders.mockReturnValue([createBundledFirecrawlEntry()]);
     mocks.resolveBundledWebSearchPluginId.mockReturnValue("firecrawl");
 
     const mod = await import("./onboard-search.js");
     const cfg: PlayerOneConfig = {
-      tools: {
-        web: {
-          search: {
-            provider: "firecrawl",
-          },
-        },
-      },
-      plugins: {
-        enabled: false,
-        entries: {
-          firecrawl: {
-            config: {
-              webSearch: {
-                apiKey: "fc-disabled-key",
-              },
-            },
-          },
-        },
-      },
+      tools: { web: { search: { provider: "firecrawl" } } },
+      plugins: { enabled: false },
     };
 
-    expect(mod.hasExistingKey(cfg, "firecrawl")).toBe(false);
-    expect(mod.resolveExistingKey(cfg, "firecrawl")).toBeUndefined();
+    expect(mod.resolveSearchProviderOptions(cfg)).toEqual([]);
     expect(mod.applySearchProviderSelection(cfg, "firecrawl")).toBe(cfg);
   });
 
-  it("defaults to a keyless provider when no search credentials exist", async () => {
+  it("offers the keyless provider first when no search provider is connected", async () => {
     const duckduckgoEntry = createBundledDuckDuckGoEntry();
-    mocks.resolvePluginWebSearchProviders.mockImplementation((params) =>
-      params?.config ? [duckduckgoEntry] : [duckduckgoEntry],
-    );
+    mocks.resolvePluginWebSearchProviders.mockReturnValue([createBundledFirecrawlEntry(), duckduckgoEntry]);
 
     const mod = await import("./onboard-search.js");
-    const notes: string[] = [];
-    const prompter = {
-      intro: vi.fn(async () => {}),
-      outro: vi.fn(async () => {}),
-      note: vi.fn(async (message: string) => {
-        notes.push(message);
-      }),
-      select: vi.fn(async () => "duckduckgo"),
-      multiselect: vi.fn(async () => []),
-      text: vi.fn(async () => {
-        throw new Error("text prompt should not run for keyless providers");
-      }),
-      confirm: vi.fn(async () => true),
-      progress: vi.fn(() => ({ update: vi.fn(), stop: vi.fn() })),
-    };
+    const { prompter, notes } = createPrompter("duckduckgo");
 
     const result = await mod.setupSearch({} as PlayerOneConfig, {} as never, prompter as never);
 
+    expect(prompter.select).toHaveBeenCalledWith(expect.objectContaining({ initialValue: "duckduckgo" }));
     expect(result.tools?.web?.search?.provider).toBe("duckduckgo");
     expect(result.plugins?.entries?.duckduckgo?.enabled).toBe(true);
     expect(notes.some((message) => message.includes("works without an API key"))).toBe(true);

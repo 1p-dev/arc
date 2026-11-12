@@ -74,8 +74,7 @@ export function createWebSearchTool(options?: {
   /** The turn's picture store, shared with web_fetch; one of its own otherwise. */
   pictures?: WebPictures;
 }): AnyAgentTool | null {
-  const runtimeProviderId =
-    options?.runtimeWebSearch?.selectedProvider ?? options?.runtimeWebSearch?.providerConfigured;
+  const runtimeProviderId = options?.runtimeWebSearch?.providerConfigured;
   const resolved = resolveWebSearchDefinition({
     ...options,
     preferRuntimeProviders: Boolean(runtimeProviderId) && !resolveBundledWebSearchPluginId(runtimeProviderId),

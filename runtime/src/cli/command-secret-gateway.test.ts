@@ -7,10 +7,6 @@ vi.mock("../gateway/call.js", () => ({
   callGateway,
 }));
 
-vi.mock("../secrets/runtime-web-tools.js", () => ({
-  resolveRuntimeWebTools: vi.fn(async () => ({})),
-}));
-
 vi.mock("../utils/message-channel.js", () => ({
   GATEWAY_CLIENT_MODES: { CLI: "cli" },
   GATEWAY_CLIENT_NAMES: { CLI: "cli" },
@@ -70,13 +66,6 @@ describe("resolveCommandSecretRefsViaGateway", () => {
       provider: "default",
       id: envKey,
     });
-  }
-
-  function expectGatewayUnavailableLocalFallbackDiagnostics(
-    result: Awaited<ReturnType<typeof resolveCommandSecretRefsViaGateway>>,
-  ) {
-    expect(result.diagnostics.some((entry) => entry.includes("gateway secrets.resolve unavailable"))).toBe(true);
-    expect(result.diagnostics.some((entry) => entry.includes("resolved command secrets locally"))).toBe(true);
   }
 
   it("returns config unchanged when no target SecretRefs are configured", async () => {
@@ -247,85 +236,25 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     }
   });
 
-  it("falls back to local resolution for web search SecretRefs when gateway is unavailable", async () => {
-    const envKey = "WEB_SEARCH_GEMINI_API_KEY_LOCAL_FALLBACK";
-    await withEnvValue(envKey, "gemini-local-fallback-key", async () => {
-      callGateway.mockRejectedValueOnce(new Error("gateway closed"));
-      const result = await resolveCommandSecretRefsViaGateway({
-        config: {
-          tools: {
-            web: {
-              search: {
-                provider: "gemini",
-                gemini: {
-                  apiKey: { source: "env", provider: "default", id: envKey },
-                },
-              },
-            },
-          },
-        } as PlayerOneConfig,
-        commandName: "agent",
-        targetIds: new Set(["tools.web.search.gemini.apiKey"]),
-      });
-
-      expect(result.resolvedConfig.tools?.web?.search?.gemini?.apiKey).toBe("gemini-local-fallback-key");
-      expect(result.targetStatesByPath["tools.web.search.gemini.apiKey"]).toBe("resolved_local");
-      expectGatewayUnavailableLocalFallbackDiagnostics(result);
-    });
-  }, 300_000);
-
-  it("falls back to local resolution for Firecrawl SecretRefs when gateway is unavailable", async () => {
-    const envKey = "WEB_FETCH_FIRECRAWL_API_KEY_LOCAL_FALLBACK";
-    await withEnvValue(envKey, "firecrawl-local-fallback-key", async () => {
-      callGateway.mockRejectedValueOnce(new Error("gateway closed"));
-      const result = await resolveCommandSecretRefsViaGateway({
-        config: {
-          tools: {
-            web: {
-              fetch: {
-                firecrawl: {
-                  apiKey: { source: "env", provider: "default", id: envKey },
-                },
-              },
-            },
-          },
-        } as PlayerOneConfig,
-        commandName: "agent",
-        targetIds: new Set(["tools.web.fetch.firecrawl.apiKey"]),
-      });
-
-      expect(result.resolvedConfig.tools?.web?.fetch?.firecrawl?.apiKey).toBe("firecrawl-local-fallback-key");
-      expect(result.targetStatesByPath["tools.web.fetch.firecrawl.apiKey"]).toBe("resolved_local");
-      expectGatewayUnavailableLocalFallbackDiagnostics(result);
-    });
-  });
-
-  it("marks web SecretRefs inactive when the web surface is disabled during local fallback", async () => {
-    callGateway.mockRejectedValueOnce(new Error("gateway closed"));
-    const result = await resolveCommandSecretRefsViaGateway({
-      config: {
-        tools: {
-          web: {
-            search: {
-              enabled: false,
-              gemini: {
-                apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_DISABLED_KEY" },
-              },
-            },
-          },
+  it("resolves no retired web search or web fetch key: they run on the provider's connection", async () => {
+    const config = {
+      tools: {
+        web: {
+          search: { gemini: { apiKey: { source: "env", provider: "default", id: "RETIRED_SEARCH_KEY" } } },
+          fetch: { firecrawl: { apiKey: { source: "env", provider: "default", id: "RETIRED_FETCH_KEY" } } },
         },
-      } as PlayerOneConfig,
+      },
+    } as unknown as PlayerOneConfig;
+
+    const result = await resolveCommandSecretRefsViaGateway({
+      config,
       commandName: "agent",
-      targetIds: new Set(["tools.web.search.gemini.apiKey"]),
+      targetIds: new Set(["tools.web.search.gemini.apiKey", "tools.web.fetch.firecrawl.apiKey"]),
     });
 
-    expect(result.hadUnresolvedTargets).toBe(false);
-    expect(result.targetStatesByPath["tools.web.search.gemini.apiKey"]).toBe("inactive_surface");
-    expect(
-      result.diagnostics.some((entry) =>
-        entry.includes("tools.web.search.gemini.apiKey: tools.web.search is disabled."),
-      ),
-    ).toBe(true);
+    expect(callGateway).not.toHaveBeenCalled();
+    expect(result.resolvedConfig).toBe(config);
+    expect(result.targetStatesByPath).toEqual({});
   });
 
   it("returns a version-skew hint when gateway does not support secrets.resolve", async () => {

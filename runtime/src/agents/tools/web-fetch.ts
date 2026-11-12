@@ -1,13 +1,13 @@
 import { Type } from "@sinclair/typebox";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { normalizeResolvedSecretInputString } from "../../config/types.secrets.js";
 import { SsrFBlockedError } from "../../infra/net/ssrf.js";
 import { logDebug } from "../../logger.js";
+import type { WebSearchConnection } from "../../plugins/types.js";
 import type { RuntimeWebFetchFirecrawlMetadata } from "../../secrets/runtime-web-tools.js";
 import { wrapExternalContent, wrapWebContent } from "../../security/external-content.js";
 import { checkMediaSource } from "../../ui-cards/media.js";
-import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import { createWebPictures, type WebPictures } from "../../web-pictures/store.js";
+import { connectionEndpoint, resolveWebToolConnection } from "../../web-search/connection.js";
 import { stringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam } from "./common.js";
@@ -78,8 +78,6 @@ type WebFetchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer
 type FirecrawlFetchConfig =
   | {
       enabled?: boolean;
-      apiKey?: unknown;
-      baseUrl?: string;
       onlyMainContent?: boolean;
       maxAgeMs?: number;
       timeoutSeconds?: number;
@@ -139,31 +137,16 @@ function resolveFirecrawlConfig(fetch?: WebFetchConfig): FirecrawlFetchConfig {
   return firecrawl as FirecrawlFetchConfig;
 }
 
-function resolveFirecrawlApiKey(firecrawl?: FirecrawlFetchConfig): string | undefined {
-  const fromConfigRaw =
-    firecrawl && "apiKey" in firecrawl
-      ? normalizeResolvedSecretInputString({
-          value: firecrawl.apiKey,
-          path: "tools.web.fetch.firecrawl.apiKey",
-        })
-      : undefined;
-  const fromConfig = normalizeSecretInput(fromConfigRaw);
-  const fromEnv = normalizeSecretInput(process.env.FIRECRAWL_API_KEY);
-  return fromConfig || fromEnv || undefined;
-}
-
-function resolveFirecrawlEnabled(params: { firecrawl?: FirecrawlFetchConfig; apiKey?: string }): boolean {
-  if (typeof params.firecrawl?.enabled === "boolean") {
-    return params.firecrawl.enabled;
+/**
+ * Whether web fetch's Firecrawl step is on: the runtime snapshot's verdict, else
+ * `tools.web.fetch.firecrawl.enabled`, else on. It runs only while the Firecrawl
+ * connection can serve, read when the step is needed (`firecrawlConnection`).
+ */
+function resolveFirecrawlEnabled(params: { firecrawl?: FirecrawlFetchConfig; runtimeActive?: boolean }): boolean {
+  if (typeof params.runtimeActive === "boolean") {
+    return params.runtimeActive;
   }
-  return Boolean(params.apiKey);
-}
-
-function resolveFirecrawlBaseUrl(firecrawl?: FirecrawlFetchConfig): string {
-  const fromConfig =
-    firecrawl && "baseUrl" in firecrawl && typeof firecrawl.baseUrl === "string" ? firecrawl.baseUrl.trim() : "";
-  const fromEnv = normalizeSecretInput(process.env.FIRECRAWL_BASE_URL);
-  return fromConfig || fromEnv || DEFAULT_FIRECRAWL_BASE_URL;
+  return params.firecrawl?.enabled !== false;
 }
 
 function resolveFirecrawlOnlyMainContent(firecrawl?: FirecrawlFetchConfig): boolean {
@@ -508,8 +491,7 @@ function normalizeContentType(value: string | null | undefined): string | undefi
 export async function fetchFirecrawlContent(params: {
   url: string;
   extractMode: ExtractMode;
-  apiKey: string;
-  baseUrl: string;
+  connection: WebSearchConnection;
   onlyMainContent: boolean;
   maxAgeMs: number;
   proxy: "auto" | "basic" | "stealth";
@@ -522,7 +504,7 @@ export async function fetchFirecrawlContent(params: {
   status?: number;
   warning?: string;
 }> {
-  const endpoint = resolveFirecrawlEndpoint(params.baseUrl);
+  const endpoint = firecrawlScrapeEndpoint(params.connection);
   const body: Record<string, unknown> = {
     url: params.url,
     formats: ["markdown"],
@@ -539,7 +521,7 @@ export async function fetchFirecrawlContent(params: {
       init: {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${params.apiKey}`,
+          Authorization: `Bearer ${params.connection.apiKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(body),
@@ -585,8 +567,8 @@ export async function fetchFirecrawlContent(params: {
 
 type FirecrawlRuntimeParams = {
   firecrawlEnabled: boolean;
-  firecrawlApiKey?: string;
-  firecrawlBaseUrl: string;
+  /** The Firecrawl connection's key and endpoint, read when the step runs; undefined when it cannot serve. */
+  firecrawlConnection: () => Promise<WebSearchConnection | undefined>;
   firecrawlOnlyMainContent: boolean;
   firecrawlMaxAgeMs: number;
   firecrawlProxy: "auto" | "basic" | "stealth";
@@ -608,17 +590,21 @@ type WebFetchRuntimeParams = FirecrawlRuntimeParams & {
   pictures: WebPictures;
 };
 
-function toFirecrawlContentParams(
+/** The Firecrawl step's request, or null when the step is off or the Firecrawl connection cannot serve. */
+async function toFirecrawlContentParams(
   params: FirecrawlRuntimeParams & { url: string; extractMode: ExtractMode },
-): Parameters<typeof fetchFirecrawlContent>[0] | null {
-  if (!params.firecrawlEnabled || !params.firecrawlApiKey) {
+): Promise<Parameters<typeof fetchFirecrawlContent>[0] | null> {
+  if (!params.firecrawlEnabled) {
+    return null;
+  }
+  const connection = await params.firecrawlConnection();
+  if (!connection) {
     return null;
   }
   return {
     url: params.url,
     extractMode: params.extractMode,
-    apiKey: params.firecrawlApiKey,
-    baseUrl: params.firecrawlBaseUrl,
+    connection,
     onlyMainContent: params.firecrawlOnlyMainContent,
     maxAgeMs: params.firecrawlMaxAgeMs,
     proxy: params.firecrawlProxy,
@@ -636,7 +622,7 @@ async function maybeFetchFirecrawlWebFetchPayload(
     tookMs: number;
   },
 ): Promise<Record<string, unknown> | null> {
-  const firecrawlParams = toFirecrawlContentParams({
+  const firecrawlParams = await toFirecrawlContentParams({
     ...params,
     url: params.urlToFetch,
     extractMode: params.extractMode,
@@ -863,7 +849,7 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
 async function tryFirecrawlFallback(
   params: FirecrawlRuntimeParams & { url: string; extractMode: ExtractMode },
 ): Promise<{ text: string; title?: string } | null> {
-  const firecrawlParams = toFirecrawlContentParams(params);
+  const firecrawlParams = await toFirecrawlContentParams(params);
   if (!firecrawlParams) {
     return null;
   }
@@ -875,21 +861,9 @@ async function tryFirecrawlFallback(
   }
 }
 
-function resolveFirecrawlEndpoint(baseUrl: string): string {
-  const trimmed = baseUrl.trim();
-  if (!trimmed) {
-    return `${DEFAULT_FIRECRAWL_BASE_URL}/v2/scrape`;
-  }
-  try {
-    const url = new URL(trimmed);
-    if (url.pathname && url.pathname !== "/") {
-      return url.toString();
-    }
-    url.pathname = "/v2/scrape";
-    return url.toString();
-  } catch {
-    return `${DEFAULT_FIRECRAWL_BASE_URL}/v2/scrape`;
-  }
+/** Firecrawl's scrape endpoint on the connection's endpoint (a proxy path prefix kept), else Firecrawl's own. */
+function firecrawlScrapeEndpoint(connection: WebSearchConnection): string {
+  return `${connectionEndpoint(connection, DEFAULT_FIRECRAWL_BASE_URL)}/v2/scrape`;
 }
 
 export function createWebFetchTool(options?: {
@@ -905,12 +879,15 @@ export function createWebFetchTool(options?: {
   }
   const readabilityEnabled = resolveFetchReadabilityEnabled(fetch);
   const firecrawl = resolveFirecrawlConfig(fetch);
-  const runtimeFirecrawlActive = options?.runtimeFirecrawl?.active;
-  const shouldResolveFirecrawlApiKey =
-    runtimeFirecrawlActive === undefined ? firecrawl?.enabled !== false : runtimeFirecrawlActive;
-  const firecrawlApiKey = shouldResolveFirecrawlApiKey ? resolveFirecrawlApiKey(firecrawl) : undefined;
-  const firecrawlEnabled = runtimeFirecrawlActive ?? resolveFirecrawlEnabled({ firecrawl, apiKey: firecrawlApiKey });
-  const firecrawlBaseUrl = resolveFirecrawlBaseUrl(firecrawl);
+  const firecrawlEnabled = resolveFirecrawlEnabled({ firecrawl, runtimeActive: options?.runtimeFirecrawl?.active });
+  const firecrawlConnection = async (): Promise<WebSearchConnection | undefined> => {
+    const resolved = await resolveWebToolConnection({
+      tool: "web_fetch",
+      provider: "firecrawl",
+      config: options?.config,
+    });
+    return resolved.ok ? resolved.connection : undefined;
+  };
   const firecrawlOnlyMainContent = resolveFirecrawlOnlyMainContent(firecrawl);
   const firecrawlMaxAgeMs = resolveFirecrawlMaxAgeMsOrDefault(firecrawl);
   const firecrawlTimeoutSeconds = resolveTimeoutSeconds(
@@ -946,8 +923,7 @@ export function createWebFetchTool(options?: {
         readabilityEnabled,
         pictures,
         firecrawlEnabled,
-        firecrawlApiKey,
-        firecrawlBaseUrl,
+        firecrawlConnection,
         firecrawlOnlyMainContent,
         firecrawlMaxAgeMs,
         firecrawlProxy: "auto",
@@ -960,5 +936,5 @@ export function createWebFetchTool(options?: {
 }
 
 export const __testing = {
-  resolveFirecrawlBaseUrl,
+  firecrawlScrapeEndpoint,
 };

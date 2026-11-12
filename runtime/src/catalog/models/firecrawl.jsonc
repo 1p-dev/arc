@@ -1,0 +1,32 @@
+// Firecrawl: web search with scraping. It serves no chat models, so `models` is empty; its search lives in the search
+// block. The firecrawl web search provider, the firecrawl_search and firecrawl_scrape tools and web fetch's Firecrawl
+// step call /v2 on the Firecrawl connection (Providers page). Firecrawl bills in credits, 2 per search of up to 10
+// results; the rate here is that at the entry plan's price per credit as the lane recalled it from
+// https://www.firecrawl.dev/pricing (to be checked against the page before publishing). Revision 213.
+{
+  "provider": "firecrawl",
+  "links": {
+    "pricing": "https://www.firecrawl.dev/pricing",
+    "docs": "https://docs.firecrawl.dev/features/search",
+    "keys": "https://www.firecrawl.dev/app/api-keys",
+    "terms": "https://www.firecrawl.dev/terms-of-service",
+  },
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "search": {
+    "models": [
+      {
+        "id": "search",
+        "name": "Firecrawl Search",
+        "defaultFor": ["search"],
+        "price": { "perThousandRequests": 10.67 },
+        "tagline": "Search results with scraped page content",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+}

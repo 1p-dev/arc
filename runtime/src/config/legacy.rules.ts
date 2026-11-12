@@ -1,5 +1,6 @@
 import type { LegacyConfigRule } from "./legacy.shared.js";
 import { retiredMemorySearchKeysIn } from "./retired-memory-search-keys.js";
+import { RETIRED_WEB_SEARCH_KEY_PATHS, RETIRED_WEB_SEARCH_KEYS_NOTE } from "./retired-web-search-keys.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -75,6 +76,13 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
           retiredMemorySearchKeysIn((entry as { memorySearch?: unknown }).memorySearch).length > 0,
       ),
   },
+  // One rule per retired path, so an issue names the exact key and the boot
+  // sanitizer, should the migration not reach it (a `$include`d file), drops
+  // only that key and never a whole block such as plugins.entries.
+  ...RETIRED_WEB_SEARCH_KEY_PATHS.map((path) => ({
+    path: path.split("."),
+    message: `${path} was retired (${RETIRED_WEB_SEARCH_KEYS_NOTE}) and is removed automatically on load.`,
+  })),
   {
     path: ["whatsapp"],
     message: "whatsapp config moved to channels.whatsapp (auto-migrated on load).",

@@ -364,20 +364,14 @@ function resolveToolPolicies(params: {
   return policies;
 }
 
-function hasWebSearchKey(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): boolean {
-  const search = cfg.tools?.web?.search;
-  return Boolean(search?.apiKey || search?.perplexity?.apiKey || env.BRAVE_API_KEY || env.PERPLEXITY_API_KEY);
-}
-
-function isWebSearchEnabled(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): boolean {
-  const enabled = cfg.tools?.web?.search?.enabled;
-  if (enabled === false) {
-    return false;
-  }
-  if (enabled === true) {
-    return true;
-  }
-  return hasWebSearchKey(cfg, env);
+/**
+ * Whether the web_search tool is on, as the runtime decides it
+ * (`resolveWebSearchEnabled`, web-search/runtime.ts): unless switched off. No
+ * key is read: a search provider runs on its provider's connection, and with
+ * none connected a keyless provider still searches, so the tool is there either way.
+ */
+function isWebSearchEnabled(cfg: PlayerOneConfig): boolean {
+  return cfg.tools?.web?.search?.enabled !== false;
 }
 
 function isWebFetchEnabled(cfg: PlayerOneConfig): boolean {
@@ -1225,7 +1219,7 @@ export function collectSmallModelRiskFindings(params: {
       agentId,
     });
     const exposed: string[] = [];
-    if (isWebSearchEnabled(params.cfg, params.env)) {
+    if (isWebSearchEnabled(params.cfg)) {
       if (isToolAllowedByPolicies("web_search", policies)) {
         exposed.push("web_search");
       }

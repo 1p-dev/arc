@@ -1,33 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { runFirecrawlSearch } = vi.hoisted(() => ({
-  runFirecrawlSearch: vi.fn(async (params: Record<string, unknown>) => ({
-    ok: true,
-    params,
-  })),
+const { runFirecrawlSearch, resolveWebToolConnection } = vi.hoisted(() => ({
+  runFirecrawlSearch: vi.fn(async (params: Record<string, unknown>) => ({ ok: true, params })),
+  resolveWebToolConnection: vi.fn(),
 }));
 
-vi.mock("./firecrawl-client.js", () => ({
-  runFirecrawlSearch,
+vi.mock("./firecrawl-client.js", () => ({ runFirecrawlSearch }));
+vi.mock("player-one/plugin-sdk/provider-web-search", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/provider-web-search")>()),
+  resolveWebToolConnection,
 }));
 
-describe("firecrawl search tool", () => {
+const CONNECTION = { apiKey: "fixture-firecrawl-connection-key" }; // secret-scan-ok: inert fixture
+
+describe("firecrawl_search", () => {
   beforeEach(() => {
     vi.resetModules();
-    runFirecrawlSearch.mockReset();
-    runFirecrawlSearch.mockImplementation(async (params: Record<string, unknown>) => ({
-      ok: true,
-      params,
-    }));
+    runFirecrawlSearch.mockClear();
+    resolveWebToolConnection.mockReset();
+    resolveWebToolConnection.mockResolvedValue({ ok: true, connection: CONNECTION });
   });
 
-  it("normalizes optional search parameters before invoking Firecrawl", async () => {
+  it("reads the Firecrawl connection when it runs and normalizes optional search parameters", async () => {
     const { createFirecrawlSearchTool } = await import("./firecrawl-search-tool.js");
-    const tool = createFirecrawlSearchTool({
-      config: { env: "test" },
-    } as never);
+    const tool = createFirecrawlSearchTool({ config: {} });
 
-    const result = await tool.execute("call-1", {
+    await tool.execute("call-1", {
       query: "web search",
       count: 6,
       timeoutSeconds: 12,
@@ -36,8 +34,13 @@ describe("firecrawl search tool", () => {
       scrapeResults: true,
     });
 
+    expect(resolveWebToolConnection).toHaveBeenCalledWith({
+      tool: "firecrawl_search",
+      provider: "firecrawl",
+      config: {},
+    });
     expect(runFirecrawlSearch).toHaveBeenCalledWith({
-      cfg: { env: "test" },
+      connection: CONNECTION,
       query: "web search",
       count: 6,
       timeoutSeconds: 12,
@@ -45,19 +48,16 @@ describe("firecrawl search tool", () => {
       categories: ["research"],
       scrapeResults: true,
     });
-    expect(result).toMatchObject({
-      details: {
-        ok: true,
-        params: {
-          cfg: { env: "test" },
-          query: "web search",
-          count: 6,
-          timeoutSeconds: 12,
-          sources: ["web", "news"],
-          categories: ["research"],
-          scrapeResults: true,
-        },
-      },
-    });
+  });
+
+  it("answers with the connection's reason, and never calls Firecrawl, while Firecrawl is not connected", async () => {
+    const refusal = { error: "provider_not_connected", provider: "firecrawl", reason: "not-connected", message: "x" };
+    resolveWebToolConnection.mockResolvedValue({ ok: false, reason: "not-connected", result: refusal });
+    const { createFirecrawlSearchTool } = await import("./firecrawl-search-tool.js");
+
+    const result = await createFirecrawlSearchTool({ config: {} }).execute("call-2", { query: "not connected" });
+
+    expect(runFirecrawlSearch).not.toHaveBeenCalled();
+    expect(result.details).toEqual(refusal);
   });
 });

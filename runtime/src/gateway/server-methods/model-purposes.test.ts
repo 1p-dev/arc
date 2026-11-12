@@ -47,20 +47,13 @@ function mediaProvider(id: string, can: Array<"image" | "audio">): MediaUndersta
   } as unknown as MediaUnderstandingProvider;
 }
 
-function searchPlugin(
-  id: string,
-  pluginId: string,
-  opts: { keyless?: boolean; key?: string; account?: boolean } = {},
-): PluginWebSearchProviderEntry {
+/** A search provider on `connection`'s connection, or a keyless one with none. */
+function searchPlugin(id: string, pluginId: string, connection?: string): PluginWebSearchProviderEntry {
   return {
     id,
     pluginId,
     label: `Search ${id}`,
-    envVars: [],
-    requiresCredential: opts.keyless ? false : undefined,
-    getCredentialValue: () => opts.key,
-    // What Kimi's provider answers when a Kimi API account is connected.
-    ...(opts.account === undefined ? {} : { hasConnectedAccount: () => opts.account }),
+    ...(connection ? { connection } : {}),
   } as unknown as PluginWebSearchProviderEntry;
 }
 
@@ -90,10 +83,7 @@ function deps(
     voiceProviders: () => [KINDS],
     memoryEmbeddingProviders: () => [KINDS],
     judgementProviders: () => [JUDGE],
-    webSearchProviders: () => [
-      searchPlugin("fixture-search", SEARCH, { key: "set" }),
-      searchPlugin("keyless", "keyless", { keyless: true }),
-    ],
+    webSearchProviders: () => [searchPlugin("fixture-search", SEARCH, SEARCH), searchPlugin("keyless", "keyless")],
     activeWebSearchProvider: () => undefined,
     ...overrides,
   };
@@ -452,81 +442,49 @@ describe("models.purposes", () => {
       });
     });
 
-    it("says no key when the provider is connected for chat but has no search key", () => {
-      const noKey = deps({ webSearchProviders: () => [searchPlugin("fixture-search", SEARCH)] });
-      expect(provider(modelPurposesPayload(noKey), "web-search", SEARCH)).toMatchObject({
-        usable: false,
-        reason: "no-key",
-      });
-    });
-
-    // Brave: a search service with no chat provider behind it. Kimi: a search
-    // API that runs no model, on a provider (Moonshot) that can be connected for chat.
-    it("gives a search provider that runs no model the same reasons, with and without a key", () => {
-      const reasons = (connected: string[], keys: { brave?: string; kimi?: string }) => {
+    // One provider connection, phase 4: a search provider runs on its provider's
+    // connection, so it is usable exactly when the seam says that connection
+    // serves, and never "connected, but search needs its own key".
+    it("answers a search provider on its connection as the provider access seam does, never no-key", () => {
+      const reasons = (connected: string[], isSwitchedOff: (provider: string) => boolean = () => false) => {
         const payload = modelPurposesPayload(
           deps({
             connected,
+            isSwitchedOff,
             webSearchProviders: () => [
-              searchPlugin("brave", "brave", { key: keys.brave }),
-              searchPlugin("kimi", "moonshot", { key: keys.kimi }),
+              searchPlugin("brave", "brave", "brave"),
+              searchPlugin("kimi", "moonshot", "moonshot"),
             ],
           }),
         );
-        return {
-          brave: provider(payload, "web-search", "brave"),
-          kimi: provider(payload, "web-search", "kimi"),
-        };
+        return { brave: provider(payload, "web-search", "brave"), kimi: provider(payload, "web-search", "moonshot") };
       };
 
-      const withKeys = reasons(["moonshot"], { brave: "set", kimi: "set" });
-      // Each reads a search key of its own: an API key, which says "API" with or without a catalogue file.
-      expect(withKeys.brave).toEqual({
-        provider: "brave",
-        label: "Search brave",
-        rows: [],
-        usable: true,
-        accountKind: "api",
-      });
-      expect(withKeys.kimi).toEqual({
-        provider: "kimi",
-        label: "Search kimi",
-        rows: [],
-        usable: true,
-        accountKind: "api",
-      });
+      const both = reasons(["brave", "moonshot"]);
+      expect(both.brave).toMatchObject({ provider: "brave", rows: [], usable: true });
+      // Kimi is named by the provider it runs on, so it is never mistaken for Kimi Code's `kimi`.
+      expect(both.kimi).toMatchObject({ provider: "moonshot", settingId: "kimi", rows: [], usable: true });
 
-      const connectedNoKeys = reasons(["moonshot"], {});
-      expect(connectedNoKeys.brave).toMatchObject({ usable: false, reason: "not-connected" });
-      expect(connectedNoKeys.kimi).toMatchObject({ rows: [], usable: false, reason: "no-key" });
+      const kimiOnly = reasons(["moonshot"]);
+      expect(kimiOnly.brave).toMatchObject({ usable: false, reason: "not-connected" });
+      expect(kimiOnly.kimi).toMatchObject({ usable: true });
 
-      const nothing = reasons([], {});
-      expect(nothing.brave).toMatchObject({ usable: false, reason: "not-connected" });
-      expect(nothing.kimi).toMatchObject({ usable: false, reason: "not-connected" });
+      const off = reasons(["brave", "moonshot"], (provider) => provider === "brave");
+      expect(off.brave).toMatchObject({ usable: false, reason: "switched-off" });
+
+      for (const answer of [both, kimiOnly, off, reasons([])]) {
+        expect([answer.brave.reason, answer.kimi.reason]).not.toContain("no-key");
+      }
     });
 
-    // #850: Kimi searches on the connected Kimi API account, so the account is its search key.
-    it("counts a connected account its search runs on as the search key", () => {
-      const kimi = (account: boolean) =>
-        provider(
-          modelPurposesPayload(
-            deps({
-              connected: ["moonshot"],
-              webSearchProviders: () => [searchPlugin("kimi", "moonshot", { account })],
-            }),
-          ),
-          "web-search",
-          "kimi",
-        );
-
-      expect(kimi(true)).toEqual({
-        provider: "kimi",
-        label: "Search kimi",
-        rows: [],
-        usable: true,
-        accountKind: "api",
+    it("gives a provider that runs a model the catalogue row of its connection's provider", () => {
+      const payload = modelPurposesPayload(deps({ connected: [] }));
+      expect(provider(payload, "web-search", SEARCH)).toMatchObject({
+        settingId: "fixture-search",
+        rows: [expect.objectContaining({ id: "named-small" })],
+        usable: false,
+        reason: "not-connected",
       });
-      expect(kimi(false)).toMatchObject({ usable: false, reason: "no-key" });
     });
 
     it("reads the configured provider and model, and reports the provider in effect", () => {
@@ -626,16 +584,12 @@ describe("models.purposes: the kind of account each list shows beside a provider
     const payload = modelPurposesPayload(deps({ accountKind: () => "subscription" }));
     expect(provider(payload, "speech", KINDS).accountKind).toBe("api");
     expect(provider(payload, "realtime-transcription", KINDS).accountKind).toBe("api");
-    expect(provider(payload, "web-search", SEARCH).accountKind).toBe("api");
-    // A search service that needs no key has no account, so no kind.
-    expect(provider(payload, "web-search", "keyless")).not.toHaveProperty("accountKind");
   });
 
-  it("calls a search service the catalogue has no file for API when it reads a key of its own", () => {
-    const payload = modelPurposesPayload(
-      deps({ webSearchProviders: () => [searchPlugin("custom-search", "custom-search", { key: "set" })] }),
-    );
-    expect(provider(payload, "web-search", "custom-search").accountKind).toBe("api");
+  it("gives a search provider its connection's account kind, and a keyless one none", () => {
+    const payload = modelPurposesPayload(deps({ accountKind: (id) => (id === SEARCH ? "subscription" : undefined) }));
+    expect(provider(payload, "web-search", SEARCH).accountKind).toBe("subscription");
+    expect(provider(payload, "web-search", "keyless")).not.toHaveProperty("accountKind");
   });
 
   it("lists the platform's own provider as Included", () => {

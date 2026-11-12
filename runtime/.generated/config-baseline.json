@@ -46910,24 +46910,6 @@
       "hasChildren": true
     },
     {
-      "path": "plugins.entries.brave.config.webSearch.apiKey",
-      "kind": "plugin",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security"
-      ],
-      "label": "Brave Search API Key",
-      "help": "Brave Search API key (fallback: BRAVE_API_KEY env var).",
-      "hasChildren": false
-    },
-    {
       "path": "plugins.entries.brave.config.webSearch.mode",
       "kind": "plugin",
       "type": "string",
@@ -49162,24 +49144,6 @@
       "deprecated": false,
       "sensitive": false,
       "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "plugins.entries.exa.config.webSearch.apiKey",
-      "kind": "plugin",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security"
-      ],
-      "label": "Exa API Key",
-      "help": "Exa Search API key (fallback: EXA_API_KEY env var).",
       "hasChildren": false
     },
     {
@@ -49553,38 +49517,6 @@
       "deprecated": false,
       "sensitive": false,
       "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "plugins.entries.firecrawl.config.webSearch.apiKey",
-      "kind": "plugin",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security"
-      ],
-      "label": "Firecrawl Search API Key",
-      "help": "Firecrawl API key for web search (fallback: FIRECRAWL_API_KEY env var).",
-      "hasChildren": false
-    },
-    {
-      "path": "plugins.entries.firecrawl.config.webSearch.baseUrl",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "advanced"
-      ],
-      "label": "Firecrawl Search Base URL",
-      "help": "Firecrawl Search base URL override.",
       "hasChildren": false
     },
     {
@@ -49838,24 +49770,6 @@
       "sensitive": false,
       "tags": [],
       "hasChildren": true
-    },
-    {
-      "path": "plugins.entries.google.config.webSearch.apiKey",
-      "kind": "plugin",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security"
-      ],
-      "label": "Gemini Search API Key",
-      "help": "Gemini API key for Google Search grounding (fallback: GEMINI_API_KEY env var).",
-      "hasChildren": false
     },
     {
       "path": "plugins.entries.google.config.webSearch.model",
@@ -52380,38 +52294,6 @@
       "hasChildren": true
     },
     {
-      "path": "plugins.entries.moonshot.config.webSearch.apiKey",
-      "kind": "plugin",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security"
-      ],
-      "label": "Kimi API search key",
-      "help": "Kimi Open Platform API key, pay as you go (fallback: MOONSHOT_API_KEY env var). Kimi Code keys are not compatible.",
-      "hasChildren": false
-    },
-    {
-      "path": "plugins.entries.moonshot.config.webSearch.baseUrl",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "advanced"
-      ],
-      "label": "Kimi Search Base URL",
-      "help": "Kimi API base URL, ending in /v1 (default https://api.moonshot.ai/v1; https://api.moonshot.cn/v1 for a China platform key).",
-      "hasChildren": false
-    },
-    {
       "path": "plugins.entries.moonshot.config.webSearch.mode",
       "kind": "plugin",
       "type": "string",
@@ -53651,6 +53533,30 @@
       ],
       "label": "@1p-dev/openrouter-provider Config",
       "help": "Plugin-defined config payload for openrouter.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.openrouter.config.webSearch",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.openrouter.config.webSearch.model",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "models"
+      ],
+      "label": "OpenRouter Search Model",
+      "help": "OpenRouter model for web search (default: the model catalogue's OpenRouter web-search model, Perplexity Sonar).",
       "hasChildren": false
     },
     {
@@ -54070,52 +53976,6 @@
       "deprecated": false,
       "sensitive": false,
       "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "plugins.entries.perplexity.config.webSearch.apiKey",
-      "kind": "plugin",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security"
-      ],
-      "label": "Perplexity API Key",
-      "help": "Perplexity or OpenRouter API key for web search.",
-      "hasChildren": false
-    },
-    {
-      "path": "plugins.entries.perplexity.config.webSearch.baseUrl",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "advanced"
-      ],
-      "label": "Perplexity Base URL",
-      "help": "Optional Perplexity/OpenRouter chat-completions base URL override.",
-      "hasChildren": false
-    },
-    {
-      "path": "plugins.entries.perplexity.config.webSearch.model",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "models"
-      ],
-      "label": "Perplexity Model",
-      "help": "Optional Sonar/OpenRouter model override.",
       "hasChildren": false
     },
     {
@@ -55336,38 +55196,6 @@
       "deprecated": false,
       "sensitive": false,
       "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "plugins.entries.tavily.config.webSearch.apiKey",
-      "kind": "plugin",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security"
-      ],
-      "label": "Tavily API Key",
-      "help": "Tavily API key for web search and extraction (fallback: TAVILY_API_KEY env var).",
-      "hasChildren": false
-    },
-    {
-      "path": "plugins.entries.tavily.config.webSearch.baseUrl",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "advanced"
-      ],
-      "label": "Tavily Base URL",
-      "help": "Tavily API base URL override.",
       "hasChildren": false
     },
     {
@@ -58225,24 +58053,6 @@
       "sensitive": false,
       "tags": [],
       "hasChildren": true
-    },
-    {
-      "path": "plugins.entries.xai.config.webSearch.apiKey",
-      "kind": "plugin",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security"
-      ],
-      "label": "Grok Search API Key",
-      "help": "xAI API key for Grok web search (fallback: XAI_API_KEY env var).",
-      "hasChildren": false
     },
     {
       "path": "plugins.entries.xai.config.webSearch.inlineCitations",
@@ -65548,7 +65358,7 @@
         "tools"
       ],
       "label": "Web Tools",
-      "help": "Web-tool policy grouping for search/fetch providers, limits, and fallback behavior tuning. Keep enabled settings aligned with API key availability and outbound networking policy.",
+      "help": "Web-tool policy grouping for search/fetch providers, limits, and fallback behavior tuning. A provider's key and endpoint are its connection's (Providers page); keep enabled settings aligned with outbound networking policy.",
       "hasChildren": true
     },
     {
@@ -65602,69 +65412,6 @@
       "hasChildren": true
     },
     {
-      "path": "tools.web.fetch.firecrawl.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security",
-        "tools"
-      ],
-      "label": "Firecrawl API Key",
-      "help": "Firecrawl API key (fallback: FIRECRAWL_API_KEY env var).",
-      "hasChildren": true
-    },
-    {
-      "path": "tools.web.fetch.firecrawl.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.fetch.firecrawl.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.fetch.firecrawl.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.fetch.firecrawl.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "tools"
-      ],
-      "label": "Firecrawl Base URL",
-      "help": "Firecrawl base URL (e.g. https://api.firecrawl.dev or custom endpoint).",
-      "hasChildren": false
-    },
-    {
       "path": "tools.web.fetch.firecrawl.enabled",
       "kind": "core",
       "type": "boolean",
@@ -65675,7 +65422,7 @@
         "tools"
       ],
       "label": "Enable Firecrawl Fallback",
-      "help": "Enable Firecrawl fallback for web_fetch (if configured).",
+      "help": "Enable the Firecrawl step for web_fetch. It runs on the Firecrawl provider's connection (Providers page), with no key or endpoint of its own.",
       "hasChildren": false
     },
     {
@@ -65822,53 +65569,6 @@
       "hasChildren": true
     },
     {
-      "path": "tools.web.search.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security",
-        "tools"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "tools.web.search.brave",
       "kind": "core",
       "type": "object",
@@ -65877,63 +65577,6 @@
       "sensitive": false,
       "tags": [],
       "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.brave.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security",
-        "tools"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.brave.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.brave.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.brave.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.brave.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
     },
     {
       "path": "tools.web.search.brave.mode",
@@ -65982,7 +65625,7 @@
         "tools"
       ],
       "label": "Enable Web Search Tool",
-      "help": "Enable the web_search tool (requires a provider API key).",
+      "help": "Enable the web_search tool. A provider that needs a key runs on its provider's connection (Providers page); a keyless one needs none.",
       "hasChildren": false
     },
     {
@@ -65994,63 +65637,6 @@
       "sensitive": false,
       "tags": [],
       "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.firecrawl.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security",
-        "tools"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.firecrawl.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.firecrawl.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.firecrawl.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.firecrawl.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
     },
     {
       "path": "tools.web.search.firecrawl.model",
@@ -66073,63 +65659,6 @@
       "hasChildren": true
     },
     {
-      "path": "tools.web.search.gemini.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security",
-        "tools"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.gemini.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.gemini.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.gemini.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.gemini.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "tools.web.search.gemini.model",
       "kind": "core",
       "type": "string",
@@ -66148,63 +65677,6 @@
       "sensitive": false,
       "tags": [],
       "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.grok.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security",
-        "tools"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.grok.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.grok.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.grok.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.grok.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
     },
     {
       "path": "tools.web.search.grok.inlineCitations",
@@ -66235,63 +65707,6 @@
       "sensitive": false,
       "tags": [],
       "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.kimi.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security",
-        "tools"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.kimi.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.kimi.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.kimi.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.kimi.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
     },
     {
       "path": "tools.web.search.kimi.mode",
@@ -66349,73 +65764,6 @@
       "deprecated": false,
       "sensitive": false,
       "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.perplexity.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security",
-        "tools"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.web.search.perplexity.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.perplexity.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.perplexity.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.perplexity.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.web.search.perplexity.model",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
       "hasChildren": false
     },
     {
@@ -66429,7 +65777,7 @@
         "tools"
       ],
       "label": "Web Search Provider",
-      "help": "Search provider id. Auto-detected from available API keys if omitted.",
+      "help": "Search provider id. Unset picks the first search provider with a connection (Providers page), else a keyless one.",
       "hasChildren": false
     },
     {

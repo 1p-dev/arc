@@ -535,7 +535,6 @@ function validateConfigObjectWithPluginsBase(
       origin: record.origin,
       config: normalizedPlugins,
       rootConfig: config,
-      env: opts.env,
     });
     let enabled = enableState.enabled;
     let reason = enableState.reason;

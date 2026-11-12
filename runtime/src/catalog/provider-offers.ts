@@ -42,7 +42,10 @@ function offers(provider: string, kind: ProviderOfferKind): boolean {
     case "judgement":
       return curatedJudgementOfferedModelIdsForProvider(provider).length > 0;
     case "web-search":
-      return curatedDefaultFor(provider, "web-search") !== undefined;
+      // A grounded search by a chat row, or a search product of its own (the `search` block: Brave's, Kimi's).
+      return (
+        curatedDefaultFor(provider, "web-search") !== undefined || curatedKindModels("search", provider).length > 0
+      );
     case "embedding":
       return curatedKindModels("embedding", provider).length > 0;
     case "speech":

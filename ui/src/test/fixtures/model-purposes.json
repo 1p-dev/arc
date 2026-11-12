@@ -84,8 +84,7 @@
           "label": "Fixture fixture-keyed",
           "rows": [],
           "usable": false,
-          "reason": "not-connected",
-          "accountKind": "api"
+          "reason": "not-connected"
         }
       ],
       "active": "fixture-keyless"

@@ -1,0 +1,38 @@
+// Brave Search: web search from Brave's own index. It serves no chat models, so `models` is empty and Brave stays
+// uncurated; its search products live in the search block (catalogue-format.ts MODEL_KINDS). The brave web search
+// provider calls them on the Brave connection (Providers page): /res/v1/web/search for `web` and /res/v1/llm/context
+// for `llm-context` (tools.web.search.brave.mode). Prices per 1,000 requests as the lane recalled them from
+// https://brave.com/search/api/ (to be checked against the page before publishing). Revision 213.
+{
+  "provider": "brave",
+  "links": {
+    "pricing": "https://brave.com/search/api/",
+    "docs": "https://api-dashboard.search.brave.com/app/documentation",
+    "keys": "https://api-dashboard.search.brave.com/app/keys",
+    "terms": "https://api-dashboard.search.brave.com/terms-of-service",
+  },
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "search": {
+    "models": [
+      {
+        "id": "web",
+        "name": "Brave Web Search",
+        "defaultFor": ["search"],
+        "price": { "perThousandRequests": 5 },
+        "tagline": "Ranked results from Brave's own web index",
+      },
+      {
+        "id": "llm-context",
+        "name": "Brave LLM Context",
+        "price": { "perThousandRequests": 5 },
+        "tagline": "Pre-extracted page content ready for a model",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+}

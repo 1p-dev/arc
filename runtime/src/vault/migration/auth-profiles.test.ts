@@ -16,7 +16,6 @@ import {
   applyVaultProfilesToAuthStore,
   buildIntegrationEnvironmentVaultTargets,
   buildProviderTtsVaultTargets,
-  buildProviderWebVaultTargets,
   isVaultCutoverCredential,
 } from "./auth-profiles.js";
 import { importProviderEnvironmentMigration } from "./import.js";
@@ -203,46 +202,31 @@ describe("provider auth-profile vault cutover", () => {
     );
   });
 
-  it("binds ENV credentials only to configured web surfaces", () => {
-    const env = {
-      GEMINI_API_KEY: "google-web-key", // secret-scan-ok
-      BRAVE_API_KEY: "brave-web-key", // secret-scan-ok
-      FIRECRAWL_API_KEY: "firecrawl-web-key", // secret-scan-ok
-    };
-    const candidates = discoverProviderEnvironmentCandidates({ env }).candidates;
+  it("binds no environment key to a web search or web fetch setting: they run on the provider's connection", () => {
+    const candidates = discoverProviderEnvironmentCandidates({
+      env: {
+        GEMINI_API_KEY: "google-web-key", // secret-scan-ok
+        BRAVE_API_KEY: "brave-web-key", // secret-scan-ok
+        FIRECRAWL_API_KEY: "firecrawl-web-key", // secret-scan-ok
+        TAVILY_API_KEY: "tavily-web-key", // secret-scan-ok
+        PERPLEXITY_API_KEY: "perplexity-own-key", // secret-scan-ok
+      },
+    }).candidates;
     const refs = new Map<string, VaultRef>(
       candidates.map((candidate, index) => [
         candidate.sourceId,
         { source: "vault", provider: "player-one", id: `item-${index}` },
       ]),
     );
-    const targets = buildProviderWebVaultTargets({
-      config: {
-        tools: {
-          web: {
-            search: { provider: "gemini" },
-            fetch: { firecrawl: {} },
-          },
-        },
-      },
-      candidates,
-      refs,
-    });
-    expect(targets.map((target) => target.path).toSorted()).toEqual([
-      "plugins.entries.google.config.webSearch.apiKey",
-      "tools.web.fetch.firecrawl.apiKey",
-    ]);
-    expect(buildProviderWebVaultTargets({ config: {}, candidates, refs })).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ path: "plugins.entries.brave.config.webSearch.apiKey" }),
-        expect.objectContaining({ path: "plugins.entries.firecrawl.config.webSearch.apiKey" }),
-        expect.objectContaining({ path: "plugins.entries.google.config.webSearch.apiKey" }),
-        expect.objectContaining({ path: "tools.web.fetch.firecrawl.apiKey" }),
-      ]),
-    );
+    const config = { tools: { web: { search: { provider: "gemini" }, fetch: { firecrawl: {} } } } };
+    const paths = [
+      ...buildIntegrationEnvironmentVaultTargets({ config, candidates, refs }),
+      ...buildProviderTtsVaultTargets({ config, candidates, refs }),
+    ].map((target) => target.path);
+    expect(paths.filter((path) => path.startsWith("tools.web.") || path.includes(".webSearch."))).toEqual([]);
   });
 
-  it("binds an OpenRouter environment key to Perplexity's search config and to no Perplexity profile", () => {
+  it("binds an OpenRouter environment key to an OpenRouter profile and to no Perplexity profile", () => {
     const candidates = discoverProviderEnvironmentCandidates({
       env: { OPENROUTER_API_KEY: "openrouter-shared-key" }, // secret-scan-ok
     }).candidates;
@@ -253,34 +237,12 @@ describe("provider auth-profile vault cutover", () => {
       ]),
     );
 
-    // Perplexity's search runs on that key, so it binds to the search config...
-    expect(buildProviderWebVaultTargets({ config: {}, candidates, refs }).map((target) => target.path)).toContain(
-      "plugins.entries.perplexity.config.webSearch.apiKey",
-    );
-
-    // ...but the key is OpenRouter's: the auth store gets an OpenRouter profile and no Perplexity one, which would
-    // otherwise make Perplexity's chat provider send the OpenRouter key to api.perplexity.ai.
+    // The key is OpenRouter's: a Perplexity profile would make Perplexity's chat
+    // provider send the OpenRouter key to api.perplexity.ai.
     const authStore: AuthProfileStore = { version: 1, profiles: {} };
     const applied = applyVaultProfilesToAuthStore({ store: authStore, candidates, refs });
     expect(applied.records.map((record) => record.provider)).toEqual(["openrouter"]);
     expect(Object.values(authStore.profiles).map((credential) => credential.provider)).toEqual(["openrouter"]);
-  });
-
-  it("prefers a Perplexity key to an OpenRouter one for Perplexity's search config", () => {
-    const candidates = discoverProviderEnvironmentCandidates({
-      env: { OPENROUTER_API_KEY: "openrouter-shared-key", PERPLEXITY_API_KEY: "perplexity-own-key" }, // secret-scan-ok
-    }).candidates;
-    const refs = new Map<string, VaultRef>(
-      candidates.map((candidate) => [
-        candidate.sourceId,
-        { source: "vault", provider: "player-one", id: `ref-${candidate.sourceName}` },
-      ]),
-    );
-
-    const target = buildProviderWebVaultTargets({ config: {}, candidates, refs }).find(
-      (entry) => entry.path === "plugins.entries.perplexity.config.webSearch.apiKey",
-    );
-    expect(target?.ref.id).toBe("ref-PERPLEXITY_API_KEY");
   });
 
   it("binds only observed TTS environment credentials", () => {

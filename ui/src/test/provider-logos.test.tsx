@@ -258,3 +258,52 @@ describe("the setup screen's cards", () => {
     }
   });
 });
+
+/**
+ * The search-only providers web search runs on, connected from the generic
+ * card like any API-key provider. Their rows are written here as the gateway
+ * sends them (the UI image carries no runtime); none has a logo cleared for
+ * use, so each card draws initials, and its name is the provider's own.
+ */
+const SEARCH_PROVIDERS = [
+  ["brave", "Brave Search"],
+  ["exa", "Exa"],
+  ["tavily", "Tavily"],
+  ["firecrawl", "Firecrawl"],
+] as const;
+
+describe("a search provider's connect card", () => {
+  it.each(SEARCH_PROVIDERS)("%s shows initials on purpose and is named %s", (id, name) => {
+    expect(NO_LOGO[id], `${id} needs a reason in PROVIDERS_WITHOUT_LOGO`).toBeDefined();
+    expect(PROVIDER_LOGOS[id]).toBeUndefined();
+    expect(resolveProviderFamily(id).label).toBe(name);
+  });
+
+  it("comes from the generic card, on the second list, with initials", async () => {
+    const rows = SEARCH_PROVIDERS.map(([id, name]) => ({
+      id,
+      label: name,
+      authKinds: ["api_key"],
+      card: {
+        auth: "api_key" as const,
+        description: "A fixture card",
+        keyPlaceholder: "key",
+        keyHelp: { url: "https://example.invalid", linkText: "Get a key" },
+      },
+    }));
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "providers.available") return { ok: true, payload: { providers: rows } };
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    render(<ProviderSetupScreen embedded recheck={() => {}} />);
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("providers.available", {}));
+    fireEvent.click(screen.getByRole("button", { name: /More providers/ }));
+    await waitFor(() =>
+      expect(shownCards().map(([id]) => id)).toEqual(expect.arrayContaining(SEARCH_PROVIDERS.map(([id]) => id))),
+    );
+    const shown = new Map(shownCards());
+    for (const [id] of SEARCH_PROVIDERS) {
+      expect(shown.get(id), `the ${id} card draws a logo`).toBeNull();
+    }
+  });
+});

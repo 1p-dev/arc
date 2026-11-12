@@ -131,13 +131,15 @@ site_admin({
 
 ### Hand a plugin an API key
 
+A plugin that calls a provider (the web search plugins, Brave, Exa, Tavily, Firecrawl) runs on that provider's connection: connect the provider on the Providers page (Settings, Providers) and the plugin needs no key of its own. `apiKey` is for a plugin with no provider behind it:
+
 ```
 site_admin({
   action: "update_config",
   section: "plugins",
   updates: {
     entries: {
-      firecrawl: { apiKey: { source: "vault", provider: "player-one", id: "vault-item-id" } }
+      "<plugin-id>": { apiKey: { source: "vault", provider: "player-one", id: "vault-item-id" } }
     }
   }
 })

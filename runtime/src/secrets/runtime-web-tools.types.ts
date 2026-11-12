@@ -1,10 +1,4 @@
-export type RuntimeWebDiagnosticCode =
-  | "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT"
-  | "WEB_SEARCH_AUTODETECT_SELECTED"
-  | "WEB_SEARCH_KEY_UNRESOLVED_FALLBACK_USED"
-  | "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK"
-  | "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_FALLBACK_USED"
-  | "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK";
+export type RuntimeWebDiagnosticCode = "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT";
 
 export type RuntimeWebDiagnostic = {
   code: RuntimeWebDiagnosticCode;
@@ -12,18 +6,21 @@ export type RuntimeWebDiagnostic = {
   path?: string;
 };
 
+/**
+ * What the runtime snapshot knows about web search. No key: a search provider
+ * runs on its provider's connection, read when it searches (plan
+ * one-provider-connection, phase 4), so "auto" is decided live
+ * (`resolveWebSearchProviderId`), never frozen here.
+ */
 export type RuntimeWebSearchMetadata = {
   providerConfigured?: string;
-  providerSource: "configured" | "auto-detect" | "none";
-  selectedProvider?: string;
-  selectedProviderKeySource?: "config" | "secretRef" | "env" | "missing";
-  perplexityTransport?: "search_api" | "chat_completions";
+  providerSource: "configured" | "auto-detect";
   diagnostics: RuntimeWebDiagnostic[];
 };
 
 export type RuntimeWebFetchFirecrawlMetadata = {
+  /** Web fetch's Firecrawl step is switched on (it then runs on the Firecrawl connection). */
   active: boolean;
-  apiKeySource: "config" | "secretRef" | "env" | "missing";
   diagnostics: RuntimeWebDiagnostic[];
 };
 

@@ -1,6 +1,12 @@
 import { Type } from "@sinclair/typebox";
 import { jsonResult, readNumberParam, readStringParam } from "player-one/plugin-sdk/agent-runtime";
-import type { PlayerOnePluginApi } from "player-one/plugin-sdk/plugin-runtime";
+import type { PlayerOneConfig } from "player-one/plugin-sdk/plugin-entry";
+import { resolveWebToolConnection } from "player-one/plugin-sdk/provider-web-search";
+import {
+  resolveFirecrawlMaxAgeMs,
+  resolveFirecrawlOnlyMainContent,
+  resolveFirecrawlScrapeTimeoutSeconds,
+} from "./config.js";
 import { runFirecrawlScrape } from "./firecrawl-client.js";
 
 function optionalStringEnum<const T extends readonly string[]>(values: T, options: { description?: string } = {}) {
@@ -54,7 +60,8 @@ const FirecrawlScrapeToolSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export function createFirecrawlScrapeTool(api: PlayerOnePluginApi) {
+/** The tool runs on the Firecrawl connection, read when it runs; not connected, it answers why. */
+export function createFirecrawlScrapeTool(ctx: { config?: PlayerOneConfig }) {
   return {
     name: "firecrawl_scrape",
     label: "Firecrawl Scrape",
@@ -74,17 +81,25 @@ export function createFirecrawlScrapeTool(api: PlayerOnePluginApi) {
       const onlyMainContent = typeof rawParams.onlyMainContent === "boolean" ? rawParams.onlyMainContent : undefined;
       const storeInCache = typeof rawParams.storeInCache === "boolean" ? rawParams.storeInCache : undefined;
 
+      const resolved = await resolveWebToolConnection({
+        tool: "firecrawl_scrape",
+        provider: "firecrawl",
+        config: ctx.config,
+      });
+      if (!resolved.ok) {
+        return jsonResult(resolved.result);
+      }
       return jsonResult(
         await runFirecrawlScrape({
-          cfg: api.config,
+          connection: resolved.connection,
           url,
           extractMode,
           maxChars,
-          onlyMainContent,
-          maxAgeMs,
+          onlyMainContent: resolveFirecrawlOnlyMainContent(ctx.config, onlyMainContent),
+          maxAgeMs: resolveFirecrawlMaxAgeMs(ctx.config, maxAgeMs),
           proxy,
           storeInCache,
-          timeoutSeconds,
+          timeoutSeconds: resolveFirecrawlScrapeTimeoutSeconds(ctx.config, timeoutSeconds),
         }),
       );
     },

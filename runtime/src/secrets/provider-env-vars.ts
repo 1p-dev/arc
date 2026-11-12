@@ -18,6 +18,15 @@ const CORE_PROVIDER_SETUP_ENV_VAR_OVERRIDES = {
 } as const;
 
 /**
+ * The search providers' old environment keys. A search runs on its provider's
+ * connection and never reads one (plan one-provider-connection, phase 4), so
+ * their manifests declare none and no provider lookup returns one, but a host
+ * may still carry one: it stays on the secret scrub lists below, so a child
+ * process never inherits it.
+ */
+const SEARCH_PROVIDER_SCRUB_ENV_VARS = ["BRAVE_API_KEY", "EXA_API_KEY", "TAVILY_API_KEY", "FIRECRAWL_API_KEY"] as const;
+
+/**
  * Provider auth env candidates used by generic auth resolution.
  *
  * Order matters: the first non-empty value wins for helpers such as
@@ -91,7 +100,9 @@ export function isKnownProviderAuthEnvVarName(name: string): boolean {
   );
 }
 
-const KNOWN_SECRET_ENV_VARS = [...new Set(Object.values(PROVIDER_ENV_VARS).flatMap((keys) => keys))];
+const KNOWN_SECRET_ENV_VARS = [
+  ...new Set([...Object.values(PROVIDER_ENV_VARS).flatMap((keys) => keys), ...SEARCH_PROVIDER_SCRUB_ENV_VARS]),
+];
 
 // PLAYER_ONE_API_KEY authenticates the local Player One bridge itself and must
 // remain available to child bridge/runtime processes.

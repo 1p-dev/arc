@@ -91,18 +91,40 @@ describe("Agent Models: Web Search", () => {
     expect(within(automatic).getByText(new RegExp(`Now: ${active.label}`))).toBeTruthy();
   });
 
-  it("greys out a connected provider with no search key, says why, and cannot pick it", async () => {
-    const { provider, row } = searcher();
+  // A search provider runs on its provider's one connection, so the reason it
+  // cannot serve is that connection's, fixed on the Providers page.
+  it.each([
+    ["not-connected", /^Not connected\./],
+    ["switched-off", /^Switched off\./],
+    ["needs-api-key", /^Connected by a sign-in\. Add an API key to it on the Providers page\./],
+  ] as const)(
+    "greys out a provider whose connection cannot serve (%s), says why, links to Providers, and cannot pick it",
+    async (reason, text) => {
+      const { provider, row } = searcher();
+      provider.usable = false;
+      provider.reason = reason;
+      renderTab();
+      const card = (await waitFor(() =>
+        within(list()).getByRole("button", { name: new RegExp(row.name) }),
+      )) as HTMLButtonElement;
+      expect(card.disabled).toBe(true);
+      const group = card.closest("section") as HTMLElement;
+      expect(within(group).getByText(text)).toBeTruthy();
+      expect(within(group).getByRole("link", { name: "Providers" }).getAttribute("href")).toBe("/admin/providers");
+      fireEvent.click(card);
+      expect(patches()).toEqual([]);
+    },
+  );
+
+  it("never says web search needs a key of its own", async () => {
+    const { provider } = searcher();
     provider.usable = false;
-    provider.reason = "no-key";
+    provider.reason = "not-connected";
     renderTab();
-    const card = (await waitFor(() =>
-      within(list()).getByRole("button", { name: new RegExp(row.name) }),
-    )) as HTMLButtonElement;
-    expect(card.disabled).toBe(true);
-    expect(within(card.closest("section") as HTMLElement).getByText(/web search needs its own key/)).toBeTruthy();
-    fireEvent.click(card);
-    expect(patches()).toEqual([]);
+    await waitFor(() => list());
+    const text = document.body.textContent ?? "";
+    expect(text).toMatch(/connection/);
+    expect(text).not.toMatch(/own key|search key|with a key/i);
   });
 
   it("writes tools.web.search.provider when a model is picked, and clears it for Automatic", async () => {

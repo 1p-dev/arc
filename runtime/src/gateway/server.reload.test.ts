@@ -554,17 +554,9 @@ process.stdin.on("end", () => {
               enabled: false,
               botToken: { source: "env", provider: "default", id: "DISABLED_TELEGRAM_STARTUP_REF" },
             },
-          },
-          tools: {
-            web: {
-              search: {
-                enabled: false,
-                apiKey: {
-                  source: "env",
-                  provider: "default",
-                  id: "DISABLED_WEB_SEARCH_STARTUP_REF",
-                },
-              },
+            discord: {
+              enabled: false,
+              token: { source: "env", provider: "default", id: "DISABLED_DISCORD_STARTUP_REF" },
             },
           },
         },
@@ -621,34 +613,6 @@ process.stdin.on("end", () => {
           selectedProfileId: "missing",
           lastUsedProfileByModel: {},
           usageStats: {},
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
-  }
-
-  async function writeWebSearchGeminiRefConfig() {
-    const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
-    if (!configPath) {
-      throw new Error("PLAYER_ONE_CONFIG_PATH is not set");
-    }
-    await fs.writeFile(
-      configPath,
-      `${JSON.stringify(
-        {
-          tools: {
-            web: {
-              search: {
-                enabled: true,
-                provider: "gemini",
-                gemini: {
-                  apiKey: { source: "env", provider: "default", id: "GEMINI_API_KEY" },
-                },
-              },
-            },
-          },
         },
         null,
         2,
@@ -970,7 +934,7 @@ process.stdin.on("end", () => {
   it("allows startup when unresolved refs exist only on disabled surfaces", async () => {
     await writeDisabledSurfaceRefConfig();
     delete process.env.DISABLED_TELEGRAM_STARTUP_REF;
-    delete process.env.DISABLED_WEB_SEARCH_STARTUP_REF;
+    delete process.env.DISABLED_DISCORD_STARTUP_REF;
     await expect(withGatewayServer(async () => {})).resolves.toBeUndefined();
   });
 
@@ -1095,56 +1059,6 @@ process.stdin.on("end", () => {
       });
 
       process.env.OPENAI_API_KEY = "sk-recovered"; // pragma: allowlist secret
-      await expectSecretReloadRecovered({
-        applyReload: () => onHotReload?.(plan, nextConfig),
-        sessionKey,
-      });
-    });
-  });
-
-  it("emits one-shot degraded and recovered system events for web search secret reload transitions", async () => {
-    await writeWebSearchGeminiRefConfig();
-    process.env.GEMINI_API_KEY = "gemini-startup-key"; // pragma: allowlist secret
-
-    await withGatewayServer(async () => {
-      const onHotReload = hoisted.getOnHotReload();
-      expect(onHotReload).toBeTypeOf("function");
-      const sessionKey = resolveMainSessionKeyFromConfig();
-      const plan = {
-        changedPaths: ["tools.web.search.gemini.apiKey"],
-        restartGateway: false,
-        restartReasons: [],
-        hotReasons: ["tools.web.search.gemini.apiKey"],
-        reloadHooks: false,
-        restartGmailWatcher: false,
-        restartBrowserControl: false,
-        restartCron: false,
-        restartSentry: false,
-        restartChannels: new Set(),
-        noopPaths: [],
-      };
-      const nextConfig = {
-        tools: {
-          web: {
-            search: {
-              enabled: true,
-              provider: "gemini",
-              gemini: {
-                apiKey: { source: "env", provider: "default", id: "GEMINI_API_KEY" },
-              },
-            },
-          },
-        },
-      };
-
-      delete process.env.GEMINI_API_KEY;
-      await expectOneShotOptionalSecretWarning({
-        applyReload: () => onHotReload?.(plan, nextConfig),
-        sessionKey,
-        expectedWarning: "SecretRef is unresolved",
-      });
-
-      process.env.GEMINI_API_KEY = "gemini-recovered-key"; // pragma: allowlist secret
       await expectSecretReloadRecovered({
         applyReload: () => onHotReload?.(plan, nextConfig),
         sessionKey,

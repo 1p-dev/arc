@@ -113,6 +113,7 @@ function loadKindBlocks(file: ProviderFile): LoadedKindBlocks {
     ...(file.transcription ? { transcription: loadKindBlock(file.provider, file.transcription) } : {}),
     ...(file.realtime ? { realtime: loadKindBlock(file.provider, file.realtime) } : {}),
     ...(file.embedding ? { embedding: loadKindBlock(file.provider, file.embedding) } : {}),
+    ...(file.search ? { search: loadKindBlock(file.provider, file.search) } : {}),
   };
 }
 

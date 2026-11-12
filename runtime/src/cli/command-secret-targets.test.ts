@@ -7,11 +7,12 @@ import {
 } from "./command-secret-targets.js";
 
 describe("command secret target ids", () => {
-  it("includes the runtime's secret targets for agent runtime commands, and no memory search key (retired)", () => {
+  it("includes the runtime's secret targets for agent runtime commands, and no memory search or web key (retired)", () => {
     const ids = getAgentRuntimeCommandSecretTargetIds();
-    expect(ids.has("tools.web.fetch.firecrawl.apiKey")).toBe(true);
+    expect(ids.has("models.providers.*.apiKey")).toBe(true);
     expect(ids.has("agents.defaults.memorySearch.remote.apiKey")).toBe(false);
     expect(ids.has("agents.list[].memorySearch.remote.apiKey")).toBe(false);
+    expect([...ids].filter((id) => id.startsWith("tools.web.") || id.includes(".webSearch."))).toEqual([]);
   });
 
   it("does not require channel credentials for agent runtime commands", () => {

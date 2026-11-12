@@ -39,7 +39,7 @@ describe("credential degradation notices (#442)", () => {
     expect(describeCredentialConsumer("channels.slack.appToken")).toBe("Slack");
     expect(describeCredentialConsumer("gateway.auth.token")).toBe("Gateway auth");
     expect(describeCredentialConsumer("models.providers.openai.apiKey")).toBe("Openai provider");
-    expect(describeCredentialConsumer("plugins.entries.brave.config.webSearch.apiKey")).toBe("Brave plugin");
+    expect(describeCredentialConsumer("plugins.entries.voice-call.config.twilio.authToken")).toBe("Voice Call plugin");
     expect(describeCredentialConsumer("talk.apiKey")).toBe("Talk");
     expect(describeCredentialConsumer("agents.defaults.memorySearch.remote.apiKey")).toBe(
       "Agents Defaults Memory Search Remote",

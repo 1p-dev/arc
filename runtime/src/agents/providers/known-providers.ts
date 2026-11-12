@@ -708,6 +708,91 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       logo: "voyage.svg",
     },
   },
+  // The search providers: each a web search API that runs no chat model, with
+  // no chat rows (their catalogue files hold a `search` block only), so no
+  // plugin connects them and `agentConnectableAuth` lists them for an agent's
+  // `providers` tool, as for Voyage. Web search (and Tavily's and Firecrawl's
+  // own tools, and web fetch's Firecrawl step) runs on the connection's key and
+  // endpoint through the provider access seam (plan one-provider-connection,
+  // phase 4). No `envVars`: a key in the environment is never used to call a
+  // provider. No logo: none of the four is cleared for use
+  // (ui/src/test/provider-logos.test.tsx, NO_LOGO).
+  brave: {
+    id: "brave",
+    displayName: "Brave Search",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.search.brave.com/res/v1",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Web search from Brave's own index, billed per request",
+      keyPlaceholder: "BSA...",
+      keyHelp: {
+        url: "https://api-dashboard.search.brave.com/app/keys",
+        linkText: "Create a Brave Search API key",
+      },
+      docsUrl: "https://brave.com/search/api/",
+    },
+  },
+  exa: {
+    id: "exa",
+    displayName: "Exa",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.exa.ai",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Neural web search with page contents, billed per request",
+      keyPlaceholder: "Exa API key",
+      keyHelp: {
+        url: "https://dashboard.exa.ai/api-keys",
+        linkText: "Create an Exa API key",
+      },
+      docsUrl: "https://exa.ai/pricing",
+    },
+  },
+  tavily: {
+    id: "tavily",
+    displayName: "Tavily",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.tavily.com",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Web search and page extraction for agents, billed in credits",
+      keyPlaceholder: "tvly-...",
+      keyHelp: {
+        url: "https://app.tavily.com/home",
+        linkText: "Create a Tavily API key",
+      },
+      docsUrl: "https://docs.tavily.com/documentation/api-credits",
+    },
+  },
+  firecrawl: {
+    id: "firecrawl",
+    displayName: "Firecrawl",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.firecrawl.dev",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Web search, scraping and page fetching, billed in credits",
+      keyPlaceholder: "fc-...",
+      keyHelp: {
+        url: "https://www.firecrawl.dev/app/api-keys",
+        linkText: "Create a Firecrawl API key",
+      },
+      docsUrl: "https://www.firecrawl.dev/pricing",
+    },
+  },
   // Venice: an OpenAI-compatible aggregator. Its models are the curated
   // catalogue's venice rows (curated:true keeps the live /models scan off).
   // Key help: https://docs.venice.ai/overview/guides/generating-api-key.
@@ -810,11 +895,11 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   },
   // Perplexity: its Agent API, which speaks OpenAI's Responses format at
   // /v1/responses. Its models are the curated catalogue's perplexity rows
-  // (curated:true keeps the live /models scan off), billed per token. The key is a
-  // PERPLEXITY_API_KEY and nothing else: the web-search plugin also searches
-  // through an OPENROUTER_API_KEY, but that is an OpenRouter credential, so it is
-  // never listed here (the plugin's webSearchEnvVars carries it). The Orchestrator
-  // API (Chat Completions) is in private preview and not used.
+  // (curated:true keeps the live /models scan off), billed per token. Its web
+  // search, the Search API at /search on the same host, runs on this connection
+  // and no other: an OpenRouter connection searches as OpenRouter's own search
+  // provider and never serves Perplexity. The Orchestrator API (Chat
+  // Completions) is in private preview and not used.
   perplexity: {
     id: "perplexity",
     displayName: "Perplexity",

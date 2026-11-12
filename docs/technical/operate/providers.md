@@ -161,15 +161,25 @@ Failover exhausts every usable account on a provider before the chain moves to t
 
 The precedence between all of these is on [Models, providers and routing](../subsystems/models.md).
 
-### Web search keys
+### Web search connections
 
-Web search takes keys of its own, with one exception since v0.3.275 (#850). Kimi's search (`tools.web.search.provider: "kimi"`, `runtime/extensions/moonshot/src/kimi-web-search-provider.ts`) takes its key in this order:
+Web search runs on a provider's connection, the same one chat uses, made once on the Providers page. Each search provider names the provider it runs on (`connection` on the search provider, `runtime/src/plugins/types.ts`), and `runtime/src/web-search/connection.ts` hands it that connection's key and endpoint through the provider access seam. A key in the environment or the config file is never used to search.
 
-1. The connected Kimi API account (`moonshot`), read through the same credential path chat uses and sent to that connection's own base URL, so a China account searches on `api.moonshot.cn` and a key for a private proxy never leaves the proxy.
-2. A dedicated search key, `tools.web.search.kimi.apiKey`, sent to `tools.web.search.kimi.baseUrl` or the international platform.
-3. `MOONSHOT_API_KEY`, the same way. When an account is connected but its key cannot be read, the search reports `kimi_account_key_unavailable` with the reason instead, because an environment key would hide the real fault.
+| `tools.web.search.provider` | Runs on the connection of |
+|---|---|
+| `brave` | Brave Search (`brave`) |
+| `gemini` | Google (`google`) |
+| `kimi` | Kimi (`moonshot`), on the connection's own endpoint, so a China account searches on `api.moonshot.cn` |
+| `perplexity` | Perplexity (`perplexity`), through the Perplexity Search API |
+| `openrouter` | OpenRouter (`openrouter`), Perplexity Sonar through OpenRouter |
+| `firecrawl` | Firecrawl (`firecrawl`) |
+| `exa` | Exa (`exa`) |
+| `tavily` | Tavily (`tavily`) |
+| `duckduckgo` | Nothing: it needs no connection |
 
-No other search provider reads a connected account. With no `tools.web.search.provider` set, the search takes the first provider holding a search key of its own (in config, as a vault reference or in the environment), else the keyless DuckDuckGo. A connected account never makes that choice, so Kimi searches on the account only once the provider is set to `kimi`. That is a configuration write rather than a pick on the Web Search tab, which lists only search providers that run a model.
+Brave, Exa, Tavily and Firecrawl are connected on the Providers page like any other provider. Tavily's own tools (`tavily_search`, `tavily_extract`), Firecrawl's (`firecrawl_search`, `firecrawl_scrape`) and web fetch's Firecrawl step run on those connections too. Grok's search (`xai`) is switched off.
+
+With `tools.web.search.provider` unset or `"auto"`, the search takes the first provider in auto-detect order whose connection can serve, else DuckDuckGo, whose answer then says that no search provider is connected. A chosen provider that is not connected answers `provider_not_connected` with a sentence telling the operator to connect it on the Providers page; it never switches to another provider. `models.purposes` reports each search provider as usable, not-connected, switched-off, unavailable or needs-api-key. `1p configure --section web` and onboarding choose the provider and, when it is not connected, say to connect it on the Providers page. The Web Search tab lists only the search providers that run a model.
 
 ### Thinking replay
 
@@ -189,7 +199,7 @@ This is development work rather than configuration. The procedure lives in the `
 2. Add the provider's file under `runtime/src/catalog/models/` and list it in `index.jsonc`. It carries the provider's `links` and `account` block; `billing`, which agrees with the account block; `speedSource`, where its speeds come from; and rows with a complete `cost` in USD per million tokens, `contextWindow` as served on that surface, capability grades, `grades` with the row's `family`, an honest `effort` spec and exactly one `recommended: true` row. Raise the revision and relock, as the runbook says.
 3. Register dispatch in `runtime/src/catalog/register-curated-providers.ts`, with a credential gate in `runtime/src/agents/pi-model-discovery.ts` so an id from an unconnected provider cannot resolve and then fail auth.
 4. Add the connection facts to `known-providers.ts`.
-5. Add an extension under `runtime/extensions/<id>/` whose `model-definitions.ts` derives from `player-one/plugin-sdk/curated-models` instead of declaring rows, and whose `1p.plugin.json` declares `providers`, `providerAuthEnvVars` and `providerAuthChoices`. List only variables that are the provider's own key in `providerAuthEnvVars`, because each one is sent as that key; a plugin that registers a web search provider as well keeps the search's other variables in `webSearchEnvVars` (Perplexity's OpenRouter key). Regenerate the generated manifests with the scripts in `runtime/scripts/`.
+5. Add an extension under `runtime/extensions/<id>/` whose `model-definitions.ts` derives from `player-one/plugin-sdk/curated-models` instead of declaring rows, and whose `1p.plugin.json` declares `providers`, `providerAuthEnvVars` and `providerAuthChoices`. List only variables that are the provider's own key in `providerAuthEnvVars`, because each one is sent as that key. A plugin that registers a web search provider names the provider whose connection it runs on, and lists no variables for it. Regenerate the generated manifests with the scripts in `runtime/scripts/`.
 6. Add the setup card and the provider family entries in `ui/src/components/`, and the picker suppression hook in `runtime/extensions/player-one-models/index.ts`.
 7. Keep a subscription surface and a per-token surface as separate providers, mirroring `openai` and `openai-codex`. A plan-billed surface carries a `cost` of zero on every row, unless its plan draws at published per-token rates, as Copilot's does.
 

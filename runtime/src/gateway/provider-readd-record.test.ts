@@ -56,6 +56,26 @@ describe("the retired settings a config carries", () => {
     ]);
   });
 
+  it("name web search's and web fetch's retired key and endpoint settings, for web search", () => {
+    expect(
+      retiredProviderSettingsInConfig({
+        tools: {
+          web: {
+            search: { provider: "gemini", gemini: { apiKey: KEY, model: "kept" } },
+            fetch: { firecrawl: { baseUrl: "https://firecrawl.example" } },
+          },
+        },
+        plugins: { entries: { brave: { config: { webSearch: { apiKey: KEY } } } } },
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        { purpose: "web-search", setting: "tools.web.search.gemini.apiKey" },
+        { purpose: "web-search", setting: "tools.web.fetch.firecrawl.baseUrl" },
+        { purpose: "web-search", setting: "plugins.entries.brave.config.webSearch.apiKey" },
+      ]),
+    );
+  });
+
   it("are none for a config with nothing retired, or with no config at all", () => {
     expect(retiredProviderSettingsInConfig({ agents: { defaults: { memorySearch: { provider: "auto" } } } })).toEqual(
       [],

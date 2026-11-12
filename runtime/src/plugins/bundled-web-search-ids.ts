@@ -5,6 +5,7 @@ export const BUNDLED_WEB_SEARCH_PLUGIN_IDS = [
   "firecrawl",
   "google",
   "moonshot",
+  "openrouter",
   "perplexity",
   "tavily",
   // NOTE: no "xai" -- the xai extension intentionally ships no web-search

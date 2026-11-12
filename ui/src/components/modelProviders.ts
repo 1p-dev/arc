@@ -80,6 +80,13 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // Embedding-only (no chat models): listed for its label on Admin > Embedding
   // Models and its connection on Providers.
   { id: "voyage", label: "Voyage AI", providers: ["voyage"], logo: "/provider-logos/voyage.svg" },
+  // Search-only (no chat models): listed for their labels on Admin > Web Search
+  // and their connections on Providers, where web search runs. No logo is
+  // cleared for any of them yet (PROVIDERS_WITHOUT_LOGO), so each shows initials.
+  { id: "brave", label: "Brave Search", providers: ["brave"] },
+  { id: "exa", label: "Exa", providers: ["exa"] },
+  { id: "tavily", label: "Tavily", providers: ["tavily"] },
+  { id: "firecrawl", label: "Firecrawl", providers: ["firecrawl"] },
   // Voice-only (no chat models): the platform's own transcription, included
   // with Player One. Its name is the runtime's (canon/player-one-voice.ts), which
   // models.purposes also sends as the group's label.

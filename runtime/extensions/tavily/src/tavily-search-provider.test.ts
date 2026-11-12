@@ -25,11 +25,11 @@ describe("tavily web search provider", () => {
     const applied = provider.applySelectionConfig({});
 
     expect(provider.id).toBe("tavily");
-    expect(provider.credentialPath).toBe("plugins.entries.tavily.config.webSearch.apiKey");
+    expect(provider.connection).toBe("tavily");
     expect(applied.plugins?.entries?.tavily?.enabled).toBe(true);
   });
 
-  it("maps generic tool arguments into Tavily search params", async () => {
+  it("maps generic tool arguments into Tavily search params, on the connection it is handed", async () => {
     const { createTavilyWebSearchProvider } = await import("./tavily-search-provider.js");
     const provider = createTavilyWebSearchProvider();
     const tool = provider.createTool({
@@ -39,20 +39,10 @@ describe("tavily web search provider", () => {
       throw new Error("Expected tool definition");
     }
 
-    const result = await tool.execute({
-      query: "weather sf",
-      count: 7,
-    });
+    const connection = { apiKey: "fixture-tavily-connection-key" }; // secret-scan-ok: inert fixture
+    const result = await tool.execute({ query: "weather sf", count: 7 }, connection);
 
-    expect(runTavilySearch).toHaveBeenCalledWith({
-      cfg: { test: true },
-      query: "weather sf",
-      maxResults: 7,
-    });
-    expect(result).toEqual({
-      cfg: { test: true },
-      query: "weather sf",
-      maxResults: 7,
-    });
+    expect(runTavilySearch).toHaveBeenCalledWith({ connection, query: "weather sf", maxResults: 7 });
+    expect(result).toEqual({ connection, query: "weather sf", maxResults: 7 });
   });
 });

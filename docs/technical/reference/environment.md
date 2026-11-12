@@ -161,7 +161,6 @@ Runtime behaviour that is not expressed in the config document. Most of these ex
 | `PLAYER_ONE_VAULT_AUTO_INIT` | Set to `0` to stop the vault initialising its keyring on first boot. | auto init on | install and container scripts |
 | `PLAYER_ONE_VAULT_INSTALLATION_PROFILE` | Vault installation profile: `legacy-compatible` or `vault-native`. | the recorded profile | `runtime/src/vault/installation-profile.ts` |
 | `EDITOR` |  |  | `runtime/src/node_modules/.cache/jiti/core-settings-manager.e43c25fb.cjs` |
-| `FIRECRAWL_BASE_URL` | Base URL for a self-hosted `firecrawl` endpoint. | the hosted service | `runtime/src/node_modules/.cache/jiti/dist-pi-embedded-DUcQNGtQ.1273dc36.cjs` |
 | `FLOWDOWN_AGENT_DEVICE_IDENTITY_PATH` |  |  | `runtime/src/node_modules/.cache/jiti/infra-legacy-loopback-device-migration.ab23739d.cjs` |
 | `GCLOUD_PROJECT` | Google Cloud project for cloud-hosted model access. |  | `runtime/src/agents/model-auth-env.ts` |
 | `GHOSTTY_RESOURCES_DIR` |  |  | `runtime/src/node_modules/.cache/jiti/dist-terminal-image.69e85525.cjs` |
@@ -254,7 +253,6 @@ Runtime behaviour that is not expressed in the config document. Most of these ex
 | `PI_TUI_WRITE_LOG` |  |  | `runtime/src/node_modules/.cache/jiti/dist-terminal.69b6a49a.cjs` |
 | `PNPM_HOME` |  |  | `runtime/src/node_modules/.cache/jiti/dist-config.1cf32022.cjs` |
 | `SHERPA_ONNX_MODEL_DIR` | Directory holding the local speech model files. |  | `runtime/src/media-understanding/runner.ts` |
-| `TAVILY_BASE_URL` |  |  | `runtime/src/node_modules/.cache/jiti/src-config.de1895a5.cjs` |
 | `TEAMCITY_VERSION` |  |  | `runtime/src/node_modules/.cache/jiti/supports-color-index.5f9f5d00.cjs` |
 | `TERMINAL_EMULATOR` |  |  | `runtime/src/node_modules/.cache/jiti/dist-terminal-image.69e85525.cjs` |
 | `TERMUX_VERSION` |  |  | `runtime/src/node_modules/.cache/jiti/dist-tui.ef8df791.cjs` |
@@ -430,16 +428,15 @@ Provider keys are recognised by provider id. The map is generated from the exten
 
 Setting a provider key in the environment is the fallback path. The supported path is to connect the provider, which stores the credential in the vault; see [Models, providers and routing](../subsystems/models.md).
 
-Memory search's embeddings never read these names, nor the rotation set: they embed on the provider's connection only, through the provider access seam (`runtime/src/agents/providers/provider-access.ts`). A key that is only in the environment leaves memory search with no embedding provider, matching by text, until the provider is connected on the Providers page.
+Memory search's embeddings and web search never read these names, nor the rotation set: they run on the provider's connection only, through the provider access seam (`runtime/src/agents/providers/provider-access.ts`). Until the provider is connected on the Providers page, a key that is only in the environment leaves memory search with no embedding provider, matching by text, and web search on DuckDuckGo when the search provider is `auto`. Brave, Exa, Tavily and Firecrawl are connected there like any other provider and have no variable here.
 
 Two names in this table are platform credentials, which no provider key lookup reads: `GOOGLE_API_KEY` is Fold's embedding key and `GROQ_API_KEY` is Player One Provider's voice key (`runtime/src/vault/platform-credential-env.ts`).
 
-A name in this table is sent as that provider's key, so a name that only a feature reads stays out of it. Perplexity's web search can also run on `OPENROUTER_API_KEY`, which an extension lists as `webSearchEnvVars` in its manifest (generated into `BUNDLED_WEB_SEARCH_ENV_VAR_CANDIDATES`, keyed by plugin id). The search reads it; the Perplexity chat provider never does.
+A name in this table is sent as that provider's key, so a name that only a feature reads stays out of it.
 
 | Provider id | Names accepted, in order |
 | --- | --- |
 | `anthropic` | `ANTHROPIC_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` |
-| `brave` | `BRAVE_API_KEY` |
 | `byteplus` | `BYTEPLUS_API_KEY` |
 | `cerebras` | `CEREBRAS_API_KEY` |
 | `chutes` | `CHUTES_API_KEY`, `CHUTES_OAUTH_TOKEN` |
@@ -448,9 +445,7 @@ A name in this table is sent as that provider's key, so a name that only a featu
 | `deepgram` | `DEEPGRAM_API_KEY` |
 | `deepseek` | `DEEPSEEK_API_KEY` |
 | `elevenlabs` | `ELEVENLABS_API_KEY`, `XI_API_KEY` |
-| `exa` | `EXA_API_KEY` |
 | `fal` | `FAL_KEY` |
-| `firecrawl` | `FIRECRAWL_API_KEY` |
 | `github-copilot` | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN` |
 | `google` | `GEMINI_API_KEY`, `GOOGLE_API_KEY` |
 | `groq` | `GROQ_API_KEY` |
@@ -474,7 +469,6 @@ A name in this table is sent as that provider's key, so a name that only a featu
 | `qianfan` | `QIANFAN_API_KEY` |
 | `sglang` | `SGLANG_API_KEY` |
 | `synthetic` | `SYNTHETIC_API_KEY` |
-| `tavily` | `TAVILY_API_KEY` |
 | `together` | `TOGETHER_API_KEY` |
 | `venice` | `VENICE_API_KEY` |
 | `vercel-ai-gateway` | `AI_GATEWAY_API_KEY` |
@@ -667,7 +661,7 @@ The tenant image sets these in `Dockerfile`. A self-hoster overrides an `ARG` at
 `ops/deploy/docker-compose.yml` is the reference deployment and shows which variable each service is given. The keys it sets, by service:
 
 - **fold.** `ADMIN_API_KEY`, `ADMIN_BOOTSTRAP_TOKEN`, `DATABASE_PATH`, `FILE_WATCHER_ENABLED`, `LLM_PROVIDER_PLAYER_ONE_API_KEY`, `LLM_PROVIDER_PLAYER_ONE_BASE_URL`, `LLM_PROVIDER_PLAYER_ONE_MODEL`, `LLM_PROVIDER_PLAYER_ONE_PRIORITY`, `LLM_PROVIDER_PLAYER_ONE_TYPE`, `OPENROUTER_API_KEY`, `OPENROUTER_LLM_ENABLED`, `PORT`, `QDRANT_URL`.
-- **runtime.** `BRAVE_API_KEY`, `DISCORD_BOT_TOKEN`, `PLAYER_ONE_ADMIN_API_URL`, `PLAYER_ONE_ADMIN_INSTANCE_TOKEN`, `PLAYER_ONE_GATEWAY_TOKEN`, `PLAYER_ONE_GATEWAY_URL`, `PLAYER_ONE_INTERNAL_SECRET`, `PLAYER_ONE_PUBLIC_URL`, `PLAYER_ONE_SEED_PASSWORD`, `PLAYER_ONE_SEED_USERNAME`, `PLAYER_ONE_STATE_DIR`, `PLAYER_ONE_VAULT_AUTO_INIT`, `PLAYER_ONE_VAULT_KEY_FILE`, `ELEVENLABS_API_KEY`, `FOLD_TOKEN`, `FOLD_URL`, `FOLD_WORKSPACE_PREFIX`, `HOME`, `OPENAI_API_KEY`, `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_URL`, `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN`, `VOICE_BOT_PUBLIC_URL`, `VOICE_BOT_URL`.
+- **runtime.** `DISCORD_BOT_TOKEN`, `PLAYER_ONE_ADMIN_API_URL`, `PLAYER_ONE_ADMIN_INSTANCE_TOKEN`, `PLAYER_ONE_GATEWAY_TOKEN`, `PLAYER_ONE_GATEWAY_URL`, `PLAYER_ONE_INTERNAL_SECRET`, `PLAYER_ONE_PUBLIC_URL`, `PLAYER_ONE_SEED_PASSWORD`, `PLAYER_ONE_SEED_USERNAME`, `PLAYER_ONE_STATE_DIR`, `PLAYER_ONE_VAULT_AUTO_INIT`, `PLAYER_ONE_VAULT_KEY_FILE`, `ELEVENLABS_API_KEY`, `FOLD_TOKEN`, `FOLD_URL`, `FOLD_WORKSPACE_PREFIX`, `HOME`, `OPENAI_API_KEY`, `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_URL`, `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN`, `VOICE_BOT_PUBLIC_URL`, `VOICE_BOT_URL`.
 - **qdrant.** `QDRANT__TELEMETRY_DISABLED`.
 - **search-indexer.** `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_DB_PATH`, `SEARCH_INDEXER_GATEWAY_API_KEY_FILE`, `SEARCH_INDEXER_GATEWAY_HEALTH_URL`, `SEARCH_INDEXER_GATEWAY_URL`, `SEARCH_INDEXER_HOME_DIR`, `SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME`, `SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH`, `SEARCH_INDEXER_PLAYER_ONE_STATE_DIR`, `SEARCH_INDEXER_PLUGIN_DB_PATH`, `SEARCH_INDEXER_PORT`, `SEARCH_INDEXER_WORKSPACE_BASE_PATH`.
 

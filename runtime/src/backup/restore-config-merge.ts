@@ -17,6 +17,7 @@
 
 import { isInstanceBoundConfigPath } from "../canon/instance-bound-config.js";
 import { stripRetiredMemorySearchKeys } from "../config/retired-memory-search-keys.js";
+import { stripRetiredWebSearchKeys } from "../config/retired-web-search-keys.js";
 import { SECRET_SENTINEL } from "./redact.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -118,6 +119,13 @@ export function mergeStagedConfigKeys(
         stripRetiredMemorySearchKeys(merged.defaults.memorySearch);
       }
       value = merged;
+    }
+    if (key === "tools" || key === "plugins") {
+      // An older build's archive may carry web search's retired key and
+      // endpoint settings (tools.web, a search plugin's webSearch), which the
+      // strict schema now refuses: they are dropped. `value` is the merge's own
+      // copy, so the archive is never changed.
+      stripRetiredWebSearchKeys({ [key]: value }, key);
     }
     if (value === undefined) {
       delete live[key];

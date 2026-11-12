@@ -283,7 +283,6 @@ export function collectConfiguredModelPricingRefs(config: PlayerOneConfig): Mode
   addResolvedModelRef({ raw: config.tools?.web?.search?.gemini?.model, aliasIndex, refs });
   addResolvedModelRef({ raw: config.tools?.web?.search?.grok?.model, aliasIndex, refs });
   addResolvedModelRef({ raw: config.tools?.web?.search?.kimi?.model, aliasIndex, refs });
-  addResolvedModelRef({ raw: config.tools?.web?.search?.perplexity?.model, aliasIndex, refs });
 
   for (const entry of config.tools?.media?.models ?? []) {
     addProviderModelPair({ provider: entry.provider, model: entry.model, refs });

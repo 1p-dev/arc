@@ -96,14 +96,7 @@ describe("plugin shape compatibility matrix", () => {
           id: "hybrid-search",
           label: "Hybrid Search",
           hint: "Search the web",
-          envVars: ["HYBRID_SEARCH_KEY"],
-          placeholder: "hsk_...",
-          signupUrl: "https://example.com/signup",
-          credentialPath: "tools.web.search.hybrid-search.apiKey",
-          getCredentialValue: () => "hsk-test",
-          setCredentialValue(searchConfigTarget, value) {
-            searchConfigTarget.apiKey = value;
-          },
+          connection: "hybrid-company",
           createTool: () => ({
             description: "Hybrid search",
             parameters: {},

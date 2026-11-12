@@ -64,13 +64,32 @@ export function findingKey(finding: ReaddFinding): string {
 
 /** The saved choices, among the purposes the check covers, whose provider cannot serve until it is connected. */
 export function savedChoiceFindings(payload: ModelPurposesPayload): ReaddFinding[] {
-  return READD_PURPOSES.flatMap((purpose) =>
-    payload.purposes[purpose].providers.flatMap((entry): ReaddFinding[] =>
-      entry.current && !entry.usable && entry.reason && LOST_REASONS.has(entry.reason)
-        ? [{ kind: "choice", purpose, provider: entry.provider, reason: entry.reason }]
-        : [],
+  return [
+    ...READD_PURPOSES.flatMap((purpose) =>
+      payload.purposes[purpose].providers.flatMap((entry): ReaddFinding[] =>
+        entry.current && !entry.usable && entry.reason && LOST_REASONS.has(entry.reason)
+          ? [{ kind: "choice", purpose, provider: entry.provider, reason: entry.reason }]
+          : [],
+      ),
     ),
-  );
+    ...savedSearchProviderFindings(payload),
+  ];
+}
+
+/**
+ * Web search's saved choice is `tools.web.search.provider` (`configured`), which
+ * names a search provider whether or not it runs a model, so it is read from
+ * there rather than from a row: a configured search provider whose connection
+ * cannot serve (one-provider-connection, phase 4).
+ */
+function savedSearchProviderFindings(payload: ModelPurposesPayload): ReaddFinding[] {
+  const answer = payload.purposes["web-search"];
+  const entry = answer.configured
+    ? answer.providers.find((provider) => (provider.settingId ?? provider.provider) === answer.configured)
+    : undefined;
+  return entry && !entry.usable && entry.reason && LOST_REASONS.has(entry.reason)
+    ? [{ kind: "choice", purpose: "web-search", provider: entry.provider, reason: entry.reason }]
+    : [];
 }
 
 export type ReaddInputs = {

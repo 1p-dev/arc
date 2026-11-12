@@ -1119,7 +1119,6 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
           config: normalized,
           rootConfig: cfg,
           enabledByDefault: manifestRecord.enabledByDefault,
-          env,
         });
     const entry = candidate.operatorExtension ? undefined : normalized.entries[pluginId];
     const record = createPluginRecord({

@@ -7,12 +7,10 @@ const mocks = vi.hoisted(() => ({
   clackSelect: vi.fn(),
   clackText: vi.fn(),
   clackConfirm: vi.fn(),
-  applySearchKey: vi.fn(),
   applySearchProviderSelection: vi.fn(),
-  hasExistingKey: vi.fn(),
-  hasKeyInEnv: vi.fn(),
-  resolveExistingKey: vi.fn(),
   resolveSearchProviderOptions: vi.fn(),
+  /** The providers whose connection can serve; any other is not connected. */
+  connected: new Set<string>(),
   readConfigFileSnapshot: vi.fn(),
   writeConfigFile: vi.fn(),
   resolveGatewayPort: vi.fn(),
@@ -96,26 +94,43 @@ vi.mock("./onboard-channels.js", () => ({
   setupChannels: vi.fn(),
 }));
 
-vi.mock("./onboard-search.js", () => ({
-  resolveSearchProviderOptions: mocks.resolveSearchProviderOptions,
-  SEARCH_PROVIDER_OPTIONS: [
-    {
-      id: "firecrawl",
-      label: "Firecrawl Search",
-      hint: "Structured results with optional result scraping",
-      credentialLabel: "Firecrawl API key",
-      envVars: ["FIRECRAWL_API_KEY"],
-      placeholder: "fc-...",
-      signupUrl: "https://www.firecrawl.dev/",
-      credentialPath: "plugins.entries.firecrawl.config.webSearch.apiKey",
-    },
-  ],
-  resolveExistingKey: mocks.resolveExistingKey,
-  hasExistingKey: mocks.hasExistingKey,
-  applySearchKey: mocks.applySearchKey,
-  applySearchProviderSelection: mocks.applySearchProviderSelection,
-  hasKeyInEnv: mocks.hasKeyInEnv,
+// The wizard reads the connection wording through onboard-search; the wording
+// is the real module's, over a seam each test connects.
+vi.mock("./onboard-search.js", async () => {
+  const connection = await vi.importActual<typeof import("./onboard-search-connection.js")>(
+    "./onboard-search-connection.js",
+  );
+  return {
+    resolveSearchProviderOptions: mocks.resolveSearchProviderOptions,
+    resolveDefaultSearchProvider: (_cfg: PlayerOneConfig, options: Array<{ id: string }>) => options[0]?.id,
+    applySearchProviderSelection: mocks.applySearchProviderSelection,
+    describeSearchProviderConnection: connection.describeSearchProviderConnection,
+    searchProviderHint: connection.searchProviderHint,
+    searchProviderReady: connection.searchProviderReady,
+  };
+});
+
+vi.mock("../web-search/runtime.js", () => ({
+  webSearchProviderAccess: (entry: { connection?: string }) =>
+    !entry.connection || mocks.connected.has(entry.connection)
+      ? { usable: true }
+      : { usable: false, reason: "not-connected" },
 }));
+
+vi.mock("../agents/providers/provider-access.js", () => ({
+  productionProviderAccessDeps: {},
+  resolveProviderAccess: vi.fn(),
+  providerAccessStatus: vi.fn(),
+}));
+
+const FIRECRAWL_ENTRY = {
+  id: "firecrawl",
+  pluginId: "firecrawl",
+  label: "Firecrawl Search",
+  hint: "Structured results with optional result scraping",
+  connection: "firecrawl",
+  createTool: () => null,
+};
 
 import { WizardCancelledError } from "../wizard/prompts.js";
 import { runConfigureWizard } from "./configure.wizard.js";
@@ -123,22 +138,9 @@ import { runConfigureWizard } from "./configure.wizard.js";
 describe("runConfigureWizard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.resolveExistingKey.mockReturnValue(undefined);
-    mocks.hasExistingKey.mockReturnValue(false);
-    mocks.hasKeyInEnv.mockReturnValue(false);
-    mocks.resolveSearchProviderOptions.mockReturnValue([
-      {
-        id: "firecrawl",
-        label: "Firecrawl Search",
-        hint: "Structured results with optional result scraping",
-        credentialLabel: "Firecrawl API key",
-        envVars: ["FIRECRAWL_API_KEY"],
-        placeholder: "fc-...",
-        signupUrl: "https://www.firecrawl.dev/",
-        credentialPath: "plugins.entries.firecrawl.config.webSearch.apiKey",
-      },
-    ]);
-    mocks.applySearchKey.mockReset();
+    mocks.connected.clear();
+    vi.unstubAllEnvs();
+    mocks.resolveSearchProviderOptions.mockReturnValue([FIRECRAWL_ENTRY]);
     mocks.applySearchProviderSelection.mockReset();
     mocks.applySearchProviderSelection.mockImplementation((cfg: PlayerOneConfig) => cfg);
   });
@@ -203,238 +205,74 @@ describe("runConfigureWizard", () => {
     expect(runtime.exit).toHaveBeenCalledWith(1);
   });
 
-  it("persists provider-owned web search config changes returned by applySearchKey", async () => {
-    // configure.wizard.ts:262 reads process.env directly (not the mocked
-    // hasKeyInEnv), so the env-var half of the prompt copy only appears when the
-    // variable is really set. Stub it rather than depend on the caller's shell.
-    vi.stubEnv("FIRECRAWL_API_KEY", "fc-env-key");
-    mocks.readConfigFileSnapshot.mockResolvedValue({
-      exists: false,
-      valid: true,
-      config: {},
-      issues: [],
-    });
+  function startWebSection() {
+    mocks.readConfigFileSnapshot.mockResolvedValue({ exists: false, valid: true, config: {}, issues: [] });
     mocks.resolveGatewayPort.mockReturnValue(18789);
     mocks.probeGatewayReachable.mockResolvedValue({ ok: false });
     mocks.resolveControlUiLinks.mockReturnValue({ wsUrl: "ws://127.0.0.1:18789" });
     mocks.summarizeExistingConfig.mockReturnValue("");
     mocks.createClackPrompter.mockReturnValue({});
-    mocks.resolveExistingKey.mockReturnValue(undefined);
-    mocks.hasExistingKey.mockReturnValue(false);
-    mocks.hasKeyInEnv.mockReturnValue(false);
-    mocks.applySearchKey.mockImplementation((cfg: PlayerOneConfig, provider: string, key: string) => ({
-      ...cfg,
-      tools: {
-        ...cfg.tools,
-        web: {
-          ...cfg.tools?.web,
-          search: {
-            provider,
-            enabled: true,
-          },
-        },
-      },
-      plugins: {
-        ...cfg.plugins,
-        entries: {
-          ...cfg.plugins?.entries,
-          firecrawl: {
-            enabled: true,
-            config: { webSearch: { apiKey: key } },
-          },
-        },
-      },
-    }));
-
-    const selectQueue = ["local", "firecrawl"];
-    const confirmQueue = [true, false];
-    mocks.clackSelect.mockImplementation(async () => selectQueue.shift());
-    mocks.clackConfirm.mockImplementation(async () => confirmQueue.shift());
-    mocks.clackText.mockResolvedValue("fc-entered-key");
-    mocks.clackIntro.mockResolvedValue(undefined);
-    mocks.clackOutro.mockResolvedValue(undefined);
-
-    await runConfigureWizard(
-      { command: "configure", sections: ["web"] },
-      {
-        log: vi.fn(),
-        error: vi.fn(),
-        exit: vi.fn(),
-      },
-    );
-
-    expect(mocks.writeConfigFile).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tools: expect.objectContaining({
-          web: expect.objectContaining({
-            search: expect.objectContaining({
-              provider: "firecrawl",
-              enabled: true,
-            }),
-          }),
-        }),
-        plugins: expect.objectContaining({
-          entries: expect.objectContaining({
-            firecrawl: expect.objectContaining({
-              enabled: true,
-              config: expect.objectContaining({
-                webSearch: expect.objectContaining({ apiKey: "fc-entered-key" }),
-              }),
-            }),
-          }),
-        }),
-      }),
-    );
-    expect(mocks.clackText).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: "Firecrawl API key (paste it here; leave blank to use FIRECRAWL_API_KEY)",
-      }),
-    );
-  });
-
-  it("applies provider selection side effects when a key already exists via secret ref or env", async () => {
-    // See above: the "or use FIRECRAWL_API_KEY" half of the prompt is driven by
-    // the real process.env, so pin it here instead of inheriting the shell.
-    vi.stubEnv("FIRECRAWL_API_KEY", "fc-env-key");
-    mocks.readConfigFileSnapshot.mockResolvedValue({
-      exists: false,
-      valid: true,
-      config: {},
-      issues: [],
-    });
-    mocks.resolveGatewayPort.mockReturnValue(18789);
-    mocks.probeGatewayReachable.mockResolvedValue({ ok: false });
-    mocks.resolveControlUiLinks.mockReturnValue({ wsUrl: "ws://127.0.0.1:18789" });
-    mocks.summarizeExistingConfig.mockReturnValue("");
-    mocks.createClackPrompter.mockReturnValue({});
-    mocks.resolveExistingKey.mockReturnValue(undefined);
-    mocks.hasExistingKey.mockReturnValue(true);
-    mocks.hasKeyInEnv.mockReturnValue(false);
     mocks.applySearchProviderSelection.mockImplementation((cfg: PlayerOneConfig, provider: string) => ({
       ...cfg,
-      tools: {
-        ...cfg.tools,
-        web: {
-          ...cfg.tools?.web,
-          search: {
-            provider,
-            enabled: true,
-          },
-        },
-      },
-      plugins: {
-        ...cfg.plugins,
-        entries: {
-          ...cfg.plugins?.entries,
-          firecrawl: {
-            enabled: true,
-          },
-        },
-      },
+      tools: { ...cfg.tools, web: { ...cfg.tools?.web, search: { provider, enabled: true } } },
+      plugins: { ...cfg.plugins, entries: { ...cfg.plugins?.entries, firecrawl: { enabled: true } } },
     }));
-
     const selectQueue = ["local", "firecrawl"];
     const confirmQueue = [true, false];
     mocks.clackSelect.mockImplementation(async () => selectQueue.shift());
     mocks.clackConfirm.mockImplementation(async () => confirmQueue.shift());
-    mocks.clackText.mockResolvedValue("");
     mocks.clackIntro.mockResolvedValue(undefined);
     mocks.clackOutro.mockResolvedValue(undefined);
-
-    await runConfigureWizard(
+    return runConfigureWizard(
       { command: "configure", sections: ["web"] },
-      {
-        log: vi.fn(),
-        error: vi.fn(),
-        exit: vi.fn(),
-      },
+      { log: vi.fn(), error: vi.fn(), exit: vi.fn() },
     );
+  }
 
+  function webSearchNotes(): string[] {
+    return mocks.note.mock.calls.filter(([, title]) => title === "Web search").map(([message]) => String(message));
+  }
+
+  it("selects a search provider without asking for a key, and says to connect it on the Providers page", async () => {
+    await startWebSection();
+
+    expect(mocks.clackText).not.toHaveBeenCalled();
     expect(mocks.applySearchProviderSelection).toHaveBeenCalledWith(
-      expect.objectContaining({
-        gateway: expect.objectContaining({ mode: "local" }),
-      }),
+      expect.objectContaining({ gateway: expect.objectContaining({ mode: "local" }) }),
       "firecrawl",
     );
-    expect(mocks.writeConfigFile).toHaveBeenCalledWith(
-      expect.objectContaining({
-        plugins: expect.objectContaining({
-          entries: expect.objectContaining({
-            firecrawl: expect.objectContaining({
-              enabled: true,
-            }),
-          }),
-        }),
-      }),
-    );
-    expect(mocks.clackText).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: "Firecrawl API key (leave blank to keep current or use FIRECRAWL_API_KEY)",
-      }),
+    const written = mocks.writeConfigFile.mock.calls.at(-1)?.[0] as PlayerOneConfig;
+    expect(written.tools?.web?.search).toEqual(expect.objectContaining({ provider: "firecrawl", enabled: true }));
+    expect(written.plugins?.entries?.firecrawl).toEqual({ enabled: true });
+    const note = webSearchNotes().at(-1) ?? "";
+    expect(note).toContain("Firecrawl Search runs on your Firecrawl connection.");
+    expect(note).toContain(
+      "Firecrawl is not connected. Connect Firecrawl on the Providers page (Settings, Providers).",
     );
   });
 
-  it("uses provider-specific credential copy for Gemini web search", async () => {
-    const originalGeminiApiKey = process.env.GEMINI_API_KEY;
-    delete process.env.GEMINI_API_KEY;
-    try {
-      mocks.readConfigFileSnapshot.mockResolvedValue({
-        exists: false,
-        valid: true,
-        config: {},
-        issues: [],
-      });
-      mocks.resolveGatewayPort.mockReturnValue(18789);
-      mocks.probeGatewayReachable.mockResolvedValue({ ok: false });
-      mocks.resolveControlUiLinks.mockReturnValue({ wsUrl: "ws://127.0.0.1:18789" });
-      mocks.summarizeExistingConfig.mockReturnValue("");
-      mocks.createClackPrompter.mockReturnValue({});
-      mocks.resolveSearchProviderOptions.mockReturnValue([
-        {
-          id: "gemini",
-          label: "Gemini (Google Search)",
-          hint: "Requires Google Gemini API key · Google Search grounding",
-          credentialLabel: "Google Gemini API key",
-          envVars: ["GEMINI_API_KEY"],
-          placeholder: "AIza...",
-          signupUrl: "https://aistudio.google.com/apikey",
-          credentialPath: "plugins.entries.google.config.webSearch.apiKey",
-        },
-      ]);
+  it("says a connected search provider runs on its connection, and marks it connected in the list", async () => {
+    mocks.connected.add("firecrawl");
+    await startWebSection();
 
-      const selectQueue = ["local", "gemini"];
-      const confirmQueue = [true, false];
-      mocks.clackSelect.mockImplementation(async () => selectQueue.shift());
-      mocks.clackConfirm.mockImplementation(async () => confirmQueue.shift());
-      mocks.clackText.mockResolvedValue("");
-      mocks.clackIntro.mockResolvedValue(undefined);
-      mocks.clackOutro.mockResolvedValue(undefined);
+    // The prompt styles its message and hints, so look the list up by its option.
+    const providerSelect = mocks.clackSelect.mock.calls
+      .map(([params]) => params as { options: Array<{ value: string; hint?: string }> })
+      .find((params) => params.options.some((option) => option.value === "firecrawl"));
+    expect(providerSelect?.options[0]?.hint).toContain("· connected");
+    const note = webSearchNotes().at(-1) ?? "";
+    expect(note).toContain("Firecrawl Search runs on your Firecrawl connection.");
+    expect(note).not.toContain("not connected");
+  });
 
-      await runConfigureWizard(
-        { command: "configure", sections: ["web"] },
-        {
-          log: vi.fn(),
-          error: vi.fn(),
-          exit: vi.fn(),
-        },
-      );
+  it("an environment key changes nothing: no key prompt, no key written, still told to connect", async () => {
+    vi.stubEnv("FIRECRAWL_API_KEY", "fc-env-fixture"); // secret-scan-ok: inert fixture
+    await startWebSection();
 
-      expect(mocks.clackText).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: expect.stringContaining("Google Gemini API key"),
-        }),
-      );
-      expect(mocks.note).toHaveBeenCalledWith(
-        expect.stringContaining("Store your Google Gemini API key here or set GEMINI_API_KEY"),
-        "Web search",
-      );
-    } finally {
-      if (originalGeminiApiKey === undefined) {
-        delete process.env.GEMINI_API_KEY;
-      } else {
-        process.env.GEMINI_API_KEY = originalGeminiApiKey;
-      }
-    }
+    expect(mocks.clackText).not.toHaveBeenCalled();
+    const written = mocks.writeConfigFile.mock.calls.at(-1)?.[0] as PlayerOneConfig;
+    expect(JSON.stringify(written)).not.toContain("fc-env-fixture");
+    expect(webSearchNotes().at(-1)).toContain("Firecrawl is not connected.");
   });
 
   it("does not crash when web search providers are unavailable under plugin policy", async () => {
@@ -487,7 +325,7 @@ describe("runConfigureWizard", () => {
     );
   });
 
-  it("skips the API key prompt for keyless web search providers", async () => {
+  it("says a keyless web search provider works without an API key", async () => {
     mocks.readConfigFileSnapshot.mockResolvedValue({
       exists: false,
       valid: true,
@@ -502,13 +340,10 @@ describe("runConfigureWizard", () => {
     mocks.resolveSearchProviderOptions.mockReturnValue([
       {
         id: "duckduckgo",
+        pluginId: "duckduckgo",
         label: "DuckDuckGo Search (experimental)",
         hint: "Free fallback",
-        requiresCredential: false,
-        envVars: [],
-        placeholder: "(no key needed)",
-        signupUrl: "https://duckduckgo.com/",
-        credentialPath: "",
+        createTool: () => null,
       },
     ]);
     mocks.applySearchProviderSelection.mockImplementation((cfg: PlayerOneConfig, provider: string) => ({

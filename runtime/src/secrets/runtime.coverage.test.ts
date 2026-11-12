@@ -1,112 +1,32 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 import { getPath, setPathCreateStrict } from "./path-utils.js";
 import { listSecretTargetRegistryEntries } from "./target-registry.js";
 
 type SecretRegistryEntry = ReturnType<typeof listSecretTargetRegistryEntries>[number];
 
-const { resolveBundledPluginWebSearchProvidersMock, resolvePluginWebSearchProvidersMock } = vi.hoisted(() => ({
-  resolveBundledPluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
-  resolvePluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
-}));
-
+// No registry target configures web search (its keys were retired, 2026-11-12),
+// so no provider list is read; these keep the plugin loader out of this test.
 const mockedModuleIds = ["../plugins/web-search-providers.js", "../plugins/web-search-providers.runtime.js"] as const;
 
 let clearSecretsRuntimeSnapshot: typeof import("./runtime.js").clearSecretsRuntimeSnapshot;
 let prepareSecretsRuntimeSnapshot: typeof import("./runtime.js").prepareSecretsRuntimeSnapshot;
 
 vi.mock("../plugins/web-search-providers.js", () => ({
-  resolveBundledPluginWebSearchProviders: resolveBundledPluginWebSearchProvidersMock,
+  resolveBundledPluginWebSearchProviders: vi.fn(() => []),
 }));
 
 vi.mock("../plugins/web-search-providers.runtime.js", () => ({
-  resolvePluginWebSearchProviders: resolvePluginWebSearchProvidersMock,
+  resolvePluginWebSearchProviders: vi.fn(() => []),
 }));
 
-function createTestProvider(params: {
-  id: "brave" | "gemini" | "grok" | "kimi" | "perplexity" | "firecrawl" | "tavily";
-  pluginId: string;
-  order: number;
-}): PluginWebSearchProviderEntry {
-  const credentialPath = `plugins.entries.${params.pluginId}.config.webSearch.apiKey`;
-  const readSearchConfigKey = (searchConfig?: Record<string, unknown>): unknown => {
-    const providerConfig =
-      searchConfig?.[params.id] && typeof searchConfig[params.id] === "object"
-        ? (searchConfig[params.id] as { apiKey?: unknown })
-        : undefined;
-    return providerConfig?.apiKey ?? searchConfig?.apiKey;
-  };
-  return {
-    pluginId: params.pluginId,
-    id: params.id,
-    label: params.id,
-    hint: `${params.id} test provider`,
-    envVars: [`${params.id.toUpperCase()}_API_KEY`],
-    placeholder: `${params.id}-...`,
-    signupUrl: `https://example.com/${params.id}`,
-    autoDetectOrder: params.order,
-    credentialPath,
-    inactiveSecretPaths: [credentialPath],
-    getCredentialValue: readSearchConfigKey,
-    setCredentialValue: (searchConfigTarget, value) => {
-      const providerConfig =
-        params.id === "brave" || params.id === "firecrawl"
-          ? searchConfigTarget
-          : ((searchConfigTarget[params.id] ??= {}) as { apiKey?: unknown });
-      providerConfig.apiKey = value;
-    },
-    getConfiguredCredentialValue: (config) =>
-      (config?.plugins?.entries?.[params.pluginId]?.config as { webSearch?: { apiKey?: unknown } })?.webSearch?.apiKey,
-    setConfiguredCredentialValue: (configTarget, value) => {
-      const plugins = (configTarget.plugins ??= {}) as { entries?: Record<string, unknown> };
-      const entries = (plugins.entries ??= {});
-      const entry = (entries[params.pluginId] ??= {}) as { config?: Record<string, unknown> };
-      const config = (entry.config ??= {});
-      const webSearch = (config.webSearch ??= {}) as { apiKey?: unknown };
-      webSearch.apiKey = value;
-    },
-    resolveRuntimeMetadata:
-      params.id === "perplexity"
-        ? () => ({
-            perplexityTransport: "search_api" as const,
-          })
-        : undefined,
-    createTool: () => null,
-  };
-}
-
-function buildTestWebSearchProviders(): PluginWebSearchProviderEntry[] {
-  return [
-    createTestProvider({ id: "brave", pluginId: "brave", order: 10 }),
-    createTestProvider({ id: "gemini", pluginId: "google", order: 20 }),
-    createTestProvider({ id: "grok", pluginId: "xai", order: 30 }),
-    createTestProvider({ id: "kimi", pluginId: "moonshot", order: 40 }),
-    createTestProvider({ id: "perplexity", pluginId: "perplexity", order: 50 }),
-    createTestProvider({ id: "firecrawl", pluginId: "firecrawl", order: 60 }),
-    createTestProvider({ id: "tavily", pluginId: "tavily", order: 70 }),
-  ];
-}
-
-/**
- * The generic web-search target wildcards over the plugin id, and the collector
- * only walks plugin ids that a registered web-search provider owns. Sample it
- * with a real provider plugin id instead of the generic "sample" segment.
- */
-const WILDCARD_WEB_SEARCH_TARGET_ID = "plugins.entries.*.config.webSearch.apiKey";
-const WILDCARD_WEB_SEARCH_PLUGIN_ID = "brave";
-
-function wildcardSegmentFor(entry: SecretRegistryEntry): string {
-  return entry.id === WILDCARD_WEB_SEARCH_TARGET_ID ? WILDCARD_WEB_SEARCH_PLUGIN_ID : "sample";
-}
-
-function toConcretePathSegments(pathPattern: string, wildcardSegment = "sample"): string[] {
+function toConcretePathSegments(pathPattern: string): string[] {
   const segments = pathPattern.split(".").filter(Boolean);
   const out: string[] = [];
   for (const segment of segments) {
     if (segment === "*") {
-      out.push(wildcardSegment);
+      out.push("sample");
       continue;
     }
     if (segment.endsWith("[]")) {
@@ -124,14 +44,11 @@ function buildConfigForPlayerOneTarget(entry: SecretRegistryEntry, envId: string
     entry.secretShape === "sibling_ref" && entry.refPathPattern // pragma: allowlist secret
       ? entry.refPathPattern
       : entry.pathPattern;
-  setPathCreateStrict(config, toConcretePathSegments(refTargetPath, wildcardSegmentFor(entry)), {
+  setPathCreateStrict(config, toConcretePathSegments(refTargetPath), {
     source: "env",
     provider: "default",
     id: envId,
   });
-  if (entry.id === WILDCARD_WEB_SEARCH_TARGET_ID) {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], WILDCARD_WEB_SEARCH_PLUGIN_ID);
-  }
   if (entry.id === "gateway.auth.password") {
     setPathCreateStrict(config, ["gateway", "auth", "mode"], "password");
   }
@@ -198,39 +115,6 @@ function buildConfigForPlayerOneTarget(entry: SecretRegistryEntry, envId: string
   if (entry.id === "plugins.entries.voice-call.config.tts.elevenlabs.apiKey") {
     setPathCreateStrict(config, [...voiceCallConfig, "tts", "provider"], "elevenlabs");
   }
-  if (entry.id === "plugins.entries.brave.config.webSearch.apiKey") {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], "brave");
-  }
-  if (entry.id === "tools.web.search.gemini.apiKey") {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], "gemini");
-  }
-  if (entry.id === "plugins.entries.google.config.webSearch.apiKey") {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], "gemini");
-  }
-  if (entry.id === "tools.web.search.grok.apiKey") {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], "grok");
-  }
-  if (entry.id === "plugins.entries.xai.config.webSearch.apiKey") {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], "grok");
-  }
-  if (entry.id === "tools.web.search.kimi.apiKey") {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], "kimi");
-  }
-  if (entry.id === "plugins.entries.moonshot.config.webSearch.apiKey") {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], "kimi");
-  }
-  if (entry.id === "tools.web.search.perplexity.apiKey") {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], "perplexity");
-  }
-  if (entry.id === "plugins.entries.perplexity.config.webSearch.apiKey") {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], "perplexity");
-  }
-  if (entry.id === "plugins.entries.firecrawl.config.webSearch.apiKey") {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], "firecrawl");
-  }
-  if (entry.id === "plugins.entries.tavily.config.webSearch.apiKey") {
-    setPathCreateStrict(config, ["tools", "web", "search", "provider"], "tavily");
-  }
   return config;
 }
 
@@ -272,8 +156,6 @@ function buildAuthStoreForTarget(entry: SecretRegistryEntry, envId: string): Aut
 describe("secrets runtime target coverage", () => {
   afterEach(() => {
     clearSecretsRuntimeSnapshot();
-    resolveBundledPluginWebSearchProvidersMock.mockReset();
-    resolvePluginWebSearchProvidersMock.mockReset();
   });
 
   beforeEach(async () => {
@@ -299,7 +181,7 @@ describe("secrets runtime target coverage", () => {
         agentDirs: ["/tmp/player-one-agent-main"],
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
-      const resolved = getPath(snapshot.config, toConcretePathSegments(entry.pathPattern, wildcardSegmentFor(entry)));
+      const resolved = getPath(snapshot.config, toConcretePathSegments(entry.pathPattern));
       if (entry.expectedResolvedValue === "string") {
         expect(resolved).toBe(expectedValue);
       } else {

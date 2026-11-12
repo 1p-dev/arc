@@ -15,6 +15,7 @@ import {
   waitForGatewayReachable,
   resolveControlUiLinks,
 } from "../commands/onboard-helpers.js";
+import { describeSearchProviderConnection, searchProviderReady } from "../commands/onboard-search-connection.js";
 import type { OnboardOptions } from "../commands/onboard-types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { describeGatewayServiceRestart, resolveGatewayService } from "../daemon/service.js";
@@ -23,7 +24,7 @@ import type { RuntimeEnv } from "../runtime.js";
 import { restoreTerminalState } from "../terminal/restore.js";
 import { runTui } from "../tui/tui.js";
 import { resolveUserPath } from "../utils.js";
-import { listConfiguredWebSearchProviders } from "../web-search/runtime.js";
+import { listConfiguredWebSearchProviders, resolveWebSearchProviderId } from "../web-search/runtime.js";
 import type { WizardPrompter } from "./prompts.js";
 import { setupWizardShellCompletion } from "./setup.completion.js";
 import { resolveSetupSecretInputString } from "./setup.secret-input.js";
@@ -424,21 +425,11 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
   const webSearchProvider = nextConfig.tools?.web?.search?.provider;
   const webSearchEnabled = nextConfig.tools?.web?.search?.enabled;
   const configuredSearchProviders = listConfiguredWebSearchProviders({ config: nextConfig });
+  // A search provider runs on its provider's connection: what to say is the
+  // seam's live answer, never a key in config or the environment.
   if (webSearchProvider) {
-    const { resolveExistingKey, hasExistingKey, hasKeyInEnv } = await import("../commands/onboard-search.js");
     const entry = configuredSearchProviders.find((e) => e.id === webSearchProvider);
     const label = entry?.label ?? webSearchProvider;
-    const storedKey = entry ? resolveExistingKey(nextConfig, webSearchProvider) : undefined;
-    const keyConfigured = entry ? hasExistingKey(nextConfig, webSearchProvider) : false;
-    const envAvailable = entry ? hasKeyInEnv(entry) : false;
-    const hasKey = keyConfigured || envAvailable;
-    const keySource = storedKey
-      ? "API key: stored in config."
-      : keyConfigured
-        ? "API key: configured via secret reference."
-        : envAvailable
-          ? `API key: provided via ${entry?.envVars.join(" / ")} env var.`
-          : undefined;
     if (!entry) {
       await prompter.note(
         [
@@ -448,28 +439,7 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
         ].join("\n"),
         "Web search",
       );
-    } else if (webSearchEnabled !== false && hasKey) {
-      await prompter.note(
-        [
-          "Web search is enabled, so your agent can look things up online when needed.",
-          "",
-          `Provider: ${label}`,
-          ...(keySource ? [keySource] : []),
-        ].join("\n"),
-        "Web search",
-      );
-    } else if (!hasKey) {
-      await prompter.note(
-        [
-          `Provider ${label} is selected but no API key was found.`,
-          "web_search will not work until a key is added.",
-          `  ${formatCliCommand("1p configure --section web")}`,
-          "",
-          ...(entry?.signupUrl ? [`Get your key at: ${entry.signupUrl}`] : []),
-        ].join("\n"),
-        "Web search",
-      );
-    } else {
+    } else if (webSearchEnabled === false) {
       await prompter.note(
         [
           `Web search (${label}) is configured but disabled.`,
@@ -477,14 +447,44 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
         ].join("\n"),
         "Web search",
       );
+    } else if (searchProviderReady(entry, nextConfig)) {
+      await prompter.note(
+        [
+          "Web search is enabled, so your agent can look things up online when needed.",
+          "",
+          `Provider: ${label}`,
+          ...describeSearchProviderConnection(entry, nextConfig),
+        ].join("\n"),
+        "Web search",
+      );
+    } else {
+      await prompter.note(
+        [
+          `Provider ${label} is selected, and web_search will not work until it can serve.`,
+          ...describeSearchProviderConnection(entry, nextConfig),
+        ].join("\n"),
+        "Web search",
+      );
     }
   } else {
-    // Legacy configs may have a working key (e.g. apiKey or BRAVE_API_KEY) without
-    // an explicit provider. Runtime auto-detects these, so avoid saying "skipped".
-    const { hasExistingKey, hasKeyInEnv } = await import("../commands/onboard-search.js");
-    const legacyDetected = configuredSearchProviders.find((e) => hasExistingKey(nextConfig, e.id) || hasKeyInEnv(e));
-    if (legacyDetected) {
-      await prompter.note(`Web search is available via ${legacyDetected.label} (auto-detected).`, "Web search");
+    // No provider chosen: "auto" searches on the first provider whose
+    // connection can serve, else on one that needs no key, unless search is off.
+    const autoId =
+      webSearchEnabled === false
+        ? ""
+        : resolveWebSearchProviderId({ config: nextConfig, providers: configuredSearchProviders });
+    const auto = configuredSearchProviders.find((e) => e.id === autoId);
+    if (auto && searchProviderReady(auto, nextConfig)) {
+      await prompter.note(
+        auto.connection
+          ? `Web search is available via ${auto.label} (auto-detected). ${describeSearchProviderConnection(auto, nextConfig).join(" ")}`
+          : [
+              `Web search will use ${auto.label}, which needs no key, until a search provider is connected.`,
+              "Connect one on the Providers page (Settings, Providers), or choose one:",
+              `  ${formatCliCommand("1p configure --section web")}`,
+            ].join("\n"),
+        "Web search",
+      );
     } else {
       await prompter.note(
         [

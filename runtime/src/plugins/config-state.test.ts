@@ -1,12 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { DEV_FAKE_CHANNEL_GATE_REASON } from "../dev-fake/gate.js";
-import {
-  hasBundledWebSearchPluginKey,
-  normalizePluginsConfig,
-  resolveEffectiveEnableState,
-  resolveEnableState,
-} from "./config-state.js";
+import { normalizePluginsConfig, resolveEffectiveEnableState, resolveEnableState } from "./config-state.js";
 
 describe("normalizePluginsConfig", () => {
   it("uses default memory slot when not specified", () => {
@@ -547,156 +542,49 @@ describe("resolveEffectiveEnableState for the dev fake channel (a development fi
 });
 
 describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
-  // A bundled web-search plugin ships disabled by default. On mai Brave stayed
-  // off with a valid key shared through the Vault until an operator set
-  // plugins.entries.brave.enabled by hand, and search fell back to DuckDuckGo's
-  // bot challenge. Its key now switches it on, read where the search tool reads
-  // one; the denylist, entries.<id>.enabled=false and the allowlist still win.
-  const vaultRef = { source: "vault", provider: "player-one", id: "9f1c2d3e-0000-4000-8000-000000000001" } as const;
-  const enabledByKey = { enabled: true, reason: "enabled by its key" };
-  const disabledByDefault = { enabled: false, reason: "bundled (disabled by default)" };
+  // The bundled search plugins are on by default: each searches on its
+  // provider's connection, and "auto" considers one only while that connection
+  // serves (plan one-provider-connection, phase 4). A key no longer switches a
+  // plugin on, because a key in the config or the environment is never read.
+  const SEARCH_PLUGINS = ["brave", "duckduckgo", "exa", "firecrawl", "perplexity", "tavily"];
 
   function resolveSearchPlugin(
     id: string,
     rootConfig: PlayerOneConfig,
-    env: NodeJS.ProcessEnv = {},
     origin: Parameters<typeof resolveEffectiveEnableState>[0]["origin"] = "bundled",
   ) {
-    return resolveEffectiveEnableState({
-      id,
-      origin,
-      config: normalizePluginsConfig(rootConfig.plugins),
-      rootConfig,
-      env,
-    });
+    return resolveEffectiveEnableState({ id, origin, config: normalizePluginsConfig(rootConfig.plugins), rootConfig });
   }
 
-  it("is enabled by a key shared through the Vault, the shape mai's Brave entry had", () => {
-    const config: PlayerOneConfig = {
-      plugins: { entries: { brave: { config: { webSearch: { apiKey: vaultRef } } } } },
-    };
-    expect(resolveSearchPlugin("brave", config)).toEqual(enabledByKey);
+  it("switches every bundled search plugin on by default, with no key anywhere", () => {
+    for (const id of SEARCH_PLUGINS) {
+      expect(resolveSearchPlugin(id, {})).toEqual({ enabled: true });
+    }
   });
 
-  it("is enabled by a key written in its own config", () => {
-    const config: PlayerOneConfig = {
-      plugins: { entries: { tavily: { config: { webSearch: { apiKey: "tvly-key" } } } } }, // pragma: allowlist secret
-    };
-    expect(resolveSearchPlugin("tavily", config)).toEqual(enabledByKey);
-  });
-
-  it.each([
-    ["brave", "BRAVE_API_KEY"],
-    ["exa", "EXA_API_KEY"],
-    ["firecrawl", "FIRECRAWL_API_KEY"],
-    ["perplexity", "PERPLEXITY_API_KEY"],
-    ["tavily", "TAVILY_API_KEY"],
-  ])("is enabled by the environment variable its auth declares (%s, %s)", (id, envVar) => {
-    expect(resolveSearchPlugin(id, {}, { [envVar]: "key-from-env" })).toEqual(enabledByKey);
-  });
-
-  it("keeps Perplexity's plugin, which also serves chat, off until a key switches its search on", () => {
-    // Perplexity serves chat from the catalogue and the connect card, which need no plugin, so its web search is not
-    // loaded for every agent: a key is what turns it on, as for the other keyed search plugins.
-    expect(resolveSearchPlugin("perplexity", {})).toEqual({
-      enabled: false,
-      reason: "bundled (disabled by default)",
-    });
-    expect(resolveSearchPlugin("perplexity", {}, { PERPLEXITY_API_KEY: "set-in-env" })).toEqual(enabledByKey);
-    expect(resolveSearchPlugin("perplexity", {}, { PERPLEXITY_API_KEY: "  " })).toEqual({
-      enabled: false,
-      reason: "bundled (disabled by default)",
-    });
-  });
-
-  it("counts an OpenRouter key as Perplexity's search key alone, never as a key for another search plugin", () => {
-    // The search can run through OpenRouter (webSearchEnvVars); the chat provider never reads this variable.
-    expect(hasBundledWebSearchPluginKey({ pluginId: "perplexity", env: { OPENROUTER_API_KEY: "key" } })).toBe(true);
-    expect(hasBundledWebSearchPluginKey({ pluginId: "perplexity", env: { OPENROUTER_API_KEY: "  " } })).toBe(false);
-    expect(hasBundledWebSearchPluginKey({ pluginId: "brave", env: { OPENROUTER_API_KEY: "key" } })).toBe(false);
-  });
-
-  it("is enabled by tools.web.search.<provider>.apiKey, and Brave also by the shared tools.web.search.apiKey", () => {
-    const scoped = (provider: string): PlayerOneConfig => ({
-      tools: { web: { search: { [provider]: { apiKey: "scoped-key" } } } }, // pragma: allowlist secret
-    });
-    expect(resolveSearchPlugin("perplexity", scoped("perplexity"))).toEqual(enabledByKey);
-    expect(resolveSearchPlugin("exa", scoped("exa"))).toEqual(enabledByKey);
-    expect(resolveSearchPlugin("firecrawl", scoped("firecrawl"))).toEqual(enabledByKey);
-    expect(resolveSearchPlugin("brave", scoped("brave"))).toEqual(enabledByKey);
-    const shared: PlayerOneConfig = { tools: { web: { search: { apiKey: vaultRef } } } };
-    expect(resolveSearchPlugin("brave", shared)).toEqual(enabledByKey);
-  });
-
-  it("stays disabled by default with no key, a blank key, or another provider's key", () => {
-    const configOnly: PlayerOneConfig = {
-      plugins: { entries: { brave: { config: { webSearch: { mode: "llm-context" } } } } },
-    };
-    expect(resolveSearchPlugin("brave", configOnly)).toEqual(disabledByDefault);
-    expect(resolveSearchPlugin("brave", {}, { BRAVE_API_KEY: "   " })).toEqual(disabledByDefault);
-    const blank: PlayerOneConfig = {
-      plugins: { entries: { brave: { config: { webSearch: { apiKey: "  " } } } } },
-      tools: { web: { search: { apiKey: "" } } },
-    };
-    expect(resolveSearchPlugin("brave", blank)).toEqual(disabledByDefault);
-    expect(resolveSearchPlugin("brave", {}, { TAVILY_API_KEY: "tvly-key" })).toEqual(disabledByDefault);
-    // The shared slot is Brave's alone.
-    expect(resolveSearchPlugin("tavily", { tools: { web: { search: { apiKey: "BSA-key" } } } })).toEqual(
-      disabledByDefault,
-    );
-  });
-
-  it("never enables a plugin that serves no search needing a key", () => {
-    expect(
-      resolveSearchPlugin(
-        "duckduckgo",
-        { plugins: { entries: { duckduckgo: { config: { webSearch: { apiKey: "anything" } } } } } },
-        { DUCKDUCKGO_API_KEY: "anything" },
-      ),
-    ).toEqual(disabledByDefault);
-  });
-
-  it("keeps the denylist authoritative over a key", () => {
-    const config: PlayerOneConfig = {
-      plugins: { deny: ["brave"], entries: { brave: { config: { webSearch: { apiKey: vaultRef } } } } },
-    };
-    expect(resolveSearchPlugin("brave", config, { BRAVE_API_KEY: "BSA-key" })).toEqual({
+  it("keeps the denylist, entries.<id>.enabled=false, plugins switched off and the allowlist authoritative", () => {
+    expect(resolveSearchPlugin("brave", { plugins: { deny: ["brave"] } })).toEqual({
       enabled: false,
       reason: "blocked by denylist",
     });
-  });
-
-  it("keeps entries.<id>.enabled=false authoritative over a key", () => {
-    const config: PlayerOneConfig = {
-      plugins: { entries: { brave: { enabled: false, config: { webSearch: { apiKey: vaultRef } } } } },
-    };
-    expect(resolveSearchPlugin("brave", config, { BRAVE_API_KEY: "BSA-key" })).toEqual({
+    expect(resolveSearchPlugin("brave", { plugins: { entries: { brave: { enabled: false } } } })).toEqual({
       enabled: false,
       reason: "disabled in config",
     });
-  });
-
-  it("keeps plugins switched off and an allowlist that leaves it out authoritative over a key", () => {
-    const key = { BRAVE_API_KEY: "BSA-key" };
-    expect(resolveSearchPlugin("brave", { plugins: { enabled: false } }, key)).toEqual({
+    expect(resolveSearchPlugin("brave", { plugins: { enabled: false } })).toEqual({
       enabled: false,
       reason: "plugins disabled",
     });
-    expect(resolveSearchPlugin("brave", { plugins: { allow: ["memory-core"] } }, key)).toEqual({
+    expect(resolveSearchPlugin("brave", { plugins: { allow: ["memory-core"] } })).toEqual({
       enabled: false,
       reason: "not in allowlist",
     });
   });
 
-  it("lifts only a bundled plugin's default, never a workspace plugin's", () => {
-    expect(resolveSearchPlugin("brave", {}, { BRAVE_API_KEY: "BSA-key" }, "workspace")).toEqual({
+  it("leaves a workspace plugin of the same id off by default", () => {
+    expect(resolveSearchPlugin("brave", {}, "workspace")).toEqual({
       enabled: false,
       reason: "workspace plugin (disabled by default)",
     });
-  });
-
-  it("leaves an explicitly enabled plugin as it was, with no key reason", () => {
-    const config: PlayerOneConfig = { plugins: { entries: { brave: { enabled: true } } } };
-    expect(resolveSearchPlugin("brave", config, { BRAVE_API_KEY: "BSA-key" })).toEqual({ enabled: true });
   });
 });

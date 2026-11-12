@@ -21,9 +21,11 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 // shown as the model each search provider runs on (one row per provider: the
 // catalogue marks a single web-search model for each). A pick writes
 // `tools.web.search.provider`; Automatic clears it, and the tool then takes the
-// first search provider with a key. A search service that runs no model of its
-// own (Brave, Kimi, Tavily and the like) is never a row; when it is the one in use,
-// the page says so.
+// first search provider whose connection can serve. Every search provider runs
+// on its provider's one connection from the Providers page, so a provider that
+// cannot serve says why in that connection's words. A search service that runs
+// no model of its own (Brave, Kimi, Tavily and the like) is never a row; when it
+// is the one in use, the page says so.
 
 const WEB_SEARCH_ASSIST_DEF = defineAssist({
   id: "settings-models-web-search",
@@ -36,8 +38,9 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin → Agent Models → Web Search: pick the model the web_search tool searches with, one per search " +
-    "provider that runs a model (Gemini with Google Search), or Automatic (the first search provider " +
-    "with a key). A provider with no search key, or not connected, is greyed out with the reason.",
+    "provider that runs a model, or Automatic (the first connected search provider). Each search provider " +
+    "runs on its provider's connection from the Providers page; one that cannot serve (not connected, " +
+    "switched off, connected only by a sign-in) is greyed out with the reason.",
   skills: ["ui-models"],
   panel: {
     autoOpen: true,
@@ -50,7 +53,7 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
       id: "pick-web-search",
       label: "Which web search should I use?",
       prompt:
-        "Help me choose how my agents search the web, from the search providers I have keys for: what each is " +
+        "Help me choose how my agents search the web, from the search providers I have connected: what each is " +
         "good at, and what it costs.",
     },
   ],
@@ -67,7 +70,7 @@ export function WebSearchSection() {
   const [saving, setSaving] = useState<string | null>(null);
   const answer = purposes?.purposes["web-search"];
   const groups = useMemo(() => {
-    const all = purposeGroups(answer, { noKeyText: "Connected, but web search needs its own key." });
+    const all = purposeGroups(answer);
     return [...all.filter((group) => group.usable), ...all.filter((group) => !group.usable)];
   }, [answer]);
 
@@ -108,7 +111,8 @@ export function WebSearchSection() {
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
           The model your agents search the web with. Each search provider runs one model, so picking a model picks
-          its provider. A search provider needs its own key, even when the provider is connected for chat.
+          its provider. Each search provider runs on the connection of the provider behind it: connect that provider
+          once on the Providers page and its search comes with it.
         </p>
       </div>
       {configuredWithoutModel ? (
@@ -142,8 +146,8 @@ export function WebSearchSection() {
             title: "Automatic",
             selected: selected === null && !configuredWithoutModel,
             description: active
-              ? `The first search provider with a key. Now: ${providerLabel(active)}.`
-              : "The first search provider with a key.",
+              ? `The first connected search provider. Now: ${providerLabel(active)}.`
+              : "The first connected search provider.",
           }}
           onPick={(pick) => void apply(pick)}
           saving={saving}

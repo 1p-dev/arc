@@ -135,7 +135,6 @@ export function describeDisabledBundledWebSearchPlugin(params: {
     origin: "bundled",
     config: normalized,
     rootConfig: config,
-    env: params.env,
   });
   if (state.enabled) {
     return undefined;
@@ -145,5 +144,5 @@ export function describeDisabledBundledWebSearchPlugin(params: {
   if (switchedOffBy) {
     return `the ${params.pluginId} plugin is switched off (${switchedOffBy})`;
   }
-  return `the ${params.pluginId} plugin is disabled; set plugins.entries.${params.pluginId}.enabled or share its key`;
+  return `the ${params.pluginId} plugin is disabled; set plugins.entries.${params.pluginId}.enabled`;
 }

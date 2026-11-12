@@ -25,7 +25,7 @@ const UI_FIXTURE = path.resolve(
 const IMAGE = "player-one-fixture-l2"; // connected, two image rows, one marked for image description
 const API = "player-one-fixture-api"; // image rows, but no account: greyed out
 const KINDS = "player-one-fixture-l6"; // connected, with a voice key; speech, transcription, realtime and embedding rows
-const SEARCH = "player-one-fixture-l3"; // connected, a row marked for web search, and a search key
+const SEARCH = "player-one-fixture-l3"; // connected, a row marked for web search, which it searches on
 const JUDGE = "player-one-fixture-media"; // connected, a judgment row
 
 function media(id: string, can: "image" | "audio"): MediaUnderstandingProvider {
@@ -37,14 +37,13 @@ function media(id: string, can: "image" | "audio"): MediaUnderstandingProvider {
   } as unknown as MediaUnderstandingProvider;
 }
 
-function search(id: string, pluginId: string, opts: { keyless?: boolean; key?: string }): PluginWebSearchProviderEntry {
+/** A search provider on `connection`'s connection, or a keyless one with none. */
+function search(id: string, pluginId: string, connection?: string): PluginWebSearchProviderEntry {
   return {
     id,
     pluginId,
     label: `Fixture ${id}`,
-    envVars: [],
-    requiresCredential: opts.keyless ? false : undefined,
-    getCredentialValue: () => opts.key,
+    ...(connection ? { connection } : {}),
   } as unknown as PluginWebSearchProviderEntry;
 }
 
@@ -74,9 +73,9 @@ function fixturePayload() {
     memoryEmbeddingProviders: () => [KINDS],
     judgementProviders: () => [JUDGE],
     webSearchProviders: () => [
-      search("fixture-search", SEARCH, { key: "set" }),
-      search("fixture-keyless", "fixture-keyless", { keyless: true }),
-      search("fixture-keyed", "fixture-keyed", {}),
+      search("fixture-search", SEARCH, SEARCH),
+      search("fixture-keyless", "fixture-keyless"),
+      search("fixture-keyed", "fixture-keyed", "fixture-keyed"),
     ],
     activeWebSearchProvider: () => "fixture-keyless",
     // Each provider's kind as its catalogue file gives it to an account that states nothing (no store is read).

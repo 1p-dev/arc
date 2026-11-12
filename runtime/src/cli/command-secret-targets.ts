@@ -13,13 +13,7 @@ const COMMAND_SECRET_TARGETS = {
   qrRemote: ["gateway.remote.token", "gateway.remote.password"],
   channels: idsByPrefix(["channels."]),
   models: idsByPrefix(["models.providers."]),
-  agentRuntime: idsByPrefix([
-    "models.providers.",
-    "skills.entries.",
-    "messages.tts.",
-    "tools.web.search",
-    "tools.web.fetch.firecrawl.",
-  ]),
+  agentRuntime: idsByPrefix(["models.providers.", "skills.entries.", "messages.tts."]),
   status: idsByPrefix(["channels."]),
   securityAudit: idsByPrefix(["channels.", "gateway.auth.", "gateway.remote."]),
 } as const;

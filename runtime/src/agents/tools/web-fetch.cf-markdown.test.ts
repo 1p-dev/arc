@@ -94,14 +94,7 @@ describe("web_fetch Cloudflare Markdown for Agents", () => {
         tools: {
           web: {
             fetch: {
-              firecrawl: {
-                enabled: true,
-                apiKey: {
-                  source: "env",
-                  provider: "default",
-                  id: "MISSING_FIRECRAWL_KEY_REF",
-                },
-              },
+              firecrawl: { enabled: true },
             },
           },
         },
@@ -109,7 +102,6 @@ describe("web_fetch Cloudflare Markdown for Agents", () => {
       sandboxed: false,
       runtimeFirecrawl: {
         active: false,
-        apiKeySource: "secretRef", // pragma: allowlist secret
         diagnostics: [],
       },
     });

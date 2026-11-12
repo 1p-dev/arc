@@ -16,15 +16,6 @@ export function vaultConsumerForSecretPath(path: string): string {
   if (target?.providerId) {
     return `provider:${target.providerId}`;
   }
-  if (
-    parts[0] === "plugins" &&
-    parts[1] === "entries" &&
-    parts[2] &&
-    parts[3] === "config" &&
-    parts[4] === "webSearch"
-  ) {
-    return `provider:${parts[2]}`;
-  }
   if (parts[0] === "plugins" && parts[1] === "entries" && parts[2] && parts[3] === "config") {
     return `plugin:${parts[2]}`;
   }
@@ -42,20 +33,6 @@ export function vaultConsumerForSecretPath(path: string): string {
   }
   if (parts[0] === "messages" && parts[1] === "tts") {
     return parts[2] ? `provider:${parts[2]}` : "tts:default";
-  }
-  if (parts[0] === "tools" && parts[1] === "web") {
-    if (parts[2] === "fetch" && parts[3] === "firecrawl") {
-      return "provider:firecrawl";
-    }
-    if (parts[2] === "search" && parts[3]) {
-      const providerAliases: Record<string, string> = {
-        gemini: "google",
-        grok: "xai",
-        kimi: "moonshot",
-      };
-      return `provider:${providerAliases[parts[3]] ?? parts[3]}`;
-    }
-    return "web:default";
   }
   if (parts[0] === "skills" && parts[1] === "entries") {
     return `skill:${parts[2] ?? "default"}`;

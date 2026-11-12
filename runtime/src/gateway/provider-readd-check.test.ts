@@ -193,6 +193,28 @@ describe("the saved choices that lost their provider", () => {
     expect(found).toEqual([]);
   });
 
+  // Phase 4: web search runs on its provider's connection, and its saved choice
+  // is tools.web.search.provider, which may name a provider that runs no model.
+  it("include the configured search provider when its connection cannot serve, with or without a row", () => {
+    const search = (configured: string, entry: PurposeProvider) =>
+      savedChoiceFindings(payload({ "web-search": { providers: [entry], configured } }));
+    expect(search("brave", provider({ provider: "brave", usable: false, reason: "not-connected" }))).toEqual([
+      { kind: "choice", purpose: "web-search", provider: "brave", reason: "not-connected" },
+    ]);
+    expect(
+      search("gemini", provider({ provider: "google", settingId: "gemini", usable: false, reason: "needs-api-key" })),
+    ).toEqual([{ kind: "choice", purpose: "web-search", provider: "google", reason: "needs-api-key" }]);
+    expect(search("brave", provider({ provider: "brave", usable: true }))).toEqual([]);
+    expect(search("brave", provider({ provider: "exa", usable: false, reason: "not-connected" }))).toEqual([]);
+    expect(
+      savedChoiceFindings(
+        payload({
+          "web-search": { providers: [provider({ provider: "brave", usable: false, reason: "not-connected" })] },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
   it("cover only the purposes whose part takes its provider from the connection alone", () => {
     // Voice still reads a key of its own until its phase lands: a pick there is not a lost provider yet.
     const found = savedChoiceFindings(

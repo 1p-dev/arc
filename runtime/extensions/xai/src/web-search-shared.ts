@@ -1,7 +1,13 @@
 import { curatedDefaultFor, curatedDispatchModelId } from "player-one/plugin-sdk/curated-models";
-import { postTrustedWebToolsJson, wrapWebContent } from "player-one/plugin-sdk/provider-web-search";
+import {
+  connectionEndpoint,
+  postTrustedWebToolsJson,
+  type WebSearchConnection,
+  wrapWebContent,
+} from "player-one/plugin-sdk/provider-web-search";
 
-export const XAI_WEB_SEARCH_ENDPOINT = "https://api.x.ai/v1/responses";
+/** The xAI API root when the xAI connection names none; the Responses API is under it. */
+export const XAI_DEFAULT_BASE_URL = "https://api.x.ai/v1";
 
 export type XaiWebSearchResponse = {
   output?: Array<{
@@ -128,15 +134,15 @@ export function extractXaiWebSearchContent(data: XaiWebSearchResponse): {
 export async function requestXaiWebSearch(params: {
   query: string;
   model: string;
-  apiKey: string;
+  connection: WebSearchConnection;
   timeoutSeconds: number;
   inlineCitations: boolean;
 }): Promise<XaiWebSearchResult> {
   return await postTrustedWebToolsJson(
     {
-      url: XAI_WEB_SEARCH_ENDPOINT,
+      url: `${connectionEndpoint(params.connection, XAI_DEFAULT_BASE_URL)}/responses`,
       timeoutSeconds: params.timeoutSeconds,
-      apiKey: params.apiKey,
+      apiKey: params.connection.apiKey, // secret-scan-ok: inert fixture or the connection's key passed on
       body: {
         model: params.model,
         input: [{ role: "user", content: params.query }],

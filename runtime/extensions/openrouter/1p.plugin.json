@@ -23,9 +23,25 @@
       "cliDescription": "OpenRouter API key"
     }
   ],
+  "uiHints": {
+    "webSearch.model": {
+      "label": "OpenRouter Search Model",
+      "help": "OpenRouter model for web search (default: the model catalogue's OpenRouter web-search model, Perplexity Sonar)."
+    }
+  },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "properties": {}
+    "properties": {
+      "webSearch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 }

@@ -7,25 +7,46 @@ import { resolveEnvApiKey } from "../../src/agents/model-auth-env.js";
 import { resolveApiKeyForProvider } from "../../src/agents/model-auth.js";
 import { resolveCuratedProviderGates } from "../../src/agents/pi-model-discovery.js";
 import { getKnownProvider } from "../../src/agents/providers/known-providers.js";
-import { hasBundledWebSearchPluginKey } from "../../src/plugins/config-state.js";
+import type { ProviderAccessDeps } from "../../src/agents/providers/provider-access.js";
+import { listBundledWebSearchProviders } from "../../src/plugins/bundled-web-search.js";
 import { getProviderEnvVars } from "../../src/secrets/provider-env-vars.js";
 import { discoverProviderEnvironmentCandidates } from "../../src/vault/migration/provider-env.js";
+import { resolveWebToolConnection } from "../../src/web-search/connection.js";
 import { PERPLEXITY_BASE_URL } from "./provider-catalog.js";
-import { createPerplexityWebSearchProvider } from "./src/perplexity-web-search-provider.js";
 
-// Perplexity's web search can run on an OpenRouter key, so the plugin lists
-// OPENROUTER_API_KEY for its search. Perplexity is also a chat provider, and a
-// provider's environment variables are sent as its key. If the OpenRouter key
-// were one of them, the first chat turn on a Perplexity model would put the
-// user's OpenRouter key in a request to api.perplexity.ai. Every path that could
-// is pinned here, beside the search that still needs the variable.
+// Perplexity's Sonar is reachable on an OpenRouter key, and Perplexity is also a
+// chat provider. If an OpenRouter key ever served Perplexity, the first chat
+// turn or search on Perplexity would put the user's OpenRouter key in a request
+// to api.perplexity.ai. So an OpenRouter connection never serves Perplexity's
+// chat or Perplexity's search: Sonar on an OpenRouter key is OpenRouter's own
+// search provider, on the OpenRouter connection only (plan
+// one-provider-connection, phase 4). Every path that could cross is pinned here.
 
-// Fake values: these must never look like a real key.
+// Inert fixture values: these must never look like a real key.
 const OPENROUTER_KEY = "sk-or-v1-isolation-fixture"; // secret-scan-ok: fixture
 const PERPLEXITY_KEY = "pplx-isolation-fixture"; // secret-scan-ok: fixture
 const OPENROUTER_ONLY = { OPENROUTER_API_KEY: OPENROUTER_KEY }; // secret-scan-ok: fixture
 const PERPLEXITY_ONLY = { PERPLEXITY_API_KEY: PERPLEXITY_KEY }; // secret-scan-ok: fixture
 const BOTH = { ...OPENROUTER_ONLY, ...PERPLEXITY_ONLY };
+
+/** A credential store holding one OpenRouter API-key account, and nothing for Perplexity. */
+const OPENROUTER_ACCOUNT_ONLY: AuthProfileStore = {
+  version: 1,
+  profiles: { "openrouter:default": { type: "api_key", provider: "openrouter", key: OPENROUTER_KEY } },
+};
+
+/** The provider access seam reading `store`, with no providers-store rows. */
+function seamOver(store: AuthProfileStore): ProviderAccessDeps {
+  return {
+    authStore: () => store,
+    providerRow: () => undefined,
+    resolveKey: async ({ profileId }) => {
+      const profile = store.profiles[profileId];
+      return profile?.type === "api_key" ? profile.key : undefined;
+    },
+    now: () => 1_700_000_000_000,
+  };
+}
 
 describe("an OpenRouter key never becomes a Perplexity chat credential", () => {
   let root: string;
@@ -78,15 +99,18 @@ describe("an OpenRouter key never becomes a Perplexity chat credential", () => {
     );
   });
 
-  it("finds no key for a chat request to Perplexity on an OpenRouter key alone", async () => {
+  it("finds no key for a chat request to Perplexity on an OpenRouter account or key alone", async () => {
     vi.stubEnv("OPENROUTER_API_KEY", OPENROUTER_KEY);
-    const store: AuthProfileStore = { version: 1, profiles: {} };
 
-    await expect(resolveApiKeyForProvider({ provider: "perplexity", cfg: {}, store })).rejects.toThrow(
-      /No API key found for provider "perplexity"/u,
-    );
+    await expect(
+      resolveApiKeyForProvider({ provider: "perplexity", cfg: {}, store: OPENROUTER_ACCOUNT_ONLY }),
+    ).rejects.toThrow(/No API key found for provider "perplexity"/u);
     // The same key is still OpenRouter's.
-    const openrouter = await resolveApiKeyForProvider({ provider: "openrouter", cfg: {}, store });
+    const openrouter = await resolveApiKeyForProvider({
+      provider: "openrouter",
+      cfg: {},
+      store: OPENROUTER_ACCOUNT_ONLY,
+    });
     expect(openrouter.apiKey).toBe(OPENROUTER_KEY);
   });
 
@@ -96,12 +120,47 @@ describe("an OpenRouter key never becomes a Perplexity chat credential", () => {
   });
 });
 
-describe("Perplexity's web search keeps reading the OpenRouter key", () => {
-  it("lists it among the search provider's own variables", () => {
-    expect(createPerplexityWebSearchProvider().envVars).toEqual(["PERPLEXITY_API_KEY", "OPENROUTER_API_KEY"]);
+describe("an OpenRouter connection never serves Perplexity's search", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
-  it("counts it as a search key for the plugin", () => {
-    expect(hasBundledWebSearchPluginKey({ pluginId: "perplexity", env: OPENROUTER_ONLY })).toBe(true);
+  it("Perplexity's search runs on the Perplexity connection, and OpenRouter's Sonar search on the OpenRouter connection", () => {
+    const connectionOf = (id: string) =>
+      listBundledWebSearchProviders().find((provider) => provider.id === id)?.connection;
+    expect(connectionOf("perplexity")).toBe("perplexity");
+    expect(connectionOf("openrouter")).toBe("openrouter");
+  });
+
+  it("with only an OpenRouter account connected, Perplexity's search is not connected and no key is read", async () => {
+    vi.stubEnv("PERPLEXITY_API_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", OPENROUTER_KEY);
+    const seam = seamOver(OPENROUTER_ACCOUNT_ONLY);
+    const resolveKey = vi.spyOn(seam, "resolveKey");
+
+    const perplexity = await resolveWebToolConnection(
+      { tool: "web_search (perplexity)", provider: "perplexity" },
+      seam,
+    );
+
+    expect(perplexity).toMatchObject({
+      ok: false,
+      reason: "not-connected",
+      result: { error: "provider_not_connected" },
+    });
+    expect(JSON.stringify(perplexity)).not.toContain(OPENROUTER_KEY);
+    expect(resolveKey).not.toHaveBeenCalled();
+  });
+
+  it("the same OpenRouter account serves OpenRouter's own search, on OpenRouter's endpoint", async () => {
+    const openrouter = await resolveWebToolConnection(
+      { tool: "web_search (openrouter)", provider: "openrouter" },
+      seamOver(OPENROUTER_ACCOUNT_ONLY),
+    );
+
+    expect(openrouter).toEqual({
+      ok: true,
+      connection: { apiKey: OPENROUTER_KEY, baseUrl: "https://openrouter.ai/api/v1" }, // secret-scan-ok: inert fixture or the connection's key passed on
+    });
   });
 });

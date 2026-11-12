@@ -1,16 +1,5 @@
 {
   "id": "exa",
-  "providerAuthEnvVars": {
-    "exa": ["EXA_API_KEY"]
-  },
-  "uiHints": {
-    "webSearch.apiKey": {
-      "label": "Exa API Key",
-      "help": "Exa Search API key (fallback: EXA_API_KEY env var).",
-      "sensitive": true,
-      "placeholder": "exa-..."
-    }
-  },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -18,11 +7,7 @@
       "webSearch": {
         "type": "object",
         "additionalProperties": false,
-        "properties": {
-          "apiKey": {
-            "type": ["string", "object"]
-          }
-        }
+        "properties": {}
       }
     }
   }

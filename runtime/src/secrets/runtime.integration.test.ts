@@ -15,7 +15,6 @@ import { diffConfigPaths } from "../gateway/config-reload.js";
 import {
   activateSecretsRuntimeSnapshot,
   clearSecretsRuntimeSnapshot,
-  getActiveRuntimeWebToolsMetadata,
   getActiveSecretsRuntimeSnapshot,
   prepareSecretsRuntimeSnapshot,
   setSecretsRuntimeConfigRefreshHandler,
@@ -213,12 +212,12 @@ describe("secrets runtime snapshot integration", () => {
       await activate();
       const providerConfig = asConfig({
         channels: {},
-        plugins: {
-          entries: {
-            tavily: {
-              config: {
-                webSearch: { apiKey: { source: "vault", provider: "player-one", id: "item-tavily" } },
-              },
+        models: {
+          providers: {
+            openai: {
+              baseUrl: "https://api.openai.com/v1",
+              apiKey: { source: "vault", provider: "player-one", id: "item-openai" },
+              models: [],
             },
           },
         },
@@ -420,93 +419,6 @@ describe("secrets runtime snapshot integration", () => {
       });
     });
   });
-
-  it("activates a degraded web runtime snapshot when reload introduces an unresolved web ref", async () => {
-    await withTempHome("player-one-secrets-runtime-web-reload-lkg-", async (home) => {
-      const prepared = await prepareSecretsRuntimeSnapshot({
-        config: asConfig({
-          tools: {
-            web: {
-              search: {
-                provider: "gemini",
-                gemini: {
-                  apiKey: { source: "env", provider: "default", id: "WEB_SEARCH_GEMINI_API_KEY" },
-                },
-              },
-            },
-          },
-        }),
-        env: {
-          WEB_SEARCH_GEMINI_API_KEY: "web-search-gemini-runtime-key",
-        },
-        agentDirs: ["/tmp/player-one-agent-main"],
-        loadAuthStore: () => ({ version: 1, profiles: {} }),
-      });
-
-      activateSecretsRuntimeSnapshot(prepared);
-
-      await writeConfigAsCaller({
-        ...loadConfig(),
-        plugins: {
-          entries: {
-            google: {
-              config: {
-                webSearch: {
-                  apiKey: {
-                    source: "env",
-                    provider: "default",
-                    id: "MISSING_WEB_SEARCH_GEMINI_API_KEY",
-                  },
-                },
-              },
-            },
-          },
-        },
-        tools: {
-          web: {
-            search: {
-              provider: "gemini",
-              gemini: {
-                apiKey: {
-                  source: "env",
-                  provider: "default",
-                  id: "MISSING_WEB_SEARCH_GEMINI_API_KEY",
-                },
-              },
-            },
-          },
-        },
-      });
-
-      const activeAfterReload = getActiveSecretsRuntimeSnapshot();
-      expect(activeAfterReload).not.toBeNull();
-      expect(loadConfig().tools?.web?.search?.gemini?.apiKey).toBeUndefined();
-      const activeGoogleWebSearchConfig = activeAfterReload?.sourceConfig.plugins?.entries?.google?.config as
-        | { webSearch?: { apiKey?: unknown } }
-        | undefined;
-      expect(activeGoogleWebSearchConfig?.webSearch?.apiKey).toEqual({
-        source: "env",
-        provider: "default",
-        id: "MISSING_WEB_SEARCH_GEMINI_API_KEY",
-      });
-      expect(getActiveRuntimeWebToolsMetadata()?.search.selectedProvider).toBe("gemini");
-      expect(activeAfterReload?.warnings).toEqual(
-        expect.arrayContaining([expect.objectContaining({ code: "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" })]),
-      );
-
-      const persistedConfig = JSON.parse(
-        await fs.readFile(path.join(home, ".1p", "1p.json"), "utf8"),
-      ) as PlayerOneConfig;
-      const persistedGoogleWebSearchConfig = persistedConfig.plugins?.entries?.google?.config as
-        | { webSearch?: { apiKey?: unknown } }
-        | undefined;
-      expect(persistedGoogleWebSearchConfig?.webSearch?.apiKey).toEqual({
-        source: "env",
-        provider: "default",
-        id: "MISSING_WEB_SEARCH_GEMINI_API_KEY",
-      });
-    });
-  }, 180_000);
 
   it("recomputes config-derived agent dirs when refreshing active secrets runtime snapshots", async () => {
     await withTempHome("player-one-secrets-runtime-agent-dirs-", async (home) => {

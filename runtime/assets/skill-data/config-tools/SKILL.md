@@ -73,12 +73,10 @@ No agent changes permissions, its own or another agent's: a file tool or shell c
 
 ```
 tools.web.search.enabled
-tools.web.search.provider              -- auto-detected from API keys if omitted
+tools.web.search.provider              -- a search provider id, or "auto" (the default)
 tools.web.search.maxResults (1-10)
 tools.web.search.timeoutSeconds
 tools.web.search.cacheTtlMinutes
-tools.web.search.apiKey               -- native Player One vault SecretRef preferred
-tools.web.search.<provider>.apiKey    -- provider-specific native vault SecretRef
 
 tools.web.fetch.enabled
 tools.web.fetch.maxChars
@@ -89,14 +87,12 @@ tools.web.fetch.maxRedirects (default 3)
 tools.web.fetch.userAgent
 tools.web.fetch.readability            -- Readability HTML extraction
 tools.web.fetch.firecrawl.enabled
-tools.web.fetch.firecrawl.apiKey       -- native Player One vault SecretRef preferred
-tools.web.fetch.firecrawl.baseUrl
 tools.web.fetch.firecrawl.onlyMainContent (default: true)
 tools.web.fetch.firecrawl.maxAgeMs
 tools.web.fetch.firecrawl.timeoutSeconds
 ```
 
-Store new web-provider keys in the encrypted vault and bind `{source:"vault",provider:"player-one",id}` here. Existing ENV values remain available to legacy consumers until each consumer is converted and tested.
+Web search and web fetch's Firecrawl step run on the provider's connection, the one made on the Providers page (Settings, Providers); no key or endpoint goes in `tools.web`, and no key in the environment is used. Each search provider runs on one provider's connection: `brave` on Brave Search, `exa` on Exa, `tavily` on Tavily, `firecrawl` on Firecrawl, `gemini` on Google, `kimi` on Kimi (`moonshot`), `perplexity` on Perplexity, `openrouter` (Perplexity Sonar) on OpenRouter; `duckduckgo` needs none. To switch search on for a provider, connect it there, then set `provider` if "auto" would not pick it. "auto" takes the first provider whose connection can serve, else DuckDuckGo, and its answer then says no search provider is connected. A chosen provider that is not connected answers `provider_not_connected` and tells the operator to connect it on the Providers page; it never switches to another provider, so the operator's choice holds.
 
 ## `tools.media` -- image/audio/video understanding
 

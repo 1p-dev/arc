@@ -19,8 +19,6 @@ export type StartupDegradedCode =
   | "NATIVE_VAULT_REF_UNRESOLVED"
   | "CHANNEL_SECRET_UNRESOLVED"
   | "MODEL_PROVIDER_SECRET_UNRESOLVED"
-  | "WEB_SEARCH_SECRET_UNRESOLVED"
-  | "WEB_FETCH_SECRET_UNRESOLVED"
   | "CREDENTIAL_UNRESOLVED"
   // Boot could not rehydrate the in-flight flow runs. The runtime serves, but
   // suspended campaigns (quorum waits, approval waits, deadline timers) did not

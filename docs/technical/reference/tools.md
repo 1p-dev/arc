@@ -233,7 +233,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `ui_update` | Change a card you showed earlier, in place: patch the data its components bind, close one that waits for an answer, or reset it for another answer. | deferred | `teammates` | coordinator, main, worker | - |
 | `voice_setup` | Link securely captured voice credentials, list provider voices, inspect a voice or the ElevenLabs account, and set per-agent voice defaults, including the narration model audio_say uses for expressive delivery. | deferred | `voice` | main, worker | - |
 | `web_fetch` | Fetch and extract readable content from a URL | core | `web` | coordinator, main, worker | - |
-| `web_search` | Search the web (Brave API) | core | `web` | coordinator, main, worker | - |
+| `web_search` | Search the web | core | `web` | coordinator, main, worker | - |
 | `webhook` | Create, list, and revoke persistent inbound webhook endpoints | core | - | main, worker | - |
 | `whatsapp_connect` | Connect or disconnect WhatsApp. | deferred | - | main | - |
 | `whoami` | Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. | deferred | `models-providers` | coordinator, main, worker | - |

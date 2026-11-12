@@ -206,8 +206,6 @@ describe("config schema", () => {
           readability: true,
           firecrawl: {
             enabled: true,
-            apiKey: "firecrawl-test-key",
-            baseUrl: "https://api.firecrawl.dev",
             onlyMainContent: true,
             maxAgeMs: 60_000,
             timeoutSeconds: 15,
@@ -220,13 +218,29 @@ describe("config schema", () => {
     expect(parsed?.web?.fetch).toMatchObject({
       firecrawl: {
         enabled: true,
-        apiKey: "firecrawl-test-key",
-        baseUrl: "https://api.firecrawl.dev",
         onlyMainContent: true,
         maxAgeMs: 60_000,
         timeoutSeconds: 15,
       },
     });
+  });
+
+  it("refuses web fetch firecrawl's retired key and endpoint: the step runs on Firecrawl's connection", () => {
+    const inertKey = "fixture-inert-value"; // secret-scan-ok: inert fixture
+    for (const firecrawl of [{ apiKey: inertKey }, { baseUrl: "https://firecrawl.example" }]) {
+      expect(() => ToolsSchema.parse({ web: { fetch: { firecrawl } } })).toThrow();
+    }
+  });
+
+  it("refuses web search's retired keys and endpoints: search runs on its provider's connection", () => {
+    for (const search of [
+      { apiKey: "fixture-inert-value" }, // secret-scan-ok: inert fixture
+      { gemini: { apiKey: "fixture-inert-value" } }, // secret-scan-ok: inert fixture
+      { brave: { baseUrl: "https://search.example" } },
+      { perplexity: { model: "sonar" } },
+    ]) {
+      expect(() => ToolsSchema.parse({ web: { search } })).toThrow();
+    }
   });
 
   it("rejects unknown keys inside web fetch firecrawl config", () => {

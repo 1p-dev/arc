@@ -201,7 +201,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Search the web (Brave API)",
+    "description": "Search the web",
     "label": null,
     "name": "web_search",
     "parameters": null,

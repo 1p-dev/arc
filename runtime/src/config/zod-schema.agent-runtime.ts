@@ -259,6 +259,12 @@ export const ToolPolicySchema = ToolPolicyBaseSchema.superRefine((value, ctx) =>
   }
 }).optional();
 
+// Web search's and web fetch's own key and endpoint settings were retired on
+// 2026-11-12 (web search runs on its provider's connection): `apiKey`, each
+// legacy block's `apiKey` and `baseUrl`, `perplexity.model` and
+// `fetch.firecrawl.apiKey` and `.baseUrl`. A stored config that still carries
+// them loses them on load (retired-web-search-keys.ts, legacy.rules.ts,
+// legacy.migrations.part-3.ts).
 export const ToolsWebSearchSchema = z
   .object({
     enabled: z.boolean().optional(),
@@ -266,11 +272,8 @@ export const ToolsWebSearchSchema = z
     maxResults: z.number().int().positive().optional(),
     timeoutSeconds: z.number().int().positive().optional(),
     cacheTtlMinutes: z.number().nonnegative().optional(),
-    apiKey: SecretInputSchema.optional().register(sensitive),
     brave: z
       .object({
-        apiKey: SecretInputSchema.optional().register(sensitive),
-        baseUrl: z.string().optional(),
         model: z.string().optional(),
         mode: z.string().optional(),
       })
@@ -278,24 +281,18 @@ export const ToolsWebSearchSchema = z
       .optional(),
     firecrawl: z
       .object({
-        apiKey: SecretInputSchema.optional().register(sensitive),
-        baseUrl: z.string().optional(),
         model: z.string().optional(),
       })
       .strict()
       .optional(),
     gemini: z
       .object({
-        apiKey: SecretInputSchema.optional().register(sensitive),
-        baseUrl: z.string().optional(),
         model: z.string().optional(),
       })
       .strict()
       .optional(),
     grok: z
       .object({
-        apiKey: SecretInputSchema.optional().register(sensitive),
-        baseUrl: z.string().optional(),
         model: z.string().optional(),
         inlineCitations: z.boolean().optional(),
       })
@@ -303,22 +300,13 @@ export const ToolsWebSearchSchema = z
       .optional(),
     kimi: z
       .object({
-        apiKey: SecretInputSchema.optional().register(sensitive),
-        baseUrl: z.string().optional(),
         mode: z.enum(["pro", "basic"]).optional(),
         /** @deprecated Retained for configuration compatibility and ignored: Kimi's search API runs no model. */
         model: z.string().optional().meta({ deprecated: true }),
       })
       .strict()
       .optional(),
-    perplexity: z
-      .object({
-        apiKey: SecretInputSchema.optional().register(sensitive),
-        baseUrl: z.string().optional(),
-        model: z.string().optional(),
-      })
-      .strict()
-      .optional(),
+    perplexity: z.object({}).strict().optional(),
   })
   .strict()
   .optional();
@@ -336,8 +324,6 @@ export const ToolsWebFetchSchema = z
     firecrawl: z
       .object({
         enabled: z.boolean().optional(),
-        apiKey: SecretInputSchema.optional().register(sensitive),
-        baseUrl: z.string().optional(),
         onlyMainContent: z.boolean().optional(),
         maxAgeMs: z.number().int().nonnegative().optional(),
         timeoutSeconds: z.number().int().positive().optional(),
