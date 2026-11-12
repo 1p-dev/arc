@@ -97,7 +97,7 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/api-keys` | Admin > Security > API keys | none | Two tabs: LLM endpoints (this route), the keys external apps authenticate with to reach the LLM endpoints, and MCP, the harness keys a coding harness uses to reach `/mcp`. |
+| `/admin/api-keys` | Admin > Security > API keys | none | Two tabs: LLM endpoints (this route), the keys external apps authenticate with to reach the LLM endpoints, and MCP, the harness keys a coding harness uses to reach `/mcp`. Below the LLM endpoints tab's keys, Seat keys: the operator's switch that lets agents make seat keys, and the seat keys they made, each with its machine, holder, team, task and expiry (`ui/src/components/api-keys/SeatKeysSection.tsx`). |
 | `/admin/devices` | Admin > Security > Devices | none | Every browser and Sidekick computer holding a credential: pairing requests to approve (replacing the old row after a reinstall), rename, Forget (it may pair again) or Revoke (banned for good), stale housekeeping, sign this browser out. |
 | `/admin/vault` | Admin > Security > Vault | none | Encrypted keys, passwords, bundles and secure notes. Stored values are never shown. |
 
