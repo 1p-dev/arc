@@ -1752,19 +1752,11 @@ export function ProvidersSection({
                               Default: <span className="font-mono">{flagships[p.provider]}</span>
                             </div>
                           )}
-                          <ProviderOffersLine kinds={p.catalogueKinds} />
                         </>
                       )}
-                      {/* Credential-type line. Hidden for OAuth providers --
-                          the signed-in account (email + plan) below says more
-                          than a bare "OAuth" badge. */}
-                      {p.type !== "oauth" && (
-                        <div className={`flex items-center gap-2 ${accountsInGroup === 1 ? "mt-0.5" : ""}`}>
-                          <span className="text-[11px] text-muted-foreground font-mono truncate">
-                            {credTypeBadge(p)}{p.preview ? ` \u00b7 ${p.preview}` : ""}
-                          </span>
-                        </div>
-                      )}
+                      {/* No credential-type line: the kind badge beside the
+                          name already says API, and where the key is kept is
+                          the detail panel's business. */}
                       {p.migratable && (
                         <div className="text-[10px] text-[hsl(var(--status-warn))] mt-0.5">
                           Legacy env key
@@ -1825,6 +1817,8 @@ export function ProvidersSection({
                           )}
                         </div>
                       )}
+                      {/* A single account's offers sit under its own name. */}
+                      {accountsInGroup === 1 && <ProviderOffersLine kinds={p.catalogueKinds} />}
                       {accountIssue && !cooldownSaysIt && (
                         /* THIS is the "ChatGPT is busy" line the operator could
                            not see: a 10px red string with no ground, tucked
