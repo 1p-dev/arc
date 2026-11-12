@@ -210,7 +210,13 @@ describe("a halt and the background commands of the sessions it halts", () => {
   // not outlive the halt, and a second halt never signals the dead shell's pid.
   it("reports a command whose daemon left its process group as not ended, and never signals it twice", async () => {
     const daemonFile = path.join(dir, "daemon.pid");
-    const session = await startInBackground(HALTED, `(setsid sleep 30 & echo $! > ${daemonFile}); sleep 30`);
+    // The daemon writes its own pid once setsid has moved it: a pid the shell
+    // wrote with `$!` could be read before that, and the halt then ended the
+    // daemon with the group (failed 1 in 3 alone on the NAS runner).
+    const session = await startInBackground(
+      HALTED,
+      `(setsid sh -c 'echo $$ > ${daemonFile}; exec sleep 30' &); sleep 30`,
+    );
     const daemon = await readPid(daemonFile);
     const supervisor = getProcessSupervisor();
     const cancel = vi.fn((runId: string) => supervisor.cancel(runId, "manual-cancel"));
