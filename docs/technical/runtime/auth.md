@@ -154,7 +154,7 @@ Usage is metered on the hot path as fire and forget: every authenticated call in
 
 ### Seat keys
 
-A seat key is a `completions` key an agent has made for a seat it holds on a machine, so a coding harness running there takes its inference from this installation with no sign-in on that machine ([the machines plan](https://github.com/example-org/private-repo/blob/main/1p/plans/machines/PLAN.md), "Inference, usage and the seat's key"). A seat is a shared claim in the `lock` tool on the resource `machine:<name>` (`runtime/src/canon/machine-seat.ts`). The code is in `runtime/src/seat-keys/`.
+A seat key is a `completions` key an agent has made for a seat it holds on a machine, so a coding harness running there takes its inference from this installation with no sign-in on that machine ([the machines plan](https://github.com/example-org/private-repo/blob/main/1p/plans/machines/PLAN.md), "Inference, usage and the seat's key"). A seat is a shared claim in the `lock` tool on the resource `machine:<name>` (`runtime/src/canon/machine-seat.ts`). The code is in `runtime/src/seat-keys/`. Nothing calls it yet: the `machines` tool, its intended caller, has no action that makes one, so in this version the gate, the switch and the page are in place and no agent can have a seat key made.
 
 Who may have one made (`makeSeatKey({ sessionKey, sandboxed }, "machine:<name>")`, `seat-keys/service.ts`; the rules are `seat-keys/decide.ts`):
 
