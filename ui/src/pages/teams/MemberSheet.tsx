@@ -16,7 +16,7 @@ import type { AgentEntry } from "@/monitors/agents";
 import { MemberFace } from "./MemberFace";
 import { RemoveMemberDialog } from "./RemoveMemberDialog";
 import { RoleField, type RoleFields } from "./RoleField";
-import { TeamFormSheet, TeamSheetFoot, type SheetGuard } from "./TeamFormSheet";
+import { FormSheet, FormSheetFoot, type SheetGuard } from "@/components/FormSheet";
 import { reportsToChoices } from "./team-chart";
 import { TEAM_LIMITS } from "./team-limits";
 import { useTeamActions } from "./team-queries";
@@ -77,7 +77,7 @@ export function MemberSheet({
   returnFocus?: () => HTMLElement | null | undefined;
 }) {
   return (
-    <TeamFormSheet open={open} onOpenChange={onOpenChange} surface={member ? "Edit member" : "Add member"} returnFocus={returnFocus}>
+    <FormSheet open={open} onOpenChange={onOpenChange} surface={member ? "Edit member" : "Add member"} returnFocus={returnFocus}>
       {(guard) => (
         <MemberForm
           open={open}
@@ -90,7 +90,7 @@ export function MemberSheet({
           onRemove={onRemove}
         />
       )}
-    </TeamFormSheet>
+    </FormSheet>
   );
 }
 
@@ -314,7 +314,7 @@ function MemberForm({
           {textField("summary", "Summary", TEAM_LIMITS.summary, "What it is for in this team, in one line")}
           {textField("description", "Description", TEAM_LIMITS.description, "When to use it: the work it takes in this team", true)}
         </div>
-        <TeamSheetFoot
+        <FormSheetFoot
           refusal={refusal}
           saving={saving}
           canSave={canSave && !removing}

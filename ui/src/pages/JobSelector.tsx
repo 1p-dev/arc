@@ -7,7 +7,7 @@ import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
-import { useJobList, type JobSummary, type ListJobsParams } from "@/gateway/jobsApi";
+import { useJobList, useJobsApi, type JobSummary, type ListJobsParams } from "@/gateway/jobsApi";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { Card } from "@/components/ui/card";
@@ -16,6 +16,8 @@ import { deriveJobState, isActiveJobStateKey, isActuallyRunning } from "@/lib/jo
 import { JobStateBadge } from "@/components/JobStateBadge";
 import { useProject } from "@/contexts/ProjectContext";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { jobsKind } from "@/components/projects/add-existing";
+import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 
 /*
@@ -312,7 +314,15 @@ function ResolvedJobSelector() {
     }),
     [filter, page, projectId, search],
   );
-  const { jobs, total, counts, loading } = useJobList(listParams);
+  const { jobs, total, counts, loading, refresh } = useJobList(listParams);
+  // Jobs have no New of their own (an agent starts one), so the empty state offers Add existing alone. The
+  // read is the one the Project page's Jobs section makes; the list is read again once one is moved here.
+  const jobsApi = useJobsApi();
+  const existingJobs = useMemo(
+    () => jobsKind(() => jobsApi.listJobsPaged({ limit: 1000 }).then((page) => page.jobs)),
+    [jobsApi],
+  );
+  const addExisting = useAddExisting(existingJobs, { onAdded: () => void refresh() });
 
   // Per-tab counts straight from the server (computed over the full set with
   // the same classification as the page filter). Drives the "(N)" suffix and
@@ -420,7 +430,8 @@ function ResolvedJobSelector() {
     if (projectsEnabled && !allProjects) {
       return (
         <PageShell pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
-          <ProjectScopedEmptyState icon={Briefcase} noun="jobs" />
+          <ProjectScopedEmptyState icon={Briefcase} noun="jobs" actions={addExisting.button} />
+          {addExisting.sheet}
         </PageShell>
       );
     }

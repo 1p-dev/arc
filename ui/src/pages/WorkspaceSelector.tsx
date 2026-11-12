@@ -48,7 +48,9 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useProjectLinksState } from "@/hooks/useProjectLinks";
 import { projectResourceMatchesProject } from "@/lib/project-resource-scope";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
-import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { workspacesKind } from "@/components/projects/add-existing";
+import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { defineAssist } from "@/site-assist/schema";
@@ -554,6 +556,8 @@ export default function WorkspaceSelector() {
         : workspaces,
     [agentProjectLinks, concreteProjectScope, projectLinks, resourceScopeReady, scopeProjectId, workspaces],
   );
+  const existingWorkspaces = useMemo(() => workspacesKind(workspaces), [workspaces]);
+  const addExisting = useAddExisting(existingWorkspaces, { makeWith: "New workspace" });
 
   const projectScopedFoldProjects = useMemo(() => {
     const foldProjectIds = new Set(
@@ -986,7 +990,22 @@ export default function WorkspaceSelector() {
         )}
 
         {resourceScopeReady && filteredWorkspaces.length === 0 && !loading && !hasFilters && projectsEnabled && (
-          <ProjectScopedEmptyState icon={FolderOpen} noun="workspaces" />
+          <ProjectScopedEmptyState
+            icon={FolderOpen}
+            noun="workspaces"
+            makes
+            actions={(
+              <>
+                <ProjectActionGuardTooltip reason={createProjectGuard.reason}>
+                  <Button type="button" size={EMPTY_STATE_BUTTON_SIZE} onClick={() => setShowCreate(true)} disabled={createProjectGuard.disabled}>
+                    <Plus aria-hidden="true" className="h-4 w-4" />
+                    New workspace
+                  </Button>
+                </ProjectActionGuardTooltip>
+                {addExisting.button}
+              </>
+            )}
+          />
         )}
 
         {resourceScopeReady && !loading && filteredWorkspaces.length > 0 && (
@@ -1030,6 +1049,7 @@ export default function WorkspaceSelector() {
         onCreated={handleCreated}
         existingNames={workspaces.map((ws) => ws.name)}
       />
+      {addExisting.sheet}
     </PageShell>
   );
 }

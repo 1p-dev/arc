@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, Network, Plus } from "lucide-react";
 
 import EmptyState from "@/components/EmptyState";
@@ -6,6 +7,8 @@ import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { teamsKind } from "@/components/projects/add-existing";
+import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
@@ -15,11 +18,10 @@ import { useAgentsMonitor } from "@/monitors/hooks";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { cn } from "@/lib/utils";
-import { AddTeamsSheet } from "./teams/AddTeamsSheet";
 import { TeamRow } from "./teams/TeamRow";
 import { TeamSheet } from "./teams/TeamSheet";
 import { teamRoster } from "./teams/team-members";
-import { useTeams, useTeamsLiveRefresh } from "./teams/team-queries";
+import { teamsKeys, useTeams, useTeamsLiveRefresh } from "./teams/team-queries";
 import { TEAMS_ASSIST_DEF } from "./teams/teams-assist";
 import { useTeamDelete } from "./teams/useTeamDelete";
 
@@ -55,12 +57,16 @@ function ResolvedTeams() {
   const { enabled: projectsEnabled, allProjects, selectedProject, scopeProjectId, projects } = useProject();
   const createGuard = useProjectActionGuard("create");
   const [creating, setCreating] = useState(false);
-  const [addingExisting, setAddingExisting] = useState(false);
   // Where a sheet's focus goes back to when the press that opened it focused nothing: the empty
   // state's button while it is there, else the header's New team (an added team takes the empty state away).
   const headerNewTeamRef = useRef<HTMLButtonElement>(null);
   const emptyNewTeamRef = useRef<HTMLButtonElement>(null);
-  const addExistingRef = useRef<HTMLButtonElement>(null);
+  const queryClient = useQueryClient();
+  const addExisting = useAddExisting(teamsKind, {
+    makeWith: "New team",
+    onAdded: () => void queryClient.invalidateQueries({ queryKey: teamsKeys.all }),
+    returnFocus: () => headerNewTeamRef.current,
+  });
   const scoped = useTeams(scopeProjectId);
   const teams = useMemo(() => scoped.data ?? [], [scoped.data]);
   // Only asked when the project has none: are there teams elsewhere?
@@ -138,14 +144,8 @@ function ResolvedTeams() {
             <ProjectScopedEmptyState
               icon={Network}
               noun="teams"
-              actions={(
-                <>
-                  {newTeam("empty")}
-                  <Button ref={addExistingRef} type="button" size={EMPTY_STATE_BUTTON_SIZE} variant="outline" onClick={() => setAddingExisting(true)}>
-                    Add existing…
-                  </Button>
-                </>
-              )}
+              makes
+              actions={<>{newTeam("empty")}{addExisting.button}</>}
             />
           ) : (
             <EmptyState
@@ -172,7 +172,7 @@ function ResolvedTeams() {
         )}
       </div>
       <TeamSheet open={creating} onOpenChange={setCreating} returnFocus={() => emptyNewTeamRef.current ?? headerNewTeamRef.current} />
-      <AddTeamsSheet open={addingExisting} onOpenChange={setAddingExisting} returnFocus={() => addExistingRef.current ?? headerNewTeamRef.current} />
+      {addExisting.sheet}
       {teamDelete.dialog}
     </PageShell>
   );

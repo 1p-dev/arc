@@ -36,6 +36,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
 }));
 
 vi.mock("@/gateway/jobsApi", () => ({
+  useJobsApi: () => ({ listJobsPaged: vi.fn(async () => ({ jobs: [], total: 0, offset: 0, limit: 1000 })) }),
   useJobList: (params: Record<string, unknown>) => {
     state.listHookCalls += 1;
     state.listParams.push(params);

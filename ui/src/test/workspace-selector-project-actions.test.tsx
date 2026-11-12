@@ -48,6 +48,7 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({
 }));
 vi.mock("@/components/ConnectStorageButton", () => ({ default: () => null }));
 vi.mock("@/components/ProjectScopedEmptyState", () => ({
+  EMPTY_STATE_BUTTON_SIZE: "lg",
   ProjectScopedEmptyState: () => null,
 }));
 vi.mock("@/components/RowActionsMenu", () => ({

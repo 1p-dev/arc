@@ -38,7 +38,7 @@ One row a team: its name, its summary, up to five member faces with "+N", the me
 
 **Delete team** asks first: it deletes the team and what it says each member is for. The agents stay, with their chats and files, and so do any other teams they are in. It cannot be undone.
 
-When the selected project has no teams but others do, the page says "No teams in this project" and offers **New team** (the same sheet, making the team in this project) and **Add existing...**. Add existing opens a sheet over the page listing every team in every project, each with its projects on the same line, and a search box: tick one or more and **Add team** puts them in the selected project, which stays selected. A team already in it reads "In this project" and has no tick. With no teams anywhere it says "No teams yet" and offers **New team**, except in All projects, where a project is chosen first.
+When the selected project has no teams but others do, the page says "No teams in this project" and offers **New team** (the same sheet, making the team in this project) and **Add existing...**. Add existing opens a sheet over the page listing every team in every project, each with its projects on the same line, and a search box: tick one or more and **Add team** puts them in the selected project, which stays selected. A team already in it reads "In this project" and has no tick. Agents, Memories, Jobs and Workspaces have the same list on their own empty states. With no teams anywhere it says "No teams yet" and offers **New team**, except in All projects, where a project is chosen first.
 
 ## A team's page
 

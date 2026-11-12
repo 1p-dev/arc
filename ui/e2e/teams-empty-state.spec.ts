@@ -49,10 +49,10 @@ test("Add existing... lists every team with its projects and adds one to this pr
 
   await empty.getByRole("button", { name: "Add existing…" }).click();
   const sheet = page.getByRole("dialog", { name: "Add existing teams" });
-  const research = sheet.locator('[data-add-team-row="research"]');
+  const research = sheet.locator('[data-add-existing-row="research"]');
   await expect(research).toContainText("Research");
   await expect(research).toContainText("Default Project");
-  await expect(sheet.locator('[data-add-team-row="writers"]')).toContainText("Writers");
+  await expect(sheet.locator('[data-add-existing-row="writers"]')).toContainText("Writers");
   await shoot(sheet, "teams-add-existing");
   await sheet.getByRole("button", { name: "Cancel" }).click();
   await expect(sheet).toBeHidden();
@@ -60,7 +60,7 @@ test("Add existing... lists every team with its projects and adds one to this pr
 
   await empty.getByRole("button", { name: "Add existing…" }).click();
   await sheet.getByRole("searchbox", { name: "Search teams" }).fill("RESEARCH");
-  await expect(sheet.locator('[data-add-team-row="writers"]')).toHaveCount(0);
+  await expect(sheet.locator('[data-add-existing-row="writers"]')).toHaveCount(0);
   await sheet.getByRole("checkbox", { name: "Research" }).click();
   await sheet.getByRole("button", { name: "Add team" }).click();
   await expect(sheet).toBeHidden();

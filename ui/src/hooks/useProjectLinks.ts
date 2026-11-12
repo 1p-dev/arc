@@ -16,6 +16,23 @@ function membershipCacheKey(entityType: ProjectEntityType, projectId: string): s
   return `${entityType}\u0000${projectId}`;
 }
 
+/**
+ * One project's members of one kind, from `project.members.list`, as
+ * `isEntityInProject` reads them: a member names this project, a thing linked
+ * only elsewhere names none, and a thing linked nowhere is absent (so it is
+ * in the Default Project).
+ */
+export async function readProjectMembership(
+  gateway: ReturnType<typeof useGateway>,
+  entityType: ProjectEntityType,
+  projectId: string,
+): Promise<ProjectMembership> {
+  const { entityIds, linkedEntityIds } = await listProjectMemberIds(gateway, projectId, entityType);
+  const membership: ProjectMembership = Object.fromEntries(linkedEntityIds.map((entityId) => [entityId, []]));
+  for (const entityId of entityIds) membership[entityId] = [projectId];
+  return membership;
+}
+
 async function loadProjectMembership(
   gateway: ReturnType<typeof useGateway>,
   entityType: ProjectEntityType,
@@ -27,12 +44,8 @@ async function loadProjectMembership(
   const pending = MEMBERSHIP_IN_FLIGHT.get(key);
   if (pending) return pending;
 
-  const request = listProjectMemberIds(gateway, projectId, entityType)
-    .then(({ entityIds, linkedEntityIds }) => {
-      const membership = Object.fromEntries(
-        linkedEntityIds.map((entityId) => [entityId, []]),
-      );
-      for (const entityId of entityIds) membership[entityId] = [projectId];
+  const request = readProjectMembership(gateway, entityType, projectId)
+    .then((membership) => {
       MEMBERSHIP_CACHE.set(key, membership);
       return membership;
     })

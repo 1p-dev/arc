@@ -30,7 +30,9 @@ import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
-import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { agentsKind } from "@/components/projects/add-existing";
+import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import {
   ResponsiveTab,
   ResponsiveTabHeader,
@@ -550,6 +552,24 @@ function ResolvedAgents() {
     }
   }, [createAgentGuard.disabled, gw, lastProjectId, navigate, projectsEnabled, requireProjectId, resetChat]);
 
+  // The header's compact button, or the empty state's in the size of its row.
+  const newAgent = (place: "header" | "empty") => (
+    <ProjectActionGuardTooltip reason={createAgentGuard.reason}>
+      <Button
+        type="button"
+        size={place === "header" ? "sm" : EMPTY_STATE_BUTTON_SIZE}
+        className={place === "header" ? "h-8 gap-1.5 px-3 text-xs" : undefined}
+        onClick={() => void startNewAgent()}
+        disabled={createAgentGuard.disabled}
+      >
+        <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
+        New agent
+      </Button>
+    </ProjectActionGuardTooltip>
+  );
+  const existingAgents = useMemo(() => agentsKind(allAgents), [allAgents]);
+  const addExisting = useAddExisting(existingAgents, { makeWith: "New agent" });
+
   // Lead with what an agent IS. The old copy described the page's controls,
   // which only helps someone who already knew why they wanted one.
   const pageDescription = !projectsEnabled
@@ -590,20 +610,7 @@ function ResolvedAgents() {
               title="Help with agents"
             />
           )}
-          actions={(
-            <ProjectActionGuardTooltip reason={createAgentGuard.reason}>
-              <Button
-                type="button"
-                size="sm"
-                className="h-8 gap-1.5 px-3 text-xs"
-                onClick={() => void startNewAgent()}
-                disabled={createAgentGuard.disabled}
-              >
-                <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
-                New agent
-              </Button>
-            </ProjectActionGuardTooltip>
-          )}
+          actions={newAgent("header")}
         />
       )}
       stickyHeader={(
@@ -689,7 +696,7 @@ function ResolvedAgents() {
       )}
 
       {!loading && !error && projectScopeReady && agents.length === 0 && !query && effectiveActiveTab === "All" && projectsEnabled && !allProjects && (
-        <ProjectScopedEmptyState icon={Users} noun="agents" />
+        <ProjectScopedEmptyState icon={Users} noun="agents" makes actions={<>{newAgent("empty")}{addExisting.button}</>} />
       )}
 
       {!loading && !error && projectScopeReady && agents.length === 0 && !query && effectiveActiveTab === "All" && (!projectsEnabled || allProjects) && (
@@ -849,6 +856,7 @@ function ResolvedAgents() {
         </div>
       )}
       </div>
+      {addExisting.sheet}
     </PageShell>
   );
 }

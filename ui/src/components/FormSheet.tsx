@@ -9,15 +9,16 @@ import { Sheet, SheetContent, SheetFooter } from "@/components/ui/sheet";
 export type SheetGuard = { dirty: boolean; saving: boolean };
 
 /**
- * The frame the page's two sheets share, in the form of the contact sheet and
- * the scheduled job sheet: from the right, full width on a phone. Each opening
+ * The frame of a form sheet (the Teams page's sheets, Add existing on the
+ * project empty states), in the form of the contact sheet and the scheduled
+ * job sheet: from the right, full width on a phone. Each opening
  * draws its form afresh from what is on screen then, so nothing typed in a
  * cancelled sheet comes back. While a save is on its way the sheet stays put;
  * while it holds a change, a press outside does not close it (Cancel, the
  * cross and Escape do, and write nothing). Closing puts focus back where the
  * sheet was opened from, or where `returnFocus` says when that has gone.
  */
-export function TeamFormSheet({
+export function FormSheet({
   open,
   onOpenChange,
   surface,
@@ -70,7 +71,7 @@ export function TeamFormSheet({
  * A sheet's foot: a refusal that names no field, then Cancel and the save
  * button at the right, with anything else (Remove from team) at the left.
  */
-export function TeamSheetFoot({
+export function FormSheetFoot({
   refusal,
   start,
   saving,

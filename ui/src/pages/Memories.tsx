@@ -81,7 +81,9 @@ import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectLinksState } from "@/hooks/useProjectLinks";
 import { memorySystemMatchesProject } from "@/lib/memory-scope";
-import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { memorySpacesKind } from "@/components/projects/add-existing";
+import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import {
   deleteMemorySystem,
@@ -453,6 +455,9 @@ export default function Memories() {
     }
   }
 
+  const existingSpaces = useMemo(() => memorySpacesKind(systems), [systems]);
+  const addExisting = useAddExisting(existingSpaces, { makeWith: "New Memory Space" });
+
   if (routeSlug) {
     return (
       <MemoryDetail
@@ -548,7 +553,20 @@ export default function Memories() {
 
         {/* States */}
         {projectSystems.length === 0 && !scopedLoading && projectsEnabled && (
-          <ProjectScopedEmptyState icon={Brain} noun="memories" />
+          <ProjectScopedEmptyState
+            icon={Brain}
+            noun="memories"
+            makes
+            actions={(
+              <>
+                <Button size={EMPTY_STATE_BUTTON_SIZE} onClick={openCreateChat}>
+                  <Plus aria-hidden className="h-4 w-4" />
+                  New Memory Space
+                </Button>
+                {addExisting.button}
+              </>
+            )}
+          />
         )}
         {projectSystems.length === 0 && !scopedLoading && !projectsEnabled && <EmptyState />}
         {projectSystems.length > 0 && filtered.length === 0 && (
@@ -572,6 +590,7 @@ export default function Memories() {
           </div>
         )}
       </div>
+      {addExisting.sheet}
     </PageShell>
   );
 }

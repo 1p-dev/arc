@@ -160,6 +160,7 @@ vi.mock("@/components/RowActionsMenu", () => ({
 }));
 
 vi.mock("@/components/ProjectScopedEmptyState", () => ({
+  EMPTY_STATE_BUTTON_SIZE: "lg",
   ProjectScopedEmptyState: () => <div>No agents in this project</div>,
 }));
 

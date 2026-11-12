@@ -15,7 +15,7 @@ The durable things agents remember, grouped into agent-owned and shared **Memory
 
 Memory Spaces are indexed by Fold, which embeds with its own models. The Admin **Embedding Models** page does not change how memories are found.
 
-**Project scope.** When Projects is switched on and a project is picked from the project row at the top of the sidebar, this page shows only that project's memory systems, and the empty state offers to add existing ones or switch back to Default Project. Which projects a system belongs to is set on its **Projects** tab, or with the `projects` skill.
+**Project scope.** When Projects is switched on and a project is picked from the project row at the top of the sidebar, this page shows only that project's memory systems, and the empty state offers **New Memory Space** and **Add existing...**: a list over the page of every Memory Space in every project, each with its projects on one line. Ticked ones join the selected project for use (Manage is set on the Project page or the space's **Projects** tab), and the project stays selected. An agent's own Memory Space reads "Follows its agent" and has no tick, because it goes where its agent goes. Which projects a system belongs to is set on its **Projects** tab, or with the `projects` skill.
 
 ## Acting on this page
 

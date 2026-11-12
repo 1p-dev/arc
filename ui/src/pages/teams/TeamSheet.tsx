@@ -8,7 +8,7 @@ import { SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet
 import { Textarea } from "@/components/ui/textarea";
 import { useProject } from "@/contexts/ProjectContext";
 import { newTeamId, TeamRefusalError, type Team, type TeamUpdateInput } from "@/gateway/teamsApi";
-import { TeamFormSheet, TeamSheetFoot, type SheetGuard } from "./TeamFormSheet";
+import { FormSheet, FormSheetFoot, type SheetGuard } from "@/components/FormSheet";
 import { TEAM_LIMITS } from "./team-limits";
 import { useTeamActions } from "./team-queries";
 import { teamPageHref } from "./team-routes";
@@ -40,9 +40,9 @@ export function TeamSheet({
   returnFocus?: () => HTMLElement | null | undefined;
 }) {
   return (
-    <TeamFormSheet open={open} onOpenChange={onOpenChange} surface={team ? "Edit team" : "New team"} returnFocus={returnFocus}>
+    <FormSheet open={open} onOpenChange={onOpenChange} surface={team ? "Edit team" : "New team"} returnFocus={returnFocus}>
       {(guard) => <TeamForm team={team} guard={guard} onDone={() => onOpenChange(false)} />}
-    </TeamFormSheet>
+    </FormSheet>
   );
 }
 
@@ -154,7 +154,7 @@ function TeamForm({ team, guard, onDone }: { team?: Team; guard: MutableRefObjec
             )}
           />
         </div>
-        <TeamSheetFoot
+        <FormSheetFoot
           refusal={refusal}
           saving={saving}
           canSave={canSave}
