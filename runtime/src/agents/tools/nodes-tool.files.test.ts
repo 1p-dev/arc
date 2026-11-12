@@ -258,6 +258,11 @@ describe("createNodesTool Sidekick file actions", () => {
     await expect(createNodesTool().execute("call-2", { action: "fs_list", path: "/etc" })).rejects.toThrow(expected);
   });
 
+  it("describes where folders are granted on both a desktop and Linux, so the shared text is neutral", () => {
+    const description = createNodesTool().description ?? "";
+    expect(description).toContain("(the connection page on a desktop, /etc/sidekick/access.toml on Linux)");
+  });
+
   it("keeps the connection page words for a macOS node", async () => {
     nodeUtilsMocks.listNodes.mockResolvedValue([{ ...sidekickPc(), platform: "darwin" }]);
     answerWith({ "fs.list": { ok: false, error: { code: "SIDEKICK_FS_OUTSIDE_ROOTS" } } });

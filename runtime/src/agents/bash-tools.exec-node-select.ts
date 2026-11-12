@@ -1,4 +1,5 @@
 import { NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
+import { sidekickRunCommandsRequirement } from "../infra/sidekick-linux-wording.js";
 import { readSidekickModeFromCaps, sidekickCapsAdmitShell, sidekickModeLabel } from "../infra/sidekick-mode.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { describeOfflineNodes } from "../shared/node-offline-note.js";
@@ -117,10 +118,9 @@ export function selectExecNode(params: { nodes: NodeListNode[]; query?: string }
       params.nodes.length > 0
         ? `exec host=node: no attached node can run commands. Paired nodes: ${params.nodes
             .map(describe)
-            .join(
-              ", ",
-            )}. A computer must be connected and running Sidekick with Run commands ticked or in Full access, or be a node host that supports system.run.` +
-          (offline ? ` ${offline}` : "")
+            .join(", ")}. A computer must be connected and running Sidekick ${sidekickRunCommandsRequirement(
+            params.nodes.map((node) => node.platform),
+          )}, or be a node host that supports system.run.` + (offline ? ` ${offline}` : "")
         : "exec host=node requires a paired node (none available). This requires a companion app or node host.",
   };
 }

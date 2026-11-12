@@ -1085,6 +1085,8 @@ export function sidekickControlFailureText(params: {
   tool?: string;
   /** The request already asked for the foreground, so offering it again is a loop. */
   foreground?: boolean;
+  /** The node's declared platform, for the refusals every part of Sidekick shares. */
+  platform?: string;
 }): string | null {
   const code = sidekickRefusalCode(params.code);
   if (!code) {
@@ -1127,6 +1129,7 @@ export function sidekickControlPayloadFailure(
   mode?: string,
   needs?: string,
   foreground?: boolean,
+  platform?: string,
 ): string | null {
   const obj = asRecord(payload);
   if (obj.ok === true) {
@@ -1144,6 +1147,7 @@ export function sidekickControlPayloadFailure(
     needs,
     tool: sidekickRefusalTool(error),
     foreground,
+    ...(platform === undefined ? {} : { platform }),
   });
 }
 
@@ -1152,6 +1156,7 @@ export function sidekickControlMessageFailure(
   mode?: string,
   needs?: string,
   foreground?: boolean,
+  platform?: string,
 ): string | null {
   const match = sidekickCodeInMessage(message);
   if (!match) {
@@ -1167,6 +1172,7 @@ export function sidekickControlMessageFailure(
     mode,
     needs,
     foreground,
+    ...(platform === undefined ? {} : { platform }),
   });
 }
 

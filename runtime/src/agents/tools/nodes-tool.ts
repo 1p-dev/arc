@@ -326,8 +326,8 @@ async function invokeSidekickCommand(params: {
   const refusal = computer.files
     ? sidekickFilesPayloadFailure(payload, computer.mode, computer.needs, computer.roots, computer.platform)
     : computer.control
-      ? sidekickControlPayloadFailure(payload, computer.mode, computer.needs, foreground)
-      : sidekickPayloadFailure(payload, computer.mode, computer.needs);
+      ? sidekickControlPayloadFailure(payload, computer.mode, computer.needs, foreground, computer.platform)
+      : sidekickPayloadFailure(payload, computer.mode, computer.needs, computer.platform);
   if (refusal) {
     throw new Error(refusal);
   }
@@ -1124,7 +1124,7 @@ export function createNodesTool(options?: {
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
       "input_click and input_type also take find ({label?, role?}) in place of element, which looks the element up by name and acts only on exactly one match. " +
       "input_drag draws and drags between two points or elements: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
-      "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted on the connection page, which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
+      "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted (the connection page on a desktop, /etc/sidekick/access.toml on Linux), which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
       "devices lists the paired computers and forget removes one pairing.",
     parameters: NodesToolSchema,
     execute: async (_toolCallId, args) => {
@@ -1536,7 +1536,12 @@ export function createNodesTool(options?: {
               },
               idempotencyKey: crypto.randomUUID(),
             });
-            const recordRefusal = sidekickPayloadFailure(raw?.payload, computer.mode, computer.needs);
+            const recordRefusal = sidekickPayloadFailure(
+              raw?.payload,
+              computer.mode,
+              computer.needs,
+              computer.platform,
+            );
             if (recordRefusal) {
               throw new Error(recordRefusal);
             }
@@ -1997,8 +2002,14 @@ export function createNodesTool(options?: {
             (sidekickFilesCall
               ? sidekickFilesMessageFailure(message, sidekickMode, sidekickNeeds, sidekickRoots, sidekickPlatform)
               : sidekickControlCall
-                ? sidekickControlMessageFailure(message, sidekickMode, sidekickNeeds, sidekickForeground)
-                : sidekickMessageFailure(message, sidekickMode, sidekickNeeds)) ?? message;
+                ? sidekickControlMessageFailure(
+                    message,
+                    sidekickMode,
+                    sidekickNeeds,
+                    sidekickForeground,
+                    sidekickPlatform,
+                  )
+                : sidekickMessageFailure(message, sidekickMode, sidekickNeeds, sidekickPlatform)) ?? message;
         }
         if (action === "invoke" && isPairingRequiredMessage(message)) {
           const requestId = extractPairingRequestId(message);

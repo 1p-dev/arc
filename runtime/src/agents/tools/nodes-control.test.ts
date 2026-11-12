@@ -865,6 +865,31 @@ describe("control refusals", () => {
     expect(sidekickControlFailureText({ code: "ETIMEDOUT" })).toBeNull();
   });
 
+  it("hands a Linux node's platform on to the shared refusals, on both paths", () => {
+    const code = "SIDEKICK_MODE_REFUSED";
+    const fromPayload = sidekickControlPayloadFailure(
+      { ok: false, error: { code } },
+      "Off",
+      "Change things",
+      false,
+      "linux",
+    );
+    const fromMessage = sidekickControlMessageFailure(
+      `node.invoke failed: ${code}`,
+      "Off",
+      "Change things",
+      false,
+      "linux",
+    );
+    for (const text of [fromPayload, fromMessage]) {
+      expect(text).toContain(`"sudo sidekick access change"`);
+      expect(text).not.toContain("ask the user to raise it");
+    }
+    expect(sidekickControlPayloadFailure({ ok: false, error: { code } }, "Off", "Change things")).toContain(
+      "ask the user to raise it",
+    );
+  });
+
   it("reads a refusal out of the payload and out of a thrown gateway message", () => {
     expect(sidekickControlPayloadFailure({ ok: false, error: { code: "SIDEKICK_PAUSED_BY_USER" } })).toBe(
       "the user has taken control; wait for them to hand back",
