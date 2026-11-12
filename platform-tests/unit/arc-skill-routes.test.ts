@@ -95,4 +95,24 @@ describe("arc skill routes", () => {
     expect(handDown).toContain("**Size the deadline to the work.** A deadline is the usual time for that kind of work and a little over, in agent time");
     expect(handDown).toContain("A deadline timer is set, in agent time and sized to the usual time for that work");
   });
+
+  // 2026-11-12, the operator: research is done a lot, so the arc keeps one
+  // catalogue every team reads before researching and files into afterwards.
+  it("keeps one research catalogue for the whole arc: read first, file after, add only", () => {
+    const common = read("skill-data/arc-common");
+    expect(common).toContain("Before research that takes more than a quick look, read the index");
+    expect(common).toContain("use it and say so in your report rather than redoing it");
+    expect(common).toContain("After research that took real effort or that another team could use, whoever did it files it");
+    expect(common).toContain("`workspace_edit_file` (exact-text replacement, under a lock), never by rewriting the index");
+    expect(common).toContain("If the arc has no index yet, a manager makes it with the header in `arc-repository`");
+    expect(common).toContain("Never rewrite another session's file: file a newer one and mark the old line \"(superseded by <file>)\"");
+    expect(common).toContain("go in `private/`, not here");
+    const repository = read("skill-data/arc-repository");
+    expect(repository).toContain("the arc's catalogue of research, for every team");
+    expect(repository).toContain("One line a piece, newest first, added directly under the `---` below");
+    expect(repository).toContain("is copied into that arc-repo's own `research/`");
+    expect(read("skill-data/arc-setup")).toContain("Make `research/INDEX.md` in the arc's folder now");
+    expect(read("skill-data/arc-hand-down")).toContain("name the arc's `research/INDEX.md` in the brief, by its path");
+    expect(read("skill-data/arc-worker")).toContain("research that took real effort filed in the arc's `research/`");
+  });
 });

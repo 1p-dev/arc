@@ -38,7 +38,7 @@ Finishing
 - [ ] Finished work where "Work in" says, and nothing of yours in an arc-repo
 - [ ] The journal says `completed`, and your status line is cleared
 - [ ] Your result to your manager in a line or two with the link: what, where, how you checked it
-- [ ] What is worth keeping saved to memory
+- [ ] What is worth keeping saved to memory, and research that took real effort filed in the arc's `research/` (`arc-common`)
 
 Told to stop
 - [ ] What cannot be left half done finished, and the commands you started closed

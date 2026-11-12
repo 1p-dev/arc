@@ -20,6 +20,8 @@ This chat has no manager to pin things for it, so before anything else it loads 
 
 An arc is a folder in the project's workspace, local to this installation, with `ARC.md` as its map and each project's arc-repo cloned inside it, laid out as `arc-repository` shows. Pins are read from the workspace of the session they are pinned to, so put the arc where every session in its tree reads the same workspace: the project's, with every agent the arc will use a member of the project. Build from this skill and `arc-repository`, not from another arc's folder: each arc is its own world, and copying another's setup copies its quirks.
 
+**The research catalogue.** Make `research/INDEX.md` in the arc's folder now: the header `arc-repository` gives, and no entries. Link it from `ARC.md` with a line saying to read it before researching anything that takes more than a quick look. *Why: every team shares the one index, and a session that finds it in the map reads it before it searches the same ground again.*
+
 **Projects and their arc-repos.** With the operator, name the projects the work breaks into. Each gets an arc-repo, and a team as soon as the plan names it, planning-only until it builds (`arc-new-team`); the top team's arc-repo holds the whole. A project that colleagues will work on needs a remote they can reach, and giving them access is the operator's to do. *Why: a repo is what another person's arc shares with this one, so what is shared is decided project by project.*
 
 **Reaching the operator.** Look at what is configured, `operator_channel_config({ action: "get" })`, loaded with `tools_load` when it is not among your tools, and offer to send one test through the channel they rely on; send it (`action: "test"`, `channel`) only if they say yes, and ask them to say it arrived. With no channel beyond the app, recommend setting one up, Telegram, email or the like, as `communication` describes. Then ask how the arc should reach them: in this chat, by `operator_notify` when they are away, or both by urgency. Offer the pattern: a question is asked here with a `timer` set, and if no reply has come when it fires, it goes out with `operator_notify`; they choose the wait, and change it whenever they like. Write their answer in `ARC.md`, and in `managers.md` and `workers.md` too when they want what only they can do brought to them some other way than a notification from the session that meets it. *Why: a pairing code or an approval the operator never sees holds the tree for hours, and each operator works out their own way with their arc.*
@@ -39,6 +41,7 @@ The main chat's own directive is short, since it is given in full after every co
 Setting up the arc
 - [ ] `arc-overview` read, and `arc-manager` and `arc-common` in your prompt from the pins of an earlier run, before you build anything
 - [ ] The arc's folder in the project's workspace with its `ARC.md`, and each arc-repo a repository of its own: `git -C <arc>/arc-repos/<name> rev-parse --show-toplevel` ends in that folder
+- [ ] `research/INDEX.md` made, with its header and no entries, and linked from `ARC.md`
 - [ ] The top team founded (`arc-new-team`), with its `goal.md` written with the operator
 - [ ] A test of the notification channel offered, and sent only on a yes; how the arc reaches the operator asked and written in `ARC.md`
 - [ ] The operator asked which agents to use, in one message with the short menu, your recommendation and this chat's proposed directive, and their answer written in `managers.md`; `workers.md` only if the operator has a word for every worker
@@ -57,7 +60,7 @@ When the arc will code
 From design to the first manager
 - [ ] Your memory searched for what this operator and earlier projects have taught
 - [ ] Existing work the operator tracks elsewhere brought in, with a pointer to its source
-- [ ] The plan designed with the operator, with research handed to helpers that bring back a short answer, and what is worth keeping filed in `research/`
+- [ ] The plan designed with the operator, with research handed to helpers that bring back a short answer, and what is worth keeping filed in the arc's `research/` (`arc-common`)
 - [ ] The planner added to the top team (`arc-new-team`), and the planning conversation written into its space as a file: what the operator asked for, what you decided together and why, what is still open
 - [ ] Compacted once the planner has it
 - [ ] A manager added for each project the plan names (`arc-new-team`), planning-only where it will not build yet
