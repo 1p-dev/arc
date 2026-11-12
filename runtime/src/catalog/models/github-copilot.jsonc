@@ -49,8 +49,10 @@
 // sends no `store`, no developer role and no reasoning_effort, as that registry did for this host, so those rows
 // think at the endpoint's default. Claude and GPT rows take effort: GitHub's Copilot CLI sends Anthropic effort levels
 // up to max ("Add the max reasoning effort level for Anthropic models", CLI 1.0.60), and the GPT rows offer low,
-// medium and high only, the levels every Copilot client has offered. Defaults follow the platform's starting-effort
-// floor (high), not GitHub's advice to start at regular reasoning; a higher level draws more credits.
+// medium and high only, the levels every Copilot client has offered. Their defaults were set to high under the
+// platform's earlier starting-effort floor (high where a row could express it), not GitHub's advice to start at
+// regular reasoning; a higher level draws more credits. The floor is now the middle where high is a row's top
+// (2026-11-12), so high on those rows is kept, not required.
 //
 // Model facts (tokeniser family, capability grades, release date, token usage, adaptive thinking) are the same models'
 // facts, with their evidence in anthropic.jsonc, openai.jsonc, google.jsonc, xai.jsonc and moonshot.jsonc.

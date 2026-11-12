@@ -386,8 +386,8 @@
   },
   // Perplexity's Search API (POST /search on api.perplexity.ai), which returns ranked results with no model call: the
   // perplexity web search provider, on the Perplexity connection only. $5 per 1,000 requests
-  // (https://docs.perplexity.ai/getting-started/pricing; price as the lane recalled it, to be checked against the page
-  // before publishing). Revision 213.
+  // (https://docs.perplexity.ai/getting-started/pricing, read 2026-11-12: Search API "$5.00" per 1K requests, charged
+  // "for each successful POST /search request"; Fast Search is $1.00). Revision 213; price checked in 214.
   "search": {
     "models": [
       {

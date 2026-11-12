@@ -631,8 +631,9 @@
       "grades": { "power": 2, "speed": 4, "speedBasis": "measured" },
       "tokenizerFamily": "amazon-bedrock-nova-2-lite",
       "capabilities": { "agentic": "limited", "chat": "native" },
-      // Default high, the platform's effort floor (curated-models.ts, platformEffortFloor): a row starts at high
-      // where it can express it. Bedrock's own default is off. At high the request carries no token limit (Bedrock
+      // Default high, set under the platform's earlier effort floor (high where a row could express it). The floor
+      // is now the middle where high is a row's top (curated-models.ts, platformEffortFloor, 2026-11-12), so high
+      // here is kept, not required. Bedrock's own default is off. At high the request carries no token limit (Bedrock
       // refuses one there), and the Nova 2 extended-thinking guide says output "may generate output that exceeds 65k
       // tokens ... up to 128K tokens", reasoning billed as output.
       "effort": {

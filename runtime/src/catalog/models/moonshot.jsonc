@@ -170,8 +170,9 @@
   "disabled": [],
   // Kimi's web search APIs, which return results with no model call (kimi-web-search-provider.ts in the moonshot
   // extension, on the Moonshot connection). Prices per call on api.moonshot.ai, charged only for HTTP 200 with at
-  // least one result: Pro $0.003 and Basic $0.002 (https://platform.kimi.ai/docs/pricing/websearch, read 2026-09-25,
-  // as the provider's header records; api.moonshot.cn bills CNY 0.015 and 0.01). Revision 213.
+  // least one result: Pro "$0.003 / call" and Basic "$0.002 / call" (https://platform.kimi.ai/docs/pricing/websearch, re-read
+  // 2026-11-12; the provider's header records api.moonshot.cn at CNY 0.015 and 0.01, not re-read). Revision 213; price
+  // checked in 214.
   "search": {
     "models": [
       {

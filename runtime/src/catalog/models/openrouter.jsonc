@@ -355,7 +355,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
       // Gemini 4 Carbon's public release, as google.jsonc records it.
@@ -386,7 +386,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
       // Gemini 4 Argon's public release, as google.jsonc records it.

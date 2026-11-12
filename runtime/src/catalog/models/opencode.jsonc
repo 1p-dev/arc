@@ -350,7 +350,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
       },
       // Gemini 4 Carbon's public release, as google.jsonc records it.
       "releasedAt": "2026-11-10",
@@ -377,7 +377,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
       },
       // Gemini 4 Argon's public release, as google.jsonc records it.
       "releasedAt": "2026-10-13",

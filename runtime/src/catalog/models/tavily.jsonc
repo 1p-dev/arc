@@ -1,8 +1,9 @@
 // Tavily: web search and page extraction built for agents. It serves no chat models, so `models` is empty; its search
 // lives in the search block. The tavily web search provider and the tavily_search and tavily_extract tools call
 // /search and /extract on the Tavily connection (Providers page). Tavily bills in credits: a basic search is 1 credit,
-// an advanced one 2, at $0.008 a credit pay as you go, as the lane recalled it from https://www.tavily.com/pricing
-// (to be checked against the page before publishing). Revision 213.
+// an advanced one 2, at "$0.008 / credit" pay as you go, with "1,000 API credits / month" free
+// (https://www.tavily.com/pricing and https://docs.tavily.com/documentation/api-credits, read 2026-11-12). Monthly
+// plans cost less per credit. Revision 213; price checked in 214.
 {
   "provider": "tavily",
   "links": {

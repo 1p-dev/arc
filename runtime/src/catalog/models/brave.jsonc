@@ -1,8 +1,10 @@
 // Brave Search: web search from Brave's own index. It serves no chat models, so `models` is empty and Brave stays
 // uncurated; its search products live in the search block (catalogue-format.ts MODEL_KINDS). The brave web search
 // provider calls them on the Brave connection (Providers page): /res/v1/web/search for `web` and /res/v1/llm/context
-// for `llm-context` (tools.web.search.brave.mode). Prices per 1,000 requests as the lane recalled them from
-// https://brave.com/search/api/ (to be checked against the page before publishing). Revision 213.
+// for `llm-context` (tools.web.search.brave.mode). Both are in Brave's Search plan, "Complete search results
+// (URLs, text, news, images, and more), with additional LLM context optimized for AI. $5 per 1,000 requests",
+// "Includes $5 in free credits every month" (https://brave.com/search/api/, read 2026-11-12). Revision 213; price
+// checked in 214.
 {
   "provider": "brave",
   "links": {
