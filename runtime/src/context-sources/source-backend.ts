@@ -2,7 +2,7 @@
  * The seam between a Fold source and the service that answers for it.
  *
  * Two services speak for a `fold:<slug>` source: the Fold server an instance
- * runs beside itself, and Fold Spaces (Fold Enterprise). They answer the same
+ * runs beside itself, and Fold Spaces. They answer the same
  * questions with different wire shapes, so search and read ask a
  * `SourceBackend` and never a client. A source stays `type: "fold"` and keeps
  * its `fold:<slug>` reference whichever backend it has, because that

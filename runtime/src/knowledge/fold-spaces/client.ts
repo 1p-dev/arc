@@ -1,5 +1,5 @@
 /**
- * The HTTP client for Fold Spaces (Fold Enterprise): search and file reads
+ * The HTTP client for Fold Spaces: search and file reads
  * for one endpoint, for whoever the token supplier's token belongs to.
  *
  * The client never learns where a token comes from. Today the supplier reads
