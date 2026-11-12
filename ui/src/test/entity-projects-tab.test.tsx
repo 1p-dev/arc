@@ -220,6 +220,7 @@ describe("EntityProjectsTab", () => {
     ["workspace", "this workspace", "Projects that can use this workspace"],
     ["flow", "flow 'Refund check'", "Projects where flow 'Refund check' appears"],
     ["contact_list", "contact list 'Leads'", "Projects where contact list 'Leads' appears"],
+    ["team", "team 'Research'", "Projects this team works in"],
     ["job", "this job", "Project that owns this job"],
     ["scheduled_task", "scheduled task 'Nightly'", "Project that owns scheduled task 'Nightly'"],
   ] as const)("names the %s tab for what it is, as the heading of its own section", async (entityType, entityLabel, title) => {
@@ -509,6 +510,14 @@ describe("EntityProjectsTab", () => {
     fireEvent.click(beta);
     await waitFor(() => expect(defaultProject).toBeChecked());
     expect(defaultProject).toBeDisabled();
+  });
+
+  it("says on a team's tab that ticking a project does not add its members' agents", async () => {
+    renderTab({ entityType: "team", entityId: "team-1", entityLabel: "team 'Research'" });
+    await screen.findByTestId("entity-projects-list");
+    expect(screen.getByTestId("entity-projects-header")).toHaveTextContent(
+      "Tick a project to make the team available there. Its members' agents are added to a project separately.",
+    );
   });
 
   it("puts a team in several projects at once, with checkboxes, through project links", async () => {

@@ -14,6 +14,13 @@ export function entityProjectsCopy(
       description: "Tick a project to put the agent to work there. Its main Memory Space and its own Workspace go with it.",
     };
   }
+  if (entityType === "team") {
+    // Putting a team in a project does not add its members' agents (operator, 2026-11-12): the team's page does that.
+    return {
+      title: "Projects this team works in",
+      description: "Tick a project to make the team available there. Its members' agents are added to a project separately.",
+    };
+  }
   if (contextManaged) {
     return {
       title: `Projects that can use ${entityLabel}`,
