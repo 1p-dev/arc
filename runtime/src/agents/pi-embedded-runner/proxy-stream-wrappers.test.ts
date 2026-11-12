@@ -889,6 +889,27 @@ describe("proxy stream wrappers", () => {
       expect(JSON.stringify(after.tools)).toEqual(JSON.stringify(before.tools));
     });
 
+    // The sign-in route renames `read` to `Read`, and the plan reads that back.
+    // Every other route renames nothing, so a client tool whose name differs
+    // from a plan name only by case is its own tool and the plan has no say over it.
+    it("does not take a client tool that differs from a plan name only by case for the plan's tool", () => {
+      const payload = piPayload({ kernel, universe, loaded: [] });
+      payload.tools.push({ name: "Audio_say" });
+
+      const out = run(payload, plan);
+
+      expect(out.tools.map((tool) => tool.name)).toEqual([
+        "tools_search",
+        "tools_load",
+        "Audio_say",
+        "audio_say",
+        "oc_resource_status",
+        "web_search",
+      ]);
+      expect(out.tools[2].defer_loading).toBeUndefined();
+      expect(out.tools.slice(3).every((tool) => tool.defer_loading === true)).toBe(true);
+    });
+
     it("orders two held tools by the plan, whichever order the row holds them in", () => {
       const forward = run(
         piPayload({ kernel, universe, loaded: [] }),

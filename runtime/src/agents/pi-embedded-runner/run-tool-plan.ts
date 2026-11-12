@@ -147,3 +147,37 @@ export function withSessionLoads(plan: RunToolPlan, loaded: readonly string[]): 
   }
   return Object.freeze({ ...plan, heldAtRunStart: Object.freeze([...new Set(loaded)]) });
 }
+
+/**
+ * Reads a tool name off the wire back to the plan's own spelling.
+ *
+ * On a Claude subscription sign-in a tool can go out under a different casing
+ * than the plan holds. pi sends a tool whose name is one of Claude Code's under
+ * that tool's casing (`read` as `Read`; `toClaudeCodeName` in pi-ai's
+ * `api/anthropic-messages.js`), and `guardSignInToolNames` sends `mcp_<rest>` as
+ * `MCP_<rest>`. Both reach the `tools` array and the `tool_use` and
+ * `tool_reference` blocks alike. The plan and the session's row keep the Player
+ * One spelling, so a lookup by the wire name misses them. A renamed tool then
+ * looked unplanned to the payload wrapper, which left it where pi put it, and pi
+ * moves a tool from the immediate block to the deferred tail when a `tools_load`
+ * names it: the array changed shape at the load and the prefix behind it was
+ * written again.
+ *
+ * Both renames change case and nothing else, so a name that is not the plan's
+ * own is looked up again by its lower-case form. `onWire` is every name the
+ * request carries: a plan name that is itself on the wire was not renamed, so a
+ * client tool that differs from it only in case stays what it is. Two plan names
+ * that differ only in case are not expected; the first one wins. A name the plan
+ * has no spelling for comes back unchanged.
+ */
+export function createPlanNameResolver(plan: RunToolPlan, onWire: ReadonlySet<string>): (wireName: string) => string {
+  const own = new Set<string>([...plan.kernel, ...plan.deferred]);
+  const byLowerCase = new Map<string, string>();
+  for (const name of own) {
+    const key = name.toLowerCase();
+    if (!byLowerCase.has(key) && !onWire.has(name)) {
+      byLowerCase.set(key, name);
+    }
+  }
+  return (wireName) => (own.has(wireName) ? wireName : (byLowerCase.get(wireName.toLowerCase()) ?? wireName));
+}

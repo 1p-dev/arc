@@ -3,7 +3,7 @@ import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
 import { promptCacheRoutingKey } from "./prompt-cache-key.js";
-import { type RunToolPlan, isRunToolPlanActive } from "./run-tool-plan.js";
+import { type RunToolPlan, createPlanNameResolver, isRunToolPlanActive } from "./run-tool-plan.js";
 import { getFinalSystemContextForCache } from "./system-prompt-cache-context.js";
 import { getEphemeralModelContent } from "./trailing-model-context.js";
 const KILOCODE_FEATURE_HEADER = "X-KILOCODE-FEATURE";
@@ -245,6 +245,14 @@ function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | un
     }
     entries.push(entry as Record<string, unknown>);
   }
+  // The array carries the names that go on the wire, which on a Claude sign-in
+  // are not always the plan's spelling (`read` goes out as `Read`). The plan and
+  // the row's loads are looked up by the plan's own spelling; the transcript's
+  // blocks above are read off the wire, so they are compared by the wire name.
+  const planName = createPlanNameResolver(
+    active,
+    new Set(entries.flatMap((entry) => (typeof entry.name === "string" ? [entry.name] : []))),
+  );
 
   const kernelRank = new Map(active.kernel.map((name, index) => [name, index]));
   const deferredRank = new Map(active.deferred.map((name, index) => [name, index]));
@@ -254,10 +262,16 @@ function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | un
   const unplannedDeferred: Record<string, unknown>[] = [];
 
   for (const entry of entries) {
-    const name = typeof entry.name === "string" ? entry.name : undefined;
+    const wireName = typeof entry.name === "string" ? entry.name : undefined;
+    const name = wireName === undefined ? undefined : planName(wireName);
     const deferredIndex = name === undefined ? undefined : deferredRank.get(name);
     if (deferredIndex !== undefined) {
-      if (name !== undefined && entry.defer_loading !== true && (usedWithoutReference.has(name) || held.has(name))) {
+      if (
+        wireName !== undefined &&
+        name !== undefined &&
+        entry.defer_loading !== true &&
+        (usedWithoutReference.has(wireName) || held.has(name))
+      ) {
         // pi left it immediate because the context calls it, or the session
         // holds it, and nothing reveals it. Keep its full schema on this
         // request.
@@ -761,7 +775,7 @@ function createAnthropicMessageCachePlacementWrapper(
           // the plan has to shape it either way, or it keeps changing shape
           // across a load and the marker placement is moot.
           if (Array.isArray(payloadObj.tools)) {
-            applyRunToolPlanToAnthropicTools(payloadObj.tools, toolPlan);
+            applyRunToolPlanToAnthropicTools(payloadObj.tools, toolPlan, payloadObj.messages);
           }
           placeFinalMessageCacheMarkerOnStableContent(payloadObj, ephemeralModelContent);
         }

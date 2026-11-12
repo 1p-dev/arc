@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createPlanNameResolver,
   createRunToolPlan,
   INERT_RUN_TOOL_PLAN,
   isDeferredToolName,
@@ -87,6 +88,40 @@ describe("run tool plan contract", () => {
     it("hands back the plan itself when the run holds nothing or the plan is inert", () => {
       expect(withSessionLoads(plan, [])).toBe(plan);
       expect(withSessionLoads(INERT_RUN_TOOL_PLAN, ["teammate"])).toBe(INERT_RUN_TOOL_PLAN);
+    });
+  });
+
+  describe("a tool name read off the wire", () => {
+    const plan = createRunToolPlan({ ...base, deferred: ["read", "write", "mcp_lookup", "oc_resource_status"] });
+    const nothingOnWire: ReadonlySet<string> = new Set();
+    const planName = createPlanNameResolver(plan, nothingOnWire);
+
+    it("comes back in the plan's spelling when the sign-in route sent it in another casing", () => {
+      // pi's Claude Code casing, and the sign-in guard's `MCP_` for `mcp_`.
+      expect(planName("Read")).toBe("read");
+      expect(planName("Write")).toBe("write");
+      expect(planName("MCP_lookup")).toBe("mcp_lookup");
+    });
+
+    it("leaves a name that is already the plan's, or that the plan does not know, as it is", () => {
+      expect(planName("read")).toBe("read");
+      expect(planName("tools_load")).toBe("tools_load");
+      expect(planName("Edit")).toBe("Edit");
+      expect(planName("unplanned_tool")).toBe("unplanned_tool");
+    });
+
+    it("does not fold a name onto a plan name that is itself on the wire", () => {
+      // A client tool `Read` beside the plan's own `read`: nothing renamed `read`.
+      const planNameWithRead = createPlanNameResolver(plan, new Set(["read", "Read"]));
+      expect(planNameWithRead("Read")).toBe("Read");
+      expect(planNameWithRead("Write")).toBe("write");
+    });
+
+    it("keeps the first of two plan names that differ only in case, and prefers an exact match", () => {
+      const twins = createPlanNameResolver(createRunToolPlan({ ...base, deferred: ["Read", "read"] }), nothingOnWire);
+      expect(twins("Read")).toBe("Read");
+      expect(twins("read")).toBe("read");
+      expect(twins("READ")).toBe("Read");
     });
   });
 });
