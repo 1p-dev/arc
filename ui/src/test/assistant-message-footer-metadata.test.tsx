@@ -192,6 +192,37 @@ describe("AssistantMessageFooterMetadata", () => {
     expect(within(tooltip).getByText(/summed over the reply's 5 model calls/i)).toBeInTheDocument();
   });
 
+  // Since 6478fd8d8a a tools_load appends to the messages and leaves the cached
+  // prompt where it was, so a reply that loaded tools across several calls is
+  // mostly cached and its popup must not say the load re-reads the prompt.
+  it("does not say a tool load re-reads the prompt uncached", async () => {
+    render(
+      <AssistantMessageFooterMetadata
+        provider="anthropic"
+        model="claude-opus-5-5"
+        usage={{
+          input: 400,
+          output: 900,
+          cacheRead: 480_000,
+          cacheWrite: 2_000,
+          calls: 6,
+          last: { input: 80, cacheRead: 80_000, cacheWrite: 300 },
+        }}
+        usageAccounting={{
+          version: 1,
+          epoch: 0,
+          sinceCompaction: { input: 400, output: 900, cacheRead: 480_000, cacheWrite: 2_000 },
+        }}
+      />,
+    );
+
+    fireEvent.focus(screen.getByLabelText(/across 6 model calls/i));
+    const tooltip = await screen.findByRole("tooltip");
+
+    expect(within(tooltip).getByText(/summed over the reply's 6 model calls/i)).toBeInTheDocument();
+    expect(within(tooltip).queryByText(/tools_load|uncached/i)).not.toBeInTheDocument();
+  });
+
   it("says in the tooltip what the cached share is a share of, only when something was read from the cache", async () => {
     // 9,000 read of 10,400 prompt tokens (1,000 direct + 400 written + 9,000 read) is the footer's 87%.
     render(

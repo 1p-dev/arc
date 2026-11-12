@@ -319,9 +319,6 @@ function UsageDetails({
         {turn.calls > 1 ? `, summed over the reply's ${turn.calls} model calls` : ""}. Cache
         writes and reads use provider-specific rates; reads are usually cheaper. The first reply
         includes the base system and tool prompt.
-        {turn.calls > 1
-          ? " A change to the tool set between calls (tools_load) re-reads the prompt uncached."
-          : ""}
       </p>
     </div>
   );
