@@ -986,9 +986,10 @@ async function handleAuthRoute(params: {
     const companionKey = getBearerToken(req); // secret-scan-ok: runtime request credential
     const user = companionKey ? await service.redeemCompanionKey(companionKey) : null;
     if (!user) {
-      // One answer for no key, an unknown key, a revoked key and a key whose
-      // user is gone: the caller learns only that it has to sign in again.
-      logWarn("player-one-auth: companion bootstrap refused (unknown or revoked renewal key)");
+      // One answer for no key, an unknown key, a revoked key, a key whose device
+      // is not paired and a key whose user is gone: the caller learns only that
+      // it has to sign in again.
+      logWarn("player-one-auth: companion bootstrap refused (unknown, revoked or unpaired renewal key)");
       sendEmpty(res, 401);
       return;
     }
