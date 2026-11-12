@@ -16,6 +16,7 @@ import { isForgeBootstrapMessage } from "./forgeBootstrap";
 import { LEGACY_TRANSCRIPT_KEYS } from "./legacy-transcript-keys";
 import { isAbortNoticeText } from "./abort-notice";
 import { collapseInterruptionNotices, silenceUnreadableFailedFragments } from "./interrupted-turn-rows";
+import { isHiddenFromOperator } from "./system-entry-visibility";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
 import {
   CHAT_IMPORT_ENTRY_TYPE,
@@ -2678,7 +2679,7 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
   // one standing alone are treated alike.
   const withoutRepeatedNotices = collapseInterruptionNotices(
     merged,
-    (row, index) => convertMessage(row, index) !== null,
+    (row, index) => !isHiddenFromOperator(row.system) && convertMessage(row, index) !== null,
   );
 
   // Fifth pass: keep rendered system markers out of assistant-ui's indexed

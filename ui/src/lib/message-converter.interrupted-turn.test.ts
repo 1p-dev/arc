@@ -36,6 +36,22 @@ const stopNotice = (seq: number) => systemEntry(seq, "gateway-restart", { interr
 /** The next boot's entry, which resumes the turn. It carries no cause. */
 const restartNotice = (seq: number) => systemEntry(seq, "gateway-restart");
 
+/**
+ * The "Response interrupted" badge: the Stop path and the interrupted-turn
+ * closer write it as an assistant-role row with an abort marker.
+ */
+const abortNotice = (seq: number, reason?: string) =>
+  wire(seq, {
+    role: "assistant",
+    content: "[Response interrupted]",
+    playerOneSystem: {
+      type: "abort",
+      severity: "warn",
+      forwardToModel: true,
+      ...(reason ? { data: { reason } } : { rollupKey: "interrupted-turn" }),
+    },
+  });
+
 const cutOffCall = { type: "toolCall", id: "call-cut", name: "exec", arguments: { command: "ls" } };
 const thinking = { type: "thinking", thinking: "The user wants the files listed.", thinkingSignature: "sig" };
 
@@ -126,6 +142,68 @@ describe("interruption notices next to each other", () => {
       "msg-seq-4",
       "msg-seq-5",
     ]);
+  });
+
+  it("counts the badge a restart leaves as one of them, whichever comes last", () => {
+    const badgeLast = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      stopNotice(3),
+      abortNotice(4, "gateway_restart"),
+    ]);
+    const badgeFirst = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      abortNotice(3, "gateway_restart"),
+      restartNotice(4),
+    ]);
+
+    expect(noticesIn(badgeLast).map((notice) => notice.id)).toEqual(["msg-seq-4"]);
+    expect(noticesIn(badgeFirst).map((notice) => notice.id)).toEqual(["msg-seq-4"]);
+    expect(noticesIn(badgeLast)[0]?.custom?.system?.data?.reason).toBe("gateway_restart");
+  });
+
+  it.each([
+    ["the operator's own stop", "user_stop"],
+    ["a timeout", "request_timeout"],
+    ["a closer with no reason", undefined],
+  ])("leaves a badge for %s as it is", (_name, reason) => {
+    const thread = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      stopNotice(3),
+      abortNotice(4, reason),
+    ]);
+
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-3", "msg-seq-4"]);
+  });
+
+  // The operator never sees these, so they do not stand between two notices.
+  // The entries stay in the transcript, and so in the thread's timeline.
+  it.each([
+    [
+      "the surface presence notice",
+      "system-notice",
+      { source: "surface", surface: "site-assist", event: "attached", instanceId: "p1" },
+    ],
+    [
+      "the voice interruption duplicate",
+      "system-notice",
+      { source: "voice", event: "interrupted" },
+    ],
+    ["the share wake", "share-wake", {}],
+  ])("is not parted by %s", (_name, type, data) => {
+    const thread = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      stopNotice(3),
+      systemEntry(4, type, data),
+      restartNotice(5),
+    ]);
+
+    // The stop notice (3) is gone; the hidden entry (4) stays in the timeline
+    // and draws nothing; the restart notice (5) is the one the operator sees.
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-4", "msg-seq-5"]);
   });
 
   it("is not parted by a row that draws nothing", () => {

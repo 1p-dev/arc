@@ -14,6 +14,9 @@
 
 const HEADLINE = "Response interrupted";
 
+/** The marker's reason when a restart of the runtime cut the turn short. */
+const GATEWAY_RESTART_REASON = "gateway_restart";
+
 /** What follows "Response interrupted: ", by the marker's reason. */
 const REASON_CLAUSES: Record<string, string> = {
   user_stop: "you stopped it",
@@ -28,7 +31,7 @@ const REASON_CLAUSES: Record<string, string> = {
   disk_safeguard: "stopped by the low-disk safeguard",
   engram_safety: "stopped by the Engram safety circuit",
   voice_call_ended: "the voice call ended before it was ready",
-  gateway_restart: "the runtime restarted before a reply",
+  [GATEWAY_RESTART_REASON]: "the runtime restarted before a reply",
   run_ended: "the run ended before a reply",
 };
 
@@ -37,7 +40,7 @@ const REASON_CLAUSES: Record<string, string> = {
  * response was cut off. Without a recorded time, such a row's own time is when
  * the interruption was noticed.
  */
-const WRITTEN_AT_THE_NEXT_RUN = new Set(["gateway_restart", "run_ended"]);
+const WRITTEN_AT_THE_NEXT_RUN = new Set([GATEWAY_RESTART_REASON, "run_ended"]);
 
 /** The key on a row written before the marker existed: all that names it. */
 const INTERRUPTED_TURN_ROLLUP_KEY = "interrupted-turn";
@@ -50,6 +53,19 @@ const WHOLE_ABORT_NOTICE_RE = new RegExp(`^\\s*${ABORT_NOTICE_RE.source}\\s*$`);
 /** Whether a row's whole text is one abort notice: a row that is the notice, not a reply that quotes one. */
 export function isAbortNoticeText(text: string): boolean {
   return WHOLE_ABORT_NOTICE_RE.test(text);
+}
+
+/**
+ * Whether an entry is the abort notice a restart leaves: the closer the next
+ * run writes for a turn the restart cut short. It tells the same event as a
+ * restart notice, from the abort side. An abort for any other reason, such as
+ * the operator's own stop, is a different fact.
+ */
+export function isGatewayRestartAbort(system: {
+  type: string;
+  data?: Record<string, unknown>;
+}): boolean {
+  return system.type === "abort" && system.data?.reason === GATEWAY_RESTART_REASON;
 }
 
 export type AbortNotice = {

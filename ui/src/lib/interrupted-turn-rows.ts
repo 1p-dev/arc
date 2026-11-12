@@ -6,6 +6,7 @@
 // Display only. The rows stay in the transcript and the agent still reads every
 // one of them: the converter drops them from the thread, never from the wire.
 
+import { isGatewayRestartAbort } from "./abort-notice";
 import type { ChatContentBlock, RawChatMessage } from "./message-converter";
 
 /** The few facts about a converted content part these checks read. */
@@ -16,9 +17,13 @@ type PartFacts = { readonly type: string; readonly text?: string; readonly resul
  * way an instance takes a turn away -- a stop, a restart, a boot that gave up
  * resuming, one that found the turn too old, and the older entries with no
  * cause -- and tells them apart in the entry's data, so the type is the family.
+ * The "Response interrupted" badge the next run writes for a restart is the
+ * same event told from the abort side, so it belongs too; one for any other
+ * reason (the operator's own stop, a timeout) does not.
  */
 export function isInterruptionNotice(message: RawChatMessage): boolean {
-  return message.system?.type === "gateway-restart";
+  const system = message.system;
+  return system !== undefined && (system.type === "gateway-restart" || isGatewayRestartAbort(system));
 }
 
 /**

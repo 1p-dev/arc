@@ -209,4 +209,14 @@ describe("SystemNoticeCard explicit notice visibility", () => {
 
     expect(container).toBeEmptyDOMElement();
   });
+
+  // The wake that starts a turn for a member an agent was shared with is the
+  // agent's prompt, not news for the operator.
+  it("says nothing to the operator about the share wake", () => {
+    const { container } = render(
+      <SystemNoticeCard system={{ type: "share-wake", severity: "info" }} text="Wake now." />,
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
 });

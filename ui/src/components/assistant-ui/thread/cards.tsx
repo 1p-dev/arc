@@ -69,6 +69,7 @@ import { createVaultApi } from "@/gateway/vaultApi";
 import { useGateway } from "@/gateway/hooks";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import { ABORT_NOTICE_RE, readAbortNotice, type AbortNotice } from "@/lib/abort-notice";
+import { isHiddenFromOperator } from "@/lib/system-entry-visibility";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import {
   classifyLLMError,
@@ -1132,21 +1133,6 @@ const VISIBLE_VOICE_NOTICE_EVENTS = new Set([
   "call-ended",
 ]);
 
-/** A surface-presence announcement -- "Surface attached: sidekick-desktop (native
- *  chat window on ...)", and its detach twin -- written by the runtime's
- *  surface-presence registry (runtime/src/sessions/surface-presence.ts) for
- *  every surface it tracks: webchat, the Site Assist panel, the Sidekick
- *  window and extension, any channel.
- *
- *  The operator never sees these (ruling, 2026-09-11): which window a chat is
- *  open in is not news to the person sitting in front of it. Only the
- *  rendering goes. The entry stays in the transcript and still reaches the
- *  model through the wire adapter, because the agent does need to know which
- *  surface it is talking through. */
-function isSurfacePresenceNotice(system: SystemNoticeMeta): boolean {
-  return system.type === "system-notice" && system.data?.source === "surface";
-}
-
 /** Whether this entry has an intentional SystemNoticeStrip treatment.
  * Catch-all system notices are matched by their emitter metadata so a
  * model-only sibling never becomes visible by accident. */
@@ -1965,13 +1951,9 @@ export function SystemNoticeCard(
     episode,
   }: { system: SystemNoticeMeta; text: string; createdAt?: Date; episode?: CompactionEpisode },
 ) {
-  // Voice interruptions already render beside the caller's next message using
-  // the authoritative [[e:voice-interrupt]] marker. Hide the duplicate system
-  // entry here; the runtime model-context adapter omits that same duplicate.
-  if (system.data?.source === "voice" && system.data?.event === "interrupted") {
-    return null;
-  }
-  if (isSurfacePresenceNotice(system)) {
+  // Entries the operator never sees (surface presence, the voice-interruption
+  // duplicate, the share wake). The converter reads the same answer.
+  if (isHiddenFromOperator(system)) {
     return null;
   }
   if (system.type === "system-events") {
@@ -2007,11 +1989,10 @@ export function SystemNoticeCard(
   // Sharing (private-repo/1p/plans/shared-documents/ D5, D23): a join request is a card, a
   // notice is one status line in the person's words (ShareNoticeLine, from the
   // notice's data; the runtime's text is the model's), and the wake that starts
-  // a turn draws nothing. `share-announcement` never reaches here: the
+  // a turn draws nothing (`isHiddenFromOperator`). `share-announcement` never reaches here: the
   // converter keeps it for the model alone.
   if (system.type === "share-request") return <ShareRequestCard card={readShareRequestCard(system.data)} />;
   if (system.type === "share-notice") return <ShareNoticeLine data={system.data} text={text} />;
-  if (system.type === "share-wake") return null;
   if (system.type === "disk-safeguard") {
     return (
       <SystemNoticeStrip
