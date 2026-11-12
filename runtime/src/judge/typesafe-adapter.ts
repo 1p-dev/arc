@@ -77,7 +77,7 @@ function describeFailure(status: number, body: unknown): string {
   return `HTTP ${status}`;
 }
 
-function num(value: unknown): number | undefined {
+export function num(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
@@ -105,7 +105,11 @@ function readUsage(raw: unknown): JudgementAdapterResponse["usage"] {
   return input === undefined ? undefined : { inputTokens: input, outputTokens: output };
 }
 
-function readAnswer(vendor: string, id: string, raw: unknown, refusals: boolean): JudgementAnswer {
+/**
+ * One answer in the envelope's shape, checked. Google's Decisions API answers in the same shape
+ * under its own request, so its adapter reads answers here too (google-adapter.ts).
+ */
+export function readEnvelopeAnswer(vendor: string, id: string, raw: unknown, refusals: boolean): JudgementAnswer {
   const a = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   if (refusals && a.type === "refusal") {
     throw new JudgementError("invalid_request", `${vendor} declined to answer "${id}"`);
@@ -198,7 +202,10 @@ export function typeSafeEnvelopeAdapter(options: TypeSafeEnvelopeOptions): Judge
           if (!(id in rawAnswers)) {
             throw new JudgementError("bad_response", `${vendor} returned no answer for "${id}"`);
           }
-          return [id, readAnswer(vendor, id, (rawAnswers as Record<string, unknown>)[id], options.refusals === true)];
+          return [
+            id,
+            readEnvelopeAnswer(vendor, id, (rawAnswers as Record<string, unknown>)[id], options.refusals === true),
+          ];
         }),
       );
       const usage = readUsage(payload.usage);
