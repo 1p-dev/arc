@@ -98,16 +98,39 @@ export function setSidekickPromptNodeSource(source: SidekickPromptNodeSource | n
   nodeSource = source;
 }
 
-/** One line of prompt text, so a companion cannot break the fragment apart. */
+/**
+ * One line of prompt text, so a companion cannot break the fragment apart.
+ * Control characters and the line and paragraph separators become a space, and
+ * format characters (the bidirectional marks that reorder what is read, the
+ * zero-width ones) are dropped, as `normalizeDeviceHardware` does for the
+ * machine phrase.
+ */
 function oneLine(value: string | undefined, maxChars: number): string {
   const collapsed = (value ?? "")
-    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\p{Cc}\u2028\u2029]+/gu, " ")
+    .replace(/\p{Cf}+/gu, "")
     .replace(/\s{2,}/g, " ")
     .trim();
   return collapsed.length > maxChars ? collapsed.slice(0, maxChars).trimEnd() : collapsed;
 }
 
 export { SIDEKICK_SHELL_CAP_PREFIX };
+
+/**
+ * What a computer may call its shell: a product name such as `PowerShell 7`,
+ * `Windows PowerShell` or `bash`, at most 40 characters.
+ *
+ * The standing line is prompt text a computer writes about itself, inside a
+ * bracket the model reads as the runtime's. So the value is admitted by what it
+ * may contain, not cleaned of what it must not: flattening white space left `]`,
+ * other control characters and the bidirectional marks that reorder what is
+ * read (U+202E) in the line. A value outside this is dropped, and the line
+ * renders without the clause.
+ */
+const SHELL_NAME_PATTERN = /^[A-Za-z0-9._+ -]{1,40}$/;
+
+/** An account name: letters, digits and `. _ @ $ \ -`, at most 32 characters, the longest Linux allows. */
+const ACCOUNT_NAME_PATTERN = /^[A-Za-z0-9._@$\\-]{1,32}$/;
 
 /** The first non-empty value under a descriptive prefix, flattened and capped. */
 function readCapValue(caps: readonly string[] | undefined, prefix: string, maxChars: number): string | undefined {
@@ -126,14 +149,39 @@ function readCapValue(caps: readonly string[] | undefined, prefix: string, maxCh
   return undefined;
 }
 
-/** The shell a computer declares, or undefined when it declares none. */
-export function readSidekickShellFromCaps(caps: readonly string[] | undefined): string | undefined {
-  return readCapValue(caps, SIDEKICK_SHELL_CAP_PREFIX, 40);
+/**
+ * The first non-empty value under a prefix, if it is wholly made of what
+ * `allowed` admits, and nothing otherwise. The first one decides: a later cap
+ * cannot stand in for one that was refused.
+ */
+function readAdmittedCapValue(
+  caps: readonly string[] | undefined,
+  prefix: string,
+  allowed: RegExp,
+): string | undefined {
+  if (!Array.isArray(caps)) {
+    return undefined;
+  }
+  for (const cap of caps) {
+    if (typeof cap !== "string" || !cap.startsWith(prefix)) {
+      continue;
+    }
+    const value = cap.slice(prefix.length).trim();
+    if (value) {
+      return allowed.test(value) ? value : undefined;
+    }
+  }
+  return undefined;
 }
 
-/** The account a computer's commands run as; 32 characters is the longest Linux account name. */
+/** The shell a computer declares, or undefined when it declares none or names one this line will not repeat. */
+export function readSidekickShellFromCaps(caps: readonly string[] | undefined): string | undefined {
+  return readAdmittedCapValue(caps, SIDEKICK_SHELL_CAP_PREFIX, SHELL_NAME_PATTERN);
+}
+
+/** The account a computer's commands run as, or undefined when it names none or one that is not an account name. */
 export function readSidekickAccountFromCaps(caps: readonly string[] | undefined): string | undefined {
-  return readCapValue(caps, SIDEKICK_ACCOUNT_CAP_PREFIX, 32);
+  return readAdmittedCapValue(caps, SIDEKICK_ACCOUNT_CAP_PREFIX, ACCOUNT_NAME_PATTERN);
 }
 
 /** The sudo a computer reports, or undefined when it reports none or a state this build does not know. */

@@ -633,6 +633,96 @@ describe("sidekick.mode.changed from a browser", () => {
   });
 });
 
+// A Linux server connects in Full access and declares the shell and Files verbs
+// and nothing else: a system service has no screen. The line and the entry that
+// announces a change take their tools from what the computer ticked, never from
+// what its mode could offer (security review 2026-11-12, finding 7).
+describe("sidekick.mode.changed from a Linux server", () => {
+  const SERVER = "web-01";
+  const SERVER_CAPS = [
+    "sidekick.mode:full-access",
+    "sidekick.shell:bash",
+    "sidekick.account:sidekick",
+    "sidekick.sudo:all",
+    "sidekick.tool:shell",
+    "sidekick.tool:files",
+  ];
+  const SCREEN_OR_INPUT = /screen|act\b|tabs|page|See the|Act on/i;
+
+  beforeEach(() => {
+    resetNodeUsageForTests();
+    setSidekickPromptNodeSource(null);
+    appendSystemEntryMock.mockClear();
+  });
+
+  function installServer() {
+    const { nodes } = installNode({ nodeId: NODE_ID, displayName: SERVER, caps: [...SERVER_CAPS] });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main" });
+    return { nodes, ctx: buildCtx(nodes) };
+  }
+
+  const entryTexts = () => appendSystemEntryMock.mock.calls.map((call) => String(call[0]?.text ?? ""));
+
+  it("names the shell, the account and the sudo and no tool the server never had", () => {
+    installServer();
+    expect(buildSidekickNodeContext()).toBe(
+      `[Sidekick on ${SERVER}: Full access, bash, as sidekick, sudo without a password]`,
+    );
+  });
+
+  it("lists what the server ticked when it is moved to Change things, and Full access again says no tool", async () => {
+    const { nodes, ctx } = installServer();
+
+    await handleNodeEvent(ctx, NODE_ID, {
+      event: "sidekick.mode.changed",
+      payloadJSON: JSON.stringify({
+        mode: "control",
+        tools: ["shell", "files"],
+        previousMode: "full-access",
+        previousTools: ["shell", "files"],
+      }),
+    });
+    // Change things offers all four tools; the server ticked two.
+    expect(readSidekickToolsFromCaps(nodes[0]?.caps)).toEqual(["shell", "files"]);
+    expect(buildSidekickNodeContext()).toBe(
+      `[Sidekick on ${SERVER}: Change things: shell, files, bash, as sidekick, sudo without a password]`,
+    );
+    expect(entryTexts().at(-1)).toBe(`Sidekick on ${SERVER} switched to Change things: shell, files`);
+
+    // Nothing ticked is nothing listed: not the four tools the mode could offer.
+    await handleNodeEvent(ctx, NODE_ID, {
+      event: "sidekick.mode.changed",
+      payloadJSON: JSON.stringify({
+        mode: "control",
+        tools: [],
+        previousMode: "control",
+        previousTools: ["shell", "files"],
+      }),
+    });
+    expect(buildSidekickNodeContext()).toBe(
+      `[Sidekick on ${SERVER}: Change things, bash, as sidekick, sudo without a password]`,
+    );
+
+    await handleNodeEvent(ctx, NODE_ID, {
+      event: "sidekick.mode.changed",
+      payloadJSON: JSON.stringify({
+        mode: "full-access",
+        tools: ["shell", "files"],
+        previousMode: "control",
+        previousTools: [],
+      }),
+    });
+    expect(buildSidekickNodeContext()).toBe(
+      `[Sidekick on ${SERVER}: Full access, bash, as sidekick, sudo without a password]`,
+    );
+    expect(entryTexts().at(-1)).toBe(`Sidekick on ${SERVER} switched to Full access`);
+
+    for (const text of [...entryTexts(), buildSidekickNodeContext()]) {
+      expect(text).not.toMatch(SCREEN_OR_INPUT);
+    }
+  });
+});
+
 // 2026-10-02, an agent's own note on mai: "Do not infer Sidekick's
 // tab-switch permission solely from the connection line; it omitted tabs here
 // even though focusing a tab succeeded." The registry on mai carried
