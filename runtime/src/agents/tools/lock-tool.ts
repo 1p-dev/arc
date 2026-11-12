@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { getAgentRunContext } from "../../infra/agent-events.js";
 import type { LockBoardEntry } from "../../locks/board.js";
 import { lockNow } from "../../locks/service-state.js";
 import { breakLock, claimLock, lockStatus, releaseLock } from "../../locks/service.js";
@@ -14,7 +15,9 @@ import {
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readArcTeamEntryFromStore } from "../../sessions/arc-team-store.js";
 import { readArcTeamPlace } from "../../sessions/arc-team.js";
+import { isOperatorTurn, readTurnProvenance } from "../pins/turn-from-inside.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
+import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import { jsonResult, ToolInputError } from "./common.js";
 import { toolErrorResult } from "./registry/tool-result.js";
 
@@ -89,11 +92,13 @@ const LockInput = Type.Object(
 export type LockToolContext = {
   sessionKey?: string;
   sandboxed?: boolean;
+  runId?: string;
   senderIsOwner?: boolean;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
 };
 
 const NOT_OPERATOR =
-  "break is the operator's: this turn does not carry the operator's authority. Ask the operator, or wait for the holder's claim to time out.";
+  "Only the operator can break a lock, from their own chat. Ask the holder to release it, or ask the operator.";
 const SANDBOXED = "lock is not available to a sandboxed session.";
 
 function minutesLeft(at: number): number {
@@ -201,7 +206,10 @@ export function createLockTool(ctx: LockToolContext) {
         return jsonResult({ status: outcome.status, resource, ...boardForModel(outcome.board) });
       }
       if (action === "break") {
-        if (ctx.senderIsOwner !== true) {
+        // The operator speaking, not the bare owner flag: a cron or hook run and an app on
+        // the HTTP API carry it too (`agents/pins/turn-from-inside.ts`).
+        const run = ctx.runId ? getAgentRunContext(ctx.runId) : undefined;
+        if (!isOperatorTurn({ ...ctx, provenance: run ? readTurnProvenance(run) : undefined })) {
           return toolErrorResult("operator_only", NOT_OPERATOR);
         }
         const resource = resourceOf(params);

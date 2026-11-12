@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearAgentRunContext, registerAgentRunContext, type AgentRunContext } from "../../infra/agent-events.js";
 import { setLockServiceDepsForTests } from "../../locks/service-state.js";
 import { stopLockService } from "../../locks/sweeper.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
@@ -91,7 +92,7 @@ describe("lock tool", () => {
     await holder.execute("t1", { action: "claim", resource: "test-runner", reason: "sweep" });
 
     for (const senderIsOwner of [undefined, false]) {
-      const agent = createLockTool({ sessionKey: "agent:main:b", senderIsOwner });
+      const agent = createLockTool({ sessionKey: "agent:main:b", senderIsOwner, ownerAuthoritySource: "none" });
       const refused = details(
         await agent.execute("t2", { action: "break", resource: "test-runner", reason: "mine now" }),
       );
@@ -99,12 +100,108 @@ describe("lock tool", () => {
     }
     expect(delivered).toEqual([]);
 
-    const operator = createLockTool({ sessionKey: "agent:main:main", senderIsOwner: true });
+    const operator = createLockTool({
+      sessionKey: "agent:main:main",
+      senderIsOwner: true,
+      ownerAuthoritySource: "connection",
+    });
     const broken = details(
       await operator.execute("t3", { action: "break", resource: "test-runner", reason: "wedged" }),
     );
     expect(broken).toMatchObject({ status: "broken", broken: [expect.objectContaining({ session: "agent:main:a" })] });
     expect(delivered).toHaveLength(1);
+  });
+
+  describe("break is the operator speaking, not the owner flag alone", () => {
+    const runs: string[] = [];
+    const STAMPED = { senderIsOwner: true, ownerAuthoritySource: "session-stamp" } as const;
+
+    afterEach(() => {
+      for (const runId of runs.splice(0)) {
+        clearAgentRunContext(runId);
+      }
+    });
+
+    /** Break a held lock from a run with these owner facts and this registered run context. */
+    async function tryBreak(
+      owner: { senderIsOwner?: boolean; ownerAuthoritySource?: "connection" | "session-stamp" | "none" },
+      run?: Omit<AgentRunContext, "sessionKey">,
+    ) {
+      const holder = createLockTool({ sessionKey: "agent:main:a" });
+      await holder.execute("t1", { action: "claim", resource: "test-runner", reason: "sweep" });
+      let runId: string | undefined;
+      if (run) {
+        runId = `run-${runs.length}`;
+        runs.push(runId);
+        registerAgentRunContext(runId, { sessionKey: "agent:main:main", ...run });
+      }
+      const tool = createLockTool({ sessionKey: "agent:main:main", runId, ...owner });
+      return details(await tool.execute("t2", { action: "break", resource: "test-runner", reason: "wedged" }));
+    }
+
+    it.each([
+      // A cron or hook run hands its tools the owner flag with no resolver behind it (`cron/isolated-agent/run.ts`).
+      ["a cron run: the owner flag and no authority source", { senderIsOwner: true }, { verboseLevel: "off" }],
+      // As production runs the HTTP surfaces: no owner source, no provenance in the run context.
+      ["an app on either HTTP API, as production runs it", { senderIsOwner: true }, { verboseLevel: "off" }],
+      // The second guard, by provenance alone.
+      [
+        "an app on the openai-compatible API, by its provenance",
+        { senderIsOwner: true, ownerAuthoritySource: "connection" },
+        { inputProvenance: { kind: "external_user", sourceChannel: "openai-http" } },
+      ],
+      [
+        "an app on the openresponses API, by its provenance",
+        { senderIsOwner: true, ownerAuthoritySource: "connection" },
+        { inputProvenance: { kind: "external_user", sourceChannel: "openresponses-http" } },
+      ],
+      [
+        "a teammate's message in a session the operator's stamp covers",
+        STAMPED,
+        { inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:b", sourceTool: "teammate" } },
+      ],
+      [
+        "a timer's system entry in a session the operator's stamp covers",
+        STAMPED,
+        { inputSystemEntry: { type: "system-notice", text: "Check on it.", idempotencyKey: "t-1" } },
+      ],
+      [
+        "an internal system turn in a session the operator's stamp covers",
+        STAMPED,
+        { inputProvenance: { kind: "internal_system" } },
+      ],
+    ] as Array<
+      [
+        string,
+        { senderIsOwner?: boolean; ownerAuthoritySource?: "connection" | "session-stamp" },
+        Omit<AgentRunContext, "sessionKey">,
+      ]
+    >)("refuses %s", async (_case, owner, run) => {
+      expect(await tryBreak(owner, run)).toMatchObject({ status: "error", error: "operator_only" });
+      expect(delivered).toEqual([]);
+    });
+
+    // The browser's chat.send goes through the auto-reply path, which registers no
+    // provenance (`auto-reply/reply/agent-runner-execution.ts`): no provenance is the
+    // operator's ordinary turn, so a missing one cannot be a reason to refuse.
+    it.each([
+      [
+        "the operator's own chat turn, which records no provenance",
+        { senderIsOwner: true, ownerAuthoritySource: "connection" },
+      ],
+      ["a later turn in the stamped chat", STAMPED],
+    ] as const)("takes it from %s", async (_case, owner) => {
+      expect(await tryBreak(owner, { verboseLevel: "off", isControlUiVisible: true })).toMatchObject({
+        status: "broken",
+      });
+      expect(delivered).toHaveLength(1);
+    });
+
+    it("takes it from the operator's turn when the run context is gone, the same as a turn that never recorded one", async () => {
+      expect(await tryBreak({ senderIsOwner: true, ownerAuthoritySource: "connection" })).toMatchObject({
+        status: "broken",
+      });
+    });
   });
 
   it("asks for a reason, and refuses a sandboxed session outright", async () => {
