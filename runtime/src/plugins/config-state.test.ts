@@ -589,19 +589,30 @@ describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
     ["brave", "BRAVE_API_KEY"],
     ["exa", "EXA_API_KEY"],
     ["firecrawl", "FIRECRAWL_API_KEY"],
+    ["perplexity", "PERPLEXITY_API_KEY"],
     ["tavily", "TAVILY_API_KEY"],
   ])("is enabled by the environment variable its auth declares (%s, %s)", (id, envVar) => {
     expect(resolveSearchPlugin(id, {}, { [envVar]: "key-from-env" })).toEqual(enabledByKey);
   });
 
-  it("is on by default for Perplexity, which also serves chat, and still finds its search key in an OpenRouter variable", () => {
-    // Perplexity is a chat provider as well, so its plugin ships enabled and no key switches it on. Its search keeps
-    // reading an OpenRouter key (webSearchEnvVars), which this check still counts as a search key.
-    expect(resolveSearchPlugin("perplexity", {})).toEqual({ enabled: true });
-    expect(hasBundledWebSearchPluginKey({ pluginId: "perplexity", env: { PERPLEXITY_API_KEY: "key" } })).toBe(true);
+  it("keeps Perplexity's plugin, which also serves chat, off until a key switches its search on", () => {
+    // Perplexity serves chat from the catalogue and the connect card, which need no plugin, so its web search is not
+    // loaded for every agent: a key is what turns it on, as for the other keyed search plugins.
+    expect(resolveSearchPlugin("perplexity", {})).toEqual({
+      enabled: false,
+      reason: "bundled (disabled by default)",
+    });
+    expect(resolveSearchPlugin("perplexity", {}, { PERPLEXITY_API_KEY: "set-in-env" })).toEqual(enabledByKey);
+    expect(resolveSearchPlugin("perplexity", {}, { PERPLEXITY_API_KEY: "  " })).toEqual({
+      enabled: false,
+      reason: "bundled (disabled by default)",
+    });
+  });
+
+  it("counts an OpenRouter key as Perplexity's search key alone, never as a key for another search plugin", () => {
+    // The search can run through OpenRouter (webSearchEnvVars); the chat provider never reads this variable.
     expect(hasBundledWebSearchPluginKey({ pluginId: "perplexity", env: { OPENROUTER_API_KEY: "key" } })).toBe(true);
     expect(hasBundledWebSearchPluginKey({ pluginId: "perplexity", env: { OPENROUTER_API_KEY: "  " } })).toBe(false);
-    // The OpenRouter variable is Perplexity's search alone: no other search plugin counts it.
     expect(hasBundledWebSearchPluginKey({ pluginId: "brave", env: { OPENROUTER_API_KEY: "key" } })).toBe(false);
   });
 
@@ -609,6 +620,7 @@ describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
     const scoped = (provider: string): PlayerOneConfig => ({
       tools: { web: { search: { [provider]: { apiKey: "scoped-key" } } } }, // pragma: allowlist secret
     });
+    expect(resolveSearchPlugin("perplexity", scoped("perplexity"))).toEqual(enabledByKey);
     expect(resolveSearchPlugin("exa", scoped("exa"))).toEqual(enabledByKey);
     expect(resolveSearchPlugin("firecrawl", scoped("firecrawl"))).toEqual(enabledByKey);
     expect(resolveSearchPlugin("brave", scoped("brave"))).toEqual(enabledByKey);
