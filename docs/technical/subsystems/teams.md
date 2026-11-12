@@ -83,6 +83,10 @@ The session record carries `team`, the id of the team the chat works in (`Sessio
 
 The boot step `reconcileTeamsAtBoot` (`runtime/src/teams/boot.ts`, run from `gateway/player-one-boot.ts` after provisioning) removes the memberships of every agent that is not registered and is positively gone: its deletion tombstone (`<agentsDir>/<id>/.deleted`) is there, or its directory under the agents dir is absent (`agentRegistrationRemoved`). Team rows are the operator's, so an agent missing from the registration for any other reason keeps them, such as one whose `agent.json` does not parse or validate for a while, which the composed registration skips. The sweep is skipped when the registration cannot be read or holds no agents, so a configuration that has not composed its agents never empties every team, and its `team-orphan-membership-purge` line names the agents it removed. The step then links any team in no project to the Default Project. Each half runs whatever the other did; a failure of either reaches the boot's log, both when both fail.
 
+## Teams from before
+
+Before Teams, teams were kept by hand: the retired `team-management` skill wrote team pages (`team-skill`, `team-<name>-skill`) and a `## Team` block in each member's `AGENTS.md`, and operators kept teams in other ways. The 4.0.25 update note (`runtime/assets/version-updates/2026/4.0.25.md`) asks the main agent to find all of these across every agent and project, ask the operator once, build what they agree to as `team-manage` says, and put the old pages and lines away with a copy in `update-backups/4.0.25/` in its workspace. It is instructions only: the agent uses its own tools.
+
 ## Backups
 
 A full backup and Move by code carry the `teams` and `team_members` rows in the `instance` part (`runtime/src/backup/census.ts`, owner `instance`, as `agent_profiles`). The part dumps and the target's boot inserts the census's tables in census order, one transaction each, so `teams` comes before `team_members`. A single project's export does not carry teams in this version.
