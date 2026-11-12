@@ -327,6 +327,64 @@
       "tagline": "Google's current Gemini Flash, through Zen",
       "description": "Gemini 3.8 Flash through OpenCode Zen: Google's current Flash model for agentic and coding work, with a 1M-token context, 64K output, vision and PDF input. $1.50/$7.50 per 1M tokens, $0.15 cache reads.",
     },
+    // Gemini 4 on Google's API (https://opencode.ai/zen/v1/models, read 2026-11-12: `api.generate-content` at
+    // opencode.ai/inference/google/v1beta, context 1,048,576, output 65,536, effort low, medium and high, caching
+    // implicit, `temperature`, `top_p` and `top_k` not taken, knowledge "2026-03", release 2026-11-10). Zen lists $2/$10
+    // and $0.10 cache reads with a multiplier of 2 from 2026-12-01, which is Google's introductory price ending: the
+    // row carries the durable $4/$20, $0.20 cache reads. Zen lists no cache-write price. Effort low, medium and high,
+    // with medium as Google's default (google.jsonc).
+    {
+      "id": "gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0 },
+      // Estimates, as google.jsonc records them (no Artificial Analysis key; nothing times Carbon on any host).
+      "grades": { "power": 10, "speed": 2, "speedBasis": "estimate" },
+      "tokenizerFamily": "opencode-google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "high",
+      },
+      // Gemini 4 Carbon's public release, as google.jsonc records it.
+      "releasedAt": "2026-11-10",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, through Zen",
+      "description": "Gemini 4 Carbon through OpenCode Zen: Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work, scientific reasoning and cybersecurity defence, with a 1M-token window shared by input, thinking and output, 64K output, vision and PDF input. It spends more thinking tokens per turn than Gemini 4 Argon. $4/$20 per 1M tokens, $0.20 cache reads; Zen shows Google's introductory half price ($2/$10) through 30 Nov 2026.",
+    },
+    // Gemini 4 Argon on Google's API, as Gemini 4 Carbon above (Zen lists the same $2/$10, $0.10 and multiplier; release
+    // 2026-10-13; read 2026-11-12).
+    {
+      "id": "gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0 },
+      // Estimates, as google.jsonc records them.
+      "grades": { "power": 9, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "opencode-google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "high",
+      },
+      // Gemini 4 Argon's public release, as google.jsonc records it.
+      "releasedAt": "2026-10-13",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, through Zen",
+      "description": "Gemini 4 Argon through OpenCode Zen: Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon at the same price. A 1M-token window shared by input, thinking and output, 64K output, vision and PDF input. $4/$20 per 1M tokens, $0.20 cache reads; Zen shows Google's introductory half price ($2/$10) through 30 Nov 2026.",
+    },
     // Open, on Chat Completions. $3/$15, cache reads $0.30, Moonshot's own list price (moonshot.jsonc). 1M context,
     // 131K output (models.dev). models.dev lists "max" as its only effort value on Zen, so the effort is fixed there.
     {

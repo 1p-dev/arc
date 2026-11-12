@@ -35,6 +35,10 @@
 // - Gemini 3.8 Flash, GLM 5.3 and Qwen 3.8 Max. They reason, but Venice's list gives them no reasoning_effort values,
 //   and Player One sends one on every turn; whether Venice ignores it or refuses it needs a probe with a Venice key.
 // - Betas (qwen-3-8-27b) and the E2EE variants, which cap output at 8K to 32K.
+// - Gemini 4 Argon (`gemini-4-argon`, listed 2026-11-12 at $2.50/$12.50, $0.125 cache reads, 1M context, 65,536 output).
+//   Same reason as Gemini 3.8 Flash: Venice's entry reports `supportsReasoningEffort: false` and no reasoning_effort
+//   values, so whether it ignores or refuses the effort Player One sends needs a probe with a Venice key. Gemini 4
+//   Carbon is not in Venice's list.
 {
   "provider": "venice",
   // The provider's own pages, read 2026-09-24 (research/l9-links.md). Upstream providers see the prompts of Venice's

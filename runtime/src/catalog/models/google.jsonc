@@ -13,28 +13,41 @@
 // the generation; "high" is dynamic thinking). Per-model level sets + provider defaults are verified in
 // 1p-architecture/1p/plans/models/details/effort-research.md.
 //
+// Read again on 2026-11-12, on Google's pages at their final addresses: ai.google.dev/gemini-api/docs/* now answers
+// 301 and lands on https://aistudio.google.com/docs/* (the `links` below and the new rows use the final URLs; the
+// older rows' `docs` still resolve through the redirect). New since 2026-09-24: Gemini 4 Argon (GA 2026-10-13) and
+// Gemini 4 Carbon (GA 2026-11-10), and Nano Banana 2.1 (GA 2026-10-06), which Google names the replacement for Nano
+// Banana 2 (`gemini-3.1-flash-image`: "deprecated (no shutdown date announced)"). Not rows here, because the
+// catalogue has no kind block or adapter for them yet: Gemini 3.8 Live and Live Extended Thinking (Live API),
+// Gemini 3.8 Flash TTS and Flash-Lite TTS, Gemini 3.5 Transcribe, Gemini Omni 1.2 Flash (video generation), Gemini
+// Decision (its own Decisions API) and Lyria 3.5 (music). "Carbon" is not a codename: Gemini 4 Carbon is the shipped
+// name, beside Gemini 4 Argon.
+//
 // The Gemini 3 rows share a 1M-token context, 65,536 output, reasoning and text + image + document input, unless a
-// row says otherwise (the image specialists have their own windows).
+// row says otherwise (the image specialists have their own windows). The Gemini 4 rows share one 1,048,576-token
+// window for input, thinking and output.
 {
   "provider": "google",
-  // The provider's own pages, read 2026-09-24 (research/l9-links.md). The Gemini API terms say how data is used: on
-  // unpaid services Google uses prompts and responses to improve its products, on paid services it does not, and in the
-  // EEA, Switzerland and the UK the paid terms apply to all services. Abuse-monitoring data is kept 55 days
-  // (gemini-api/docs/usage-policies).
+  // The provider's own pages, read 2026-09-24 (research/l9-links.md) and again on 2026-11-12, when the ai.google.dev
+  // addresses answered 301 to aistudio.google.com, so the links record the final URLs. The Gemini API terms say how
+  // data is used: on unpaid services Google uses prompts and responses to improve its products, on paid services it
+  // does not, and in the EEA, Switzerland and the UK the paid terms apply to all services. Abuse-monitoring data is kept
+  // 55 days (aistudio.google.com/docs/usage-policies).
   "links": {
-    "models": "https://ai.google.dev/gemini-api/docs/models",
-    "pricing": "https://ai.google.dev/gemini-api/docs/pricing",
+    "models": "https://aistudio.google.com/docs/models",
+    "pricing": "https://aistudio.google.com/docs/pricing",
     // Its shutdown dates are "the earliest possible dates on which a model might be retired", so they are not
     // `retiresOn` dates.
-    "deprecations": "https://ai.google.dev/gemini-api/docs/deprecations",
-    "changelog": "https://ai.google.dev/gemini-api/docs/changelog",
-    "docs": "https://ai.google.dev/api",
+    "deprecations": "https://aistudio.google.com/docs/deprecations",
+    "changelog": "https://aistudio.google.com/docs/changelog",
+    "docs": "https://aistudio.google.com/api-reference",
     "status": "https://aistudio.google.com/status",
     "keys": "https://aistudio.google.com/apikey",
-    "terms": "https://ai.google.dev/gemini-api/terms",
+    "terms": "https://aistudio.google.com/docs/terms",
     // "When you use Unpaid Services ... Google uses the content you submit to the Services and any generated responses
-    // to provide, improve, and develop Google products".
-    "dataUse": "https://ai.google.dev/gemini-api/terms#data-use-unpaid",
+    // to provide, improve, and develop Google products" (the "How Google Uses Your Data" heading under Unpaid Services,
+    // anchor data-use-unpaid, read 2026-11-12).
+    "dataUse": "https://aistudio.google.com/docs/terms#data-use-unpaid",
     "modelsEndpoint": { "url": "https://generativelanguage.googleapis.com/v1beta/models", "auth": "key" },
   },
   // How this provider bills: per token, by plan, or both, as its `account` block says (the publish gate holds the two
@@ -88,6 +101,109 @@
       "description": "Gemini 3.8 Flash (GA 2 Sep 2026): Google's newest Flash generation, tuned for long-horizon coding and autonomous agents. 1M-token context, 64K output, thinking, function calling and text, image, audio, video and PDF input. Standard $1.50/$7.50 per 1M in/out (introductory $0.75/$3.75 through 31 Dec 2026). Computer Use (preview). Thinking runs low, medium or high; there is no minimal tier.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash",
     },
+    // Gemini 4 Carbon, GA 2026-11-10 (changelog, deprecations page "Release date November 10, 2026", model card
+    // "Published 10 November 2026"). Every fact is from Google's own pages, read 2026-11-12:
+    //   https://aistudio.google.com/docs/models/gemini-4-carbon (id, inputs, limits, capabilities, thinking levels)
+    //   https://aistudio.google.com/docs/whats-new-gemini-4-carbon (default thinking level medium; migration notes)
+    //   https://aistudio.google.com/docs/pricing#gemini-4-carbon, https://aistudio.google.com/docs/changelog
+    //   https://deepmind.google/models/model-cards/gemini-4-carbon/ ("The knowledge cutoff for Gemini 4 Carbon is
+    //     March 2026")
+    // Not the Google default: its blended rate is about 2.5 times 3.8 Flash's, and moving `recommended` moves a
+    // default route, which is the operator's call. Not a successor to 3.1 Pro either: it costs more ($4/$20 against
+    // $2.50/$15), so 3.1 Pro stays as the cheaper Pro tier.
+    {
+      "id": "gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      // Inputs: "Text, Image, Video, Audio, and PDF"; output text only. The flat shape keeps the three the file's other
+      // rows carry.
+      "input": ["text", "image", "document"],
+      // "Context window (unified input and output token limit) 1,048,576. Max output 65,536 (default synchronous) / up
+      // to 1,048,576 (with long decode)". Input, thinking and output share the one window; Player One asks for the
+      // synchronous cap and does not run long decode (background execution), so the row carries 65,536.
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      // The DURABLE standard rate. Google's introductory price ($2.00 input, $10.00 output, $0.10 cached input) runs
+      // only through 30 Nov 2026 and then doubles to these figures (pricing page: "$4.00 starting December 1, 2026"),
+      // and the flat cost shape cannot express a dated tier, so the row carries the rate that outlives the promotion
+      // and the description states both. Caching is implicit only (cached input is discounted 95%) with no storage or
+      // cache-write price, so cacheWrite is 0. Other tiers, same dates: batch and flex $2/$10 from December ($1/$5
+      // until then); priority $7.20/$36 from December ($3.60/$18 until then). No price tiers by prompt length, and the
+      // input price is the same for audio, image and video.
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0 },
+      // Grades are ESTIMATES. We hold no Artificial Analysis key, and nothing times Carbon yet.
+      // Power 10: Google's model card (read 2026-11-12) quotes the Artificial Analysis Intelligence Index v5.0 beside
+      // other models: Carbon 59, Claude Opus 5.5 58 (power 10 here), GPT-6 Astra 57 (power 9), Gemini 4 Argon 50, Claude
+      // Fable 5.1 49 (power 9). Carbon sits just above Opus 5.5, so 10. The catalogue grades on index v4.3.2, so this
+      // is an ordering against rows already graded, not a conversion. Epoch AI's independent grades for the family
+      // (index.jsonc) agree: overall 10, reasoning 10.
+      // Speed 2: Google labels it "Deliberate", below Argon's "Moderate" and Gemini 3.8 Flash's "Fast"
+      // (https://aistudio.google.com/docs/latest-model, read 2026-11-12), and says it "spends more thinking tokens per
+      // turn" than Argon. Anchors: Gemini 3.8 Flash measured 4, Gemini 3.1 Pro measured 3. Argon is held at 3 and
+      // Carbon one point below it. A label is not a measurement, so the basis is `estimate`. Replace both grades when
+      // a measurement arrives.
+      "grades": { "power": 10, "speed": 2, "speedBasis": "estimate" },
+      // Google states nothing about Gemini 4's tokeniser. Until a countTokens probe shows it matches Gemini 3's, it has
+      // its own family, so a thread size measured on a Gemini 3 row is never trusted as exact here.
+      "tokenizerFamily": "google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      // Thinking: "Supported (low, medium, high)", on by default at medium, "Recommended for most tasks, including
+      // complex code and agentic use cases" (what's-new page). No minimal level, and no off level is documented. The
+      // runtime sends the level as `thinkingLevel` from this spec (google-stream-wrappers.ts); `default` is the
+      // platform's starting-effort floor (high), as on the other Google rows, not Google's own medium.
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "high",
+        "note": "Google documents thinking levels low, medium and high only (default medium); there is no minimal or off level.",
+      },
+      "releasedAt": "2026-11-10",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, for sustained agentic coding",
+      "description": "Gemini 4 Carbon (GA 10 Nov 2026): Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work, scientific reasoning and cybersecurity defence. It spends more thinking tokens per turn than Gemini 4 Argon to explore and verify its work, so it is the slower, token-hungrier of the two. 1M-token window shared by input, thinking and output, 64K output per response, thinking low, medium or high, function calling, Computer Use, code execution, Google Search and Maps grounding, and text, image, audio, video and PDF input. Caching is implicit only. Standard $4/$20 per 1M in/out, $0.20 cached input (introductory $2/$10 and $0.10 through 30 Nov 2026).",
+      "docs": "https://aistudio.google.com/docs/models/gemini-4-carbon",
+    },
+    // Gemini 4 Argon, GA 2026-10-13 (changelog; deprecations page "Release date October 13, 2026"; model card "Published
+    // 13 October 2026"). Same sources as Carbon, read 2026-11-12, for gemini-4-argon: the model page, the what's-new
+    // page, the pricing page and https://deepmind.google/models/model-cards/gemini-4-argon/ ("The knowledge cutoff for
+    // Gemini 4 is March 2026"). Same price, window, inputs, tools and thinking levels as Carbon: "share the same 1M
+    // unified context window, built-in tools, and per-token pricing".
+    {
+      "id": "gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      // The durable standard rate, as on Carbon: the introductory $2.00/$10.00/$0.10 runs through 30 Nov 2026. The same
+      // batch, flex and priority tiers as Carbon. The pricing page also lists an invite-only "Contributor" private
+      // preview tier for Argon ($1.00/$5.00, $0.05 cached), which is not generally available and not carried.
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0 },
+      // Grades are ESTIMATES (no Artificial Analysis key; nothing times Argon). Power 9: Google's model card quotes the
+      // Artificial Analysis Intelligence Index v5.0 as Argon 50 against Claude Fable 5.1 49 (power 9 here) and GPT-6
+      // Astra 57 (power 9), so 9. Epoch AI's independent family grades (index.jsonc): overall 9, reasoning 9, coding 8.
+      // Speed 3: Google labels it "Moderate" (https://aistudio.google.com/docs/latest-model, read 2026-11-12), between
+      // Gemini 3.8 Flash's "Fast" (measured 4) and Carbon's "Deliberate", and Gemini 3.1 Pro measured 3. Replace both
+      // when a measurement arrives.
+      "grades": { "power": 9, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "high",
+        "note": "Google documents thinking levels low, medium and high only (default medium); there is no minimal or off level.",
+      },
+      "releasedAt": "2026-10-13",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, faster than Carbon",
+      "description": "Gemini 4 Argon (GA 13 Oct 2026): Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon at the same price. 1M-token window shared by input, thinking and output, 64K output per response, thinking low, medium or high, function calling, Computer Use, code execution, Google Search and Maps grounding, and text, image, audio, video and PDF input. Caching is implicit only. Standard $4/$20 per 1M in/out, $0.20 cached input (introductory $2/$10 and $0.10 through 30 Nov 2026).",
+      "docs": "https://aistudio.google.com/docs/models/gemini-4-argon",
+    },
     {
       "id": "gemini-3.1-pro-preview",
       "name": "Gemini 3.1 Pro",
@@ -115,8 +231,8 @@
         "note": "Thinking cannot be disabled; high is dynamic.",
       },
       "releasedAt": "2026-02-19",
-      "tagline": "Google's most advanced reasoning model, natively multimodal",
-      "description": "Gemini 3.1 Pro (preview, 19 Feb 2026): Google's most capable model for complex tasks, with a 1M-token context and native multimodal reasoning over text, audio, images, video, PDFs and whole code repositories. 77.1% on ARC-AGI-2 (more than double Gemini 3 Pro), stronger agentic and coding behaviour, and a new MEDIUM thinking level.",
+      "tagline": "The previous Pro generation, natively multimodal",
+      "description": "Gemini 3.1 Pro (preview, 19 Feb 2026): the previous Pro generation, now below Gemini 4 Carbon and Argon and the cheaper tier at $2.50/$15 per 1M in/out against their $4/$20. A 1M-token context and native multimodal reasoning over text, audio, images, video, PDFs and whole code repositories. 77.1% on ARC-AGI-2 (more than double Gemini 3 Pro), stronger agentic and coding behaviour, and a new MEDIUM thinking level.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview",
     },
     {
@@ -294,6 +410,35 @@
       "tagline": "Fast, high-volume image generation and editing",
       "description": "Gemini 3.1 Flash Image, a.k.a. Nano Banana 2 (GA 28 May 2026): high-quality image generation and conversational editing optimized for speed and volume. An image-generation specialist -- it does not chat and cannot drive agent loops.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image",
+    },
+    // Nano Banana 2.1, GA 2026-10-06 (changelog, read 2026-11-12): "An update to Nano Banana 2", for which Google
+    // announced the same day that gemini-3.1-flash-image "is deprecated (no shutdown date announced)". Model page
+    // (https://aistudio.google.com/docs/models/gemini-nano-banana-2.1, read 2026-11-12): inputs "Text, Image, Video, and
+    // PDF", output "Image and Text", input limit 131,072, output limit 32,768, thinking levels minimal, medium (default)
+    // and high, image sizes 1K (default), 2K and 4K. Pricing page: $1.50 per 1M input tokens, $7.50 text and thinking
+    // output and $30.00 image output ($0.0336 per 1K image, $0.0504 per 2K, $0.113 per 4K); Nano Banana 2 is $0.50,
+    // $3 and $60 ($0.067 per 1K image). Display-only like the other image rows, so no price is carried. It sits AFTER
+    // gemini-3.1-flash-image, because the image provider takes the first image row as its default and moving that is
+    // the operator's call; Nano Banana 2 is not superseded either (it is cheaper per token, dearer per image). Not
+    // probed: the image provider has not generated with this id.
+    {
+      "id": "gemini-nano-banana-2.1",
+      "name": "Gemini Nano Banana 2.1",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 131072,
+      "maxTokens": 32768,
+      "tokenizerFamily": "google",
+      "capabilities": { "agentic": "limited", "image": "native", "chat": "unsupported", "tool-use": "unsupported" },
+      "effort": {
+        "levels": ["minimal", "medium", "high"],
+        "native": "medium",
+        "default": "medium",
+      },
+      "releasedAt": "2026-10-06",
+      "tagline": "Higher-quality image generation and editing at Flash speed",
+      "description": "Gemini Nano Banana 2.1 (GA 6 Oct 2026): the update to Nano Banana 2, for fast image generation and conversational editing with better visual quality, prompt adherence, multi-turn character consistency and text rendering, at 1K, 2K and 4K, up to 14 reference images and grounding with Google Web and Image Search. Google names it the replacement for Nano Banana 2. An image-generation specialist: it does not chat or drive agent loops.",
+      "docs": "https://aistudio.google.com/docs/models/gemini-nano-banana-2.1",
     },
     {
       "id": "gemini-3.1-flash-lite-image",

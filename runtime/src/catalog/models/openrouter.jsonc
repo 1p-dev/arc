@@ -324,6 +324,73 @@
       "description": "Gemini 3.8 Flash through OpenRouter: Google's current Flash model for agentic and coding work, with a 1M-token context, 65K output and vision. $1.50/$7.50 per 1M tokens at Google's list price; OpenRouter currently shows a temporary 50% discount.",
       "docs": "https://openrouter.ai/google/gemini-3.8-flash",
     },
+    // Closed: Google's endpoints (https://openrouter.ai/api/v1/models and .../models/google/gemini-4-carbon/endpoints,
+    // read 2026-11-12). OpenRouter lists $2/$10 with a 0.5 `discount` on every Google endpoint, a promotion that is
+    // Google's introductory price (through 30 Nov 2026); the row carries the durable rate, $4/$20 and $0.20 cache
+    // reads, which is also Google's own list price (google.jsonc). Cache writes: OpenRouter lists $0.1875 at the
+    // discount, so $0.375 durable (Google itself bills no cache write: its caching is implicit only). The endpoints'
+    // output caps run from 32,768 (Google AI Studio's default endpoint) to 943,718 (long decode); the row carries
+    // Google's 65,536 synchronous cap. Reasoning is mandatory, with efforts high, medium and low and medium the
+    // default. OpenRouter also lists `google/gemini-4-carbon:batch`, left out like the other `:batch` variants.
+    {
+      "id": "google/gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0.375 },
+      // Estimates, as google.jsonc records them (no Artificial Analysis key; nothing times Carbon on any host).
+      "grades": { "power": 10, "speed": 2, "speedBasis": "estimate" },
+      "tokenizerFamily": "openrouter-google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter.",
+      },
+      // Gemini 4 Carbon's public release, as google.jsonc records it.
+      "releasedAt": "2026-11-10",
+      // "The knowledge cutoff for Gemini 4 Carbon is March 2026" (deepmind.google/models/model-cards/gemini-4-carbon/)
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, through OpenRouter",
+      "description": "Gemini 4 Carbon through OpenRouter: Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work, scientific reasoning and cybersecurity defence, with a 1M-token window shared by input, thinking and output, 64K output and vision. It spends more thinking tokens per turn than Gemini 4 Argon. $4/$20 per 1M tokens at Google's list price; OpenRouter currently shows a temporary 50% discount, Google's introductory price, through 30 Nov 2026.",
+      "docs": "https://openrouter.ai/google/gemini-4-carbon",
+    },
+    // Closed: Google's endpoints, priced as Gemini 4 Carbon above (the same 0.5 `discount`, the same durable $4/$20,
+    // $0.20 cache reads and $0.375 cache writes; .../models/google/gemini-4-argon/endpoints, read 2026-11-12). Same
+    // efforts and caps. OpenRouter's `:batch` variant left out.
+    {
+      "id": "google/gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 0.375 },
+      // Estimates, as google.jsonc records them.
+      "grades": { "power": 9, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "openrouter-google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter.",
+      },
+      // Gemini 4 Argon's public release, as google.jsonc records it.
+      "releasedAt": "2026-10-13",
+      // "The knowledge cutoff for Gemini 4 is March 2026" (deepmind.google/models/model-cards/gemini-4-argon/)
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, through OpenRouter",
+      "description": "Gemini 4 Argon through OpenRouter: Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon at the same price. A 1M-token window shared by input, thinking and output, 64K output and vision. $4/$20 per 1M tokens at Google's list price; OpenRouter currently shows a temporary 50% discount, Google's introductory price, through 30 Nov 2026.",
+      "docs": "https://openrouter.ai/google/gemini-4-argon",
+    },
     // Closed: xAI is its only provider on OpenRouter. The extension applies the xAI wire compat to every `x-ai/`
     // model. Reasoning is mandatory.
     {
@@ -553,6 +620,25 @@
       "tagline": "Fast image generation and editing, through OpenRouter",
       "description": "Gemini 3.1 Flash Image (Nano Banana 2) through OpenRouter: Google's fast image generation and editing model. An image-generation specialist; it does not chat.",
       "docs": "https://openrouter.ai/google/gemini-3.1-flash-image",
+    },
+    // Nano Banana 2.1 (https://openrouter.ai/api/v1/models, read 2026-11-12: 65,536 context, text and image input, image
+    // and text output, $1.50 input, $7.50 text output, $30 image output). After Nano Banana 2, so the default image
+    // model does not move.
+    {
+      "id": "google/gemini-nano-banana-2.1",
+      "name": "Gemini Nano Banana 2.1",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 65536,
+      "maxTokens": 32768,
+      "tokenizerFamily": "openrouter-google",
+      "capabilities": { "agentic": "limited", "image": "native", "chat": "unsupported", "tool-use": "unsupported" },
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      // As google.jsonc records it.
+      "releasedAt": "2026-10-06",
+      "tagline": "Higher-quality image generation and editing, through OpenRouter",
+      "description": "Gemini Nano Banana 2.1 through OpenRouter: Google's update to Nano Banana 2, for fast image generation and editing with better visual quality and text rendering. An image-generation specialist; it does not chat.",
+      "docs": "https://openrouter.ai/google/gemini-nano-banana-2.1",
     },
     {
       "id": "google/gemini-3.1-flash-lite-image",

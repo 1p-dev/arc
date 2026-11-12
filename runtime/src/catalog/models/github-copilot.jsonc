@@ -413,6 +413,75 @@
       "tagline": "Google's newest Flash, on your Copilot plan",
       "description": "Gemini 3.8 Flash on GitHub Copilot: Google's newest Flash generation, for fast answers and long-horizon agents. Draws your plan's AI credits at $0.75/$3.75 per 1M tokens in/out, a promotional rate through 31 December 2026.",
     },
+    // Models page (https://docs.github.com/en/copilot/reference/ai-models/supported-models, read 2026-11-12): GA, Google.
+    // Not in the configurable-reasoning table. Rates page (.../copilot-billing/models-and-pricing, read 2026-11-12):
+    // category Powerful, Default tier, $2.00 in, $0.10 cached, $10.00 out, "promotional pricing ... until December 1,
+    // 2026", and for Carbon alone: "Starting December 1, 2026, pricing is $4.00 per 1M input tokens, $0.20 per 1M cached
+    // input tokens" and $20.00 output (Argon's note gives no later rate; Google's own price for it is the same $4/$20).
+    // Id gemini-4-carbon: unconfirmed, no Copilot account to verify (the Copilot CLI changelog writes "Gemini 4 Argon"
+    // in prose and no id for either).
+    {
+      "id": "gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      // GitHub's promotional rate, "until December 1, 2026" (rates page, read 2026-11-12). Revisit on 2026-12-01 and carry
+      // the standard rate GitHub publishes in its place: $4.00 in, $0.20 cached, $20.00 out.
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 0 },
+      // Estimates, as google.jsonc records them (no Artificial Analysis key; nothing times Carbon on any host); no
+      // allowance point: the timing is borrowed from another host.
+      "grades": { "power": 10, "speed": 2, "speedBasis": "estimate" },
+      "tokenizerFamily": "google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet.",
+      },
+      "releasedAt": "2026-11-10",
+      // "The knowledge cutoff for Gemini 4 Carbon is March 2026" (deepmind.google/models/model-cards/gemini-4-carbon/)
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, on your Copilot plan",
+      "description": "Gemini 4 Carbon on GitHub Copilot: Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work and scientific reasoning. It spends more thinking tokens per turn than Gemini 4 Argon. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, a promotional rate until 1 December 2026, then $4/$20.",
+    },
+    // Models page: GA, Google. Rates page: Powerful, Default tier, $2.00 in, $0.10 cached, $10.00 out, "promotional
+    // pricing ... until December 1, 2026"; GitHub states no rate for after that. Id gemini-4-argon: unconfirmed, no
+    // Copilot account to verify.
+    {
+      "id": "gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      // GitHub's promotional rate, "until December 1, 2026" (rates page, read 2026-11-12). Revisit on 2026-12-01 and carry
+      // the standard rate GitHub publishes in its place (Google's own is $4/$20, $0.20 cached).
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 0 },
+      // Estimates, as google.jsonc records them; no allowance point: the timing is borrowed from another host.
+      "grades": { "power": 9, "speed": 3, "speedBasis": "estimate" },
+      "tokenizerFamily": "google-gemini-4",
+      "capabilities": { "agentic": "native", "coding": "native", "tool-use": "native" },
+      "effort": {
+        "levels": ["adaptive"],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet.",
+      },
+      "releasedAt": "2026-10-13",
+      // "The knowledge cutoff for Gemini 4 is March 2026" (deepmind.google/models/model-cards/gemini-4-argon/)
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, on your Copilot plan",
+      "description": "Gemini 4 Argon on GitHub Copilot: Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, a promotional rate until 1 December 2026.",
+    },
     // Models page: GA. Not in the configurable-reasoning table. Rates (up to 200K input): $2 in, $0.50 cached, $6 out;
     // above 200K $4/$12. Task guide: "Agentic coding and complex, multistep workflows". Id grok-4.7: unconfirmed, no
     // Copilot account to verify.

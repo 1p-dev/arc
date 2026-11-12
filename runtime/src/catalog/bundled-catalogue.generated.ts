@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 204,
-  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
+  "revision": 205,
+  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Gemini 4 Carbon** and **Gemini 4 Argon**, on Google, OpenRouter, Vercel AI Gateway, OpenCode Zen and GitHub Copilot.\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Gemini Nano Banana 2.1**, an image model, on Google and OpenRouter.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
     {
@@ -42,8 +42,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google",
-      "sha256": "dc6765fdb20f0592e0cf99a2e1cef142b231f2c60c7ec15200a61a93e00106fc",
-      "url": "google.dc6765fdb20f0592.json"
+      "sha256": "f5734da90dc92764e382c97b71f59e782be3636ef48b7737a3a754b5bbefaf43",
+      "url": "google.f5734da90dc92764.json"
     },
     {
       "id": "cloud-ollama",
@@ -127,8 +127,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "89f8601ef5d14f06995c65eb6e5c71e6fadec49a7a335e01e99f28ab7eab6b9c",
-      "url": "openrouter.89f8601ef5d14f06.json"
+      "sha256": "1b6348c3f20fb708bf5d92f418444b0280fb9e25732fa9da402bc97ae2a1c527",
+      "url": "openrouter.1b6348c3f20fb708.json"
     },
     {
       "id": "anthropic-vertex",
@@ -142,8 +142,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "d5bca18f53cf73f00b74023a9f66f58ba191c9cb4f9d639ff660688fbb2a2f93",
-      "url": "vercel-ai-gateway.d5bca18f53cf73f0.json"
+      "sha256": "52e671c001b8ab23dd1fa145bf515c276bdf90bf357e480de2e2566d6b581462",
+      "url": "vercel-ai-gateway.52e671c001b8ab23.json"
     },
     {
       "id": "minimax",
@@ -162,8 +162,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "opencode",
-      "sha256": "673b35d9fce58721f975e0fa631150371309077e6e65f5918ae7dd6ed2ff1531",
-      "url": "opencode.673b35d9fce58721.json"
+      "sha256": "5b19ee305a3dddb051317dab61b729ba5dfd810d41f4694c076a13da59e3f606",
+      "url": "opencode.5b19ee305a3dddb0.json"
     },
     {
       "id": "opencode-go",
@@ -177,8 +177,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "d6bec27195a08c963e9c15cc9f5ef83a10bbf377f60c0e857fcda9377f0b31c1",
-      "url": "github-copilot.d6bec27195a08c96.json"
+      "sha256": "cb275107fea7bde2461cfc199270959d902e8def04509c932f5c653544bfb759",
+      "url": "github-copilot.cb275107fea7bde2.json"
     },
     {
       "id": "amazon-bedrock",
@@ -574,6 +574,25 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       },
       "evidence": "independent",
       "reference": "google/gemini-3.8-flash"
+    },
+    "gemini-4-argon": {
+      "name": "Gemini 4 Argon",
+      "grades": {
+        "overall": 9,
+        "reasoning": 9,
+        "coding": 8
+      },
+      "evidence": "independent",
+      "reference": "google/gemini-4-argon"
+    },
+    "gemini-4-carbon": {
+      "name": "Gemini 4 Carbon",
+      "grades": {
+        "overall": 10,
+        "reasoning": 10
+      },
+      "evidence": "independent",
+      "reference": "google/gemini-4-carbon"
     },
     "gemma-4-31b": {
       "name": "Gemma 4 31B",
@@ -3101,15 +3120,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   google: `{
   "provider": "google",
   "links": {
-    "models": "https://ai.google.dev/gemini-api/docs/models",
-    "pricing": "https://ai.google.dev/gemini-api/docs/pricing",
-    "deprecations": "https://ai.google.dev/gemini-api/docs/deprecations",
-    "changelog": "https://ai.google.dev/gemini-api/docs/changelog",
-    "docs": "https://ai.google.dev/api",
+    "models": "https://aistudio.google.com/docs/models",
+    "pricing": "https://aistudio.google.com/docs/pricing",
+    "deprecations": "https://aistudio.google.com/docs/deprecations",
+    "changelog": "https://aistudio.google.com/docs/changelog",
+    "docs": "https://aistudio.google.com/api-reference",
     "status": "https://aistudio.google.com/status",
     "keys": "https://aistudio.google.com/apikey",
-    "terms": "https://ai.google.dev/gemini-api/terms",
-    "dataUse": "https://ai.google.dev/gemini-api/terms#data-use-unpaid",
+    "terms": "https://aistudio.google.com/docs/terms",
+    "dataUse": "https://aistudio.google.com/docs/terms#data-use-unpaid",
     "modelsEndpoint": {
       "url": "https://generativelanguage.googleapis.com/v1beta/models",
       "auth": "key"
@@ -3176,6 +3195,100 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash"
     },
     {
+      "id": "gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 10,
+        "speed": 2,
+        "speedBasis": "estimate",
+        "cost": 8
+      },
+      "tokenizerFamily": "google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Google documents thinking levels low, medium and high only (default medium); there is no minimal or off level."
+      },
+      "releasedAt": "2026-11-10",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, for sustained agentic coding",
+      "description": "Gemini 4 Carbon (GA 10 Nov 2026): Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work, scientific reasoning and cybersecurity defence. It spends more thinking tokens per turn than Gemini 4 Argon to explore and verify its work, so it is the slower, token-hungrier of the two. 1M-token window shared by input, thinking and output, 64K output per response, thinking low, medium or high, function calling, Computer Use, code execution, Google Search and Maps grounding, and text, image, audio, video and PDF input. Caching is implicit only. Standard $4/$20 per 1M in/out, $0.20 cached input (introductory $2/$10 and $0.10 through 30 Nov 2026).",
+      "docs": "https://aistudio.google.com/docs/models/gemini-4-carbon"
+    },
+    {
+      "id": "gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 9,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 8
+      },
+      "tokenizerFamily": "google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Google documents thinking levels low, medium and high only (default medium); there is no minimal or off level."
+      },
+      "releasedAt": "2026-10-13",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, faster than Carbon",
+      "description": "Gemini 4 Argon (GA 13 Oct 2026): Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon at the same price. 1M-token window shared by input, thinking and output, 64K output per response, thinking low, medium or high, function calling, Computer Use, code execution, Google Search and Maps grounding, and text, image, audio, video and PDF input. Caching is implicit only. Standard $4/$20 per 1M in/out, $0.20 cached input (introductory $2/$10 and $0.10 through 30 Nov 2026).",
+      "docs": "https://aistudio.google.com/docs/models/gemini-4-argon"
+    },
+    {
       "id": "gemini-3.1-pro-preview",
       "name": "Gemini 3.1 Pro",
       "family": "gemini-3.1-pro",
@@ -3219,8 +3332,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinking cannot be disabled; high is dynamic."
       },
       "releasedAt": "2026-02-19",
-      "tagline": "Google's most advanced reasoning model, natively multimodal",
-      "description": "Gemini 3.1 Pro (preview, 19 Feb 2026): Google's most capable model for complex tasks, with a 1M-token context and native multimodal reasoning over text, audio, images, video, PDFs and whole code repositories. 77.1% on ARC-AGI-2 (more than double Gemini 3 Pro), stronger agentic and coding behaviour, and a new MEDIUM thinking level.",
+      "tagline": "The previous Pro generation, natively multimodal",
+      "description": "Gemini 3.1 Pro (preview, 19 Feb 2026): the previous Pro generation, now below Gemini 4 Carbon and Argon and the cheaper tier at $2.50/$15 per 1M in/out against their $4/$20. A 1M-token context and native multimodal reasoning over text, audio, images, video, PDFs and whole code repositories. 77.1% on ARC-AGI-2 (more than double Gemini 3 Pro), stronger agentic and coding behaviour, and a new MEDIUM thinking level.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview"
     },
     {
@@ -3491,6 +3604,38 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "tagline": "Fast, high-volume image generation and editing",
       "description": "Gemini 3.1 Flash Image, a.k.a. Nano Banana 2 (GA 28 May 2026): high-quality image generation and conversational editing optimized for speed and volume. An image-generation specialist -- it does not chat and cannot drive agent loops.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image"
+    },
+    {
+      "id": "gemini-nano-banana-2.1",
+      "name": "Gemini Nano Banana 2.1",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 131072,
+      "maxTokens": 32768,
+      "tokenizerFamily": "google",
+      "capabilities": {
+        "agentic": "limited",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "minimal",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "medium"
+      },
+      "releasedAt": "2026-10-06",
+      "tagline": "Higher-quality image generation and editing at Flash speed",
+      "description": "Gemini Nano Banana 2.1 (GA 6 Oct 2026): the update to Nano Banana 2, for fast image generation and conversational editing with better visual quality, prompt adherence, multi-turn character consistency and text rendering, at 1K, 2K and 4K, up to 14 reference images and grounding with Google Web and Image Search. Google names it the replacement for Nano Banana 2. An image-generation specialist: it does not chat or drive agent loops.",
+      "docs": "https://aistudio.google.com/docs/models/gemini-nano-banana-2.1"
     },
     {
       "id": "gemini-3.1-flash-lite-image",
@@ -8093,6 +8238,98 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "docs": "https://openrouter.ai/google/gemini-3.8-flash"
     },
     {
+      "id": "google/gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 0.375
+      },
+      "grades": {
+        "power": 10,
+        "speed": 2,
+        "speedBasis": "estimate",
+        "cost": 8
+      },
+      "tokenizerFamily": "openrouter-google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter."
+      },
+      "releasedAt": "2026-11-10",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, through OpenRouter",
+      "description": "Gemini 4 Carbon through OpenRouter: Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work, scientific reasoning and cybersecurity defence, with a 1M-token window shared by input, thinking and output, 64K output and vision. It spends more thinking tokens per turn than Gemini 4 Argon. $4/$20 per 1M tokens at Google's list price; OpenRouter currently shows a temporary 50% discount, Google's introductory price, through 30 Nov 2026.",
+      "docs": "https://openrouter.ai/google/gemini-4-carbon"
+    },
+    {
+      "id": "google/gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 0.375
+      },
+      "grades": {
+        "power": 9,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 8
+      },
+      "tokenizerFamily": "openrouter-google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter."
+      },
+      "releasedAt": "2026-10-13",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, through OpenRouter",
+      "description": "Gemini 4 Argon through OpenRouter: Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon at the same price. A 1M-token window shared by input, thinking and output, 64K output and vision. $4/$20 per 1M tokens at Google's list price; OpenRouter currently shows a temporary 50% discount, Google's introductory price, through 30 Nov 2026.",
+      "docs": "https://openrouter.ai/google/gemini-4-argon"
+    },
+    {
       "id": "x-ai/grok-4.7",
       "name": "Grok 4.7",
       "family": "grok-4.7",
@@ -8449,6 +8686,35 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "tagline": "Fast image generation and editing, through OpenRouter",
       "description": "Gemini 3.1 Flash Image (Nano Banana 2) through OpenRouter: Google's fast image generation and editing model. An image-generation specialist; it does not chat.",
       "docs": "https://openrouter.ai/google/gemini-3.1-flash-image"
+    },
+    {
+      "id": "google/gemini-nano-banana-2.1",
+      "name": "Gemini Nano Banana 2.1",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 65536,
+      "maxTokens": 32768,
+      "tokenizerFamily": "openrouter-google",
+      "capabilities": {
+        "agentic": "limited",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-10-06",
+      "tagline": "Higher-quality image generation and editing, through OpenRouter",
+      "description": "Gemini Nano Banana 2.1 through OpenRouter: Google's update to Nano Banana 2, for fast image generation and editing with better visual quality and text rendering. An image-generation specialist; it does not chat.",
+      "docs": "https://openrouter.ai/google/gemini-nano-banana-2.1"
     },
     {
       "id": "google/gemini-3.1-flash-lite-image",
@@ -9930,6 +10196,98 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "docs": "https://vercel.com/ai-gateway/models/gemini-3.8-flash"
     },
     {
+      "id": "google/gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 10,
+        "speed": 2,
+        "speedBasis": "estimate",
+        "cost": 8
+      },
+      "tokenizerFamily": "vercel-google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; effort is low, medium or high on Vercel."
+      },
+      "releasedAt": "2026-11-10",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, through Vercel",
+      "description": "Gemini 4 Carbon through Vercel AI Gateway: Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work, scientific reasoning and cybersecurity defence, with a 1M-token window shared by input, thinking and output, 64K output and vision. It spends more thinking tokens per turn than Gemini 4 Argon. $4/$20 per 1M tokens at Google's standard price; Google's introductory price, half that, runs through 30 Nov 2026.",
+      "docs": "https://vercel.com/ai-gateway/models/gemini-4-carbon"
+    },
+    {
+      "id": "google/gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 9,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 8
+      },
+      "tokenizerFamily": "vercel-google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; effort is low, medium or high on Vercel."
+      },
+      "releasedAt": "2026-10-13",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, through Vercel",
+      "description": "Gemini 4 Argon through Vercel AI Gateway: Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon at the same price. A 1M-token window shared by input, thinking and output, 64K output and vision. $4/$20 per 1M tokens at Google's standard price; Google's introductory price, half that, runs through 30 Nov 2026.",
+      "docs": "https://vercel.com/ai-gateway/models/gemini-4-argon"
+    },
+    {
       "id": "moonshotai/kimi-k3",
       "name": "Kimi K3",
       "family": "kimi-k3",
@@ -11182,6 +11540,96 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "releasedAt": "2026-09-02",
       "tagline": "Google's current Gemini Flash, through Zen",
       "description": "Gemini 3.8 Flash through OpenCode Zen: Google's current Flash model for agentic and coding work, with a 1M-token context, 64K output, vision and PDF input. $1.50/$7.50 per 1M tokens, $0.15 cache reads."
+    },
+    {
+      "id": "gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 10,
+        "speed": 2,
+        "speedBasis": "estimate",
+        "cost": 8
+      },
+      "tokenizerFamily": "opencode-google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high"
+      },
+      "releasedAt": "2026-11-10",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, through Zen",
+      "description": "Gemini 4 Carbon through OpenCode Zen: Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work, scientific reasoning and cybersecurity defence, with a 1M-token window shared by input, thinking and output, 64K output, vision and PDF input. It spends more thinking tokens per turn than Gemini 4 Argon. $4/$20 per 1M tokens, $0.20 cache reads; Zen shows Google's introductory half price ($2/$10) through 30 Nov 2026."
+    },
+    {
+      "id": "gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "google-generative-ai",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 65536,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 9,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 8
+      },
+      "tokenizerFamily": "opencode-google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high"
+      },
+      "releasedAt": "2026-10-13",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, through Zen",
+      "description": "Gemini 4 Argon through OpenCode Zen: Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon at the same price. A 1M-token window shared by input, thinking and output, 64K output, vision and PDF input. $4/$20 per 1M tokens, $0.20 cache reads; Zen shows Google's introductory half price ($2/$10) through 30 Nov 2026."
     },
     {
       "id": "kimi-k3",
@@ -12502,6 +12950,94 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "releasedAt": "2026-09-02",
       "tagline": "Google's newest Flash, on your Copilot plan",
       "description": "Gemini 3.8 Flash on GitHub Copilot: Google's newest Flash generation, for fast answers and long-horizon agents. Draws your plan's AI credits at $0.75/$3.75 per 1M tokens in/out, a promotional rate through 31 December 2026."
+    },
+    {
+      "id": "gemini-4-carbon",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini-4-carbon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 10,
+        "speed": 2,
+        "speedBasis": "estimate",
+        "cost": 7
+      },
+      "tokenizerFamily": "google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet."
+      },
+      "releasedAt": "2026-11-10",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Google's strongest reasoning model, on your Copilot plan",
+      "description": "Gemini 4 Carbon on GitHub Copilot: Google's strongest reasoning model, for sustained agentic coding, multimodal knowledge work and scientific reasoning. It spends more thinking tokens per turn than Gemini 4 Argon. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, a promotional rate until 1 December 2026, then $4/$20."
+    },
+    {
+      "id": "gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "family": "gemini-4-argon",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 9,
+        "speed": 3,
+        "speedBasis": "estimate",
+        "cost": 7
+      },
+      "tokenizerFamily": "google-gemini-4",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "tool-use": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks at Copilot's default; this endpoint's reasoning setting is not wired yet."
+      },
+      "releasedAt": "2026-10-13",
+      "knowledgeCutoff": "2026-03",
+      "tagline": "Efficient Gemini 4 frontier reasoning, on your Copilot plan",
+      "description": "Gemini 4 Argon on GitHub Copilot: Google's efficient Gemini 4 frontier reasoning model, for complex coding, agentic, maths and science work, with faster responses and fewer thinking tokens per turn than Gemini 4 Carbon. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, a promotional rate until 1 December 2026."
     },
     {
       "id": "grok-4.7",

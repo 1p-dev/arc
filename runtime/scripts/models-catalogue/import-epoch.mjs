@@ -96,6 +96,8 @@ export const FAMILY_EPOCH_NAMES = {
   "gemini-3.1-pro": "Gemini 3.1 Pro",
   "gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
   "gemini-3.8-flash": "Gemini 3.8 Flash",
+  "gemini-4-argon": "Gemini 4 Argon",
+  "gemini-4-carbon": "Gemini 4 Carbon",
   "gemma-4-31b": "Gemma 4 31B IT",
   "grok-4.20-reasoning": "Grok 4.20",
   "grok-4.7": "Grok 4.7",
