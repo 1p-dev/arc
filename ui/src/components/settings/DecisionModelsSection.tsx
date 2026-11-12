@@ -1,9 +1,12 @@
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
+import { resolveProviderFamily } from "@/components/modelProviders";
 import { useGateway } from "@/gateway/hooks";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import { ModelChoiceList, type ModelChoicePick } from "@/components/settings/model-lists/ModelChoiceList";
+import { testDecisionModel } from "@/components/settings/model-lists/decision-model-test";
+import { ModelTestLine, type ModelTestState } from "@/components/settings/model-lists/ModelTestLine";
 import {
   choiceKey,
   patchConfig,
@@ -23,11 +26,19 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 // (`provider/model`); Automatic clears it, so the judge takes the catalogue's
 // leading decision model of the first usable provider. The judge reads the
 // pick only while its provider is connected and switched on.
+//
+// Each card carries a Test button: one real yes-or-no question to that model
+// through the judge's own path (`judge.probe`), answered with the reply and the
+// time, or the reason it could not answer. A test writes nothing and does not
+// choose the model.
 
 const NEEDS_PROVIDER = "Needs a decision model provider connected under Admin > Providers.";
 // Automatic takes the first usable provider's default; a provider whose models are all offered only by choice has none.
 const AUTOMATIC_HAS_NONE =
   "Automatic has no decision model provider to use. Pick a model below to use it, or connect a decision model provider under Admin > Providers.";
+
+// A provider that cannot be picked cannot be tested: the judge refuses it, so the button says why.
+const NOT_USABLE = "This provider can't be used right now.";
 
 const DECISION_ASSIST_DEF = defineAssist({
   id: "settings-decision-models",
@@ -36,12 +47,14 @@ const DECISION_ASSIST_DEF = defineAssist({
     level: "partial",
     notes:
       "The assistant calls decision models with the decide tool and can explain them; choosing the installation's " +
-      "decision model on this page is the operator's pick (one config setting).",
+      "decision model on this page is the operator's pick (one config setting), and Test checks that a model " +
+      "answers right now.",
   },
   summary:
     "Admin → Decision Models: the model the decide tool answers typed questions with when a call names " +
     "none, a group per decision model provider, or Automatic (the catalogue's lead). Providers not connected are " +
-    "greyed out with the reason. A call that pins a model still wins.",
+    "greyed out with the reason. A call that pins a model still wins. Each model has a Test button that sends it " +
+    "one real question and shows the reply and the time, or why it could not answer.",
   skills: ["ui-decision-models"],
   panel: {
     autoOpen: true,
@@ -65,6 +78,8 @@ export function DecisionModelsSection() {
   const gw = useGateway();
   const { purposes, loading, error, refresh } = useModelPurposes();
   const [saving, setSaving] = useState<string | null>(null);
+  // Each card's last Test, by `provider/model`.
+  const [tests, setTests] = useState<Record<string, ModelTestState>>({});
   const answer = purposes?.purposes.judgement;
   const groups = useMemo(() => {
     const all = purposeGroups(answer);
@@ -89,6 +104,16 @@ export function DecisionModelsSection() {
       }
     },
     [gw, refresh],
+  );
+
+  const test = useCallback(
+    async (pick: ModelChoicePick) => {
+      const ref = choiceKey(pick.group.provider, pick.row.id);
+      setTests((prev) => ({ ...prev, [ref]: { status: "testing" } }));
+      const outcome = await testDecisionModel(gw, pick.group.provider, pick.row.id);
+      setTests((prev) => ({ ...prev, [ref]: outcome }));
+    },
+    [gw],
   );
 
   if (loading && !purposes) {
@@ -149,6 +174,17 @@ export function DecisionModelsSection() {
         onPick={(pick) => void apply(pick)}
         saving={saving}
         empty={<>{NEEDS_PROVIDER}</>}
+        renderFooter={(pick) => {
+          const title = pick.group.label ?? resolveProviderFamily(pick.group.provider).label;
+          return (
+            <ModelTestLine
+              label={`Test ${pick.row.name}, ${title}`}
+              state={tests[choiceKey(pick.group.provider, pick.row.id)]}
+              disabledReason={pick.group.usable ? undefined : (pick.group.unusableText ?? NOT_USABLE)}
+              onTest={() => void test(pick)}
+            />
+          );
+        }}
       />
     </section>
   );

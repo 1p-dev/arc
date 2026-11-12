@@ -21,6 +21,8 @@ const state = vi.hoisted(() => ({
     onStatus: vi.fn(() => () => {}),
   },
   purposes: null as unknown,
+  // What `judge.probe` answers: the page's Test button.
+  probe: null as unknown,
 }));
 
 vi.mock("@/gateway/store", async () => {
@@ -60,6 +62,7 @@ function renderPage() {
 
 beforeEach(() => {
   state.purposes = fixtureModelPurposes();
+  state.probe = { ok: false, error: { message: "unexpected probe" } };
   state.gateway.request.mockReset().mockImplementation(async (method: string) => {
     switch (method) {
       case "models.purposes":
@@ -68,6 +71,8 @@ beforeEach(() => {
         return { ok: true, payload: { hash: "hash-1", config: {} } };
       case "config.patch":
         return { ok: true, payload: { ok: true } };
+      case "judge.probe":
+        return state.probe;
       default:
         return { ok: false, error: { message: `unexpected ${method}` } };
     }
@@ -189,5 +194,91 @@ describe("Admin > Decision Models", () => {
     await waitFor(() =>
       expect(screen.getByText("Needs a decision model provider connected under Admin > Providers.")).toBeTruthy(),
     );
+  });
+  describe("Test button", () => {
+    function testButtons(list: HTMLElement): HTMLButtonElement[] {
+      return within(list).getAllByRole("button", { name: /^Test / }) as HTMLButtonElement[];
+    }
+
+    it("puts a Test button beside each model card, outside the card's own button", async () => {
+      const provider = judgement();
+      renderPage();
+      const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
+      expect(testButtons(list)).toHaveLength(provider.rows.length);
+      for (const row of provider.rows) {
+        const card = cardFor(list, provider.provider, row.id);
+        expect(card.querySelector("button")).toBeNull();
+        expect(within(card.parentElement as HTMLElement).getByRole("button", { name: new RegExp(`^Test ${row.name},`) })).toBeTruthy();
+      }
+    });
+
+    it("sends one probe for the model and shows its time and its answer, without choosing it", async () => {
+      const provider = judgement();
+      const row = provider.rows[0];
+      state.probe = {
+        ok: true,
+        payload: { result: { ok: true, provider: provider.provider, model: row.id, latencyMs: 212, yes: 0.98 } },
+      };
+      renderPage();
+      const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
+      const card = cardFor(list, provider.provider, row.id);
+      fireEvent.click(within(card.parentElement as HTMLElement).getByRole("button", { name: /^Test / }));
+      await waitFor(() => expect(within(list).getByText(/212ms/)).toBeTruthy());
+      expect(within(list).getByText(/Said yes \(98%\)/)).toBeTruthy();
+      expect(state.gateway.request).toHaveBeenCalledWith("judge.probe", { provider: provider.provider, model: row.id });
+      expect(state.gateway.request.mock.calls.filter(([method]) => method === "judge.probe")).toHaveLength(1);
+      // A test checks a model; it does not pick it.
+      expect(patches()).toEqual([]);
+      expect(card.getAttribute("aria-pressed")).toBe("false");
+      expect(automatic(list).getAttribute("aria-pressed")).toBe("true");
+    });
+
+    it("says why a model failed, in words, with the provider's message", async () => {
+      const provider = judgement();
+      const row = provider.rows[0];
+      state.probe = {
+        ok: true,
+        payload: {
+          result: {
+            ok: false,
+            provider: provider.provider,
+            model: row.id,
+            kind: "auth",
+            message: "Incorrect API key provided.",
+            latencyMs: 88,
+          },
+        },
+      };
+      renderPage();
+      const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
+      const card = cardFor(list, provider.provider, row.id);
+      fireEvent.click(within(card.parentElement as HTMLElement).getByRole("button", { name: /^Test / }));
+      await waitFor(() => expect(within(list).getByText("The key was refused")).toBeTruthy());
+      expect(within(list).getByText(/Incorrect API key provided\./)).toBeTruthy();
+      expect(within(list).queryByText(/Said yes/)).toBeNull();
+    });
+
+    it("shows a refused call as a failed test, not as a silent button", async () => {
+      state.probe = { ok: false, error: { message: "missing scope: operator.write" } };
+      renderPage();
+      const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
+      fireEvent.click(testButtons(list)[0]);
+      await waitFor(() => expect(within(list).getByText("The test could not run")).toBeTruthy());
+      expect(within(list).getByText(/missing scope: operator\.write/)).toBeTruthy();
+    });
+
+    it("cannot test a provider that is not usable, and says why", async () => {
+      const provider = judgement();
+      Object.assign(provider, { usable: false, reason: "not-connected" });
+      renderPage();
+      const list = await waitFor(() => screen.getByRole("group", { name: "Decision models" }));
+      for (const button of testButtons(list)) {
+        expect(button.disabled).toBe(true);
+        // The reason is the tooltip, on the wrapper: a disabled button takes no pointer events.
+        expect((button.parentElement as HTMLElement).title).toMatch(/Not connected\./);
+      }
+      fireEvent.click(testButtons(list)[0]);
+      expect(state.gateway.request.mock.calls.some(([method]) => method === "judge.probe")).toBe(false);
+    });
   });
 });

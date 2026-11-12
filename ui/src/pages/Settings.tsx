@@ -65,7 +65,7 @@ const SETTINGS_ASSIST = defineAssist({
   },
   summary:
     "Admin: installation configuration as pages under /admin (Site, Maintenance, Providers, Agent " +
-    "Models, Image Models, Embedding Models, Voice Models, Decision Models, Chat Index and Development Testing). The on-screen markers name " +
+    "Models, Decision Models, Image Models, Embedding Models, Voice Models, Chat Index and Development Testing). The on-screen markers name " +
     "the active page. Most settings map to runtime config or dedicated tools.",
   panel: {
     autoOpen: true,

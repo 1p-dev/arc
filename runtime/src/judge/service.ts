@@ -132,7 +132,7 @@ export interface JudgeServiceDeps {
   tokenizerFamily?: (provider: string, model: string) => string;
 }
 
-function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: string }): JudgeServiceDeps {
+export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: string }): JudgeServiceDeps {
   const readStore = (provider: string) => {
     try {
       return getProvider(provider);
@@ -350,6 +350,12 @@ export type JudgeParams = {
    * with no further call.
    */
   split?: JudgeSplitMode;
+  /**
+   * `false`: make the one attempt and no more, so a failure is the provider's
+   * own answer and not a retry's (the Test button on Decision Models, probe.ts).
+   * Absent: a transient failure is retried inside the deadline.
+   */
+  retries?: false;
 };
 
 export async function judge(
@@ -436,7 +442,7 @@ type JudgeRequestBody = { state: JudgementState; questions: JudgementQuestions }
  */
 async function judgeOn(
   target: JudgementTarget,
-  params: JudgeRequestBody & { signal?: AbortSignal; split?: JudgeSplitMode },
+  params: JudgeRequestBody & { signal?: AbortSignal; split?: JudgeSplitMode; retries?: false },
   deps: JudgeServiceDeps,
   clock: { started: number; deadline: number },
 ): Promise<JudgementResult> {
@@ -458,7 +464,7 @@ async function judgeOn(
     throw new JudgementError("not_connected", `no usable credential for ${target.provider}`);
   }
   const ask = (request: JudgeRequestBody) =>
-    askWithRetries(target, adapter, apiKey, request, params.signal, deps, clock);
+    askWithRetries(target, adapter, apiKey, request, params.signal, deps, clock, params.retries);
   const whole: JudgeRequestBody = { state: params.state, questions: params.questions };
   const family = (deps.tokenizerFamily ?? curatedTokenizerFamily)(target.provider, target.model);
   const budget = (deps.budget ?? judgeBudgetFor)(target.provider);
@@ -522,6 +528,7 @@ async function askWithRetries(
   callerSignal: AbortSignal | undefined,
   deps: JudgeServiceDeps,
   clock: { started: number; deadline: number },
+  retries?: false,
 ): Promise<JudgementAdapterResponse> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
@@ -546,7 +553,7 @@ async function askWithRetries(
       if (callerSignal?.aborted) {
         throw error;
       }
-      const retryable = error instanceof JudgementError && error.kind === "transient";
+      const retryable = retries !== false && error instanceof JudgementError && error.kind === "transient";
       const delay = RETRY_DELAYS_MS[attempt];
       if (!retryable || delay === undefined || deps.now() + delay >= clock.deadline) {
         break;

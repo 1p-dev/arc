@@ -52,6 +52,7 @@ import { foldHandlers } from "./server-methods/fold.js";
 import { healthHandlers } from "./server-methods/health.js";
 import { inboxHandlers } from "./server-methods/inbox.js";
 import { instanceOverviewHandlers } from "./server-methods/instance-overview.js";
+import { judgeProbeHandlers } from "./server-methods/judge-probe.js";
 import { locksHandlers } from "./server-methods/locks.js";
 import { logsHandlers } from "./server-methods/logs.js";
 import { maintenanceTasksHandlers } from "./server-methods/maintenance-tasks.js";
@@ -220,6 +221,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...webHandlers,
   ...modelsHandlers,
   ...modelPurposesHandlers,
+  ...judgeProbeHandlers,
   ...routingHandlers,
   ...onboardHandlers,
   ...platformStatusHandlers,

@@ -197,6 +197,7 @@ const ADVERTISED = [
   // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal").
   "journal.append",
   "journal.query",
+  "judge.probe",
   "last-sentry",
   // The installation's locks (private-repo/1p/plans/arc/sections/06-approvals-secrets-and-locks.md).
   "locks.break",

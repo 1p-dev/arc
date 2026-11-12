@@ -63,10 +63,10 @@ Admin owns everything you configure or supervise about the installation. It is a
 |-------|-------|------------------------|
 | **Providers** | `/admin/providers` | Connect LLM providers (secure key entry / OAuth / CLI / custom endpoint), order them, and turn an individual account off for a while -- or until turned back on -- without signing it out. API keys are stored in the encrypted vault and profiles hold native references. |
 | **Agent Models** | `/admin/models` | The Model Router. Five sub-tabs, each its own route: Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`), Simulate (`/admin/models/simulate`) and Web Search (`/admin/models/web-search`, the model agents search the web with). |
+| **Decision Models** | `/admin/decision-models` | The model the decide tool asks typed questions with, answered with probabilities, when a call names none; or Automatic. Providers not connected are greyed out. |
 | **Image Models** | `/admin/images` | Two tabs, each its own route: Generation (`/admin/images`, the model that creates new images) and Vision (`/admin/images/vision`, the model that describes images agents are sent), separate from the Agent Models chain. Providers not connected are greyed out. |
 | **Embedding Models** | `/admin/embedding-models` | The installation's default embedding model: the model that turns text into embeddings, so text can be compared by meaning. A pick saves at once. `/admin/memory-models` redirects here. |
 | **Voice Models** | `/admin/voice` | Two tabs, each its own route: Models (`/admin/voice`, the installation's voice models for spoken replies, narration, file and live-call transcription and Fast voice, one pick per voice provider) and Health and agents (`/admin/voice/health`, the voice checks and each agent's voice). An agent's own voice is set on its page. |
-| **Decision Models** | `/admin/decision-models` | The model the decide tool asks typed questions with, answered with probabilities, when a call names none; or Automatic. Providers not connected are greyed out. |
 | **LLM Endpoints** | `/admin/endpoints` | Private OpenAI-compatible and Anthropic-compatible endpoints for external apps. The keys they authenticate with are on **API keys**, under Security. |
 
 **Communications**

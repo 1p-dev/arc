@@ -397,6 +397,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A real tool-free model request. Like ordinary dispatch it can update the
     // selected account's success/failure state, so it is not a pure READ.
     "providers.probe",
+    // One real decision-model request (the Test button on Decision Models).
+    // The judge writes no account state, but the call is billed, so it gates
+    // like providers.probe and not as a READ.
+    "judge.probe",
     "node.pending.enqueue",
     // Lifting a provider cooldown is an operational, reversible action (the
     // system re-applies it on the next genuine failure), so it gates like

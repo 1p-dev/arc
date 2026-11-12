@@ -34,6 +34,15 @@ describe("active nav route", () => {
     expect(openGroupForPath(ADMIN_NAV, "/admin/decision-models")).toBe("admin-models");
   });
 
+  it("lists Decision Models straight after Agent Models in the Models group", () => {
+    // Operator, 2026-11-12: the model pages the operator reaches for most come first.
+    const group = ADMIN_NAV.find((node) => node.key === "admin-models");
+    const keys = (group?.children ?? []).map((node) => node.key);
+    expect(keys[0]).toBe("admin-providers");
+    expect(keys.indexOf("admin-decision-models")).toBe(keys.indexOf("admin-agent-models") + 1);
+    expect(keys.indexOf("admin-agent-models")).toBeGreaterThan(-1);
+  });
+
   it("applies the same rule to the main menu", () => {
     expect(activeNavRoute(MAIN_NAV, "/")).toBe("/");
     expect(activeNavRoute(MAIN_NAV, "/agents")).toBe("/agents");
