@@ -3,6 +3,17 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { withAudioFixture, withVideoFixture } from "./runner.test-utils.js";
 import type { AudioTranscriptionRequest, VideoDescriptionRequest } from "./types.js";
 
+// Every provider connected: a transcription or video call takes its key from the
+// provider's connection, through the provider access seam (one-provider-connection, phase 5).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">(),
+  fallback: "ok" as "ok" | "not-connected",
+  calls: [] as Array<{ provider: string }>,
+}));
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+);
+
 const proxyFetchMocks = vi.hoisted(() => {
   const proxyFetch = vi.fn() as unknown as typeof fetch;
   const resolveProxyFetchFromEnv = vi.fn((env: NodeJS.ProcessEnv = process.env) => {

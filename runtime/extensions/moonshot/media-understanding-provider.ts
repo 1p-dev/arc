@@ -1,4 +1,8 @@
-import { curatedRowsForProvider, recommendedModelForProvider } from "player-one/plugin-sdk/curated-models";
+import {
+  curatedDefaultFor,
+  curatedRowsForProvider,
+  recommendedModelForProvider,
+} from "player-one/plugin-sdk/curated-models";
 import {
   describeImageWithModel,
   describeImagesWithModel,
@@ -13,12 +17,19 @@ import {
 export const DEFAULT_MOONSHOT_VIDEO_BASE_URL = "https://api.moonshot.ai/v1";
 
 /**
- * The cheapest curated Moonshot row that accepts image input, read from the
- * catalogue when a video is described, never at import. Media understanding
- * is high-volume, so it wants the cheapest vision tier. Falls back to the
- * recommended row when no row takes images.
+ * The model that describes a video: the row Moonshot's catalogue file marks as
+ * its `video-description` default, else the cheapest curated Moonshot row that
+ * accepts image input, read from the catalogue when a video is described,
+ * never at import. Media understanding is high-volume, so it wants the
+ * cheapest vision tier. Falls back to the recommended row when no row takes
+ * images. Only a marked row puts Moonshot in "auto" for videos (the catalogue's
+ * providers for the job, media-understanding/defaults.ts).
  */
 function defaultMoonshotVideoModel(): string {
+  const marked = curatedDefaultFor("moonshot", "video-description");
+  if (marked) {
+    return marked;
+  }
   const cheapestVision = curatedRowsForProvider("moonshot")
     .filter((row) => row.api && row.input.includes("image"))
     .toSorted((a, b) => (a.cost?.input ?? Number.POSITIVE_INFINITY) - (b.cost?.input ?? Number.POSITIVE_INFINITY))[0];

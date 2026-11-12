@@ -4,9 +4,8 @@ import {
   curatedImageModelIdsForProvider,
 } from "player-one/plugin-sdk/curated-models";
 import type { ImageGenerationProvider, ImageGenerationResolution } from "player-one/plugin-sdk/image-generation";
-import { imageGenerationRefusal } from "player-one/plugin-sdk/image-generation-core";
+import { imageConnection, imageGenerationRefusal } from "player-one/plugin-sdk/image-generation-core";
 import { assertOkOrThrowHttpError, normalizeBaseUrl, postJsonRequest } from "player-one/plugin-sdk/media-understanding";
-import { resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
 import { parseGeminiAuth } from "player-one/plugin-sdk/provider-google";
 
 const IMAGE_GENERATION_RESOLUTIONS: ReadonlySet<string> = new Set<ImageGenerationResolution>(["1K", "2K", "4K"]);
@@ -138,11 +137,6 @@ function describeMissingImage(payload: GoogleGenerateImageResponse): string {
   return details.join("; ");
 }
 
-function resolveGoogleBaseUrl(cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"]): string {
-  const direct = cfg?.models?.providers?.google?.baseUrl?.trim();
-  return direct || DEFAULT_GOOGLE_IMAGE_BASE_URL;
-}
-
 function normalizeGoogleImageModel(model: string | undefined): string {
   const trimmed = model?.trim();
   // A requested image model has had no pin or config pass: a superseded id goes as its successor.
@@ -230,20 +224,13 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
       },
     },
     async generateImage(req) {
-      const auth = await resolveApiKeyForProvider({
-        provider: "google",
-        cfg: req.cfg,
-        agentDir: req.agentDir,
-        store: req.authStore,
-      });
-      if (!auth.apiKey) {
-        throw new Error("Google API key missing");
-      }
-
+      // The Google connection's key and endpoint, resolved by the runtime (plan one-provider-connection, phase 5).
+      const connection = imageConnection(req, DEFAULT_GOOGLE_IMAGE_BASE_URL);
       const model = normalizeGoogleImageModel(req.model);
-      const baseUrl = normalizeBaseUrl(resolveGoogleBaseUrl(req.cfg), DEFAULT_GOOGLE_IMAGE_BASE_URL);
-      const allowPrivate = Boolean(req.cfg?.models?.providers?.google?.baseUrl?.trim());
-      const authHeaders = parseGeminiAuth(auth.apiKey);
+      const baseUrl = normalizeBaseUrl(connection.baseUrl, DEFAULT_GOOGLE_IMAGE_BASE_URL);
+      // Only an endpoint of the connection's own, not Google's public one, may be on a private network.
+      const allowPrivate = baseUrl !== normalizeBaseUrl(undefined, DEFAULT_GOOGLE_IMAGE_BASE_URL);
+      const authHeaders = parseGeminiAuth(connection.apiKey);
       const headers = new Headers(authHeaders.headers);
       const imageConfig = mapSizeToImageConfig(req.size);
       const inputParts = (req.inputImages ?? []).map((image) => ({

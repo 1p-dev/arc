@@ -1,13 +1,30 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { buildProviderRegistry, runCapability } from "./runner.js";
 import { withAudioFixture } from "./runner.test-utils.js";
+
+// The provider access seam, as each case connects it: a transcription call takes
+// its key from the provider's connection only (one-provider-connection, phase 5).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">(),
+  fallback: "not-connected" as const,
+  calls: [] as Array<{ provider: string }>,
+}));
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+);
+
+beforeEach(() => {
+  access.state.clear();
+  access.calls.length = 0;
+  access.state.set("openai", "ok");
+});
 
 // The models come from the real catalogue by purpose: each provider's
 // transcription default, and the ids OpenAI's transcription block supersedes.
@@ -31,17 +48,7 @@ function createOpenAiAudioProvider(
 }
 
 function createOpenAiAudioCfg(extra?: Partial<PlayerOneConfig>): PlayerOneConfig {
-  return {
-    models: {
-      providers: {
-        openai: {
-          apiKey: "test-key",
-          models: [],
-        },
-      },
-    },
-    ...extra,
-  } as unknown as PlayerOneConfig;
+  return { ...extra } as unknown as PlayerOneConfig;
 }
 
 async function runAutoAudioCase(params: {
@@ -68,7 +75,7 @@ async function runAutoAudioCase(params: {
 }
 
 describe("runCapability auto audio entries", () => {
-  it("uses provider keys to auto-enable audio transcription", async () => {
+  it("auto-enables audio transcription on a connected provider", async () => {
     let seenModel: string | undefined;
     const result = await runAutoAudioCase({
       transcribeAudio: async (req) => {
@@ -153,18 +160,21 @@ describe("runCapability auto audio entries", () => {
     }
   });
 
-  it("uses mistral when only mistral key is configured", async () => {
+  it("uses mistral when only mistral is connected, and never an environment or inline key", async () => {
+    access.state.clear();
+    access.state.set("mistral", "ok");
     const isolatedAgentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-audio-agent-"));
     let runResult: Awaited<ReturnType<typeof runCapability>> | undefined;
     try {
       await withEnvAsync(
         {
-          OPENAI_API_KEY: undefined,
+          // A key in the environment for another provider is never used (phase 5).
+          OPENAI_API_KEY: "openai-env-key", // secret-scan-ok: inert fixture
           GROQ_API_KEY: undefined,
-          DEEPGRAM_API_KEY: undefined,
+          DEEPGRAM_API_KEY: "deepgram-env-key", // secret-scan-ok: inert fixture
           GEMINI_API_KEY: undefined,
           GOOGLE_API_KEY: undefined,
-          MISTRAL_API_KEY: "mistral-test-key", // pragma: allowlist secret
+          MISTRAL_API_KEY: undefined,
           PLAYER_ONE_AGENT_DIR: isolatedAgentDir,
           PI_CODING_AGENT_DIR: isolatedAgentDir,
         },
@@ -191,10 +201,8 @@ describe("runCapability auto audio entries", () => {
             const cfg = {
               models: {
                 providers: {
-                  mistral: {
-                    apiKey: "mistral-test-key", // pragma: allowlist secret
-                    models: [],
-                  },
+                  // An inline key is never used either: openai is not connected.
+                  openai: { baseUrl: "https://api.openai.com/v1", apiKey: "openai-inline-key", models: [] }, // secret-scan-ok: inert fixture
                 },
               },
               tools: {
@@ -227,5 +235,6 @@ describe("runCapability auto audio entries", () => {
     expect(runResult.outputs[0]?.provider).toBe("mistral");
     expect(runResult.outputs[0]?.model).toBe(transcriptionDefault("mistral"));
     expect(runResult.outputs[0]?.text).toBe("mistral");
+    expect(access.calls.map((call) => call.provider)).toEqual(["mistral"]);
   });
 });

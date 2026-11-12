@@ -1,4 +1,3 @@
-import * as providerAuth from "player-one/plugin-sdk/provider-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { buildFalImageGenerationProvider } from "./image-generation-provider.js";
@@ -46,11 +45,6 @@ describe("fal image-generation provider", () => {
   });
 
   it("sends a request that names no model to the catalogue's fal image row", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "fal-test-key",
-      source: "env",
-      mode: "api-key",
-    });
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
@@ -65,6 +59,7 @@ describe("fal image-generation provider", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await buildFalImageGenerationProvider().generateImage({
+      connection: { apiKey: "fal-test-key" }, // secret-scan-ok: inert fixture
       provider: "fal",
       model: "",
       prompt: "draw a cat",
@@ -75,11 +70,6 @@ describe("fal image-generation provider", () => {
   });
 
   it("generates image buffers from the fal sync API", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "fal-test-key",
-      source: "env",
-      mode: "api-key",
-    });
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
@@ -103,6 +93,7 @@ describe("fal image-generation provider", () => {
 
     const provider = buildFalImageGenerationProvider();
     const result = await provider.generateImage({
+      connection: { apiKey: "fal-test-key" }, // secret-scan-ok: inert fixture
       provider: "fal",
       model: FAL_MODEL,
       prompt: "draw a cat",
@@ -136,11 +127,6 @@ describe("fal image-generation provider", () => {
   });
 
   it("uses image-to-image endpoint and data-uri input for edits", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "fal-test-key",
-      source: "env",
-      mode: "api-key",
-    });
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
@@ -158,6 +144,7 @@ describe("fal image-generation provider", () => {
 
     const provider = buildFalImageGenerationProvider();
     await provider.generateImage({
+      connection: { apiKey: "fal-test-key" }, // secret-scan-ok: inert fixture
       provider: "fal",
       model: FAL_MODEL,
       prompt: "turn this into a noir poster",
@@ -186,11 +173,6 @@ describe("fal image-generation provider", () => {
   });
 
   it("maps aspect ratio for text generation without forcing a square default", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "fal-test-key",
-      source: "env",
-      mode: "api-key",
-    });
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
@@ -208,6 +190,7 @@ describe("fal image-generation provider", () => {
 
     const provider = buildFalImageGenerationProvider();
     await provider.generateImage({
+      connection: { apiKey: "fal-test-key" }, // secret-scan-ok: inert fixture
       provider: "fal",
       model: FAL_MODEL,
       prompt: "wide cinematic shot",
@@ -228,11 +211,6 @@ describe("fal image-generation provider", () => {
   });
 
   it("combines resolution and aspect ratio for text generation", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "fal-test-key",
-      source: "env",
-      mode: "api-key",
-    });
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
@@ -250,6 +228,7 @@ describe("fal image-generation provider", () => {
 
     const provider = buildFalImageGenerationProvider();
     await provider.generateImage({
+      connection: { apiKey: "fal-test-key" }, // secret-scan-ok: inert fixture
       provider: "fal",
       model: FAL_MODEL,
       prompt: "portrait poster",
@@ -271,15 +250,10 @@ describe("fal image-generation provider", () => {
   });
 
   it("rejects multi-image edit requests for now", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "fal-test-key",
-      source: "env",
-      mode: "api-key",
-    });
-
     const provider = buildFalImageGenerationProvider();
     await expect(
       provider.generateImage({
+        connection: { apiKey: "fal-test-key" }, // secret-scan-ok: inert fixture
         provider: "fal",
         model: FAL_MODEL,
         prompt: "combine these",
@@ -293,15 +267,10 @@ describe("fal image-generation provider", () => {
   });
 
   it("rejects aspect ratio overrides for the current edit endpoint", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "fal-test-key",
-      source: "env",
-      mode: "api-key",
-    });
-
     const provider = buildFalImageGenerationProvider();
     await expect(
       provider.generateImage({
+        connection: { apiKey: "fal-test-key" }, // secret-scan-ok: inert fixture
         provider: "fal",
         model: FAL_MODEL,
         prompt: "make it widescreen",

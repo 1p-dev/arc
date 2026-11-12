@@ -224,6 +224,8 @@ describe("Automatic never picks the avatar model", () => {
       source: "test",
       provider: {
         id: "failing-image",
+        // A stand-in that calls nothing, so it takes no connection.
+        auth: "none",
         defaultModel: "img-v1",
         capabilities: { generate: {}, edit: { enabled: false } },
         async generateImage() {

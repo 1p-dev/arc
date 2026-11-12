@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
+import { curatedDefaultsFor } from "../catalog/curated-models.js";
 import {
-  AUTO_AUDIO_KEY_PROVIDERS,
-  AUTO_IMAGE_KEY_PROVIDERS,
-  AUTO_VIDEO_KEY_PROVIDERS,
+  catalogueMediaProviders,
   defaultAudioModelFor,
   defaultImageModelFor,
+  defaultVideoModelFor,
 } from "./defaults.js";
+import { buildMediaUnderstandingRegistry } from "./provider-registry.js";
+import { autoMediaProviders } from "./runner.js";
 
 describe("defaultAudioModelFor, on the real catalogue", () => {
   it("answers each audio provider's transcription default", () => {
@@ -31,21 +33,46 @@ describe("defaultAudioModelFor, on the real catalogue", () => {
   });
 });
 
-describe("AUTO_AUDIO_KEY_PROVIDERS", () => {
-  it("includes mistral auto key resolution", () => {
-    expect(AUTO_AUDIO_KEY_PROVIDERS).toContain("mistral");
-  });
-});
+describe("the catalogue's providers for each media job, held to the media adapter table", () => {
+  // No provider list of media's own: "auto" walks the catalogue's providers for a
+  // job (plan one-provider-connection, phase 5), so a catalogue file that offers a
+  // job no adapter serves fails here.
+  const adapters = buildMediaUnderstandingRegistry();
 
-describe("AUTO_VIDEO_KEY_PROVIDERS", () => {
-  it("includes moonshot auto key resolution", () => {
-    expect(AUTO_VIDEO_KEY_PROVIDERS).toContain("moonshot");
+  it("has a transcriber for every provider the catalogue names a transcription or audio-description model for", () => {
+    const providers = catalogueMediaProviders("audio");
+    expect(providers).toEqual(expect.arrayContaining(["openai", "groq", "deepgram", "mistral", "google"]));
+    for (const provider of providers) {
+      expect(typeof adapters.get(provider)?.transcribeAudio, provider).toBe("function");
+    }
   });
-});
 
-describe("AUTO_IMAGE_KEY_PROVIDERS", () => {
-  it("includes minimax-portal auto key resolution", () => {
-    expect(AUTO_IMAGE_KEY_PROVIDERS).toContain("minimax-portal");
+  it("can describe images for every provider whose file marks an image-description default", () => {
+    const marked = [...new Set(curatedDefaultsFor("image-description").map((entry) => entry.provider))];
+    expect(marked.length).toBeGreaterThan(0);
+    for (const provider of marked) {
+      expect(catalogueMediaProviders("image"), provider).toContain(provider);
+      expect(typeof adapters.get(provider)?.describeImage, provider).toBe("function");
+    }
+  });
+
+  it("can describe videos for every provider whose file marks a video-description default", () => {
+    const providers = catalogueMediaProviders("video");
+    expect(providers.length).toBeGreaterThan(0);
+    for (const provider of providers) {
+      expect(defaultVideoModelFor(provider), provider).toBeDefined();
+      expect(typeof adapters.get(provider)?.describeVideo, provider).toBe("function");
+    }
+  });
+
+  it("auto walks them in catalogue order, keeping those an adapter serves", () => {
+    for (const capability of ["image", "audio", "video"] as const) {
+      const auto = autoMediaProviders(capability, adapters);
+      const order = catalogueMediaProviders(capability);
+      expect(auto, capability).toEqual(order.filter((provider) => auto.includes(provider)));
+      expect(auto.length, capability).toBeGreaterThan(0);
+    }
+    expect(autoMediaProviders("audio", adapters)).toEqual(catalogueMediaProviders("audio"));
   });
 });
 

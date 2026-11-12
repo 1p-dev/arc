@@ -1,6 +1,13 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import { ensureAuthProfileStore, hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../agents/model-auth.js";
-import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
+import { getKnownProvider } from "../agents/providers/known-providers.js";
+import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import {
+  productionProviderAccessDeps,
+  providerAccessDepsForStore,
+  resolveProviderAccess,
+} from "../agents/providers/provider-access.js";
+import { curatedRowsForProvider } from "../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { GeneratedImageAsset, ImageGenerationProvider, ImageGenerationResult } from "./types.js";
 
 // A GENERIC OpenAI-Images-compatible image provider, synthesised on demand for a
@@ -10,6 +17,12 @@ import type { GeneratedImageAsset, ImageGenerationProvider, ImageGenerationResul
 // speaks the OpenAI Images API -- the image equivalent of the chat custom-connect.
 // Services with bespoke shapes (google `:generateContent`, fal's model-path API,
 // openrouter's chat-modality images) keep their own dedicated adapters.
+//
+// Its key and endpoint are the custom connection's, through the provider access
+// seam (plan one-provider-connection, phase 5): no key named after the
+// connection is read from the environment, and the retired
+// `models.providers.<id>.imageBaseUrl` is gone, so a connection generates
+// images at its own endpoint.
 
 type OpenAIImageApiResponse = {
   data?: Array<{
@@ -18,27 +31,6 @@ type OpenAIImageApiResponse = {
   }>;
 };
 
-/** A conventional env-var name for a provider we were never told the name of:
- *  "my-img-host" -> "MY_IMG_HOST_API_KEY". The "make its own name" fallback. */
-function deriveEnvVarName(providerId: string): string {
-  return `${providerId.toUpperCase().replace(/[^A-Z0-9]+/gu, "_")}_API_KEY`;
-}
-
-function resolveCustomBaseUrl(
-  cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"],
-  providerId: string,
-): string | undefined {
-  const providers = cfg?.models?.providers as
-    | Record<string, { baseUrl?: string; imageBaseUrl?: string } | undefined>
-    | undefined;
-  const entry = providers?.[providerId];
-  // A connection may set `imageBaseUrl` when its image endpoint differs from the
-  // chat `baseUrl` (e.g. a host whose chat baseUrl is the site root, not the
-  // OpenAI-compatible `/v1`). Fall back to `baseUrl`.
-  const direct = entry?.imageBaseUrl?.trim() || entry?.baseUrl?.trim();
-  return direct || undefined;
-}
-
 /** apiTypes whose custom connections speak the OpenAI Images API
  *  (POST {baseUrl}/images/generations). "openai-responses" also covers Azure
  *  OpenAI custom connections, which onboard with that api and host gpt-image /
@@ -46,60 +38,25 @@ function resolveCustomBaseUrl(
  *  use bespoke shapes (or expose no image API at all). */
 const IMAGE_OK_APIS = new Set(["openai-completions", "openai-responses"]);
 
+/**
+ * A built-in provider whose catalogue file holds no chat or image rows (Voyage's
+ * embeddings, Deepgram's transcription, the search providers): its store row
+ * carries OpenAI-compatible tags only as connection tags, so it is never a
+ * custom image connection, and its key is never sent to `{baseUrl}/models`.
+ */
+export function isKnownNonImageProvider(providerId: string): boolean {
+  return getKnownProvider(providerId)?.curated === true && curatedRowsForProvider(providerId).length === 0;
+}
+
 /** Is a custom connection eligible for the generic OpenAI-Images adapter? True
- *  when it carries an explicit imageBaseUrl opt-in, OR a baseUrl plus an
- *  OpenAI-compatible api. Single source of truth for the registry fallback AND
- *  the action="list" discovery filter, so the two cannot drift. */
-export function isOpenAiCompatibleImageConnection(
-  entry: { baseUrl?: string; imageBaseUrl?: string; api?: string } | undefined,
-): boolean {
+ *  when it has a baseUrl and an OpenAI-compatible api. Single source of truth
+ *  for the registry fallback AND the action="list" discovery filter, so the two
+ *  cannot drift. */
+export function isOpenAiCompatibleImageConnection(entry: { baseUrl?: string; api?: string } | undefined): boolean {
   if (!entry) {
     return false;
   }
-  if (entry.imageBaseUrl?.trim()) {
-    return true;
-  }
   return Boolean(entry.baseUrl?.trim()) && IMAGE_OK_APIS.has(entry.api ?? "");
-}
-
-async function resolveCustomApiKey(
-  providerId: string,
-  req: {
-    cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"];
-    agentDir?: string;
-    authStore?: unknown;
-  },
-): Promise<string | undefined> {
-  const authStore = (req.authStore as AuthProfileStore | undefined) ?? ensureAuthProfileStore(req.agentDir);
-  const vaultCutover = hasVaultCutoverForProvider(authStore, providerId);
-  // Vault (providers-tool connect, keyed by the connection name) + named env vars.
-  try {
-    const auth = await resolveApiKeyForProvider({
-      provider: providerId,
-      cfg: req.cfg,
-      agentDir: req.agentDir,
-      store: authStore,
-    });
-    if (auth?.apiKey) {
-      return auth.apiKey;
-    }
-  } catch (error) {
-    if (vaultCutover) {
-      throw error;
-    }
-    // fall through to the derived env var
-  }
-  if (vaultCutover) {
-    return undefined;
-  }
-  // "make its own name": a derived <ID>_API_KEY for an unnamed provider, never
-  // a platform credential (a provider named `google` or `groq` derives one).
-  const envVarName = deriveEnvVarName(providerId);
-  if (isPlatformCredentialEnvironmentKey(envVarName)) {
-    return undefined;
-  }
-  const fromEnv = (process.env[envVarName] ?? "").trim();
-  return fromEnv || undefined;
 }
 
 const IMAGE_MODEL_HINT =
@@ -180,37 +137,42 @@ export function clearImageModelDiscoveryCache(): void {
   modelDiscoveryCache.clear();
 }
 
-/** Discover the image models a CUSTOM connection exposes -- resolve its baseUrl +
- *  key, then list /models (cached briefly so a repeated action="list" doesn't
- *  re-hammer the endpoint). Returns null when the id has no custom baseUrl. */
+/** Discover the image models a CUSTOM connection exposes -- its key and endpoint
+ *  from the provider access seam, then list /models (cached briefly so a
+ *  repeated action="list" doesn't re-hammer the endpoint). A connection that
+ *  cannot serve is reported with the seam's reason, and nothing is called. */
 export async function discoverCustomImageModels(params: {
   providerId: string;
-  cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"];
+  cfg: PlayerOneConfig;
   agentDir?: string;
+  authStore?: AuthProfileStore;
 }): Promise<{
-  baseUrl: string;
+  baseUrl?: string;
   imageModels: string[];
   otherModels: string[];
   error?: string;
-} | null> {
-  const baseUrl = resolveCustomBaseUrl(params.cfg, params.providerId);
+}> {
+  const access = await resolveProviderAccess(
+    { provider: params.providerId, cfg: params.cfg, agentDir: params.agentDir },
+    params.authStore ? providerAccessDepsForStore(params.authStore) : productionProviderAccessDeps,
+  );
+  if (!access.ok) {
+    return { imageModels: [], otherModels: [], error: describeConnectionUnavailable(access.provider, access.reason) };
+  }
+  const baseUrl = access.baseUrl?.trim();
   if (!baseUrl) {
-    return null;
+    return { imageModels: [], otherModels: [], error: `The ${params.providerId} connection has no endpoint.` };
   }
   const now = Date.now();
   // Key on provider-id + baseUrl, NOT baseUrl alone: two distinct connections can
-  // share an endpoint (e.g. api.x.ai/v1) yet resolve DIFFERENT keys, so a
+  // share an endpoint (e.g. api.x.ai/v1) yet hold DIFFERENT keys, so a
   // baseUrl-only key would let one ride the other's model list + auth context.
   const cacheKey = `${params.providerId}\u0000${baseUrl}`;
   const cached = modelDiscoveryCache.get(cacheKey);
   if (cached && cached.expires > now) {
     return { baseUrl, ...cached.value };
   }
-  const apiKey = await resolveCustomApiKey(params.providerId, {
-    cfg: params.cfg,
-    agentDir: params.agentDir,
-  });
-  const result = await fetchOpenAICompatibleModels(baseUrl, apiKey);
+  const result = await fetchOpenAICompatibleModels(baseUrl, access.apiKey);
   modelDiscoveryCache.set(cacheKey, { value: result, expires: now + MODEL_DISCOVERY_TTL_MS });
   return { baseUrl, ...result };
 }
@@ -264,21 +226,19 @@ export function buildOpenAICompatibleImageGenerationProvider(providerId: string)
       // would make capability validation reject requests the host accepts.
     },
     async generateImage(req): Promise<ImageGenerationResult> {
-      const baseUrl = resolveCustomBaseUrl(req.cfg, providerId);
-      if (!baseUrl) {
+      // The runtime resolved the custom connection before this call (runtime.ts).
+      const apiKey = req.connection?.apiKey; // secret-scan-ok: the connection's key passed on, no literal
+      const baseUrl = req.connection?.baseUrl?.trim();
+      if (!apiKey) {
         throw new Error(
-          `No baseUrl configured for image provider "${providerId}". Connect it with the providers tool (name + baseUrl + key).`,
+          `The ${providerId} connection was not resolved for this call. Connect it on the Providers page.`,
         );
+      }
+      if (!baseUrl) {
+        throw new Error(`The ${providerId} connection has no endpoint. Connect it again with its base URL.`);
       }
       if ((req.inputImages?.length ?? 0) > 0) {
         throw new Error(`Image editing is not supported for the generic "${providerId}" provider.`);
-      }
-
-      const apiKey = await resolveCustomApiKey(providerId, req);
-      if (!apiKey) {
-        throw new Error(
-          `API key missing for "${providerId}". Connect it with the providers tool, or set ${deriveEnvVarName(providerId)}.`,
-        );
       }
 
       const model = req.model?.trim();

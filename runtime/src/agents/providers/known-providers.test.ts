@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { curatedDefaultFor, curatedDefaultsFor } from "../../catalog/curated-models.js";
 import {
   KNOWN_PROVIDERS,
   type KnownProvider,
@@ -140,5 +141,40 @@ describe("Amazon Bedrock's regions", () => {
       expect("error" in resolveKnownProviderRegion("amazon-bedrock", hostile), hostile).toBe(true);
     }
     expect("error" in resolveKnownProviderRegion("anthropic", "us-east-1")).toBe(true);
+  });
+});
+
+describe("the transcription providers' connections", () => {
+  // Every provider the catalogue transcribes with can be connected from the
+  // Providers page (plan one-provider-connection, phase 5), since transcription
+  // takes its key from the connection and nothing else. Player One Provider is
+  // the platform's own, never connected by an operator; ElevenLabs gets its
+  // card with voice (phase 6).
+  const NOT_CONNECTED_HERE = new Set(["player-one-voice", "elevenlabs"]);
+
+  it("has a connection entry for every provider the catalogue names a transcription model for", () => {
+    const transcribers = [
+      ...new Set([
+        ...curatedDefaultsFor("transcription").map((row) => row.provider),
+        ...curatedDefaultsFor("audio-description").map((row) => row.provider),
+      ]),
+    ].filter((provider) => !NOT_CONNECTED_HERE.has(provider));
+    expect(transcribers).toEqual(expect.arrayContaining(["deepgram", "groq", "openai"]));
+    for (const provider of transcribers) {
+      expect(KNOWN_PROVIDERS[provider], provider).toBeDefined();
+    }
+  });
+
+  it("gives Deepgram and Groq a connect card an agent can use too, and no environment key", () => {
+    for (const id of ["deepgram", "groq"]) {
+      const known = KNOWN_PROVIDERS[id];
+      expect(known, id).toBeDefined();
+      expect(known.card?.auth, id).toBe("api_key");
+      expect(known.agentConnectableAuth, id).toBe("api_key");
+      // GROQ_API_KEY is the platform's own key for Player One Provider, and no key in the environment calls a provider.
+      expect(known.envVars, id).toBeUndefined();
+      expect(knownProviderCardProblems(known), id).toEqual([]);
+      expect(curatedDefaultFor(id, "transcription"), id).toBeDefined();
+    }
   });
 });

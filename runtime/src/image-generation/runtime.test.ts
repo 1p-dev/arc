@@ -6,6 +6,17 @@ import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { imageGenerationRefusal } from "./refusal.js";
 
+// The provider access seam, as each case connects a provider: image generation
+// takes a provider's key from its connection only (one-provider-connection, phase 5).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">(),
+  fallback: "not-connected" as const,
+  calls: [] as Array<{ provider: string }>,
+}));
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+);
+
 let generateImage: typeof import("./runtime.js").generateImage;
 let listRuntimeImageGenerationProviders: typeof import("./runtime.js").listRuntimeImageGenerationProviders;
 
@@ -17,10 +28,12 @@ describe("image-generation runtime helpers", () => {
   });
 
   beforeEach(async () => {
+    access.state.clear();
+    access.calls.length = 0;
     vi.resetModules();
     ({ generateImage, listRuntimeImageGenerationProviders } = await import("./runtime.js"));
-    // Candidate planning is auth-aware; blank the image-provider keys so a dev
-    // machine's real env cannot change which providers count as connected.
+    // Candidate planning is connection-aware, and an environment key is never a
+    // connection; the keys are blanked so a dev machine's env plays no part either way.
     for (const envVar of [
       "OPENAI_API_KEY",
       "OPENAI_API_KEYS",
@@ -76,6 +89,7 @@ describe("image-generation runtime helpers", () => {
       },
     } as PlayerOneConfig;
 
+    access.state.set("image-plugin", "ok");
     const result = await generateImage({
       cfg,
       prompt: "draw a cat",
@@ -189,12 +203,14 @@ describe("image-generation runtime helpers", () => {
     await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
       "Set agents.defaults.imageGenerationModel.primary to a provider/model like",
     );
+    // The way to a provider is its connection, never a key in the environment.
     await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
-      "google: GEMINI_API_KEY / GOOGLE_API_KEY",
+      "must be connected on the Providers page",
     );
-    await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
-      "openai: OPENAI_API_KEY",
+    const failure = await generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" }).catch(
+      (error: unknown) => error,
     );
+    expect(String(failure)).not.toMatch(/_API_KEY|FAL_KEY/);
   });
 
   it("does not crash on prototype-like provider ids in auth hints", async () => {
@@ -245,6 +261,7 @@ describe("image-generation runtime helpers", () => {
       },
     } as PlayerOneConfig;
 
+    access.state.set("google", "ok");
     // Pinned to an unavailable provider with no opt-in: the failure is reported,
     // NOT silently swapped for the configured google default.
     await expect(generateImage({ cfg, prompt: "draw a cat", modelOverride: "madeup/model-x" })).rejects.toThrow(
@@ -295,10 +312,10 @@ describe("image-generation runtime helpers", () => {
       },
     );
     setActivePluginRegistry(pluginRegistry);
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("google", "ok");
 
-    // The configured default has no key; only google is connected. The bare
-    // request must still succeed instead of dying on openai's missing key.
+    // The configured default is not connected; only google is. The bare
+    // request must still succeed instead of dying on openai's missing connection.
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
     } as PlayerOneConfig;
@@ -310,7 +327,9 @@ describe("image-generation runtime helpers", () => {
     // recorded, so the substitution is visible, not silent.
     expect(result.attempts).toHaveLength(1);
     expect(result.attempts[0]).toMatchObject({ provider: "openai" });
-    expect(result.attempts[0]?.error).toMatch(/API key/i);
+    expect(result.attempts[0]?.error).toMatch(/OpenAI is not connected/);
+    // The runtime refuses a candidate whose connection cannot serve before it calls the adapter.
+    expect(openaiGenerate).not.toHaveBeenCalled();
   });
 
   it("skips providers that cannot honor requested parameters instead of generating wrong geometry", async () => {
@@ -354,8 +373,8 @@ describe("image-generation runtime helpers", () => {
     );
     setActivePluginRegistry(pluginRegistry);
     // BOTH providers are keyed: the exclusion under test is capability, not auth.
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("openai", "ok");
+    access.state.set("google", "ok");
 
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
@@ -416,8 +435,8 @@ describe("image-generation runtime helpers", () => {
       },
     );
     setActivePluginRegistry(pluginRegistry);
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("openai", "ok");
+    access.state.set("google", "ok");
 
     const cfg = {
       agents: {
@@ -463,7 +482,7 @@ describe("image-generation runtime helpers", () => {
     // problem must lead; the caller should never have to fix a parameter to
     // discover a missing credential.
     await expect(generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" })).rejects.toThrow(
-      /no image-generation provider has a usable api key/i,
+      /no image-generation provider is connected/i,
     );
   });
 
@@ -500,7 +519,7 @@ describe("image-generation runtime helpers", () => {
       },
     );
     setActivePluginRegistry(pluginRegistry);
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    access.state.set("google", "ok");
 
     await expect(
       generateImage({
@@ -508,7 +527,8 @@ describe("image-generation runtime helpers", () => {
         prompt: "draw a cat",
         modelOverride: "openai/gpt-image-1",
       }),
-    ).rejects.toThrow('No API key found for provider "openai".');
+    ).rejects.toThrow("OpenAI is not connected. Connect OpenAI on the Providers page");
+    expect(openaiGenerate).not.toHaveBeenCalled();
     expect(googleGenerate).not.toHaveBeenCalled();
   });
 
@@ -533,7 +553,7 @@ describe("image-generation runtime helpers", () => {
       },
     });
     setActivePluginRegistry(pluginRegistry);
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    access.state.set("openai", "ok");
 
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
@@ -580,8 +600,8 @@ describe("image-generation runtime helpers", () => {
     setActivePluginRegistry(pluginRegistry);
     // BOTH providers keyed; only google is configured. The operator's chain
     // must keep its failure semantics -- no silent re-submission to openai.
-    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
-    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    access.state.set("google", "ok");
+    access.state.set("openai", "ok");
 
     const cfg = {
       agents: { defaults: { imageGenerationModel: { primary: "google/gemini-test-1" } } },
@@ -609,8 +629,9 @@ describe("image-generation runtime helpers", () => {
       agents: { defaults: { imageGenerationModel: { primary: "myhost/img-x" } } },
     } as PlayerOneConfig;
 
-    // The custom connection IS keyed; only the parameter is wrong. The error
-    // must lead with the capability issue, never "no provider has a key".
+    // The custom connection IS connected; only the parameter is wrong. The error
+    // must lead with the capability issue, never "no provider is connected".
+    access.state.set("myhost", "ok");
     await expect(generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" })).rejects.toThrow(
       "myhost generate does not support aspectRatio overrides.",
     );
@@ -637,8 +658,8 @@ describe("image-generation runtime helpers", () => {
     setActivePluginRegistry(pluginRegistry);
 
     const cfg = {
-      // Inline key makes plugin-img "connected", so the explicit-resolution
-      // control below yields the parameter error, not the credential one.
+      // plugin-img is connected (below), so the explicit-resolution control
+      // yields the parameter error, not the credential one.
       models: {
         providers: {
           "plugin-img": { baseUrl: "https://plugin-img.example/v1", models: [], apiKey: "k" },
@@ -647,6 +668,7 @@ describe("image-generation runtime helpers", () => {
       agents: { defaults: { imageGenerationModel: { primary: "plugin-img/img-v1" } } },
     } as PlayerOneConfig;
     const inputImages = [{ buffer: Buffer.from("ref"), mimeType: "image/png" }];
+    access.state.set("plugin-img", "ok");
 
     const result = await generateImage({
       cfg,
@@ -701,6 +723,7 @@ describe("image-generation runtime helpers", () => {
       agents: { defaults: { imageGenerationModel: { primary: "plugin-img/img-lite" } } },
     } as PlayerOneConfig;
     const inputImages = [{ buffer: Buffer.from("ref"), mimeType: "image/png" }];
+    access.state.set("plugin-img", "ok");
 
     await generateImage({
       cfg,
@@ -755,7 +778,7 @@ describe("image-generation runtime helpers", () => {
         },
       });
       setActivePluginRegistry(pluginRegistry);
-      vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+      access.state.set("google", "ok");
       return calls;
     }
 

@@ -9,6 +9,17 @@ export function normalizeBaseUrl(baseUrl: string | undefined, fallback: string):
   return raw.replace(/\/+$/, "");
 }
 
+/**
+ * Whether a call to `baseUrl` may reach a private network: only when it is an
+ * endpoint of the connection's own, not the provider's public default. The
+ * connection always gives an endpoint now (its store row, else the
+ * known-providers registry), so "an endpoint was given" no longer means the
+ * operator chose one (plan one-provider-connection, phase 5).
+ */
+export function allowsPrivateNetwork(baseUrl: string, defaultBaseUrl: string): boolean {
+  return normalizeBaseUrl(baseUrl, defaultBaseUrl) !== normalizeBaseUrl(undefined, defaultBaseUrl);
+}
+
 export async function fetchWithTimeoutGuarded(
   url: string,
   init: RequestInit,

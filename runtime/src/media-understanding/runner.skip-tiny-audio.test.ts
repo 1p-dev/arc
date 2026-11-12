@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { MIN_AUDIO_FILE_BYTES } from "./defaults.js";
@@ -12,6 +12,17 @@ import {
   runCapability,
 } from "./runner.js";
 import type { AudioTranscriptionRequest } from "./types.js";
+
+// Every provider connected: a transcription or video call takes its key from the
+// provider's connection, through the provider access seam (one-provider-connection, phase 5).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">(),
+  fallback: "ok" as "ok" | "not-connected",
+  calls: [] as Array<{ provider: string }>,
+}));
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+);
 
 async function withAudioFixture(params: {
   filePrefix: string;

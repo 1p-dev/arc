@@ -249,6 +249,21 @@ describe("models.purposes", () => {
       expect(provider(noKey, "transcription", KINDS)).toMatchObject({ usable: false, reason: "not-connected" });
     });
 
+    it("answers from the provider's connection, as a transcription call takes its key (phase 5)", () => {
+      // An environment key alone made hasProviderAuth true; a transcription call no longer reads it.
+      const envOnly = modelPurposesPayload(
+        deps({ hasProviderAuth: () => true, connectionAccess: () => ({ usable: false, reason: "not-connected" }) }),
+      );
+      expect(provider(envOnly, "transcription", KINDS)).toMatchObject({ usable: false, reason: "not-connected" });
+      const signInOnly = modelPurposesPayload(
+        deps({
+          connectionAccess: () => ({ usable: false, reason: "needs-api-key" }),
+          voiceKeyProviders: () => new Set(),
+        }),
+      );
+      expect(provider(signInOnly, "transcription", KINDS)).toMatchObject({ usable: false, reason: "needs-api-key" });
+    });
+
     it("a voice key connects no transcriber that does not run on one", () => {
       const payload = modelPurposesPayload(deps({ connected: [] }));
       expect(provider(payload, "transcription", KINDS)).toMatchObject({ usable: false, reason: "not-connected" });

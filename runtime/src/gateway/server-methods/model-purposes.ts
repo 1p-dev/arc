@@ -476,12 +476,18 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     .filter((provider) => !isVoiceOnlyProvider(provider) || isPlatform(provider))
     .toSorted((a, b) => Number(isPlatform(b)) - Number(isPlatform(a)));
   const voiceKeys = deps.voiceKeyProviders();
-  // A provider with no account whose transcriber runs on its voice key (ElevenLabs,
-  // voice/transcription-key.ts) is connected by that key, an API key.
-  const onVoiceKey = (provider: string) =>
-    !deps.hasProviderAuth(provider) &&
-    mediaRegistry.get(provider)?.transcribesOnVoiceKey === true &&
-    voiceKeys.has(provider);
+  // A provider not connected whose transcriber runs on its voice key (ElevenLabs,
+  // voice/transcription-key.ts) is served by that key, an API key, as the media
+  // runner's fallback reads it (provider-connection.ts) until phase 6.
+  const onVoiceKey = (provider: string) => {
+    const access = deps.connectionAccess(provider);
+    return (
+      !access.usable &&
+      access.reason === "not-connected" &&
+      mediaRegistry.get(provider)?.transcribesOnVoiceKey === true &&
+      voiceKeys.has(provider)
+    );
+  };
   const fileAnswer = (purpose: "transcription" | "audio-description"): PurposeAnswer => ({
     providers: transcribers
       .map((provider) =>
@@ -491,7 +497,8 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
           ? entry(purpose, provider, { usable: true }, { label: PLAYER_ONE_VOICE_DISPLAY_NAME, ...platformKind })
           : onVoiceKey(provider)
             ? entry(purpose, provider, { usable: true }, ownKeyKind(provider))
-            : entry(purpose, provider, accountFor(provider), accountsKind(provider)),
+            : // A transcription call takes its key from the connection (media-understanding/provider-connection.ts).
+              entry(purpose, provider, deps.connectionAccess(provider), accountsKind(provider)),
       )
       .filter((provider) => provider.rows.length > 0)
       .map((provider) => {

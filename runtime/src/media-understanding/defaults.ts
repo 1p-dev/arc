@@ -1,4 +1,4 @@
-import { curatedDefaultFor, curatedRowsForProvider } from "../catalog/curated-models.js";
+import { curatedDefaultFor, curatedProviderIds, curatedRowsForProvider } from "../catalog/curated-models.js";
 import type { MediaUnderstandingCapability } from "./types.js";
 
 const MB = 1024 * 1024;
@@ -43,17 +43,6 @@ export function defaultAudioModelFor(provider: string): string | undefined {
   return curatedDefaultFor(provider, "transcription") ?? curatedDefaultFor(provider, "audio-description");
 }
 
-export const AUTO_AUDIO_KEY_PROVIDERS = ["openai", "groq", "deepgram", "google", "mistral"] as const;
-export const AUTO_IMAGE_KEY_PROVIDERS = [
-  "openai",
-  "anthropic",
-  "google",
-  "minimax",
-  "minimax-portal",
-  "zai",
-  "moonshot",
-] as const;
-export const AUTO_VIDEO_KEY_PROVIDERS = ["google", "moonshot"] as const;
 /**
  * The model that describes an image for `provider`, read from the catalogue in
  * hand when it is needed: the row the provider's file marks as its
@@ -69,6 +58,28 @@ export function defaultImageModelFor(provider: string): string | undefined {
   const recommended = curatedRowsForProvider(provider).find((row) => row.recommended === true);
   return recommended?.input.includes("image") ? recommended.id : undefined;
 }
+/** The model that describes a video for `provider`: the row its catalogue file marks as its `video-description` default. */
+export function defaultVideoModelFor(provider: string): string | undefined {
+  return curatedDefaultFor(provider, "video-description");
+}
+
+const DEFAULT_MODEL_FOR: Record<MediaUnderstandingCapability, (provider: string) => string | undefined> = {
+  image: defaultImageModelFor,
+  audio: defaultAudioModelFor,
+  video: defaultVideoModelFor,
+};
+
+/**
+ * The catalogue's providers for a media job, in catalogue order: those whose
+ * file names a model for it (above). This is the list "auto" walks when
+ * nothing chose a provider; the runner keeps those its adapter table serves
+ * (runner.ts `autoMediaProviders`), and a test holds every provider here to an
+ * adapter (defaults.test.ts). Read from the catalogue in hand when needed.
+ */
+export function catalogueMediaProviders(capability: MediaUnderstandingCapability): string[] {
+  return curatedProviderIds().filter((provider) => DEFAULT_MODEL_FOR[capability](provider) !== undefined);
+}
+
 export const CLI_OUTPUT_MAX_BUFFER = 5 * MB;
 export const DEFAULT_MEDIA_CONCURRENCY = 2;
 

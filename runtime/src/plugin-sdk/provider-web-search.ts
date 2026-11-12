@@ -34,10 +34,10 @@ export type { SearchConfigRecord } from "../agents/tools/web-search-provider-com
 export {
   connectionEndpoint,
   connectionUnavailableResult,
-  describeConnectionUnavailable,
   resolveWebToolConnection,
   type WebToolConnection,
 } from "../web-search/connection.js";
+export { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 export { withTrustedWebToolsEndpoint } from "../agents/tools/web-guarded-fetch.js";
 export {
   DEFAULT_CACHE_TTL_MINUTES,

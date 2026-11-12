@@ -80,6 +80,9 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // Embedding-only (no chat models): listed for its label on Admin > Embedding
   // Models and its connection on Providers.
   { id: "voyage", label: "Voyage AI", providers: ["voyage"], logo: "/provider-logos/voyage.svg" },
+  // Transcription-only (no chat models): listed for its label on Admin > Voice
+  // Models' Files list and its connection on Providers, where it transcribes.
+  { id: "deepgram", label: "Deepgram", providers: ["deepgram"], logo: "/provider-logos/deepgram.svg" },
   // Search-only (no chat models): listed for their labels on Admin > Web Search
   // and their connections on Providers, where web search runs. No logo is
   // cleared for any of them yet (PROVIDERS_WITHOUT_LOGO), so each shows initials.

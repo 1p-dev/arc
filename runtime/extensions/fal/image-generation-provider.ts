@@ -1,6 +1,6 @@
 import { curatedDispatchModelId, curatedImageModelIdsForProvider } from "player-one/plugin-sdk/curated-models";
 import type { GeneratedImageAsset, ImageGenerationProvider } from "player-one/plugin-sdk/image-generation";
-import { resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
+import { imageConnection } from "player-one/plugin-sdk/image-generation-core";
 
 const DEFAULT_FAL_BASE_URL = "https://fal.run";
 const DEFAULT_FAL_EDIT_SUBPATH = "image-to-image";
@@ -19,11 +19,6 @@ type FalImageGenerationResponse = {
 };
 
 type FalImageSize = string | { width: number; height: number };
-
-function resolveFalBaseUrl(cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"]): string {
-  const direct = cfg?.models?.providers?.fal?.baseUrl?.trim();
-  return (direct || DEFAULT_FAL_BASE_URL).replace(/\/+$/u, "");
-}
 
 // fal's image models are the catalogue's fal rows with image "native", read
 // when asked, never at import; the first leads. A reference-image edit goes to
@@ -217,15 +212,8 @@ export function buildFalImageGenerationProvider(): ImageGenerationProvider {
       },
     },
     async generateImage(req) {
-      const auth = await resolveApiKeyForProvider({
-        provider: "fal",
-        cfg: req.cfg,
-        agentDir: req.agentDir,
-        store: req.authStore,
-      });
-      if (!auth.apiKey) {
-        throw new Error("fal API key missing");
-      }
+      // The fal connection's key and endpoint, resolved by the runtime (plan one-provider-connection, phase 5).
+      const { apiKey, baseUrl } = imageConnection(req, DEFAULT_FAL_BASE_URL);
       if ((req.inputImages?.length ?? 0) > 1) {
         throw new Error("fal image generation currently supports at most one reference image");
       }
@@ -255,10 +243,10 @@ export function buildFalImageGenerationProvider(): ImageGenerationProvider {
         requestBody.image_url = toDataUri(input.buffer, input.mimeType);
       }
 
-      const response = await fetch(`${resolveFalBaseUrl(req.cfg)}/${model}`, {
+      const response = await fetch(`${baseUrl}/${model}`, {
         method: "POST",
         headers: {
-          Authorization: `Key ${auth.apiKey}`,
+          Authorization: `Key ${apiKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(requestBody),

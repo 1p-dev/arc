@@ -1,5 +1,4 @@
 import { isImageGenerationRefusal } from "player-one/plugin-sdk/image-generation-core";
-import * as providerAuth from "player-one/plugin-sdk/provider-auth";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { buildGoogleImageGenerationProvider } from "./image-generation-provider.js";
@@ -10,11 +9,6 @@ describe("Google image-generation provider", () => {
   });
 
   it("generates image buffers from the Gemini generateContent API", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "google-test-key",
-      source: "env",
-      mode: "api-key",
-    });
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -39,6 +33,7 @@ describe("Google image-generation provider", () => {
 
     const provider = buildGoogleImageGenerationProvider();
     const result = await provider.generateImage({
+      connection: { apiKey: "google-test-key" }, // secret-scan-ok: inert fixture
       provider: "google",
       model: "gemini-3.1-flash-image",
       prompt: "draw a cat",
@@ -80,11 +75,6 @@ describe("Google image-generation provider", () => {
   });
 
   it("accepts OAuth JSON auth and inline_data responses", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: JSON.stringify({ token: "oauth-token" }),
-      source: "profile",
-      mode: "token",
-    });
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -108,6 +98,7 @@ describe("Google image-generation provider", () => {
 
     const provider = buildGoogleImageGenerationProvider();
     const result = await provider.generateImage({
+      connection: { apiKey: JSON.stringify({ token: "oauth-token" }) }, // secret-scan-ok: inert fixture
       provider: "google",
       model: "gemini-3.1-flash-image",
       prompt: "draw a dog",
@@ -135,11 +126,6 @@ describe("Google image-generation provider", () => {
   });
 
   it("sends reference images and explicit resolution for edit flows", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "google-test-key",
-      source: "env",
-      mode: "api-key",
-    });
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -163,6 +149,7 @@ describe("Google image-generation provider", () => {
 
     const provider = buildGoogleImageGenerationProvider();
     await provider.generateImage({
+      connection: { apiKey: "google-test-key" }, // secret-scan-ok: inert fixture
       provider: "google",
       model: "gemini-3-pro-image",
       prompt: "Change only the sky to a sunset.",
@@ -208,11 +195,6 @@ describe("Google image-generation provider", () => {
   });
 
   it("forwards explicit aspect ratio without forcing a default when size is omitted", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "google-test-key",
-      source: "env",
-      mode: "api-key",
-    });
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -236,6 +218,7 @@ describe("Google image-generation provider", () => {
 
     const provider = buildGoogleImageGenerationProvider();
     await provider.generateImage({
+      connection: { apiKey: "google-test-key" }, // secret-scan-ok: inert fixture
       provider: "google",
       model: "gemini-3-pro-image",
       prompt: "portrait photo",
@@ -280,11 +263,6 @@ describe("Google image-generation provider", () => {
   const jpegOf = (bytes: number) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(bytes - 4, 7)]);
 
   it("reads Nano Banana 2.1's image after its text part, through signatures of the size Google sends", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "google-test-key", // secret-scan-ok: a fixture, not a key
-      source: "env",
-      mode: "api-key",
-    });
     // The reply mai's probe recorded for gemini-nano-banana-2.1 on generateContent (2026-11-12, call A): a text part
     // and then the image, each carrying a thought signature, at the sizes Google sent (about 2.5 M characters in all).
     const image = jpegOf(439_661);
@@ -312,6 +290,7 @@ describe("Google image-generation provider", () => {
     );
 
     const result = await buildGoogleImageGenerationProvider().generateImage({
+      connection: { apiKey: "google-test-key" }, // secret-scan-ok: inert fixture
       provider: "google",
       model: "gemini-nano-banana-2.1",
       prompt: "A small red bicycle leaning against a white wall, flat illustration.",
@@ -325,11 +304,6 @@ describe("Google image-generation provider", () => {
   });
 
   it("says why a successful reply held no image: finish reason, part kinds and the text written instead", async () => {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "google-test-key", // secret-scan-ok: a fixture, not a key
-      source: "env",
-      mode: "api-key",
-    });
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -354,6 +328,7 @@ describe("Google image-generation provider", () => {
 
     await expect(
       buildGoogleImageGenerationProvider().generateImage({
+        connection: { apiKey: "google-test-key" }, // secret-scan-ok: inert fixture
         provider: "google",
         model: "gemini-nano-banana-2.1",
         prompt: "a bicycle",
@@ -366,11 +341,6 @@ describe("Google image-generation provider", () => {
 
   /** A provider whose one reply is `reply`, with a test key. */
   function replying(reply: unknown) {
-    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-      apiKey: "google-test-key", // secret-scan-ok: a fixture, not a key
-      source: "env",
-      mode: "api-key",
-    });
     vi.stubGlobal(
       "fetch",
       vi
@@ -379,7 +349,13 @@ describe("Google image-generation provider", () => {
           new Response(JSON.stringify(reply), { status: 200, headers: { "Content-Type": "application/json" } }),
         ),
     );
-    return buildGoogleImageGenerationProvider();
+    const provider = buildGoogleImageGenerationProvider();
+    // The Google connection's key, as the runtime hands it over.
+    return {
+      ...provider,
+      generateImage: (req: Parameters<typeof provider.generateImage>[0]) =>
+        provider.generateImage({ connection: { apiKey: "google-test-key" }, ...req }), // secret-scan-ok: inert fixture
+    };
   }
 
   it("marks a prompt Google declined to draw as a refusal, with Google's own reason and detail", async () => {
@@ -451,11 +427,6 @@ describe("Google image-generation provider", () => {
       );
 
     function withReplies(...replies: Response[]) {
-      vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
-        apiKey: "google-test-key", // secret-scan-ok: a fixture, not a key
-        source: "env",
-        mode: "api-key",
-      });
       const fetchMock = vi.fn();
       for (const reply of replies) {
         fetchMock.mockResolvedValueOnce(reply);
@@ -466,6 +437,7 @@ describe("Google image-generation provider", () => {
 
     const draw = () =>
       buildGoogleImageGenerationProvider().generateImage({
+        connection: { apiKey: "google-test-key" }, // secret-scan-ok: inert fixture
         provider: "google",
         model: "gemini-nano-banana-2.1",
         prompt: "A cartoon fox reading a book under a tree",

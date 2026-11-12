@@ -833,7 +833,6 @@ The provider catalogue and model definitions still expressed in config. Connecti
 | `models.providers.*.baseUrl` | string |  | Base URL for the provider endpoint used to serve model requests for that provider entry. | hot |
 | `models.providers.*.headers` | record of string \| SecretRef |  | Static HTTP headers merged into provider requests for tenant routing, proxy auth, or custom runtime requirements. | hot |
 | `models.providers.*.headers.*` | string \| SecretRef |  |  | hot |
-| `models.providers.*.imageBaseUrl` | string |  | Optional OpenAI-compatible IMAGE endpoint base URL, used when it differs from baseUrl (which serves chat); image_generate and live model discovery prefer this when set, else fall back to baseUrl. | hot |
 | `models.providers.*.injectNumCtxForOpenAICompat` | boolean | `true` | Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). | hot |
 | `models.providers.*.models` | object[] |  | Declared model list for a provider including identifiers, metadata, and optional compatibility/cost hints. | hot |
 | `models.thinkingReplayByProvider` | record of boolean |  | Per provider id, whether to send the model's thinking blocks back on later calls instead of stripping them. | hot |

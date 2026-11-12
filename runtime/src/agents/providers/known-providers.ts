@@ -648,9 +648,9 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // selector (hasAuthForProvider("fal")) -- and (b) appear in the Providers
   // list. curated:true forces discovery:FALSE so connect never runs a /models
   // scan (fal is not OpenAI-compatible). baseUrl MUST equal the image adapter's
-  // default host: resolveFalBaseUrl() reads cfg.models.providers.fal.baseUrl,
-  // which the connect path fills from here, so a wrong host would silently
-  // redirect image generation. `type`/`api` are inert -- dispatch is via the
+  // default host: image generation calls the connection's endpoint (the store
+  // row the connect path fills from here, else this entry; provider access
+  // seam), so a wrong host would silently redirect it. `type`/`api` are inert -- dispatch is via the
   // bundled image-generation adapter, and fal's one catalogue row is
   // chat:"unsupported", so nothing dispatches chat through this connection.
   fal: {
@@ -791,6 +791,60 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         linkText: "Create a Firecrawl API key",
       },
       docsUrl: "https://www.firecrawl.dev/pricing",
+    },
+  },
+  // The transcription providers: speech to text for voice notes and audio
+  // files, with no chat rows (their catalogue files hold a `transcription`
+  // block only), so `agentConnectableAuth` lists them for an agent's
+  // `providers` tool, as for Voyage. Media understanding transcribes on the
+  // connection's key and endpoint through the provider access seam (plan
+  // one-provider-connection, phase 5). Deepgram is curated:true (discovery
+  // off), since it serves no chat model. Groq is curated:false: its chat models
+  // are not curated and come from its live /models, as they did when Groq was
+  // connected as an OpenAI-compatible endpoint, so connecting it once serves
+  // chat and transcription alike. No `envVars`: a key in the
+  // environment is never used to call a provider, and GROQ_API_KEY is the
+  // platform's own key for Player One Provider (vault/platform-credential-env.ts),
+  // never an operator's Groq account. The key links are the catalogue files'
+  // `links.keys`.
+  deepgram: {
+    id: "deepgram",
+    displayName: "Deepgram",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.deepgram.com/v1",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Speech to text for voice notes and audio files, billed per minute of audio",
+      keyPlaceholder: "Deepgram API key",
+      keyHelp: {
+        url: "https://console.deepgram.com/signup?jump=keys",
+        linkText: "Create a Deepgram API key",
+      },
+      docsUrl: "https://developers.deepgram.com/docs/models-languages-overview",
+      logo: "deepgram.svg",
+    },
+  },
+  groq: {
+    id: "groq",
+    displayName: "Groq",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.groq.com/openai/v1",
+    curated: false,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description: "Fast open models for chat, and Whisper speech to text for voice notes, billed per use",
+      keyPlaceholder: "gsk_...",
+      keyHelp: {
+        url: "https://console.groq.com/keys",
+        linkText: "Create a Groq API key",
+      },
+      docsUrl: "https://console.groq.com/docs/models",
+      logo: "groq.svg",
     },
   },
   // Venice: an OpenAI-compatible aggregator. Its models are the curated

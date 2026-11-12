@@ -163,7 +163,7 @@ endpoints:
 |---|---|
 | xAI (Grok) | `https://api.x.ai/v1` |
 | OpenRouter | `https://openrouter.ai/api/v1` |
-| Groq | `https://api.groq.com/openai/v1` |
+| Groq | a known provider: connect it with `provider: "groq"`, no base URL needed |
 | Together | `https://api.together.xyz/v1` |
 | Fireworks | `https://api.fireworks.ai/inference/v1` |
 | DeepInfra | `https://api.deepinfra.com/v1/openai` |

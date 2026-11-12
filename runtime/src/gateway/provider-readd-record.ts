@@ -1,12 +1,18 @@
 import { playerOneStatePath } from "../canon/paths.js";
 import { agentFilesEnabled, listAgentEntryFiles } from "../config/agent-files.js";
+import { retiredMediaSettingsInConfig } from "../config/retired-media-keys.js";
 import { retiredMemorySearchSettingsInConfig } from "../config/retired-memory-search-keys.js";
 import { retiredWebSearchKeysIn } from "../config/retired-web-search-keys.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { readJsonFile, writeJsonAtomic } from "../infra/json-files.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import type { ReaddRecord, RetiredSetting } from "./provider-readd-check.js";
-import { MODEL_PURPOSES, type ModelPurpose } from "./server-methods/model-purposes.js";
+import {
+  READD_EXTRA_FEATURES,
+  type ReaddFeature,
+  type ReaddRecord,
+  type RetiredSetting,
+} from "./provider-readd-check.js";
+import { MODEL_PURPOSES } from "./server-methods/model-purposes.js";
 
 /**
  * What the re-add check remembers between boots, in the state directory, and
@@ -18,10 +24,15 @@ import { MODEL_PURPOSES, type ModelPurpose } from "./server-methods/model-purpos
  */
 
 /** Each retired setting's owner, and the feature the setting served. A later phase that retires more adds its reader here. */
-const RETIRED_SETTING_READERS: ReadonlyArray<{ purpose: ModelPurpose; inConfig: (raw: unknown) => string[] }> = [
+const RETIRED_SETTING_READERS: ReadonlyArray<{ purpose: ReaddFeature; inConfig: (raw: unknown) => string[] }> = [
   { purpose: "embedding", inConfig: retiredMemorySearchSettingsInConfig },
   // Phase 4: web search's and web fetch's own key and endpoint settings (config/retired-web-search-keys.ts).
   { purpose: "web-search", inConfig: (raw) => retiredWebSearchKeysIn(raw) },
+  // Phase 5: media understanding's and image generation's endpoint and header settings (config/retired-media-keys.ts).
+  { purpose: "transcription", inConfig: (raw) => retiredMediaSettingsInConfig(raw, "transcription") },
+  { purpose: "image-description", inConfig: (raw) => retiredMediaSettingsInConfig(raw, "image-description") },
+  { purpose: "video-description", inConfig: (raw) => retiredMediaSettingsInConfig(raw, "video-description") },
+  { purpose: "image-generation", inConfig: (raw) => retiredMediaSettingsInConfig(raw, "image-generation") },
 ];
 
 /** The retired settings a raw config (`1p.json` as read, before its migration) carries, with the feature each served. */
@@ -36,7 +47,7 @@ export type ReaddRecordStore = {
   writeRecord: (record: ReaddRecord) => Promise<void>;
 };
 
-const PURPOSES: ReadonlySet<string> = new Set(MODEL_PURPOSES);
+const PURPOSES: ReadonlySet<string> = new Set<string>([...MODEL_PURPOSES, ...READD_EXTRA_FEATURES]);
 
 /** A config path as the readers name one: it reaches the agent's prompt, so nothing else is kept from the file. */
 const SETTING_PATH = /^[A-Za-z0-9_.[\]-]{1,160}$/;
@@ -58,7 +69,7 @@ export function parseReaddRecord(value: unknown): ReaddRecord {
             SETTING_PATH.test(row.setting) &&
             typeof row.purpose === "string" &&
             PURPOSES.has(row.purpose)
-            ? [{ purpose: row.purpose as ModelPurpose, setting: row.setting }]
+            ? [{ purpose: row.purpose as ReaddFeature, setting: row.setting }]
             : [];
         })
         .slice(0, MAX_ENTRIES)

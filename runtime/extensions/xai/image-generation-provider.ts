@@ -4,7 +4,7 @@ import type {
   ImageGenerationProvider,
   ImageGenerationResult,
 } from "player-one/plugin-sdk/image-generation";
-import { resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
+import { imageConnection } from "player-one/plugin-sdk/image-generation-core";
 
 // xAI's image API is OpenAI-Images-compatible (POST /images/generations,
 // b64_json output) at api.x.ai/v1, so this mirrors the openai adapter. xai is
@@ -38,11 +38,6 @@ type XaiImageApiResponse = {
     revised_prompt?: string;
   }>;
 };
-
-function resolveXaiBaseUrl(cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"]): string {
-  const direct = cfg?.models?.providers?.xai?.baseUrl?.trim();
-  return direct || XAI_DEFAULT_IMAGE_BASE_URL;
-}
 
 // xAI returns base64 image bytes with no content-type, so detect the format from
 // the magic bytes (matching how fal/google derive the mime) rather than assuming.
@@ -102,15 +97,8 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
       if ((req.inputImages?.length ?? 0) > 0) {
         throw new Error("xAI image generation provider does not support reference-image edits");
       }
-      const auth = await resolveApiKeyForProvider({
-        provider: "xai",
-        cfg: req.cfg,
-        agentDir: req.agentDir,
-        store: req.authStore,
-      });
-      if (!auth.apiKey) {
-        throw new Error("xAI API key missing");
-      }
+      // The xAI connection's key and endpoint, resolved by the runtime (plan one-provider-connection, phase 5).
+      const { apiKey, baseUrl } = imageConnection(req, XAI_DEFAULT_IMAGE_BASE_URL);
 
       const model = xaiRequestImageModel(req.model);
       const controller = new AbortController();
@@ -133,10 +121,10 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
         body.resolution = req.resolution.toLowerCase();
       }
 
-      const response = await fetch(`${resolveXaiBaseUrl(req.cfg)}/images/generations`, {
+      const response = await fetch(`${baseUrl}/images/generations`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${auth.apiKey}`,
+          Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(body),

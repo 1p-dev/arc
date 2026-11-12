@@ -1,6 +1,6 @@
+import { connectionProviderName, describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
-import { connectionProviderName, describeConnectionUnavailable } from "../web-search/connection.js";
 import { webSearchProviderAccess } from "../web-search/runtime.js";
 
 /**

@@ -1,3 +1,4 @@
+import { connectionProviderName } from "../agents/providers/provider-access-message.js";
 import { providerAccessStatus, type ProviderAccessReason } from "../agents/providers/provider-access.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
@@ -7,7 +8,7 @@ import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers
 import { resolveRuntimeWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
 import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
-import { connectionProviderName, resolveWebToolConnection } from "./connection.js";
+import { resolveWebToolConnection } from "./connection.js";
 
 type WebSearchConfig = NonNullable<PlayerOneConfig["tools"]>["web"] extends infer Web
   ? Web extends { search?: infer Search }

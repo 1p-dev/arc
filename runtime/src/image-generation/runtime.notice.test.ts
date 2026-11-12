@@ -23,6 +23,8 @@ function registerProvider(result: Omit<ImageGenerationResult, "images">): void {
     source: "test",
     provider: {
       id: PROVIDER,
+      // A stand-in that calls nothing, as the test harness's adapter: no credential.
+      auth: "none",
       capabilities: { generate: {}, edit: { enabled: false } },
       async generateImage() {
         return {

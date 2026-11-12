@@ -1,4 +1,5 @@
 import type { LegacyConfigRule } from "./legacy.shared.js";
+import { RETIRED_MEDIA_KEYS_NOTE, retiredMediaBlockKeys, retiredProviderImageKeys } from "./retired-media-keys.js";
 import { retiredMemorySearchKeysIn } from "./retired-memory-search-keys.js";
 import { RETIRED_WEB_SEARCH_KEY_PATHS, RETIRED_WEB_SEARCH_KEYS_NOTE } from "./retired-web-search-keys.js";
 
@@ -93,6 +94,20 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     path: path.split("."),
     message: `${path} was retired (${RETIRED_WEB_SEARCH_KEYS_NOTE}) and is removed automatically on load.`,
   })),
+  // Media understanding's and image generation's endpoint and header settings
+  // (phase 5). They sit in lists and under provider ids, so each rule matches
+  // its block; the strict schema names each key on its own should the
+  // migration not reach it.
+  {
+    path: ["tools", "media"],
+    message: `tools.media baseUrl and headers (on each capability and each models[] entry) were retired (${RETIRED_MEDIA_KEYS_NOTE}) and are removed automatically on load.`,
+    match: (value) => retiredMediaBlockKeys(value).length > 0,
+  },
+  {
+    path: ["models", "providers"],
+    message: `models.providers.*.imageBaseUrl was retired (${RETIRED_MEDIA_KEYS_NOTE}; a custom connection generates images at its own endpoint) and is removed automatically on load.`,
+    match: (value) => retiredProviderImageKeys(value).length > 0,
+  },
   {
     path: ["whatsapp"],
     message: "whatsapp config moved to channels.whatsapp (auto-migrated on load).",

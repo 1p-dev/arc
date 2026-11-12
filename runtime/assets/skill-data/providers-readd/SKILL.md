@@ -1,9 +1,9 @@
 ---
 name: providers-readd
-description: "Walking the operator through adding a provider again now that each provider is connected once and serves every kind of model it offers: finding which features (embeddings, decision models, web search) lost their provider or had a retired setting of their own removed, connecting each provider once on the Providers page, and checking what works afterwards. Load when the re-add notice's chat opens, when an update note asks for it, or when the operator says memory search, embeddings, decisions or web search stopped working after an update, or asks to re-add, reconnect or put a key back."
+description: "Walking the operator through adding a provider again now that each provider is connected once and serves every kind of model it offers: finding which features (embeddings, decision models, web search, transcription, image generation) lost their provider or had a retired setting of their own removed, connecting each provider once on the Providers page, and checking what works afterwards. Load when the re-add notice's chat opens, when an update note asks for it, or when the operator says memory search, embeddings, decisions, web search, voice notes, transcription or image generation stopped working after an update, or asks to re-add, reconnect or put a key back."
 parent: heal
 tier: deferred
-tags: [providers, provider, re-add, readd, add-again, reconnect, key, api-key, lost, missing, stopped-working, after-update, update, embeddings, embedding, memory-search, decisions, decision-models, judgement, web-search, search, brave, exa, tavily, firecrawl, retired, setting, settings, ollama, endpoint, base-url, headers, custom-provider, connection]
+tags: [providers, provider, re-add, readd, add-again, reconnect, key, api-key, lost, missing, stopped-working, after-update, update, embeddings, embedding, memory-search, decisions, decision-models, judgement, web-search, search, brave, exa, tavily, firecrawl, transcription, voice-notes, deepgram, groq, image-generation, images, fal, retired, setting, settings, ollama, endpoint, base-url, headers, custom-provider, connection]
 metadata:
   player-one:
     emoji: "🔌"
@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 # Re-adding providers
 
-Each provider is connected once, on the Providers page, and that one connection serves every kind of model the provider offers: chat, embeddings, decision models and web search today, and images, transcription and voice as each moves onto it. A feature on the connection keeps only its choice of provider and model, never a key, an endpoint or a provider list of its own, and never calls a provider on a key from the environment (`OPENAI_API_KEY` in a compose file). Nothing was copied out of the old settings, so a feature whose provider was only ever set up in its own place has none until that provider is connected.
+Each provider is connected once, on the Providers page, and that one connection serves every kind of model the provider offers: chat, embeddings, decision models, web search, image generation, transcription and video description today, and voice as it moves onto it. A feature on the connection keeps only its choice of provider and model, never a key, an endpoint or a provider list of its own, and never calls a provider on a key from the environment (`OPENAI_API_KEY` in a compose file). Nothing was copied out of the old settings, so a feature whose provider was only ever set up in its own place has none until that provider is connected.
 
 Your goal: every feature that lost its provider works again, or the operator knows exactly what is left and why. Most operators need nothing: a provider they connected for chat already serves its other kinds.
 
@@ -24,13 +24,13 @@ The notice's chat starts with the boot check's findings, one line each, by value
 - `<purpose>: saved choice <provider>, reason <reason>`: the instance's chosen model for that job is on a provider whose connection cannot serve it.
 - `<purpose>: retired setting <path>`: the config held a setting of the feature's own, and it was removed on load. You have its name only; its value is gone from the config.
 
-The purposes: `embedding` is memory search's embedding model (Admin > Embedding Models, the `ui-embedding-models` skill); `judgement` is the decision model the `decide` tool asks (Admin > Decision Models, the `ui-decision-models` skill); `web-search` is the provider `web_search` runs on (Admin > Agent Models > Web Search, the `ui-models` skill), and for it the saved choice is the search provider itself (`tools.web.search.provider`), named by the provider it runs on: `google` for Gemini, `moonshot` for Kimi.
+The purposes: `embedding` is memory search's embedding model (Admin > Embedding Models, the `ui-embedding-models` skill); `judgement` is the decision model the `decide` tool asks (Admin > Decision Models, the `ui-decision-models` skill); `web-search` is the provider `web_search` runs on (Admin > Agent Models > Web Search, the `ui-models` skill), and for it the saved choice is the search provider itself (`tools.web.search.provider`), named by the provider it runs on: `google` for Gemini, `moonshot` for Kimi; `transcription` is the provider that transcribes voice notes and audio files, and `audio-description` Google's, which does it with a Gemini model (Admin > Voice Models, the Files list). Retired settings may also be named under `image-description` (describing images), `video-description` (describing videos) and `image-generation` (`image_generate`, Admin > Image Models).
 
 An update note may send you here with no list. Then find it yourself, as below.
 
 ## Finding what each feature uses now
 
-- The `models` tool's `list` with `kind=embedding`, `kind=judgement` or `kind=web-search` gives each provider for that job, whether it is usable or why not, the default and what this instance uses now: the same answer the admin pages show.
+- The `models` tool's `list` with `kind=embedding`, `kind=judgement`, `kind=web-search` or `kind=transcription` gives each provider for that job, whether it is usable or why not, the default and what this instance uses now: the same answer the admin pages show.
 - Memory search's own answer, in this process, is the `embeddingUnavailable` value in a `memory_search` result: `no-provider` when "automatic" found no connected provider that embeds, `does-not-embed` when the setting names a provider with no embedding models, or one of the reasons below for the provider it names.
 - The `providers` tool's `list` shows which providers are connected, with which accounts.
 
@@ -55,20 +55,26 @@ Web search's (purpose `web-search`):
 - `...baseUrl` beside those: an endpoint the search called. The provider's public endpoint needs nothing beyond connecting it; ask what a different one was for, since you never see the value.
 - With no search provider connected, `web_search` still answers on DuckDuckGo, which needs no key, and says so in its result. Connecting one is better, not required.
 
+Media understanding's and image generation's (purposes `transcription`, `image-description`, `video-description` and `image-generation`):
+
+- `tools.media.<audio|video|image>.baseUrl` and `.headers`, and the same on an entry of `tools.media.models` or `tools.media.<audio|video|image>.models` (named by its place, `models[0]`): an endpoint and headers a transcription or description call went to. Transcription and video description now call the provider on its connection: Deepgram and Groq connect on the Providers page like any provider, OpenAI, Mistral and xAI on their chat connection, Google's Gemini on Google's. Image description runs on a chat model and never read them. Ask what a different endpoint was for, since you never see the value: a local Whisper server is better served by a local transcriber, and a proxy is a custom provider connection. A key in the environment (`DEEPGRAM_API_KEY`) is not read either.
+- `models.providers.<id>.imageBaseUrl`: a custom connection's second endpoint for images. A custom connection now generates images at its own endpoint, so a service whose image API sits at a different base URL is a custom connection made with that base URL.
+- Image generation (fal, OpenAI, Google, xAI, OpenRouter) and transcription no longer read a key from the environment (`FAL_KEY`, `OPENAI_API_KEY`), and so are not named as retired settings: an instance that generated images or transcribed on such a key alone has its provider to connect. `image_generate` and a voice note then say which provider is not connected. ElevenLabs still transcribes on its voice key until voice moves onto the connection.
+
 A path under `agents.list[<id>]` is that agent's own override, and the same fixes apply to that agent's setting.
 
 ## Connecting
 
-One connection for each provider, however many features it serves. Take the operator to [Providers](/admin/providers), or connect an API-key provider yourself with the `providers` tool from a key the operator enters through secure capture, as the `models-providers` skill says. Never ask for a key in the chat, since a key typed there stays in the transcript. A subscription sign-in (Claude, ChatGPT) is theirs to do in the browser, and it serves chat: the other kinds need an API key on the same provider. A key the instance has only in its environment shows on the Providers page as ready to import with one click, which is the operator adding it. Voyage AI embeds only and has its own card.
+One connection for each provider, however many features it serves. Take the operator to [Providers](/admin/providers), or connect an API-key provider yourself with the `providers` tool from a key the operator enters through secure capture, as the `models-providers` skill says. Never ask for a key in the chat, since a key typed there stays in the transcript. A subscription sign-in (Claude, ChatGPT) is theirs to do in the browser, and it serves chat: the other kinds need an API key on the same provider. A key the instance has only in its environment shows on the Providers page as ready to import with one click, which is the operator adding it. Voyage AI embeds only and Deepgram transcribes only, and each has its own card, as Groq does for its chat models and transcription.
 
 ## After connecting
 
-Decision models and web search read the connection on every call, so they work at once. Memory search chooses its provider once per process: a provider connected now serves it after the next restart, or after its embedding setting changes (picking a model on Embedding Models counts). Say so plainly, and ask before restarting Player One with the `gateway` tool's `restart`, since a restart interrupts every chat in progress.
+Decision models, web search, image generation and transcription read the connection on every call, so they work at once. Memory search chooses its provider once per process: a provider connected now serves it after the next restart, or after its embedding setting changes (picking a model on Embedding Models counts). Say so plainly, and ask before restarting Player One with the `gateway` tool's `restart`, since a restart interrupts every chat in progress.
 
 Then check each feature again with the `models` tool and tell the operator what works now and what is left. A feature with no provider because none was ever set (automatic embeddings with nothing connected, and no retired setting found) is optional: say so once and leave it.
 
 ## Talking about it
 
-Tell the operator in their language and plain words, by the pages they know (Embedding Models, Decision Models, Web Search, Providers), which provider each feature needs and where to connect it. Config paths and reason values are for you, unless they go technical.
+Tell the operator in their language and plain words, by the pages they know (Embedding Models, Decision Models, Web Search, Voice Models, Image Models, Providers), which provider each feature needs and where to connect it. Config paths and reason values are for you, unless they go technical.
 
 Never print a key, and never go looking for the value a retired setting held: it is the operator's, and a Vault item stays theirs.

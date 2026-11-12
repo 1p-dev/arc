@@ -8,14 +8,14 @@ import { describe, expect, it } from "vitest";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { type AuthProfileStore, ensureAuthProfileStore, saveAuthProfileStore } from "../agents/auth-profiles.js";
+import { isModelNotFoundErrorMessage } from "../agents/live-model-errors.js";
+import { isModernModelRef } from "../agents/live-model-filter.js";
+import { isLiveTestEnabled } from "../agents/live-test-helpers.js";
 import {
   collectAnthropicApiKeys,
   isAnthropicBillingError,
   isAnthropicRateLimitError,
-} from "../agents/live-auth-keys.js";
-import { isModelNotFoundErrorMessage } from "../agents/live-model-errors.js";
-import { isModernModelRef } from "../agents/live-model-filter.js";
-import { isLiveTestEnabled } from "../agents/live-test-helpers.js";
+} from "../agents/live-test-keys.js";
 import { getApiKeyForModel } from "../agents/model-auth.js";
 import { normalizeGoogleModelId } from "../agents/model-id-normalization.js";
 import { shouldSuppressBuiltInModel } from "../agents/model-suppression.js";

@@ -14,6 +14,7 @@ import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js
 import {
   productionProviderAccessDeps,
   type ProviderAccessDeps,
+  providerAccessDepsForStore,
   providerEndpoint,
   resolveProviderAccess,
 } from "./provider-access.js";
@@ -237,6 +238,48 @@ describe("the provider access seam", () => {
     await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toMatchObject({
       ok: false,
       reason: "unavailable",
+    });
+  });
+
+  // Phase 5: a media entry's `profile` names the account it prefers.
+  it("serves the preferred account when it can, and the rule's choice when it is off, a sign-in or another provider's", async () => {
+    const now = Date.now();
+    writeAuthStore({
+      profiles: {
+        "openai:default": apiKey("openai", "fixture-first-key"),
+        "openai:second": apiKey("openai", "fixture-second-key"),
+        "openai:signin": { type: "token", provider: "openai", token: SIGN_IN_TOKEN }, // secret-scan-ok: inert fixture
+        "google:default": apiKey("google", GOOGLE_KEY),
+      },
+    });
+    const prefer = (preferredProfile: string) =>
+      resolveProviderAccess({ provider: "openai", agentDir, preferredProfile }, deps);
+    await expect(prefer("openai:second")).resolves.toMatchObject({ ok: true, profileId: "openai:second" });
+    await expect(prefer("openai:signin")).resolves.toMatchObject({ ok: true, profileId: "openai:default" });
+    await expect(prefer("google:default")).resolves.toMatchObject({ ok: true, profileId: "openai:default" });
+
+    writeAuthStore({
+      profiles: {
+        "openai:default": apiKey("openai", "fixture-first-key"),
+        "openai:second": apiKey("openai", "fixture-second-key"),
+      },
+      operatorDisabled: { "openai:second": { setAt: now - 1_000 } },
+    });
+    await expect(prefer("openai:second")).resolves.toMatchObject({ ok: true, profileId: "openai:default" });
+  });
+
+  it("reads a store the caller holds, and its accounts' keys, in place of the agent's own", async () => {
+    writeAuthStore({ profiles: {} });
+    const held = { version: 1, profiles: { "openai:held": apiKey("openai", CONNECTION_KEY) } } as never;
+    const heldDeps = { ...providerAccessDepsForStore(held), providerRow: (provider: string) => rows[provider] };
+    await expect(resolveProviderAccess({ provider: "openai", agentDir }, heldDeps)).resolves.toMatchObject({
+      ok: true,
+      apiKey: CONNECTION_KEY, // secret-scan-ok: inert fixture
+      profileId: "openai:held",
+    });
+    await expect(resolveProviderAccess({ provider: "google", agentDir }, heldDeps)).resolves.toMatchObject({
+      ok: false,
+      reason: "not-connected",
     });
   });
 });

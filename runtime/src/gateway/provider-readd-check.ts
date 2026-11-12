@@ -31,13 +31,30 @@ import type { ModelPurpose, ModelPurposesPayload, PurposeUnusableReason } from "
  * Embeddings and decision models are on the provider access seam (phase 1);
  * each later phase adds the purposes it moves onto the connection.
  */
-export const READD_PURPOSES = ["embedding", "judgement"] as const satisfies readonly ModelPurpose[];
+export const READD_PURPOSES = [
+  "embedding",
+  "judgement",
+  // Phase 5: transcription of voice notes and audio files takes its key from
+  // the connection (media-understanding/provider-connection.ts), and Google's
+  // audio description with it.
+  "transcription",
+  "audio-description",
+] as const satisfies readonly ModelPurpose[];
+
+/**
+ * The features a finding names: the purposes `models.purposes` answers, and
+ * two it does not list, whose retired settings are named under them (phase
+ * 5): image generation, and media understanding's video description. The
+ * record's reader holds the full list (provider-readd-record.ts).
+ */
+export const READD_EXTRA_FEATURES = ["image-generation", "video-description"] as const;
+export type ReaddFeature = ModelPurpose | (typeof READD_EXTRA_FEATURES)[number];
 
 /** The seam's reasons that mean the provider has to be connected (again) for the feature to work. */
 const LOST_REASONS: ReadonlySet<PurposeUnusableReason> = new Set(["not-connected", "needs-api-key"]);
 
 /** A retired setting by its config path, and the feature it served. */
-export type RetiredSetting = { purpose: ModelPurpose; setting: string };
+export type RetiredSetting = { purpose: ReaddFeature; setting: string };
 
 export type ReaddFinding =
   | { kind: "choice"; purpose: ModelPurpose; provider: string; reason: PurposeUnusableReason }

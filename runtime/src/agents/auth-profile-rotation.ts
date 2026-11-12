@@ -19,11 +19,9 @@
 // `listProfilesForProvider` for the model's own provider, so this can never
 // send one provider's credential to another (the F5 2026-08-02 guard).
 //
-// NOT to be confused with `api-key-rotation.ts`, which rotates a list of raw
-// environment API keys for a provider (media understanding, Gemini
-// embeddings). That one knows nothing about the auth-profile store, cooldowns,
-// OAuth or benching, and is right for what it does. This is the store-backed
-// account rotation. Pick by whether the credentials are env vars or profiles.
+// The rotation of raw environment keys that media understanding and Gemini
+// embeddings once ran is gone (plan one-provider-connection, phases 1 and 5):
+// no part calls a provider on a key from the environment.
 
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { profilesRefusingModel } from "../canon/model-account-refusal.js";

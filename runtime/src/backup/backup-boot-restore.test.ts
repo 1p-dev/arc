@@ -571,4 +571,32 @@ describe("mergeStagedConfigKeys", () => {
     expect(staged.plugins.entries.tavily.config.webSearch.apiKey).toEqual(vaultRef);
     expect(staged.tools.web.search.apiKey).toBe("fixture-inert-key");
   });
+
+  it("drops media's and image generation's retired endpoint and header settings from an older build's archive", () => {
+    const live: Record<string, unknown> = {};
+    const staged = {
+      tools: {
+        media: {
+          audio: {
+            language: "de",
+            baseUrl: "https://proxy.example",
+            models: [{ provider: "deepgram", headers: { "X-Token": "fixture-inert-token" } }], // secret-scan-ok: inert fixture
+          },
+        },
+      },
+      models: {
+        providers: {
+          myimages: { baseUrl: "https://a.example/v1", imageBaseUrl: "https://proxy.example/v1", models: [] },
+        },
+      },
+    };
+    mergeStagedConfigKeys(live, staged, ["tools", "models"]);
+    expect(live).toEqual({
+      tools: { media: { audio: { language: "de", models: [{ provider: "deepgram" }] } } },
+      models: { providers: { myimages: { baseUrl: "https://a.example/v1", models: [] } } },
+    });
+    // The archive itself is read, never changed.
+    expect(staged.tools.media.audio.baseUrl).toBe("https://proxy.example");
+    expect(staged.models.providers.myimages.imageBaseUrl).toBe("https://proxy.example/v1");
+  });
 });

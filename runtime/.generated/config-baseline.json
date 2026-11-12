@@ -45598,21 +45598,6 @@
       "hasChildren": false
     },
     {
-      "path": "models.providers.*.imageBaseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "media",
-        "models"
-      ],
-      "label": "Model Provider Image Base URL",
-      "help": "Optional OpenAI-compatible IMAGE endpoint base URL, used when it differs from baseUrl (which serves chat) -- image_generate and live model discovery prefer this when set, else fall back to baseUrl. Point it at the API base (typically ending in /v1), not the site root.",
-      "hasChildren": false
-    },
-    {
       "path": "models.providers.*.injectNumCtxForOpenAICompat",
       "kind": "core",
       "type": "boolean",
@@ -62773,16 +62758,6 @@
       "hasChildren": false
     },
     {
-      "path": "tools.media.audio.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "tools.media.audio.deepgram",
       "kind": "core",
       "type": "object",
@@ -62865,26 +62840,6 @@
       ],
       "label": "Enable Audio Understanding",
       "help": "Enable audio understanding so voice notes or audio clips can be transcribed/summarized for agent context. Disable when audio ingestion is outside policy or unnecessary for your workflows.",
-      "hasChildren": false
-    },
-    {
-      "path": "tools.media.audio.headers",
-      "kind": "core",
-      "type": "object",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.media.audio.headers.*",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
       "hasChildren": false
     },
     {
@@ -62981,16 +62936,6 @@
       "hasChildren": false
     },
     {
-      "path": "tools.media.audio.models.*.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "tools.media.audio.models.*.capabilities",
       "kind": "core",
       "type": "array",
@@ -63054,26 +62999,6 @@
       "path": "tools.media.audio.models.*.deepgram.smartFormat",
       "kind": "core",
       "type": "boolean",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.media.audio.models.*.headers",
-      "kind": "core",
-      "type": "object",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.media.audio.models.*.headers.*",
-      "kind": "core",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": false,
@@ -63456,16 +63381,6 @@
       "hasChildren": false
     },
     {
-      "path": "tools.media.image.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "tools.media.image.deepgram",
       "kind": "core",
       "type": "object",
@@ -63538,26 +63453,6 @@
       ],
       "label": "Enable Image Understanding",
       "help": "Enable image understanding so attached or referenced images can be interpreted into textual context. Disable if you need text-only operation or want to avoid image-processing cost.",
-      "hasChildren": false
-    },
-    {
-      "path": "tools.media.image.headers",
-      "kind": "core",
-      "type": "object",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.media.image.headers.*",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
       "hasChildren": false
     },
     {
@@ -63649,16 +63544,6 @@
       "hasChildren": false
     },
     {
-      "path": "tools.media.image.models.*.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "tools.media.image.models.*.capabilities",
       "kind": "core",
       "type": "array",
@@ -63722,26 +63607,6 @@
       "path": "tools.media.image.models.*.deepgram.smartFormat",
       "kind": "core",
       "type": "boolean",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.media.image.models.*.headers",
-      "kind": "core",
-      "type": "object",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.media.image.models.*.headers.*",
-      "kind": "core",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": false,
@@ -64099,16 +63964,6 @@
       "hasChildren": false
     },
     {
-      "path": "tools.media.models.*.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "tools.media.models.*.capabilities",
       "kind": "core",
       "type": "array",
@@ -64172,26 +64027,6 @@
       "path": "tools.media.models.*.deepgram.smartFormat",
       "kind": "core",
       "type": "boolean",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.media.models.*.headers",
-      "kind": "core",
-      "type": "object",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.media.models.*.headers.*",
-      "kind": "core",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": false,
@@ -64388,16 +64223,6 @@
       "hasChildren": false
     },
     {
-      "path": "tools.media.video.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "tools.media.video.deepgram",
       "kind": "core",
       "type": "object",
@@ -64470,26 +64295,6 @@
       ],
       "label": "Enable Video Understanding",
       "help": "Enable video understanding so clips can be summarized into text for downstream reasoning and responses. Disable when processing video is out of policy or too expensive for your deployment.",
-      "hasChildren": false
-    },
-    {
-      "path": "tools.media.video.headers",
-      "kind": "core",
-      "type": "object",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.media.video.headers.*",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
       "hasChildren": false
     },
     {
@@ -64581,16 +64386,6 @@
       "hasChildren": false
     },
     {
-      "path": "tools.media.video.models.*.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "tools.media.video.models.*.capabilities",
       "kind": "core",
       "type": "array",
@@ -64654,26 +64449,6 @@
       "path": "tools.media.video.models.*.deepgram.smartFormat",
       "kind": "core",
       "type": "boolean",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "tools.media.video.models.*.headers",
-      "kind": "core",
-      "type": "object",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "tools.media.video.models.*.headers.*",
-      "kind": "core",
-      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": false,

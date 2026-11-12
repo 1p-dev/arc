@@ -8,13 +8,24 @@ vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal
   isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
 }));
 
+// The provider access seam: the chosen transcriber is connected (one-provider-connection, phase 5:
+// a transcription provider is connected by its connection, never by a config profile row alone).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">([["player-one-fixture-l6", "ok"]]),
+  fallback: "not-connected" as const,
+  calls: [] as Array<{ provider: string }>,
+}));
+vi.mock("../../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+);
+
 import type { PlayerOneConfig } from "../../config/config.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import { resetOperatorLanguageForTests, setOperatorLanguageHintForTests } from "../../infra/operator-language.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 
-// The provider the operator chose for audio (Admin > Voice Models' Files list): a fixture provider, with an account,
-// because a choice naming a provider that holds no key is skipped (recording-transcriber.ts, local-ai #2).
+// The provider the operator chose for audio (Admin > Voice Models' Files list): a fixture provider, connected (above),
+// because a choice naming a provider whose connection cannot serve is skipped (recording-transcriber.ts, local-ai #2).
 const TRANSCRIBER = "player-one-fixture-l6";
 const RECORDER_CFG = {
   tools: { media: { audio: { models: [{ provider: TRANSCRIBER }] } } },

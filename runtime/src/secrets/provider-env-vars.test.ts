@@ -86,4 +86,24 @@ describe("provider env vars", () => {
       expect(getProviderEnvVars(provider)).toEqual([]);
     }
   });
+
+  it("keeps the transcription providers' environment keys on the scrub lists, and never as a provider's key", () => {
+    // Deepgram and Groq transcribe on their provider's connection (one-provider-connection,
+    // phase 5); GROQ_API_KEY is the platform's key for Player One Provider. A host may
+    // carry either, and a child process must not inherit it.
+    for (const name of ["DEEPGRAM_API_KEY", "GROQ_API_KEY"]) {
+      expect(listKnownSecretEnvVarNames()).toContain(name);
+      expect(listKnownProviderAuthEnvVarNames()).toContain(name);
+    }
+    for (const provider of ["deepgram", "groq"]) {
+      expect(getProviderEnvVars(provider)).toEqual([]);
+    }
+    // Their rotation names stay scrubbed as they were while the providers were candidates.
+    const env = { GROQ_API_KEYS: "a,b", GROQ_API_KEY_2: "c", DEEPGRAM_API_KEY_1: "d", BRAVE_API_KEYS: "e" };
+    for (const name of ["GROQ_API_KEYS", "GROQ_API_KEY_2", "DEEPGRAM_API_KEY_1", "BRAVE_API_KEYS"]) {
+      expect(listKnownSecretEnvVarNames(env)).toContain(name);
+      expect(listKnownProviderAuthEnvVarNames(env)).toContain(name);
+    }
+    expect(listKnownSecretEnvVarNames()).toEqual(expect.arrayContaining(["PLAYER_ONE_LIVE_GROQ_KEY"]));
+  });
 });

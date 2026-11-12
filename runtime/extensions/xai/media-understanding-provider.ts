@@ -1,6 +1,7 @@
 import { curatedDefaultFor } from "player-one/plugin-sdk/curated-models";
 import {
   assertOkOrThrowHttpError,
+  allowsPrivateNetwork,
   normalizeBaseUrl,
   postTranscriptionRequest,
   requireTranscriptionText,
@@ -18,8 +19,8 @@ import {
  *
  * The base is xAI's REST base (model-definitions.ts `XAI_BASE_URL`), written
  * here as the image adapter writes it, so the media registry does not load the
- * model helpers; a configured `models.providers.xai.baseUrl` reaches this
- * through the media runner.
+ * model helpers; the xAI connection's own endpoint, when it has one, reaches
+ * this through the media runner (provider access seam).
  */
 const DEFAULT_XAI_AUDIO_BASE_URL = "https://api.x.ai/v1";
 
@@ -76,7 +77,7 @@ type XaiTranscriptResponse = { text?: string };
 export async function transcribeXaiAudio(params: AudioTranscriptionRequest): Promise<AudioTranscriptionResult> {
   const fetchFn = params.fetchFn ?? fetch;
   const baseUrl = normalizeBaseUrl(params.baseUrl, DEFAULT_XAI_AUDIO_BASE_URL);
-  const allowPrivate = Boolean(params.baseUrl?.trim());
+  const allowPrivate = allowsPrivateNetwork(baseUrl, DEFAULT_XAI_AUDIO_BASE_URL);
   const model = resolveModel(params.model);
 
   const form = new FormData();

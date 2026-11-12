@@ -1,3 +1,11 @@
+/**
+ * The live test harness's own keys: the provider keys a live test (`*.live.test.ts`)
+ * is given in its environment (PLAYER_ONE_LIVE_<PROVIDER>_KEY, <PROVIDER>_API_KEYS
+ * and their kin), and the error checks those tests rotate on. Only the live tests
+ * import this. No product path reads a provider key from the environment: every
+ * part takes its key from the provider's connection (plan one-provider-connection;
+ * media understanding's key rotation over these lists went in phase 5).
+ */
 import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 import { normalizeProviderId } from "./model-selection.js";
 

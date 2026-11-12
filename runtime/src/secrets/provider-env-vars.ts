@@ -4,8 +4,6 @@ const CORE_PROVIDER_AUTH_ENV_VAR_CANDIDATES = {
   clawhub: ["PLAYER_ONE_CLAWHUB_TOKEN", "CLAWHUB_TOKEN", "CLAWHUB_AUTH_TOKEN"],
   chutes: ["CHUTES_OAUTH_TOKEN", "CHUTES_API_KEY"],
   voyage: ["VOYAGE_API_KEY"],
-  groq: ["GROQ_API_KEY"],
-  deepgram: ["DEEPGRAM_API_KEY"],
   elevenlabs: ["ELEVENLABS_API_KEY", "XI_API_KEY"],
   cerebras: ["CEREBRAS_API_KEY"],
   litellm: ["LITELLM_API_KEY"],
@@ -25,6 +23,23 @@ const CORE_PROVIDER_SETUP_ENV_VAR_OVERRIDES = {
  * process never inherits it.
  */
 const SEARCH_PROVIDER_SCRUB_ENV_VARS = ["BRAVE_API_KEY", "EXA_API_KEY", "TAVILY_API_KEY", "FIRECRAWL_API_KEY"] as const;
+
+/**
+ * The transcription providers' environment keys, likewise (phase 5): Deepgram
+ * and Groq transcribe on their provider's connection, so no provider lookup
+ * returns one, but a host may still carry one, and GROQ_API_KEY is the
+ * platform's own key for Player One Provider (vault/platform-credential-env.ts).
+ * Both stay on the scrub lists, so a child process never inherits them.
+ */
+const TRANSCRIPTION_PROVIDER_SCRUB_ENV_VARS = ["DEEPGRAM_API_KEY", "GROQ_API_KEY"] as const;
+
+/**
+ * The providers that run on their connection only and so left the candidates
+ * above (phases 4 and 5), whose rotation names (`GROQ_API_KEYS`,
+ * `GROQ_API_KEY_1`, `PLAYER_ONE_LIVE_GROQ_KEY`) stay on the scrub lists as
+ * they were while the providers were candidates: a scrub list only grows.
+ */
+const CONNECTION_ONLY_SCRUB_PROVIDERS = ["brave", "exa", "tavily", "firecrawl", "deepgram", "groq"] as const;
 
 /**
  * Provider auth env candidates used by generic auth resolution.
@@ -87,7 +102,9 @@ export function getProviderEnvVars(providerId: string): string[] {
 }
 
 const EXTRA_PROVIDER_AUTH_ENV_VARS = ["MINIMAX_CODE_PLAN_KEY"] as const;
-const ROTATION_ENV_SPECS = Object.keys(PROVIDER_AUTH_ENV_VAR_CANDIDATES).map(getProviderRotationEnvSpec);
+const ROTATION_ENV_SPECS = [
+  ...new Set([...Object.keys(PROVIDER_AUTH_ENV_VAR_CANDIDATES), ...CONNECTION_ONLY_SCRUB_PROVIDERS]),
+].map(getProviderRotationEnvSpec);
 const KNOWN_ROTATION_ENV_VARS = [
   ...new Set(ROTATION_ENV_SPECS.flatMap((spec) => [spec.liveSingle, spec.liveSingleLegacy, spec.listVar])),
 ];
@@ -101,7 +118,11 @@ export function isKnownProviderAuthEnvVarName(name: string): boolean {
 }
 
 const KNOWN_SECRET_ENV_VARS = [
-  ...new Set([...Object.values(PROVIDER_ENV_VARS).flatMap((keys) => keys), ...SEARCH_PROVIDER_SCRUB_ENV_VARS]),
+  ...new Set([
+    ...Object.values(PROVIDER_ENV_VARS).flatMap((keys) => keys),
+    ...SEARCH_PROVIDER_SCRUB_ENV_VARS,
+    ...TRANSCRIPTION_PROVIDER_SCRUB_ENV_VARS,
+  ]),
 ];
 
 // PLAYER_ONE_API_KEY authenticates the local Player One bridge itself and must

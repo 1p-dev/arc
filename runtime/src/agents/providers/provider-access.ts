@@ -84,6 +84,20 @@ export const productionProviderAccessDeps: ProviderAccessDeps = {
   now: () => Date.now(),
 };
 
+/**
+ * The production readers over a credential store the caller holds, in place
+ * of the agent's own: a caller handed a store (image generation's live tests
+ * pass one) reads that store's accounts and their keys, and still nothing else.
+ */
+export function providerAccessDepsForStore(store: AuthProfileStore): ProviderAccessDeps {
+  return {
+    ...productionProviderAccessDeps,
+    authStore: () => store,
+    resolveKey: async ({ provider, profileId, cfg, agentDir }) =>
+      (await resolveApiKeyForProvider({ provider, profileId, cfg, agentDir, store, apiKeyOnly: true })).apiKey,
+  };
+}
+
 /** True when the operator switched the provider off on the Providers page. */
 export function isProviderSwitchedOff(
   provider: string,
@@ -110,9 +124,16 @@ export function providerEndpoint(
 function accountFromStore(
   store: AuthProfileStore,
   provider: string,
-  params: { cfg?: PlayerOneConfig; exclude?: ReadonlySet<string>; now: number },
+  params: { cfg?: PlayerOneConfig; exclude?: ReadonlySet<string>; preferredProfile?: string; now: number },
 ): ProviderAccount {
-  const selection = selectAuthProfile({ cfg: params.cfg, store, provider, exclude: params.exclude, now: params.now });
+  const selection = selectAuthProfile({
+    cfg: params.cfg,
+    store,
+    provider,
+    exclude: params.exclude,
+    preferredProfile: params.preferredProfile,
+    now: params.now,
+  });
   if (selection.order.length === 0) {
     return { usable: true };
   }
@@ -134,10 +155,13 @@ export type ProviderAccessStatus =
  * Whether `provider`'s connection can serve a part other than chat, and which
  * account would, without reading the key: what a list of choices (the admin
  * model pages, through models.purposes) shows, so it says what the part will
- * find when it calls `resolveProviderAccess`.
+ * find when it calls `resolveProviderAccess`. `preferredProfile` names the
+ * account a part's own setting prefers (a media entry's `profile`): it is
+ * chosen when it is one of the provider's API-key accounts and can serve now,
+ * else the account the rule chooses, as chat dispatch treats a preference.
  */
 export function providerAccessStatus(
-  params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string },
+  params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string },
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): ProviderAccessStatus {
   const provider = params.provider.trim().toLowerCase();
@@ -160,7 +184,12 @@ export function providerAccessStatus(
   if (signIns.size === accounts.length) {
     return refuse("needs-api-key");
   }
-  const account = accountFromStore(store, provider, { cfg: params.cfg, exclude: signIns, now: deps.now() });
+  const account = accountFromStore(store, provider, {
+    cfg: params.cfg,
+    exclude: signIns,
+    preferredProfile: params.preferredProfile?.trim() || undefined,
+    now: deps.now(),
+  });
   if (!account.usable) {
     return refuse(account.reason === "accounts-off" ? "switched-off" : "unavailable");
   }
@@ -177,7 +206,7 @@ export function providerAccessStatus(
  * or the reason it gives none. Never throws for an expected refusal.
  */
 export async function resolveProviderAccess(
-  params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string },
+  params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string },
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): Promise<ProviderAccess> {
   const status = providerAccessStatus(params, deps);

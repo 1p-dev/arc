@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "../agents/model-catalog.js";
+import { providerAccessStatus } from "../agents/providers/provider-access.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
@@ -18,12 +19,7 @@ import {
   normalizeAttachments,
   selectAttachments,
 } from "./attachments.js";
-import {
-  AUTO_AUDIO_KEY_PROVIDERS,
-  AUTO_IMAGE_KEY_PROVIDERS,
-  AUTO_VIDEO_KEY_PROVIDERS,
-  defaultImageModelFor,
-} from "./defaults.js";
+import { catalogueMediaProviders, defaultImageModelFor } from "./defaults.js";
 import { isMediaUnderstandingSkipError } from "./errors.js";
 import { fileExists } from "./fs.js";
 import { extractGeminiResponse } from "./output-extract.js";
@@ -311,6 +307,60 @@ async function resolveGeminiCliEntry(
   };
 }
 
+function servesCapability(
+  provider: MediaUnderstandingProvider | undefined,
+  capability: MediaUnderstandingCapability,
+): provider is MediaUnderstandingProvider {
+  if (!provider) {
+    return false;
+  }
+  if (capability === "audio") {
+    return typeof provider.transcribeAudio === "function";
+  }
+  if (capability === "image") {
+    return typeof provider.describeImage === "function";
+  }
+  return typeof provider.describeVideo === "function";
+}
+
+/**
+ * Whether `providerId` can run this media job now. Audio and video call the
+ * provider's API on its connection, so the provider access seam decides, as it
+ * will when the call is made (provider-connection.ts). Image description runs
+ * on a chat model through chat's own dispatch (image.ts), so chat's account
+ * check decides there.
+ */
+async function canServeNow(params: {
+  providerId: string;
+  capability: MediaUnderstandingCapability;
+  cfg: PlayerOneConfig;
+  agentDir?: string;
+}): Promise<boolean> {
+  if (params.capability === "image") {
+    return await hasAvailableAuthForProvider({
+      provider: params.providerId,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+    });
+  }
+  return providerAccessStatus({ provider: params.providerId, cfg: params.cfg, agentDir: params.agentDir }).ok;
+}
+
+/**
+ * The providers "auto" tries for a media job when nothing chose one: the
+ * catalogue's providers for it (defaults.ts `catalogueMediaProviders`), in
+ * catalogue order, that the media adapter table serves. No list of provider
+ * ids is kept here.
+ */
+export function autoMediaProviders(
+  capability: MediaUnderstandingCapability,
+  registry: ProviderRegistry = buildProviderRegistry(),
+): string[] {
+  return catalogueMediaProviders(capability).filter((providerId) =>
+    servesCapability(getMediaUnderstandingProvider(providerId, registry), capability),
+  );
+}
+
 async function resolveKeyEntry(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
@@ -320,65 +370,14 @@ async function resolveKeyEntry(params: {
 }): Promise<MediaUnderstandingModelConfig | null> {
   const { cfg, agentDir, providerRegistry, capability } = params;
   const checkProvider = async (providerId: string, model?: string): Promise<MediaUnderstandingModelConfig | null> => {
-    const provider = getMediaUnderstandingProvider(providerId, providerRegistry);
-    if (!provider) {
+    if (!servesCapability(getMediaUnderstandingProvider(providerId, providerRegistry), capability)) {
       return null;
     }
-    if (capability === "audio" && !provider.transcribeAudio) {
-      return null;
-    }
-    if (capability === "image" && !provider.describeImage) {
-      return null;
-    }
-    if (capability === "video" && !provider.describeVideo) {
-      return null;
-    }
-    if (
-      !(await hasAvailableAuthForProvider({
-        provider: providerId,
-        cfg,
-        agentDir,
-      }))
-    ) {
+    if (!(await canServeNow({ providerId, capability, cfg, agentDir }))) {
       return null;
     }
     return { type: "provider" as const, provider: providerId, model };
   };
-
-  if (capability === "image") {
-    const activeProvider = params.activeModel?.provider?.trim();
-    if (activeProvider) {
-      const activeEntry = await checkProvider(activeProvider, params.activeModel?.model);
-      if (activeEntry) {
-        return activeEntry;
-      }
-    }
-    for (const providerId of AUTO_IMAGE_KEY_PROVIDERS) {
-      const model = defaultImageModelFor(providerId);
-      const entry = await checkProvider(providerId, model);
-      if (entry) {
-        return entry;
-      }
-    }
-    return null;
-  }
-
-  if (capability === "video") {
-    const activeProvider = params.activeModel?.provider?.trim();
-    if (activeProvider) {
-      const activeEntry = await checkProvider(activeProvider, params.activeModel?.model);
-      if (activeEntry) {
-        return activeEntry;
-      }
-    }
-    for (const providerId of AUTO_VIDEO_KEY_PROVIDERS) {
-      const entry = await checkProvider(providerId, undefined);
-      if (entry) {
-        return entry;
-      }
-    }
-    return null;
-  }
 
   const activeProvider = params.activeModel?.provider?.trim();
   if (activeProvider) {
@@ -387,8 +386,13 @@ async function resolveKeyEntry(params: {
       return activeEntry;
     }
   }
-  for (const providerId of AUTO_AUDIO_KEY_PROVIDERS) {
-    const entry = await checkProvider(providerId, undefined);
+  for (const providerId of autoMediaProviders(capability, providerRegistry)) {
+    // Image description names the catalogue's image model; audio and video
+    // leave the model to the adapter, which reads its catalogue default.
+    const entry = await checkProvider(
+      providerId,
+      capability === "image" ? defaultImageModelFor(providerId) : undefined,
+    );
     if (entry) {
       return entry;
     }
@@ -536,25 +540,10 @@ async function resolveActiveModelEntry(params: {
   if (!providerId) {
     return null;
   }
-  const provider = getMediaUnderstandingProvider(providerId, params.providerRegistry);
-  if (!provider) {
+  if (!servesCapability(getMediaUnderstandingProvider(providerId, params.providerRegistry), params.capability)) {
     return null;
   }
-  if (params.capability === "audio" && !provider.transcribeAudio) {
-    return null;
-  }
-  if (params.capability === "image" && !provider.describeImage) {
-    return null;
-  }
-  if (params.capability === "video" && !provider.describeVideo) {
-    return null;
-  }
-  const hasAuth = await hasAvailableAuthForProvider({
-    provider: providerId,
-    cfg: params.cfg,
-    agentDir: params.agentDir,
-  });
-  if (!hasAuth) {
+  if (!(await canServeNow({ providerId, capability: params.capability, cfg: params.cfg, agentDir: params.agentDir }))) {
     return null;
   }
   return {

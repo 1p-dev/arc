@@ -3,11 +3,18 @@ import { describeFailoverError, isFailoverError } from "../agents/failover-error
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import type { FallbackAttempt } from "../agents/model-fallback.types.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
+import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import {
+  type ProviderAccessDeps,
+  productionProviderAccessDeps,
+  providerAccessDepsForStore,
+  providerAccessStatus,
+  resolveProviderAccess,
+} from "../agents/providers/provider-access.js";
 import { curatedImageGenerationChain, curatedImageModelIdsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { getProviderEnvVars } from "../secrets/provider-env-vars.js";
 import {
   findImageGenerationCapabilityIssue,
   type ImageGenerationRequestShape,
@@ -17,12 +24,66 @@ import { getImageGenerationProvider, listImageGenerationProviders } from "./prov
 import { isImageGenerationRefusal } from "./refusal.js";
 import type {
   GeneratedImageAsset,
+  ImageGenerationConnection,
+  ImageGenerationProvider,
   ImageGenerationResolution,
   ImageGenerationResult,
   ImageGenerationSourceImage,
 } from "./types.js";
 
 const log = createSubsystemLogger("image-generation");
+
+/** The seam's readers: over the store a caller handed in, else the agent's own. */
+function accessDeps(authStore: AuthProfileStore | undefined): ProviderAccessDeps {
+  return authStore ? providerAccessDepsForStore(authStore) : productionProviderAccessDeps;
+}
+
+/**
+ * Whether an image adapter can be called now. One that runs on its provider's
+ * connection (the default, types.ts `ImageGenerationAuth`) asks the provider
+ * access seam, which reads the connection and nothing else, so a provider with
+ * only an environment key or an inline config key is not connected (plan
+ * one-provider-connection, phase 5). A sign-in adapter (ChatGPT's Codex
+ * images) and the keyless test harness keep chat's own account check.
+ */
+export function isImageGenerationProviderConnected(params: {
+  provider: ImageGenerationProvider;
+  cfg?: PlayerOneConfig;
+  agentDir?: string;
+  authStore?: AuthProfileStore;
+}): boolean {
+  if ((params.provider.auth ?? "connection") === "connection") {
+    return providerAccessStatus(
+      { provider: params.provider.id, cfg: params.cfg, agentDir: params.agentDir },
+      accessDeps(params.authStore),
+    ).ok;
+  }
+  return hasStaticProviderAuth({ provider: params.provider.id, cfg: params.cfg, agentDir: params.agentDir });
+}
+
+/**
+ * The connection an adapter is called with, or the sentence a candidate fails
+ * with when its connection cannot serve: the seam's reason as plain words with
+ * the Providers page, never a throw.
+ */
+async function resolveAdapterConnection(params: {
+  provider: ImageGenerationProvider;
+  cfg: PlayerOneConfig;
+  agentDir?: string;
+  authStore?: AuthProfileStore;
+}): Promise<{ ok: true; connection?: ImageGenerationConnection } | { ok: false; error: string }> {
+  if ((params.provider.auth ?? "connection") !== "connection") {
+    return { ok: true };
+  }
+  const access = await resolveProviderAccess(
+    { provider: params.provider.id, cfg: params.cfg, agentDir: params.agentDir },
+    accessDeps(params.authStore),
+  );
+  if (!access.ok) {
+    return { ok: false, error: describeConnectionUnavailable(access.provider, access.reason) };
+  }
+  return { ok: true, connection: { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) } }; // secret-scan-ok: the connection's key passed on
+}
 
 export type GenerateImageParams = {
   cfg: PlayerOneConfig;
@@ -91,7 +152,7 @@ export type ImageGenerationSelectionPlan = {
   excluded: ImageGenerationExcludedCandidate[];
   /** True when a caller-pinned model without allowFallback is the only candidate. */
   pinned: boolean;
-  /** Registered provider ids with some static credential (env/config/profile). */
+  /** Registered provider ids whose adapter can be called now (`isImageGenerationProviderConnected`). */
   connectedProviders: string[];
   /**
    * Set when a CHOSEN model (caller override, configured default, or configured
@@ -140,21 +201,21 @@ export type ImageGenerationSelectionPlan = {
 export function resolveImageGenerationSelectionPlan(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
+  authStore?: AuthProfileStore;
   modelOverride?: string;
   allowFallback?: boolean;
   request?: ImageGenerationRequestShape;
 }): ImageGenerationSelectionPlan {
   const registered = listImageGenerationProviders(params.cfg);
   const registeredIds = new Set(registered.map((provider) => provider.id));
-  const connectedProviders = registered
-    .filter((provider) =>
-      hasStaticProviderAuth({
-        provider: provider.id,
-        cfg: params.cfg,
-        agentDir: params.agentDir,
-      }),
-    )
-    .map((provider) => provider.id);
+  const connected = (provider: ImageGenerationProvider) =>
+    isImageGenerationProviderConnected({
+      provider,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      authStore: params.authStore,
+    });
+  const connectedProviders = registered.filter(connected).map((provider) => provider.id);
   const connectedSet = new Set(connectedProviders);
 
   const pinnedRef = parseModelRef(params.modelOverride);
@@ -196,11 +257,7 @@ export function resolveImageGenerationSelectionPlan(params: {
     // A custom (config-synthesized) connection with a credential counts as
     // connected. Without this, a keyed custom-only instance whose candidate is
     // capability-excluded would be misreported as "no provider has a key".
-    if (
-      !registeredIds.has(provider.id) &&
-      !connectedSet.has(provider.id) &&
-      hasStaticProviderAuth({ provider: provider.id, cfg: params.cfg, agentDir: params.agentDir })
-    ) {
+    if (!registeredIds.has(provider.id) && !connectedSet.has(provider.id) && connected(provider)) {
       connectedSet.add(provider.id);
       connectedProviders.push(provider.id);
     }
@@ -318,20 +375,9 @@ function buildNoImageGenerationModelConfiguredMessage(cfg: PlayerOneConfig): str
   const sampleRef = registered?.defaultModel
     ? `${registered.id}/${registered.defaultModel}`
     : (curatedImageGenerationChain()[0] ?? "<provider>/<model>");
-  const authHints = providers
-    .flatMap((provider) => {
-      const envVars = getProviderEnvVars(provider.id);
-      if (envVars.length === 0) {
-        return [];
-      }
-      return [`${provider.id}: ${envVars.join(" / ")}`];
-    })
-    .slice(0, 3);
   return [
     `No image-generation model configured. Set agents.defaults.imageGenerationModel.primary to a provider/model like "${sampleRef}".`,
-    authHints.length > 0
-      ? `If you want a specific provider, also configure that provider's auth/API key first (${authHints.join("; ")}).`
-      : "If you want a specific provider, also configure that provider's auth/API key first.",
+    "The provider it names must be connected on the Providers page (Settings, Providers), or with the `providers` tool.",
   ].join(" ");
 }
 
@@ -378,16 +424,10 @@ function buildEmptySelectionPlanMessage(params: { cfg: PlayerOneConfig; plan: Im
     ].join(" ");
   }
   const unknown = plan.excluded.filter((entry) => entry.reason === "unknown-provider").map((entry) => entry.provider);
-  const authHints = listImageGenerationProviders(params.cfg)
-    .flatMap((provider) => {
-      const envVars = getProviderEnvVars(provider.id);
-      return envVars.length > 0 ? [`${provider.id}: ${envVars.join(" / ")}`] : [];
-    })
-    .slice(0, 4);
   return [
-    "No image-generation provider has a usable API key for this request.",
+    "No image-generation provider is connected for this request.",
     ...(unknown.length > 0 ? [`Unregistered providers in the configured chain: ${unknown.join(", ")}.`] : []),
-    `Connect a provider with the \`providers\` tool${authHints.length > 0 ? ` or set a key (${authHints.join("; ")})` : ""}.`,
+    "Connect one on the Providers page (Settings, Providers), or with the `providers` tool.",
   ].join(" ");
 }
 
@@ -402,6 +442,7 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
   const plan = resolveImageGenerationSelectionPlan({
     cfg: params.cfg,
     agentDir: params.agentDir,
+    authStore: params.authStore,
     modelOverride: params.modelOverride,
     allowFallback: params.allowFallback,
     request,
@@ -429,6 +470,18 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
       continue;
     }
 
+    const resolved = await resolveAdapterConnection({
+      provider,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      authStore: params.authStore,
+    });
+    if (!resolved.ok) {
+      attempts.push({ provider: candidate.provider, model: candidate.model, error: resolved.error });
+      lastError = new Error(resolved.error);
+      continue;
+    }
+
     try {
       const result: ImageGenerationResult = await provider.generateImage({
         provider: candidate.provider,
@@ -437,6 +490,7 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
         cfg: params.cfg,
         agentDir: params.agentDir,
         authStore: params.authStore,
+        ...(resolved.connection ? { connection: resolved.connection } : {}),
         count: params.count,
         size: params.size,
         aspectRatio: params.aspectRatio,

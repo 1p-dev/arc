@@ -38,10 +38,8 @@ type MediaProviderRequestConfig = {
     punctuate?: boolean;
     smartFormat?: boolean;
   };
-  /** Optional base URL override for provider requests. */
-  baseUrl?: string;
-  /** Optional headers merged into provider requests. */
-  headers?: Record<string, string>;
+  // No base URL or header settings: a provider call takes its key and endpoint
+  // from the provider's connection (retired 2026-11-12, config/retired-media-keys.ts).
 };
 
 export type MediaUnderstandingModelConfig = MediaProviderRequestConfig & {
@@ -67,7 +65,12 @@ export type MediaUnderstandingModelConfig = MediaProviderRequestConfig & {
   timeoutSeconds?: number;
   /** Optional language hint for audio transcription. */
   language?: string;
-  /** Auth profile id to use for this provider. */
+  /**
+   * The account of this provider's connection to use: one of its API-key
+   * accounts on the Providers page. For transcription and video, an entry
+   * whose account cannot serve now (switched off, cooling down, a sign-in) is
+   * skipped rather than served by another account.
+   */
   profile?: string;
   /** Preferred profile id if multiple are available. */
   preferredProfile?: string;

@@ -24,6 +24,13 @@ const hasAvailableAuthForProviderMock = vi.hoisted(() =>
     return Boolean(resolved?.apiKey);
   }),
 );
+// The provider access seam: every provider connected unless a case says not. A
+// transcription call takes its key from the connection (one-provider-connection, phase 5).
+const access = vi.hoisted(() => ({
+  state: new Map<string, "ok" | "not-connected">(),
+  fallback: "ok" as "ok" | "not-connected",
+  calls: [] as Array<{ provider: string }>,
+}));
 const fetchRemoteMediaMock = vi.hoisted(() => vi.fn());
 const runExecMock = vi.hoisted(() => vi.fn());
 
@@ -225,6 +232,9 @@ describe("applyMediaUnderstanding", () => {
         throw new Error(`No API key resolved for provider "${provider}" (auth mode: ${auth?.mode}).`);
       },
     }));
+    vi.doMock("../agents/providers/provider-access.js", async (importOriginal) =>
+      (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
+    );
     vi.doMock("../media/fetch.js", () => ({
       fetchRemoteMedia: fetchRemoteMediaMock,
     }));
@@ -277,6 +287,8 @@ describe("applyMediaUnderstanding", () => {
       mode: "api-key",
     });
     hasAvailableAuthForProviderMock.mockClear();
+    access.fallback = "ok";
+    access.state.clear();
     mockedFetchRemoteMedia.mockClear();
     mockedRunExec.mockReset();
     mockedFetchRemoteMedia.mockResolvedValue({
@@ -667,7 +679,8 @@ describe("applyMediaUnderstanding", () => {
     expect(mockedRunExec).toHaveBeenCalledWith("whisper-cli", expect.any(Array), expect.any(Object));
   });
 
-  it("skips audio auto-detect when no supported binaries or provider keys are available", async () => {
+  it("skips audio auto-detect when no supported binaries or provider connections are available", async () => {
+    access.fallback = "not-connected";
     const emptyBinDir = await createTempMediaDir();
     const isolatedAgentDir = await createTempMediaDir();
     const ctx = await createAudioCtx({

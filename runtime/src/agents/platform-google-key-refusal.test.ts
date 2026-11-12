@@ -16,11 +16,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { buildOpenAICompatibleImageGenerationProvider } from "../image-generation/openai-compatible-provider.js";
+import { isImageGenerationProviderConnected } from "../image-generation/runtime.js";
 import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
-import { collectProviderApiKeysForExecution } from "./api-key-rotation.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 import { checkOnboardStatus } from "./auth-profiles/onboard-status.js";
-import { collectProviderApiKeys } from "./live-auth-keys.js";
+import { collectProviderApiKeys } from "./live-test-keys.js";
 import { resolveEnvApiKey } from "./model-auth-env.js";
 import { resolveApiKeyForProvider, resolveUsableCustomProviderApiKey } from "./model-auth.js";
 import { getEnvApiKey } from "./pi-api-registry.js";
@@ -66,12 +66,10 @@ describe("no model request authenticates with the platform's Google key", () => 
     expect(getEnvApiKey("google")).toBe(OPERATOR_KEY);
   });
 
-  it("is never a rotation fallback when the operator's own key hits its quota", () => {
+  it("is never a live test's key either", () => {
     platformKeyOnly();
+    // The live harness's own key reader (no product path rotates environment keys any more).
     expect(collectProviderApiKeys("google")).toEqual([]);
-    // Media understanding and memory embeddings rotate through exactly this list.
-    const operatorPrimary = { provider: "google", primaryApiKey: OPERATOR_KEY }; // secret-scan-ok: inert fixture
-    expect(collectProviderApiKeysForExecution(operatorPrimary)).toEqual([OPERATOR_KEY]);
     // The platform's Groq key, Player One Provider's, is refused the same way.
     vi.stubEnv("GROQ_API_KEY", PLATFORM_KEY);
     expect(collectProviderApiKeys("groq")).toEqual([]);
@@ -105,24 +103,32 @@ describe("no model request authenticates with the platform's Google key", () => 
   });
 });
 
-describe("a custom image provider never derives the platform's key", () => {
-  it("a connection named google reports a missing key rather than using GOOGLE_API_KEY", async () => {
-    platformKeyOnly();
+describe("a custom image provider never takes a key from the environment", () => {
+  it("a connection named google with only GOOGLE_API_KEY, or the operator's GEMINI_API_KEY, is not connected", () => {
     const cfg = {
       models: {
         providers: { google: { baseUrl: "https://images.example.invalid/v1", api: "openai-completions", models: [] } },
       },
     } as unknown as PlayerOneConfig;
     const provider = buildOpenAICompatibleImageGenerationProvider("google");
+    platformKeyOnly();
+    expect(isImageGenerationProviderConnected({ provider, cfg, authStore: emptyStore() })).toBe(false);
+    // An environment key is never used to call a provider (one-provider-connection, phase 5).
+    vi.stubEnv("GEMINI_API_KEY", OPERATOR_KEY);
+    expect(isImageGenerationProviderConnected({ provider, cfg, authStore: emptyStore() })).toBe(false);
+  });
+
+  it("the adapter called without its connection refuses, and sends nothing", async () => {
+    platformKeyOnly();
+    const provider = buildOpenAICompatibleImageGenerationProvider("google");
     await expect(
       provider.generateImage({
         provider: "google",
         model: "image-model",
         prompt: "a lighthouse",
-        cfg,
-        authStore: emptyStore(),
-      } as never),
-    ).rejects.toThrow(/API key missing for "google"/);
+        cfg: {} as PlayerOneConfig,
+      }),
+    ).rejects.toThrow(/connection was not resolved/);
   });
 });
 

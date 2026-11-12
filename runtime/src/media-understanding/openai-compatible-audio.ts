@@ -1,5 +1,6 @@
 import path from "node:path";
 import {
+  allowsPrivateNetwork,
   assertOkOrThrowHttpError,
   normalizeBaseUrl,
   postTranscriptionRequest,
@@ -28,7 +29,7 @@ export async function transcribeOpenAiCompatibleAudio(
 ): Promise<AudioTranscriptionResult> {
   const fetchFn = params.fetchFn ?? fetch;
   const baseUrl = normalizeBaseUrl(params.baseUrl, params.defaultBaseUrl);
-  const allowPrivate = Boolean(params.baseUrl?.trim());
+  const allowPrivate = allowsPrivateNetwork(baseUrl, params.defaultBaseUrl);
   const url = `${baseUrl}/audio/transcriptions`;
 
   const model = resolveModel(params.model, params.defaultModel);

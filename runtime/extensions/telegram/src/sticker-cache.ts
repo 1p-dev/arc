@@ -5,8 +5,7 @@ import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "playe
 import { resolveDefaultModelForAgent } from "player-one/plugin-sdk/agent-runtime";
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 import { loadJsonFile, saveJsonFile } from "player-one/plugin-sdk/json-store";
-import { AUTO_IMAGE_KEY_PROVIDERS, defaultImageModelFor } from "player-one/plugin-sdk/media-runtime";
-import { resolveAutoImageModel } from "player-one/plugin-sdk/media-runtime";
+import { autoMediaProviders, defaultImageModelFor, resolveAutoImageModel } from "player-one/plugin-sdk/media-runtime";
 import { describeImageFileWithModel } from "player-one/plugin-sdk/media-understanding-runtime";
 import { logVerbose } from "player-one/plugin-sdk/runtime-env";
 import { STATE_DIR } from "player-one/plugin-sdk/state-paths";
@@ -188,17 +187,15 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
     return preferred ?? entries[0];
   };
 
+  // The catalogue's image-description providers the media adapters serve, in catalogue order.
+  const imageProviders = autoMediaProviders("image");
   let resolved = null as { provider: string; model?: string } | null;
-  if (
-    activeModel &&
-    AUTO_IMAGE_KEY_PROVIDERS.includes(activeModel.provider as (typeof AUTO_IMAGE_KEY_PROVIDERS)[number]) &&
-    (await hasProviderKey(activeModel.provider))
-  ) {
+  if (activeModel && imageProviders.includes(activeModel.provider) && (await hasProviderKey(activeModel.provider))) {
     resolved = activeModel;
   }
 
   if (!resolved) {
-    for (const provider of AUTO_IMAGE_KEY_PROVIDERS) {
+    for (const provider of imageProviders) {
       if (!(await hasProviderKey(provider))) {
         continue;
       }

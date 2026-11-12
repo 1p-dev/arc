@@ -6,7 +6,7 @@ import type {
   ImageGenerationResult,
   ImageGenerationSourceImage,
 } from "player-one/plugin-sdk/image-generation";
-import { resolveApiKeyForProvider } from "player-one/plugin-sdk/provider-auth";
+import { imageConnection } from "player-one/plugin-sdk/image-generation-core";
 
 // OpenRouter generates images via the chat-completions endpoint with
 // `modalities: ["image", "text"]` (NOT an /images/generations endpoint), so the
@@ -23,11 +23,6 @@ function openRouterImageModels(): string[] {
 const DEFAULT_TIMEOUT_MS = 180_000;
 const MAX_IMAGE_RESULTS = 4;
 const SUPPORTED_ASPECT_RATIOS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] as const;
-
-function resolveOpenRouterBaseUrl(cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"]): string {
-  const direct = cfg?.models?.providers?.openrouter?.baseUrl?.trim();
-  return direct || OPENROUTER_DEFAULT_BASE_URL;
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -169,15 +164,8 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
       },
     },
     async generateImage(req): Promise<ImageGenerationResult> {
-      const auth = await resolveApiKeyForProvider({
-        provider: "openrouter",
-        cfg: req.cfg,
-        agentDir: req.agentDir,
-        store: req.authStore,
-      });
-      if (!auth.apiKey) {
-        throw new Error("OpenRouter API key missing");
-      }
+      // The OpenRouter connection's key and endpoint, resolved by the runtime (plan one-provider-connection, phase 5).
+      const { apiKey, baseUrl } = imageConnection(req, OPENROUTER_DEFAULT_BASE_URL);
       const model = req.model || openRouterImageModels()[0];
       if (!model) {
         throw new Error("The model catalogue has no OpenRouter image model");
@@ -190,10 +178,10 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
       const timeout =
         Number.isFinite(timeoutMs) && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
 
-      const response = await fetch(`${resolveOpenRouterBaseUrl(req.cfg)}/chat/completions`, {
+      const response = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${auth.apiKey}`,
+          Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json",
           "HTTP-Referer": "https://1p.dev",
           "X-OpenRouter-Title": "Player One",

@@ -215,6 +215,29 @@ describe("the saved choices that lost their provider", () => {
     ).toEqual([]);
   });
 
+  // Phase 5: transcription takes its key from the connection, so a saved pick on a
+  // provider that is not connected (a Deepgram key that was only in the
+  // environment) is a lost provider.
+  it("include a saved transcription choice whose provider is not connected", () => {
+    const found = savedChoiceFindings(
+      payload({
+        transcription: {
+          providers: [
+            provider({ provider: "deepgram", usable: false, reason: "not-connected", current: saved }),
+            provider({ provider: "groq", usable: false, reason: "not-connected" }),
+          ],
+        },
+        "audio-description": {
+          providers: [provider({ provider: "google", usable: false, reason: "needs-api-key", current: saved })],
+        },
+      }),
+    );
+    expect(found).toEqual([
+      { kind: "choice", purpose: "transcription", provider: "deepgram", reason: "not-connected" },
+      { kind: "choice", purpose: "audio-description", provider: "google", reason: "needs-api-key" },
+    ]);
+  });
+
   it("cover only the purposes whose part takes its provider from the connection alone", () => {
     // Voice still reads a key of its own until its phase lands: a pick there is not a lost provider yet.
     const found = savedChoiceFindings(

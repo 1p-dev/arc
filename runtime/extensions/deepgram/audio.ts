@@ -1,6 +1,7 @@
 import { curatedDefaultFor } from "player-one/plugin-sdk/curated-models";
 import type { AudioTranscriptionRequest, AudioTranscriptionResult } from "player-one/plugin-sdk/media-understanding";
 import {
+  allowsPrivateNetwork,
   assertOkOrThrowHttpError,
   normalizeBaseUrl,
   postTranscriptionRequest,
@@ -32,7 +33,7 @@ type DeepgramTranscriptResponse = {
 export async function transcribeDeepgramAudio(params: AudioTranscriptionRequest): Promise<AudioTranscriptionResult> {
   const fetchFn = params.fetchFn ?? fetch;
   const baseUrl = normalizeBaseUrl(params.baseUrl, DEFAULT_DEEPGRAM_AUDIO_BASE_URL);
-  const allowPrivate = Boolean(params.baseUrl?.trim());
+  const allowPrivate = allowsPrivateNetwork(baseUrl, DEFAULT_DEEPGRAM_AUDIO_BASE_URL);
   const model = resolveModel(params.model);
 
   const url = new URL(`${baseUrl}/listen`);

@@ -152,6 +152,9 @@ function findStreamError(events: CodexStreamEvent[]): string | undefined {
 export function buildOpenAICodexImageGenerationProvider(): ImageGenerationProvider {
   return {
     id: "openai-codex",
+    // The ChatGPT plan's sign-in, which the provider access seam never hands
+    // out: this adapter reads the sign-in account itself, as chat does.
+    auth: "sign-in",
     aliases: ["chatgpt"],
     label: "ChatGPT (subscription)",
     get defaultModel() {

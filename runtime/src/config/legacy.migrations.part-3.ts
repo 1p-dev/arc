@@ -17,6 +17,7 @@ import {
 } from "./legacy.shared.js";
 import { DEFAULT_GATEWAY_PORT } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
+import { RETIRED_MEDIA_KEYS_NOTE, stripRetiredMediaKeys } from "./retired-media-keys.js";
 import { RETIRED_MEMORY_SEARCH_KEYS_NOTE, stripRetiredMemorySearchKeys } from "./retired-memory-search-keys.js";
 import { RETIRED_WEB_SEARCH_KEYS_NOTE, stripRetiredWebSearchKeys } from "./retired-web-search-keys.js";
 
@@ -552,6 +553,20 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
     apply: (raw, changes) => {
       for (const path of stripRetiredWebSearchKeys(raw)) {
         changes.push(`Removed retired ${path}: ${RETIRED_WEB_SEARCH_KEYS_NOTE}.`);
+      }
+    },
+  },
+  {
+    id: "remove-media-own-provider-settings",
+    describe:
+      "Remove media understanding's and image generation's own endpoint and header settings, retired for the provider's connection",
+    // Operator, 2026-11-12: "providers are providers". Transcription, video
+    // description and image generation run on their provider's connection; no
+    // value is moved there and none is logged (plan one-provider-connection,
+    // phase 5, no migration).
+    apply: (raw, changes) => {
+      for (const path of stripRetiredMediaKeys(raw)) {
+        changes.push(`Removed retired ${path}: ${RETIRED_MEDIA_KEYS_NOTE}.`);
       }
     },
   },

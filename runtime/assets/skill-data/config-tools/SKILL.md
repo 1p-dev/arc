@@ -96,7 +96,9 @@ Web search and web fetch's Firecrawl step run on the provider's connection, the 
 
 ## `tools.media` -- image/audio/video understanding
 
-`tools.media.models[]` is the shared fallback list for media tools. Each entry follows `MediaUnderstandingModelSchema` (`.strict()`): `provider`, `model`, `capabilities` (array of `"image"|"audio"|"video"`), `type` (`"provider"|"cli"`), `command`, `args`, `maxChars`, `maxBytes`, `prompt`, `timeoutSeconds`, `language`, `providerOptions`, `deepgram`, `baseUrl`, `headers`, `profile`, `preferredProfile`.
+`tools.media.models[]` is the shared fallback list for media tools. Each entry follows `MediaUnderstandingModelSchema` (`.strict()`): `provider`, `model`, `capabilities` (array of `"image"|"audio"|"video"`), `type` (`"provider"|"cli"`), `command`, `args`, `maxChars`, `maxBytes`, `prompt`, `timeoutSeconds`, `language`, `providerOptions`, `deepgram`, `profile` (the account of that provider's connection the entry must use; for transcription and video an entry whose account cannot serve is skipped), `preferredProfile` (the account it prefers).
+
+A provider entry takes its key and endpoint from the provider's connection on the Providers page (Settings, Providers), and from nothing else: there is no `baseUrl` or `headers` setting (retired, removed on load), and no key in the environment is used. Audio transcription and video description call the provider's API on that connection; image description runs on a chat model, as chat does.
 
 Per-modality:
 

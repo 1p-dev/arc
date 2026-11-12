@@ -1,12 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { collectProviderApiKeysForExecution, executeWithApiKeyRotation } from "../agents/api-key-rotation.js";
-import { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import { applyTemplate } from "../auto-reply/templating.js";
 import { curatedDispatchModelId, curatedKindDispatchId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import type { ModelProviderConfig } from "../config/types.models.js";
 import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
@@ -23,6 +20,7 @@ import { MediaUnderstandingSkipError } from "./errors.js";
 import { fileExists } from "./fs.js";
 import { describeImageWithModel } from "./image.js";
 import { extractGeminiResponse } from "./output-extract.js";
+import { resolveMediaConnection } from "./provider-connection.js";
 import { getMediaUnderstandingProvider, normalizeMediaProviderId } from "./provider-registry.js";
 import { resolveMaxBytes, resolveMaxChars, resolvePrompt, resolveTimeoutMs } from "./resolve.js";
 import type {
@@ -35,24 +33,6 @@ import type {
 import { estimateBase64Size, resolveVideoMaxBase64Bytes } from "./video.js";
 
 export type ProviderRegistry = Map<string, MediaUnderstandingProvider>;
-
-function sanitizeProviderHeaders(headers: Record<string, unknown> | undefined): Record<string, string> | undefined {
-  if (!headers) {
-    return undefined;
-  }
-  const next: Record<string, string> = {};
-  for (const [key, value] of Object.entries(headers)) {
-    if (typeof value !== "string") {
-      continue;
-    }
-    // Intentionally preserve marker-shaped values here. This path handles
-    // explicit config/runtime provider headers, where literal values may
-    // legitimately match marker patterns; discovered models.json entries are
-    // sanitized separately in the model registry path.
-    next[key] = value;
-  }
-  return Object.keys(next).length > 0 ? next : undefined;
-}
 
 function trimOutput(text: string, maxChars?: number): string {
   const trimmed = text.trim();
@@ -325,93 +305,6 @@ function resolveEntryRunOptions(params: {
   return { maxBytes, maxChars, timeoutMs, prompt };
 }
 
-async function resolveProviderExecutionAuth(params: {
-  providerId: string;
-  cfg: PlayerOneConfig;
-  entry: MediaUnderstandingModelConfig;
-  agentDir?: string;
-}) {
-  const auth = await resolveApiKeyForProvider({
-    provider: params.providerId,
-    cfg: params.cfg,
-    profileId: params.entry.profile,
-    preferredProfile: params.entry.preferredProfile,
-    agentDir: params.agentDir,
-  });
-  return {
-    apiKeys: collectProviderApiKeysForExecution({
-      provider: params.providerId,
-      primaryApiKey: requireApiKey(auth, params.providerId),
-      includeEnvironment: auth.environmentFallbacksDisabled !== true,
-    }),
-    providerConfig: params.cfg.models?.providers?.[params.providerId],
-  };
-}
-
-/**
- * The provider's own account, as above; for a transcriber that runs on its
- * voice key (types.ts `transcribesOnVoiceKey`) and has no account, the voice
- * key and the base URL stored with it (voice/transcription-key.ts), read only
- * here so no other path loads the store. An entry naming a profile gets that
- * profile or its failure.
- */
-async function resolveProviderExecutionAuthOrVoiceKey(params: {
-  providerId: string;
-  cfg: PlayerOneConfig;
-  entry: MediaUnderstandingModelConfig;
-  agentDir?: string;
-  voiceKey?: boolean;
-}): Promise<{
-  apiKeys: string[];
-  providerConfig: ModelProviderConfig | undefined;
-  /** The base URL stored with the voice key, when the voice key is the one sent. */
-  voiceKeyBaseUrl?: string;
-}> {
-  try {
-    return await resolveProviderExecutionAuth(params);
-  } catch (error) {
-    if (!params.voiceKey || params.entry.profile) {
-      throw error;
-    }
-    const { resolveVoiceTranscriptionKey } = await import("../voice/transcription-key.js");
-    const voiceKey = await resolveVoiceTranscriptionKey(params.providerId);
-    if (!voiceKey) {
-      throw error;
-    }
-    return {
-      apiKeys: [voiceKey.apiKey], // secret-scan-ok -- typed runtime value, not a literal secret
-      providerConfig: params.cfg.models?.providers?.[params.providerId],
-      ...(voiceKey.baseUrl ? { voiceKeyBaseUrl: voiceKey.baseUrl } : {}),
-    };
-  }
-}
-
-async function resolveProviderExecutionContext(params: {
-  providerId: string;
-  cfg: PlayerOneConfig;
-  entry: MediaUnderstandingModelConfig;
-  config?: MediaUnderstandingConfig;
-  agentDir?: string;
-  voiceKey?: boolean;
-}) {
-  const { apiKeys, providerConfig, voiceKeyBaseUrl } = await resolveProviderExecutionAuthOrVoiceKey({
-    providerId: params.providerId,
-    cfg: params.cfg,
-    entry: params.entry,
-    agentDir: params.agentDir,
-    voiceKey: params.voiceKey,
-  });
-  // A voice key is bound to the host it was stored with, ahead of any shared setting.
-  const baseUrl = params.entry.baseUrl ?? voiceKeyBaseUrl ?? params.config?.baseUrl ?? providerConfig?.baseUrl;
-  const mergedHeaders = {
-    ...sanitizeProviderHeaders(providerConfig?.headers as Record<string, unknown> | undefined),
-    ...sanitizeProviderHeaders(params.config?.headers as Record<string, unknown> | undefined),
-    ...sanitizeProviderHeaders(params.entry.headers as Record<string, unknown> | undefined),
-  };
-  const headers = Object.keys(mergedHeaders).length > 0 ? mergedHeaders : undefined;
-  return { apiKeys, baseUrl, headers };
-}
-
 export function formatDecisionSummary(decision: MediaUnderstandingDecision): string {
   const attachments = Array.isArray(decision.attachments) ? decision.attachments : [];
   const total = attachments.length;
@@ -530,11 +423,10 @@ export async function runProviderEntry(params: {
       timeoutMs,
     });
     assertMinAudioSize({ size: media.size, attachmentIndex: params.attachmentIndex });
-    const { apiKeys, baseUrl, headers } = await resolveProviderExecutionContext({
+    const { apiKey, baseUrl } = await resolveMediaConnection({
       providerId,
       cfg,
       entry,
-      config: params.config,
       agentDir: params.agentDir,
       voiceKey: provider.transcribesOnVoiceKey === true,
     });
@@ -550,24 +442,18 @@ export async function runProviderEntry(params: {
     const model = requestedModel
       ? curatedKindDispatchId("transcription", providerId, curatedDispatchModelId(providerId, requestedModel))
       : defaultAudioModelFor(providerId);
-    const result = await executeWithApiKeyRotation({
-      provider: providerId,
-      apiKeys,
-      execute: async (apiKey) =>
-        transcribeAudio({
-          buffer: media.buffer,
-          fileName: media.fileName,
-          mime: media.mime,
-          apiKey,
-          baseUrl,
-          headers,
-          model,
-          language: entry.language ?? params.config?.language ?? cfg.tools?.media?.audio?.language,
-          prompt,
-          query: providerQuery,
-          timeoutMs,
-          fetchFn,
-        }),
+    const result = await transcribeAudio({
+      buffer: media.buffer,
+      fileName: media.fileName,
+      mime: media.mime,
+      apiKey,
+      baseUrl,
+      model,
+      language: entry.language ?? params.config?.language ?? cfg.tools?.media?.audio?.language,
+      prompt,
+      query: providerQuery,
+      timeoutMs,
+      fetchFn,
     });
     return {
       kind: "audio.transcription",
@@ -595,31 +481,19 @@ export async function runProviderEntry(params: {
       `Video attachment ${params.attachmentIndex + 1} base64 payload ${estimatedBase64Bytes} exceeds ${maxBase64Bytes}`,
     );
   }
-  const { apiKeys, baseUrl, headers } = await resolveProviderExecutionContext({
-    providerId,
-    cfg,
-    entry,
-    config: params.config,
-    agentDir: params.agentDir,
-  });
+  const { apiKey, baseUrl } = await resolveMediaConnection({ providerId, cfg, entry, agentDir: params.agentDir });
   const requestedVideoModel = entry.model?.trim();
   const videoModel = requestedVideoModel ? curatedDispatchModelId(providerId, requestedVideoModel) : entry.model;
-  const result = await executeWithApiKeyRotation({
-    provider: providerId,
-    apiKeys,
-    execute: (apiKey) =>
-      describeVideo({
-        buffer: media.buffer,
-        fileName: media.fileName,
-        mime: media.mime,
-        apiKey,
-        baseUrl,
-        headers,
-        model: videoModel,
-        prompt,
-        timeoutMs,
-        fetchFn,
-      }),
+  const result = await describeVideo({
+    buffer: media.buffer,
+    fileName: media.fileName,
+    mime: media.mime,
+    apiKey,
+    baseUrl,
+    model: videoModel,
+    prompt,
+    timeoutMs,
+    fetchFn,
   });
   return {
     kind: "video.description",

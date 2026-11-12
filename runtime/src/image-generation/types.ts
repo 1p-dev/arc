@@ -18,13 +18,28 @@ export type ImageGenerationSourceImage = {
   metadata?: Record<string, unknown>;
 };
 
+/**
+ * The key and endpoint an image adapter calls with: its provider's connection,
+ * as the provider access seam hands it over (agents/providers/provider-access.ts).
+ * `baseUrl` is the connection's own endpoint, else the known-providers
+ * registry's; an adapter sends the key there and nowhere else.
+ */
+export type ImageGenerationConnection = { apiKey: string; baseUrl?: string };
+
 export type ImageGenerationRequest = {
   provider: string;
   model: string;
   prompt: string;
   cfg: PlayerOneConfig;
   agentDir?: string;
+  /** A credential store to read in place of the agent's own (the live tests pass one). */
   authStore?: AuthProfileStore;
+  /**
+   * The provider's connection, which the runtime resolves before it calls an
+   * adapter that runs on one (`auth` absent or "connection"). Absent for an
+   * adapter on a sign-in or on no credential.
+   */
+  connection?: ImageGenerationConnection;
   timeoutMs?: number;
   count?: number;
   size?: string;
@@ -79,8 +94,23 @@ export type ImageGenerationProviderCapabilities = {
   geometryByModel?: Record<string, ImageGenerationGeometryCapabilities>;
 };
 
+/**
+ * What an image adapter's calls are authorised with:
+ * - `connection` (the default): its provider's API-key connection, which the
+ *   runtime resolves through the provider access seam and hands over as
+ *   `request.connection`. An environment key, an inline config key or a
+ *   configured URL is never used (plan one-provider-connection, phase 5).
+ * - `sign-in`: the provider's subscription sign-in (ChatGPT's Codex image
+ *   allowance), which the seam never hands out: the adapter reads its sign-in
+ *   account itself, as chat dispatch does.
+ * - `none`: no credential at all (the test harness).
+ */
+export type ImageGenerationAuth = "connection" | "sign-in" | "none";
+
 export type ImageGenerationProvider = {
   id: string;
+  /** Absent: "connection". */
+  auth?: ImageGenerationAuth;
   aliases?: string[];
   label?: string;
   defaultModel?: string;

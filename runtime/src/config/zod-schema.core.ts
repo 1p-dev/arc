@@ -274,7 +274,6 @@ export const ModelDefinitionSchema = z
 export const ModelProviderSchema = z
   .object({
     baseUrl: z.string().min(1),
-    imageBaseUrl: z.string().optional(),
     apiKey: SecretInputSchema.optional().register(sensitive),
     auth: z.union([z.literal("api-key"), z.literal("aws-sdk"), z.literal("oauth"), z.literal("token")]).optional(),
     api: ModelApiSchema.optional(),
@@ -697,8 +696,8 @@ const MediaUnderstandingRuntimeFields = {
   language: z.string().optional(),
   providerOptions: ProviderOptionsSchema,
   deepgram: DeepgramAudioSchema,
-  baseUrl: z.string().optional(),
-  headers: z.record(z.string(), z.string()).optional(),
+  // No baseUrl or headers: a provider call takes its endpoint from the
+  // provider's connection (retired 2026-11-12, config/retired-media-keys.ts).
 };
 
 export const MediaUnderstandingModelSchema = z

@@ -428,9 +428,9 @@ Provider keys are recognised by provider id. The map is generated from the exten
 
 Setting a provider key in the environment is the fallback path. The supported path is to connect the provider, which stores the credential in the vault; see [Models, providers and routing](../subsystems/models.md).
 
-Memory search's embeddings and web search never read these names, nor the rotation set: they run on the provider's connection only, through the provider access seam (`runtime/src/agents/providers/provider-access.ts`). Until the provider is connected on the Providers page, a key that is only in the environment leaves memory search with no embedding provider, matching by text, and web search on DuckDuckGo when the search provider is `auto`. Brave, Exa, Tavily and Firecrawl are connected there like any other provider and have no variable here.
+Memory search's embeddings, web search, image generation and media understanding's transcription and video description never read these names, nor the rotation set: they run on the provider's connection only, through the provider access seam (`runtime/src/agents/providers/provider-access.ts`). Until the provider is connected on the Providers page, a key that is only in the environment leaves memory search with no embedding provider, matching by text, web search on DuckDuckGo when the search provider is `auto`, and image generation and transcription saying the provider is not connected. Brave, Exa, Tavily, Firecrawl, Deepgram and Groq are connected there like any other provider and have no variable here. Image description runs on a chat model, so it follows chat. The live tests read their own keys (`runtime/src/agents/live-test-keys.ts`).
 
-Two names in this table are platform credentials, which no provider key lookup reads: `GOOGLE_API_KEY` is Fold's embedding key and `GROQ_API_KEY` is Player One Provider's voice key (`runtime/src/vault/platform-credential-env.ts`).
+Two names are platform credentials, which no provider key lookup reads: `GOOGLE_API_KEY`, in this table, is Fold's embedding key, and `GROQ_API_KEY`, which is no longer in it, is Player One Provider's voice key (`runtime/src/vault/platform-credential-env.ts`). `DEEPGRAM_API_KEY` and `GROQ_API_KEY` stay on the child-process scrub lists, beside the search providers' old names.
 
 A name in this table is sent as that provider's key, so a name that only a feature reads stays out of it.
 
@@ -442,13 +442,11 @@ A name in this table is sent as that provider's key, so a name that only a featu
 | `chutes` | `CHUTES_API_KEY`, `CHUTES_OAUTH_TOKEN` |
 | `clawhub` | `PLAYER_ONE_CLAWHUB_TOKEN`, `CLAWHUB_TOKEN`, `CLAWHUB_AUTH_TOKEN` |
 | `cloudflare-ai-gateway` | `CLOUDFLARE_AI_GATEWAY_API_KEY` |
-| `deepgram` | `DEEPGRAM_API_KEY` |
 | `deepseek` | `DEEPSEEK_API_KEY` |
 | `elevenlabs` | `ELEVENLABS_API_KEY`, `XI_API_KEY` |
 | `fal` | `FAL_KEY` |
 | `github-copilot` | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN` |
 | `google` | `GEMINI_API_KEY`, `GOOGLE_API_KEY` |
-| `groq` | `GROQ_API_KEY` |
 | `huggingface` | `HUGGINGFACE_HUB_TOKEN`, `HF_TOKEN` |
 | `kilocode` | `KILOCODE_API_KEY` |
 | `kimi` | `KIMI_API_KEY`, `KIMICODE_API_KEY` |

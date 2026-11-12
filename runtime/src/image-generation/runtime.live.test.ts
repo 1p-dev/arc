@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
-import { collectProviderApiKeys } from "../agents/live-auth-keys.js";
 import { isLiveTestEnabled } from "../agents/live-test-helpers.js";
+import { collectProviderApiKeys } from "../agents/live-test-keys.js";
 import { resolveApiKeyForProvider } from "../agents/model-auth.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";

@@ -490,8 +490,8 @@ export async function handleToolsInvokeHttpRequest(
   // consult auth profiles (image_generate provider selection, image/pdf tools)
   // cannot see providers connected via the `providers` tool -- generation
   // would still resolve the key from the main store, but selection and
-  // action="list" would falsely report "needs key configuration" (or return a
-  // false "no provider has a key" result) on this HTTP path.
+  // action="list" would falsely report "not connected" (or return a false
+  // "no provider is connected" result) on this HTTP path.
   const agentDir = resolveAgentDir(cfg, agentId ?? resolveDefaultAgentId(cfg));
 
   const builtTools = createPlayerOneTools({

@@ -14,7 +14,7 @@ import type { AuthProfileStore } from "./auth-profiles.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { AUTH_STORE_VERSION } from "./auth-profiles/constants.js";
 import { FailoverError } from "./failover-error.js";
-import { isAnthropicBillingError } from "./live-auth-keys.js";
+import { isAnthropicBillingError } from "./live-test-keys.js";
 import {
   combineModelFallbackAbortSignals,
   runWithImageModelFallback,

@@ -16,6 +16,7 @@ export type {
 export { describeImageWithModel, describeImagesWithModel } from "../media-understanding/image-runtime.js";
 export { transcribeOpenAiCompatibleAudio } from "../media-understanding/openai-compatible-audio.js";
 export {
+  allowsPrivateNetwork,
   assertOkOrThrowHttpError,
   normalizeBaseUrl,
   postJsonRequest,

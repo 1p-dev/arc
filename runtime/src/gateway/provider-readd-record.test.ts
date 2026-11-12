@@ -76,6 +76,36 @@ describe("the retired settings a config carries", () => {
     );
   });
 
+  it("name media's and image generation's retired endpoint and header settings, each under the feature it served", () => {
+    expect(
+      retiredProviderSettingsInConfig({
+        tools: {
+          media: {
+            models: [{ provider: "openai", headers: { Authorization: KEY } }],
+            audio: { language: "de", models: [{ provider: "deepgram", baseUrl: "https://proxy.example" }] },
+            video: { baseUrl: "https://proxy.example" },
+            image: { headers: { "X-A": "b" } },
+          },
+        },
+        models: { providers: { myimages: { baseUrl: "https://a.example/v1", imageBaseUrl: "https://b.example/v1" } } },
+      }),
+    ).toEqual([
+      { purpose: "transcription", setting: "tools.media.models[0].headers" },
+      { purpose: "transcription", setting: "tools.media.audio.models[0].baseUrl" },
+      { purpose: "image-description", setting: "tools.media.image.headers" },
+      { purpose: "video-description", setting: "tools.media.video.baseUrl" },
+      { purpose: "image-generation", setting: "models.providers.myimages.imageBaseUrl" },
+    ]);
+  });
+
+  it("keeps a recorded media or image feature, which models.purposes does not list, across a read", () => {
+    const retired = [
+      { purpose: "video-description", setting: "tools.media.video.baseUrl" },
+      { purpose: "image-generation", setting: "models.providers.myimages.imageBaseUrl" },
+    ];
+    expect(parseReaddRecord({ announced: [], retired }).retired).toEqual(retired);
+  });
+
   it("are none for a config with nothing retired, or with no config at all", () => {
     expect(retiredProviderSettingsInConfig({ agents: { defaults: { memorySearch: { provider: "auto" } } } })).toEqual(
       [],

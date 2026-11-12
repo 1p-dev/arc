@@ -2,6 +2,7 @@ import { loadAuthProfileStore } from "../agents/auth-profiles.js";
 import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
 import { resolveFailoverReasonFromError } from "../agents/failover-error.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
+import { providerAccessStatus } from "../agents/providers/provider-access.js";
 import { resolveProviderConnectivity } from "../agents/routing/router.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import { curatedDefaultsFor } from "../catalog/curated-models.js";
@@ -80,7 +81,12 @@ export function listManagedInfrastructureProviders(): string[] {
 const productionDeps: RecordingTranscriberDeps = {
   mediaProviders: () => [...buildMediaUnderstandingRegistry().values()],
   managedProviders: listManagedInfrastructureProviders,
-  connectedProviders: (cfg) => resolveProviderConnectivity(cfg).ids,
+  // Connected for transcription is the provider access seam's answer, since a
+  // transcription call takes its key from the connection and nothing else
+  // (provider-connection.ts): a provider with only an environment key, an
+  // inline config key or a sign-in is not one.
+  connectedProviders: (cfg) =>
+    resolveProviderConnectivity(cfg).ids.filter((provider) => providerAccessStatus({ provider, cfg }).ok),
   providerOrder: () => {
     try {
       return readRoutingTable().providerOrder ?? [];
