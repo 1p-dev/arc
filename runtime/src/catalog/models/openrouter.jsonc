@@ -602,6 +602,120 @@
       "description": "Perplexity Sonar Pro through OpenRouter, on Perplexity's own endpoint: answers grounded in a live web search, with citations, and a 200K-token context. A search specialist: it takes no tools and does not chat. $3/$15 per 1M tokens, plus $0.005 per search request. Player One's Perplexity web search runs on it when it searches through OpenRouter.",
       "docs": "https://openrouter.ai/perplexity/sonar-pro",
     },
+    // DECISION MODELS (2026-11-12). OpenRouter lists them apart from chat models:
+    // https://openrouter.ai/api/v1/models?output_modalities=decisions (the default listing hides them), with each
+    // model's endpoints at /api/v1/models/<id>/endpoints (read 2026-11-12). They run on OpenRouter's Decisions API, an
+    // ALPHA endpoint ("the shape may change"): POST https://openrouter.ai/api/alpha/decisions, which takes the
+    // {model, state, questions} envelope TypeSafe's own API takes and answers by question name
+    // (https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request, read 2026-11-12). The
+    // judge's OpenRouter adapter (judge/openrouter-adapter.ts) calls it, so every row here carries minRuntimeVersion
+    // 4.0.25, the first release with that adapter: an older runtime would list a model it cannot call.
+    // Display-only specialists like Vercel's decision rows: no chat `api`, never chat-dispatched. Graded
+    // `judgement: "limited"`, so they are FALLBACKS and opt-ins, never the lead. `judgementFallbackRank: 1` puts
+    // OpenRouter behind the fallbacks tenants already route through (OpenAI, and Vercel AI Gateway, which the index
+    // lists after OpenRouter), so a key for OpenRouter moves no existing judge. Jev leads the provider, as it does
+    // Vercel's, since it is the model TypeSafe's own row names and customers tune thresholds against. The id is the
+    // versioned slug, never a `~...-latest` alias. Prices are per 1M input tokens; output is free on every one.
+    // Left out: Liquid d1 (OpenRouter lists its retirement as 2026-11-20), the Baseten and Jared Palmer models
+    // (contexts of 8K to 16K) and Together's experimental Tev1 4B, the models with their own state shapes (ScaleDown
+    // Classify-1, Respan Span), and the rest of the listing (Jev 1.14, Gemini Decision 1, Parallel, Cloudflare,
+    // Nace.AI and others), which the operator can add.
+    {
+      "id": "typesafe/jev-1.13",
+      "name": "Jev 1.13",
+      "reasoning": false,
+      "input": ["text", "image"],
+      "minRuntimeVersion": "4.0.25",
+      // 262,144-token context and $0.042 (the TypeSafe endpoint, the only one). The judge holds a request to Jev's own
+      // limits whatever the provider (judge/budget.ts).
+      "contextWindow": 262144,
+      "cost": { "input": 0.042, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openrouter-typesafe",
+      "capabilities": {
+        "agentic": "limited",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "judgementFallbackRank": 1,
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      // As typesafe.jsonc records it.
+      "releasedAt": "2026-09-10",
+      "tagline": "TypeSafe's decision model, through OpenRouter",
+      "description": "Jev 1.13 from TypeSafe through OpenRouter's Decisions API (an alpha endpoint), served by TypeSafe: answers narrow typed questions about a piece of text with probabilities, and writes no text. 262K-token context. $0.042 per 1M input tokens, output free. The judge falls back to it when no other decision model is connected.",
+      "docs": "https://openrouter.ai/typesafe/jev-1.13",
+    },
+    // Text only. Served by Azure, 32,768-token context, $0.042 (read 2026-11-12). The OpenRouter listing calls it a
+    // "small model built for fast decision-making".
+    {
+      "id": "microsoft/microsoft-decision-1",
+      "name": "Microsoft Decision-1",
+      "reasoning": false,
+      "input": ["text"],
+      "minRuntimeVersion": "4.0.25",
+      "contextWindow": 32768,
+      "cost": { "input": 0.042, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openrouter-microsoft-decision",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "judgementFallbackRank": 1,
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "tagline": "Microsoft's decision model, through OpenRouter",
+      "description": "Microsoft Decision-1 through OpenRouter's Decisions API (an alpha endpoint), served by Azure: typed answers with probabilities, no text, text input only, with a 32K-token context. $0.042 per 1M input tokens. Judges when chosen under Admin, Models, Decision Models.",
+      "docs": "https://openrouter.ai/microsoft/microsoft-decision-1",
+    },
+    // Served by Perplexity, 262,144-token context, $0.02, the cheapest of these (read 2026-11-12). OpenRouter's
+    // listing calls it a 27B checkpoint succeeding Decider V1.1.
+    {
+      "id": "perplexity/pplx-decider-v1.2",
+      "name": "Perplexity Decider 1.2",
+      "reasoning": false,
+      "input": ["text", "image"],
+      "minRuntimeVersion": "4.0.25",
+      "contextWindow": 262144,
+      "cost": { "input": 0.02, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openrouter-perplexity-decider",
+      "capabilities": {
+        "agentic": "limited",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "judgementFallbackRank": 1,
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "tagline": "Perplexity's decision model, the cheapest, through OpenRouter",
+      "description": "Perplexity Decider 1.2, a 27B decision model, through OpenRouter's Decisions API (an alpha endpoint), served by Perplexity: typed answers with probabilities, no text, with a 262K-token context. $0.02 per 1M input tokens. Judges when chosen under Admin, Models, Decision Models.",
+      "docs": "https://openrouter.ai/perplexity/pplx-decider-v1.2",
+    },
+    // GPT-6 Luna through OpenAI's Decisions API, on Azure or OpenAI. 1,050,000-token context, $0.10, no cache prices
+    // (both 0), and a $0.01 web-search price that a plain request does not use (read 2026-11-12). OpenRouter marks it
+    // moderated, so an input OpenAI's checks flag is refused with a 403.
+    {
+      "id": "openai/gpt-6-luna-decisions",
+      "name": "GPT-6 Luna Decisions",
+      "reasoning": false,
+      "input": ["text", "image"],
+      "minRuntimeVersion": "4.0.25",
+      "contextWindow": 1050000,
+      "cost": { "input": 0.1, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "tokenizerFamily": "openrouter-openai-decisions",
+      "capabilities": {
+        "agentic": "limited",
+        "judgement": "limited",
+        "chat": "unsupported",
+        "tool-use": "unsupported",
+      },
+      "judgementFallbackRank": 1,
+      "effort": { "levels": ["off"], "native": "off", "default": "off" },
+      "tagline": "OpenAI's Decisions API, through OpenRouter",
+      "description": "GPT-6 Luna on OpenAI's Decisions API through OpenRouter's Decisions API (an alpha endpoint), served by Azure or OpenAI: typed answers with probabilities, no text, with a 1.05M-token context. $0.10 per 1M input tokens. OpenRouter moderates it, so an input OpenAI flags is refused. Judges when chosen under Admin, Models, Decision Models.",
+      "docs": "https://openrouter.ai/openai/gpt-6-luna-decisions",
+    },
     // Image-generation specialists, for the extension's image provider (the first is its default). Display-only:
     // no api or cost, because they never chat; the image provider prices its own requests. Windows are the smaller
     // of OpenRouter's endpoints and the maker's own row.

@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { loadFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
 import { getKnownProvider, knownProvidersWithoutPlugin } from "../agents/providers/known-providers.js";
 import { isKnownRole, type ModelRole as RoutingRole } from "../agents/routing/roles.js";
-import { currentCatalogue, replaceCatalogue } from "./catalogue-holder.js";
+import { readProviderFile } from "./catalogue-format.js";
+import { catalogueSourceDir, currentCatalogue, readCatalogueSources, replaceCatalogue } from "./catalogue-holder.js";
 import {
   CURATED,
   curatedJudgementChain,
@@ -131,6 +132,45 @@ describe("judgment models in the curated catalogue", () => {
     expect(vercel.filter((id) => id.startsWith("typesafe-ai/")).map((id) => id.slice("typesafe-ai/".length))).toEqual(
       typesafe,
     );
+  });
+
+  it("offers OpenRouter's decision models only as ranked opt-ins, behind the fallbacks that came before", () => {
+    const rows = CURATED.openrouter.filter((row) => row.capabilities?.judgement === "limited");
+    expect(rows.map((row) => row.id)).toEqual([
+      "typesafe/jev-1.13",
+      "microsoft/microsoft-decision-1",
+      "perplexity/pplx-decider-v1.2",
+      "openai/gpt-6-luna-decisions",
+    ]);
+    for (const row of rows) {
+      // Display-only specialists: no chat api, never the lead, and ranked so a key moves no existing judge.
+      expect(row.api, row.id).toBeUndefined();
+      expect(row.judgementFallbackRank, row.id).toBe(1);
+      expect(row.recommended, row.id).not.toBe(true);
+    }
+    expect(curatedJudgementChain().some((ref) => ref.startsWith("openrouter/"))).toBe(false);
+    expect(curatedJudgementModelIdsForProvider("openrouter")).toEqual([]);
+    // It joins the fallbacks through its first row (Jev), after every unranked provider.
+    const fallbacks = curatedJudgementFallbackChain();
+    expect(fallbacks.at(-1)).toBe("openrouter/typesafe/jev-1.13");
+    expect(fallbacks.filter((ref) => ref.startsWith("openrouter/"))).toHaveLength(1);
+    // Jev is the version TypeSafe's own row pins.
+    expect(curatedJudgementModelIdsForProvider("typesafe")[0]?.startsWith("jev-1.13")).toBe(true);
+  });
+
+  it("holds OpenRouter's decision models to the release that has the adapter that calls them", () => {
+    // An older runtime has no openrouter adapter, so it would list models the judge cannot call.
+    const { files } = readCatalogueSources(catalogueSourceDir());
+    const idsAt = (runtimeVersion: string) => {
+      const read = readProviderFile(files.get("openrouter"), { provider: "openrouter", runtimeVersion });
+      expect(read.ok, runtimeVersion).toBe(true);
+      return read.ok
+        ? read.value.models.filter((row) => row.capabilities?.judgement === "limited").map((row) => row.id)
+        : [];
+    };
+    expect(idsAt("4.0.24")).toEqual([]);
+    expect(idsAt("4.0.25")).toHaveLength(4);
+    expect(idsAt("0.0.0")).toHaveLength(4);
   });
 
   it("connects every judgment provider as a curated built-in with discovery off", () => {
