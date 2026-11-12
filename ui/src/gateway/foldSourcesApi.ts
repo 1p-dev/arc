@@ -6,11 +6,20 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import type { VaultRef } from "@/gateway/vaultApi";
 
+/** Which service answers for a Fold Source: Fold Opensource, or a Fold Space. */
+export type FoldSourceBackend = "fold" | "fold-spaces";
+
 export type FoldSource = {
   id: string;
   displayName: string;
+  /** Absent from servers older than Fold Spaces, which have only Fold Opensource. */
+  backend?: FoldSourceBackend;
+  /** For a Fold Space, its query address. */
   endpointUrl: string;
+  /** For a Fold Space, its space id. */
   foldProjectId: string;
+  /** For a Fold Space, its control address. */
+  controlUrl?: string;
   hasApiKey: boolean;
   linkedToProject: boolean;
   linkedProjectCount: number;
@@ -34,8 +43,10 @@ export type FoldSourcesListResponse = {
 export type FoldSourceCreateRequest = {
   project: string;
   displayName: string;
+  backend?: FoldSourceBackend;
   endpointUrl: string;
   foldProjectId: string;
+  controlUrl?: string;
   credentialRef?: VaultRef;
   linkToProject: boolean;
 };
@@ -46,6 +57,7 @@ export type FoldSourceUpdateRequest = {
   displayName?: string;
   endpointUrl?: string;
   foldProjectId?: string;
+  controlUrl?: string;
   credentialRef?: VaultRef;
   linkToProject?: boolean;
 };

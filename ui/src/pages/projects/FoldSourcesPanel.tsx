@@ -29,6 +29,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Sheet,
   SheetContent,
@@ -52,36 +53,66 @@ import { ProjectListToolbar } from "./ProjectListToolbar";
 
 const PAGE_SIZE = 50;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/** Fold Spaces' own rule for a space id. */
+const SPACE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 
-const foldSourceSchema = z.object({
-  displayName: z.string().trim().min(1, "Enter a display name."),
-  endpointUrl: z
-    .string()
-    .trim()
-    .min(1, "Enter an endpoint URL.")
-    .url("Enter a valid endpoint URL.")
-    .refine((value) => {
-      try {
-        const url = new URL(value);
-        const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-        return (
-          (url.protocol === "https:" || (loopback && url.protocol === "http:")) &&
-          !url.username &&
-          !url.password &&
-          !url.search &&
-          !url.hash
-        );
-      } catch {
-        return false;
-      }
-    }, "Use HTTPS without credentials, a query or a fragment. HTTP is available for localhost only."),
-  foldProjectId: z
-    .string()
-    .trim()
-    .regex(UUID_PATTERN, "Enter the Fold project UUID."),
-  apiKey: z.string().optional(), // secret-scan-ok: form schema, not a stored value
-  linkToProject: z.boolean(),
-});
+function isEndpointUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    return (
+      (url.protocol === "https:" || (loopback && url.protocol === "http:")) &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
+const ENDPOINT_RULE = "Use HTTPS without credentials, a query or a fragment. HTTP is available for localhost only.";
+
+const foldSourceSchema = z
+  .object({
+    displayName: z.string().trim().min(1, "Enter a display name."),
+    backend: z.enum(["fold", "fold-spaces"]),
+    endpointUrl: z
+      .string()
+      .trim()
+      .min(1, "Enter an endpoint URL.")
+      .url("Enter a valid endpoint URL.")
+      .refine(isEndpointUrl, ENDPOINT_RULE),
+    foldProjectId: z.string().trim(),
+    controlUrl: z.string().trim().optional(),
+    apiKey: z.string().optional(), // secret-scan-ok: form schema, not a stored value
+    /** Whether a token is saved already, so a Fold Space's edit may leave it blank. */
+    hasSavedKey: z.boolean(),
+    linkToProject: z.boolean(),
+  })
+  .superRefine((values, context) => {
+    const space = values.backend === "fold-spaces";
+    if (space ? !SPACE_ID_PATTERN.test(values.foldProjectId) : !UUID_PATTERN.test(values.foldProjectId)) {
+      context.addIssue({
+        code: "custom",
+        path: ["foldProjectId"],
+        message: space
+          ? "Enter the space id: lower-case letters, digits and hyphens, as Fold Spaces shows it."
+          : "Enter the Fold project UUID.",
+      });
+    }
+    if (space && values.controlUrl && !isEndpointUrl(values.controlUrl)) {
+      context.addIssue({ code: "custom", path: ["controlUrl"], message: ENDPOINT_RULE });
+    }
+    if (space && !values.hasSavedKey && !values.apiKey?.trim()) {
+      context.addIssue({
+        code: "custom",
+        path: ["apiKey"],
+        message: "A Fold Space needs a personal access token with the fold area.",
+      });
+    }
+  });
 
 type FoldSourceFormValues = z.infer<typeof foldSourceSchema>;
 
@@ -104,6 +135,10 @@ function updatedLabel(updatedAt: string): string | null {
 }
 
 function deleteDescription(source: FoldSource): string {
+  const target =
+    source.backend === "fold-spaces"
+      ? `the Fold Space ‘${source.foldProjectId}’`
+      : `the Fold project ‘${source.foldProjectId}’`;
   const projectScope =
     source.linkedProjectCount > 0
       ? ` from ${source.linkedProjectCount} ${
@@ -113,7 +148,7 @@ function deleteDescription(source: FoldSource): string {
   return (
     `Delete the Player One connection for ‘${source.displayName}’${projectScope}. ` +
     "Its vault item is kept, but this Fold connection loses permission to use it. " +
-    `This does not delete the Fold project ‘${source.foldProjectId}’.`
+    `This does not delete ${target}.`
   );
 }
 
@@ -332,7 +367,10 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
                       {
                         kind: "api-key",
                         title: `${values.displayName} Fold credential`,
-                        description: `Credential for Fold project ${values.foldProjectId}.`,
+                        description:
+                          values.backend === "fold-spaces"
+                            ? `Personal access token for the Fold Space ${values.foldProjectId}.`
+                            : `Credential for Fold project ${values.foldProjectId}.`,
                         tags: ["fold", "context-source"],
                         aliases: [values.displayName, values.foldProjectId, endpointLabel(values.endpointUrl)],
                         provenance: {
@@ -352,6 +390,7 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
                       displayName: values.displayName,
                       endpointUrl: values.endpointUrl,
                       foldProjectId: values.foldProjectId,
+                      ...(values.backend === "fold-spaces" ? { controlUrl: values.controlUrl ?? "" } : {}),
                       ...(capturedRef ? { credentialRef: capturedRef } : {}),
                       linkToProject: values.linkToProject,
                     });
@@ -360,8 +399,12 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
                   } else {
                     await actions.create({
                       displayName: values.displayName,
+                      backend: values.backend,
                       endpointUrl: values.endpointUrl,
                       foldProjectId: values.foldProjectId,
+                      ...(values.backend === "fold-spaces" && values.controlUrl
+                        ? { controlUrl: values.controlUrl }
+                        : {}),
                       ...(capturedRef ? { credentialRef: capturedRef } : {}),
                       linkToProject: values.linkToProject,
                     });
@@ -443,6 +486,7 @@ function FoldSourceRow({
           <Badge variant={source.linkedToProject ? "default" : "secondary"}>
             {source.linkedToProject ? "In project" : "Not in project"}
           </Badge>
+          {source.backend === "fold-spaces" ? <Badge variant="outline">Fold Space</Badge> : null}
           <Badge variant="outline">
             <KeyRound className="mr-1 h-3 w-3" />
             {source.hasApiKey ? "API key saved" : "No API key"}
@@ -452,14 +496,18 @@ function FoldSourceRow({
           <p className="truncate" title={source.endpointUrl}>
             Endpoint: {endpointLabel(source.endpointUrl)}
           </p>
-          <p className="truncate">
-            <Link
-              to={`/admin/fold?project=${encodeURIComponent(source.foldProjectId)}`}
-              className="text-primary hover:underline"
-            >
-              View Fold project
-            </Link>
-          </p>
+          {source.backend === "fold-spaces" ? (
+            <p className="truncate">Space: {source.foldProjectId}</p>
+          ) : (
+            <p className="truncate">
+              <Link
+                to={`/admin/fold?project=${encodeURIComponent(source.foldProjectId)}`}
+                className="text-primary hover:underline"
+              >
+                View Fold project
+              </Link>
+            </p>
+          )}
           <p>
             Used in {source.linkedProjectCount} project
             {source.linkedProjectCount === 1 ? "" : "s"}
@@ -520,12 +568,16 @@ function FoldSourceEditor({
     resolver: zodResolver(foldSourceSchema),
     defaultValues: {
       displayName: source?.displayName ?? "",
+      backend: source?.backend ?? "fold",
       endpointUrl: source?.endpointUrl ?? "",
       foldProjectId: source?.foldProjectId ?? "",
+      controlUrl: source?.controlUrl ?? "",
       apiKey: "",
+      hasSavedKey: source?.hasApiKey ?? false,
       linkToProject: source?.linkedToProject ?? true,
     },
   });
+  const isSpace = form.watch("backend") === "fold-spaces";
 
   const submit = form.handleSubmit(async (values) => {
     setSubmitError(null);
@@ -534,6 +586,7 @@ function FoldSourceEditor({
       displayName: values.displayName.trim(),
       endpointUrl: values.endpointUrl.trim(),
       foldProjectId: values.foldProjectId.trim(),
+      controlUrl: values.controlUrl?.trim() || undefined,
       apiKey: values.apiKey?.trim() || undefined, // secret-scan-ok: transient operator input
     };
     try {
@@ -560,6 +613,39 @@ function FoldSourceEditor({
       <Form {...form}>
         <form className="flex flex-1 flex-col" onSubmit={submit}>
           <div className="mt-6 space-y-5">
+            {source ? null : (
+              <FormField
+                control={form.control}
+                name="backend"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Kind</FormLabel>
+                    <FormControl>
+                      <RadioGroup
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        className="grid gap-2 sm:grid-cols-2"
+                      >
+                        <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm">
+                          <RadioGroupItem value="fold" />
+                          Fold server
+                        </label>
+                        <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm">
+                          <RadioGroupItem value="fold-spaces" />
+                          Fold Space
+                        </label>
+                      </RadioGroup>
+                    </FormControl>
+                    <FormDescription>
+                      {isSpace
+                        ? "A space hosted on Fold Spaces, reached with your personal access token."
+                        : "A project on a Fold server, such as this instance's own."}
+                    </FormDescription>
+                  </FormItem>
+                )}
+              />
+            )}
+
             <FormField
               control={form.control}
               name="displayName"
@@ -585,7 +671,7 @@ function FoldSourceEditor({
               name="endpointUrl"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Endpoint URL</FormLabel>
+                  <FormLabel>{isSpace ? "Query address" : "Endpoint URL"}</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
@@ -595,7 +681,7 @@ function FoldSourceEditor({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
-                      placeholder="https://fold.example.com"
+                      placeholder={isSpace ? "https://query.fold.example.com" : "https://fold.example.com"}
                     />
                   </FormControl>
                   <FormMessage />
@@ -608,7 +694,7 @@ function FoldSourceEditor({
               name="foldProjectId"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Fold project ID</FormLabel>
+                  <FormLabel>{isSpace ? "Space id" : "Fold project ID"}</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
@@ -616,7 +702,7 @@ function FoldSourceEditor({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
-                      placeholder="Fold project UUID"
+                      placeholder={isSpace ? "docs-a1b2c3d4" : "Fold project UUID"}
                     />
                   </FormControl>
                   <FormMessage />
@@ -624,12 +710,38 @@ function FoldSourceEditor({
               )}
             />
 
+            {isSpace ? (
+              <FormField
+                control={form.control}
+                name="controlUrl"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Control address (optional)</FormLabel>
+                    <FormControl>
+                      <Input
+                        {...field}
+                        className="min-h-11"
+                        type="url"
+                        inputMode="url"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="https://control.fold.example.com"
+                      />
+                    </FormControl>
+                    <FormDescription>Where changes to the space will go. Search and reads need only the query address.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
+
             <FormField
               control={form.control}
               name="apiKey"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>API key (optional)</FormLabel>
+                  <FormLabel>{isSpace ? "Personal access token" : "API key (optional)"}</FormLabel>
                   <FormControl>
                     <Input
                       {...field}

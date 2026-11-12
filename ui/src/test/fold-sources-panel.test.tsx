@@ -191,6 +191,7 @@ describe("FoldSourcesPanel", () => {
       expect(state.gateway.request).toHaveBeenCalledWith("fold_sources.create", {
         project: project.id,
         displayName: "Research Index",
+        backend: "fold",
         endpointUrl: "https://research.example.com",
         foldProjectId: "22222222-2222-4222-8222-222222222222",
         credentialRef: { source: "vault", provider: "player-one", id: "captured-fold-key" },
@@ -198,6 +199,65 @@ describe("FoldSourcesPanel", () => {
       }),
     );
     expect(JSON.stringify(state.gateway.request.mock.calls)).not.toContain("secret-value");
+  });
+
+  it("connects a Fold Space by its query address, space id and a token it will not save without", async () => {
+    renderPanel();
+    await screen.findByText("No standalone Fold sources");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Add Fold Source" })[0]!);
+    const editor = screen.getByRole("dialog");
+    fireEvent.click(within(editor).getByRole("radio", { name: "Fold Space" }));
+
+    fireEvent.change(within(editor).getByLabelText("Display name"), { target: { value: "Docs" } });
+    fireEvent.change(within(editor).getByLabelText("Query address"), {
+      target: { value: "https://query.spaces.example" },
+    });
+    fireEvent.change(within(editor).getByLabelText("Space id"), { target: { value: "docs-a1b2" } });
+    fireEvent.change(within(editor).getByLabelText("Control address (optional)"), {
+      target: { value: "https://control.spaces.example" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "Add Fold Source" }));
+    expect(
+      await within(editor).findByText("A Fold Space needs a personal access token with the fold area."),
+    ).toBeInTheDocument();
+    expect(state.gateway.request).not.toHaveBeenCalledWith("fold_sources.create", expect.anything());
+
+    fireEvent.change(within(editor).getByLabelText("Personal access token"), {
+      target: { value: "pasted-token-value" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "Add Fold Source" }));
+
+    await waitFor(() =>
+      expect(state.gateway.request).toHaveBeenCalledWith("fold_sources.create", {
+        project: project.id,
+        displayName: "Docs",
+        backend: "fold-spaces",
+        endpointUrl: "https://query.spaces.example",
+        foldProjectId: "docs-a1b2",
+        controlUrl: "https://control.spaces.example",
+        credentialRef: { source: "vault", provider: "player-one", id: "captured-fold-key" },
+        linkToProject: true,
+      }),
+    );
+    expect(JSON.stringify(state.gateway.request.mock.calls)).not.toContain("pasted-token-value");
+  });
+
+  it("refuses a space id Fold Spaces would not take", async () => {
+    renderPanel();
+    await screen.findByText("No standalone Fold sources");
+    fireEvent.click(screen.getAllByRole("button", { name: "Add Fold Source" })[0]!);
+    const editor = screen.getByRole("dialog");
+    fireEvent.click(within(editor).getByRole("radio", { name: "Fold Space" }));
+    fireEvent.change(within(editor).getByLabelText("Display name"), { target: { value: "Docs" } });
+    fireEvent.change(within(editor).getByLabelText("Query address"), {
+      target: { value: "https://query.spaces.example" },
+    });
+    fireEvent.change(within(editor).getByLabelText("Space id"), { target: { value: "../Docs" } });
+    fireEvent.change(within(editor).getByLabelText("Personal access token"), { target: { value: "t" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Add Fold Source" }));
+    expect(await within(editor).findByText(/Enter the space id/)).toBeInTheDocument();
+    expect(state.gateway.request).not.toHaveBeenCalledWith("fold_sources.create", expect.anything());
   });
 
   it("lists safe metadata and never prefills a saved API key while editing", async () => {
