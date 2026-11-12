@@ -15,6 +15,7 @@ Three things share the word "team". An arc's own team is `arcTeam`, below. A cor
 | `arc-common` | Every session, pinned beside its role skill: focused context, files over messages, how to refer to things, the tools |
 | `arc-manager`, `arc-worker` | The role skills, pinned for life; the main chat is a manager |
 | `arc-planner` | The planner's speciality, on top of `arc-worker` |
+| `arc-ombudsman` | The ombudsman's speciality, on top of `arc-worker`: concerns from any session, its register, routing and follow-up, and the operator for what is serious |
 | `arc-overview`, `arc-setup` | What an arc can do and how to fit one to its operator; setting a new one up from the main chat |
 | `arc-new-team`, `arc-hand-down` | Founding a team and adding to it; handing a task down and taking back what comes up |
 | `arc-repository` | The arc's own folder against a project's arc-repo, and the rule that nothing local goes in an arc-repo |
@@ -101,6 +102,7 @@ These are settled designs with no runtime code; the skills hold them.
 - **Working with colleagues** (`arc-team-room`): a separate session per multiplayer team carries the talk with colleagues' arcs over A2A and a shared page, so it stays out of the manager's and the main chat's context; only outcomes go into the arc-repo.
 - **The deep dive** (`arc-deep-dive`): only the main chat starts one; it relays the operator's words with `teammate` send, and since a reply goes to the session that sent the message, a session two levels down answers the main chat with no new route. Its manager hears at the start and at the end.
 - **Reaching the operator** (`arc-common`, `arc-setup`): what only the operator can do (a pairing code, a Vault grant, a sign-in, an approval) goes straight to them with `operator_notify`; `arc-setup` checks the operator's notification channel and writes how the arc reaches them in `ARC.md`.
+- **The ombudsman** (`arc-ombudsman`, `arc-common`, `arc-setup`): a specialist the main chat starts in the top team at setup, labelled `<arc name>-ombudsman`, that any session tells a concern with `teammate_send` (or `teammate` send) by that label, past its own manager. It keeps `ombudsman/register.md` in the top team's arc-repo, closes, routes or raises each report, and takes a report about the main chat, or a serious one, to the operator with `operator_notify`, which it is started holding. Who reported is kept by convention, not by a guard: an arc is not a security boundary inside the team.
 - **Teams founded early** (`arc-manager`, `arc-new-team`): a project gets its team as soon as it is named, planning-only until it builds. Since a session leads one team, the main chat adds a manager for each project, and that manager founds the project's team.
 - **Closing** is a status in `ARC.md` and moves nothing; a stop is never a reason to close (`arc-close-team`).
 

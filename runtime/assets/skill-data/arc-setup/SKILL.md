@@ -1,9 +1,9 @@
 ---
 name: arc-setup
 parent: arc-manager
-description: "Setting up a new arc in a Player One workspace, as the main chat: reading arc-overview first, whether the work is an arc at all, the arc's own folder with ARC.md and an arc-repo for each project, the top team and its goal written with the operator, how the arc reaches the operator (a notification channel checked, and their choice between the main chat and operator_notify), which agents the arc uses, the repositories, sign-ins and coding files of an arc that will code, the main chat's own directive, designing the plan with research handed to helpers, and handing the planning conversation to the planner before the first manager. Load when the operator asks to start an arc."
+description: "Setting up a new arc in a Player One workspace, as the main chat: reading arc-overview first, whether the work is an arc at all, the arc's own folder with ARC.md and an arc-repo for each project, the top team and its goal written with the operator, how the arc reaches the operator (a notification channel checked, and their choice between the main chat and operator_notify), which agents the arc uses, the repositories, sign-ins and coding files of an arc that will code, the main chat's own directive, designing the plan with research handed to helpers, handing the planning conversation to the planner, and starting the ombudsman beside it, before the first manager. Load when the operator asks to start an arc."
 tier: deferred
-tags: [arc, setup, start, workspace, repository, arc-repo, directive, main-chat, planner, notification, operator]
+tags: [arc, setup, start, workspace, repository, arc-repo, directive, main-chat, planner, ombudsman, notification, operator]
 metadata: { "player-one": { "emoji": "🏗️" } }
 disable-model-invocation: true
 ---
@@ -25,6 +25,8 @@ An arc is a folder in the project's workspace, local to this installation, with 
 **Projects and their arc-repos.** With the operator, name the projects the work breaks into. Each gets an arc-repo, and a team as soon as the plan names it, planning-only until it builds (`arc-new-team`); the top team's arc-repo holds the whole. A project that colleagues will work on needs a remote they can reach, and giving them access is the operator's to do. *Why: a repo is what another person's arc shares with this one, so what is shared is decided project by project.*
 
 **Reaching the operator.** Look at what is configured, `operator_channel_config({ action: "get" })`, loaded with `tools_load` when it is not among your tools, and offer to send one test through the channel they rely on; send it (`action: "test"`, `channel`) only if they say yes, and ask them to say it arrived. With no channel beyond the app, recommend setting one up, Telegram, email or the like, as `communication` describes. Then ask how the arc should reach them: in this chat, by `operator_notify` when they are away, or both by urgency. Offer the pattern: a question is asked here with a `timer` set, and if no reply has come when it fires, it goes out with `operator_notify`; they choose the wait, and change it whenever they like. Write their answer in `ARC.md`, and in `managers.md` and `workers.md` too when they want what only they can do brought to them some other way than a notification from the session that meets it. *Why: a pairing code or an approval the operator never sees holds the tree for hours, and each operator works out their own way with their arc.*
+
+**The ombudsman.** Every arc has one, a specialist in the top team beside the planner that any session can tell what needs mentioning, past its own manager (`arc-ombudsman`). Start it before the first manager, as `arc-new-team` adds a specialist, with the label `<arc name>-ombudsman`, its space `work/<that label>/`, `arc-ombudsman` beside `arc-worker` and `arc-common` in its skills, and `operator_notify` beside the usual tools. Its role directive names the top team's arc-repo, where it keeps its register, and anything the operator wants to hear from it; put its label in `ARC.md`. *Why: a session raises a concern only where it can reach someone outside its own line, and the ombudsman goes past this chat to the operator when this chat is the concern.*
 
 The main chat sets the arc up and hands down; the team's own work, reading its sources and writing its decisions included, is the manager's. So a directive to a manager does not count or describe a space's files: that is the manager's inspection (`arc-manager`).
 
@@ -62,5 +64,6 @@ From design to the first manager
 - [ ] Existing work the operator tracks elsewhere brought in, with a pointer to its source
 - [ ] The plan designed with the operator, with research handed to helpers that bring back a short answer, and what is worth keeping filed in the arc's `research/` (`arc-common`)
 - [ ] The planner added to the top team (`arc-new-team`), and the planning conversation written into its space as a file: what the operator asked for, what you decided together and why, what is still open
+- [ ] The ombudsman added beside it, with `operator_notify` among its tools, and its label in `ARC.md`
 - [ ] Compacted once the planner has it
 - [ ] A manager added for each project the plan names (`arc-new-team`), planning-only where it will not build yet

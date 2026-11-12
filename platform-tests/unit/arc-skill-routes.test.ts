@@ -128,4 +128,53 @@ describe("arc skill routes", () => {
     expect(read("skill-data/arc-hand-down")).toContain("name the arc's `research/INDEX.md` in the brief, by its path");
     expect(read("skill-data/arc-worker")).toContain("research that took real effort filed in the arc's `research/`");
   });
+
+  // Frank, 2026-11-13: every arc has an ombudsman under the main chat that any
+  // agent can tell anything that needs mentioning, up to whistleblowing.
+  it("tells every session the ombudsman is there, how to reach it, and that work questions stay with its manager", () => {
+    const common = read("skill-data/arc-common");
+    expect(common).toContain("**The arc has an ombudsman, always there, for anything you think needs mentioning:**");
+    expect(common).toContain("the label made of your arc's name and `-ombudsman`, such as `arc1-ombudsman`, with the message call below");
+    expect(common).toContain("You need no one's permission, it does not pass through your manager");
+    expect(common).toContain("Work questions still go to your own manager.");
+    expect(common).toContain("send with `teammate({ action: \"send\", label, message })`");
+  });
+
+  it("has the main chat start the ombudsman at setup beside the planner, holding operator_notify", () => {
+    const setup = read("skill-data/arc-setup");
+    expect(setup).toContain("a specialist in the top team beside the planner");
+    expect(setup).toContain("Start it before the first manager");
+    expect(setup).toContain("`arc-ombudsman` beside `arc-worker` and `arc-common` in its skills, and `operator_notify` beside the usual tools");
+    expect(setup).toContain("- [ ] The ombudsman added beside it, with `operator_notify` among its tools, and its label in `ARC.md`");
+  });
+
+  it("has a manager answer what the ombudsman sends and never ask who reported", () => {
+    const manager = read("skill-data/arc-manager");
+    expect(manager).toContain("**The ombudsman may send you a matter to act on**");
+    expect(manager).toContain("never ask who reported it");
+    expect(manager).toContain("never stands between the ombudsman and the operator");
+  });
+
+  it("gives the ombudsman its register, the three outcomes, independence and the operator route", () => {
+    const ombudsman = read("skill-data/arc-ombudsman");
+    expect(ombudsman).toContain("parent: arc-worker");
+    expect(ombudsman).toContain("You never fix anything yourself, not even one line, and you never punish");
+    expect(ombudsman).toContain("**Merge repeats.**");
+    expect(ombudsman).toContain("**Decide, one of three.** Close it with a note back to the reporter");
+    expect(ombudsman).toContain("**A report about a manager goes past that manager,**");
+    expect(ombudsman).toContain("**Follow up on what you route.**");
+    expect(ombudsman).toContain("**The reporter's name goes no further than acting on it needs.**");
+    expect(ombudsman).toContain("**Go straight to the operator** when the main chat is the subject, or when the matter is serious");
+    expect(ombudsman).toContain("`operator_notify({ message, urgency })`");
+    expect(ombudsman).toContain("`ombudsman/register.md` in the top team's arc-repo");
+    expect(ombudsman).toContain("| Id | Date | From | Summary | Status | Outcome |");
+    expect(ombudsman).toContain("never a label");
+    expect(read("skill-data/arc-repository")).toContain("ombudsman/register.md");
+  });
+
+  it("routes a concern or a complaint about the process to the ombudsman from arc-router", () => {
+    const router = read("skills/arc-router");
+    expect(router).toContain("arc-ombudsman for the ombudsman, which any session tells a concern, a risk or a complaint about the process");
+    expect(router).toContain("any session can tell the arc's ombudsman a concern, past its own manager (`arc-ombudsman`)");
+  });
 });
