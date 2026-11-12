@@ -31,13 +31,20 @@ import {
 // transport is handled directly by immutable Pi adapters, never by a Player One
 // agent, session, workspace, plugin, router, or server-side tool loop.
 
-type ProtocolProxyHttpOptions = {
-  auth: ResolvedGatewayAuth;
+export type ProtocolProxyHttpOptions = {
+  /** The gateway's own credential; never accepted here (`allowGatewayAuth: false`), so a key-only listener passes none. */
+  auth?: ResolvedGatewayAuth;
   config?: GatewayHttpProxyConfig;
   cfg?: PlayerOneConfig;
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
+  /**
+   * Which authenticated keys this listener serves, when not every key: the
+   * seat listener (`seat-listener.ts`) serves seat keys only. Set in code by
+   * the listener that calls this, never from anything in a request.
+   */
+  acceptApiKey?: (apiKeyId: string) => boolean;
 };
 
 const DEFAULT_PROXY_MAX_BODY_BYTES = 20 * 1024 * 1024;
@@ -102,7 +109,8 @@ type ProtocolProxyAuthorization = Readonly<{
 async function authorizeProtocolProxyRequestOrReply(params: {
   req: IncomingMessage;
   res: ServerResponse;
-  auth: ResolvedGatewayAuth;
+  auth?: ResolvedGatewayAuth;
+  acceptApiKey?: (apiKeyId: string) => boolean;
   wire: ProtocolProxyWire;
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
@@ -121,6 +129,8 @@ async function authorizeProtocolProxyRequestOrReply(params: {
     rateLimiter,
     requiredApiKeyScope: "completions",
     allowGatewayAuth: false,
+    // In the key check itself, so a refused key counts as a failure and is not metered as a use.
+    acceptApiKey: params.acceptApiKey, // secret-scan-ok: a predicate over key ids, not a key
   });
   if (!authResult.ok) {
     if (authResult.rateLimited) {
@@ -175,6 +185,7 @@ export async function handleProtocolProxyHttpRequest(
     req,
     res,
     auth: opts.auth,
+    acceptApiKey: opts.acceptApiKey, // secret-scan-ok: a predicate over key ids, not a key
     wire,
     trustedProxies: opts.trustedProxies,
     allowRealIpFallback: opts.allowRealIpFallback,

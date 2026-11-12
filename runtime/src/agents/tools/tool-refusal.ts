@@ -540,6 +540,24 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "machine_exists",
   // `machines` add: the list holds the most servers it takes; the sentence says to remove one.
   "machines_full",
+  // `machines` seat_key: the local machine needs no seat key (a harness here uses the
+  // installation directly), and a damaged record has no address; each sentence says what to do.
+  "local_machine",
+  "machine_damaged",
+  // `machines` seat_key passes the seat keys' own refusals through (`seat-keys/refusals.ts`),
+  // each with its sentence and nextAction: the operator's switch is off, no shared seat is held
+  // (or it is still queued, or exclusive), the holder is halted, the chat has no project, or a
+  // bound on how many keys are made has been reached.
+  "not_operator_agent",
+  "switch_off",
+  "not_machine_seat",
+  "no_seat",
+  "seat_waiting",
+  "seat_not_shared",
+  "holder_halted",
+  "no_project",
+  "rate_limited",
+  "installation_limit",
   // ── Census pass, 2026-09-15: the codes the scan itself could not see.
   //
   // The 2026-09-10 pass ruled every code the census showed it and emptied the
@@ -632,6 +650,12 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
  */
 export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "no_session",
+  // `machines` seat_key: the key could not be made (a vault write failed or timed out) and nothing was left behind.
+  "seat_key_failed",
+  // `machines` seat_key: the key is made but the seat listener could not be opened, so there is no command.
+  "seat_listener_unavailable",
+  // `machines` seat_key outside the running gateway (a CLI `agent --local` run): no listener would outlive the run.
+  "seat_key_needs_gateway",
   "no_agent",
   "load_failed",
   "vault_unavailable",
