@@ -44,7 +44,9 @@ Failed authentications are counted per client IP under a scope of their own, ten
 
 After the key is accepted, a request carrying any header beginning `x-player-one-` is rejected with 400. Those are internal routing headers and are never accepted from outside.
 
-Key creation and revocation are on Admin > API keys (`/admin/api-keys`), under Security, and are deliberately operator-only: no agent tool issues or revokes a key, so the assistant can take you to the page (`page.navigate`) but cannot make one for you. The lifecycle, the scopes and how the three kinds of caller differ are on [Auth, devices and API keys](../runtime/auth.md).
+Key creation and revocation are on Admin > API keys (`/admin/api-keys`), under Security, and are deliberately operator-only: no agent tool issues or revokes an ordinary key, so the assistant can take you to the page (`page.navigate`) but cannot make one for you. The lifecycle, the scopes and how the three kinds of caller differ are on [Auth, devices and API keys](../runtime/auth.md).
+
+The one exception is a seat key. Once the operator turns on **Let agents make seat keys** on that page (`gateway.apiKeys.seatKeys`, off until then), an agent holding a seat on a machine can have a `completions` key made for that seat alone, so a coding harness there calls this endpoint with no sign-in of its own. It authenticates exactly as above, and it is refused on every request once its seat is no longer held, its holder is halted, the switch is off, or a day has passed since it was made. [Auth, devices and API keys](../runtime/auth.md#seat-keys) has the rules.
 
 ## The model list
 
@@ -404,7 +406,7 @@ Every call through the endpoint writes one row to the usage store, whatever its 
 | Recorded | Detail |
 |---|---|
 | Timestamp, model, duration | Duration is measured from the start of handling to the reply |
-| Source and subject | `proxy-call`, against the id of the key that authorised it |
+| Source and subject | `proxy-call`, against the id of the key that authorised it. For a seat key, that id's row in `seat_keys` names the claim, session, agent, team and task it was made for |
 | Outcome | `ok`, `error` or `aborted` |
 | Streaming | Whether the caller asked for a stream |
 | Tokens | Input, output, cache read and cache write, kept separately |

@@ -73,6 +73,8 @@ Nothing model-authored supplies material. Three write paths:
 
 **Produced by a command.** `exec.vaultImport` runs the source as the runtime's own user, suppresses its output, and uploads the bytes once over a loopback-only capability capped at 1 MiB with a two-minute lifetime. `isDirectLoopbackVaultImport` (`runtime/src/vault/import-http.ts`) demands loopback remote and local addresses, an exact `127.0.0.1:<port>` host, no `Origin` and no forwarding headers.
 
+**Minted by the runtime.** A credential the runtime itself mints for an agent to hand on, a telephony line's key (`runtime/src/voice/telephony/secrets.ts`) and a seat key for a harness on another machine (`runtime/src/seat-keys/deps.ts`, see [Auth, devices and API keys](../runtime/auth.md#seat-keys)), goes straight into an `api-key` item through the same agent-import path (`saveAgentImportedVaultCredential`): owned by the agent in the chat's project, granted every action but `read`, and the caller gets the reference only. A seat key's item is removed when the key ends.
+
 Provider, voice and channel credentials resolve references server-side under an integration principal derived from the destination.
 
 ## Process inspection

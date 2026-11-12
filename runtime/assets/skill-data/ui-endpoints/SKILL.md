@@ -1,7 +1,7 @@
 ---
 name: ui-endpoints
 description: "Three Admin pages for external apps: LLM Endpoints (/admin/endpoints), API keys (/admin/api-keys, harness keys on /admin/api-keys/mcp), and the API call log (/admin/usage/calls). Load when the operator asks to call Player One from another app, create, reissue or revoke a key, or see what an app called."
-tags: [endpoints, llm-endpoint, mcp, harness, harness-keys, mcp-tab, llm-endpoints-tab, coding-harness, claude-code, codex, cursor, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, reissue, lost-key, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational, harness-key, new-harness-key, owner, connect-a-harness, vs-code, vscode, key-picker, never-used]
+tags: [endpoints, llm-endpoint, mcp, harness, harness-keys, mcp-tab, llm-endpoints-tab, coding-harness, claude-code, codex, cursor, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, reissue, lost-key, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational, harness-key, new-harness-key, owner, connect-a-harness, vs-code, vscode, key-picker, never-used, seat-key, seat-keys, machine, agent-made-key]
 parent: ui-admin
 metadata:
   player-one:
@@ -35,12 +35,21 @@ Use a model name from the endpoint's own model list. The `models` tool can help 
 
 ## Access keys (`/admin/api-keys`)
 
-Keys authorise external apps to use the endpoint. The operator creates and revokes them on the API keys page under Security; there is no agent action tool for this lifecycle.
+Keys authorise external apps to use the endpoint. The operator creates and revokes them on the API keys page under Security; there is no agent action tool for this lifecycle. The one exception is the seat key below, which an agent has made for itself once the operator allows it.
 
 - Give each key a name that identifies the app or device using it.
 - Prefer the shortest useful expiry. An expired or revoked key stops authenticating immediately.
 - The full key is shown once after creation. The operator must copy it into the app's secure credential store before closing the dialog. Player One retains only safe metadata and cannot reveal the full key again.
 - Revocation cannot be undone. Create and distribute a replacement before revoking when uninterrupted access matters.
+
+## Seat keys made by agents (`/admin/api-keys`, below the keys)
+
+A seat key is a model key an agent had made for a seat it holds on a machine, so a coding harness running on that machine calls this instance's models with no sign-in there. Agents make them only while the operator's switch, **Let agents make seat keys**, is on; it starts off. The key opens the LLM endpoints and nothing else, its secret goes straight into a Vault item owned by the agent (the agent hands it to a command and never reads it), and it stops working for good when its seat is given back, times out or is broken, when the agent is halted, after a day, or when the switch is turned off.
+
+- Each row shows the machine, the agent and session holding the seat, its team and task, when it was made and expires, and **Revoke**. An ended one says why it stopped.
+- Seat keys are not listed among the operator's own model keys, and none can be reissued: revoke it, and the agent has a new one made.
+- Turning the switch off stops every seat key at once. Only the operator changes it; an agent's config write that touches it is refused.
+- What a seat key spent is in the call log under its key, like any key.
 
 ## Harness access (MCP), the MCP tab (`/admin/api-keys/mcp`)
 

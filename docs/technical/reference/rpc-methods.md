@@ -104,6 +104,7 @@ Setting things up is normally done by asking the assistant rather than by callin
 | `apikeys.list` | `operator.read` |  | `gateway/server-methods/api-keys.ts` |  |
 | `apikeys.revoke` | `operator.admin` |  | `gateway/server-methods/api-keys.ts` |  |
 | `apikeys.setPreview` | `operator.admin` |  | `gateway/server-methods/api-keys.ts` |  |
+| `apikeys.setSeatKeys` | `operator.admin` |  | `gateway/server-methods/api-keys.ts` | The operator's switch that lets agents make seat keys (`gateway.apiKeys.seatKeys`). Refused to an agent; off ends every seat key. |
 
 ## `backup`
 
