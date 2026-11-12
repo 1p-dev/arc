@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Loader2, Network, Plus } from "lucide-react";
 
 import EmptyState from "@/components/EmptyState";
@@ -54,6 +54,8 @@ function ResolvedTeams() {
   const { enabled: projectsEnabled, allProjects, selectedProject, scopeProjectId, projects } = useProject();
   const createGuard = useProjectActionGuard("create");
   const [creating, setCreating] = useState(false);
+  // The last New team button on screen: the header's, or the empty state's when there are no teams.
+  const newTeamRef = useRef<HTMLButtonElement>(null);
   const scoped = useTeams(scopeProjectId);
   const teams = useMemo(() => scoped.data ?? [], [scoped.data]);
   // Only asked when the project has none: are there teams elsewhere?
@@ -75,7 +77,7 @@ function ResolvedTeams() {
 
   const newTeamButton = (
     <ProjectActionGuardTooltip reason={createGuard.reason}>
-      <Button type="button" size="sm" className="h-11 gap-1.5 px-3 text-xs sm:h-8" onClick={() => setCreating(true)} disabled={createGuard.disabled}>
+      <Button ref={newTeamRef} type="button" size="sm" className="h-11 gap-1.5 px-3 text-xs sm:h-8" onClick={() => setCreating(true)} disabled={createGuard.disabled}>
         <Plus aria-hidden className="h-3.5 w-3.5" strokeWidth={2.5} />
         New team
       </Button>
@@ -144,7 +146,7 @@ function ResolvedTeams() {
           </ul>
         )}
       </div>
-      <TeamSheet open={creating} onOpenChange={setCreating} />
+      <TeamSheet open={creating} onOpenChange={setCreating} returnFocus={() => newTeamRef.current} />
       {teamDelete.dialog}
     </PageShell>
   );

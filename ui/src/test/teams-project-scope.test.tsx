@@ -276,6 +276,15 @@ describe("the Teams page follows the project on screen", () => {
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/manage\/teams\/t-new$/));
   });
 
+  it("puts focus back on New team when its sheet is cancelled, though the press that opened it focused nothing", async () => {
+    renderPage();
+    await rowLink("Alpha team");
+    fireEvent.click(screen.getByRole("button", { name: "New team" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "New team" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "New team" })).toHaveFocus());
+  });
+
   it("writes nothing when the new team's sheet is cancelled", async () => {
     renderPage();
     await rowLink("Alpha team");

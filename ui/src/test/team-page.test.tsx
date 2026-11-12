@@ -90,6 +90,29 @@ function teamsChanged() {
 /** Radix listens for a press outside a sheet from the task after it opens. */
 const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/**
+ * Keeps a sheet on screen after it is dismissed, as one that slides out would: Radix keeps an
+ * element mounted while its computed animation changes on close, which jsdom never computes. The
+ * sheet's portal layer and its content report an exit animation once the content reads closed.
+ */
+function holdSheetsOnTheirWayOut() {
+  const real = window.getComputedStyle.bind(window);
+  const closed = (element: Element) =>
+    (element.matches("[data-player-one-modal-layer]") ? element.querySelector('[role="dialog"]') : element)
+      ?.getAttribute("data-state") === "closed";
+  return vi.spyOn(window, "getComputedStyle").mockImplementation((element: Element, pseudo?: string | null) => {
+    const style = real(element, pseudo);
+    if (!element.matches('[role="dialog"], [data-player-one-modal-layer]')) return style;
+    return new Proxy(style, {
+      get: (target, prop) => {
+        if (prop === "animationName") return closed(element) ? "sheet-out" : "none";
+        const value = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  });
+}
+
 /** The project notice above the members; throws until it is there, so `waitFor` waits for it. */
 function projectNotice(): HTMLElement {
   const notice = document.querySelector<HTMLElement>("[data-team-project-notice]");
@@ -345,6 +368,32 @@ describe("closing the member sheet", () => {
     const sheet = within(await screen.findByRole("dialog", { name: "Edit member" }));
     fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(openerOf("helper")).toHaveFocus());
+  });
+
+  it("puts focus on the member's row when the press that opened it focused nothing, as in Safari, not on the page body", async () => {
+    renderAt();
+    // openMember clicks without focusing, so the page body holds focus as the sheet opens.
+    const sheet = await openMember("helper");
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(openerOf("helper")).toHaveFocus());
+  });
+
+  it("says nothing when its member leaves after it was dismissed, while it is still on its way out", async () => {
+    const spy = holdSheetsOnTheirWayOut();
+    try {
+      renderAt();
+      const sheet = await openMember("helper");
+      fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+      // Dismissed but still on screen.
+      await waitFor(() => expect(document.querySelector('[role="dialog"][data-state="closed"]')).not.toBeNull());
+      state.team = { ...current(), members: current().members.filter((m) => m.agentId !== "helper") };
+      teamsChanged();
+      await waitFor(() => expect(document.querySelector('[data-team-member-row="helper"]')).toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(state.toastInfo).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("puts focus on the member's row when the sheet came from the row's menu, which has gone", async () => {
@@ -719,6 +768,14 @@ describe("the team sheet", () => {
     expect(state.updateTeam).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit team" })).not.toBeInTheDocument());
     expect(await screen.findByText("Finds and checks sources")).toBeInTheDocument();
+  });
+
+  it("puts focus back on Edit team when the press that opened it focused nothing", async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit team" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Edit team" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit team" })).toHaveFocus());
   });
 
   it("caps the name, the summary and the description at the contract's length, and needs a name", async () => {

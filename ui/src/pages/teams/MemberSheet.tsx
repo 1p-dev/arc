@@ -80,6 +80,7 @@ export function MemberSheet({
     <TeamFormSheet open={open} onOpenChange={onOpenChange} surface={member ? "Edit member" : "Add member"} returnFocus={returnFocus}>
       {(guard) => (
         <MemberForm
+          open={open}
           team={team}
           member={member}
           roster={roster}
@@ -122,6 +123,7 @@ const PickerTrigger = forwardRef<
 PickerTrigger.displayName = "PickerTrigger";
 
 function MemberForm({
+  open,
   team,
   member,
   roster,
@@ -130,6 +132,8 @@ function MemberForm({
   onDone,
   onRemove,
 }: {
+  /** False once the sheet is dismissed, while it may still be on screen on its way out. */
+  open: boolean;
   team: Team;
   member?: TeamMember;
   roster: TeamRoster;
@@ -177,14 +181,14 @@ function MemberForm({
 
   // A member that leaves the team while its sheet is open (the assistant, another tab) closes the
   // sheet and says so, since a save would add it back; but not while a save of it is on its way,
-  // which the operator pressed, nor once the sheet is closing on its own account.
+  // which the operator pressed, nor once the sheet is closing on its own account or was dismissed.
   const left = member !== undefined && !team.members.some((m) => m.agentId === member.agentId);
   useEffect(() => {
-    if (!left || !agent || saving || removing || closing.current) return;
+    if (!open || !left || !agent || saving || removing || closing.current) return;
     closing.current = true;
     toast.info(`${agent.name} is no longer in ${team.name}.`);
     onDone();
-  }, [agent, left, onDone, removing, saving, team.name]);
+  }, [agent, left, onDone, open, removing, saving, team.name]);
   const reportsToName = values.reportsTo ? roster.byId.get(values.reportsTo)?.name || values.reportsTo : "No one";
   const reportsToAgent = values.reportsTo ? roster.byId.get(values.reportsTo) : undefined;
 

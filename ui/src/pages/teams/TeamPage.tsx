@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { Info, Loader2, MoreHorizontal, Network, Pencil, SearchX, Trash2 } from "lucide-react";
 
@@ -78,6 +78,7 @@ export default function TeamPage() {
   const roster = useMemo(() => teamRoster(agentsSnapshot), [agentsSnapshot]);
   const teamDelete = useTeamDelete({ onDeleted: () => navigate(TEAMS_ROUTE, { replace: true }) });
   const [editing, setEditing] = useState(false);
+  const editRef = useRef<HTMLButtonElement>(null);
 
   // Projects off is read from the gateway's features, which a reconnect clears for a moment: only a
   // connected gateway's answer sends the page off its Projects tab.
@@ -149,7 +150,7 @@ export default function TeamPage() {
           title={team.name}
           description={team.summary || "No summary yet."}
           actions={(
-            <Button type="button" size="sm" variant="secondary" className="h-11 gap-1.5 px-3 text-xs sm:h-8" onClick={() => setEditing(true)}>
+            <Button ref={editRef} type="button" size="sm" variant="secondary" className="h-11 gap-1.5 px-3 text-xs sm:h-8" onClick={() => setEditing(true)}>
               <Pencil aria-hidden className="h-3.5 w-3.5" />
               Edit team
             </Button>
@@ -187,7 +188,7 @@ export default function TeamPage() {
           </div>
         )}
       </div>
-      {team ? <TeamSheet open={editing} onOpenChange={setEditing} team={team} /> : null}
+      {team ? <TeamSheet open={editing} onOpenChange={setEditing} team={team} returnFocus={() => editRef.current} /> : null}
       {teamDelete.dialog}
     </PageShell>
   );

@@ -30,14 +30,17 @@ export function TeamSheet({
   open,
   onOpenChange,
   team,
+  returnFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The team to edit; none makes a new one. */
   team?: Team;
+  /** Where focus goes on close when the press that opened it focused nothing: the button that opened it. */
+  returnFocus?: () => HTMLElement | null | undefined;
 }) {
   return (
-    <TeamFormSheet open={open} onOpenChange={onOpenChange} surface={team ? "Edit team" : "New team"}>
+    <TeamFormSheet open={open} onOpenChange={onOpenChange} surface={team ? "Edit team" : "New team"} returnFocus={returnFocus}>
       {(guard) => <TeamForm team={team} guard={guard} onDone={() => onOpenChange(false)} />}
     </TeamFormSheet>
   );
