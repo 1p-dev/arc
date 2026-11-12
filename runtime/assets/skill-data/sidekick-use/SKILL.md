@@ -1,9 +1,9 @@
 ---
 name: sidekick-use
 parent: sidekick-router
-description: "Operating manual for a computer or browser paired through Sidekick: screenshots, a window's elements, clicking, typing, dragging, the granted folders and exec with a persistent shell; in their browser, snapshots, tabs, the consent prompt and every refusal. Load when you need to see or act on one."
+description: "Operating manual for a computer, Linux server or browser paired through Sidekick: screenshots, a window's elements, clicking, typing, dragging, the granted folders and exec with a persistent shell; in their browser, snapshots, tabs, the consent prompt and every refusal. Load when you need to see or act on one."
 tier: deferred
-tags: [sidekick, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control, tabs, switch-tab, open-tab, close-tab]
+tags: [sidekick, desktop, computer, server, linux, sudo, root, tmux, no-terminal, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control, tabs, switch-tab, open-tab, close-tab]
 metadata:
   player-one:
     emoji: "⌨️"
@@ -71,6 +71,14 @@ When something was cut, the marker says which limit cut it and what to do about 
 - For a long job, use the exec tool's ordinary `background: true` or `yieldMs`, which stream output into the same session id; then `process poll` and `process log`. `background: true` hands the run over the moment it starts; `yieldMs` waits that long for it first and returns the finished result instead if it lands in time, exactly as it does on the gateway. `process kill` on a node run closes the whole shell session, so the next command starts in a fresh shell with the working directory reset.
 - A clause saying the computer capped the output means those bytes never crossed the wire and no amount of paging will find them. Re-run with a filter.
 - After the retention window the session is swept and `process log` says the output is no longer retained. That is an expired id, not an invented one: do not re-run a command that already did its work on someone's machine.
+
+## On a Linux server
+
+A line that names an account and a sudo state, `[Sidekick on web-01: Full access, bash, as sidekick, sudo without a password]`, is a Linux server running Sidekick as a service: the shell and Files, no screen, and nobody logged in. Three things differ from a desktop.
+
+- **Root is `sudo -n`, never a bare `sudo`.** There is no terminal for sudo to ask a password on, so a bare `sudo` hangs until the call times out, where `-n` fails at once and says why. The line says what to expect: `sudo without a password` is every command, `for some commands` is the list `sudo -n -l` prints, and `no sudo` is none. The account is root wherever sudo answers, so treat a root command as Full access asks below, and run each as its own `sudo -n` command so it lands in the server's sudo log under its own name.
+- **No terminal.** Commands run without one. A program that insists on a terminal runs under `script -qec '<command>' /dev/null`, and anything long-lived or interactive goes in `tmux`, which, like work started with `nohup`, outlives the shell when it closes.
+- **Restarting the service or the machine ends this session.** `sudo -n systemctl restart sidekick`, a reboot, or anything that stops the service cuts the connection the request came from, so the result of that command may never arrive and the chat waits until the server's line comes back. Say so before you do it, and make it the last step.
 
 ## Seeing the screen
 

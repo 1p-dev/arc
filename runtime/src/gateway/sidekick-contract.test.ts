@@ -13,6 +13,7 @@ import {
 import {
   isSidekickBrowserSurfaceNode,
   readSidekickSurfaceFromCaps,
+  SIDEKICK_ACCOUNT_CAP_PREFIX,
   SIDEKICK_BROWSER_ABSENT_CLIENT_FIELDS,
   SIDEKICK_BROWSER_LOWEST_MODE_BY_TOOL,
   SIDEKICK_BROWSER_MODES,
@@ -35,6 +36,9 @@ import {
   SIDEKICK_MODE_CAP_PREFIX,
   SIDEKICK_MODES,
   SIDEKICK_MODES_BY_SURFACE,
+  SIDEKICK_SHELL_CAP_PREFIX,
+  SIDEKICK_SUDO_CAP_PREFIX,
+  SIDEKICK_SUDO_STATES,
   SIDEKICK_SURFACE_CAP_PREFIX,
   SIDEKICK_SURFACES,
   SIDEKICK_TOOL_CAP_PREFIX,
@@ -274,6 +278,20 @@ describe("the Sidekick contract", () => {
     expect(readSidekickAllFilesAccessFromCaps([`${SIDEKICK_FILES_CAP_PREFIX}rw:Documents`])).toBeUndefined();
   });
 
+  it("names the account and the sudo state a Linux server reports, in prefixes of their own", () => {
+    // Descriptive, as the shell is: the standing line reads them and nothing
+    // else does. The core's copy is `core/crates/core/tests/contract.rs`.
+    expect(SIDEKICK_ACCOUNT_CAP_PREFIX).toBe("sidekick.account:");
+    expect(SIDEKICK_SUDO_CAP_PREFIX).toBe("sidekick.sudo:");
+    expect([...SIDEKICK_SUDO_STATES]).toEqual(["all", "some", "none"]);
+    const prefixes = [SIDEKICK_SHELL_CAP_PREFIX, SIDEKICK_ACCOUNT_CAP_PREFIX, SIDEKICK_SUDO_CAP_PREFIX];
+    for (const prefix of prefixes) {
+      for (const other of prefixes.filter((candidate) => candidate !== prefix)) {
+        expect(prefix.startsWith(other), `${prefix} reads as ${other}`).toBe(false);
+      }
+    }
+  });
+
   it("is the source the node command constants read from", () => {
     expect([...NODE_SHELL_COMMANDS]).toEqual([...SIDEKICK_VERBS_BY_TOOL.shell]);
     expect([...NODE_OBSERVE_COMMANDS]).toEqual([...SIDEKICK_VERBS_BY_TOOL.screen]);
@@ -503,6 +521,24 @@ describe(GATE_COMMANDS, () => {
       isNodeCommandAllowed({ command: NODE_SHELL_RUN_COMMAND, declaredCommands: [], allowlist }),
       `${GATE_COMMANDS}: a node that declared nothing is refused`,
     ).toEqual({ ok: false, reason: "node did not declare commands" });
+  });
+
+  it("sends a Linux service that declares only the shell and Files no screen or input verb", () => {
+    // A system service has no screen. It declares the shell and Files verbs
+    // and nothing else, and what the node declared is what it may be sent,
+    // whatever the platform's allowlist would admit.
+    const linux = DESKTOP_NODES.find((node) => node.id === "linux");
+    const allowlist = resolveNodeCommandAllowlist(EMPTY_CONFIG, linux);
+    const declaredCommands = [...SIDEKICK_VERBS_BY_TOOL.shell, ...SIDEKICK_VERBS_BY_TOOL.files];
+    for (const verb of [...SIDEKICK_VERBS_BY_TOOL.screen, ...SIDEKICK_VERBS_BY_TOOL.act]) {
+      expect(
+        isNodeCommandAllowed({ command: verb, declaredCommands, allowlist }),
+        `${GATE_COMMANDS}: ${verb} reached a computer with no screen`,
+      ).toEqual({ ok: false, reason: "command not declared by node" });
+    }
+    for (const verb of declaredCommands) {
+      expect(isNodeCommandAllowed({ command: verb, declaredCommands, allowlist }), verb).toEqual({ ok: true });
+    }
   });
 
   it("admits the dangerous screen and camera verbs on desktops, where the companion's mode is the gate", () => {

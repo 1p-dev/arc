@@ -1,6 +1,13 @@
 import { DEVICE_HARDWARE_MAX_CHARS } from "../gateway/device-metadata-normalization.js";
 import { resolveShownDeviceName } from "../shared/device-name.js";
-import { isSidekickBrowserSurfaceNode, SIDEKICK_SHELL_CAP_PREFIX } from "./sidekick-contract.js";
+import {
+  isSidekickBrowserSurfaceNode,
+  SIDEKICK_ACCOUNT_CAP_PREFIX,
+  SIDEKICK_SHELL_CAP_PREFIX,
+  SIDEKICK_SUDO_CAP_PREFIX,
+  SIDEKICK_SUDO_STATES,
+  type SidekickSudoState,
+} from "./sidekick-contract.js";
 import {
   readSidekickAllFilesAccessFromCaps,
   readSidekickFileGrantsFromCaps,
@@ -102,22 +109,45 @@ function oneLine(value: string | undefined, maxChars: number): string {
 
 export { SIDEKICK_SHELL_CAP_PREFIX };
 
-/** The shell a computer declares, or undefined when it declares none. */
-export function readSidekickShellFromCaps(caps: readonly string[] | undefined): string | undefined {
+/** The first non-empty value under a descriptive prefix, flattened and capped. */
+function readCapValue(caps: readonly string[] | undefined, prefix: string, maxChars: number): string | undefined {
   if (!Array.isArray(caps)) {
     return undefined;
   }
   for (const cap of caps) {
-    if (typeof cap !== "string" || !cap.startsWith(SIDEKICK_SHELL_CAP_PREFIX)) {
+    if (typeof cap !== "string" || !cap.startsWith(prefix)) {
       continue;
     }
-    const name = oneLine(cap.slice(SIDEKICK_SHELL_CAP_PREFIX.length), 40);
-    if (name) {
-      return name;
+    const value = oneLine(cap.slice(prefix.length), maxChars);
+    if (value) {
+      return value;
     }
   }
   return undefined;
 }
+
+/** The shell a computer declares, or undefined when it declares none. */
+export function readSidekickShellFromCaps(caps: readonly string[] | undefined): string | undefined {
+  return readCapValue(caps, SIDEKICK_SHELL_CAP_PREFIX, 40);
+}
+
+/** The account a computer's commands run as; 32 characters is the longest Linux account name. */
+export function readSidekickAccountFromCaps(caps: readonly string[] | undefined): string | undefined {
+  return readCapValue(caps, SIDEKICK_ACCOUNT_CAP_PREFIX, 32);
+}
+
+/** The sudo a computer reports, or undefined when it reports none or a state this build does not know. */
+export function readSidekickSudoFromCaps(caps: readonly string[] | undefined): SidekickSudoState | undefined {
+  const value = readCapValue(caps, SIDEKICK_SUDO_CAP_PREFIX, 8)?.toLowerCase();
+  return SIDEKICK_SUDO_STATES.find((state) => state === value);
+}
+
+/** The standing line's words for each sudo state: what `sudo -n` will answer. */
+const SUDO_CLAUSES: Record<SidekickSudoState, string> = {
+  all: "sudo without a password",
+  some: "sudo without a password for some commands",
+  none: "no sudo",
+};
 
 /**
  * `files (Documents rw, Projects r)`, `files (everything rw)`, or "" when no
@@ -259,9 +289,11 @@ export function sidekickComputerNameForNodeId(nodeId: string): string {
 }
 
 /**
- * `[Sidekick on <computer> (<hardware>): <access>, <shell>]`, or "" when the
- * node reports no mode. The hardware half is dropped when the companion did not
- * say what machine it is.
+ * `[Sidekick on <computer> (<hardware>): <access>, <shell>, as <account>,
+ * <sudo>]`, or "" when the node reports no mode. The hardware half is dropped
+ * when the companion did not say what machine it is, and each clause after the
+ * access when it did not say that either; the account and sudo come from a
+ * Linux server (`SIDEKICK_ACCOUNT_CAP_PREFIX`).
  *
  * The granted folders belong inside the access clause rather than after it,
  * since they are what the ticked Files tool covers. Off and Full access carry
@@ -288,6 +320,14 @@ export function buildSidekickNodeFragment(node: SidekickPromptNode): string {
   const shell = readSidekickShellFromCaps(node.caps);
   if (shell) {
     clauses.push(shell);
+  }
+  const account = readSidekickAccountFromCaps(node.caps);
+  if (account) {
+    clauses.push(`as ${account}`);
+  }
+  const sudo = readSidekickSudoFromCaps(node.caps);
+  if (sudo) {
+    clauses.push(SUDO_CLAUSES[sudo]);
   }
   return `[Sidekick on ${computer}: ${clauses.filter(Boolean).join(", ")}]`;
 }

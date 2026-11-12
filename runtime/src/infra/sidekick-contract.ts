@@ -219,6 +219,30 @@ export const SIDEKICK_MODE_CAP_PREFIX = "sidekick.mode:";
 export const SIDEKICK_SHELL_CAP_PREFIX = "sidekick.shell:";
 
 /**
+ * The account a command runs as, as `sidekick.account:sidekick`, and what sudo
+ * that account has without a password, as `sidekick.sudo:all`, `:some` or
+ * `:none`: every command, the commands `sudo -n -l` lists, or nothing.
+ *
+ * A Linux server's service runs as an account of its own, with root from a
+ * sudoers drop-in an administrator can narrow or delete
+ * (`private-repo/1p/plans/sidekick/sections/10-linux.md`, "The account and
+ * sudo"). The agent cannot tell which account its shell is, or whether
+ * `sudo -n` will answer, without trying, so the standing line says both after
+ * the shell: `[Sidekick on web-01: Full access, bash, as sidekick, sudo without
+ * a password]`.
+ *
+ * Descriptive, like the shell and the hardware phrase: neither is authority,
+ * the device signature does not cover caps, and the computer's own sudo is the
+ * answer when this and reality disagree. A companion that sends neither signs,
+ * pairs and renders exactly as before. Caps are fixed for a connection, so a
+ * changed sudo state reaches the line when the computer next connects.
+ */
+export const SIDEKICK_ACCOUNT_CAP_PREFIX = "sidekick.account:";
+export const SIDEKICK_SUDO_CAP_PREFIX = "sidekick.sudo:";
+export const SIDEKICK_SUDO_STATES = ["all", "some", "none"] as const;
+export type SidekickSudoState = (typeof SIDEKICK_SUDO_STATES)[number];
+
+/**
  * A granted folder, as `sidekick.files:<r|rw>:<folder name>`.
  *
  * The companion advertises its grants so the standing line can read
