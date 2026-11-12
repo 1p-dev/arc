@@ -2,6 +2,7 @@ import type { SessionSystemPromptReport } from "../../config/sessions/types.js";
 import type { AbortReason } from "../abort-reason.js";
 import type { CompactionImpossibleFitReason } from "../compaction-policy.js";
 import type { MessagingToolSend } from "../pi-embedded-messaging.js";
+import type { CompactOnlyOutcome } from "./run/compact-only.js";
 import type { AssembledPromptInput } from "./run/prompt-dry-run.js";
 
 export type EmbeddedPiAgentMeta = {
@@ -96,6 +97,8 @@ export type EmbeddedPiRunResult = {
   successfulCronAdds?: number;
   // The request a `promptDryRun` run assembled instead of sending.
   promptDryRun?: AssembledPromptInput;
+  // What a `compactOnly` run made of its compaction.
+  compactOnly?: CompactOnlyOutcome;
 };
 
 export type EmbeddedPiCompactResult = {

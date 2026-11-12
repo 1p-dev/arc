@@ -261,6 +261,7 @@ import {
   type PlayerOneCompactionSafeSeamSnapshot,
 } from "./attempt.thread-helpers.js";
 import { NO_BUNDLE_MCP_TURN_TOOLS, splitBundleMcpTools, withLoadableMcpTools } from "./bundle-mcp-turn.js";
+import { decideCompactOnlyCall, type CompactOnlySkipReason } from "./compact-only.js";
 import {
   attemptEndedRefusedForSize,
   runAttemptCompactionCacheCall,
@@ -2605,6 +2606,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // so the size observers and the pause capture leave it alone.
       let compactionCacheCallInFlight = false;
       let compactionCacheCallCheckpoint: CompactionCacheCallCheckpoint | undefined;
+      // Why a run that only compacts made no checkpoint (run/compact-only.ts).
+      let compactOnlySkipReason: CompactOnlySkipReason | undefined;
       // Set where the stream installed below keeps state between requests, so the call asks it for a whole one.
       let compactionCacheCallTurnTransport: CompactionCacheCallTransport | undefined;
       // The run was handed fewer turns than the transcript holds (a channel's history limit):
@@ -2860,8 +2863,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       }
       // The agent's own compaction (`oc_subagents` action `compact`,
       // run/agent-compaction-seam.ts): a request on this attempt's scheduler,
-      // compacted at the next safe seam by the same path as every other.
-      if (!engramCompactionSession) {
+      // compacted at the next safe seam by the same path as every other. A
+      // run that only compacts has no seam.
+      if (!engramCompactionSession && !params.compactOnly) {
         agentCompactionCleanup = registerRunAgentCompaction([params.sessionKey, sandboxSessionKey], () => {
           const offer = requestAgentCompaction({
             switchPending: modelSwitchPending !== undefined,
@@ -3879,7 +3883,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // trailing-model-context.ts. Speak back's "call audio_say first"
           // block leaves the next copy once audio_say has spoken (#748).
           const trailingModelContext = hookResult?.appendTrailingModelContext?.trim();
-          if (trailingModelContext) {
+          // Written after a turn's input, so a run that only compacts, which has none, writes none.
+          if (trailingModelContext && !params.compactOnly) {
             removeTrailingModelContext = attachTrailingModelContext(activeSession.agent, {
               runId: params.runId,
               trailingModelContext,
@@ -4059,8 +4064,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // A trailing user-role leaf means the previous run died before it
         // produced a reply. Close the turn with an assistant notice instead of
         // dropping the message from the chain -- see run/interrupted-turn.ts.
+        // A run that only compacts writes nothing of a turn's: a `/compact`
+        // typed in the chat is a trailing user row it must leave alone.
         if (
           !params.resumeFailedTurn &&
+          !params.compactOnly &&
           closeInterruptedTurnIfNeeded(sessionManager, {
             resolveTimeZone: () => operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey: params.sessionKey }),
           })
@@ -4136,7 +4144,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           dispatchAttemptPluginObservation({
             agentId: sessionAgentId,
             // A dry run sends nothing, so it reports nothing as sent.
-            hasHook: () => !params.promptDryRun && genericHookRunner?.hasHooks("llm_input") === true,
+            hasHook: () =>
+              !(params.promptDryRun || params.compactOnly) && genericHookRunner?.hasHooks("llm_input") === true,
             invoke: () =>
               genericHookRunner!.runLlmInput(
                 {
@@ -4172,163 +4181,168 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             ...(promptForModel ? { inFlightPrompt: promptForModel } : {}),
           });
 
-          // Deliver system-provided request context as a HIDDEN entry immediately
-          // before the turn. Go through the
-          // LIVE session -- NOT appendSystemEntry, which opens a second
-          // SessionManager and would fork the parentId chain mid-run -- so it
-          // lands in both the model's in-memory context (seen this turn) and the
-          // transcript (seen on replay), ordered [context][turn]. display:false
-          // keeps it out of the UI. Prompt-isolated Engram runs never receive
-          // this ordinary context. Skip when continuing a persisted turn: the
-          // first attempt already injected it.
-          // Durable facts the prompt build asked to record (the Sidekick
-          // lines, written only when they changed for this chat): first, so
-          // the order is [facts][request context][turn] and the operator's
-          // message stays the newest thing the model reads (#789, #810).
-          persistAttemptTranscriptSystemEntries({
-            agentId: sessionAgentId,
-            entries: hookResult?.transcriptSystemEntries,
-            resumeFailedTurn: params.resumeFailedTurn,
-            runId: params.runId,
-            sessionManager,
-            agent: activeSession.agent,
-            warn: (message) => log.warn(message),
-          });
-          await injectAttemptInboundSystemContext({
-            agentId: sessionAgentId,
-            inboundSystemContext: params.inboundSystemContext,
-            resumeFailedTurn: params.resumeFailedTurn,
-            session: activeSession,
-          });
-          // This turn's own typed entries (the inbound media note) last, so
-          // the order is [facts][request context][this message's note][turn],
-          // the note sitting where it sat when it opened the message.
-          persistAttemptTranscriptSystemEntries({
-            agentId: sessionAgentId,
-            entries: params.inboundSystemEntries,
-            resumeFailedTurn: params.resumeFailedTurn,
-            runId: params.runId,
-            sessionManager,
-            agent: activeSession.agent,
-            warn: (message) => log.warn(message),
-          });
-
-          // Canon dispatch seam, class O (fault injection): an active fault
-          // short-circuits HERE -- the last point before a provider request
-          // starts -- with a synthetic canonical failure whose assessment
-          // rides ON the error, so it flows the runner's REAL failure path
-          // (promptError -> seam classification -> rotation) while the
-          // injected provenance keeps the durable-write refusal holding.
-          const dispatchFault = consultDispatchFault({
-            provider: params.provider,
-            modelId: params.modelId,
-            profileId: params.authProfileId,
-          });
-          if (dispatchFault) {
-            throw dispatchFault.error;
-          }
-
-          // The last point before this turn appends anything of its own. A
-          // phone turn's input is an ordinary user message with no idempotency
-          // key, so this position is how the silent-abort discard below
-          // recognizes the row this run appended (see aborted-turn.ts);
-          // nothing else reads it.
-          turnInputBoundary = captureTurnInputBoundary({ agent: activeSession.agent, sessionManager });
-
-          // Only pass images option if there are actually images to pass
-          // This avoids potential issues with models that don't expect the images parameter
-          if (params.resumeFailedTurn) {
-            if (params.inputSystemEntry) {
-              const retryMessages = prepareInputSystemEntryRetryForModel({
-                messages: activeSession.agent.state.messages,
-                input: params.inputSystemEntry,
-                disableTools: params.disableTools,
-              });
-              if (retryMessages !== activeSession.agent.state.messages) {
-                activeSession.agent.state.messages = retryMessages;
-                // The notice lives only in the model-bound copy, so this
-                // message's text no longer matches the persisted one. Register
-                // it as ephemeral and the shared placement rule keeps the final
-                // cache breakpoint off it. See trailing-model-context.ts.
-                const innerStreamFn = activeSession.agent.streamFunction;
-                activeSession.agent.streamFunction = (model, context, options) =>
-                  innerStreamFn(
-                    model,
-                    withEphemeralModelContent(context, [SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE]),
-                    options,
-                  );
-              }
-            }
-            fallbackSystemEntry = prepareGuardedFallbackContinuation({
-              session: activeSession,
-              sessionManager,
-              preDispatchFallbackTransition: params.preDispatchFallbackTransition,
-              fallbackTransition: params.fallbackTransition,
+          // A run that only compacts (run/compact-only.ts) sends no message
+          // of its own and writes none: no hidden entries, no input, no prompt.
+          // The compaction call below is its one request.
+          if (!params.compactOnly) {
+            // Deliver system-provided request context as a HIDDEN entry immediately
+            // before the turn. Go through the
+            // LIVE session -- NOT appendSystemEntry, which opens a second
+            // SessionManager and would fork the parentId chain mid-run -- so it
+            // lands in both the model's in-memory context (seen this turn) and the
+            // transcript (seen on replay), ordered [context][turn]. display:false
+            // keeps it out of the UI. Prompt-isolated Engram runs never receive
+            // this ordinary context. Skip when continuing a persisted turn: the
+            // first attempt already injected it.
+            // Durable facts the prompt build asked to record (the Sidekick
+            // lines, written only when they changed for this chat): first, so
+            // the order is [facts][request context][turn] and the operator's
+            // message stays the newest thing the model reads (#789, #810).
+            persistAttemptTranscriptSystemEntries({
+              agentId: sessionAgentId,
+              entries: hookResult?.transcriptSystemEntries,
+              resumeFailedTurn: params.resumeFailedTurn,
               runId: params.runId,
-              sessionAgentId,
+              sessionManager,
+              agent: activeSession.agent,
+              warn: (message) => log.warn(message),
             });
-            await abortable(
-              continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey, runAbortController.signal),
-            );
-          } else if (params.inputSystemEntries) {
-            await abortable(
-              runInputSystemEntryBatchTurn({
+            await injectAttemptInboundSystemContext({
+              agentId: sessionAgentId,
+              inboundSystemContext: params.inboundSystemContext,
+              resumeFailedTurn: params.resumeFailedTurn,
+              session: activeSession,
+            });
+            // This turn's own typed entries (the inbound media note) last, so
+            // the order is [facts][request context][this message's note][turn],
+            // the note sitting where it sat when it opened the message.
+            persistAttemptTranscriptSystemEntries({
+              agentId: sessionAgentId,
+              entries: params.inboundSystemEntries,
+              resumeFailedTurn: params.resumeFailedTurn,
+              runId: params.runId,
+              sessionManager,
+              agent: activeSession.agent,
+              warn: (message) => log.warn(message),
+            });
+
+            // Canon dispatch seam, class O (fault injection): an active fault
+            // short-circuits HERE -- the last point before a provider request
+            // starts -- with a synthetic canonical failure whose assessment
+            // rides ON the error, so it flows the runner's REAL failure path
+            // (promptError -> seam classification -> rotation) while the
+            // injected provenance keeps the durable-write refusal holding.
+            const dispatchFault = consultDispatchFault({
+              provider: params.provider,
+              modelId: params.modelId,
+              profileId: params.authProfileId,
+            });
+            if (dispatchFault) {
+              throw dispatchFault.error;
+            }
+
+            // The last point before this turn appends anything of its own. A
+            // phone turn's input is an ordinary user message with no idempotency
+            // key, so this position is how the silent-abort discard below
+            // recognizes the row this run appended (see aborted-turn.ts);
+            // nothing else reads it.
+            turnInputBoundary = captureTurnInputBoundary({ agent: activeSession.agent, sessionManager });
+
+            // Only pass images option if there are actually images to pass
+            // This avoids potential issues with models that don't expect the images parameter
+            if (params.resumeFailedTurn) {
+              if (params.inputSystemEntry) {
+                const retryMessages = prepareInputSystemEntryRetryForModel({
+                  messages: activeSession.agent.state.messages,
+                  input: params.inputSystemEntry,
+                  disableTools: params.disableTools,
+                });
+                if (retryMessages !== activeSession.agent.state.messages) {
+                  activeSession.agent.state.messages = retryMessages;
+                  // The notice lives only in the model-bound copy, so this
+                  // message's text no longer matches the persisted one. Register
+                  // it as ephemeral and the shared placement rule keeps the final
+                  // cache breakpoint off it. See trailing-model-context.ts.
+                  const innerStreamFn = activeSession.agent.streamFunction;
+                  activeSession.agent.streamFunction = (model, context, options) =>
+                    innerStreamFn(
+                      model,
+                      withEphemeralModelContent(context, [SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE]),
+                      options,
+                    );
+                }
+              }
+              fallbackSystemEntry = prepareGuardedFallbackContinuation({
                 session: activeSession,
                 sessionManager,
-                inputs: params.inputSystemEntries,
-                disableTools: params.disableTools,
-                runAbortSignal: runAbortController.signal,
-                onCanonicalEntry: (input, entry) => {
-                  const identity = resolveEngramSessionContextCatalogIdentity({
-                    agentId: sessionAgentId,
-                    sessionKey: params.sessionKey,
-                    sessionId: params.sessionId,
-                    input,
-                  });
-                  if (identity) {
+                preDispatchFallbackTransition: params.preDispatchFallbackTransition,
+                fallbackTransition: params.fallbackTransition,
+                runId: params.runId,
+                sessionAgentId,
+              });
+              await abortable(
+                continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey, runAbortController.signal),
+              );
+            } else if (params.inputSystemEntries) {
+              await abortable(
+                runInputSystemEntryBatchTurn({
+                  session: activeSession,
+                  sessionManager,
+                  inputs: params.inputSystemEntries,
+                  disableTools: params.disableTools,
+                  runAbortSignal: runAbortController.signal,
+                  onCanonicalEntry: (input, entry) => {
+                    const identity = resolveEngramSessionContextCatalogIdentity({
+                      agentId: sessionAgentId,
+                      sessionKey: params.sessionKey,
+                      sessionId: params.sessionId,
+                      input,
+                    });
+                    if (identity) {
+                      recordEngramSessionContextChat({
+                        ...identity,
+                        activityAtMs: entry.timestamp,
+                      });
+                    }
+                  },
+                }),
+              );
+            } else if (params.inputSystemEntry) {
+              // runEmbeddedPiAgent has already enforced the active Engram
+              // admission. Record only its canonical context entry, after the
+              // append succeeds and before the privileged model call begins.
+              const engramCatalogIdentity = resolveEngramSessionContextCatalogIdentity({
+                agentId: sessionAgentId,
+                sessionKey: params.sessionKey,
+                sessionId: params.sessionId,
+                input: params.inputSystemEntry,
+              });
+              const onEngramCanonicalEntry = engramCatalogIdentity
+                ? (entry: { timestamp: number }) => {
                     recordEngramSessionContextChat({
-                      ...identity,
+                      ...engramCatalogIdentity,
                       activityAtMs: entry.timestamp,
                     });
                   }
-                },
-              }),
-            );
-          } else if (params.inputSystemEntry) {
-            // runEmbeddedPiAgent has already enforced the active Engram
-            // admission. Record only its canonical context entry, after the
-            // append succeeds and before the privileged model call begins.
-            const engramCatalogIdentity = resolveEngramSessionContextCatalogIdentity({
-              agentId: sessionAgentId,
-              sessionKey: params.sessionKey,
-              sessionId: params.sessionId,
-              input: params.inputSystemEntry,
-            });
-            const onEngramCanonicalEntry = engramCatalogIdentity
-              ? (entry: { timestamp: number }) => {
-                  recordEngramSessionContextChat({
-                    ...engramCatalogIdentity,
-                    activityAtMs: entry.timestamp,
-                  });
-                }
-              : undefined;
-            await abortable(
-              runInputSystemEntryTurn({
-                session: activeSession,
-                sessionManager,
-                input: params.inputSystemEntry,
-                disableTools: params.disableTools,
-                runAbortSignal: runAbortController.signal,
-                onCanonicalEntry: onEngramCanonicalEntry,
-              }),
-            );
-          } else {
-            await abortable(
-              activeSession.prompt(
-                effectivePrompt,
-                resolveAttemptPromptOptions({ inputProvenance: params.inputProvenance, images: imageResult.images }),
-              ),
-            );
+                : undefined;
+              await abortable(
+                runInputSystemEntryTurn({
+                  session: activeSession,
+                  sessionManager,
+                  input: params.inputSystemEntry,
+                  disableTools: params.disableTools,
+                  runAbortSignal: runAbortController.signal,
+                  onCanonicalEntry: onEngramCanonicalEntry,
+                }),
+              );
+            } else {
+              await abortable(
+                activeSession.prompt(
+                  effectivePrompt,
+                  resolveAttemptPromptOptions({ inputProvenance: params.inputProvenance, images: imageResult.images }),
+                ),
+              );
+            }
           }
         } catch (err) {
           // Yield-triggered abort is intentional — treat as clean stop, not error.
@@ -4460,8 +4474,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             pendingCompactionRequest === undefined &&
             getCompactionCount() === 0 &&
             attemptEndedRefusedForSize({ promptError, lastMessage });
+          // A run that only compacts makes the call in place of the model call
+          // it never made (run/compact-only.ts): its request is the one this
+          // session's next turn would send, cut where the last turn's was measured.
+          const compactOnlyCall = params.compactOnly
+            ? decideCompactOnlyCall({
+                managed: playerOneCompactionScheduler !== undefined && compactionBoundaries !== undefined,
+                historyLimited: historyLimitedForRun,
+                sidekickEntriesHidden,
+              })
+            : undefined;
+          if (compactOnlyCall && !compactOnlyCall.call) {
+            compactOnlySkipReason = compactOnlyCall.reason;
+          }
           if (
-            (callForPendingCompaction || callForRefusalForSize) &&
+            (callForPendingCompaction || callForRefusalForSize || compactOnlyCall?.call === true) &&
             !aborted &&
             !timedOut &&
             !yieldAborted &&
@@ -4494,6 +4521,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 },
               }),
             ).catch(() => undefined);
+          }
+          if (params.compactOnly && !compactionCacheCallCheckpoint && compactOnlySkipReason === undefined) {
+            compactOnlySkipReason = "call_not_made";
           }
 
           // Skip compaction wait when yield aborted the run — the signal is
@@ -4635,7 +4665,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // Run even on compaction timeout so plugins can log/cleanup
         dispatchAttemptPluginObservation({
           agentId: sessionAgentId,
-          hasHook: () => !params.promptDryRun && genericHookRunner?.hasHooks("agent_end") === true,
+          hasHook: () =>
+            !(params.promptDryRun || params.compactOnly) && genericHookRunner?.hasHooks("agent_end") === true,
           invoke: () =>
             genericHookRunner!.runAgentEnd(
               {
@@ -4712,7 +4743,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
       dispatchAttemptPluginObservation({
         agentId: sessionAgentId,
-        hasHook: () => !params.promptDryRun && genericHookRunner?.hasHooks("llm_output") === true,
+        hasHook: () =>
+          !(params.promptDryRun || params.compactOnly) && genericHookRunner?.hasHooks("llm_output") === true,
         invoke: () =>
           genericHookRunner!.runLlmOutput(
             {
@@ -4803,6 +4835,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest(),
         playerOneCompactionPaused: playerOneCompactionPaused || undefined,
         ...(compactionCacheCallCheckpoint ? { compactionCacheCallCheckpoint } : {}),
+        ...(compactOnlySkipReason ? { compactOnlySkipReason } : {}),
         preflightImpossibleFitReason,
         // Client tool call detected (OpenResponses hosted tools)
         clientToolCall: clientToolCallDetected ?? undefined,

@@ -16,6 +16,7 @@ import type { BlockReplyChunking, ToolResultFormat } from "../../pi-embedded-sub
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
 import type { SkillSnapshot } from "../../skills.js";
 import type { EmbeddedRunOrigin, EmbeddedRunSteeringClosure } from "../runs.js";
+import type { CompactOnlyRunRequest } from "./compact-only.js";
 
 // Simplified tool definition for client-provided tools (OpenResponses hosted tools)
 export type ClientToolDefinition = {
@@ -258,4 +259,13 @@ export type RunEmbeddedPiAgentParams = {
    * caller owns `sessionFile` and removes it (`prompt-config.assemble`).
    */
   promptDryRun?: boolean;
+  /**
+   * A run that only compacts (`run/compact-only.ts`): it builds the request
+   * this session's next turn would send, makes the compaction call in place of
+   * the model call, stores the summary and ends. `prompt` is ignored, nothing
+   * is written for an input and nothing is delivered; the result carries
+   * `compactOnly`. Started by the compaction service
+   * (`agents/compaction-request.ts`), never by a turn.
+   */
+  compactOnly?: CompactOnlyRunRequest;
 };

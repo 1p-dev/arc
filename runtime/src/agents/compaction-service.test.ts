@@ -9,6 +9,7 @@ import {
   applyCompactionReconciliation,
   COMPACTION_INTERRUPTED_BY_RESTART,
   decideCompactionRequest,
+  latchCompactionRequest,
   mintCompactionEpisodeId,
   recordCompactionEdge,
   recordCompactionRequest,
@@ -293,6 +294,21 @@ describe("recording a request", () => {
     expect(rows[0].requestSource).toBe("user");
     expect(rows[0].requestedBy).toBe("operator-1");
     expect(Date.parse(rows[0].requestedAt ?? "")).toBeGreaterThanOrEqual(before);
+  });
+
+  it("can latch without writing, so a compaction call finds the transcript as the last turn left it", () => {
+    // A compaction status entry is kept to the newest one in model history, so
+    // a `requested` entry written before the call would drop an earlier one
+    // from the request and the provider's cache would not match (compaction-request.ts).
+    const first = latchCompactionRequest({ sessionKey: SESSION_KEY });
+    const second = latchCompactionRequest({ sessionKey: SESSION_KEY });
+
+    expect(first.started).toBe(true);
+    expect(isSessionCompacting(SESSION_KEY)).toBe(true);
+    expect(second).toEqual({ episodeId: first.episodeId, started: false });
+    expect(fs.existsSync(transcriptPath) ? readStatusRows(transcriptPath) : []).toHaveLength(0);
+    releaseCompactionRequest(SESSION_KEY);
+    expect(isSessionCompacting(SESSION_KEY)).toBe(false);
   });
 
   it("latches the session at REQUEST time, not when the compactor starts", () => {

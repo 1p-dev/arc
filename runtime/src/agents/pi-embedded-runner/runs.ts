@@ -44,8 +44,11 @@ export type EmbeddedSteerRejectReason = "no_active_run" | "not_streaming" | "com
  *   answered into a hidden reply that is never delivered, so the user's
  *   message would look unanswered and a work-bearing callback would lose its
  *   tools (`engram/runtime-policy.ts`).
+ * - `compaction`: a run that only compacts (`run/compact-only.ts`). It makes
+ *   one compaction call and no model call of its own, so a message that joined
+ *   it would never be answered.
  */
-export type EmbeddedRunSteeringClosure = "owner-turn" | "scheduled-task" | "passive-system-entry";
+export type EmbeddedRunSteeringClosure = "owner-turn" | "scheduled-task" | "passive-system-entry" | "compaction";
 
 type EmbeddedSteerOptions = {
   origin?: EmbeddedRunOrigin;

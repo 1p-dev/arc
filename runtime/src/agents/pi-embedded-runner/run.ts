@@ -51,6 +51,7 @@ import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
 import { createPlayerOneCompactionContinuationGate } from "../compaction-scheduler.js";
 import { recordCompactionEdge } from "../compaction-service.js";
+import { emitCompactionActivity } from "../compaction-status.js";
 import { describeUnknownOverflowShape, detectContextOverflow } from "../context-overflow-detection.js";
 import {
   CONTEXT_WINDOW_HARD_MIN_TOKENS,
@@ -110,11 +111,14 @@ import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
+import { storeCompactOnlyCheckpoint } from "./run/compact-only-store.js";
+import { decideCompactOnlyRoute, type CompactOnlyOutcome } from "./run/compact-only.js";
 import { closeCompactionCallSignalIfOpen } from "./run/compaction-call-signal.js";
 import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
+import { recordSessionLastTurn } from "./run/session-last-turn.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
 import { passthroughStopReason } from "./runtime-stop-reason.js";
 import { classifySelectionFailure } from "./selection-failure.js";
@@ -405,6 +409,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
     agentId: params.agentId ?? (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined),
     sessionKey: params.sessionKey,
   });
+  // What shaped this turn's request, for a run that only compacts to repeat
+  // (run/session-last-turn.ts).
+  recordSessionLastTurn(params);
   let terminalLifecycleObserved = false;
   let lastAttemptError: string | undefined;
   const trackedOnAgentEvent: EmbeddedAgentEventCallback = (event) => {
@@ -1434,6 +1441,29 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
               throw error;
             }
             try {
+              // A run that only compacts stops here when it cannot compact on the
+              // route it was asked for, before any request leaves.
+              const compactOnlyRefusal = params.compactOnly
+                ? decideCompactOnlyRoute({
+                    onlyRoute: params.compactOnly.onlyRoute === true,
+                    asked: { provider: params.provider, model: params.model, authProfileId: params.authProfileId },
+                    resolved: { provider, model: modelId, authProfileId: lastProfileId },
+                    engineOwnsCompaction: contextEngine.info.ownsCompaction === true,
+                  })
+                : undefined;
+              if (compactOnlyRefusal) {
+                log.info(
+                  `evt=compact_only_refused reason=${compactOnlyRefusal.compacted ? "none" : compactOnlyRefusal.reason} ` +
+                    `runId=${params.runId} model=${provider}/${modelId}`,
+                );
+                return {
+                  meta: {
+                    durationMs: Date.now() - started,
+                    agentMeta: { sessionId: params.sessionId, provider, model: modelId },
+                  },
+                  compactOnly: compactOnlyRefusal,
+                };
+              }
               let authRetryPending = false;
               // #498: profiles that already spent their one-shot refresh rescue.
               const rescuedOAuthProfiles = new Set<string>();
@@ -1697,6 +1727,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   bootstrapPromptWarningSignature:
                     bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
                   promptDryRun: params.promptDryRun,
+                  compactOnly: params.compactOnly,
                 });
                 // A dry run (`run/prompt-dry-run.ts`) answered itself: nothing
                 // was dispatched, so there is no result to assess, no account
@@ -1711,6 +1742,69 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       agentMeta: { sessionId: attempt.sessionIdUsed, provider, model: modelId },
                     },
                     ...(attempt.promptDryRun ? { promptDryRun: attempt.promptDryRun } : {}),
+                  };
+                }
+                // A run that only compacts (`run/compact-only.ts`) made its one
+                // request, the compaction call, and stores what it made. It
+                // never retries, rotates or falls back: whoever started it
+                // decides what a skip means.
+                if (params.compactOnly) {
+                  const compactOnly: CompactOnlyOutcome = attempt.compactionCacheCallCheckpoint
+                    ? await storeCompactOnlyCheckpoint({
+                        contextEngine,
+                        runtimeContext: buildEmbeddedCompactionRuntimeContext({
+                          sessionKey: params.sessionKey,
+                          messageChannel: params.messageChannel,
+                          messageProvider: params.messageProvider,
+                          agentAccountId: params.agentAccountId,
+                          currentChannelId: params.currentChannelId,
+                          currentThreadTs: params.currentThreadTs,
+                          currentMessageId: params.currentMessageId,
+                          authProfileId: lastProfileId,
+                          workspaceDir: resolvedWorkspace,
+                          agentDir,
+                          config: params.config,
+                          skillsSnapshot: params.skillsSnapshot,
+                          senderIsOwner: params.senderIsOwner,
+                          ownerAuthoritySource: params.ownerAuthoritySource,
+                          senderId: params.senderId,
+                          provider,
+                          modelId,
+                          thinkLevel,
+                          reasoningLevel: params.reasoningLevel,
+                          bashElevated: params.bashElevated,
+                          extraSystemPrompt: params.extraSystemPrompt,
+                          ownerNumbers: params.ownerNumbers,
+                        }),
+                        request: params.compactOnly,
+                        checkpoint: attempt.compactionCacheCallCheckpoint,
+                        runId: params.runId,
+                        sessionId: params.sessionId,
+                        sessionKey: params.sessionKey,
+                        sessionFile: params.sessionFile,
+                        tokenBudget: ctxInfo.tokens,
+                      })
+                    : {
+                        compacted: false,
+                        reason: attempt.compactOnlySkipReason ?? "call_not_made",
+                        ...(attempt.promptError ? { detail: "attempt_failed" } : {}),
+                      };
+                  if (!compactOnly.compacted) {
+                    // The call's live signal opened under the service's latch,
+                    // which no compaction edge closes when nothing was stored.
+                    emitCompactionActivity({ runId: params.runId, phase: "end", completed: false });
+                  }
+                  log.info(
+                    `evt=compact_only_end compacted=${compactOnly.compacted}` +
+                      `${compactOnly.compacted ? "" : ` reason=${compactOnly.reason}`} ` +
+                      `runId=${params.runId} model=${provider}/${modelId}`,
+                  );
+                  return {
+                    meta: {
+                      durationMs: Date.now() - started,
+                      agentMeta: { sessionId: attempt.sessionIdUsed, provider, model: modelId },
+                    },
+                    compactOnly,
                   };
                 }
 

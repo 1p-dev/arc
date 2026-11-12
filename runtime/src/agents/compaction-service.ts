@@ -96,23 +96,14 @@ export type CompactionRequestRecord = {
  */
 export function recordCompactionRequest(params: CompactionRequestInput): CompactionRequestRecord {
   const now = params.now ?? Date.now();
-  const decision = decideCompactionRequest({
-    inFlight: isSessionCompacting(params.sessionKey, now),
-    ...(readCompactingEpisodeId(params.sessionKey, now) !== undefined
-      ? { inFlightEpisodeId: readCompactingEpisodeId(params.sessionKey, now) }
-      : {}),
-    mintEpisodeId: () => mintCompactionEpisodeId(now),
-  });
-
-  if (decision.action === "absorb") {
-    return { episodeId: decision.episodeId ?? "", started: false };
+  const latched = latchCompactionRequest({ sessionKey: params.sessionKey, now });
+  if (!latched.started) {
+    return latched;
   }
-
-  markSessionCompacting(params.sessionKey, true, now, decision.episodeId);
   appendCompactionStatusToTranscript({
     transcriptPath: params.transcriptPath,
     sessionKey: params.sessionKey,
-    operationId: decision.episodeId,
+    operationId: latched.episodeId,
     state: "requested",
     ...(params.trigger ? { trigger: params.trigger } : {}),
     ...(params.reason ? { reason: params.reason } : {}),
@@ -122,6 +113,32 @@ export function recordCompactionRequest(params: CompactionRequestInput): Compact
       ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
     },
   });
+  return { episodeId: latched.episodeId, started: true };
+}
+
+/**
+ * Latch the session for a new episode, or join the one in flight, and write
+ * nothing: the executor writes the episode's `requested` entry with its
+ * `running` one (compact.ts, `requestRecorded` unset).
+ *
+ * For a request whose compaction call must find the transcript as the last
+ * turn left it. A compaction status entry is kept to the newest one in model
+ * history (`modelContextLimit: 1`), so a `requested` entry written before the
+ * call drops an earlier compaction's entry from the request, and the request
+ * no longer matches what the provider holds in its cache.
+ */
+export function latchCompactionRequest(params: { sessionKey: string; now?: number }): CompactionRequestRecord {
+  const now = params.now ?? Date.now();
+  const inFlightEpisodeId = readCompactingEpisodeId(params.sessionKey, now);
+  const decision = decideCompactionRequest({
+    inFlight: isSessionCompacting(params.sessionKey, now),
+    ...(inFlightEpisodeId !== undefined ? { inFlightEpisodeId } : {}),
+    mintEpisodeId: () => mintCompactionEpisodeId(now),
+  });
+  if (decision.action === "absorb") {
+    return { episodeId: decision.episodeId ?? "", started: false };
+  }
+  markSessionCompacting(params.sessionKey, true, now, decision.episodeId);
   return { episodeId: decision.episodeId, started: true };
 }
 

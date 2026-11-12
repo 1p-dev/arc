@@ -325,6 +325,8 @@ export type CompactEmbeddedPiSessionParams = {
    * the run passes `agent` for the agent's own request (`oc_subagents` compact).
    */
   requestSource?: CompactionRequestSource;
+  /** An opaque requester id for that `requested` entry, where there is one. */
+  requestedBy?: string;
   /**
    * A summary the live attempt already made from the turn's own request, and
    * the entry its kept part starts at. Supplied, the cut policy is not
@@ -1453,6 +1455,7 @@ export async function compactEmbeddedPiSessionDirect(
             request: {
               requestSource: params.requestSource ?? (trigger === "manual" ? "user" : "auto"),
               requestedAt: new Date().toISOString(),
+              ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
             },
           });
         }
@@ -2084,6 +2087,7 @@ export async function compactEmbeddedPiSession(
             request: {
               requestSource: params.requestSource ?? ((params.trigger ?? "manual") === "manual" ? "user" : "auto"),
               requestedAt: new Date().toISOString(),
+              ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
             },
           });
         }

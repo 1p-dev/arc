@@ -49,8 +49,13 @@ export function resolveRunSteeringClosure(
     | "inputSystemEntries"
     | "disableTools"
     | "suppressAssistantDisplay"
+    | "compactOnly"
   >,
 ): EmbeddedRunSteeringClosure | undefined {
+  // A run that only compacts makes no model call a message could join.
+  if (params.compactOnly) {
+    return "compaction";
+  }
   if (params.ownerAuthoritySource === "owner-turn") {
     return "owner-turn";
   }
