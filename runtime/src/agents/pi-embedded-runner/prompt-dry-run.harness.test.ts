@@ -40,6 +40,8 @@ const { ensureTestHarnessServerStarted, stopTestHarnessServer, testHarnessServer
 const { runEmbeddedPiAgent } = await import("./run.js");
 const { runPromptDryRun } = await import("../prompt-config/assemble.runtime.js");
 const { resolveManagedPlayerOneTmpDir } = await import("../../infra/managed-temp.js");
+const { getDefaultConfig, writePromptConfig } = await import("../prompt-config/config.js");
+const { LEAN_TOOL_KERNEL } = await import("../tools/policy/lean-tool-kernel.js");
 
 const AGENT_ID = "dev";
 const MODEL = "chat-128k";
@@ -93,6 +95,18 @@ describe("a prompt dry run", () => {
   beforeAll(async () => {
     fs.mkdirSync(workspaceDir, { recursive: true });
     fs.mkdirSync(sessionsDir, { recursive: true });
+    // An agent the turn decider can read, whose kernel names tools this
+    // harness builds. With no 1p.json the policy read finds nothing and the
+    // empty decision gives the lean kernel (run/turn-tools-filter.ts). Its
+    // three tools are installed with the gateway (tools/core-tools-install.ts),
+    // which this harness does not import, so the turn would send no tool and
+    // the comparisons below would compare nothing.
+    fs.writeFileSync(path.join(process.env.PLAYER_ONE_STATE_DIR ?? "", "1p.json"), JSON.stringify(config));
+    const workerConfig = getDefaultConfig("worker");
+    await writePromptConfig(workspaceDir, {
+      ...workerConfig,
+      tools: { hinted: [], ...workerConfig.tools, forceLoaded: [...LEAN_TOOL_KERNEL, "read", "exec"] },
+    });
     if (!ensureTestHarnessServerStarted()) {
       throw new Error("the test harness provider did not start");
     }
