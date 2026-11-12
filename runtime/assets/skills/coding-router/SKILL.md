@@ -41,7 +41,7 @@ The platform's value is that everything lives in one place — your context, mem
   - **Codex** → launch via `acp-router` (`agentId: "codex"`).
   - **Stay inline** → proceed here with `claudeish` / `codexish` craft and a coding-scoped worker (Step 3). Honour this if the user prefers to keep it in-platform.
 
-  Where a chosen harness runs is a second choice: this machine, or a server the operator has added. Load `machines` before you launch one; it lists the machines, says how to take a seat, and has you ask, the first time, whether to run it here or set up a remote server together.
+  Where a chosen harness runs is a second choice: this machine, or a server the operator has added. Load `machines` before you launch one; it lists the machines, says how to take a seat, and has you ask, the first time, whether to run it here or set up a remote server together. A harness on a server runs through this installation's LLM endpoint with a key made for the seat (`machines-ssh`), which needs the operator's switch **Let agents make seat keys** on **Admin > API keys**; when it is off, ask the operator to turn it on rather than looking for another key.
 
   Frame it as a recommendation the user can override, not a refusal. Example wording: *"This is a sizeable, multi-part change. A dedicated coding tool like Claude Code or Codex will usually do this better than me working in chat — want me to hand it to one, or shall I take it on here?"*
 
@@ -125,6 +125,7 @@ session:
 | When you... | Read |
 |---|---|
 | Choose where a harness or heavy work runs (this machine or a server), take a seat, see what is running where | `machines` |
+| Add a server, or start a harness on one with the seat's key | `machines-ssh` |
 | Launch an external harness (Claude Code, Codex, Gemini, …) | `acp-router` |
 | Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` |
 | Want the Claude Code working method on Player One | `claudeish` |
