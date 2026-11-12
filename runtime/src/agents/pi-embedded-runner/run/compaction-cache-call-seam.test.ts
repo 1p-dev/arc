@@ -226,6 +226,10 @@ describe("runAttemptCompactionCacheCall", () => {
     "openai-completions",
     "google-generative-ai",
     "ollama",
+    "azure-openai-responses",
+    "google-vertex",
+    "mistral-conversations",
+    "pi-messages",
   ])("makes the call on %s, which sends a whole request each time", async (api) => {
     const { call, streamFunction } = setup({ api });
 
@@ -233,12 +237,13 @@ describe("runAttemptCompactionCacheCall", () => {
     expect(streamFunction).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves an API it has not read for state between requests to the separate compactor", async () => {
-    const { call, flag, streamFunction } = setup({ api: "mistral-conversations" });
+  it("makes the call on an API nobody has read, as its stream is handed the whole context", async () => {
+    const { call, streamFunction } = setup({ api: "operator-custom-api", transport: "auto" });
 
-    expect(await call()).toBeUndefined();
-    expect(streamFunction).not.toHaveBeenCalled();
-    expect(flag).toEqual([]);
+    expect(await call()).toBeDefined();
+    expect(streamFunction).toHaveBeenCalledTimes(1);
+    // No stream declared state, so nothing is added to the turn's own options.
+    expect((streamFunction.mock.calls[0] as unknown[])[2]).toMatchObject({ transport: "auto" });
   });
 
   it("asks a turn's OpenAI WebSocket stream for a whole request over HTTP", async () => {

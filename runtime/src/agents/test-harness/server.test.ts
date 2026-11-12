@@ -79,7 +79,7 @@ describe("test harness command shorthand", () => {
 describe("test harness catalogue and request context", () => {
   it("registers four sized models, one tool-less and one vision model per wire API", () => {
     const config = buildTestHarnessProviderConfig(23456);
-    expect(config.models).toHaveLength(42);
+    expect(config.models).toHaveLength(60);
     expect(new Set(config.models?.map((model) => model.api))).toEqual(
       new Set([
         "openai-completions",
@@ -89,6 +89,9 @@ describe("test harness catalogue and request context", () => {
         "google-generative-ai",
         "ollama",
         "bedrock-converse-stream",
+        "azure-openai-responses",
+        "google-vertex",
+        "mistral-conversations",
       ]),
     );
     expect(config.models?.find((model) => model.id === "responses-128k")).toMatchObject({
@@ -102,6 +105,9 @@ describe("test harness catalogue and request context", () => {
     expect(baseUrl("google-128k")).toBe("http://127.0.0.1:23456/v1beta");
     expect(baseUrl("ollama-128k")).toBe("http://127.0.0.1:23456");
     expect(baseUrl("bedrock-128k")).toBe("http://127.0.0.1:23456");
+    expect(baseUrl("azure-128k")).toBe("http://127.0.0.1:23456/v1");
+    expect(baseUrl("vertex-128k")).toBe("http://127.0.0.1:23456/v1");
+    expect(baseUrl("mistral-128k")).toBe("http://127.0.0.1:23456");
   });
 
   it("registers a tool-less variant per wire API for the fallback tool-support path", () => {
@@ -115,6 +121,9 @@ describe("test harness catalogue and request context", () => {
       "google-128k-notools",
       "ollama-128k-notools",
       "bedrock-128k-notools",
+      "azure-128k-notools",
+      "vertex-128k-notools",
+      "mistral-128k-notools",
     ]);
     for (const model of toolLess) {
       // The single property that empties the runner's whole per-turn tool array.
@@ -136,6 +145,9 @@ describe("test harness catalogue and request context", () => {
       "google-128k-vision",
       "ollama-128k-vision",
       "bedrock-128k-vision",
+      "azure-128k-vision",
+      "vertex-128k-vision",
+      "mistral-128k-vision",
     ]);
     for (const model of vision) {
       expect(model.input).toEqual(["text", "image"]);

@@ -77,12 +77,25 @@ const GROQ_CACHED_MODELS: ReadonlySet<string> = new Set([
 // `prompt_cache_options`: resolveCacheRetention does not pass the operator's setting to this provider.
 const MOONSHOT_LIFETIME_MS = 5 * MINUTE_MS;
 
+// https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching (updated 2026-11-06), read 2026-11-12,
+// for Azure OpenAI. Earlier models, in memory: "The system typically clears caches within 5 to 10 minutes of inactivity
+// and always removes them within one hour of the cache's last use"; extended retention, gpt-5.5's default, "keeps
+// cached prefixes active for longer, up to a maximum of 24 hours", with no typical figure. GPT-5.6 and later: "Set
+// `prompt_cache_options.ttl` to `30m` (the default)", and "A cached prefix remains eligible for reuse for at least the
+// selected TTL". pi-ai's Azure adapter sends neither field, so each model gets its default. Five minutes is the low end
+// that holds for every model: Azure's rows are not curated, so nothing says which family a deployment serves.
+const AZURE_OPENAI_LIFETIME_MS = 5 * MINUTE_MS;
+
 // Researched and found to publish no lifetime, so "unknown" like any provider not listed here: google (implicit
-// caching, https://aistudio.google.com/docs/caching), xai ("can be evicted at any time",
-// https://docs.x.ai/developers/advanced-api-usage/prompt-caching/how-it-works), mistral
-// (https://docs.mistral.ai/studio/conversations/advanced/prompt-caching), zai (https://docs.z.ai/guides/capabilities/cache),
-// deepseek ("a few hours to a few days", https://api-docs.deepseek.com/guides/kv_cache), openai-codex, OpenRouter's
-// upstreams other than Claude, and kimi (Kimi Code, a separate service from Moonshot's open platform, documents no cache).
+// caching, https://aistudio.google.com/docs/caching), google-vertex (Gemini on Vertex, implicit caching:
+// https://docs.cloud.google.com/vertex-ai/generative-ai/docs/context-cache/context-cache-overview, read 2026-11-12, "A
+// cached prefix expires no later than 24 hours after it's created, and most entries are evicted earlier"; the explicit
+// cache, 60 minutes by default, is one pi-ai never creates), xai ("can be evicted at any time",
+// https://docs.x.ai/developers/advanced-api-usage/prompt-caching/how-it-works), mistral on either API
+// (https://docs.mistral.ai/studio/conversations/advanced/prompt-caching, read again 2026-11-12: a cache key and
+// 64-token blocks, no lifetime), zai (https://docs.z.ai/guides/capabilities/cache), deepseek ("a few hours to a few
+// days", https://api-docs.deepseek.com/guides/kv_cache), openai-codex, OpenRouter's upstreams other than Claude, and
+// kimi (Kimi Code, a separate service from Moonshot's open platform, documents no cache).
 
 function claudeMarkLifetime(mark: { ttl?: "5m" | "1h" }): number {
   return CLAUDE_TTL_MS[mark.ttl ?? "5m"];
@@ -146,6 +159,10 @@ function openAiLifetime(route: PromptCacheRoute): PromptCacheLifetime {
 
 /** How long the provider keeps a request in its cache after the request starts, for this route. */
 export function resolvePromptCacheLifetime(route: PromptCacheRoute): PromptCacheLifetime {
+  // Azure's adapter talks to Azure OpenAI alone, under whatever provider id the operator gave it.
+  if (route.api === "azure-openai-responses") {
+    return AZURE_OPENAI_LIFETIME_MS;
+  }
   switch (route.provider) {
     case "anthropic":
     case "anthropic-vertex":

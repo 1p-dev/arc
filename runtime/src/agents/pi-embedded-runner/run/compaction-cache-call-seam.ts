@@ -116,18 +116,14 @@ export async function runAttemptCompactionCacheCall(params: {
 }): Promise<CompactionCacheCallCheckpoint | undefined> {
   const model = { provider: params.agent.state.model.provider, id: params.agent.state.model.id };
   const api = params.agent.state.model.api;
-  const transport = resolveCompactionCacheCallTransport({ api, turnTransport: params.turnTransport });
-  const skip = !transport
-    ? "transport"
-    : hasOperatorSummarySettings(params.compaction)
-      ? "operator_settings"
-      : undefined;
-  if (skip || !transport) {
+  if (hasOperatorSummarySettings(params.compaction)) {
     log.info(
-      `evt=compaction_cache_call_skipped reason=${skip} api=${api} runId=${params.runId} model=${model.provider}/${model.id}`,
+      `evt=compaction_cache_call_skipped reason=operator_settings api=${api} runId=${params.runId} ` +
+        `model=${model.provider}/${model.id}`,
     );
     return undefined;
   }
+  const transport = resolveCompactionCacheCallTransport({ api, turnTransport: params.turnTransport });
   try {
     const instruction = renderCompactionCacheCallInstruction({
       targetTokens: params.compaction?.checkpointOutputAllowanceTokens, // secret-scan-ok -- token target

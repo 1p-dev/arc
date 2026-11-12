@@ -10,9 +10,11 @@ import { testHarnessWireOptions } from "./stream-wrapper.js";
 import { encodeBedrockEvent } from "./wire-bedrock.js";
 
 // The harness's newer wires, each read back through the adapter its rows use
-// in production: pi-ai's Google, Bedrock Converse and Codex adapters, and the
-// runtime's own Ollama stream. Codex's requests are Responses requests on a
-// path of their own, sent zstd-compressed.
+// in production: pi-ai's Google, Bedrock Converse, Codex, Azure OpenAI, Vertex
+// and Mistral adapters, and the runtime's own Ollama stream. Codex's requests
+// are Responses requests on a path of their own, sent zstd-compressed; Azure's
+// are Responses requests with Azure's version query and key header; Vertex's
+// are Google requests on Vertex's path; Mistral's SDK posts chat completions.
 
 const handles: TestHarnessServerHandle[] = [];
 
@@ -48,6 +50,19 @@ const WIRES: Array<{ api: TestHarnessApi; label: string; protocol: string; path:
   },
   { api: "openai-codex-responses", label: "codex", protocol: "openai-responses", path: "/v1/codex/responses" },
   { api: "ollama", label: "ollama", protocol: "ollama", path: "/api/chat" },
+  {
+    api: "azure-openai-responses",
+    label: "azure",
+    protocol: "openai-responses",
+    path: "/v1/responses?api-version=v1",
+  },
+  {
+    api: "google-vertex",
+    label: "vertex",
+    protocol: "google-generative-ai",
+    path: "/v1/publishers/google/models/vertex-64k:streamGenerateContent?alt=sse",
+  },
+  { api: "mistral-conversations", label: "mistral", protocol: "openai-chat", path: "/v1/chat/completions" },
 ];
 
 const CONTEXT: Context = {
@@ -86,7 +101,7 @@ async function send(api: TestHarnessApi, label: string, step: TestHarnessStep) {
   return { result, capture: handle.state.getCaptures(session)[0] };
 }
 
-describe("the harness's Google, Bedrock, Codex and Ollama wires", () => {
+describe("the harness's newer wires", () => {
   it.each(WIRES)("answers $api with text and its usage", async ({ api, label, protocol, path }) => {
     const { result, capture } = await send(api, label, { type: "text", text: "hello back" });
 

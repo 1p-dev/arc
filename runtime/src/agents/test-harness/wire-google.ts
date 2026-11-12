@@ -13,19 +13,25 @@ import {
 // The harness's Google generative AI wire: what pi-ai's adapter sends through
 // @google/genai (`POST {baseUrl}/models/{model}:streamGenerateContent?alt=sse`,
 // the model in the path and the messages in `contents`), and the server-sent
-// chunks it reads back.
+// chunks it reads back. Gemini on Vertex sends the same request and reads the
+// same chunks on Vertex's path: `publishers/google/models/{model}`, after
+// `projects/{project}/locations/{location}` when it signs in with Google's
+// credentials rather than a key.
 
 const STREAM_PATH = /^(?:\/v1beta|\/v1)?\/models\/([^/:]+):streamGenerateContent$/;
+const VERTEX_STREAM_PATH =
+  /^(?:\/v1beta1|\/v1)?(?:\/projects\/[^/]+\/locations\/[^/]+)?\/publishers\/[^/]+\/models\/([^/:]+):streamGenerateContent$/;
 
 export function isGoogleWirePath(pathname: string): boolean {
-  return STREAM_PATH.test(pathname);
+  return STREAM_PATH.test(pathname) || VERTEX_STREAM_PATH.test(pathname);
 }
 
 export function parseGoogleRequest(pathname: string, body: Record<string, unknown>): ParsedWireRequest {
   const generation = isWireRecord(body.generationConfig) ? body.generationConfig : {};
+  const model = STREAM_PATH.exec(pathname) ?? VERTEX_STREAM_PATH.exec(pathname);
   return {
     protocol: "google-generative-ai",
-    modelId: decodeURIComponent(STREAM_PATH.exec(pathname)?.[1] ?? ""),
+    modelId: decodeURIComponent(model?.[1] ?? ""),
     stream: true,
     systemText: textOfParts(isWireRecord(body.systemInstruction) ? body.systemInstruction.parts : undefined),
     maxOutputTokens: positiveTokenCount(generation.maxOutputTokens), // secret-scan-ok: token count

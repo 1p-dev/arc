@@ -170,10 +170,19 @@ describe("resolvePromptCacheLifetime", () => {
     expect(resolvePromptCacheLifetime(routeOf(ollama))).toBe("none");
   });
 
+  it("gives Azure OpenAI five minutes on every model, the low end both of its retention policies keep", () => {
+    expect(uncurated("azure-openai-responses", "gpt-5.6-sol", "azure-openai-responses")).toBe(5 * MINUTE);
+    expect(uncurated("azure-openai-responses", "gpt-4.1", "azure-openai-responses")).toBe(5 * MINUTE);
+    // The adapter talks to Azure alone, whatever the operator named the provider.
+    expect(uncurated("my-azure", "gpt-5.5", "azure-openai-responses")).toBe(5 * MINUTE);
+  });
+
   it.each([
     ["google", "gemini-4-pro", "google-generative-ai"],
+    ["google-vertex", "gemini-4-pro", "google-vertex"],
     ["xai", "grok-4.7", "openai-responses"],
     ["mistral", "mistral-large-3", "openai-completions"],
+    ["mistral", "mistral-large-3", "mistral-conversations"],
     ["zai", "glm-5.3", "openai-completions"],
     ["deepseek", "deepseek-v4", "openai-completions"],
     ["openai-codex", "gpt-6-sol", "openai-codex-responses"],

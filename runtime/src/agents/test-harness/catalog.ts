@@ -5,9 +5,12 @@ export const TEST_HARNESS_API_KEY = "player-one-test-harness-local"; // secret-s
 export const TEST_HARNESS_DEFAULT_PORT = 19791;
 
 /**
- * The wires the harness answers, one set of rows each. Every transport a
- * catalogue row uses has one, so a test of any of them runs without a real
- * provider.
+ * The model APIs the harness answers, one set of rows each. Every API a chat
+ * turn can reach has one, so a test of any of them runs without a real
+ * provider. Three speak a wire another API speaks too, through an SDK of their
+ * own: Azure OpenAI Responses is the Responses wire with Azure's query and key
+ * header, Gemini on Vertex is Google's wire on Vertex's path, and Mistral's
+ * conversations adapter posts to the chat completions path.
  */
 export const TEST_HARNESS_APIS = [
   "openai-completions",
@@ -17,6 +20,9 @@ export const TEST_HARNESS_APIS = [
   "google-generative-ai",
   "ollama",
   "bedrock-converse-stream",
+  "azure-openai-responses",
+  "google-vertex",
+  "mistral-conversations",
 ] as const;
 
 export type TestHarnessApi = (typeof TEST_HARNESS_APIS)[number];
@@ -34,7 +40,8 @@ export interface TestHarnessModel {
 
 const WINDOWS = [16_000, 32_000, 64_000, 128_000] as const;
 
-const API_LABELS: Record<TestHarnessApi, string> = {
+/** The label each API's row ids start with: `chat-64k`, `vertex-128k-notools`. */
+export const TEST_HARNESS_API_LABELS: Readonly<Record<TestHarnessApi, string>> = {
   "openai-completions": "chat",
   "openai-responses": "responses",
   "anthropic-messages": "anthropic",
@@ -42,6 +49,9 @@ const API_LABELS: Record<TestHarnessApi, string> = {
   "google-generative-ai": "google",
   ollama: "ollama",
   "bedrock-converse-stream": "bedrock",
+  "azure-openai-responses": "azure",
+  "google-vertex": "vertex",
+  "mistral-conversations": "mistral",
 };
 
 /**
@@ -62,7 +72,7 @@ const TOOL_LESS_WINDOW = 128_000;
 const VISION_WINDOW = 128_000;
 
 export const TEST_HARNESS_MODELS: readonly TestHarnessModel[] = TEST_HARNESS_APIS.flatMap((api) => {
-  const transport = API_LABELS[api];
+  const transport = TEST_HARNESS_API_LABELS[api];
   const sized = WINDOWS.map((contextWindow) => {
     const windowLabel = `${Math.floor(contextWindow / 1000)}k`;
     return {
@@ -160,10 +170,19 @@ export function testHarnessOrigin(port: number = resolveTestHarnessPort()): stri
   return `http://127.0.0.1:${port}`;
 }
 
-/** Each adapter appends its own path: Anthropic's `/v1/messages`, Ollama's `/api/chat`, Bedrock's `/model/...`. */
+/**
+ * Each adapter appends its own path: Anthropic's `/v1/messages`, Ollama's
+ * `/api/chat`, Bedrock's `/model/...`, Mistral's `/v1/chat/completions`, and
+ * Vertex's `publishers/google/models/...` after the version its base names.
+ */
 export function testHarnessBaseUrl(api: TestHarnessApi, port: number = resolveTestHarnessPort()): string {
   const origin = testHarnessOrigin(port);
-  if (api === "anthropic-messages" || api === "ollama" || api === "bedrock-converse-stream") {
+  if (
+    api === "anthropic-messages" ||
+    api === "ollama" ||
+    api === "bedrock-converse-stream" ||
+    api === "mistral-conversations"
+  ) {
     return origin;
   }
   return api === "google-generative-ai" ? `${origin}/v1beta` : `${origin}/v1`;
