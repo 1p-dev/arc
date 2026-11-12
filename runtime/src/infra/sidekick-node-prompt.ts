@@ -8,6 +8,7 @@ import {
   SIDEKICK_SUDO_STATES,
   type SidekickSudoState,
 } from "./sidekick-contract.js";
+import { oneLine } from "./sidekick-line-text.js";
 import {
   readSidekickAllFilesAccessFromCaps,
   readSidekickFileGrantsFromCaps,
@@ -96,22 +97,6 @@ let nodeSource: SidekickPromptNodeSource | null = null;
  */
 export function setSidekickPromptNodeSource(source: SidekickPromptNodeSource | null): void {
   nodeSource = source;
-}
-
-/**
- * One line of prompt text, so a companion cannot break the fragment apart.
- * Control characters and the line and paragraph separators become a space, and
- * format characters (the bidirectional marks that reorder what is read, the
- * zero-width ones) are dropped, as `normalizeDeviceHardware` does for the
- * machine phrase.
- */
-function oneLine(value: string | undefined, maxChars: number): string {
-  const collapsed = (value ?? "")
-    .replace(/[\p{Cc}\u2028\u2029]+/gu, " ")
-    .replace(/\p{Cf}+/gu, "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-  return collapsed.length > maxChars ? collapsed.slice(0, maxChars).trimEnd() : collapsed;
 }
 
 export { SIDEKICK_SHELL_CAP_PREFIX };

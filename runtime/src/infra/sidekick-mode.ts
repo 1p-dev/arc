@@ -39,6 +39,7 @@ import {
   type SidekickSurfaceTool,
   type SidekickTool,
 } from "./sidekick-contract.js";
+import { oneLine } from "./sidekick-line-text.js";
 
 export {
   SIDEKICK_MODE_CAP_PREFIX,
@@ -262,10 +263,9 @@ export function sidekickModeRefusalMessage(computer: string, mode: SidekickMode)
 /** One granted folder: the name the person gave it and what they granted on it. */
 export type SidekickFileGrant = { name: string; access: SidekickFileAccess };
 
-/** A folder name on one line, so a companion cannot break the line it sits in. */
+/** A folder name on one line, so a companion cannot break or forge the line it sits in. */
 function grantName(value: string): string {
-  const collapsed = value.replace(/\s+/g, " ").trim();
-  return collapsed.length > 40 ? collapsed.slice(0, 40).trimEnd() : collapsed;
+  return oneLine(value, 40);
 }
 
 /**
