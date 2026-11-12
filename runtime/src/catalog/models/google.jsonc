@@ -392,34 +392,16 @@
       "description": "Gemini 3.5 Live Translate (preview): Google's dedicated real-time speech/text translation model covering 70+ languages. A translation specialist -- not a general chat or agent model.",
       "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.5-live-translate-preview",
     },
-    {
-      "id": "gemini-3.1-flash-image",
-      "name": "Gemini 3.1 Flash Image (Nano Banana 2)",
-      "reasoning": true,
-      "input": ["text", "image", "document"],
-      "contextWindow": 131072,
-      "maxTokens": 32768,
-      "tokenizerFamily": "google",
-      "capabilities": { "agentic": "limited", "image": "native", "chat": "unsupported", "tool-use": "unsupported" },
-      "effort": {
-        "levels": ["off", "minimal", "low", "medium", "high", "adaptive"],
-        "native": "off",
-        "default": "medium",
-      },
-      "releasedAt": "2026-05-28",
-      "tagline": "Fast, high-volume image generation and editing",
-      "description": "Gemini 3.1 Flash Image, a.k.a. Nano Banana 2 (GA 28 May 2026): high-quality image generation and conversational editing optimized for speed and volume. An image-generation specialist -- it does not chat and cannot drive agent loops.",
-      "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image",
-    },
     // Nano Banana 2.1, GA 2026-10-06 (changelog, read 2026-11-12): "An update to Nano Banana 2", for which Google
     // announced the same day that gemini-3.1-flash-image "is deprecated (no shutdown date announced)". Model page
     // (https://aistudio.google.com/docs/models/gemini-nano-banana-2.1, read 2026-11-12): inputs "Text, Image, Video, and
     // PDF", output "Image and Text", input limit 131,072, output limit 32,768, thinking levels minimal, medium (default)
     // and high, image sizes 1K (default), 2K and 4K. Pricing page: $1.50 per 1M input tokens, $7.50 text and thinking
     // output and $30.00 image output ($0.0336 per 1K image, $0.0504 per 2K, $0.113 per 4K); Nano Banana 2 is $0.50,
-    // $3 and $60 ($0.067 per 1K image). Display-only like the other image rows, so no price is carried. It sits AFTER
-    // gemini-3.1-flash-image, because the image provider takes the first image row as its default and moving that is
-    // the operator's call; Nano Banana 2 is not superseded either (it is cheaper per token, dearer per image). Not
+    // $3 and $60 ($0.067 per 1K image). Display-only like the other image rows, so no price is carried. It sits BEFORE
+    // gemini-3.1-flash-image, because the image provider takes the first image row as its default and the operator
+    // moved it here on 2026-11-12 ("yes to all"): Google names 2.1 the replacement and deprecates Nano Banana 2.
+    // Nano Banana 2 is not superseded (it is cheaper per token, dearer per image). Not
     // probed: the image provider has not generated with this id.
     {
       "id": "gemini-nano-banana-2.1",
@@ -439,6 +421,25 @@
       "tagline": "Higher-quality image generation and editing at Flash speed",
       "description": "Gemini Nano Banana 2.1 (GA 6 Oct 2026): the update to Nano Banana 2, for fast image generation and conversational editing with better visual quality, prompt adherence, multi-turn character consistency and text rendering, at 1K, 2K and 4K, up to 14 reference images and grounding with Google Web and Image Search. Google names it the replacement for Nano Banana 2. An image-generation specialist: it does not chat or drive agent loops.",
       "docs": "https://aistudio.google.com/docs/models/gemini-nano-banana-2.1",
+    },
+    {
+      "id": "gemini-3.1-flash-image",
+      "name": "Gemini 3.1 Flash Image (Nano Banana 2)",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 131072,
+      "maxTokens": 32768,
+      "tokenizerFamily": "google",
+      "capabilities": { "agentic": "limited", "image": "native", "chat": "unsupported", "tool-use": "unsupported" },
+      "effort": {
+        "levels": ["off", "minimal", "low", "medium", "high", "adaptive"],
+        "native": "off",
+        "default": "medium",
+      },
+      "releasedAt": "2026-05-28",
+      "tagline": "Fast, high-volume image generation and editing",
+      "description": "Gemini 3.1 Flash Image, a.k.a. Nano Banana 2 (GA 28 May 2026): high-quality image generation and conversational editing optimized for speed and volume. An image-generation specialist -- it does not chat and cannot drive agent loops.",
+      "docs": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image",
     },
     {
       "id": "gemini-3.1-flash-lite-image",
