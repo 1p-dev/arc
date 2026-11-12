@@ -79,10 +79,13 @@ export function AgentPicker({
   const filtered = useMemo(() => {
     const excluded = new Set(excludeIds ?? []);
     const needle = search.trim().toLowerCase();
+    // The id as well as the name and the line under it: an agent is named on
+    // its contact card, so neither need hold the id it is known by.
     return agents.filter(
       (agent) =>
         !excluded.has(agent.id) &&
         (!needle ||
+          agent.id.toLowerCase().includes(needle) ||
           displayName(agent).toLowerCase().includes(needle) ||
           agentLine(agent).toLowerCase().includes(needle)),
     );
