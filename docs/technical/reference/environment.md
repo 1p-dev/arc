@@ -432,6 +432,8 @@ Setting a provider key in the environment is the fallback path. The supported pa
 
 Two names in this table are platform credentials, which no provider key lookup reads: `GOOGLE_API_KEY` is Fold's embedding key and `GROQ_API_KEY` is Player One Provider's voice key (`runtime/src/vault/platform-credential-env.ts`).
 
+A name in this table is sent as that provider's key, so a name that only a feature reads stays out of it. Perplexity's web search can also run on `OPENROUTER_API_KEY`, which an extension lists as `webSearchEnvVars` in its manifest (generated into `BUNDLED_WEB_SEARCH_ENV_VAR_CANDIDATES`, keyed by plugin id). The search reads it; the Perplexity chat provider never does.
+
 | Provider id | Names accepted, in order |
 | --- | --- |
 | `anthropic` | `ANTHROPIC_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` |
@@ -466,7 +468,7 @@ Two names in this table are platform credentials, which no provider key lookup r
 | `opencode` | `OPENCODE_API_KEY`, `OPENCODE_ZEN_API_KEY` |
 | `opencode-go` | `OPENCODE_API_KEY`, `OPENCODE_ZEN_API_KEY` |
 | `openrouter` | `OPENROUTER_API_KEY` |
-| `perplexity` | `PERPLEXITY_API_KEY`, `OPENROUTER_API_KEY` |
+| `perplexity` | `PERPLEXITY_API_KEY` |
 | `qianfan` | `QIANFAN_API_KEY` |
 | `sglang` | `SGLANG_API_KEY` |
 | `synthetic` | `SYNTHETIC_API_KEY` |
