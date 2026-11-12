@@ -1,9 +1,9 @@
 ---
 name: sidekick-setup
 parent: sidekick-router
-description: "Install Sidekick on a Windows PC or Mac, or its browser extension, and connect it to this instance: download, install, sign in, approve the device and choose the access. Load when the operator asks to set up, install or pair Sidekick, or when it will not connect."
+description: "Install Sidekick on a Windows PC or Mac, on a Linux server, or its browser extension, and connect it to this instance: download, install, sign in, approve the device and choose the access. Load when the operator asks to set up, install or pair Sidekick, or when it will not connect."
 tier: deferred
-tags: [sidekick, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access, download, wizard, companion, gatekeeper, smartscreen, power-user, tick-boxes, off, computer, machine, fix, approve, browser, extension, chrome, brave, edge, unpacked, web-store, side-panel, debugger, never-capture, browser-extension, chrome-web-store, connect-device, signed, smart-apps-limited, publisher]
+tags: [sidekick, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access, download, wizard, companion, gatekeeper, smartscreen, power-user, tick-boxes, off, computer, machine, fix, approve, browser, extension, chrome, brave, edge, unpacked, web-store, side-panel, debugger, never-capture, browser-extension, chrome-web-store, connect-device, signed, smart-apps-limited, publisher, linux, server, my-server, headless, terminal, apt, dnf, sudo, login, paste-code]
 metadata:
   player-one:
     emoji: "🔌"
@@ -58,6 +58,16 @@ Signing in is the only verb that connects, and signing out is the only one that 
 - **Full access (YOLO)**: everything on, every file their account can reach, a shell running as them, no sandbox. Say so honestly if they ask what they are agreeing to.
 
 A person can change any of this at any moment. It survives a restart of the app and of the computer; it goes back to Off when they switch which connection controls the computer, and **Pause all access** in the tray parks everything until it is turned off again.
+
+## A Linux server
+
+On a Linux server Sidekick is a service with no screen: it starts at boot with nobody logged in and gives the agent a shell and files, the way SSH would, over the same outbound connection as any other computer. It runs as an account of its own, `sidekick`, and the package gives that account every command through sudo with no password, so an agent that writes `sudo -n` runs as root there. Say that plainly with the consent above, before they install: on a server, Full access with sudo is root.
+
+1. **Install.** `curl -fsSL https://pkg.1p.dev/sidekick.sh | sh` adds the signing key and the repository and installs the package. For someone who will not pipe a script to a shell, the repository lines are published beside it; after adding them by hand it is `sudo apt install sidekick` or `sudo dnf install sidekick`. The machine's own upgrades keep it up to date from then on.
+2. **Sign in.** `sudo sidekick login <this instance's address>`, with the address they use for this instance in their browser. The terminal prints an address to open.
+3. **Approve and paste the code back.** They open that address in any browser, on any device, sign in as usual and approve **"Connect Sidekick on \<the server\>?"**. The page then shows a sign-in code with a **Copy** button; they paste it into the terminal that asked. The code works once, for five minutes, and pairs that server and nothing else, so it is never read out to anyone.
+
+The server then appears on the Devices page like any computer, and revoking or forgetting it there works as it does for one.
 
 ## The browser extension
 

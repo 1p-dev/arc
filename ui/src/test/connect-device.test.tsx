@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   gatewayStatus: vi.fn(),
   // The top-level leave for the platform's sign-in; jsdom cannot navigate.
   leaveForPlatform: vi.fn(),
+  // The instance this page stands on; empty is jsdom's own localhost.
+  origin: "",
 }));
 
 vi.mock("@/gateway/settings", async (importOriginal) => ({
@@ -46,6 +48,7 @@ vi.mock("@/gateway/playerOneAuthApi", async (importOriginal) => ({
 vi.mock("@/lib/device-connect", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/device-connect")>()),
   navigateToRedirect: state.navigate,
+  pageOrigin: () => state.origin || window.location.origin,
 }));
 
 vi.mock("@/lib/platform-sign-in", async (importOriginal) => ({
@@ -61,6 +64,7 @@ import {
   parseLoopbackRedirect,
   platformLabel,
   parseSelfReturnRedirect,
+  showsCodeToPerson,
 } from "@/lib/device-connect";
 
 const STATE = "state-nonce-value-from-sidekick";
@@ -108,6 +112,7 @@ beforeEach(() => {
   state.leaveForPlatform.mockReset();
   state.gatewayStatus.mockReset();
   state.gatewayStatus.mockResolvedValue({ gatewayReachable: true, signIn: { methods: ["password"] } });
+  state.origin = "";
   window.sessionStorage.clear();
 });
 
@@ -359,6 +364,80 @@ describe("the instance's own page as a return address", () => {
 
   it("is not offered when the page does not know its own origin", () => {
     expect(parseDeviceRedirect(`${own}/connect-device`, "")).toBeNull();
+  });
+});
+
+// A server signing in from a terminal has no browser of its own: it asks to
+// come back to this page, and the person carries the code to the terminal.
+// The runtime grants such a code a node pairing alone (Sidekick plan, decided
+// 2026-11-12), so this is the one case the page shows a code at all.
+describe("a computer that asks to come back to this page", () => {
+  const own = "https://instance.example";
+  const serverQuery = (overrides: Record<string, string> = {}) =>
+    connectQuery({ redirect_uri: `${own}/connect-device`, device: "web-01", platform: "linux", ...overrides });
+
+  it("is the one request whose code is shown rather than handed back", () => {
+    const request = (redirectUri: string, platform: "windows" | "macos" | "linux" | "browser") => ({
+      state: STATE,
+      codeChallenge: CHALLENGE,
+      redirectUri,
+      deviceName: "web-01",
+      platform,
+    });
+    for (const platform of ["linux", "windows", "macos"] as const) {
+      expect(showsCodeToPerson(request(`${own}/connect-device`, platform), own), platform).toBe(true);
+    }
+    // The extension reads its own code from the tab it opened.
+    expect(showsCodeToPerson(request(`${own}/connect-device`, "browser"), own)).toBe(false);
+    // A loopback listener and the extension's address take the code themselves.
+    expect(showsCodeToPerson(request(REDIRECT, "linux"), own)).toBe(false);
+    expect(showsCodeToPerson(request(EXTENSION_REDIRECT, "linux"), own)).toBe(false);
+    // Another instance's page is no return address at all.
+    expect(showsCodeToPerson(request("https://other.example/connect-device", "linux"), own)).toBe(false);
+  });
+
+  it("shows the code with a copy button after Approve, and goes nowhere", async () => {
+    state.origin = own;
+    state.createDeviceCode.mockResolvedValue({ code: "one-time-code" });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderPage(serverQuery());
+    expect(screen.getByRole("heading", { name: "Connect Sidekick on web-01?" })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+    });
+
+    expect(state.createDeviceCode).toHaveBeenCalledWith({
+      state: STATE,
+      codeChallenge: CHALLENGE,
+      redirectUri: `${own}/connect-device`,
+      deviceName: "web-01",
+      platform: "linux",
+    });
+    expect(state.navigate).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Your sign-in code" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Sign-in code")).toHaveTextContent("one-time-code");
+    expect(screen.getByText(/Paste it into the terminal on web-01 that asked for it/)).toBeInTheDocument();
+    expect(screen.queryByText(/You can close this tab/)).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    });
+    expect(writeText).toHaveBeenCalledWith("one-time-code");
+  });
+
+  it("leaves the extension's sign-in on this page exactly as it was", async () => {
+    state.origin = own;
+    state.createDeviceCode.mockResolvedValue({ code: "one-time-code" });
+    renderPage(extensionQuery({ redirect_uri: `${own}/connect-device` }));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+    });
+
+    expect(state.navigate).toHaveBeenCalledWith(`${own}/connect-device?code=one-time-code&state=${STATE}`);
+    expect(screen.queryByRole("heading", { name: "Your sign-in code" })).toBeNull();
   });
 });
 

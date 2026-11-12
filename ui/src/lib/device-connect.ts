@@ -136,6 +136,15 @@ export function parseSelfReturnRedirect(raw: string, ownOrigin: string): URL | n
   return url;
 }
 
+/**
+ * This page's own origin, or "" where there is none. Its own function, as
+ * `navigateToRedirect` is, so a test can stand the page on an instance other
+ * than jsdom's localhost.
+ */
+export function pageOrigin(): string {
+  return typeof location === "undefined" ? "" : location.origin;
+}
+
 /** Either address this page may navigate to, or null. */
 export function parseDeviceRedirect(raw: string, ownOrigin?: string): URL | null {
   return (
@@ -163,7 +172,7 @@ export function extensionIdFromRedirect(raw: string): string | null {
 export function buildDeviceRedirect(
   raw: string,
   params: Record<string, string>,
-  ownOrigin: string = typeof location === "undefined" ? "" : location.origin,
+  ownOrigin: string = pageOrigin(),
 ): string | null {
   const url = parseDeviceRedirect(raw, ownOrigin);
   if (!url) return null;
@@ -175,7 +184,7 @@ export function buildDeviceRedirect(
 
 export function parseDeviceConnectQuery(
   search: URLSearchParams,
-  ownOrigin: string = typeof location === "undefined" ? "" : location.origin,
+  ownOrigin: string = pageOrigin(),
 ): DeviceConnectParse {
   const state = search.get("state") ?? "";
   const codeChallenge = search.get("code_challenge") ?? "";
@@ -201,6 +210,23 @@ export function parseDeviceConnectQuery(
   return {
     request: { state, codeChallenge, redirectUri, deviceName, platform: platform as DeviceConnectPlatform },
   };
+}
+
+/**
+ * Does this approval end with the code on the page, for the person to carry?
+ *
+ * Only for a computer that asked to come back to this instance's own page: it
+ * has nothing listening here (a server signing in from a terminal), so the
+ * page shows the code to paste back instead of navigating with it, and the
+ * runtime grants that code a node pairing alone (`deviceCodeGrantFor` in
+ * `runtime/src/infra/device-code.ts`). A loopback or extension address takes
+ * the code itself, and the extension reads its own from the tab, so those
+ * navigate as before.
+ */
+export function showsCodeToPerson(request: DeviceConnectRequest, ownOrigin: string = pageOrigin()): boolean {
+  if (request.platform === "browser") return false;
+  if (parseLoopbackRedirect(request.redirectUri) || parseExtensionRedirect(request.redirectUri)) return false;
+  return parseSelfReturnRedirect(request.redirectUri, ownOrigin) !== null;
 }
 
 /**
