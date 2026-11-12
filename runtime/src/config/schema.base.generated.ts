@@ -2335,15 +2335,67 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     exclusiveMinimum: 0,
                     maximum: 9007199254740991,
                   },
-                  triggerTokens: {
-                    type: "integer",
-                    minimum: 0,
-                    maximum: 9007199254740991,
+                  trigger: {
+                    anyOf: [
+                      {
+                        type: "string",
+                        const: "full",
+                      },
+                      {
+                        type: "object",
+                        properties: {
+                          percent: {
+                            type: "integer",
+                            minimum: 1,
+                            maximum: 100,
+                          },
+                        },
+                        required: ["percent"],
+                        additionalProperties: false,
+                      },
+                    ],
                   },
-                  checkpointOutputAllowanceTokens: {
-                    type: "integer",
-                    exclusiveMinimum: 0,
-                    maximum: 9007199254740991,
+                  summary: {
+                    anyOf: [
+                      {
+                        type: "object",
+                        properties: {
+                          tokens: {
+                            type: "integer",
+                            minimum: 1,
+                            maximum: 1000000,
+                          },
+                        },
+                        required: ["tokens"],
+                        additionalProperties: false,
+                      },
+                      {
+                        type: "object",
+                        properties: {
+                          percent: {
+                            type: "integer",
+                            minimum: 1,
+                            maximum: 50,
+                          },
+                        },
+                        required: ["percent"],
+                        additionalProperties: false,
+                      },
+                    ],
+                  },
+                  idle: {
+                    type: "object",
+                    properties: {
+                      enabled: {
+                        type: "boolean",
+                      },
+                      percent: {
+                        type: "integer",
+                        minimum: 1,
+                        maximum: 100,
+                      },
+                    },
+                    additionalProperties: false,
                   },
                   reportOutputAllowanceTokens: {
                     type: "integer",
@@ -14473,15 +14525,30 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). This retained trail remains verbatim after the checkpoint; use higher values to protect immediate continuity and lower values to keep more long-tail history.",
       tags: ["security", "auth"],
     },
-    "agents.defaults.compaction.triggerTokens": {
-      label: "Compaction Trigger Tokens",
-      help: "Optional projected-input token threshold for Player One-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Player One raises values that would compact too little history and clamps values beyond the physical window.",
-      tags: ["security", "auth"],
+    "agents.defaults.compaction.trigger": {
+      label: "Compaction Trigger",
+      help: 'When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt (default: { percent: 95 }). A session changes its own through sessions.patch; Player One raises a value that would compact too little and lowers one past the window.',
+      tags: ["advanced"],
     },
-    "agents.defaults.compaction.checkpointOutputAllowanceTokens": {
-      label: "Compaction Checkpoint Output Target",
-      help: "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Player One preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
-      tags: ["security", "auth", "access"],
+    "agents.defaults.compaction.summary": {
+      label: "Compaction Summary Size",
+      help: "The size the compaction summary is asked to be, unless a session's own settings say otherwise: { tokens: n } or { percent: 1-50 } of the whole window (default: { tokens: 10000 }). It is a target, never a limit.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.compaction.idle": {
+      label: "Idle Compaction",
+      help: "Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. Default: on at 40% of the room above the base prompt for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.compaction.idle.enabled": {
+      label: "Idle Compaction Enabled",
+      help: "Turns idle compaction on or off for every session that does not set its own. Leave unset to keep the default: on for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+      tags: ["advanced"],
+    },
+    "agents.defaults.compaction.idle.percent": {
+      label: "Idle Compaction Threshold (%)",
+      help: "The share of the room above the base prompt past which an idle session is compacted (default: 40). Use a higher value to leave smaller sessions alone, and a lower one to compact more of them.",
+      tags: ["advanced"],
     },
     "agents.defaults.compaction.reportOutputAllowanceTokens": {
       label: "Compaction History Output Target",

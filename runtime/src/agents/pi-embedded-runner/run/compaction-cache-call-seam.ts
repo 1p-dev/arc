@@ -105,6 +105,8 @@ export async function runAttemptCompactionCacheCall(params: {
   /** How long the route's cache keeps a request (prompt-cache-lifetime.ts). */
   cacheLifetime: PromptCacheLifetime;
   compaction: AgentCompactionConfig | undefined;
+  /** The summary size the instruction asks for, from the session's settings (compaction-settings.ts). */
+  summaryTargetTokens: number;
   /** Whether the session can call a tool, now or by loading it. */
   reachableTool: (toolName: string) => boolean;
   /** The transport the attempt installed in place of the model's API, when it keeps state between requests. */
@@ -126,7 +128,7 @@ export async function runAttemptCompactionCacheCall(params: {
   const transport = resolveCompactionCacheCallTransport({ api, turnTransport: params.turnTransport });
   try {
     const instruction = renderCompactionCacheCallInstruction({
-      targetTokens: params.compaction?.checkpointOutputAllowanceTokens, // secret-scan-ok -- token target
+      targetTokens: params.summaryTargetTokens, // secret-scan-ok -- token target
     });
     params.setCallInFlight(true);
     const result = await runCompactionCacheCall({

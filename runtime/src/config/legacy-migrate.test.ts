@@ -106,6 +106,51 @@ describe("legacy migrate retired memory flush", () => {
   });
 });
 
+describe("legacy migrate replaced compaction settings", () => {
+  it("reports both replaced keys as legacy entries, so the boot migrates them", () => {
+    const stored = {
+      agents: { defaults: { compaction: { checkpointOutputAllowanceTokens: 6_000, triggerTokens: 70_000 } } },
+    };
+
+    expect(findLegacyConfigIssues(stored).map((issue) => issue.path)).toEqual(
+      expect.arrayContaining([
+        "agents.defaults.compaction.checkpointOutputAllowanceTokens",
+        "agents.defaults.compaction.triggerTokens",
+      ]),
+    );
+  });
+
+  it("moves the summary's fixed size to the tokens form of the summary setting", () => {
+    const res = migrateLegacyConfig({
+      agents: { defaults: { compaction: { mode: "safeguard", checkpointOutputAllowanceTokens: 6_000 } } },
+    });
+
+    expect(res.changes).toContain(
+      "Moved agents.defaults.compaction.checkpointOutputAllowanceTokens → agents.defaults.compaction.summary.tokens (6000).",
+    );
+    expect(res.config?.agents?.defaults?.compaction).toEqual({ mode: "safeguard", summary: { tokens: 6_000 } });
+  });
+
+  it("keeps a summary setting already written, and drops the old key beside it", () => {
+    const res = migrateLegacyConfig({
+      agents: { defaults: { compaction: { summary: { percent: 20 }, checkpointOutputAllowanceTokens: 6_000 } } },
+    });
+
+    expect(res.config?.agents?.defaults?.compaction).toEqual({ summary: { percent: 20 } });
+  });
+
+  it("strips the fixed trigger without converting it, and says so", () => {
+    const res = migrateLegacyConfig({
+      agents: { defaults: { compaction: { mode: "safeguard", triggerTokens: 70_000 } } },
+    });
+
+    expect(res.changes).toContain(
+      "Removed agents.defaults.compaction.triggerTokens, which no longer exists: agents.defaults.compaction.trigger takes a percentage instead.",
+    );
+    expect(res.config?.agents?.defaults?.compaction).toEqual({ mode: "safeguard" });
+  });
+});
+
 describe("legacy migrate retired memory search provider settings", () => {
   // Inert fixture values, never real keys.
   const STALE_KEY = "fixture-stale-memory-key"; // secret-scan-ok: inert fixture

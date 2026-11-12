@@ -29,6 +29,7 @@ import {
   reconcileThinkLevel,
   type ThinkLevel,
 } from "../auto-reply/thinking.js";
+import { applyCompactionSettingsPatch } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { CURRENT_PLAYER_ONE_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
 import {
@@ -786,6 +787,22 @@ export async function applySessionsPatchToStore(params: {
       delete next.captureModelCopy;
     } else if (raw === true) {
       next.captureModelCopy = true;
+    }
+  }
+
+  // The session's compaction settings, the one writer of them: the UI calls it
+  // for the operator and the agent's tool as the agent. Type and range only; a
+  // combination that cannot work is clamped where it is used, never refused
+  // (agents/compaction-settings.ts, compaction-boundaries.ts).
+  if ("compaction" in patch && patch.compaction !== undefined) {
+    const applied = applyCompactionSettingsPatch(next.compaction, patch.compaction);
+    if (!applied.ok) {
+      return invalid(applied.error);
+    }
+    if (applied.settings) {
+      next.compaction = applied.settings;
+    } else {
+      delete next.compaction;
     }
   }
 

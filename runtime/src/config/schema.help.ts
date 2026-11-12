@@ -1028,10 +1028,16 @@ export const FIELD_HELP: Record<string, string> = {
     "Token headroom reserved for reply generation and tool output after compaction runs. Use higher reserves for verbose/tool-heavy sessions, and lower reserves when maximizing retained history matters more.",
   "agents.defaults.compaction.keepRecentTokens":
     "Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). This retained trail remains verbatim after the checkpoint; use higher values to protect immediate continuity and lower values to keep more long-tail history.",
-  "agents.defaults.compaction.triggerTokens":
-    "Optional projected-input token threshold for Player One-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Player One raises values that would compact too little history and clamps values beyond the physical window.",
-  "agents.defaults.compaction.checkpointOutputAllowanceTokens":
-    "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Player One preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
+  "agents.defaults.compaction.trigger":
+    'When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt (default: { percent: 95 }). A session changes its own through sessions.patch; Player One raises a value that would compact too little and lowers one past the window.',
+  "agents.defaults.compaction.summary":
+    "The size the compaction summary is asked to be, unless a session's own settings say otherwise: { tokens: n } or { percent: 1-50 } of the whole window (default: { tokens: 10000 }). It is a target, never a limit.",
+  "agents.defaults.compaction.idle":
+    "Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. Default: on at 40% of the room above the base prompt for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+  "agents.defaults.compaction.idle.enabled":
+    "Turns idle compaction on or off for every session that does not set its own. Leave unset to keep the default: on for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+  "agents.defaults.compaction.idle.percent":
+    "The share of the room above the base prompt past which an idle session is compacted (default: 40). Use a higher value to leave smaller sessions alone, and a lower one to compact more of them.",
   "agents.defaults.compaction.reportOutputAllowanceTokens":
     "Soft output target for the searchable compaction history summary (default: 15000 tokens). Player One preserves a valid history summary that modestly exceeds this target; the combined provider output, context and storage budgets remain the hard safety bounds.",
   "agents.defaults.compaction.reportInstructions":

@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  COMPACTION_IDLE_PERCENT_RANGE,
+  COMPACTION_SUMMARY_PERCENT_RANGE,
+  COMPACTION_SUMMARY_TOKENS_RANGE,
+  COMPACTION_TRIGGER_PERCENT_RANGE,
+} from "./compaction-settings.js";
 import { SentrySchema, AgentSandboxSchema, AgentModelSchema, MemorySearchSchema } from "./zod-schema.agent-runtime.js";
 import {
   BlockStreamingChunkSchema,
@@ -8,6 +14,26 @@ import {
   TypingModeSchema,
 } from "./zod-schema.core.js";
 import { ChainEntrySchema } from "./zod-schema.model-routing.js";
+
+const integerIn = (range: { min: number; max: number }) => z.number().int().min(range.min).max(range.max);
+
+// The one shape of a session's compaction settings (compaction-settings.ts):
+// the ranges are its own, so this file, the session's record and sessions.patch
+// check the same values.
+const CompactionTriggerSchema = z.union([
+  z.literal("full"),
+  z.object({ percent: integerIn(COMPACTION_TRIGGER_PERCENT_RANGE) }).strict(),
+]);
+const CompactionSummarySchema = z.union([
+  z.object({ tokens: integerIn(COMPACTION_SUMMARY_TOKENS_RANGE) }).strict(), // secret-scan-ok -- token count
+  z.object({ percent: integerIn(COMPACTION_SUMMARY_PERCENT_RANGE) }).strict(),
+]);
+const CompactionIdleSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    percent: integerIn(COMPACTION_IDLE_PERCENT_RANGE).optional(),
+  })
+  .strict();
 
 export const AgentDefaultsSchema = z
   .object({
@@ -80,8 +106,9 @@ export const AgentDefaultsSchema = z
         mode: z.union([z.literal("default"), z.literal("safeguard")]).optional(),
         reserveTokens: z.number().int().nonnegative().optional(),
         keepRecentTokens: z.number().int().positive().optional(),
-        triggerTokens: z.number().int().nonnegative().optional(),
-        checkpointOutputAllowanceTokens: z.number().int().positive().optional(),
+        trigger: CompactionTriggerSchema.optional(),
+        summary: CompactionSummarySchema.optional(),
+        idle: CompactionIdleSchema.optional(),
         reportOutputAllowanceTokens: z.number().int().positive().optional(),
         reportInstructions: z.string().max(4000).optional(),
         openaiServerCompaction: z.boolean().optional(),

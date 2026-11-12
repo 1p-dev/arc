@@ -914,22 +914,6 @@
       "hasChildren": true
     },
     {
-      "path": "agents.defaults.compaction.checkpointOutputAllowanceTokens",
-      "kind": "core",
-      "type": "integer",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "access",
-        "auth",
-        "security"
-      ],
-      "label": "Compaction Checkpoint Output Target",
-      "help": "Soft output target for the durable continuation checkpoint (default: 10000 tokens). Player One preserves a valid checkpoint that modestly exceeds this target; the combined provider output and context budget remains the hard safety bound.",
-      "hasChildren": false
-    },
-    {
       "path": "agents.defaults.compaction.customInstructions",
       "kind": "core",
       "type": "string",
@@ -965,6 +949,48 @@
       ],
       "label": "Compaction Identifier Policy",
       "help": "Identifier-preservation policy for compaction summaries: \"strict\" prepends built-in opaque-identifier retention guidance (default), \"off\" disables this prefix, and \"custom\" uses identifierInstructions. Keep \"strict\" unless you have a specific compatibility need.",
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.compaction.idle",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Idle Compaction",
+      "help": "Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. Default: on at 40% of the room above the base prompt for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+      "hasChildren": true
+    },
+    {
+      "path": "agents.defaults.compaction.idle.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Idle Compaction Enabled",
+      "help": "Turns idle compaction on or off for every session that does not set its own. Leave unset to keep the default: on for a chat the operator uses directly, off for sub-agents and scheduled tasks.",
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.compaction.idle.percent",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Idle Compaction Threshold (%)",
+      "help": "The share of the room above the base prompt past which an idle session is compacted (default: 40). Use a higher value to leave smaller sessions alone, and a lower one to compact more of them.",
       "hasChildren": false
     },
     {
@@ -1198,6 +1224,40 @@
       "hasChildren": false
     },
     {
+      "path": "agents.defaults.compaction.summary",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Compaction Summary Size",
+      "help": "The size the compaction summary is asked to be, unless a session's own settings say otherwise: { tokens: n } or { percent: 1-50 } of the whole window (default: { tokens: 10000 }). It is a target, never a limit.",
+      "hasChildren": true
+    },
+    {
+      "path": "agents.defaults.compaction.summary.percent",
+      "kind": "core",
+      "type": "integer",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.defaults.compaction.summary.tokens",
+      "kind": "core",
+      "type": "integer",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "agents.defaults.compaction.timeoutSeconds",
       "kind": "core",
       "type": "integer",
@@ -1212,18 +1272,30 @@
       "hasChildren": false
     },
     {
-      "path": "agents.defaults.compaction.triggerTokens",
+      "path": "agents.defaults.compaction.trigger",
       "kind": "core",
-      "type": "integer",
+      "type": [
+        "object",
+        "string"
+      ],
       "required": false,
       "deprecated": false,
       "sensitive": false,
       "tags": [
-        "auth",
-        "security"
+        "advanced"
       ],
-      "label": "Compaction Trigger Tokens",
-      "help": "Optional projected-input token threshold for Player One-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Player One raises values that would compact too little history and clamps values beyond the physical window.",
+      "label": "Compaction Trigger",
+      "help": "When a session compacts, unless its own settings say otherwise: \"full\" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt (default: { percent: 95 }). A session changes its own through sessions.patch; Player One raises a value that would compact too little and lowers one past the window.",
+      "hasChildren": true
+    },
+    {
+      "path": "agents.defaults.compaction.trigger.percent",
+      "kind": "core",
+      "type": "integer",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
       "hasChildren": false
     },
     {

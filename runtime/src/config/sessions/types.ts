@@ -3,6 +3,7 @@ import type { Skill } from "@earendil-works/pi-coding-agent/core/skills";
 import type { ChatType } from "../../channels/chat-type.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
+import type { CompactionSettings } from "../compaction-settings.js";
 import type { TtsAutoMode } from "../types.tts.js";
 
 /**
@@ -329,6 +330,14 @@ export type SessionEntry = {
    * a restart or a config write -- see `sessions/model-copy-capture.ts`.
    */
   captureModelCopy?: boolean;
+  /**
+   * This session's own compaction settings: when it compacts, how large the
+   * summary is, and whether it compacts while idle. Absent on every session
+   * nobody has changed. A field it does not set takes the configuration's
+   * default. Written only by `sessions.patch`, read only through
+   * `resolveCompactionSettings` (agents/compaction-settings.ts).
+   */
+  compaction?: CompactionSettings;
   queueMode?: "steer" | "followup" | "collect" | "steer-backlog" | "steer+backlog" | "queue" | "interrupt";
   queueDebounceMs?: number;
   queueCap?: number;

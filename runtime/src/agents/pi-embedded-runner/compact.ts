@@ -73,6 +73,7 @@ import { estimateCompactionImmutablePromptTokens, providerImmutablePrefixTokens 
 import { resolveCompactionPolicy, type CompactionMechanism } from "../compaction-policy.js";
 import { hasMeaningfulConversationContent, isRealConversationMessage } from "../compaction-real-conversation.js";
 import { recordCompactionEdge } from "../compaction-service.js";
+import { resolveCompactionSettings } from "../compaction-settings.js";
 import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
 import {
   type CompactionRequestSource,
@@ -1329,6 +1330,11 @@ export async function compactEmbeddedPiSessionDirect(
             authProfileId: apiKeyInfo?.profileId ?? authProfileId,
             sessionKey: params.sessionKey,
             runId: params.runId,
+            compactionSettings: resolveCompactionSettings({
+              config: params.config,
+              sessionKey: params.sessionKey,
+              entry: headerSessionEntry,
+            }),
           });
       const resourceLoader = await createEmbeddedResourceLoader({
         agentId: sessionAgentId,

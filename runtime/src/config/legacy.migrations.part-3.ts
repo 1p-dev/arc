@@ -1,3 +1,4 @@
+import { COMPACTION_SUMMARY_TOKENS_RANGE, isIntegerIn } from "./compaction-settings.js";
 import {
   buildDefaultControlUiAllowedOrigins,
   hasConfiguredControlUiAllowedOrigins,
@@ -468,6 +469,54 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
       }
       delete defaults.contextPruning;
       changes.push("Removed agents.defaults.contextPruning, which no longer exists.");
+    },
+  },
+  {
+    id: "move-compaction-checkpoint-allowance-to-summary",
+    describe: "Move agents.defaults.compaction.checkpointOutputAllowanceTokens to summary.tokens",
+    // Plan session-compaction-strategies, 2026-11-12: the summary's fixed size
+    // became the tokens form of the summary setting, so an instance that set a
+    // size keeps it.
+    apply: (raw, changes) => {
+      const compaction = getRecord(getRecord(getRecord(raw.agents)?.defaults)?.compaction);
+      if (!compaction || compaction.checkpointOutputAllowanceTokens === undefined) {
+        return;
+      }
+      const tokens = compaction.checkpointOutputAllowanceTokens; // secret-scan-ok -- token count
+      delete compaction.checkpointOutputAllowanceTokens;
+      if (compaction.summary !== undefined) {
+        changes.push(
+          "Removed agents.defaults.compaction.checkpointOutputAllowanceTokens (agents.defaults.compaction.summary already set).",
+        );
+        return;
+      }
+      if (!isIntegerIn(tokens, COMPACTION_SUMMARY_TOKENS_RANGE)) {
+        changes.push(
+          "Removed agents.defaults.compaction.checkpointOutputAllowanceTokens, whose value was not a size the summary can take.",
+        );
+        return;
+      }
+      compaction.summary = { tokens };
+      changes.push(
+        `Moved agents.defaults.compaction.checkpointOutputAllowanceTokens → agents.defaults.compaction.summary.tokens (${tokens}).`,
+      );
+    },
+  },
+  {
+    id: "remove-compaction-trigger-tokens",
+    describe: "Remove agents.defaults.compaction.triggerTokens, which a percentage trigger replaced",
+    // Plan session-compaction-strategies, 2026-11-12: a fixed count has no
+    // faithful percentage, since the window it was written for is not
+    // recorded, so it is stripped and not converted.
+    apply: (raw, changes) => {
+      const compaction = getRecord(getRecord(getRecord(raw.agents)?.defaults)?.compaction);
+      if (!compaction || compaction.triggerTokens === undefined) {
+        return;
+      }
+      delete compaction.triggerTokens;
+      changes.push(
+        "Removed agents.defaults.compaction.triggerTokens, which no longer exists: agents.defaults.compaction.trigger takes a percentage instead.",
+      );
     },
   },
   {

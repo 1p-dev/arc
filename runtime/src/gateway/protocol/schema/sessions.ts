@@ -1,4 +1,10 @@
 import { Type } from "@sinclair/typebox";
+import {
+  COMPACTION_IDLE_PERCENT_RANGE,
+  COMPACTION_SUMMARY_PERCENT_RANGE,
+  COMPACTION_SUMMARY_TOKENS_RANGE,
+  COMPACTION_TRIGGER_PERCENT_RANGE,
+} from "../../../config/compaction-settings.js";
 import { NonEmptyString, SessionLabelString } from "./primitives.js";
 
 export const SessionsListParamsSchema = Type.Object(
@@ -143,6 +149,47 @@ export const SessionsAbortParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const integerIn = (range: { min: number; max: number }) => Type.Integer({ minimum: range.min, maximum: range.max });
+
+/**
+ * A change to a session's compaction settings, in their one shape
+ * (config/compaction-settings.ts, whose ranges these are). A field it names is
+ * set, a field set to null goes back to the default, and the rest are left.
+ * Only type and range are checked: a combination that cannot work is clamped
+ * where it is used, never refused.
+ */
+export const CompactionSettingsPatchSchema = Type.Object(
+  {
+    trigger: Type.Optional(
+      Type.Union([
+        Type.Literal("full"),
+        Type.Object({ percent: integerIn(COMPACTION_TRIGGER_PERCENT_RANGE) }, { additionalProperties: false }),
+        Type.Null(),
+      ]),
+    ),
+    summary: Type.Optional(
+      Type.Union([
+        Type.Object({ tokens: integerIn(COMPACTION_SUMMARY_TOKENS_RANGE) }, { additionalProperties: false }), // secret-scan-ok -- token count
+        Type.Object({ percent: integerIn(COMPACTION_SUMMARY_PERCENT_RANGE) }, { additionalProperties: false }),
+        Type.Null(),
+      ]),
+    ),
+    idle: Type.Optional(
+      Type.Union([
+        Type.Object(
+          {
+            enabled: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
+            percent: Type.Optional(Type.Union([integerIn(COMPACTION_IDLE_PERCENT_RANGE), Type.Null()])),
+          },
+          { additionalProperties: false },
+        ),
+        Type.Null(),
+      ]),
+    ),
+  },
+  { additionalProperties: false },
+);
+
 export const SessionsPatchParamsSchema = Type.Object(
   {
     key: NonEmptyString,
@@ -208,6 +255,12 @@ export const SessionsPatchParamsSchema = Type.Object(
      * the agent's state directory, read back through `sessions.modelCopy.*`.
      */
     captureModelCopy: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
+    /**
+     * This session's compaction settings: when it compacts, how large the
+     * summary is, and whether it compacts while idle. `null` clears them all,
+     * so every field takes the configuration's default again.
+     */
+    compaction: Type.Optional(Type.Union([CompactionSettingsPatchSchema, Type.Null()])),
   },
   { additionalProperties: false },
 );

@@ -8,6 +8,7 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent/core/session-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { parseProvisionalCompactionEntryMarkers, validateCheckpointStructure } from "../compaction-prompt.js";
+import { resolveCompactionSettings } from "../compaction-settings.js";
 import * as compactionModule from "../compaction.js";
 import { buildEmbeddedExtensionFactories } from "../pi-embedded-runner/extensions.js";
 import { buildPinnedFilesEntry } from "../pi-embedded-runner/pinned-files-context.js";
@@ -661,6 +662,7 @@ describe("compaction-safeguard runtime registry", () => {
       model: {
         contextWindow: 200_000,
       } as Parameters<typeof buildEmbeddedExtensionFactories>[0]["model"],
+      compactionSettings: resolveCompactionSettings({ config: cfg }),
     });
 
     const runtime = getCompactionSafeguardRuntime(sessionManager);

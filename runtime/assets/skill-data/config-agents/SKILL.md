@@ -120,6 +120,9 @@ Memory search keeps no key, endpoint or header of its own: a remote provider emb
 
 ```
 compaction.mode                          -- "default" | "safeguard"
+compaction.trigger                       -- "full" | { percent: 1-100 } (default { percent: 95 })
+compaction.summary                       -- { tokens: n } | { percent: 1-50 } of the window (default { tokens: 10000 })
+compaction.idle.enabled / percent        -- compact while idle (default: on at 40 for the operator's chats, off for sub-agents and scheduled tasks)
 compaction.reserveTokens
 compaction.keepRecentTokens
 compaction.reserveTokensFloor
@@ -133,6 +136,8 @@ compaction.postCompactionSections        -- AGENTS.md H2/H3 names to re-inject
 compaction.timeoutSeconds (default 900)
 compaction.truncateAfterCompaction       -- deprecated compatibility key; ignored
 ```
+
+`trigger`, `summary` and `idle` here are the defaults for every session. A single session's own values are not config: they live on the session and change through `sessions.patch { compaction: { ... } }`, where a field set to `null` goes back to this default. They are checked for type and range only, and a combination that cannot work is clamped, not refused. `triggerTokens` and `checkpointOutputAllowanceTokens` no longer exist: a stored copy is removed on load, the second moving to `summary.tokens`.
 
 ### Human delay
 

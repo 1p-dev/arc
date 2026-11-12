@@ -165,13 +165,14 @@ describe("runAttemptCompactionCacheCall", () => {
     } as unknown as CacheCallAgent;
     const entries =
       options.entries?.(messages) ?? messages.map((message, index) => ({ type: "message", id: `e-${index}`, message }));
-    const call = (compaction?: AgentCompactionConfig) =>
+    const call = (compaction?: AgentCompactionConfig, summaryTargetTokens = 10_000) =>
       runAttemptCompactionCacheCall({
         agent,
         readBranch: () => entries,
         contextWindowTokens: 100_000, // secret-scan-ok -- token count
         cacheLifetime: "unknown",
         compaction,
+        summaryTargetTokens,
         reachableTool: (name) => name === "context_search",
         turnTransport: options.turnTransport,
         signal: new AbortController().signal,
@@ -280,7 +281,18 @@ describe("runAttemptCompactionCacheCall", () => {
   it("still makes the call under the default settings and a size target", async () => {
     const { call, streamFunction } = setup();
 
-    expect(await call({ identifierPolicy: "strict", checkpointOutputAllowanceTokens: 4_000 })).toBeDefined(); // secret-scan-ok -- token target
+    expect(await call({ identifierPolicy: "strict", summary: { tokens: 4_000 } })).toBeDefined(); // secret-scan-ok -- token target
     expect(streamFunction).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for the summary size the session's settings give", async () => {
+    const { call, streamFunction } = setup();
+
+    await call(undefined, 4_000);
+
+    const context = (streamFunction.mock.calls[0] as unknown[] | undefined)?.[1] as
+      | { messages: Array<{ role: string; content: unknown }> }
+      | undefined;
+    expect(JSON.stringify(context?.messages.at(-1)?.content)).toContain("4,000 tokens");
   });
 });

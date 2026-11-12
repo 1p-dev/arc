@@ -490,6 +490,8 @@ export async function performGatewaySessionReset(params: {
       modelProvider: resolvedModel.provider,
       contextTokens: resetEntry?.contextTokens,
       sendPolicy: currentEntry?.sendPolicy,
+      // The chat's own compaction settings stay with it, as its effort does.
+      ...(currentEntry?.compaction ? { compaction: currentEntry.compaction } : {}),
       subagentRoutingScope: currentEntry?.subagentRoutingScope,
       label: currentEntry?.label,
       // The position's place in arc's teams and its role, as its label is (`sessions/arc-team.ts`).

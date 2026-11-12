@@ -111,9 +111,11 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.bootstrapTotalMaxChars` | integer | `150000` | Max total characters across all injected workspace bootstrap files. | next read |
 | `agents.defaults.cliBackends` | record of object |  | Optional CLI backends for text-only fallback. | next read |
 | `agents.defaults.compaction` | object |  | Compaction tuning for when context nears token limits, including history share and reserve headroom. | next read |
-| `agents.defaults.compaction.checkpointOutputAllowanceTokens` | integer | `10000 tokens` | Soft output target for the durable continuation checkpoint. | next read |
 | `agents.defaults.compaction.identifierInstructions` | string |  | Custom identifier-preservation instruction text used when identifierPolicy="custom". | next read |
 | `agents.defaults.compaction.identifierPolicy` | `strict` \| `off` \| `custom` |  | Identifier-preservation policy for compaction summaries: "strict" prepends built-in opaque-identifier retention guidance (default), "off" disables this prefix, and "custom" uses identifierInstructions. | next read |
+| `agents.defaults.compaction.idle` | object |  | Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. | next read |
+| `agents.defaults.compaction.idle.enabled` | boolean |  | Turns idle compaction on or off for every session that does not set its own. | next read |
+| `agents.defaults.compaction.idle.percent` | integer | `40` | The share of the room above the base prompt past which an idle session is compacted. | next read |
 | `agents.defaults.compaction.keepRecentTokens` | integer |  | Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). | next read |
 | `agents.defaults.compaction.maxHistoryShare` | number |  | Maximum fraction of total context budget allowed for retained history after compaction (range 0.1-0.9). | next read |
 | `agents.defaults.compaction.mode` | `default` \| `safeguard` |  | Compaction strategy mode: "default" uses baseline behavior, while "safeguard" applies stricter guardrails to preserve recent context. | next read |
@@ -129,8 +131,9 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.compaction.reportOutputAllowanceTokens` | integer | `15000 tokens` | Soft output target for the searchable compaction history summary. | next read |
 | `agents.defaults.compaction.reserveTokens` | integer |  | Token headroom reserved for reply generation and tool output after compaction runs. | next read |
 | `agents.defaults.compaction.reserveTokensFloor` | integer |  | Minimum floor enforced for reserveTokens in Pi compaction paths (0 disables the floor guard). | next read |
+| `agents.defaults.compaction.summary` | object | `{ tokens: 10000 }` | The size the compaction summary is asked to be, unless a session's own settings say otherwise: { tokens: n } or { percent: 1-50 } of the whole window. | next read |
 | `agents.defaults.compaction.timeoutSeconds` | integer | `900` | Maximum time in seconds allowed for a single compaction operation before it is aborted. | next read |
-| `agents.defaults.compaction.triggerTokens` | integer |  | Optional projected-input token threshold for Player One-owned compaction. | next read |
+| `agents.defaults.compaction.trigger` | `full` \| object | `{ percent: 95 }` | When a session compacts, unless its own settings say otherwise: "full" compacts only once a request no longer fits, and { percent: 1-100 } once the conversation passes that share of the room above the base prompt. | next read |
 | `agents.defaults.compaction.truncateAfterCompaction` | boolean |  | Deprecated compatibility key. | next read |
 | `agents.defaults.contextTokens` | integer |  |  | next read |
 | `agents.defaults.elevatedDefault` | `off` \| `on` \| `ask` \| `full` |  |  | next read |

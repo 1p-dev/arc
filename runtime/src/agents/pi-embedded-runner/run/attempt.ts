@@ -85,6 +85,7 @@ import {
   type PlayerOneCompactionRequest,
   type PlayerOneCompactionSafeSeamPause,
 } from "../../compaction-scheduler.js";
+import { compactionSummaryTokens, resolveCompactionSettings } from "../../compaction-settings.js";
 import {
   createCompactionWarningMonitor,
   emitCompactionWarning,
@@ -2240,6 +2241,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       ? getSessionEntry(resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }), params.sessionKey)
       : undefined;
     const sessionLoadedToolNames = (sessionStoreEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [];
+    // The session's compaction settings, read once for the whole attempt: the
+    // turn, the compactor and the compaction call all take them from here.
+    const compactionSettings = resolveCompactionSettings({
+      config: params.config,
+      sessionKey: params.sessionKey,
+      entry: sessionStoreEntry,
+    });
     const allowedToolNames = collectAllowedToolNames({
       tools: effectiveTools,
       clientTools,
@@ -2578,6 +2586,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           params.contextTokenBudget ?? params.model.contextWindow ?? params.model.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
         ),
       );
+      // The summary size the session's settings come to on this window: the
+      // size the compaction call asks for, and the summary in the boundary
+      // resolver's floor.
+      const compactionSummaryTargetTokens = /* secret-scan-ok -- token count */ compactionSummaryTokens(
+        compactionSettings.summary,
+        effectiveContextWindowTokens,
+      );
       const warningSessionKey = params.sessionKey?.trim();
       let compactionBoundaries: CompactionBoundaries | undefined;
       let estimatedImmutablePromptTokens = 0;
@@ -2637,6 +2652,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             authProfileId: params.authProfileId,
             sessionKey: params.sessionKey,
             runId: params.runId,
+            compactionSettings,
           });
       const resourceLoader = await createEmbeddedResourceLoader({
         agentId: sessionAgentId,
@@ -3897,17 +3913,18 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                     estimatedImmutablePromptTokens:
                       /* secret-scan-ok -- token count */ nextEstimatedImmutablePromptTokens,
                     compactionKeepRecentTokens,
-                    checkpointOutputAllowanceTokens:
-                      params.config?.agents?.defaults?.compaction?.checkpointOutputAllowanceTokens,
+                    // The session's summary size: a larger summary raises the
+                    // lowest trigger that still frees something.
+                    checkpointOutputAllowanceTokens: compactionSummaryTargetTokens, // secret-scan-ok -- token count
                   }
                 : {}),
-              compactionTriggerTokens:
-                /* secret-scan-ok -- token count */ managedCompactionSession
-                  ? params.config?.agents?.defaults?.compaction?.triggerTokens
-                  : undefined,
               // Safeguard mode disables Pi's reserve threshold. Player One observes
-              // only an explicit early trigger and the precise output guard.
-              // Explicit default mode keeps Pi-native reserve behavior.
+              // the precise output guard and the agent's own request. The session's
+              // trigger setting is not read here yet: the measured trigger that
+              // reads it (plan session-compaction-strategies, section 03) replaces
+              // the estimated one, so until then a managed session compacts when a
+              // request no longer fits. Explicit default mode keeps Pi-native
+              // reserve behavior.
               automaticCompactionEnabled: managedCompactionSession ? true : settingsManager.getCompactionEnabled(),
               openAIResponsesServerCompactionEnabled,
             });
@@ -3942,9 +3959,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             managedCompactionSession && !preflightImpossibleFitReason
               ? createPlayerOneCompactionScheduler({
                   boundaries,
-                  thresholdEnabled:
-                    params.config?.agents?.defaults?.compaction?.triggerTokens !== undefined &&
-                    !params.suppressPlayerOneCompaction,
+                  thresholdEnabled: false,
                 })
               : undefined;
 
@@ -4466,6 +4481,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                   requestParams,
                 }),
                 compaction: params.config?.agents?.defaults?.compaction,
+                summaryTargetTokens: compactionSummaryTargetTokens, // secret-scan-ok -- token count
                 reachableTool: (name) =>
                   allowedToolNames.has(name) || (allowedToolNames.has("tools_load") && loadableToolNames.has(name)),
                 turnTransport: compactionCacheCallTurnTransport,

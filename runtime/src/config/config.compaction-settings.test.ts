@@ -47,8 +47,9 @@ describe("config compaction settings", () => {
             compaction: {
               reserveTokens: 15_000,
               keepRecentTokens: 12_000,
-              triggerTokens: 70_000,
-              checkpointOutputAllowanceTokens: 6_000,
+              trigger: { percent: 80 },
+              summary: { tokens: 6_000 },
+              idle: { enabled: false, percent: 30 },
               reportOutputAllowanceTokens: 1_500,
               openaiServerCompaction: true,
               truncateAfterCompaction: true,
@@ -60,8 +61,9 @@ describe("config compaction settings", () => {
         const cfg = loadConfig();
         expect(cfg.agents?.defaults?.compaction?.reserveTokens).toBe(15_000);
         expect(cfg.agents?.defaults?.compaction?.keepRecentTokens).toBe(12_000);
-        expect(cfg.agents?.defaults?.compaction?.triggerTokens).toBe(70_000);
-        expect(cfg.agents?.defaults?.compaction?.checkpointOutputAllowanceTokens).toBe(6_000);
+        expect(cfg.agents?.defaults?.compaction?.trigger).toEqual({ percent: 80 });
+        expect(cfg.agents?.defaults?.compaction?.summary).toEqual({ tokens: 6_000 });
+        expect(cfg.agents?.defaults?.compaction?.idle).toEqual({ enabled: false, percent: 30 });
         expect(cfg.agents?.defaults?.compaction?.reportOutputAllowanceTokens).toBe(1_500);
         expect(cfg.agents?.defaults?.compaction?.openaiServerCompaction).toBe(true);
         expect(cfg.agents?.defaults?.compaction?.truncateAfterCompaction).toBe(true);
@@ -190,6 +192,28 @@ describe("config compaction settings", () => {
         expect(cfg.agents?.defaults?.compaction?.qualityGuard?.maxRetries).toBe(99);
       },
     );
+  });
+
+  it.each([
+    { name: "the trigger when full", compaction: { trigger: "full" } },
+    { name: "a summary as a share of the window", compaction: { summary: { percent: 30 } } },
+    { name: "idle with only its threshold", compaction: { idle: { percent: 60 } } },
+  ])("accepts $name", ({ compaction }) => {
+    expect(PlayerOneSchema.safeParse({ agents: { defaults: { compaction } } }).success).toBe(true);
+  });
+
+  it.each([
+    { name: "a trigger percentage of 0", compaction: { trigger: { percent: 0 } } },
+    { name: "a trigger percentage over 100", compaction: { trigger: { percent: 101 } } },
+    { name: "a trigger given as a bare number", compaction: { trigger: 50 } },
+    { name: "a fractional percentage", compaction: { trigger: { percent: 50.5 } } },
+    { name: "a summary over half the window", compaction: { summary: { percent: 51 } } },
+    { name: "a summary in both forms at once", compaction: { summary: { tokens: 1_000, percent: 10 } } },
+    { name: "a summary of no tokens", compaction: { summary: { tokens: 0 } } },
+    { name: "idle switched on by a string", compaction: { idle: { enabled: "yes" } } },
+    { name: "the removed triggerTokens", compaction: { triggerTokens: 70_000 } },
+  ])("refuses $name", ({ compaction }) => {
+    expect(PlayerOneSchema.safeParse({ agents: { defaults: { compaction } } }).success).toBe(false);
   });
 
   it("rejects report instructions above the bounded operator template limit", () => {

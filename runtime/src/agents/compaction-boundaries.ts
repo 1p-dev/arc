@@ -1,4 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { DEFAULT_COMPACTION_SUMMARY_TOKENS } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
 
@@ -6,7 +7,8 @@ export const COMPACTION_WARNING_LEAD_TOKENS = 5_000;
 export const WARNING_REARM_WINDOW_RATIO = 0.05;
 export const COMPACTOR_HEADROOM_TOKENS = 1_000;
 export const MINIMUM_REPLY_HEADROOM_TOKENS = 1_000;
-export const DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS = 10_000;
+/** The summary size the built-in default asks for, owned by the settings' shape. */
+export const DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS = DEFAULT_COMPACTION_SUMMARY_TOKENS; // secret-scan-ok -- token count
 export const MINIMUM_COMPACTION_SAVINGS_TOKENS = 1_000;
 
 export type CompactionBoundarySuppression = "openai_server";

@@ -1,10 +1,11 @@
 import type { ElevatedLevel, ReasoningLevel } from "../auto-reply/thinking.js";
+import type { CompactionSettings } from "../config/compaction-settings.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 
 /**
  * THE shared vocabulary for per-session setting changes (model / thinking /
- * fast / reasoning / elevated), used by every writer — the sessions.patch RPC,
+ * fast / reasoning / elevated / compaction), used by every writer — the sessions.patch RPC,
  * the agent-RPC sessionOverrides bag, and the slash-directive handlers — so a
  * change behaves identically no matter which surface made it: same
  * agent-facing system events, same delta shape for observers.
@@ -15,7 +16,15 @@ export type SessionSettingsDelta = {
   fastMode?: { from?: boolean; to?: boolean };
   reasoningLevel?: { from?: string; to?: string };
   elevatedLevel?: { from?: string; to?: string };
+  /** The session's own compaction settings; undefined means it sets none and every field takes the default. */
+  compaction?: { from?: CompactionSettings; to?: CompactionSettings };
 };
+
+/** The session's own compaction settings in a fixed field order, so two equal records compare equal. */
+const compactionLabel = (settings: CompactionSettings | undefined): string | undefined =>
+  settings
+    ? JSON.stringify([settings.trigger, settings.summary, settings.idle?.enabled, settings.idle?.percent])
+    : undefined;
 
 const modelLabel = (entry: SessionEntry | undefined): string | undefined => {
   const provider = entry?.providerOverride?.trim();
@@ -51,6 +60,9 @@ export function diffSessionSettings(
   }
   if (before?.elevatedLevel !== after.elevatedLevel) {
     delta.elevatedLevel = { from: before?.elevatedLevel, to: after.elevatedLevel };
+  }
+  if (compactionLabel(before?.compaction) !== compactionLabel(after.compaction)) {
+    delta.compaction = { from: before?.compaction, to: after.compaction };
   }
   return Object.keys(delta).length > 0 ? delta : undefined;
 }
@@ -89,6 +101,37 @@ export const formatElevatedEvent = (level: ElevatedLevel) => {
     return "Elevated ASK — exec runs on host; approvals may still apply.";
   }
   return "Elevated OFF — exec stays in sandbox.";
+};
+
+/**
+ * What the session's own compaction settings now are. A field the session does
+ * not set reads as the default, since its value is the configuration's and can
+ * move without this session changing. They apply from the next run.
+ */
+export const formatCompactionSettingsEvent = (
+  settings: CompactionSettings | undefined,
+  initiatedBy?: SessionSettingsOrigin,
+) => {
+  const by = initiatedBy === "agent" ? " by the agent" : "";
+  if (!settings) {
+    return `Compaction settings reset to the defaults${by}.`;
+  }
+  const trigger =
+    settings.trigger === undefined
+      ? "trigger default"
+      : settings.trigger === "full"
+        ? "trigger when full"
+        : `trigger at ${settings.trigger.percent}%`;
+  const summary =
+    settings.summary === undefined
+      ? "summary default"
+      : "tokens" in settings.summary
+        ? `summary ${settings.summary.tokens.toLocaleString("en-US")} tokens`
+        : `summary ${settings.summary.percent}% of the window`;
+  const idleState =
+    settings.idle?.enabled === undefined ? "idle default" : settings.idle.enabled ? "idle on" : "idle off";
+  const idle = settings.idle?.percent === undefined ? idleState : `${idleState} at ${settings.idle.percent}%`;
+  return `Compaction settings changed${by}: ${trigger}, ${summary}, ${idle}. They apply from the next run.`;
 };
 
 export const formatReasoningEvent = (level: ReasoningLevel) => {
@@ -156,5 +199,11 @@ export function announceSessionSettingsChange(params: {
         : formatElevatedEvent(delta.elevatedLevel.to as ElevatedLevel),
       { sessionKey, contextKey: "mode:elevated" },
     );
+  }
+  if (delta.compaction) {
+    enqueueSystemEvent(formatCompactionSettingsEvent(delta.compaction.to, initiatedBy), {
+      sessionKey,
+      contextKey: "mode:compaction",
+    });
   }
 }

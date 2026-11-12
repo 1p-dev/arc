@@ -1725,6 +1725,33 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
+  test("sessions.patch sets a chat's compaction settings and sessions.reset keeps them", async () => {
+    await createSessionStoreDir();
+    await writeSessionStore({
+      entries: { main: { sessionId: "sess-compaction-main", updatedAt: Date.now() } },
+    });
+
+    const { ws } = await openClient();
+    const refused = await rpcReq(ws, "sessions.patch", { key: "main", compaction: { trigger: { percent: 0 } } });
+    expect(refused.ok).toBe(false);
+
+    const patched = await rpcReq<{ ok: true; entry: { compaction?: unknown } }>(ws, "sessions.patch", {
+      key: "main",
+      compaction: { trigger: { percent: 50 }, summary: { percent: 20 } },
+    });
+    expect(patched.ok).toBe(true);
+    expect(patched.payload?.entry.compaction).toEqual({ trigger: { percent: 50 }, summary: { percent: 20 } });
+
+    const reset = await rpcReq<{ ok: true; entry: { sessionId: string; compaction?: unknown } }>(ws, "sessions.reset", {
+      key: "main",
+    });
+    expect(reset.ok).toBe(true);
+    expect(reset.payload?.entry.compaction).toEqual({ trigger: { percent: 50 }, summary: { percent: 20 } });
+    expect(reset.payload?.entry.sessionId).not.toBe("sess-compaction-main");
+
+    ws.close();
+  });
+
   test("sessions.preview resolves legacy mixed-case main alias with custom mainKey", async () => {
     const { dir, storePath } = await createSessionStoreDir();
     testState.agentsConfig = { list: [{ id: "ops", default: true }] };

@@ -1,4 +1,9 @@
 import type { ChannelId } from "../channels/plugins/types.js";
+import type {
+  CompactionIdleSetting,
+  CompactionSummarySetting,
+  CompactionTriggerSetting,
+} from "./compaction-settings.js";
 import type { AgentModelConfig, AgentSandboxConfig } from "./types.agents-shared.js";
 import type {
   BlockStreamingChunkConfig,
@@ -337,10 +342,12 @@ export type AgentCompactionConfig = {
   reserveTokens?: number;
   /** Pi keepRecentTokens budget used for cut-point selection. */
   keepRecentTokens?: number;
-  /** Optional Player One trigger override, raised when needed to preserve a useful compaction prefix. */
-  triggerTokens?: number;
-  /** Soft output token target for the durable checkpoint artifact. */
-  checkpointOutputAllowanceTokens?: number;
+  /** When a session compacts, unless its own settings say otherwise (compaction-settings.ts). Default: 95%. */
+  trigger?: CompactionTriggerSetting;
+  /** The size the summary is asked to be, unless a session's own settings say otherwise. Default: 10,000 tokens. */
+  summary?: CompactionSummarySetting;
+  /** Whether a session compacts while idle, unless its own settings say otherwise. Default: on at 40% for a chat the operator uses directly. */
+  idle?: CompactionIdleSetting;
   /** Soft output token target for the searchable compaction history artifact. */
   reportOutputAllowanceTokens?: number;
   /** Operator-owned content template for compaction history. Platform framing and citations remain fixed. */

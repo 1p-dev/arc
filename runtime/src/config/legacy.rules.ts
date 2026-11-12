@@ -58,6 +58,16 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     message: "agents.defaults.contextPruning was removed and is stripped automatically on load.",
   },
   {
+    path: ["agents", "defaults", "compaction", "checkpointOutputAllowanceTokens"],
+    message:
+      "agents.defaults.compaction.checkpointOutputAllowanceTokens moved to agents.defaults.compaction.summary.tokens (auto-migrated on load).",
+  },
+  {
+    path: ["agents", "defaults", "compaction", "triggerTokens"],
+    message:
+      "agents.defaults.compaction.triggerTokens was removed and is stripped automatically on load; agents.defaults.compaction.trigger takes a percentage instead.",
+  },
+  {
     path: ["agents", "defaults", "memorySearch"],
     message:
       "agents.defaults.memorySearch.remote.apiKey, baseUrl and headers were retired (a remote provider embeds on its connection, and Ollama on models.providers.ollama) and are removed automatically on load.",
