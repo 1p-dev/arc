@@ -37,17 +37,54 @@ type GoogleInlineDataPart = {
   data?: string;
 };
 
+type GoogleResponsePart = {
+  text?: string;
+  thought?: boolean;
+  inlineData?: GoogleInlineDataPart;
+  inline_data?: GoogleInlineDataPart;
+};
+
 type GoogleGenerateImageResponse = {
   candidates?: Array<{
+    finishReason?: string;
     content?: {
-      parts?: Array<{
-        text?: string;
-        inlineData?: GoogleInlineDataPart;
-        inline_data?: GoogleInlineDataPart;
-      }>;
+      parts?: GoogleResponsePart[];
     };
   }>;
+  promptFeedback?: { blockReason?: string };
 };
+
+/**
+ * Why a successful reply held no image, in Google's own terms: each candidate's finish reason, a prompt block, the
+ * kinds of part that came back, and the start of any text the model wrote instead. A reply with no image is otherwise
+ * indistinguishable from a parser fault (mai, deploy 27, on Nano Banana 2.1).
+ */
+function describeMissingImage(payload: GoogleGenerateImageResponse): string {
+  const candidates = payload.candidates ?? [];
+  const parts = candidates.flatMap((candidate) => candidate.content?.parts ?? []);
+  const kinds = parts.map((part) =>
+    part.inlineData || part.inline_data
+      ? "image"
+      : typeof part.text === "string"
+        ? part.thought
+          ? "thought"
+          : "text"
+        : "other",
+  );
+  const text = parts
+    .filter((part) => typeof part.text === "string" && !part.thought)
+    .map((part) => part.text?.trim())
+    .filter(Boolean)
+    .join(" ");
+  const details = [
+    `${candidates.length} candidate${candidates.length === 1 ? "" : "s"}`,
+    ...(payload.promptFeedback?.blockReason ? [`prompt blocked: ${payload.promptFeedback.blockReason}`] : []),
+    `finishReason ${candidates.map((candidate) => candidate.finishReason ?? "none").join(", ") || "none"}`,
+    `parts: ${kinds.join(", ") || "none"}`,
+    ...(text ? [`text: ${JSON.stringify(text.length > 200 ? `${text.slice(0, 200)}...` : text)}`] : []),
+  ];
+  return details.join("; ");
+}
 
 function resolveGoogleBaseUrl(cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"]): string {
   const direct = cfg?.models?.providers?.google?.baseUrl?.trim();
@@ -214,7 +251,9 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
           .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
         if (images.length === 0) {
-          throw new Error("Google image generation response missing image data");
+          throw new Error(
+            `Google image generation response missing image data (${model}: ${describeMissingImage(payload)})`,
+          );
         }
 
         return {

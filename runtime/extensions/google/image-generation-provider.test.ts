@@ -274,4 +274,92 @@ describe("Google image-generation provider", () => {
     const provider = buildGoogleImageGenerationProvider();
     expect(provider.capabilities.geometryByModel?.[narrowed.id]).toEqual(narrowed.row.imageGeometry);
   });
+
+  /** A JPEG of `bytes` bytes: a real start-of-image marker, then filler. */
+  const jpegOf = (bytes: number) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(bytes - 4, 7)]);
+
+  it("reads Nano Banana 2.1's image after its text part, through signatures of the size Google sends", async () => {
+    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
+      apiKey: "google-test-key", // secret-scan-ok: a fixture, not a key
+      source: "env",
+      mode: "api-key",
+    });
+    // The reply mai's probe recorded for gemini-nano-banana-2.1 on generateContent (2026-11-12, call A): a text part
+    // and then the image, each carrying a thought signature, at the sizes Google sent (about 2.5 M characters in all).
+    const image = jpegOf(439_661);
+    const body = JSON.stringify({
+      candidates: [
+        {
+          finishReason: "STOP",
+          content: {
+            role: "model",
+            parts: [
+              { text: "Here is a small red bicycle against a white wall.", thoughtSignature: "s".repeat(769_680) },
+              {
+                inlineData: { mimeType: "image/jpeg", data: image.toString("base64") },
+                thoughtSignature: "t".repeat(1_199_100),
+              },
+            ],
+          },
+        },
+      ],
+      usageMetadata: { thoughtsTokenCount: 959 },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(body, { status: 200, headers: { "Content-Type": "application/json" } })),
+    );
+
+    const result = await buildGoogleImageGenerationProvider().generateImage({
+      provider: "google",
+      model: "gemini-nano-banana-2.1",
+      prompt: "A small red bicycle leaning against a white wall, flat illustration.",
+      cfg: {},
+    });
+
+    expect(result.model).toBe("gemini-nano-banana-2.1");
+    expect(result.images).toHaveLength(1);
+    expect(result.images[0]).toMatchObject({ mimeType: "image/jpeg", fileName: "image-1.jpg" });
+    expect(result.images[0]?.buffer.equals(image)).toBe(true);
+  });
+
+  it("says why a successful reply held no image: finish reason, part kinds and the text written instead", async () => {
+    vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockResolvedValue({
+      apiKey: "google-test-key", // secret-scan-ok: a fixture, not a key
+      source: "env",
+      mode: "api-key",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                finishReason: "STOP",
+                content: {
+                  parts: [
+                    { text: "Planning the layout.", thought: true },
+                    { text: "I can describe the scene, but which colour should the bicycle be?" },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    await expect(
+      buildGoogleImageGenerationProvider().generateImage({
+        provider: "google",
+        model: "gemini-nano-banana-2.1",
+        prompt: "a bicycle",
+        cfg: {},
+      }),
+    ).rejects.toThrow(
+      'Google image generation response missing image data (gemini-nano-banana-2.1: 1 candidate; finishReason STOP; parts: thought, text; text: "I can describe the scene, but which colour should the bicycle be?")',
+    );
+  });
 });
