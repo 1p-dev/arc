@@ -2,9 +2,9 @@
 
 This page explains how [Back up and move your data](https://docs.1p.dev/guides/backups/) works, and how the Backups page fits into [your installation](https://docs.1p.dev/parts/your-installation/).
 
-Backups are page-first by design: the operator drives every export, move, import and Go live at Admin > Backups (`/admin/backups`), behind their password. Agents explain, diagnose and link, through the `backup-router` skill and the read-only `backup_status` tool (Agent skills and the status tool, below).
+Backups are page-first by design: the operator drives every export, move, full restore and Go live at Admin > Backups (`/admin/backups`), behind their password. Agents explain, diagnose and link, through the `backup-router` skill and the read-only `backup_status` tool (Agent skills and the status tool, below). The one step an agent may take is an import of chats from another assistant, or of an archive the page exported, and nothing of it is applied until the operator presses the confirm card the agent was handed (Agent import, below).
 
-Two separate systems carry the name, and neither reads the other's archives. The Backups page (`runtime/src/backup/`) exports selected product objects as multi-part zip archives, to move a project between installations. The `1p backup` CLI writes one `tar.gz` snapshot of an installation's own state, and is covered at the end.
+Two separate systems carry the name, and neither reads the other's archives. The Backups page (`runtime/src/backup/`) exports selected product objects as multi-part zip archives, to move a project between installations. The `1p backup` CLI writes one `tar.gz` snapshot of an installation's own state, and is covered near the end. A third copy is neither: the copy of a database a store takes before it migrates its schema, which nobody asks for (Copies before a schema migration, below).
 
 ## The page
 
@@ -156,6 +156,36 @@ A backup that carries the `instance` entity is a full restore, allowed only into
 - **Reconcile** (`restore-reconcile.ts`): after boot, the outcome is recorded on the import and in the audit log, Fold is re-attached to restored Workspaces that were bound at the source and to restored Memory Spaces, and a full chat search reindex starts.
 - **Arrive paused, then Go live** (`restore-hold.ts`, `restore-golive.ts`): channel accounts (staged config), webhooks (staged rows), phone lines (`held_at` in the staged phone-lines store; a held line is refused on `/v1/chat/completions`), scheduled tasks and flow triggers (their appliers) arrive disabled. The hold record lists exactly what was enabled at the source, and `backup.import.golive` enables those.
 
+## Agent import
+
+An agent can bring things in, and nothing more: conversations exported from another assistant (ChatGPT, Claude or any other), or a backup the page exported that the operator dropped into a workspace. The tools put an agent in front of the page's own import (`runtime/src/backup/agent-tools/`; the plan is [private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md](https://github.com/example-org/private-repo/blob/main/1p/plans/backup-restore/sections/04-agent-import-export.md)). From staging on it is that import: the same staging, preview, planner and background apply, so an import an agent starts is shown on the Restore tab like any other, at the `link` each result carries. Exporting from a chat is a later phase, and there is no tool to cancel an import yet; the operator cancels it on the page.
+
+| Tool | What it does |
+|---|---|
+| `import_conversations` | Reads the conversation files in one workspace folder, packs them into a standard chat archive, stages it and previews it. Reports each file `packed`, `refused` with what is wrong, or packed with files `leftOut` |
+| `import_archive` | Stages every part of a backup the page exported (`export-...-part-NNN.zip`, and its manifest when there is one) from a workspace, and previews it. An encrypted backup waits for the operator to unlock it on the page |
+| `import_plan` | Builds the plan an apply would carry out: counts by kind, the projects it creates and its warnings. Changes nothing |
+| `import_apply` | Without `confirmation`, returns the confirm card. With the `uiId` of the card the operator answered, starts the apply |
+
+The four are owner-only, in `TOOLS_IMPORT_EXPORT`, which is spread into `TOOLS_ANY_ACTIVE`, so any active agent may load them, through the `import-export` toolset among other ways. The toolset adds `backup_status`, which only main holds (`TOOLS_MANAGEMENT`), so it is reported unavailable to any other agent. Registering them loads none of the import engine: that arrives through `import-tools.runtime.ts` on a tool's first call. The `import-export` skill (`runtime/assets/skills/import-export/SKILL.md`, linked from `backup-router`) carries the rest of the road: agreeing with the operator which chats go into which project before anything is written, converting the common exports, and the card.
+
+### The conversation file
+
+An agent converts an export of any kind into one JSON file per conversation, and that file is the whole of its half: the manifest, checksums, bundles and transcript stay with the code that owns them (`runtime/src/backup/conversations/`). The file is `format: "player-one-conversation"`, `version: 1`, checked by a TypeBox schema that refuses an unknown key (`conversation-file.ts`): `source` and `sourceId`, an optional `title` and `createdAt`, the `projectId` of a live project, an optional `agentId` (`main` when it is absent) and `messages`, each a `user` or `assistant` message with its `text`, an optional `at`, the `model` as the source named it, and `files` relative to the file's own folder.
+
+- **Bounds.** 32 MiB a file, 20,000 messages, a million characters a message, 32 files a message and 100 MiB a file it brings in. One import takes 500 conversation files, and a folder with more answers `truncated`.
+- **Refused, with the JSON path of each problem:** a project that is not here, an agent that is not here or is not a member of the project, a file path that leaves the folder, and a `sourceId` that appears twice in one import. The other files are still packed. A file a conversation names that is missing, a link or too large is left out and reported, and the chat still imports.
+- **The name.** An imported chat's key is `agent:<agentId>:aa:<uuid>`, the uuid a v5 hash of the source and its id (`conversation-key.ts`): a web chat's shape, so it carries on as a web chat, and the same export imported twice names the same chats. A chat that is already here is never overwritten (`apply-chats.ts` refuses it), so a second import plans those chats as kept.
+- **The transcript** (`conversation-transcript.ts`) starts with a `chat-import` system entry, runtime-written so a forged one is refused, and kept when the chat is remembered elsewhere (memory policy `keep`), saying which product the chat came from and that the replies before it were that product's. A user message's files become its attachments; an assistant reply's files are linked from its text. Each file is stored in the project's default workspace. Imported text is defused of the attachment manifest marker (`<chat-attachments>`), file names included, because a forged manifest would name any workspace file on the instance. The web UI has no view of the `chat-import` entry yet.
+
+### The confirm card
+
+Nothing is applied without the operator's press. `import_apply` without `confirmation` builds the card from the plan itself (`import-confirm-card.ts`): its title, summary, labels and data (`importId` and `planDigest`) are the tool's words, not the agent's, because a summary the agent wrote could make a misleading card authorise an archive that restores agents and skills. The agent shows it with `ui_show` exactly as given and ends its turn, and the operator's language is the agent's to speak in its own message beside it. A tool cannot store a card itself, because cards are rebuilt from the `ui_show` calls in the transcript and such a card would vanish.
+
+The second call checks the stored card (`checkImportConfirmation`): the same chat, by canonical session key; the same title, summary, final actions and components, after putting the expected card through the normaliser `ui_show` applies (`validateCardStructure`), since a stored card is normalised; the same import and plan digest; and an answered state. A refusal says which: `unknown_card`, `other_chat`, `not_this_card`, `not_this_plan` or `not_answered`.
+
+Three rules differ from the page. A missing `agent:` dependency that is live here under the same id is mapped to it (`mappedToLiveAgents` in the plan; only agents, since mapping every type would bind a crafted archive to live workspaces and the rest), and an explicit `entityIdMap` entry wins. Whether secrets come in is read from the staged master manifest's `flags`, not from the preview summary, which a hand-made archive could word differently, and an archive that says it carries secrets but is not encrypted is refused, since the page encrypts every backup with secrets. And the apply runs only on an import that is `previewed`, with `missingDeps: "abort"`, so a blocking warning stops it.
+
 ## Audit log and retention
 
 Every step writes to an append-only `backup_audit` table through `writeAudit` (`runtime/src/backup/audit.ts`): `export.start`, `export.ready`, `export.failed`, `export.download`, `export.delete`, `export.expired`, `import.upload`, `import.staged`, `import.preview`, `import.apply`, `import.cancel`, `import.needs_attention`, `import.failed`, and for a full restore `import.restart` and `import.golive`. Each row holds a timestamp, actor, action, target id and a JSON details blob, rendered by the Log tab (`/admin/backups/log`), paged, with a Details link.
@@ -173,13 +203,38 @@ Export parts live under `backups/exports/<exportId>` in the runtime's orchestrat
 
 `create` resolves its plan from disk through the path resolver, deduplicating assets so a workspace already inside the state directory (`~/.1p` on a fresh install) is not archived twice. `verify` checks the archive structure and its embedded manifest, including a path-traversal check on every asset path.
 
+## Copies before a schema migration
+
+A release is never rolled back by running an older image (operator ruling, 2026-11-11), so a migration that goes wrong is recovered from a copy and from nothing else. Each store therefore copies its database before it applies a schema step, and a store that cannot make the copy does not migrate. `runtime/src/player-one-db/pre-migration-copy.ts` takes the copy, names it and keeps three; 1p.db calls it from its open in `player-one-db/database.ts`, and the other six through one call in each store's open (`player-one-db/store-pre-migration-copy.ts`).
+
+| Database | Its schema number is read from |
+|---|---|
+| `1p.db` | `player_one_meta`, or an older build's `easy_meta` |
+| `journal.db` | `PRAGMA user_version`, where 0 is a new file |
+| `sessions.db`, `phone-lines.db`, `providers.db`, `routing.db` | the `schema_version` row of `sessions_meta`, `phone_lines_settings`, `providers_settings` and `routing_settings` |
+| `vault.db` | the `schema_version` row of `vault_metadata` |
+
+- **When.** In the store's first open, before any pragma that writes and before the migration, when the number the file records is below the build's. A new file (no number, or no settings table yet), a current one and `:memory:` are never copied. A number that cannot be read counts as behind, because the migration is about to stamp over it, and so does a settings table with no row. A schema step that does not move the number takes no copy. 1p.db is first opened while the gateway's modules are still loading, before any boot step could await anything, which is why the copy is in the open and synchronous (`createSqliteSnapshotSync`): it stops the event loop for as long as the copy takes, once per schema change, and a lazily opened store such as `sessions.db` may take its copy while the gateway is serving.
+- **Where.** `<stateDir>/config-backups/<database>.pre-v<schema>-<UTC time>`, for example `1p.db.pre-v60-2026-11-11T13-05-29-175Z`, where the number is the schema the store is about to migrate to. The six stores write into the `config-backups` folder beside their own file, which is the state directory's, so a store opened on another state directory's file never pushes out this one's copies. The folder is protected from agents' file tools (`infra/agent-protected-path.ts`) and left behind by a full backup (`leave` in `backup/census.ts`), since a copy holds everything the database does. The copy is consistent and passes an integrity check, the folder is made 0700 and the copy is 600 from its first byte, and it is written under `<database>.pre-migration.partial` and renamed when whole, so a file with a copy's name is always a finished one.
+- **How many.** Three per database (`PRE_MIGRATION_COPIES_KEPT`), ordered by the time in the name. The copy just taken always stays; of the rest, a schema's later copies go before any schema's first copy. A migration that fails on every start is copied on every start, and its steps commit one by one with the number written last, so only the first copy for a schema is sure to hold the database as the older build left it: after any number of failed starts the folder holds that copy and the two newest.
+- **The log.** One info line per copy, `[db] evt=db-pre-migration-copy db=<name> from=<N-1> to=<N> path=... bytes=... ms=... removed=<n>`, where `ms` is how long the thread stood still.
+
+A copy that cannot be made (no space, no permission) leaves the database unchanged, and what follows depends on the store:
+
+- **1p.db stops the boot.** The open throws `PreMigrationCopyError`, closes the connection and remembers the failure, so every later open in the process throws the same error without trying again, and a caller at module load that swallows it cannot get a half-open store. `startOwnedGatewayServer` (`gateway/server.impl.ts`) opens 1p.db as its first act and does not catch, so the gateway exits with `Gateway failed to start: PreMigrationCopyError: ...`. Under a supervisor that is a restart loop with the same error until the cause is fixed. A boot that finishes a staged restore opens 1p.db through the same open.
+- **The other six do not.** The store does not migrate and carries on as its own failed open does: the providers, routing, phone lines and sessions stores fail open and log it once, the journal reports itself unavailable, and the vault's constructor throws to its caller. None of them is opened by the boot. A failed copy is refused again without a new attempt for 60 seconds (`STORE_COPY_RETRY_AFTER_MS`, per file), because the journal and the vault open again on every call that needs them and each attempt stops the event loop.
+
+`vault.db` is copied as it is: its secret versions are encrypted column by column under a key kept elsewhere (`keyring.json`), so the copy holds the same ciphertext and nothing is decrypted. An item deleted after the copy was taken is still in the copy, encrypted, until the copy rotates out.
+
+Not copied: `orchestration.db` and `usage.db`, which record no schema number to compare, and `resource-monitor/history.db`, which holds at most 30 days of samples. Two processes opening the same older file at once (a CLI command beside the gateway on the first start after an upgrade) share one `.partial` name, so one of them can fail its copy; for 1p.db that stops that process. No tool or method restores a copy: putting one back in place of its database is done by hand, with the installation stopped.
+
 ## The RPC surface
 
 The page's methods are registered by `registerBackupGatewayMethods` in `runtime/src/backup/gateway.ts`: `backup.export.start`, `backup.export.estimate`, `backup.export.estimate.release`, `backup.export.status`, `backup.export.delete`, `backup.export.rerun`, `backup.import.create`, `backup.import.unlock`, `backup.import.status`, `backup.import.preview`, `backup.import.plan`, `backup.import.apply`, `backup.import.golive`, `backup.import.cancel`; the paged lists in `runtime/src/backup/gateway-paging.ts`: `backup.export.candidates`, `backup.export.counts`, `backup.export.list` (with the kind and the "..." section filtered on the server), `backup.export.notes` (what a finished export left out and flagged), `backup.audit.list` and `backup.import.items`, each `{ cursor, limit }` in and `{ items, nextCursor, total }` out; and the move's seven, registered by `registerBackupMoveGatewayMethods` (`runtime/src/backup/move/gateway.ts`): `backup.move.availability`, `backup.move.issue`, `backup.move.revoke`, `backup.move.status`, `backup.pull.start`, `backup.pull.confirm`, `backup.pull.status`. `backup.export.start` takes `exclude` for server-side select all. Every method that writes (export start, delete and rerun; import create, unlock, preview, apply, Go live and cancel; the move's issue, revoke, start and confirm) needs `operator.admin`, because a backup can carry every secret and a restore replaces the stores. The shapes of the new and changed ones are in `runtime/src/backup/full-contracts.ts`. Parameters and responses are on the reference page.
 
 ## Agent skills and the status tool
 
-One searchable router and three children carry what an agent needs, and none of them lets an agent move data or secrets:
+One searchable router and three children carry what an agent needs, and none of them lets an agent move data or secrets; importing is the `import-export` skill's, which `backup-router` sends an agent to (Agent import, above):
 
 | Skill | Where | Holds |
 |---|---|---|
