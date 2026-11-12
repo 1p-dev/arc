@@ -1226,7 +1226,6 @@ describe("gateway server sessions", () => {
         "sessions.patch",
         "sessions.reset",
         "sessions.delete",
-        "sessions.compact",
       ]),
     );
 
@@ -1472,40 +1471,6 @@ describe("gateway server sessions", () => {
     expect(mainAfterModelPatch?.modelProvider).toBe("openai");
     expect(mainAfterModelPatch?.model).toBe("gpt-test-a");
     expect(loadSessionStore(storePath, "test")["agent:main:main"]?.lastCallOutputTokens).toBe(5);
-    const chatTimestamp = new Date(now).toISOString();
-    importChats([
-      {
-        sessionKey: "agent:main:main",
-        sessionId: "sess-main",
-        agentId: "main",
-        lastTurnPromptTokens: 1,
-        createdAt: chatTimestamp,
-        updatedAt: chatTimestamp,
-      },
-    ]);
-
-    const compacted = await rpcReq<{ ok: true; compacted: boolean }>(ws, "sessions.compact", {
-      key: "agent:main:main",
-      maxLines: 3,
-    });
-    expect(compacted.ok).toBe(true);
-    expect(compacted.payload?.compacted).toBe(true);
-    const compactedLines = (await fs.readFile(path.join(dir, "sess-main.jsonl"), "utf-8"))
-      .split(/\r?\n/)
-      .filter((l) => l.trim().length > 0);
-    expect(compactedLines).toHaveLength(3);
-    const filesAfterCompact = await fs.readdir(dir);
-    expect(filesAfterCompact.some((f) => f.startsWith("sess-main.jsonl.bak."))).toBe(true);
-    const entryAfterCompact = loadSessionStore(storePath, "test")["agent:main:main"];
-    // A compaction like any other: context_search tells a session how to read
-    // its results again after one, from this count.
-    expect(entryAfterCompact?.compactionCount).toBe(1);
-    expect(entryAfterCompact?.inputTokens).toBe(15);
-    expect(entryAfterCompact?.outputTokens).toBeUndefined();
-    expect(entryAfterCompact?.lastCallOutputTokens).toBeUndefined();
-    expect(entryAfterCompact?.totalTokens).toBeUndefined();
-    expect(entryAfterCompact?.totalTokensFresh).toBe(false);
-    expect(getChat("agent:main:main")?.lastTurnPromptTokens).toBe(15);
 
     const internal = await openInternalClient();
     const deleted = await rpcReq<{ ok: true; deleted: boolean }>(internal.ws, "sessions.delete", {
@@ -1834,19 +1799,6 @@ describe("gateway server sessions", () => {
     store = await readStore();
     expect(Object.keys(store).toSorted()).toEqual(["agent:ops:work"]);
     expect(store["agent:ops:work"]?.thinkingLevel).toBe("medium");
-
-    await writeRawStore({
-      ...store,
-      "agent:ops:MAIN": { ...store["agent:ops:work"] },
-    });
-    const compacted = await rpcReq<{ ok: true; compacted: boolean }>(ws, "sessions.compact", {
-      key: "main",
-      maxLines: 3,
-    });
-    expect(compacted.ok).toBe(true);
-    expect(compacted.payload?.compacted).toBe(true);
-    store = await readStore();
-    expect(Object.keys(store).toSorted()).toEqual(["agent:ops:work"]);
 
     await writeRawStore({
       ...store,

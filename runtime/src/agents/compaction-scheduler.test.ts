@@ -177,6 +177,28 @@ describe("createPlayerOneCompactionScheduler", () => {
     expect(server.requestImmediateCompaction("agent_requested")).toBeUndefined();
   });
 
+  it("holds the operator's request to the next seam, and joins it to one already pending", () => {
+    const onTrigger = vi.fn();
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries, onTrigger });
+
+    expect(scheduler.requestImmediateCompaction("user_requested")).toMatchObject({ cause: "user_requested" });
+    expect(scheduler.observeProjectedInputTokens(1_000)).toMatchObject({ cause: "user_requested" });
+    // "Compact now" while the agent's own request is pending is one compaction.
+    expect(scheduler.requestImmediateCompaction("agent_requested")?.cause).toBe("user_requested");
+    expect(onTrigger).toHaveBeenCalledOnce();
+
+    const asked = createPlayerOneCompactionScheduler({ boundaries });
+    asked.requestImmediateCompaction("agent_requested");
+    expect(asked.requestImmediateCompaction("user_requested")?.cause).toBe("agent_requested");
+  });
+
+  it("resumes the turn the operator's compaction paused, whatever became of it", () => {
+    const gate = createPlayerOneCompactionContinuationGate();
+    expect(gate.resolvePausedCompaction({ ok: false, compacted: false, cause: "user_requested" })).toEqual({
+      action: "resume_after_compaction",
+    });
+  });
+
   it("pauses before the next provider subcall after a post-call crossing", () => {
     const scheduler = createPlayerOneCompactionScheduler({ boundaries, thresholdEnabled: true });
 

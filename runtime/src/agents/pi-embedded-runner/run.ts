@@ -49,7 +49,7 @@ import {
 import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
-import { createPlayerOneCompactionContinuationGate } from "../compaction-scheduler.js";
+import { createPlayerOneCompactionContinuationGate, isAskedCompactionCause } from "../compaction-scheduler.js";
 import { recordCompactionEdge } from "../compaction-service.js";
 import { emitCompactionActivity } from "../compaction-status.js";
 import { describeUnknownOverflowShape, detectContextOverflow } from "../context-overflow-detection.js";
@@ -2558,10 +2558,11 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   (attempt.playerOneCompactionPaused || lastAssistant?.stopReason !== "error")
                 ) {
                   const request = attempt.playerOneCompactionRequest;
-                  const agentRequested = request.cause === "agent_requested";
-                  // The output floor and the agent's own request compact now,
+                  // Asked for by the agent or by the operator while the turn ran.
+                  const askedFor = isAskedCompactionCause(request.cause);
+                  // The output floor and an asked-for compaction compact now,
                   // below any threshold, as a manual /compact does.
-                  const forcedCompaction = request.cause === "output_allowance_exhausted" || agentRequested;
+                  const forcedCompaction = request.cause === "output_allowance_exhausted" || askedFor;
                   const localCompactionDiagId = createCompactionDiagId();
                   const localRuntimeContext = {
                     ...buildEmbeddedCompactionRuntimeContext({
@@ -2593,7 +2594,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     trigger: "local_player_one",
                     mechanism: request.mechanism,
                     // Recorded on the episode's `requested` entry (compaction-status.ts).
-                    ...(agentRequested ? { requestSource: "agent" as const } : {}),
+                    ...(askedFor
+                      ? { requestSource: request.cause === "user_requested" ? ("user" as const) : ("agent" as const) }
+                      : {}),
                     ...(request.projectedInputTokens !== undefined
                       ? { currentTokenCount: request.projectedInputTokens }
                       : {}),

@@ -3,15 +3,31 @@ import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } f
 
 /**
  * Why a compaction is pending. `agent_requested` is the session's own agent
- * asking, through `oc_subagents` action `compact` (run/agent-compaction-seam.ts):
- * held until the next safe seam like the output floor, and never a reason to
- * end the turn, whatever the compaction's outcome.
+ * asking, through `oc_subagents` action `compact`, and `user_requested` the
+ * operator asking while the turn runs ("Compact now" or `/compact`, through
+ * agents/compaction-request.ts); both come in through
+ * run/agent-compaction-seam.ts. Each is held until the next safe seam like the
+ * output floor, and is never a reason to end the turn, whatever the
+ * compaction's outcome.
  */
-export type PlayerOneCompactionRequestCause = "estimated_threshold" | "output_allowance_exhausted" | "agent_requested";
+export type PlayerOneCompactionRequestCause =
+  | "estimated_threshold"
+  | "output_allowance_exhausted"
+  | "agent_requested"
+  | "user_requested";
+
+/** The causes someone asked for, the agent or the operator, as against those the runtime decided. */
+export type AskedCompactionCause = Extract<PlayerOneCompactionRequestCause, "agent_requested" | "user_requested">;
+
+export function isAskedCompactionCause(
+  cause: PlayerOneCompactionRequestCause | undefined,
+): cause is AskedCompactionCause {
+  return cause === "agent_requested" || cause === "user_requested";
+}
 
 /** Causes that stay pending until the seam, whatever the next size observation says. */
 function isHeldCause(cause: PlayerOneCompactionRequestCause | undefined): boolean {
-  return cause === "output_allowance_exhausted" || cause === "agent_requested";
+  return cause === "output_allowance_exhausted" || isAskedCompactionCause(cause);
 }
 
 export type PlayerOneCompactionRequest = {
@@ -57,10 +73,10 @@ export function createPlayerOneCompactionContinuationGate(): PlayerOneCompaction
 
   return {
     resolvePausedCompaction(result) {
-      // An agent's own request is optional: whatever became of it (compacted,
+      // An asked-for compaction is optional: whatever became of it (compacted,
       // nothing to reduce, failed), the turn it paused goes on. The durable
       // status entry tells the model the outcome.
-      if ((result.ok && result.compacted) || result.cause === "agent_requested") {
+      if ((result.ok && result.compacted) || isAskedCompactionCause(result.cause)) {
         return { action: "resume_after_compaction" };
       }
       if (result.ok && result.reason === "no_real_history" && result.cause !== "output_allowance_exhausted") {
@@ -172,10 +188,11 @@ export function createPlayerOneCompactionScheduler(params: {
       if (pendingRequest?.cause === cause && pendingRequest.boundaries === boundaries) {
         return pendingRequest;
       }
-      // The agent asking while another compaction is already pending joins
-      // it: one is coming at the seam either way, and the pending cause keeps
-      // its own handling (the output floor still ends a turn it cannot save).
-      if (cause === "agent_requested" && pendingRequest) {
+      // The agent or the operator asking while another compaction is already
+      // pending joins it: one is coming at the seam either way, and the pending
+      // cause keeps its own handling (the output floor still ends a turn it
+      // cannot save).
+      if (isAskedCompactionCause(cause) && pendingRequest) {
         return pendingRequest;
       }
       return setPendingRequest({

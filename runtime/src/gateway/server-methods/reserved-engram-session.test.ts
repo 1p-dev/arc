@@ -18,6 +18,7 @@ vi.mock("../../config/config.js", async (importOriginal) => {
   };
 });
 
+import { chatCompactHandlers } from "./chat-compact.js";
 import { chatHandlers } from "./chat.js";
 import { ENGRAM_SESSION_READ_ONLY_ERROR, rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import { sessionsHandlers } from "./sessions.js";
@@ -93,7 +94,7 @@ describe("reserved Engram session mutation policy", () => {
     ["sessions.repoint", sessionsHandlers["sessions.repoint"], { key: ENGRAM_KEY, sessionId: "replacement-session" }],
     ["sessions.reset", sessionsHandlers["sessions.reset"], { key: ENGRAM_KEY }],
     ["sessions.delete", sessionsHandlers["sessions.delete"], { key: ENGRAM_KEY }],
-    ["sessions.compact", sessionsHandlers["sessions.compact"], { key: ENGRAM_KEY }],
+    ["chat.compact", chatCompactHandlers["chat.compact"], { sessionKey: ENGRAM_KEY }],
   ] as const)("blocks %s with the shared read-only error", async (_name, handler, params) => {
     expectReadOnlyRejection(await invoke(handler, params));
   });

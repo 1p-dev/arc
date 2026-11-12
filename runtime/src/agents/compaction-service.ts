@@ -11,7 +11,6 @@ import {
   isOpenCompactionStatusState,
   readCompactionStatusEdgesFromTranscriptTail,
   type CompactionRequestFacts,
-  type CompactionRequestSource,
   type CompactionStatusCompletedDiagnostics,
   type CompactionStatusState,
 } from "./compaction-status.js";
@@ -21,7 +20,9 @@ import {
  *
  * Every way a compaction can start -- the composer's `/compact`, a Compact
  * button, the agent's own request, the automatic threshold -- becomes a thin
- * adapter over `requestCompaction`. An adapter translates its input into one
+ * adapter over the service. For a compaction someone asks for, the entry is
+ * `requestSessionCompaction` (compaction-request.ts), which records the
+ * request here. An adapter translates its input into one
  * call and does nothing else: it never invokes the compactor, never writes a
  * lifecycle entry and never emits a UI signal. That is the whole point. Four
  * paths that each wrote their own chips is what produced a chat showing a
@@ -70,17 +71,6 @@ export function decideCompactionRequest(params: {
   return { action: "start", episodeId: params.mintEpisodeId() };
 }
 
-export type CompactionRequestInput = {
-  sessionKey: string;
-  transcriptPath: string;
-  source: CompactionRequestSource;
-  /** Opaque requester id. Omitted for `auto`, which nobody in particular asked for. */
-  requestedBy?: string;
-  reason?: string;
-  trigger?: string;
-  now?: number;
-};
-
 export type CompactionRequestRecord = {
   episodeId: string;
   /** False when an episode was already running and this request joined it. */
@@ -88,38 +78,13 @@ export type CompactionRequestRecord = {
 };
 
 /**
- * Write the first durable fact of an episode and latch the session.
+ * Latch the session for a new episode, or join the one in flight, and write
+ * nothing: the executor writes the episode's `requested` entry with its
+ * `running` one (compact.ts).
  *
  * The latch is taken HERE, at request time, not when the compactor gets round
  * to starting. The window between the two is exactly where a second request
  * would otherwise slip through and start a rival compaction.
- */
-export function recordCompactionRequest(params: CompactionRequestInput): CompactionRequestRecord {
-  const now = params.now ?? Date.now();
-  const latched = latchCompactionRequest({ sessionKey: params.sessionKey, now });
-  if (!latched.started) {
-    return latched;
-  }
-  appendCompactionStatusToTranscript({
-    transcriptPath: params.transcriptPath,
-    sessionKey: params.sessionKey,
-    operationId: latched.episodeId,
-    state: "requested",
-    ...(params.trigger ? { trigger: params.trigger } : {}),
-    ...(params.reason ? { reason: params.reason } : {}),
-    request: {
-      requestSource: params.source,
-      requestedAt: new Date(now).toISOString(),
-      ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
-    },
-  });
-  return { episodeId: latched.episodeId, started: true };
-}
-
-/**
- * Latch the session for a new episode, or join the one in flight, and write
- * nothing: the executor writes the episode's `requested` entry with its
- * `running` one (compact.ts, `requestRecorded` unset).
  *
  * For a request whose compaction call must find the transcript as the last
  * turn left it. A compaction status entry is kept to the newest one in model

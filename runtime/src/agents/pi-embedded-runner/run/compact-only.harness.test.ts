@@ -11,9 +11,9 @@ import { scaleTestTimeout } from "../../../../test/helpers/timeout-scale.js";
  * else (private-repo/1p/plans/session-compaction-strategies/sections/09-testing.md).
  *
  * Two real turns go to the test-harness provider (loopback, scripted, no
- * gateway) through the real embedded runner. Then a run that only compacts
- * starts from the session's last turn, under a latched episode, as the
- * compaction service starts one. A copy of the transcript taken before the
+ * gateway) through the real embedded runner. Then the compaction service
+ * starts a run that only compacts from the session's last turn, as "Compact
+ * now" does with no turn running. A copy of the transcript taken before the
  * compaction then runs the next turn as it would have run: its request,
  * captured on the wire, is what the compaction call must repeat. This is the
  * test the plan left open: whether an attempt can build the turn's request and
@@ -40,7 +40,7 @@ const { TEST_HARNESS_PROVIDER_ID } = await import("../../test-harness/catalog.js
 const { ensureTestHarnessServerStarted, stopTestHarnessServer, testHarnessServerState } =
   await import("../../test-harness/registry.js");
 const { runEmbeddedPiAgent } = await import("../run.js");
-const { latchCompactionRequest, releaseCompactionRequest } = await import("../../compaction-service.js");
+const { liveSessionCompactionDeps, requestSessionCompaction } = await import("../../compaction-request.js");
 const { readSessionLastTurn } = await import("./session-last-turn.js");
 const { loadConfig } = await import("../../../config/config.js");
 const { getDefaultConfig, writePromptConfig } = await import("../../prompt-config/config.js");
@@ -102,7 +102,7 @@ describe("a run that only compacts", () => {
   let nextTurnRequest: WireBody;
   let linesBefore: TranscriptLine[];
   let linesAfter: TranscriptLine[];
-  let outcome: Awaited<ReturnType<typeof runEmbeddedPiAgent>>["compactOnly"];
+  let outcome: Awaited<ReturnType<typeof requestSessionCompaction>>;
   const secondTurnDelivery = deliverySpies();
 
   beforeAll(async () => {
@@ -158,24 +158,10 @@ describe("a run that only compacts", () => {
     }
 
     const requestsBefore = sentBodies().length;
-    const episode = latchCompactionRequest({ sessionKey: SESSION_KEY });
-    const last = readSessionLastTurn([SESSION_KEY]);
-    if (!last) {
-      throw new Error("no last turn was recorded");
-    }
-    try {
-      const result = await runEmbeddedPiAgent({
-        ...last,
-        config: loadConfig(),
-        prompt: "",
-        runId: "co-compact",
-        timeoutMs: scaleTestTimeout(120_000),
-        compactOnly: { operationId: episode.episodeId, requestSource: "user" },
-      });
-      outcome = result.compactOnly;
-    } finally {
-      releaseCompactionRequest(SESSION_KEY);
-    }
+    outcome = await requestSessionCompaction(
+      { sessionKey: SESSION_KEY, sessionId: SESSION_ID, source: "user" },
+      liveSessionCompactionDeps({}),
+    );
     const compactionRequests = sentBodies().slice(requestsBefore);
     expect(compactionRequests).toHaveLength(1);
     compactionRequest = compactionRequests[0]!;
@@ -206,7 +192,7 @@ describe("a run that only compacts", () => {
   it("repeats the session's last turn, as recorded", () => {
     const recorded = readSessionLastTurn([SESSION_KEY]);
     expect(recorded).toMatchObject({ sessionId: SESSION_ID, provider: TEST_HARNESS_PROVIDER_ID, model: MODEL });
-    expect(outcome).toMatchObject({ compacted: true });
+    expect(outcome).toMatchObject({ status: "compacted", by: "cache_call" });
   });
 
   it("sends the next turn's request up to the cut, then the instruction as a message of its own", () => {

@@ -270,8 +270,6 @@ import {
   SessionsActiveParamsSchema,
   type SessionsAbortParams,
   SessionsAbortParamsSchema,
-  type SessionsCompactParams,
-  SessionsCompactParamsSchema,
   type SessionsCreateParams,
   SessionsCreateParamsSchema,
   type SessionsDeleteParams,
@@ -461,7 +459,6 @@ export const validateSessionsReloadParams = compileLazily<SessionsReloadParams>(
 export const validateSessionsRepointParams = compileLazily<SessionsRepointParams>(SessionsRepointParamsSchema);
 export const validateSessionsResetParams = compileLazily<SessionsResetParams>(SessionsResetParamsSchema);
 export const validateSessionsDeleteParams = compileLazily<SessionsDeleteParams>(SessionsDeleteParamsSchema);
-export const validateSessionsCompactParams = compileLazily<SessionsCompactParams>(SessionsCompactParamsSchema);
 export const validateSessionsUsageParams = compileLazily<SessionsUsageParams>(SessionsUsageParamsSchema);
 export const validateConfigGetParams = compileLazily<ConfigGetParams>(ConfigGetParamsSchema);
 export const validateConfigSetParams = compileLazily<ConfigSetParams>(ConfigSetParamsSchema);
@@ -662,7 +659,6 @@ export {
   SessionsRepointParamsSchema,
   SessionsResetParamsSchema,
   SessionsDeleteParamsSchema,
-  SessionsCompactParamsSchema,
   SessionsUsageParamsSchema,
   ConfigGetParamsSchema,
   ConfigSetParamsSchema,
@@ -854,7 +850,6 @@ export type {
   SessionsRepointParams,
   SessionsResetParams,
   SessionsDeleteParams,
-  SessionsCompactParams,
   SessionsUsageParams,
   CronJob,
   CronListParams,

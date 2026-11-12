@@ -2861,19 +2861,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           return { accepted: true };
         });
       }
-      // The agent's own compaction (`oc_subagents` action `compact`,
-      // run/agent-compaction-seam.ts): a request on this attempt's scheduler,
-      // compacted at the next safe seam by the same path as every other. A
-      // run that only compacts has no seam.
+      // A compaction asked for while the turn runs, by its agent
+      // (`oc_subagents` action `compact`) or by the operator
+      // (agents/compaction-request.ts), through run/agent-compaction-seam.ts:
+      // a request on this attempt's scheduler, compacted at the next safe seam
+      // by the same path as every other. A run that only compacts has no seam.
       if (!engramCompactionSession && !params.compactOnly) {
-        agentCompactionCleanup = registerRunAgentCompaction([params.sessionKey, sandboxSessionKey], () => {
+        agentCompactionCleanup = registerRunAgentCompaction([params.sessionKey, sandboxSessionKey], (cause) => {
           const offer = requestAgentCompaction({
             switchPending: modelSwitchPending !== undefined,
             scheduler: playerOneCompactionScheduler,
             boundaries: compactionBoundaries,
+            cause,
           });
           log.info(
-            `agent compaction requested: accepted=${offer.accepted}` +
+            `agent compaction requested: cause=${cause} accepted=${offer.accepted}` +
               `${offer.accepted ? "" : ` reason=${offer.reason}`} runId=${params.runId}`,
           );
           return offer;

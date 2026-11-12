@@ -154,6 +154,7 @@ Setting things up is normally done by asking the assistant rather than by callin
 | `chat.abort` | `operator.write` |  | `gateway/server-methods/chat.ts` |  |
 | `chat.activity` | `operator.read` |  | `gateway/server-methods/chat.ts` |  |
 | `chat.appendMessage` | `operator.write` |  | `gateway/server-methods/chat-append.ts` |  |
+| `chat.compact` | `operator.write` |  | `gateway/server-methods/chat-compact.ts` | "Compact now": compacts the chat by the compaction service, joining a running turn at its next seam or starting a run that only compacts, and answers with the outcome or `started` and the episode. Replaced `sessions.compact`, which cut the transcript file and made no summary. |
 | `chat.deleteMessage` | `operator.write` |  | `gateway/server-methods/chat-mutations.ts` |  |
 | `chat.deliveryCancel` | `operator.write` |  | `gateway/server-methods/chat-append.ts` |  |
 | `chat.deliveryStatus` | `operator.read` |  | `gateway/server-methods/chat-append.ts` |  |
@@ -842,7 +843,6 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `sessions.abort` | `operator.write` |  | `gateway/server-methods/sessions.ts` |  |
 | `sessions.active` | `operator.read` |  | `gateway/server-methods/sessions.ts` |  |
 | `sessions.cache_status` | `operator.read` |  | `gateway/server-methods/sessions.ts` |  |
-| `sessions.compact` | `operator.admin` |  | `gateway/server-methods/sessions.ts` |  |
 | `sessions.create` | `operator.write` |  | `gateway/server-methods/sessions.ts` | Optional `projectId` files the new chat under a project before its first message. From a coding harness's key the chat records the harness as `startedBy`. Also `chat_start` on `/mcp`. |
 | `sessions.delete` | `operator.admin` |  | `gateway/server-methods/sessions.ts` |  |
 | `sessions.get` | `operator.read` |  | `gateway/server-methods/sessions.ts` |  |

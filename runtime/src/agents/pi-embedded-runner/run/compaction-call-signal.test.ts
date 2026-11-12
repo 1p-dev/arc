@@ -54,7 +54,7 @@ describe("the attempt's compaction call signal", () => {
   });
 
   it("keeps an episode a request already latched, and its id", () => {
-    // As the request path latches it (compaction-service.ts, recordCompactionRequest).
+    // As the request path latches it (compaction-service.ts, latchCompactionRequest).
     markSessionCompacting(SESSION, true, Date.now(), "episode-requested");
     openCompactionCallSignal({ sessionKey: SESSION, runId: "run-1" });
 

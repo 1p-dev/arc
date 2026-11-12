@@ -18,12 +18,11 @@ import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { isSamePath } from "../../canon/paths.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
-import { createChatCompactionUsagePatch, createChatUsageResetPatch } from "../../chat-catalog/types.js";
+import { createChatUsageResetPatch } from "../../chat-catalog/types.js";
 import { loadConfig } from "../../config/config.js";
 import {
   getManySessionEntries,
   createConservativeSessionTokenUsage,
-  hasKnownSessionProjectedInputTokens,
   resolveMainSessionKey,
   resolveSessionProjectedInputTokens,
   resetSessionConversationAccounting,
@@ -55,7 +54,6 @@ import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
-import { selectCompactedTranscriptLines } from "../../sessions/transcript-compact-window.js";
 import { endSharesForDeletedChat } from "../../sharing/lifecycle.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
@@ -79,7 +77,6 @@ import {
   validateQueuePauseParams,
   validateSessionsActiveParams,
   validateSessionsAbortParams,
-  validateSessionsCompactParams,
   validateSessionsCreateParams,
   validateSessionsDeleteParams,
   validateSessionsListParams,
@@ -109,7 +106,6 @@ import {
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
 import { clearSessionTranscriptKeyCache, getSessionTranscriptKeyCacheStatus } from "../session-transcript-key.js";
 import {
-  archiveFileOnDisk,
   findStoreKeysIgnoreCase,
   listSessionsPageCooperatively,
   loadGatewaySessionRow,
@@ -3135,147 +3131,5 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     } finally {
       clearTimeout(slowLog);
     }
-  },
-  "sessions.compact": async ({ params, respond, context }) => {
-    if (!assertValidParams(params, validateSessionsCompactParams, "sessions.compact", respond)) {
-      return;
-    }
-    const p = params;
-    const key = requireSessionKey(p.key, respond);
-    if (!key) {
-      return;
-    }
-    if (
-      rejectReservedEngramSessionMutation({
-        sessionKey: key,
-        config: loadConfig(),
-        respond,
-      })
-    ) {
-      return;
-    }
-
-    const maxLines =
-      typeof p.maxLines === "number" && Number.isFinite(p.maxLines) ? Math.max(1, Math.floor(p.maxLines)) : 400;
-
-    const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
-    // Lock + read in a short critical section; transcript work happens outside.
-    // Bounded, not whole-map (#735). Multi-key: the migrate-and-prune deletes
-    // legacy spellings as well as reading the survivor.
-    const compactTarget = await updateSessionStoreKeys({
-      storePath,
-      caller: "gateway:sessions-rpc",
-      sessionKeys: target.storeKeys,
-      mutate: (store) => {
-        const { entry, primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-          cfg,
-          key,
-          store,
-        });
-        return { entry, primaryKey };
-      },
-    });
-    const entry = compactTarget.entry;
-    const sessionId = entry?.sessionId;
-    if (!sessionId) {
-      respond(
-        true,
-        {
-          ok: true,
-          key: target.canonicalKey,
-          compacted: false,
-          reason: "no sessionId",
-        },
-        undefined,
-      );
-      return;
-    }
-
-    const filePath = resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile, target.agentId).find(
-      (candidate) => fs.existsSync(candidate),
-    );
-    if (!filePath) {
-      respond(
-        true,
-        {
-          ok: true,
-          key: target.canonicalKey,
-          compacted: false,
-          reason: "no transcript",
-        },
-        undefined,
-      );
-      return;
-    }
-
-    const raw = fs.readFileSync(filePath, "utf-8");
-    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    if (lines.length <= maxLines) {
-      respond(
-        true,
-        {
-          ok: true,
-          key: target.canonicalKey,
-          compacted: false,
-          kept: lines.length,
-        },
-        undefined,
-      );
-      return;
-    }
-
-    const archived = archiveFileOnDisk(filePath, "bak");
-    // The pi session header survives the truncation. Dropping it left a file the
-    // runtime refuses to open ("Session file is not a valid pi session"), which
-    // is what a small maxLines did on mai, 2026-09-16.
-    const keptLines = selectCompactedTranscriptLines({ lines, maxLines });
-    fs.writeFileSync(filePath, `${keptLines.join("\n")}\n`, "utf-8");
-
-    // The legacy compactor does not return an estimate. Preserve the previous
-    // projection as a safe upper bound for the shortened transcript.
-    const compactedEntry = await SessionStore.mutate(storePath, compactTarget.primaryKey, (entry) => {
-      if (!entry) {
-        return undefined;
-      }
-      let transcriptBytes = 0;
-      if (!hasKnownSessionProjectedInputTokens(entry)) {
-        try {
-          transcriptBytes = fs.statSync(filePath).size;
-        } catch {
-          transcriptBytes = Number.MAX_SAFE_INTEGER;
-        }
-      }
-      return {
-        ...entry,
-        ...createConservativeSessionTokenUsage(entry, transcriptBytes),
-        // A compaction like any other: whatever counts them (context_search
-        // tells a session how to read its results again after one) sees it.
-        compactionCount: (entry.compactionCount ?? 0) + 1,
-        updatedAt: Date.now(),
-      };
-    });
-    if (compactedEntry) {
-      updateChat(target.canonicalKey, {
-        ...createChatCompactionUsagePatch(resolveSessionProjectedInputTokens(compactedEntry)),
-        updatedAt: new Date().toISOString(),
-      });
-    }
-
-    respond(
-      true,
-      {
-        ok: true,
-        key: target.canonicalKey,
-        compacted: true,
-        archived,
-        kept: keptLines.length,
-      },
-      undefined,
-    );
-    emitSessionsChanged(context, {
-      sessionKey: target.canonicalKey,
-      reason: "compact",
-      compacted: true,
-    });
   },
 };

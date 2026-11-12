@@ -305,20 +305,15 @@ export type CompactEmbeddedPiSessionParams = {
   force?: boolean;
   trigger?: "local_player_one" | "manual" | "overflow" | "overflow_recovery";
   /**
-   * The episode this compaction belongs to, when the caller already opened one
-   * through `recordCompactionRequest`. Supplied, it is the `operationId` for
-   * every lifecycle edge, so the request and its outcome join on one key
-   * (locked decision D13). Omitted, the executor mints its own and records the
-   * request itself -- that is the automatic path, where the decision to compact
-   * and the start of it are the same instant.
+   * The episode this compaction belongs to, when the caller already latched
+   * one through the compaction service (`latchCompactionRequest`). Supplied,
+   * it is the `operationId` for every lifecycle edge, so the request and its
+   * outcome join on one key (locked decision D13). Omitted, the executor mints
+   * its own -- that is the automatic path, where the decision to compact and
+   * the start of it are the same instant. Either way this executor writes the
+   * episode's `requested` entry, with `running`.
    */
   operationId?: string;
-  /**
-   * The caller already wrote the `requested` entry for `operationId`. Set by
-   * every adapter that goes through the compaction service; never set by an
-   * automatic path.
-   */
-  requestRecorded?: boolean;
   /**
    * Who asked, for the episode's `requested` entry when this executor writes
    * it. Omitted, a manual trigger is the user's and every other the runtime's;
@@ -1441,10 +1436,11 @@ export async function compactEmbeddedPiSessionDirect(
         // entry: the sequence a reader sees must be the same one whoever asked,
         // and "the runtime decided" is a request like any other. It lands in the
         // same instant as `running`, which is the honest record -- an automatic
-        // compaction is decided and begun together. A caller that already
-        // recorded its own request passes `requestRecorded`, so the entry is
-        // never written twice for one episode.
-        if (state === "running" && params.requestRecorded !== true) {
+        // compaction is decided and begun together. A request the compaction
+        // service latched is written here too, after any compaction call: a
+        // status entry written before the call would change what the call
+        // sends (compaction-service.ts, latchCompactionRequest).
+        if (state === "running") {
           recordCompactionEdge({
             writer,
             sessionKey: params.sessionKey,
@@ -2072,11 +2068,10 @@ export async function compactEmbeddedPiSession(
       };
       const writeDurableEngineCompactionStatus = (state: CompactionStatusState, reason?: string): boolean => {
         // Same rule as the direct path: the episode opens with a `requested`
-        // entry whoever asked, and a caller that recorded its own never gets a
-        // second one. No live signal from this path: the direct path underneath
+        // entry whoever asked. No live signal from this path: the direct path underneath
         // a legacy engine emits it, and emitting here as well announced one
         // compaction twice.
-        if (state === "running" && params.requestRecorded !== true) {
+        if (state === "running") {
           recordCompactionEdge({
             writer: engineWriter,
             sessionKey: params.sessionKey,

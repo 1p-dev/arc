@@ -927,9 +927,11 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
   });
 
   it.each([
-    ["the agent's own request is recorded as the agent's", "agent" as const, "agent"],
-    ["the runtime's own decision stays the runtime's", undefined, "auto"],
-  ])("on the in-run path, %s on the episode's requested entry", async (_rule, requestSource, recorded) => {
+    ["the agent's own request is recorded as the agent's", "agent" as const, "agent", undefined],
+    ["the runtime's own decision stays the runtime's", undefined, "auto", undefined],
+    // The compaction service only latches; the executor writes who asked (compaction-request.ts).
+    ["the operator's request is recorded as the operator's, with who asked", "user" as const, "user", "operator-1"],
+  ])("on the in-run path, %s on the episode's requested entry", async (_rule, requestSource, recorded, requestedBy) => {
     // oc_subagents action compact reaches this executor through run.ts with
     // the same trigger as every in-run compaction; only who asked differs.
     const status = await import("../compaction-status.js");
@@ -977,13 +979,17 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       workspaceDir: "/tmp",
       trigger: "local_player_one",
       ...(requestSource ? { requestSource } : {}),
+      ...(requestedBy ? { requestedBy } : {}),
       force: true,
       tokenBudget: 32_000,
     });
 
     expect(result.ok, JSON.stringify(result)).toBe(true);
     const requested = writeLive.mock.calls.map(([params]) => params).find((params) => params.state === "requested");
-    expect(requested).toMatchObject({ trigger: "local_player_one", request: { requestSource: recorded } });
+    expect(requested).toMatchObject({
+      trigger: "local_player_one",
+      request: { requestSource: recorded, ...(requestedBy ? { requestedBy } : {}) },
+    });
   });
 
   it("emits the live compaction activity from the manual direct path", async () => {

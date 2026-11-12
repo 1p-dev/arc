@@ -371,6 +371,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "node.invoke",
     "chat.send",
     "chat.abort",
+    // "Compact now": the operator asking their own chat to compact, as `/compact` in chat.send does.
+    "chat.compact",
     "chat.deleteMessage",
     "chat.fork",
     "chat.redactCredentials",
@@ -1023,7 +1025,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "sessions.repoint",
     "sessions.reset",
     "sessions.delete",
-    "sessions.compact",
     "connect",
     "chat.inject",
     // Starts an operator-requested cleanup turn. WRITE, not ADMIN: it is the
