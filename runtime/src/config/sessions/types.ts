@@ -338,6 +338,14 @@ export type SessionEntry = {
    * `resolveCompactionSettings` (agents/compaction-settings.ts).
    */
   compaction?: CompactionSettings;
+  /**
+   * What the session's last measured turn was, so a compaction with no turn
+   * running can repeat its request after a restart, and idle can be timed from
+   * it. Written at the end of a run whose last reply the provider measured;
+   * one for an earlier transcript is refused when read
+   * (agents/pi-embedded-runner/run/session-last-turn-store.ts).
+   */
+  lastTurn?: StoredSessionLastTurn;
   queueMode?: "steer" | "followup" | "collect" | "steer-backlog" | "steer+backlog" | "queue" | "interrupt";
   queueDebounceMs?: number;
   queueCap?: number;
@@ -884,6 +892,38 @@ export type GroupKeyResolution = {
   channel?: string;
   id?: string;
   chatType?: SessionChatType;
+};
+
+/**
+ * The session's last request the provider measured: when it started, where it
+ * went and how large it was. The provider's cache for it counts from its start.
+ */
+export type SessionLastRequest = {
+  /** Epoch milliseconds: the reply's timestamp, which is set before its request is sent. */
+  startedAt: number;
+  provider: string;
+  model: string;
+  /** The model's API, which with the provider and model gives the route's cache lifetime. */
+  api?: string;
+  /** The account it was sent on, by profile id. */
+  authProfileId?: string;
+  /** The provider's count of the request's prompt: input, cache reads and cache writes. */
+  promptTokens: number;
+};
+
+/**
+ * A session's last measured turn as its row stores it. `turn` is the run's
+ * parameters less its input, its delivery and the configuration
+ * (run/session-last-turn.ts), plain data; its skills snapshot is left out when
+ * it is the row's own, and read back from the row.
+ */
+export type StoredSessionLastTurn = {
+  /** The transcript it was recorded for. */
+  sessionId: string;
+  turn: Record<string, unknown>;
+  /** The turn ran on the row's own skills snapshot, which is not stored twice. */
+  skillsSnapshotFromRow?: true;
+  request: SessionLastRequest;
 };
 
 export type SessionSkillSnapshot = {

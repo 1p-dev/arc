@@ -118,6 +118,7 @@ import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
+import { persistSessionLastTurn } from "./run/session-last-turn-store.js";
 import { recordSessionLastTurn } from "./run/session-last-turn.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
 import { passthroughStopReason } from "./runtime-stop-reason.js";
@@ -2794,6 +2795,15 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     ? { accountPlan: true as const }
                     : {}),
                 };
+                // The turn's shape and its last measured request on the
+                // session's row, so a compaction after a restart repeats it and
+                // idle can be timed from it (run/session-last-turn-store.ts).
+                await persistSessionLastTurn({
+                  run: params,
+                  sessionIdUsed,
+                  reply: lastAssistant,
+                  authProfileId: lastProfileId,
+                });
 
                 const payloads = params.suppressAssistantDisplay
                   ? []

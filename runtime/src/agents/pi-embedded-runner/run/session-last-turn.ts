@@ -18,10 +18,10 @@ import type { RunEmbeddedPiAgentParams } from "./params.js";
  * kept either: the run reads the live one, as the next turn would.
  *
  * What is left is plain data (strings, numbers, flags, the skills snapshot the
- * session's record already stores), so the session's stored record can carry
- * it and a run after a restart can build the same request
- * (session-compaction-strategies task 4.1). Today it is kept in memory only,
- * newest first, for the sessions this process has run.
+ * session's record already stores). It is kept here, newest first, for the
+ * sessions this process has run, and on the session's row with its last
+ * measured request at the end of a run (run/session-last-turn-store.ts), so a
+ * run after a restart builds the same request.
  */
 export type SessionLastTurn = Omit<RunEmbeddedPiAgentParams, (typeof PER_TURN_FIELDS)[number]>;
 

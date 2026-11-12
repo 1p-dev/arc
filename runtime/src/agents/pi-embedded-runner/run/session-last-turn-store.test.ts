@@ -1,0 +1,170 @@
+import { describe, expect, it, vi } from "vitest";
+import type { SessionEntry } from "../../../config/sessions.js";
+import type { RunEmbeddedPiAgentParams } from "./params.js";
+import {
+  persistSessionLastTurn,
+  readStoredSessionLastTurn,
+  toSessionLastRequest,
+  toStoredSessionLastTurn,
+} from "./session-last-turn-store.js";
+import { toSessionLastTurn } from "./session-last-turn.js";
+
+// A session's last measured turn on its stored row, so a run that only
+// compacts after a restart repeats it (session-compaction-strategies, task 4.1).
+
+const CONFIG_MARKER = "config-only-marker-7f3a";
+
+function run(over: Partial<RunEmbeddedPiAgentParams> = {}): RunEmbeddedPiAgentParams {
+  return {
+    sessionId: "s-1",
+    sessionKey: "agent:main:chat:one",
+    sessionFile: "/state/agents/main/sessions/s-1.jsonl",
+    workspaceDir: "/workspaces/main",
+    prompt: "what is in the box",
+    runId: "run-1",
+    timeoutMs: 60_000,
+    provider: "anthropic",
+    model: "claude-x",
+    authProfileId: "anthropic:work",
+    extraSystemPrompt: "You are in the web chat.",
+    // The configuration is read live and never stored, whatever it holds.
+    config: { agents: { defaults: { workspace: CONFIG_MARKER } } },
+    onBlockReply: vi.fn(),
+    abortSignal: new AbortController().signal,
+    ...over,
+  };
+}
+
+const reply = {
+  timestamp: 1_799_000_000_000,
+  provider: "anthropic",
+  model: "claude-x",
+  api: "anthropic-messages",
+  usage: { input: 1_000, cacheRead: 90_000, cacheWrite: 500, output: 200 },
+};
+
+function row(over: Partial<SessionEntry> = {}): SessionEntry {
+  return { sessionId: "s-1", updatedAt: 1, ...over };
+}
+
+/** A mutate dep over one row, as the store's own lock would run it. */
+function store(initial: SessionEntry | undefined) {
+  let current = initial;
+  const mutateSessionStoreEntry = vi.fn(
+    async (params: { mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined }) => {
+      const next = params.mutate(current);
+      if (next) {
+        current = next;
+      }
+      return current ?? null;
+    },
+  );
+  return { mutateSessionStoreEntry, row: () => current };
+}
+
+describe("the last request a reply measured", () => {
+  it("is when it started, where it went and the provider's count of its prompt", () => {
+    expect(toSessionLastRequest(reply, "anthropic:work")).toEqual({
+      startedAt: 1_799_000_000_000,
+      provider: "anthropic",
+      model: "claude-x",
+      api: "anthropic-messages",
+      authProfileId: "anthropic:work",
+      promptTokens: 91_500,
+    });
+  });
+
+  it("is nothing without a provider count or a start", () => {
+    expect(toSessionLastRequest({ ...reply, usage: undefined }, undefined)).toBeUndefined();
+    expect(toSessionLastRequest({ ...reply, usage: { output: 5 } }, undefined)).toBeUndefined();
+    expect(toSessionLastRequest({ ...reply, timestamp: undefined }, undefined)).toBeUndefined();
+    expect(toSessionLastRequest(undefined, undefined)).toBeUndefined();
+  });
+});
+
+describe("the stored record", () => {
+  it("stores the in-memory record's plain data and nothing of the configuration or the delivery", async () => {
+    const target = store(row());
+
+    await persistSessionLastTurn({ run: run(), sessionIdUsed: "s-1", reply, authProfileId: "anthropic:work" }, target);
+
+    const stored = target.row()?.lastTurn;
+    expect(stored?.sessionId).toBe("s-1");
+    expect(stored?.request).toMatchObject({ provider: "anthropic", promptTokens: 91_500 });
+    const text = JSON.stringify(stored);
+    expect(text).not.toContain(CONFIG_MARKER);
+    expect(stored?.turn).not.toHaveProperty("config");
+    expect(stored?.turn).not.toHaveProperty("prompt");
+    expect(stored?.turn).not.toHaveProperty("onBlockReply");
+    expect(stored?.turn).not.toHaveProperty("abortSignal");
+    // What it reads back is the record this process keeps in memory.
+    const read = readStoredSessionLastTurn(target.row());
+    expect(read.ok && read.turn).toEqual(JSON.parse(JSON.stringify(toSessionLastTurn(run()))));
+  });
+
+  it("does not store the skills snapshot twice when it is the row's own, and reads it back from the row", () => {
+    const skillsSnapshot = { prompt: "skills: alpha", skills: [{ name: "alpha" }] };
+    const turn = toSessionLastTurn(run({ skillsSnapshot }));
+    const request = toSessionLastRequest(reply, undefined)!;
+
+    const stored = toStoredSessionLastTurn({ turn, request, rowSkillsSnapshot: skillsSnapshot });
+    expect(stored.turn).not.toHaveProperty("skillsSnapshot");
+    expect(stored.skillsSnapshotFromRow).toBe(true);
+    const read = readStoredSessionLastTurn(row({ lastTurn: stored, skillsSnapshot }));
+    expect(read.ok && read.turn.skillsSnapshot).toEqual(skillsSnapshot);
+
+    const other = toStoredSessionLastTurn({ turn, request, rowSkillsSnapshot: { prompt: "other", skills: [] } });
+    expect(other.turn.skillsSnapshot).toEqual(skillsSnapshot);
+    expect(other).not.toHaveProperty("skillsSnapshotFromRow");
+  });
+
+  it("is refused for a row now on another transcript", () => {
+    const stored = toStoredSessionLastTurn({
+      turn: toSessionLastTurn(run()),
+      request: toSessionLastRequest(reply, undefined)!,
+      rowSkillsSnapshot: undefined,
+    });
+
+    expect(readStoredSessionLastTurn(row({ sessionId: "s-2", lastTurn: stored }))).toEqual({
+      ok: false,
+      reason: "other_transcript",
+    });
+    expect(readStoredSessionLastTurn(row())).toEqual({ ok: false, reason: "none" });
+    expect(readStoredSessionLastTurn(row({ lastTurn: { ...stored, turn: { sessionId: "s-1" } } }))).toEqual({
+      ok: false,
+      reason: "malformed",
+    });
+  });
+
+  it("is not written onto a row reset while the run drained, nor for a run on another transcript", async () => {
+    const reset = store(row({ sessionId: "s-2" }));
+    await persistSessionLastTurn({ run: run(), sessionIdUsed: "s-1", reply }, reset);
+    expect(reset.row()).not.toHaveProperty("lastTurn");
+
+    const moved = store(row());
+    await persistSessionLastTurn({ run: run(), sessionIdUsed: "s-9", reply }, moved);
+    expect(moved.mutateSessionStoreEntry).not.toHaveBeenCalled();
+  });
+
+  it("is written only for a turn of the session with a measured reply", async () => {
+    for (const over of [
+      { compactOnly: { operationId: "e", requestSource: "user" as const } },
+      { promptDryRun: true },
+    ]) {
+      const target = store(row());
+      await persistSessionLastTurn({ run: run(over), sessionIdUsed: "s-1", reply }, target);
+      expect(target.mutateSessionStoreEntry).not.toHaveBeenCalled();
+    }
+    const unmeasured = store(row());
+    await persistSessionLastTurn(
+      { run: run(), sessionIdUsed: "s-1", reply: { ...reply, usage: undefined } },
+      unmeasured,
+    );
+    expect(unmeasured.mutateSessionStoreEntry).not.toHaveBeenCalled();
+  });
+
+  it("never throws: a store that fails leaves the turn done", async () => {
+    const failing = { mutateSessionStoreEntry: vi.fn(async () => Promise.reject(new Error("locked"))) };
+    await expect(persistSessionLastTurn({ run: run(), sessionIdUsed: "s-1", reply }, failing)).resolves.toBeUndefined();
+  });
+});

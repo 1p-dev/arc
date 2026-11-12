@@ -4,6 +4,7 @@ import { latchCompactionRequest, releaseCompactionRequest } from "./compaction-s
 import type { CompactionRequestSource } from "./compaction-status.js";
 import { offerRunCompaction, type AgentCompactionOffer } from "./pi-embedded-runner/run/agent-compaction-seam.js";
 import type { CompactOnlyOutcome } from "./pi-embedded-runner/run/compact-only.js";
+import { loadStoredSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn-store.js";
 import { readSessionLastTurn, type SessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
 import { hasPendingSessionTurn } from "./pi-embedded-runner/runs.js";
 import { isEmbeddedPiRunActive, runEmbeddedPiAgent } from "./pi-embedded.js";
@@ -45,8 +46,8 @@ export type SessionCompactionRequest = {
   requestedBy?: string;
   /**
    * What the run that only compacts repeats. Omitted, the last turn this
-   * process ran for the session. A caller holding the session's stored record
-   * (idle, after a restart) passes it.
+   * process ran for the session, else the one stored on its row
+   * (run/session-last-turn-store.ts), which is how a restart keeps it.
    */
   turn?: SessionLastTurn;
   /** The model and account to compact on; omitted, the last turn's. */
@@ -78,6 +79,7 @@ export type SessionCompactionDeps = {
   offerToRunningTurn: (sessionKeys: readonly string[]) => AgentCompactionOffer;
   /** A turn of the session is running or dispatched and waiting. */
   turnUnderWay: (params: { sessionId: string; sessionKeys: readonly string[] }) => boolean;
+  /** This process's record of the session's last turn, else its row's. */
   readLastTurn: (sessionKeys: readonly string[]) => SessionLastTurn | undefined;
   /**
    * Latches the session for a new episode, or joins the one in flight, and
@@ -247,7 +249,10 @@ export function liveSessionCompactionDeps(
     offerToRunningTurn: (sessionKeys) => offerRunCompaction(sessionKeys, "user_requested"),
     turnUnderWay: ({ sessionId, sessionKeys }) =>
       isEmbeddedPiRunActive(sessionId) || sessionKeys.some((key) => hasPendingSessionTurn(key)),
-    readLastTurn: readSessionLastTurn,
+    // The row's record after a restart, which a stale one cannot pass:
+    // chooseCompactOnlyTurn refuses another transcript's.
+    readLastTurn: (sessionKeys) =>
+      readSessionLastTurn(sessionKeys) ?? loadStoredSessionLastTurn({ config: loadConfig(), sessionKeys }),
     latchRequest: (sessionKey) => latchCompactionRequest({ sessionKey }),
     releaseRequest: releaseCompactionRequest,
     runCompactOnly: runCompactOnlyTurn,
