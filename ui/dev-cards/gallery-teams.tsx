@@ -9,6 +9,7 @@
  * The agents that may join are named on their contact cards, as a live instance's are, so a name need not hold the id:
  * `general` is called Atlas. Each has a model, which is the line its picker row shows under the name.
  */
+/* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
