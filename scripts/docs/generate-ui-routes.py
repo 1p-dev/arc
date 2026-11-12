@@ -264,6 +264,21 @@ def legacy_routes(root: Path) -> list[tuple[str, str]]:
     return re.findall(r'\["([^"]+)",\s*"([^"]+)"\]', body)
 
 
+def skip_comment(src: str, i: int) -> int:
+    """Where scanning resumes after a // or /* */ comment that starts at i; i itself when none does.
+
+    A comment can hold an apostrophe ("the dashboard's own list"), which read as
+    the start of a string would run the scan past the end of the array.
+    """
+    if src.startswith("//", i):
+        end = src.find("\n", i)
+        return len(src) if end == -1 else end
+    if src.startswith("/*", i):
+        end = src.find("*/", i + 2)
+        return len(src) if end == -1 else end + 2
+    return i
+
+
 def split_objects(body: str) -> list[str]:
     """Top-level {...} literals in an array body, brace counted, strings aware."""
     out, depth, start, i, n = [], 0, None, 0, len(body)
@@ -276,6 +291,9 @@ def split_objects(body: str) -> list[str]:
                 continue
             if c == quote:
                 quote = None
+        elif skip_comment(body, i) != i:
+            i = skip_comment(body, i)
+            continue
         elif c in "\"'`":
             quote = c
         elif c == "{":
@@ -305,6 +323,9 @@ def array_body(src: str, name: str) -> str:
                 continue
             if c == quote:
                 quote = None
+        elif skip_comment(src, i) != i:
+            i = skip_comment(src, i)
+            continue
         elif c in "\"'`":
             quote = c
         elif c == "[":
