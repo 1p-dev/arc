@@ -84,7 +84,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
       "forcedToolChoice": false,
@@ -121,7 +121,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
       "forcedToolChoice": false,
@@ -159,7 +159,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
       "forcedToolChoice": false,
@@ -191,7 +191,7 @@
       "effort": {
         "levels": ["off", "low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; off sends none.",
       },
       // GPT-6 Sol's public release, as openai.jsonc records it.
@@ -221,7 +221,7 @@
       "effort": {
         "levels": ["off", "low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; off sends none.",
       },
       // GPT-6 Luna's public release, as openai.jsonc records it.
@@ -254,7 +254,7 @@
       "effort": {
         "levels": ["off", "low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; off sends none.",
       },
       // GPT-6.1 Terra's public release, as openai.jsonc records it.
@@ -288,7 +288,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; thinking cannot be switched off.",
       },
       // GPT-6.1 Sol's public release, as openai.jsonc records it.
@@ -321,7 +321,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
       // Gemini 3.8 Flash's public release, as google.jsonc records it.
@@ -418,7 +418,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
       // Grok 4.7's public release, as xai.jsonc records it.

@@ -38,7 +38,8 @@ describe("zai effort wrapper", () => {
 
   it("clamps off and adaptive onto the ladder, since GLM-5.3 always thinks", () => {
     expect(patchZaiPayload({ modelId: "glm-5.3", thinkingLevel: "off" }).reasoning_effort).toBe("low");
-    expect(patchZaiPayload({ modelId: "glm-5.3-flash", thinkingLevel: "adaptive" }).reasoning_effort).toBe("max");
+    // adaptive goes as the row's default, high (the middle of low/high/max).
+    expect(patchZaiPayload({ modelId: "glm-5.3-flash", thinkingLevel: "adaptive" }).reasoning_effort).toBe("high");
   });
 
   it("leaves uncurated ids untouched", () => {

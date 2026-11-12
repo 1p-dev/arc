@@ -135,7 +135,7 @@
       "effort": {
         "levels": ["low", "medium", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning.effort low, medium, high or max (Perplexity maps minimal to low and xhigh to max).",
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
@@ -171,7 +171,7 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning.effort low, high or max (Perplexity also takes none to xhigh, which think no less than low or no more than max).",
       },
       // GLM-5.3's public release, as zai.jsonc records it.
@@ -208,7 +208,7 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning.effort low, high or max (Perplexity also takes none to xhigh, which think no less than low or no more than max).",
       },
       // GLM-5.3 Flash's public release, as zai.jsonc records it.

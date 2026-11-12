@@ -349,7 +349,7 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
       },
       "releasedAt": "2026-08-26",
       "tagline": "Z.ai's GLM-5.3 reasoning flagship, open weights",
@@ -377,7 +377,7 @@
       "effort": {
         "levels": ["low", "high", "max"],
         "native": "max",
-        "default": "max",
+        "default": "high",
       },
       "releasedAt": "2026-08-26",
       "tagline": "Z.ai's first natively multimodal GLM-5, open weights",

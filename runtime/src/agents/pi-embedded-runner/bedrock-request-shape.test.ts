@@ -371,7 +371,7 @@ describe("the Bedrock request shape, the pinned payloads", () => {
     expect(payload.messages).toEqual(withoutReasoning(multiTurnPayload().messages as Json[]));
     // Its default effort written out, no cache point (Converse refuses one), and
     // the forced tool choice goes as auto.
-    expect(payload.additionalModelRequestFields).toEqual({ reasoning: { effort: "max" } });
+    expect(payload.additionalModelRequestFields).toEqual({ reasoning: { effort: "high" } });
     expect(cachePoints(payload)).toEqual([]);
     expect((payload.toolConfig as Json).toolChoice).toEqual({ auto: {} });
     expect(payload.inferenceConfig).toEqual({ maxTokens: 4096, temperature: 0.7, topP: 0.9 });
@@ -388,12 +388,13 @@ describe("the Bedrock request shape, the pinned payloads", () => {
     for (const level of ["low", "medium", "high", "xhigh", "max"]) {
       expect(fieldsAt(level), level).toEqual({ reasoning: { effort: level } });
     }
-    // No level is the row's default, max, sent rather than left to the model.
-    expect(kimi.effort?.default).toBe("max");
-    expect(fieldsAt()).toEqual({ reasoning: { effort: "max" } });
+    // No level is the row's default, high (the middle of its ladder, never its top: operator, 2026-11-12), sent
+    // rather than left to the model, which would reason at about max.
+    expect(kimi.effort?.default).toBe("high");
+    expect(fieldsAt()).toEqual({ reasoning: { effort: "high" } });
     // Levels it does not list clamp to one it does: minimal to low, adaptive to the default.
     expect(fieldsAt("minimal")).toEqual({ reasoning: { effort: "low" } });
-    expect(fieldsAt("adaptive")).toEqual({ reasoning: { effort: "max" } });
+    expect(fieldsAt("adaptive")).toEqual({ reasoning: { effort: "high" } });
     // The protocol proxy's least effort is off, which goes as none.
     expect(bedrockLeastEffortLevel(PROVIDER, kimi.id)).toBe("off");
   });

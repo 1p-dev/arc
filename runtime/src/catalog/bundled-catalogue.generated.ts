@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 214,
-  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Gemini Decision 1**, Google's decision model, on Google, OpenRouter and Vercel AI Gateway: it answers typed questions with probabilities and writes no text. Choose it under Admin, Models, Decision Models.\\n- **Jev 1.13, Perplexity Decider 1.2, Microsoft Decision-1 and GPT-6 Luna Decisions**, decision models on OpenRouter: they answer typed questions with probabilities and write no text. Choose one under Admin, Models, Decision Models.\\n- **Gemini 4 Carbon** and **Gemini 4 Argon**, on Google, OpenRouter, Vercel AI Gateway, OpenCode Zen and GitHub Copilot.\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Gemini Nano Banana 2.1**, an image model, on Google and OpenRouter.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Brave Search, Exa, Tavily and Firecrawl**, the web search providers, now connect under Providers like any other provider. Web search runs on its provider's connection: Gemini search on Google's, Kimi's on the Kimi API's, Perplexity's on Perplexity's, and OpenRouter has a search of its own, so connecting one of them is all web search needs.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Decision Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
+  "revision": 215,
+  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Gemini Decision 1**, Google's decision model, on Google, OpenRouter and Vercel AI Gateway: it answers typed questions with probabilities and writes no text. Choose it under Admin, Models, Decision Models.\\n- **Jev 1.13, Perplexity Decider 1.2, Microsoft Decision-1 and GPT-6 Luna Decisions**, decision models on OpenRouter: they answer typed questions with probabilities and write no text. Choose one under Admin, Models, Decision Models.\\n- **Gemini 4 Carbon** and **Gemini 4 Argon**, on Google, OpenRouter, Vercel AI Gateway, OpenCode Zen and GitHub Copilot.\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Gemini Nano Banana 2.1**, an image model, on Google and OpenRouter.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Brave Search, Exa, Tavily and Firecrawl**, the web search providers, now connect under Providers like any other provider. Web search runs on its provider's connection: Gemini search on Google's, Kimi's on the Kimi API's, Perplexity's on Perplexity's, and OpenRouter has a search of its own, so connecting one of them is all web search needs.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### Starting effort\\n\\nA chat now starts a model at its middle effort level, not its highest: medium where the model offers low, medium and high, and high where it goes up to xhigh or max. Gemini 4 Carbon and Argon start at medium too. A level you chose in a chat, or set for a model, stays.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Decision Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
     {
@@ -42,23 +42,23 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google",
-      "sha256": "8a43cf94b2517fe621b095cbcc8a7eeea5db49fbc018dca314bc1458d11bbc67",
-      "url": "google.8a43cf94b2517fe6.json"
+      "sha256": "2bfc80f6aea24a95c8db175d3c11c3209482e58bbf656c4b8366e49b26b93fdc",
+      "url": "google.2bfc80f6aea24a95.json"
     },
     {
       "id": "cloud-ollama",
-      "sha256": "ebfb568d3340cfff393366b8a1e59734dd46fd65351d965c63547fb23d78c530",
-      "url": "cloud-ollama.ebfb568d3340cfff.json"
+      "sha256": "6988a03156d414b0b168919ccc6f522d504c86afb99b4e02fc21801e31643eaf",
+      "url": "cloud-ollama.6988a03156d414b0.json"
     },
     {
       "id": "zai",
-      "sha256": "64b8349e6b698ca9ef87871a06c8c837931dfd17417a225be182a0ba7c793045",
-      "url": "zai.64b8349e6b698ca9.json"
+      "sha256": "615320c4958e06d20aa33bdaa9b1195e42a917a7a118336d3137c23a3780dd8a",
+      "url": "zai.615320c4958e06d2.json"
     },
     {
       "id": "moonshot",
-      "sha256": "f79e804af3cd25abe818699b6032d659158c0a72bcccf05105bb37e67c419d70",
-      "url": "moonshot.f79e804af3cd25ab.json"
+      "sha256": "2272792fd942e97fa201fb44cdab927f513a98ea79283083654c1085c2f13ff1",
+      "url": "moonshot.2272792fd942e97f.json"
     },
     {
       "id": "kimi",
@@ -77,8 +77,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "5b3652e8f9a24629e77a6af5941237f813ee57b375042c1ccca6c4e611b160f4",
-      "url": "venice.5b3652e8f9a24629.json"
+      "sha256": "745128c37fda28a0cdc78fd8d3e8657723a350a323dc61f8b71e324eff89215a",
+      "url": "venice.745128c37fda28a0.json"
     },
     {
       "id": "xiaomi",
@@ -127,8 +127,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "76999d925d347aaf9d410503d2f6da37a5845c281effa948b1ce4e2e2205fc00",
-      "url": "openrouter.76999d925d347aaf.json"
+      "sha256": "2535ae39e2c27519c98dac55004c77933f9bc25b6125be7550ec50eb7589bbc9",
+      "url": "openrouter.2535ae39e2c27519.json"
     },
     {
       "id": "anthropic-vertex",
@@ -142,8 +142,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "60832cb0612eaafd41598d7582c3e280d485cd3daa83eb9fa889c25af0cea327",
-      "url": "vercel-ai-gateway.60832cb0612eaafd.json"
+      "sha256": "5eafd38f966f2e1235f8bb1e6e5ea09b554b64b56c775e0846648be1c68fa4d1",
+      "url": "vercel-ai-gateway.5eafd38f966f2e12.json"
     },
     {
       "id": "minimax",
@@ -162,13 +162,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "opencode",
-      "sha256": "125dd5767436549bc92fb8c5390821640c24c5c199a0f1b40f118ff1c36cfc4b",
-      "url": "opencode.125dd5767436549b.json"
+      "sha256": "17403b415e8cb4cfbdce9de1aa32b9bccc56969bbdd096a44dcb77cac0d07fa4",
+      "url": "opencode.17403b415e8cb4cf.json"
     },
     {
       "id": "opencode-go",
-      "sha256": "5f790e3edd2b3bf0fb0ede8b8a2ec334d71e65f2965cdbd6fad3574118f989c6",
-      "url": "opencode-go.5f790e3edd2b3bf0.json"
+      "sha256": "bda7d95778410ad264b908a785046d11005742a1f20ae277b607caaa5b3bb6ae",
+      "url": "opencode-go.bda7d95778410ad2.json"
     },
     {
       "id": "huggingface",
@@ -177,13 +177,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "cb275107fea7bde2461cfc199270959d902e8def04509c932f5c653544bfb759",
-      "url": "github-copilot.cb275107fea7bde2.json"
+      "sha256": "ad3d81b95fa88f60260a504b4544d4d357a32696654e8bc5f63e978110e9d197",
+      "url": "github-copilot.ad3d81b95fa88f60.json"
     },
     {
       "id": "amazon-bedrock",
-      "sha256": "7ee3e881b9992341703b9203334db88247c3249b368a965653d65c52d1ce1007",
-      "url": "amazon-bedrock.7ee3e881b9992341.json"
+      "sha256": "b540d033de4ba32af680ac12864a36c8e38de5bf3844739ce468026c61dc3834",
+      "url": "amazon-bedrock.b540d033de4ba32a.json"
     },
     {
       "id": "elevenlabs",
@@ -207,13 +207,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "synthetic",
-      "sha256": "4936d98dabe14b92f4d846db13bba81b5285d529f0b2de313a7155a289784e09",
-      "url": "synthetic.4936d98dabe14b92.json"
+      "sha256": "2bd33871ddedf8e53ab4da1d9f8dd5efe7c13aab84cbb533a57b978426ddb45c",
+      "url": "synthetic.2bd33871ddedf8e5.json"
     },
     {
       "id": "perplexity",
-      "sha256": "f6b78d4c1ccfb652395b854b728e581f48cac6059a09cd2f890d4ffd175f7cae",
-      "url": "perplexity.f6b78d4c1ccfb652.json"
+      "sha256": "c822510edf244634c6cecbaecd2f24711e6716c848b3ac2af63d8bbec8c86110",
+      "url": "perplexity.c822510edf244634.json"
     },
     {
       "id": "brave",
@@ -3209,7 +3209,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high"
+        "default": "medium"
       },
       "releasedAt": "2026-09-02",
       "tagline": "Google's newest Flash generation, tuned for long-horizon agents",
@@ -3349,7 +3349,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "adaptive"
         ],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
         "note": "Thinking cannot be disabled; high is dynamic."
       },
@@ -3399,7 +3399,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "adaptive"
         ],
         "native": "minimal",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
         "note": "Minimal is near-off, not guaranteed silent."
       },
@@ -3445,7 +3445,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "adaptive"
         ],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
         "note": "Thinking cannot be disabled; high is dynamic."
       },
@@ -3501,7 +3501,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "adaptive"
         ],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true
       },
       "releasedAt": "2025-12-17",
@@ -3550,7 +3550,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "minimal",
-        "default": "high"
+        "default": "medium"
       },
       "releasedAt": "2026-05-07",
       "tagline": "Gemini's most cost-effective, low-latency tier",
@@ -4305,7 +4305,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max"
+        "default": "high"
       },
       "releasedAt": "2026-08-26",
       "tagline": "Z.ai's GLM-5.3 reasoning flagship, open weights",
@@ -4347,7 +4347,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max"
+        "default": "high"
       },
       "releasedAt": "2026-08-26",
       "tagline": "Z.ai's first natively multimodal GLM-5, open weights",
@@ -4432,8 +4432,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
-        "note": "Always thinks; effort maps to reasoning_effort low/high/max (default max)."
+        "default": "high",
+        "note": "Always thinks; effort maps to reasoning_effort low/high/max (Z.ai's default is max)."
       },
       "releasedAt": "2026-08-26",
       "tagline": "Z.ai's GLM-5.3 flagship: reasoning-heavy engineering and agents",
@@ -4478,8 +4478,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
-        "note": "Always thinks; effort maps to reasoning_effort low/high/max (default max)."
+        "default": "high",
+        "note": "Always thinks; effort maps to reasoning_effort low/high/max (Z.ai's default is max)."
       },
       "releasedAt": "2026-08-26",
       "tagline": "Z.ai's first natively multimodal GLM-5, at flash price",
@@ -4566,7 +4566,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning_effort low/high/max."
       },
       "releasedAt": "2026-07-16",
@@ -5133,7 +5133,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is reasoning_effort low, medium or high."
       },
       "forcedToolChoice": false,
@@ -5180,7 +5180,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is reasoning_effort low, medium or high."
       },
       "forcedToolChoice": false,
@@ -5227,7 +5227,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is reasoning_effort low, medium or high."
       },
       "forcedToolChoice": false,
@@ -5272,7 +5272,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high."
       },
       "releasedAt": "2026-09-22",
@@ -5316,7 +5316,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high."
       },
       "releasedAt": "2026-09-22",
@@ -5361,7 +5361,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high."
       },
       "releasedAt": "2026-10-26",
@@ -5406,7 +5406,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high; thinking cannot be switched off."
       },
       "releasedAt": "2026-09-29",
@@ -5450,7 +5450,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high."
       },
       "releasedAt": "2026-08-26",
@@ -5577,7 +5577,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is reasoning_effort low, medium or high."
       },
       "releasedAt": "2026-06-12",
@@ -8000,7 +8000,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter."
       },
       "forcedToolChoice": false,
@@ -8047,7 +8047,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter."
       },
       "forcedToolChoice": false,
@@ -8094,7 +8094,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter."
       },
       "forcedToolChoice": false,
@@ -8141,7 +8141,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; off sends none."
       },
       "releasedAt": "2026-09-22",
@@ -8187,7 +8187,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; off sends none."
       },
       "releasedAt": "2026-09-22",
@@ -8233,7 +8233,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; off sends none."
       },
       "releasedAt": "2026-10-26",
@@ -8278,7 +8278,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; thinking cannot be switched off."
       },
       "releasedAt": "2026-09-29",
@@ -8323,7 +8323,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter."
       },
       "releasedAt": "2026-09-02",
@@ -8459,7 +8459,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on OpenRouter."
       },
       "releasedAt": "2026-09-21",
@@ -10239,7 +10239,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel."
       },
       "releasedAt": "2026-09-22",
@@ -10283,7 +10283,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel."
       },
       "releasedAt": "2026-09-22",
@@ -10328,7 +10328,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel."
       },
       "releasedAt": "2026-10-26",
@@ -10373,7 +10373,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel; thinking cannot be switched off."
       },
       "releasedAt": "2026-09-29",
@@ -10417,7 +10417,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on Vercel."
       },
       "releasedAt": "2026-09-03",
@@ -11845,7 +11845,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high"
+        "default": "medium"
       },
       "releasedAt": "2026-09-02",
       "tagline": "Google's current Gemini Flash, through Zen",
@@ -12017,7 +12017,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is low, high or max."
       },
       "releasedAt": "2026-08-26",
@@ -12059,7 +12059,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is low, high or max."
       },
       "releasedAt": "2026-08-26",
@@ -12244,7 +12244,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is low, high or max."
       },
       "releasedAt": "2026-08-26",
@@ -12286,7 +12286,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is low, high or max."
       },
       "releasedAt": "2026-08-26",
@@ -13001,7 +13001,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high"
+        "default": "medium"
       },
       "tagline": "Copilot's base and long-term-support model",
       "description": "GPT-5.3-Codex on GitHub Copilot: OpenAI's agentic coding model, which GitHub made its base and long-term-support model for Business and Enterprise on 18 March 2026, supported for a year from then. Draws your plan's AI credits at $1.75/$14 per 1M tokens in/out.",
@@ -13042,7 +13042,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high"
+        "default": "medium"
       },
       "releasedAt": "2026-09-03",
       "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's rate",
@@ -13084,7 +13084,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high"
+        "default": "medium"
       },
       "releasedAt": "2026-09-22",
       "tagline": "Workhorse GPT-6 for coding, on your Copilot plan",
@@ -13126,7 +13126,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high"
+        "default": "medium"
       },
       "releasedAt": "2026-09-22",
       "tagline": "The cheapest model on Copilot, for quick high-volume work",
@@ -13169,7 +13169,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high"
+        "default": "medium"
       },
       "releasedAt": "2026-09-29",
       "tagline": "Near-Astra GPT-6.1 for coding, on your Copilot plan",
@@ -13212,7 +13212,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high"
+        "default": "medium"
       },
       "releasedAt": "2026-10-26",
       "tagline": "OpenAI's fast GPT-6.1, on your Copilot plan",
@@ -13547,7 +13547,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "adaptive"
         ],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
         "note": "Always thinks; reasoning cannot be switched off. Bedrock's own default effort is medium."
       },
@@ -13610,7 +13610,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "adaptive"
         ],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
         "note": "Always thinks; reasoning cannot be switched off (thinking disabled returns 400)."
       },
@@ -13673,9 +13673,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "adaptive"
         ],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
-        "note": "Thinks by default; default effort high."
+        "note": "Thinks by default; Bedrock's default effort is high."
       },
       "compat": {
         "anthropicAdaptiveThinking": true
@@ -13841,8 +13841,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
-        "note": "Always reasons; reasoning_effort low to max, default max."
+        "default": "high",
+        "note": "Always reasons; reasoning_effort low to max, and Bedrock's default is max."
       },
       "compat": {
         "bedrockReasoning": "reasoning-effort"
@@ -13899,8 +13899,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
-        "note": "Reasons by default; reasoning.effort none (off) to max, default max."
+        "default": "high",
+        "note": "Reasons by default; reasoning.effort none (off) to max, and Bedrock's default is max."
       },
       "compat": {
         "bedrockReasoning": "reasoning-object-effort"
@@ -13986,8 +13986,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
-        "note": "Reasons by default; reasoning.effort none (off) to max, default max."
+        "default": "high",
+        "note": "Reasons by default; reasoning.effort none (off) to max, and Bedrock's default is max."
       },
       "compat": {
         "bedrockReasoning": "reasoning-object-effort"
@@ -14045,8 +14045,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "off",
-        "default": "high",
-        "note": "Bedrock's default is off; Player One starts it at high. At high, Bedrock refuses a token limit or sampling settings, so the request carries none and output is uncapped."
+        "default": "medium",
+        "note": "Bedrock's default is off; Player One starts it at medium. At high, Bedrock refuses a token limit or sampling settings, so the request carries none and output is uncapped."
       },
       "compat": {
         "bedrockReasoning": "reasoning-config"
@@ -14067,7 +14067,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2025-12-02",
       "tagline": "Amazon's low-cost multimodal model with optional reasoning",
-      "description": "Amazon Nova 2 Lite (2 Dec 2025) on Amazon Bedrock, through the Global cross-Region inference profile: Amazon's cost-efficient multimodal model for simple automation, document processing and customer support. 1M-token context, 64K output. Bedrock leaves reasoning off by default; Player One starts it at high effort, where the output has no cap, with off, low and medium to choose. $0.30/$2.50 per 1M tokens with $0.075 cache reads from the US regions; the Global price is higher from EU and Asia Pacific regions.",
+      "description": "Amazon Nova 2 Lite (2 Dec 2025) on Amazon Bedrock, through the Global cross-Region inference profile: Amazon's cost-efficient multimodal model for simple automation, document processing and customer support. 1M-token context, 64K output. Bedrock leaves reasoning off by default; Player One starts it at medium effort, with off, low and high to choose; at high the output has no cap. $0.30/$2.50 per 1M tokens with $0.075 cache reads from the US regions; the Global price is higher from EU and Asia Pacific regions.",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html",
       "knowledgeCutoff": "2025-10"
     },
@@ -14593,7 +14593,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning_effort low, high or max, and Kimi K3's own default is max."
       },
       "releasedAt": "2026-07-16",
@@ -14635,7 +14635,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning_effort low, high or max, and GLM-5.3 Flash's own default is max."
       },
       "releasedAt": "2026-08-26",
@@ -14722,8 +14722,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "xhigh"
         ],
         "native": "medium",
-        "default": "xhigh",
-        "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Player One starts at xhigh."
+        "default": "medium",
+        "note": "Effort is reasoning_effort low, medium or xhigh. Synthetic documents no default; Player One starts at medium."
       },
       "tagline": "Small Qwen for coding and vision, on Synthetic",
       "description": "Qwen 3.8 27B on Synthetic: a small, fast Qwen model with vision, capable at coding, served with a 256K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.45/$2.20 per 1M tokens, $0.09 cache reads."
@@ -14762,8 +14762,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high."
+        "default": "medium",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at medium."
       },
       "tagline": "Small, fast GLM, on Synthetic",
       "description": "GLM-4.7 Flash on Synthetic: the smaller, faster sibling of GLM-4.7, text only, balancing speed and quality, served with a 192K-token context and 64K output. It uses up a Subscription Pack's rate limit more slowly than the large models. $0.10/$0.50 per 1M tokens, $0.02 cache reads."
@@ -14802,8 +14802,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high."
+        "default": "medium",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at medium."
       },
       "tagline": "OpenAI's open-weight reasoning model, on Synthetic",
       "description": "GPT-OSS 120B on Synthetic: OpenAI's largest open-weight model, a text-only reasoning model with good support for agentic tasks, served with a 128K-token context and 64K output. $0.10/$0.10 per 1M tokens, $0.02 cache reads."
@@ -14842,8 +14842,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "high"
         ],
         "native": "medium",
-        "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at high."
+        "default": "medium",
+        "note": "Effort is reasoning_effort low, medium or high. Synthetic documents no default; Player One starts at medium."
       },
       "releasedAt": "2026-03-11",
       "tagline": "NVIDIA's fast 120B model for coding agents, on Synthetic",
@@ -14940,7 +14940,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning.effort low, medium, high or max (Perplexity maps minimal to low and xhigh to max)."
       },
       "releasedAt": "2026-07-16",
@@ -14984,7 +14984,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning.effort low, high or max (Perplexity also takes none to xhigh, which think no less than low or no more than max)."
       },
       "releasedAt": "2026-08-26",
@@ -15027,7 +15027,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "max"
         ],
         "native": "max",
-        "default": "max",
+        "default": "high",
         "note": "Always thinks; effort is reasoning.effort low, high or max (Perplexity also takes none to xhigh, which think no less than low or no more than max)."
       },
       "releasedAt": "2026-08-26",

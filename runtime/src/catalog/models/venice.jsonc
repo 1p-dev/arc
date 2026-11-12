@@ -123,7 +123,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is reasoning_effort low, medium or high.",
       },
       // Anthropic refuses a FORCED tool choice on Opus 5.5 (anthropic.jsonc), and Venice's list names this row Claude
@@ -164,7 +164,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is reasoning_effort low, medium or high.",
       },
       // Anthropic refuses a FORCED tool choice on Fable 5.2 (anthropic.jsonc), and Venice's list names this row Claude
@@ -212,7 +212,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is reasoning_effort low, medium or high.",
       },
       "forcedToolChoice": false,
@@ -250,7 +250,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high.",
       },
       // GPT-6 Sol's public release, as openai.jsonc records it.
@@ -282,7 +282,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high.",
       },
       // GPT-6 Luna's public release, as openai.jsonc records it.
@@ -318,7 +318,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high.",
       },
       // GPT-6.1 Terra's public release, as openai.jsonc records it.
@@ -352,7 +352,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high; thinking cannot be switched off.",
       },
       // GPT-6.1 Sol's public release, as openai.jsonc records it.
@@ -385,7 +385,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high.",
       },
       // GLM-5.3 Flash's public release, as zai.jsonc records it.
@@ -483,7 +483,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is reasoning_effort low, medium or high.",
       },
       // Kimi K2.7 Code's public release, as moonshot.jsonc records it.

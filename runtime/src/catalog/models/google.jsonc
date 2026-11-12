@@ -98,7 +98,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
       },
       "releasedAt": "2026-09-02",
       "tagline": "Google's newest Flash generation, tuned for long-horizon agents",
@@ -231,7 +231,7 @@
       "effort": {
         "levels": ["low", "medium", "high", "adaptive"],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
         "note": "Thinking cannot be disabled; high is dynamic.",
       },
@@ -262,7 +262,7 @@
       "effort": {
         "levels": ["minimal", "low", "medium", "high", "adaptive"],
         "native": "minimal",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
         "note": "Minimal is near-off, not guaranteed silent.",
       },
@@ -293,7 +293,7 @@
       "effort": {
         "levels": ["low", "medium", "high", "adaptive"],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
         "note": "Thinking cannot be disabled; high is dynamic.",
       },
@@ -337,7 +337,7 @@
       "effort": {
         "levels": ["minimal", "low", "medium", "high", "adaptive"],
         "native": "adaptive",
-        "default": "high",
+        "default": "medium",
         "adaptive": true,
       },
       "releasedAt": "2025-12-17",
@@ -368,7 +368,7 @@
       "effort": {
         "levels": ["minimal", "low", "medium", "high"],
         "native": "minimal",
-        "default": "high",
+        "default": "medium",
       },
       "releasedAt": "2026-05-07",
       "tagline": "Gemini's most cost-effective, low-latency tier",

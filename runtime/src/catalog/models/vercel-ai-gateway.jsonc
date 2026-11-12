@@ -229,7 +229,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel.",
       },
       // GPT-6 Sol's public release, as openai.jsonc records it.
@@ -259,7 +259,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel.",
       },
       // GPT-6 Luna's public release, as openai.jsonc records it.
@@ -294,7 +294,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel.",
       },
       // GPT-6.1 Terra's public release, as openai.jsonc records it.
@@ -327,7 +327,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Effort is low, medium or high on Vercel; thinking cannot be switched off.",
       },
       // GPT-6.1 Sol's public release, as openai.jsonc records it.
@@ -359,7 +359,7 @@
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "medium",
-        "default": "high",
+        "default": "medium",
         "note": "Always thinks; effort is low, medium or high on Vercel.",
       },
       // GPT-6 Astra's public release, as openai.jsonc records it.
