@@ -1166,6 +1166,60 @@ describe("device sign-in endpoints", () => {
     }
   });
 
+  /**
+   * An instance reached at `http://localhost:PORT` has its own `/connect-device`
+   * on loopback, so a loopback address is no proof that a program is listening
+   * there. A computer that asks to come back to the instance itself, by either
+   * loopback name, is a person carrying the code by hand and gets the node alone
+   * (security review 2026-11-12, finding 2a). A companion on another port is
+   * still the program that asked.
+   */
+  it("grants a computer that comes back to a loopback instance's own page the node alone", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createPlayerOneAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const headers = { authorization: `Bearer ${sessionToken}`, origin: "http://localhost:18789" };
+
+    for (const redirectUri of [
+      "http://localhost:18789/connect-device",
+      "http://127.0.0.1:18789/connect-device",
+      "http://localhost:18789/callback",
+    ]) {
+      const issued = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code",
+        headers,
+        body: { ...approval, deviceName: "web-01", platform: "linux", redirectUri },
+      });
+      expect(issued.status, redirectUri).toBe(200);
+      const { code } = parseJson(issued) as { code: string };
+      expect(Object.values(storedCodes())[0], redirectUri).toMatchObject({ grant: ["node"] });
+
+      const exchanged = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code, codeVerifier: VERIFIER, deviceId: "sidekick-server-1" },
+      });
+      expect(exchanged.status, redirectUri).toBe(200);
+      expect(Object.keys(parseJson(exchanged) as object).toSorted(), redirectUri).toEqual([
+        "bootstrapRole",
+        "bootstrapToken",
+        "gatewayUrl",
+        "user",
+      ]);
+    }
+
+    // The desktop apps on that same computer listen on a port of their own.
+    const companion = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers,
+      body: { ...approval, redirectUri: "http://127.0.0.1:53125/callback" },
+    });
+    expect(companion.status).toBe(200);
+    expect(Object.values(storedCodes())[0]).toMatchObject({ grant: ["node", "operator", "renewal-key"] });
+  });
+
   it("keeps the browser extension's sign-in on its own page exactly as it was", async () => {
     const service = await createDeviceCodeService();
     const handler = createPlayerOneAuthHttpHandler({ service });

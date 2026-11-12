@@ -7,6 +7,7 @@ import {
   DEVICE_CODE_PLATFORMS,
   DEVICE_CODE_REDIRECT_HOSTS,
   deriveCodeChallenge,
+  isSelfReturnRedirect,
   type DeviceCodePlatform,
 } from "../infra/device-code.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
@@ -561,23 +562,8 @@ function isExtensionRedirectUri(value: unknown): value is string {
  * to paste back, and the code buys a node pairing alone (`deviceCodeGrantFor`).
  */
 function isSelfReturnUri(value: unknown, ownOrigin: string | null): value is string {
-  if (typeof value !== "string" || value.length === 0 || !ownOrigin) {
-    return false;
-  }
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  if (url.origin !== ownOrigin) {
-    return false;
-  }
-  return url.pathname === DEVICE_CODE_RETURN_PATH && url.search === "" && url.hash === "";
+  return typeof value === "string" && isSelfReturnRedirect(value, ownOrigin);
 }
-
-/** Where this instance sends a browser back to, when it sends it to itself. */
-export const DEVICE_CODE_RETURN_PATH = "/connect-device";
 
 function isDeviceCodeRedirectUri(value: unknown, ownOrigin: string | null): value is string {
   return isLoopbackRedirectUri(value) || isExtensionRedirectUri(value) || isSelfReturnUri(value, ownOrigin);
@@ -611,7 +597,7 @@ function parseDeviceCodeRequest(
   if (!isDeviceCodePlatform(platform)) {
     return null;
   }
-  return { state, challenge, redirectUri, deviceName, platform };
+  return { state, challenge, redirectUri, deviceName, platform, ownOrigin };
 }
 
 function isCodeVerifier(value: unknown): value is string {

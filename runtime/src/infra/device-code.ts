@@ -68,30 +68,104 @@ export type DeviceCodeMint = (typeof DEVICE_CODE_MINTS)[number];
 const NODE_ONLY_GRANT: readonly DeviceCodeMint[] = ["node"];
 
 /**
- * The grant a code carries, from where its approval goes and what is signing
- * in (operator ruling 2026-11-12, `private-repo/1p/plans/sidekick/decisions/2026-nov/10-linux.md`).
+ * Where this instance sends a browser back to, when it sends it to itself.
+ * `isSelfReturnRedirect` is the only reader on the runtime's side; the page's
+ * copy is `DEVICE_CONNECT_RETURN_PATH` in `ui/src/lib/device-connect.ts`.
+ */
+export const DEVICE_CODE_RETURN_PATH = "/connect-device";
+
+function parseUrl(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+/** Plain http to one of the loopback names a companion listens on. */
+function isLoopbackUrl(url: URL): boolean {
+  return (
+    url.protocol === "http:" && (DEVICE_CODE_REDIRECT_HOSTS as readonly string[]).includes(url.hostname.toLowerCase())
+  );
+}
+
+/**
+ * This instance's own `/connect-device` page: the origin that served the page
+ * and took the approval, this one path, nothing after it. `ownOrigin` is that
+ * origin as the issuing request names it, or null where the request did not
+ * say (nothing is then anybody's own page).
+ */
+export function isSelfReturnRedirect(redirectUri: string, ownOrigin: string | null): boolean {
+  const url = parseUrl(redirectUri);
+  return (
+    ownOrigin !== null &&
+    url !== null &&
+    url.origin === ownOrigin &&
+    url.pathname === DEVICE_CODE_RETURN_PATH &&
+    url.search === "" &&
+    url.hash === ""
+  );
+}
+
+/** The port a URL reaches: its own, or the scheme's default. */
+function effectivePort(url: URL): string {
+  return url.port || (url.protocol === "https:" ? "443" : "80");
+}
+
+/**
+ * Does a loopback redirect land on the instance itself? True for the
+ * instance's own origin at any path, and for any other loopback name on the
+ * instance's port, whatever name the instance is reached by (`localhost`,
+ * `127.0.0.1`, `127.0.0.2`, `0.0.0.0` or a LAN name): a companion listens on a
+ * port of its own and cannot also be listening on the instance's, so a loopback
+ * address on that port is the instance, or nothing a companion owns.
+ */
+function landsOnInstance(url: URL, ownOrigin: string | null): boolean {
+  const own = ownOrigin === null ? null : parseUrl(ownOrigin);
+  if (!own) {
+    return false;
+  }
+  return url.origin === own.origin || effectivePort(url) === effectivePort(own);
+}
+
+/**
+ * The grant a code carries, from where its approval goes, what is signing in
+ * and which instance issued it (operator ruling 2026-11-12,
+ * `private-repo/1p/plans/sidekick/decisions/2026-nov/10-linux.md`).
  *
  * Operator authority goes only to a code that travels to the program that
- * asked for it: a loopback listener, or the browser extension reading it from
- * the tab it opened on this instance's own page. A computer that asks to come
- * back to this instance's own page has nothing listening there: the page shows
- * the code to a person, who carries it to a terminal, and a code a person can read is meant for less. So it pairs a node and nothing else, and so
- * does the `chromiumapp.org` address, which nothing has used since 2026-09-20.
+ * asked for it: a loopback listener on the person's own computer, or the
+ * browser extension reading it from the tab it opened on this instance's own
+ * page. The rule is by where the code lands, not by how the address looks:
  *
- * The redirect passed `parseDeviceCodeRequest` when the code was issued, so it
- * is one of those three shapes; anything this cannot place gets the node alone.
+ * - A loopback address is a companion's listener only when it is not this
+ *   instance. An instance reached at `http://localhost:PORT` has its own
+ *   `/connect-device` on loopback, which a computer with no listener of its
+ *   own can ask to come back to, by either loopback name; that page shows the
+ *   code to a person, who carries it to a terminal, and a code a person can read is meant for less. So it pairs a node and nothing else.
+ * - The instance's own page is the extension's only when the platform says
+ *   `browser`. Any other platform that comes back there is the same person
+ *   carrying a code by hand, and so is any address outside the three shapes.
+ *   The `chromiumapp.org` address nothing has used since 2026-09-20 gets the
+ *   node alone too.
+ *
+ * The extension's sign-in on its own page is due to change in a later release (`docs/technical/runtime/auth.md`, "Browser sign-in for a desktop
+ * companion and Chromium extension").
+ *
+ * Anything this cannot place gets the node alone.
  */
-export function deviceCodeGrantFor(params: { redirectUri: string; platform: DeviceCodePlatform }): DeviceCodeMint[] {
-  let url: URL;
-  try {
-    url = new URL(params.redirectUri);
-  } catch {
+export function deviceCodeGrantFor(params: {
+  redirectUri: string;
+  platform: DeviceCodePlatform;
+  ownOrigin: string | null;
+}): DeviceCodeMint[] {
+  const url = parseUrl(params.redirectUri);
+  if (!url) {
     return [...NODE_ONLY_GRANT];
   }
-  const host = url.hostname.toLowerCase();
-  const loopback = url.protocol === "http:" && (DEVICE_CODE_REDIRECT_HOSTS as readonly string[]).includes(host);
-  const extensionOnOwnPage = params.platform === "browser" && !host.endsWith(`.${DEVICE_CODE_EXTENSION_REDIRECT_HOST}`);
-  return loopback || extensionOnOwnPage ? [...DEVICE_CODE_MINTS] : [...NODE_ONLY_GRANT];
+  const toACompanion = isLoopbackUrl(url) && !landsOnInstance(url, params.ownOrigin);
+  const toTheExtension = params.platform === "browser" && isSelfReturnRedirect(params.redirectUri, params.ownOrigin);
+  return toACompanion || toTheExtension ? [...DEVICE_CODE_MINTS] : [...NODE_ONLY_GRANT];
 }
 
 export type DeviceCodeRecord = {
@@ -126,6 +200,13 @@ export type DeviceCodeIssueParams = {
   redirectUri: string;
   deviceName: string;
   platform: DeviceCodePlatform;
+  /**
+   * The origin of the request that issued the code, which is the page the
+   * person approved on: what tells this instance's own address from a
+   * companion's loopback listener (`deviceCodeGrantFor`). Null where the
+   * request named none.
+   */
+  ownOrigin: string | null;
 };
 
 export type DeviceCodeRedeemParams = {
@@ -156,7 +237,10 @@ function isPlatform(value: unknown): value is DeviceCodePlatform {
 /**
  * A stored grant, or undefined when there is none to trust. A record issued
  * before grants existed has none, and one in flight across that deploy then
- * gets the grant its redirect and platform would be issued today.
+ * gets the grant its redirect and platform would be issued today, with no own
+ * origin to know: a loopback address is a companion's, and the instance's own
+ * page is nobody's, so an extension's code in flight across the deploy pairs
+ * its node and signs in again for the rest.
  */
 function readStoredGrant(value: unknown): DeviceCodeMint[] | undefined {
   if (!Array.isArray(value) || !value.includes("node")) {
@@ -199,7 +283,7 @@ function normalizeRecord(entry: unknown, fallbackKey: string): DeviceCodeRecord 
     platform: record.platform,
     grant:
       readStoredGrant(record.grant) ??
-      deviceCodeGrantFor({ redirectUri: record.redirectUri, platform: record.platform }),
+      deviceCodeGrantFor({ redirectUri: record.redirectUri, platform: record.platform, ownOrigin: null }),
     createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date(ts).toISOString(),
     attempts: typeof record.attempts === "number" && record.attempts > 0 ? record.attempts : 0,
   };
