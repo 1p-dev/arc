@@ -12,7 +12,7 @@ import {
   type JudgementResult,
   type JudgementState,
 } from "../canon/judgement-contract.js";
-import { curatedDispatchModelId, curatedTokenizerFamily } from "../catalog/curated-models.js";
+import { curatedDispatchModelId, curatedJudgementLimits, curatedTokenizerFamily } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { fitsJudgeBudget, type JudgeBudget, judgeBudgetFor } from "./budget.js";
 import { judgementAdapters, judgementChain, judgementOptInRefs, judgementProviderIds } from "./judgement-providers.js";
@@ -30,8 +30,8 @@ import { JudgementError, type JudgementAdapter, type JudgementAdapterResponse } 
  * or one cooling down, never serves) and has an adapter wins, unless
  * a call pins a model or the operator chose one (`agents.defaults.
  * judgementModel`, Admin > Decision Models). Which providers and adapters
- * exist is judge/judgement-providers.ts: the catalogue's, then the decisions
- * endpoints connected here.
+ * exist is judge/judgement-providers.ts: the catalogue's, each on the wire its
+ * file names (judge/wires.ts), then the decisions endpoints connected here.
  *
  * A model graded `judgement: "limited"` (OpenAI's gpt-6-luna through its
  * Decisions API, a gateway's decision models) is a FALLBACK: the chain takes it
@@ -113,8 +113,8 @@ export interface JudgeServiceDeps {
   fetchFn?: typeof fetch;
   /** The id to send for a configured `provider/model` (a superseded id runs as its successor). */
   dispatchModelId?: (provider: string, model: string) => string;
-  /** A provider's limits for one call (budget.ts judgeBudgetFor); tests hand in small ones. */
-  budget?: (provider: string) => JudgeBudget;
+  /** A model's budget for one call (its row's limits, budget.ts judgeBudgetFor); tests hand in small ones. */
+  budget?: (provider: string, model: string) => JudgeBudget;
   /** The tokenizer family a request is counted in (the catalogue's for the model). */
   tokenizerFamily?: (provider: string, model: string) => string;
 }
@@ -208,10 +208,10 @@ function pinNotUsable(pin: string | undefined, deps: JudgeServiceDeps): Judgemen
  * past "not connected", and the operator's choice when it names one.
  */
 function notUsableMessage(params: { cfg?: PlayerOneConfig }, deps: JudgeServiceDeps): string {
-  const reasons = deps
-    .chain()
-    .map(splitRef)
-    .map((target) => ({ provider: target.provider, why: blockedBy(target.provider, deps) }))
+  // A decisions endpoint has a ref per model in the chain: name each provider once.
+  const providers = [...new Set(deps.chain().map((ref) => splitRef(ref).provider))];
+  const reasons = providers
+    .map((provider) => ({ provider, why: blockedBy(provider, deps) }))
     .filter((entry) => entry.why !== undefined && entry.why !== "is not connected" && entry.why !== "has no adapter")
     .map((entry) => `${entry.provider} ${entry.why}`);
   const chosen = params.cfg?.agents?.defaults?.judgementModel?.trim();
@@ -223,6 +223,11 @@ function notUsableMessage(params: { cfg?: PlayerOneConfig }, deps: JudgeServiceD
 
 function keepModel(_provider: string, model: string): string {
   return model;
+}
+
+/** A model's budget from its catalogue row's limits (budget.ts). */
+function catalogueBudget(provider: string, model: string): JudgeBudget {
+  return judgeBudgetFor(curatedJudgementLimits(provider, model));
 }
 
 function splitRef(ref: string): JudgementTarget {
@@ -452,7 +457,7 @@ async function judgeOn(
     askWithRetries(target, adapter, apiKey, request, params.signal, deps, clock, params.retries);
   const whole: JudgeRequestBody = { state: params.state, questions: params.questions };
   const family = (deps.tokenizerFamily ?? curatedTokenizerFamily)(target.provider, target.model);
-  const budget = (deps.budget ?? judgeBudgetFor)(target.provider);
+  const budget = (deps.budget ?? catalogueBudget)(target.provider, target.model);
   const plan = planSplit(whole, (request) => fitsJudgeBudget(request, family, budget));
   if (!plan) {
     const response = await ask(whole);

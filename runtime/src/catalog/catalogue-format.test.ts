@@ -431,7 +431,10 @@ describe("judgementFallbackRank", () => {
       ...extra,
     });
   const withRows = (...rows: unknown[]) =>
-    providerFile({ models: [chatRow("fixture-flagship", { recommended: true }), ...rows] });
+    providerFile({
+      judgementApi: "openai-decisions",
+      models: [chatRow("fixture-flagship", { recommended: true }), ...rows],
+    });
 
   it("is accepted on a row graded judgement limited, and carried to the projection", () => {
     const result = read(withRows(decisionRow({ judgementFallbackRank: 1 })));
@@ -450,6 +453,188 @@ describe("judgementFallbackRank", () => {
     for (const [row, message] of cases) {
       expect(errorsOf(withRows(row)).join("\n"), message).toContain(message);
     }
+  });
+});
+
+describe("a decision provider's wire: judgementApi and judgementPath", () => {
+  const decisionRow = (judgement = "native") =>
+    chatRow("fixture-decider", {
+      api: undefined,
+      capabilities: { agentic: "limited", judgement, chat: "unsupported", "tool-use": "unsupported" },
+    });
+  const decisions = (overrides: Record<string, unknown> = {}) =>
+    providerFile({ models: [chatRow("fixture-flagship", { recommended: true }), decisionRow()], ...overrides });
+
+  it("is carried with the provider, and the path with it", () => {
+    for (const api of ["typesafe-decisions", "openai-decisions", "google-decisions"]) {
+      const result = read(decisions({ judgementApi: api, judgementPath: "/api/alpha/decisions" }));
+      expect(result.ok ? [] : result.errors, api).toEqual([]);
+      expect(result.ok && result.value).toMatchObject({ judgementApi: api, judgementPath: "/api/alpha/decisions" });
+    }
+  });
+
+  it("is required of a provider with a decision row, native or limited, and of no other", () => {
+    for (const judgement of ["native", "limited"]) {
+      const file = providerFile({
+        models: [chatRow("fixture-flagship", { recommended: true }), decisionRow(judgement)],
+      });
+      expect(errorsOf(file).join("\n"), judgement).toContain("has decision rows (fixture-decider) but no judgementApi");
+    }
+    expect(errorsOf(providerFile())).toEqual([]);
+  });
+
+  it("refuses a wire it does not know, and a path without a wire", () => {
+    expect(errorsOf(decisions({ judgementApi: "acme-wire" })).join("\n")).toContain(
+      "fixture-provider.judgementApi must be one of typesafe-decisions, openai-decisions, google-decisions",
+    );
+    expect(errorsOf(providerFile({ judgementPath: "decisions" })).join("\n")).toContain(
+      "judgementPath is only for a provider with a judgementApi",
+    );
+  });
+
+  it("refuses a path that could send the key to another host or out of the base", () => {
+    for (const judgementPath of [
+      "https://evil.example/decisions",
+      "//evil.example/decisions",
+      "http:evil.example",
+      "/\\evil.example",
+      "../decisions",
+      "v1/./decisions",
+      "%2e%2e/decisions",
+      "decisions?x=1",
+      "decisions#x",
+      "with space",
+      "",
+      "x".repeat(201),
+      7,
+    ]) {
+      expect(
+        errorsOf(decisions({ judgementApi: "typesafe-decisions", judgementPath })).join("\n"),
+        String(judgementPath),
+      ).toContain("judgementPath must be a path on the connection's host");
+    }
+  });
+
+  it("is set aside with its path by a lenient read that does not know the wire, keeping the decision rows", () => {
+    const result = readProviderFile(decisions({ judgementApi: "future-wire", judgementPath: "/x/decisions" }), {
+      provider: "fixture-provider",
+      lenient: true,
+    });
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value).not.toHaveProperty("judgementApi");
+    expect(result.ok && result.value).not.toHaveProperty("judgementPath");
+    expect(result.ok && result.value.models.map((row) => row.id)).toContain("fixture-decider");
+    expect(result.ok && result.ignored.join("\n")).toContain('unknown judgementApi "future-wire"');
+  });
+
+  it("is set aside with its wire by a lenient read that cannot read the path, so the wire's own path is never called", () => {
+    const result = readProviderFile(
+      decisions({ judgementApi: "typesafe-decisions", judgementPath: "v1:run/decisions" }),
+      {
+        provider: "fixture-provider",
+        lenient: true,
+      },
+    );
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value).not.toHaveProperty("judgementApi");
+    expect(result.ok && result.value).not.toHaveProperty("judgementPath");
+    expect(result.ok && result.value.models.map((row) => row.id)).toContain("fixture-decider");
+  });
+
+  it("refuses a decision provider without a wire on a lenient read too: the catalogue in hand stays", () => {
+    const result = readProviderFile(decisions(), { provider: "fixture-provider", lenient: true });
+    expect(result.ok ? [] : result.errors.join("\n")).toContain(
+      "has decision rows (fixture-decider) but no judgementApi",
+    );
+  });
+});
+
+describe("judgementLimits", () => {
+  const decisionRow = (extra: Record<string, unknown> = {}, judgement = "native") =>
+    chatRow("fixture-decider", {
+      api: undefined,
+      capabilities: { agentic: "limited", judgement, chat: "unsupported", "tool-use": "unsupported" },
+      ...extra,
+    });
+  const withRows = (...rows: unknown[]) =>
+    providerFile({
+      judgementApi: "typesafe-decisions",
+      models: [chatRow("fixture-flagship", { recommended: true }), ...rows],
+    });
+
+  it("is carried on a decision row, native or limited", () => {
+    for (const judgement of ["native", "limited"]) {
+      const limits = { maxQuestionInputTokens: 32_000, maxRequestInputTokens: 64_000 };
+      const result = read(withRows(decisionRow({ judgementLimits: limits }, judgement)));
+      expect(result.ok ? [] : result.errors, judgement).toEqual([]);
+      expect(result.ok && result.value.models[1]?.judgementLimits).toEqual(limits);
+    }
+  });
+
+  it("refuses limits that are not two whole numbers with the question no larger than the total, or on a chat row", () => {
+    const cases: Array<[unknown, string]> = [
+      [
+        decisionRow({ judgementLimits: { maxQuestionInputTokens: 0, maxRequestInputTokens: 64_000 } }),
+        "judgementLimits.maxQuestionInputTokens must be a positive whole number of tokens",
+      ],
+      [
+        decisionRow({ judgementLimits: { maxQuestionInputTokens: 32_000, maxRequestInputTokens: 1.5 } }),
+        "judgementLimits.maxRequestInputTokens must be a positive whole number of tokens",
+      ],
+      [
+        decisionRow({ judgementLimits: { maxQuestionInputTokens: 32_000 } }),
+        'judgementLimits: missing "maxRequestInputTokens"',
+      ],
+      [
+        decisionRow({ judgementLimits: { maxQuestionInputTokens: 1, maxRequestInputTokens: 2, maxOutputTokens: 3 } }),
+        'judgementLimits: unknown field "maxOutputTokens"',
+      ],
+      [
+        decisionRow({ judgementLimits: { maxQuestionInputTokens: 64_001, maxRequestInputTokens: 64_000 } }),
+        "judgementLimits.maxQuestionInputTokens cannot be more than maxRequestInputTokens",
+      ],
+      [
+        decisionRow({ judgementLimits: 64_000 }),
+        "judgementLimits must be an object of maxQuestionInputTokens and maxRequestInputTokens",
+      ],
+      [
+        chatRow("fixture-small", { judgementLimits: { maxQuestionInputTokens: 1, maxRequestInputTokens: 2 } }),
+        "judgementLimits is only for a decision row",
+      ],
+    ];
+    for (const [row, message] of cases) {
+      expect(errorsOf(withRows(row)).join("\n"), message).toContain(message);
+    }
+  });
+
+  it("keeps the limits it knows when a lenient read meets a newer part of them", () => {
+    const result = readProviderFile(
+      withRows(
+        decisionRow({
+          judgementLimits: { maxQuestionInputTokens: 32_000, maxRequestInputTokens: 64_000, maxOutputTokens: 1 },
+        }),
+      ),
+      { provider: "fixture-provider", lenient: true },
+    );
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value.models[1]?.judgementLimits).toEqual({
+      maxQuestionInputTokens: 32_000,
+      maxRequestInputTokens: 64_000,
+    });
+  });
+
+  it("sets aside limits a lenient read cannot read, keeping the row on the default", () => {
+    const result = readProviderFile(
+      withRows(decisionRow({ judgementLimits: { maxQuestionInputTokens: "32k", maxRequestInputTokens: 64_000 } })),
+      {
+        provider: "fixture-provider",
+        lenient: true,
+      },
+    );
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value.models[1]?.id).toBe("fixture-decider");
+    expect(result.ok && result.value.models[1]).not.toHaveProperty("judgementLimits");
+    expect(result.ok && result.ignored.join("\n")).toContain("judgementLimits set aside");
   });
 });
 

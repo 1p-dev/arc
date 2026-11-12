@@ -1,6 +1,8 @@
 // A specialist-only provider: image generation and judgement, display-only (no chat api), never chat-dispatched.
 {
   "provider": "player-one-fixture-media",
+  // The wire the judgment row speaks (judge/wires.ts).
+  "judgementApi": "typesafe-decisions",
   "models": [
     {
       "id": "media-image",

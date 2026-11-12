@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 210,
+  "revision": 212,
   "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Gemini Decision 1**, Google's decision model, on Google, OpenRouter and Vercel AI Gateway: it answers typed questions with probabilities and writes no text. Choose it under Admin, Models, Decision Models.\\n- **Jev 1.13, Perplexity Decider 1.2, Microsoft Decision-1 and GPT-6 Luna Decisions**, decision models on OpenRouter: they answer typed questions with probabilities and write no text. Choose one under Admin, Models, Decision Models.\\n- **Gemini 4 Carbon** and **Gemini 4 Argon**, on Google, OpenRouter, Vercel AI Gateway, OpenCode Zen and GitHub Copilot.\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Gemini Nano Banana 2.1**, an image model, on Google and OpenRouter.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Decision Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
@@ -27,8 +27,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "1a2a60537858717ca7154b0573ab40bd773f3d8f7b6b1629dce015c523f1f24d",
-      "url": "openai.1a2a60537858717c.json"
+      "sha256": "32bf0ad49e4fa5b7ba9cdd2c33bb2c56a36f51d6d3863211ebc1f78e7b31bff5",
+      "url": "openai.32bf0ad49e4fa5b7.json"
     },
     {
       "id": "openai-codex",
@@ -42,8 +42,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google",
-      "sha256": "79abc52c3e1c982b16e51aff0b86b414730a0e47c3edc64f281ab31ca803cea4",
-      "url": "google.79abc52c3e1c982b.json"
+      "sha256": "5098e9c648b2473cdc42f3a9d811cb020fed799208f18185eafc36107c89883c",
+      "url": "google.5098e9c648b2473c.json"
     },
     {
       "id": "cloud-ollama",
@@ -72,8 +72,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "typesafe",
-      "sha256": "908d1db92b09f33c1d5090182c40e9cce2493252045acb6b172765d6d4a66beb",
-      "url": "typesafe.908d1db92b09f33c.json"
+      "sha256": "d3bdca6810abdfe11e78ff0b11623c68ded19c68b1ee9277ab4fd1c89654b2fa",
+      "url": "typesafe.d3bdca6810abdfe1.json"
     },
     {
       "id": "venice",
@@ -127,8 +127,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "a088b81434d5c0db72a0ff4a6776716e477374a44dac47179cdc7790bf53766f",
-      "url": "openrouter.a088b81434d5c0db.json"
+      "sha256": "94d12965a3adb8977e5bcd9539ba542efa00df386d926c037b3c75ab785ff756",
+      "url": "openrouter.94d12965a3adb897.json"
     },
     {
       "id": "anthropic-vertex",
@@ -142,8 +142,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "2e5c5177ebc6bed67c6b3fac6a2764a79c5cac1706965c9241a4cd9b2a652b31",
-      "url": "vercel-ai-gateway.2e5c5177ebc6bed6.json"
+      "sha256": "f04362d8d3f70485f08ca62163ec40d1fae641dd1dad3f69aea4464567f08e5c",
+      "url": "vercel-ai-gateway.f04362d8d3f70485.json"
     },
     {
       "id": "minimax",
@@ -1485,6 +1485,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "readAt": "2026-09-24",
     "note": "Artificial Analysis's measurements of this provider's own API (end-to-end time for 500 tokens), graded 0 to 10; its figures are not published here"
   },
+  "judgementApi": "openai-decisions",
   "models": [
     {
       "id": "gpt-6-astra",
@@ -3144,6 +3145,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "readAt": "2026-09-24",
     "note": "Artificial Analysis's measurements of this provider's own API (end-to-end time for 500 tokens), graded 0 to 10; its figures are not published here"
   },
+  "judgementApi": "google-decisions",
   "models": [
     {
       "id": "gemini-3.8-flash",
@@ -4933,6 +4935,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "auth": "key"
     }
   },
+  "judgementApi": "typesafe-decisions",
   "models": [
     {
       "id": "jev-1.13.0",
@@ -4942,6 +4945,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text"
       ],
       "contextWindow": 64000,
+      "judgementLimits": {
+        "maxQuestionInputTokens": 32000,
+        "maxRequestInputTokens": 64000
+      },
       "cost": {
         "input": 0.042,
         "output": 0,
@@ -7905,6 +7912,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "readAt": "2026-09-24",
     "note": "Artificial Analysis's measurements: each row is pinned to its maker's own endpoint, which Artificial Analysis measures; graded 0 to 10, its figures not published here"
   },
+  "judgementApi": "typesafe-decisions",
+  "judgementPath": "/api/alpha/decisions",
   "models": [
     {
       "id": "anthropic/claude-opus-5.5",
@@ -9967,6 +9976,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "basis": "borrowed",
     "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model"
   },
+  "judgementApi": "openai-decisions",
+  "judgementPath": "/v1/decisions",
   "models": [
     {
       "id": "anthropic/claude-opus-5.5",

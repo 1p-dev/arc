@@ -72,6 +72,11 @@
     "basis": "borrowed",
     "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
   },
+  // The wire its decision rows speak (judge/wires.ts): OpenAI's Decisions API, which the gateway serves under `/v1`
+  // (vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions, read 2026-11-08). The connection's base is the root,
+  // where the Messages API lives, so the path hangs off the origin.
+  "judgementApi": "openai-decisions",
+  "judgementPath": "/v1/decisions",
   "models": [
     // Claude. Recommended, as anthropic.jsonc recommends it; it is also the old onboarding default (Claude Opus 4.6)
     // brought up to date. Anthropic, Bedrock, Claude on AWS and Vertex all serve it at Anthropic's price. Vercel lists

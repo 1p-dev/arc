@@ -6,13 +6,22 @@ import type {
   NoulQuestion,
 } from "../canon/judgement-contract.js";
 import { parseGeminiAuth } from "../infra/gemini-auth.js";
-import { JudgementError, withoutKey, type JudgementAdapter, type JudgementAdapterResponse } from "./types.js";
+import { fetchDecisions } from "./decisions-fetch.js";
+import { decisionsUrl } from "./decisions-url.js";
+import {
+  JudgementError,
+  withoutKey,
+  type JudgementAdapter,
+  type JudgementAdapterRequest,
+  type JudgementAdapterResponse,
+  type JudgementWireSpec,
+} from "./types.js";
 import { num, readEnvelopeAnswer } from "./typesafe-adapter.js";
 
 /**
- * Google's Decisions API (Gemini Decision 1) on the wire. The ONLY place its
- * endpoint, field names and error shape appear; everything above speaks the
- * judgement contract.
+ * Google's Decisions API (Gemini Decision 1) on the wire (catalogue
+ * `judgementApi: "google-decisions"`). The ONLY place its field names and error shape
+ * appear; everything above speaks the judgement contract.
  *
  * Read from Google's pages on 2026-11-12:
  *   aistudio.google.com/docs/decisions-api (request, response, limits),
@@ -41,8 +50,8 @@ import { num, readEnvelopeAnswer } from "./typesafe-adapter.js";
  * the model, so they go as they are.
  */
 
-const DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
-const VENDOR = "Google";
+/** Where the Decisions API is against the base, when the provider names no path of its own. */
+const DECISIONS_PATH = "decisions";
 
 /**
  * Error codes (Google's api-errors page; the classic `status` in lower case spells the same ones) for an account the
@@ -98,10 +107,6 @@ function wireInput(state: JudgementState): string {
   return typeof state === "string" ? state : JSON.stringify(state);
 }
 
-function decisionsUrl(baseUrl: string | undefined): string {
-  return `${(baseUrl?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "")}/decisions`;
-}
-
 function readError(body: unknown): { code?: string; message?: string; keyRejected: boolean } {
   const error = (typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined) as
     | { code?: unknown; status?: unknown; message?: unknown; details?: unknown }
@@ -128,9 +133,9 @@ function readError(body: unknown): { code?: string; message?: string; keyRejecte
   };
 }
 
-function failureFor(status: number, body: unknown, apiKey: string): JudgementError {
+function failureFor(vendor: string, status: number, body: unknown, apiKey: string): JudgementError {
   const { code, message, keyRejected } = readError(body);
-  const described = withoutKey(`${VENDOR}: ${message ?? `HTTP ${status}`}`, apiKey);
+  const described = withoutKey(`${vendor}: ${message ?? `HTTP ${status}`}`, apiKey);
   if (status === 402 || (code !== undefined && ACCOUNT_CODES.has(code))) {
     // Spent credit, no billing, a spent quota or no access to the model is the account's to fix: no retry mends it.
     return new JudgementError("account", described, status);
@@ -157,82 +162,103 @@ function readUsage(raw: unknown): JudgementAdapterResponse["usage"] {
   return input === undefined ? undefined : { inputTokens: input, outputTokens: output };
 }
 
-function readAnswer(id: string, question: JudgementQuestion, raw: unknown): JudgementAnswer {
-  const answer = readEnvelopeAnswer(VENDOR, id, raw, false);
+function readAnswer(vendor: string, id: string, question: JudgementQuestion, raw: unknown): JudgementAnswer {
+  const answer = readEnvelopeAnswer(vendor, id, raw, false);
   if (answer.type !== question.type) {
-    throw new JudgementError("bad_response", `${VENDOR} answered "${id}" as a ${answer.type}, not a ${question.type}`);
+    throw new JudgementError("bad_response", `${vendor} answered "${id}" as a ${answer.type}, not a ${question.type}`);
   }
   return answer;
 }
 
-/** Gemini Decision 1 through the Gemini API's Decisions endpoint. */
-export const googleJudgementAdapter: JudgementAdapter = {
-  provider: "google",
-  supports: ["choice", "score", "noul"],
-  async judge(request): Promise<JudgementAdapterResponse> {
-    const fetchFn = request.fetchFn ?? fetch;
-    const ids = Object.keys(request.questions);
-    // Built before the call: a state that cannot be written as JSON is the caller's, not a network failure to retry.
-    let requestBody: string;
-    try {
-      requestBody = JSON.stringify({
-        model: request.model,
-        input: wireInput(request.state),
-        questions: Object.fromEntries(ids.map((id, index) => [`q${index}`, wireQuestion(request.questions[id])])),
-      });
-    } catch (error) {
-      throw new JudgementError(
-        "invalid_request",
-        `the state or a question cannot be sent as JSON: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-    let response: Response;
-    try {
-      response = await fetchFn(decisionsUrl(request.baseUrl), {
+/** An adapter for one provider whose decisions endpoint speaks Google's Decisions API. */
+export function googleDecisionsAdapter(spec: JudgementWireSpec): JudgementAdapter {
+  const vendor = spec.vendor;
+  return {
+    provider: spec.provider,
+    supports: ["choice", "score", "noul"],
+    judge: (request) => judgeOnGoogleWire(vendor, spec.path ?? DECISIONS_PATH, request),
+  };
+}
+
+async function judgeOnGoogleWire(
+  vendor: string,
+  path: string,
+  request: JudgementAdapterRequest,
+): Promise<JudgementAdapterResponse> {
+  const fetchFn = request.fetchFn ?? fetch;
+  const url = decisionsUrl(request.baseUrl, path);
+  if (!url) {
+    throw new JudgementError("not_connected", `${vendor} has no endpoint address`);
+  }
+  const ids = Object.keys(request.questions);
+  // Built before the call: a state that cannot be written as JSON is the caller's, not a network failure to retry.
+  let requestBody: string;
+  try {
+    requestBody = JSON.stringify({
+      model: request.model,
+      input: wireInput(request.state),
+      questions: Object.fromEntries(ids.map((id, index) => [`q${index}`, wireQuestion(request.questions[id])])),
+    });
+  } catch (error) {
+    throw new JudgementError(
+      "invalid_request",
+      `the state or a question cannot be sent as JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  let response: Response;
+  try {
+    response = await fetchDecisions(
+      fetchFn,
+      url,
+      {
         method: "POST",
         headers: { ...parseGeminiAuth(request.apiKey).headers, Accept: "application/json" },
         body: requestBody,
         signal: request.signal,
-      });
-    } catch (error) {
-      throw new JudgementError(
-        "transient",
-        withoutKey(
-          `could not reach ${VENDOR}: ${error instanceof Error ? error.message : String(error)}`,
-          request.apiKey,
-        ),
-      );
-    }
-
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      body = undefined;
-    }
-    if (!response.ok) {
-      throw failureFor(response.status, body, request.apiKey);
-    }
-
-    const payload = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
-    const rawAnswers = payload.answers;
-    if (typeof rawAnswers !== "object" || rawAnswers === null || Array.isArray(rawAnswers)) {
-      throw new JudgementError("bad_response", `${VENDOR} returned no answers`);
-    }
-    const answers: Record<string, JudgementAnswer> = Object.fromEntries(
-      ids.map((id, index) => {
-        const key = `q${index}`;
-        if (!Object.hasOwn(rawAnswers, key)) {
-          throw new JudgementError("bad_response", `${VENDOR} returned no answer for "${id}"`);
-        }
-        return [id, readAnswer(id, request.questions[id], (rawAnswers as Record<string, unknown>)[key])];
-      }),
+      },
+      vendor,
     );
-    const usage = readUsage(payload.usage);
-    return {
-      model: typeof payload.model === "string" && payload.model ? payload.model : request.model,
-      answers,
-      ...(usage ? { usage } : {}),
-    };
-  },
-};
+  } catch (error) {
+    if (error instanceof JudgementError) {
+      throw error;
+    }
+    throw new JudgementError(
+      "transient",
+      withoutKey(
+        `could not reach ${vendor}: ${error instanceof Error ? error.message : String(error)}`,
+        request.apiKey,
+      ),
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    body = undefined;
+  }
+  if (!response.ok) {
+    throw failureFor(vendor, response.status, body, request.apiKey);
+  }
+
+  const payload = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+  const rawAnswers = payload.answers;
+  if (typeof rawAnswers !== "object" || rawAnswers === null || Array.isArray(rawAnswers)) {
+    throw new JudgementError("bad_response", `${vendor} returned no answers`);
+  }
+  const answers: Record<string, JudgementAnswer> = Object.fromEntries(
+    ids.map((id, index) => {
+      const key = `q${index}`;
+      if (!Object.hasOwn(rawAnswers, key)) {
+        throw new JudgementError("bad_response", `${vendor} returned no answer for "${id}"`);
+      }
+      return [id, readAnswer(vendor, id, request.questions[id], (rawAnswers as Record<string, unknown>)[key])];
+    }),
+  );
+  const usage = readUsage(payload.usage);
+  return {
+    model: typeof payload.model === "string" && payload.model ? payload.model : request.model,
+    answers,
+    ...(usage ? { usage } : {}),
+  };
+}

@@ -1,25 +1,42 @@
 /**
  * Decisions endpoints: decision models the operator or an agent connects
- * themselves, on any server that speaks OpenAI's Decisions API
- * (`POST {base}/decisions`), for a vendor Player One has no provider for.
+ * themselves, on any server that speaks one of the judge's wires (OpenAI's
+ * Decisions API, `POST {base}/decisions`, unless the connection names another),
+ * for a vendor Player One has no provider for.
  *
  * One is a providers-store connection of type `openai_decisions`, with its
- * base URL and the decision model ids it serves in `meta.decisionModels`, and
- * an API key in auth-profiles like any other provider's. It has no `api`, so
- * nothing ever routes chat to it, and no discovery, since a decisions server
- * has no standard way to list which of its models decide. The judge serves it
- * with the OpenAI decisions adapter and takes it after the catalogue's own
- * judgement providers (judge/judgement-providers.ts): connecting one is choosing
+ * base URL, the decision model ids it serves in `meta.decisionModels`, the
+ * wire it speaks in `meta.judgementApi` (a catalogue wire, JUDGEMENT_APIS) and
+ * where it stands among the judge's fallbacks in `meta.judgementFallbackRank`,
+ * and an API key in auth-profiles like any other provider's. The type keeps
+ * its first name, which every stored connection carries: a connection stored
+ * before the wire could be named has no `judgementApi` and speaks OpenAI's. It
+ * has no `api`, so nothing ever routes chat to it, and no discovery, since a
+ * decisions server has no standard way to list which of its models decide.
+ * The judge serves it with its wire's adapter, and every one of its models
+ * joins the chain (judge/judgement-providers.ts): connecting one is choosing
  * it, so it needs no second pick.
  *
- * This module owns the type and the meta key; the providers tool writes them,
+ * This module owns the type and the meta keys; the providers tool writes them,
  * the overlay keeps the meta out of config, and the judge and the model lists
  * read them.
  */
 import { readProviders, type ProviderRecord } from "../agents/providers/store.js";
+// The format module, not curated-models: the providers overlay reads this module, and needs no catalogue.
+import { JUDGEMENT_APIS, type JudgementApi } from "../catalog/catalogue-format.js";
 
 export const DECISIONS_ENDPOINT_TYPE = "openai_decisions";
 export const DECISIONS_MODELS_META_KEY = "decisionModels";
+export const DECISIONS_API_META_KEY = "judgementApi";
+export const DECISIONS_RANK_META_KEY = "judgementFallbackRank";
+/** Every meta key a decisions endpoint carries: the judge's, never a config key. */
+export const DECISIONS_META_KEYS = [
+  DECISIONS_MODELS_META_KEY,
+  DECISIONS_API_META_KEY,
+  DECISIONS_RANK_META_KEY,
+] as const;
+/** The wire a decisions endpoint speaks when its connection names none: what every one spoke before it could. */
+export const DEFAULT_DECISIONS_API: JudgementApi = "openai-decisions";
 /** A decisions endpoint names the models it serves; a handful covers any real endpoint. */
 export const MAX_DECISIONS_MODELS = 20;
 const MAX_MODEL_ID_LENGTH = 200;
@@ -30,6 +47,27 @@ export interface DecisionsEndpoint {
   baseUrl: string;
   /** The decision model ids, in the order given; the first is the endpoint's default. */
   models: string[];
+  /** The wire it speaks. */
+  api: JudgementApi;
+  /**
+   * Where it stands among the judge's fallbacks, on the catalogue's scale
+   * (`judgementFallbackRank`): a whole number from 1. Absent: ahead of every
+   * catalogue fallback, as an endpoint always stood.
+   */
+  rank?: number;
+}
+
+/** The wire a decisions endpoint names, or the default when it names none; undefined for one the judge cannot speak. */
+export function readDecisionsApi(raw: unknown): JudgementApi | undefined {
+  if (raw === undefined) {
+    return DEFAULT_DECISIONS_API;
+  }
+  return JUDGEMENT_APIS.find((api) => api === raw);
+}
+
+/** A decisions endpoint's rank: a whole number from 1, or undefined for none (and for anything else). */
+export function readDecisionsRank(raw: unknown): number | undefined {
+  return Number.isInteger(raw) && (raw as number) >= 1 ? (raw as number) : undefined;
 }
 
 /**
@@ -65,7 +103,13 @@ export function decisionsEndpointsFrom(records: readonly ProviderRecord[]): Deci
       return [];
     }
     const models = readDecisionsModels(record.meta?.[DECISIONS_MODELS_META_KEY]);
-    return models.ok ? [{ provider: record.id, baseUrl: record.baseUrl, models: models.value }] : [];
+    // A wire this build does not speak leaves the endpoint out, as one with no valid models is.
+    const api = readDecisionsApi(record.meta?.[DECISIONS_API_META_KEY]);
+    if (!models.ok || !api) {
+      return [];
+    }
+    const rank = readDecisionsRank(record.meta?.[DECISIONS_RANK_META_KEY]);
+    return [{ provider: record.id, baseUrl: record.baseUrl, models: models.value, api, ...(rank ? { rank } : {}) }];
   });
 }
 

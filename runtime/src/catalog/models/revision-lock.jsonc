@@ -3,6 +3,6 @@
 // the revision does not. After an edit, raise `revision` in index.jsonc, then rewrite this file with
 //   node scripts/models-catalogue/lock.mjs src/catalog/models --write
 {
-  "revision": 210,
-  "contentSha256": "ea944a7fcfa2d660be1250b8f6606bf848f5a8bd1bec87e0d351c18fec0c7e66",
+  "revision": 212,
+  "contentSha256": "118edee3ca12c9a3cf02b9b7d97626f806542e55e97b77c812276ce66f0fb7e9",
 }

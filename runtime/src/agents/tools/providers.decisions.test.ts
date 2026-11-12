@@ -59,9 +59,30 @@ describe("providers tool: a decisions endpoint", () => {
         baseUrl: "https://decide.acme.example/v1",
         enabled: true,
         discovery: false,
-        meta: { decisionModels: ["decider-1", "decider-2"] },
+        meta: { decisionModels: ["decider-1", "decider-2"], judgementApi: "openai-decisions" },
       },
       credentialRef: CREDENTIAL_REF,
+    });
+  });
+
+  it("connects on the wire and at the rank it is given, keeping a base on another wire as given", async () => {
+    const result = await run({
+      action: "connect",
+      name: "Acme Envelope",
+      baseUrl: "https://decide.acme.example/api",
+      models: ["decider-1"],
+      judgementApi: "typesafe-decisions",
+      rank: 2,
+    });
+    expect(result.status).toBe("ok");
+    expect(connected()).toMatchObject({
+      provider: {
+        id: "acme-envelope",
+        type: "openai_decisions",
+        // Not given a /v1: that is OpenAI's Decisions API's, and this wire's path hangs off the base as it is.
+        baseUrl: "https://decide.acme.example/api",
+        meta: { decisionModels: ["decider-1"], judgementApi: "typesafe-decisions", judgementFallbackRank: 2 },
+      },
     });
   });
 
@@ -70,6 +91,14 @@ describe("providers tool: a decisions endpoint", () => {
     ["models that are not ids", { models: ["two words"] }],
     ["a built-in provider's id", { name: "OpenAI", models: ["decider-1"] }],
     ["an address that is not a URL", { baseUrl: "not a url", models: ["decider-1"] }],
+    [
+      "an address that is not http",
+      { baseUrl: "localhost:8080", models: ["decider-1"], judgementApi: "typesafe-decisions" },
+    ],
+    ["a file address", { baseUrl: "file:///etc/passwd", models: ["decider-1"], judgementApi: "google-decisions" }],
+    ["a wire the judge does not speak", { models: ["decider-1"], judgementApi: "acme-wire" }],
+    ["a rank that is not a whole number from 1", { models: ["decider-1"], rank: 0 }],
+    ["a rank that is a fraction", { models: ["decider-1"], rank: 1.5 }],
   ])("refuses %s before anything is connected", async (_label, over) => {
     const result = await run({
       action: "connect",

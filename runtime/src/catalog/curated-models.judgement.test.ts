@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { loadFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
 import { getKnownProvider, knownProvidersWithoutPlugin } from "../agents/providers/known-providers.js";
 import { isKnownRole, type ModelRole as RoutingRole } from "../agents/routing/roles.js";
-import { readProviderFile } from "./catalogue-format.js";
+import { JUDGEMENT_API_MIN_RUNTIME, readProviderFile } from "./catalogue-format.js";
 import { catalogueSourceDir, currentCatalogue, readCatalogueSources, replaceCatalogue } from "./catalogue-holder.js";
 import {
   CURATED,
@@ -13,7 +13,9 @@ import {
   curatedJudgementFallbackChain,
   curatedJudgementModelIdsForProvider,
   curatedJudgementOfferedModelIdsForProvider,
+  curatedJudgementLimits,
   curatedJudgementOptInRefs,
+  curatedJudgementWire,
   type ModelRole as CatalogueRole,
 } from "./curated-models.js";
 
@@ -222,6 +224,56 @@ describe("judgment models in the curated catalogue", () => {
     expect(idsAt("4.0.24")).toContain("google/gemini-decision-1");
   });
 
+  it("names, for every provider with decision rows, the wire they speak", () => {
+    const decisionProviders = [
+      ...new Set(
+        Object.values(CURATED)
+          .flat()
+          .filter((row) => row.capabilities?.judgement === "native" || row.capabilities?.judgement === "limited")
+          .map((row) => row.provider),
+      ),
+    ];
+    expect(decisionProviders.toSorted()).toEqual(["google", "openai", "openrouter", "typesafe", "vercel-ai-gateway"]);
+    const wires = Object.fromEntries(decisionProviders.map((provider) => [provider, curatedJudgementWire(provider)]));
+    expect(wires).toEqual({
+      typesafe: { api: "typesafe-decisions" },
+      openai: { api: "openai-decisions" },
+      "vercel-ai-gateway": { api: "openai-decisions", path: "/v1/decisions" },
+      openrouter: { api: "typesafe-decisions", path: "/api/alpha/decisions" },
+      google: { api: "google-decisions" },
+    });
+    // A provider with no decision rows names no wire.
+    expect(curatedJudgementWire("anthropic")).toBeUndefined();
+  });
+
+  it("gates every decision provider that only judgementApi makes callable to the first release that reads it", () => {
+    // A runtime just before JUDGEMENT_API_MIN_RUNTIME calls only the providers its own code had adapters for, so only
+    // their decision rows may reach it: a new provider's rows carry minRuntimeVersion (catalogue-format.ts).
+    const [major, minor, patch] = JUDGEMENT_API_MIN_RUNTIME.split(".").map(Number);
+    const before = `${major}.${minor}.${patch - 1}`;
+    const { index, files } = readCatalogueSources(catalogueSourceDir());
+    const listedBefore = index.providers.filter((provider) => {
+      const read = readProviderFile(files.get(provider), { provider, runtimeVersion: before });
+      expect(read.ok, provider).toBe(true);
+      return (
+        read.ok &&
+        read.value.models.some(
+          (row) => row.capabilities?.judgement === "native" || row.capabilities?.judgement === "limited",
+        )
+      );
+    });
+    expect(listedBefore.toSorted()).toEqual(["openai", "typesafe", "vercel-ai-gateway"]);
+  });
+
+  it("states Jev's limits on TypeSafe's row, and none on a row that leaves the judge its default", () => {
+    expect(curatedJudgementLimits("typesafe", "jev-1.13.0")).toEqual({
+      maxQuestionInputTokens: 32_000,
+      maxRequestInputTokens: 64_000,
+    });
+    expect(curatedJudgementLimits("openai", "gpt-6-luna")).toBeUndefined();
+    expect(curatedJudgementLimits("acme-decide", "decider-1")).toBeUndefined();
+  });
+
   it("connects every judgment provider as a curated built-in with discovery off", () => {
     // TypeSafe's GET /v1/models lists the moving aliases only, so a live scan
     // would replace the pinned row with exactly the ids we refuse to curate.
@@ -275,7 +327,14 @@ describe("the judge's fallback order", () => {
     for (const [id, models] of Object.entries(providers)) {
       fs.writeFileSync(
         path.join(dir, `${id}.jsonc`),
-        JSON.stringify({ provider: id, models, superseded: {}, removed: [], disabled: [] }),
+        JSON.stringify({
+          provider: id,
+          judgementApi: "openai-decisions",
+          models,
+          superseded: {},
+          removed: [],
+          disabled: [],
+        }),
       );
     }
     restore = (

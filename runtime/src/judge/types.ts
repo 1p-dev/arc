@@ -19,9 +19,22 @@ export interface JudgementAdapter {
   judge(request: JudgementAdapterRequest): Promise<JudgementAdapterResponse>;
 }
 
+/**
+ * What a wire's adapter is made with (judge/wires.ts): the provider it serves,
+ * the vendor's name for its messages, and the decisions path against the
+ * connection's base when it is not where the wire puts it (the catalogue's
+ * `judgementPath`). The base itself is the connection's, on every request.
+ */
+export interface JudgementWireSpec {
+  provider: string;
+  vendor: string;
+  path?: string;
+}
+
 export interface JudgementAdapterRequest {
   model: string;
   apiKey: string;
+  /** The connection's base URL, which the decisions path is resolved against (decisions-url.ts). */
   baseUrl?: string;
   state: JudgementState;
   questions: JudgementQuestions;

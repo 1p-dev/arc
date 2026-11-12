@@ -7,12 +7,18 @@
 
 import { ACCOUNT_KIND_LABELS, accountKindOf } from "../../canon/account-kind.js";
 import { API_KEY_CREDENTIAL_TYPE, isSignInCredentialType } from "../../canon/account-plan.js";
+import { JUDGEMENT_APIS } from "../../catalog/catalogue-format.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import {
+  DECISIONS_API_META_KEY,
   DECISIONS_ENDPOINT_TYPE,
   DECISIONS_MODELS_META_KEY,
+  DECISIONS_RANK_META_KEY,
+  DEFAULT_DECISIONS_API,
+  readDecisionsApi,
   readDecisionsModels,
+  readDecisionsRank,
 } from "../../judge/decisions-endpoints.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
@@ -110,17 +116,20 @@ function openaiBaseUrl(raw: string): string {
 function normalizeConnection(params: Record<string, unknown>) {
   const apiType = textFromUnknown(params.apiType ?? "openai").toLowerCase();
   const isOllama = apiType === "ollama";
-  // A decisions endpoint (judge/decisions-endpoints.ts) speaks OpenAI's Decisions
-  // API under the same `/v1` base, and has no chat `api`: nothing routes chat to it.
+  // A decisions endpoint (judge/decisions-endpoints.ts) has no chat `api`:
+  // nothing routes chat to it. On OpenAI's Decisions API (the default wire) it
+  // takes the same `/v1` base as a chat endpoint; on another wire its base is
+  // kept as given, since the wire's path hangs off it (judge/decisions-url.ts).
   if (apiType === "decisions") {
     const raw = textFromUnknown(params.baseUrl ?? "")
       .trim()
       .replace(/\/+$/, "");
+    const wire = params.judgementApi ?? DEFAULT_DECISIONS_API;
     return {
       isOllama: false,
       isDecisions: true,
       id: slugId(textFromUnknown(params.name ?? params.id ?? "")),
-      baseUrl: openaiBaseUrl(raw),
+      baseUrl: wire === DEFAULT_DECISIONS_API ? openaiBaseUrl(raw) : raw,
       api: undefined,
       type: DECISIONS_ENDPOINT_TYPE,
     };
@@ -166,25 +175,39 @@ export function withAccountKind(row: Record<string, unknown>): Record<string, un
 
 /**
  * Connect a decisions endpoint (judge/decisions-endpoints.ts): a provider of
- * the decisions type, with its model ids in meta and the captured key in
- * auth-profiles. Its id may not take over a built-in provider or a connection
- * of another kind, whose accounts and settings would then answer to it.
+ * the decisions type, with its model ids, its wire and its rank in meta and the
+ * captured key in auth-profiles. Its id may not take over a built-in provider
+ * or a connection of another kind, whose accounts and settings would then
+ * answer to it.
  */
 async function connectDecisionsEndpoint(
   conn: { id: string; baseUrl: string },
-  rawModels: unknown,
+  raw: { models: unknown; judgementApi: unknown; rank: unknown },
   link: { credentialRef: VaultRef; label: string; projectId: string },
 ) {
-  const models = readDecisionsModels(rawModels);
+  const models = readDecisionsModels(raw.models);
   if (!models.ok) {
     return err("invalid_params", models.message);
+  }
+  const wire = readDecisionsApi(raw.judgementApi);
+  if (!wire) {
+    return err("invalid_params", `judgementApi must be one of ${JUDGEMENT_APIS.join(", ")}.`);
+  }
+  const rank = raw.rank === undefined ? undefined : readDecisionsRank(raw.rank);
+  if (raw.rank !== undefined && rank === undefined) {
+    return err("invalid_params", "rank must be a whole number from 1; leave it out to put the endpoint first.");
   }
   if (getKnownProvider(conn.id)) {
     return err("invalid_params", `"${conn.id}" is a built-in provider. Give the decisions endpoint a name of its own.`);
   }
+  let address: URL | undefined;
   try {
-    new URL(conn.baseUrl);
+    address = new URL(conn.baseUrl);
   } catch {
+    address = undefined;
+  }
+  // The judge calls only an http(s) address (judge/decisions-url.ts): refuse another now rather than at the first call.
+  if (address?.protocol !== "https:" && address?.protocol !== "http:") {
     return err("invalid_params", "baseUrl must be the endpoint's address, such as https://decisions.example.com.");
   }
   return await withLoopbackGateway(async (client) => {
@@ -203,7 +226,11 @@ async function connectDecisionsEndpoint(
         baseUrl: conn.baseUrl,
         enabled: true,
         discovery: false,
-        meta: { [DECISIONS_MODELS_META_KEY]: models.value },
+        meta: {
+          [DECISIONS_MODELS_META_KEY]: models.value,
+          [DECISIONS_API_META_KEY]: wire,
+          ...(rank !== undefined ? { [DECISIONS_RANK_META_KEY]: rank } : {}),
+        },
       },
       credentialRef: link.credentialRef,
       ...(link.label ? { profileLabel: link.label } : {}),
@@ -213,7 +240,9 @@ async function connectDecisionsEndpoint(
       id: conn.id,
       baseUrl: conn.baseUrl,
       models: models.value,
-      note: `Connected as a decisions endpoint. The decide tool uses ${conn.id}/${models.value[0]} unless a built-in decision model provider is connected or the operator picks another on Admin > Decision Models. The key is not checked until the first call: try a small decide call naming model "${conn.id}/${models.value[0]}".`,
+      judgementApi: wire,
+      ...(rank !== undefined ? { rank } : {}),
+      note: `Connected as a decisions endpoint. The decide tool uses ${conn.id}/${models.value[0]} unless a built-in decision model provider is connected or the operator picks another on Admin > Decision Models, and falls back through its other models in the order given. The key is not checked until the first call: try a small decide call naming model "${conn.id}/${models.value[0]}".`,
     });
   });
 }
@@ -223,7 +252,7 @@ export function createProvidersTool() {
     name: "providers",
     label: "Connect AI providers (discover models + link a captured credential)",
     description:
-      "Connect an AI provider using a permanent native credentialRef returned by secure browser capture. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. DECISION MODELS: a server that speaks OpenAI's Decisions API (POST /v1/decisions) for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default); the decide tool then uses it, after any built-in decision model provider. It never takes chat. action=connect: link an existing captured credential. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
+      "Connect an AI provider using a permanent native credentialRef returned by secure browser capture. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. DECISION MODELS: a decisions server for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default, the rest its fallbacks in order); `judgementApi` names the wire it speaks (OpenAI's Decisions API, POST {base}/decisions, unless given), and `rank` where it stands among the built-in fallback decision models (left out: ahead of them all). The decide tool then uses it, after any built-in decision model provider's leading model. It never takes chat. action=connect: link an existing captured credential. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
@@ -282,7 +311,19 @@ export function createProvidersTool() {
           type: "string",
           enum: ["openai", "ollama", "decisions"],
           description:
-            "Custom endpoint shape: 'openai' (OpenAI-compatible chat, default), 'ollama' (native), or 'decisions' (OpenAI's Decisions API, for decision models only; needs `models`).",
+            "Custom endpoint shape: 'openai' (OpenAI-compatible chat, default), 'ollama' (native), or 'decisions' (a decisions server, for decision models only; needs `models`, and takes `judgementApi` and `rank`).",
+        },
+        judgementApi: {
+          type: "string",
+          enum: [...JUDGEMENT_APIS],
+          description:
+            "connect (apiType 'decisions'): the wire the decisions server speaks. 'openai-decisions' (OpenAI's Decisions API, POST {base}/decisions; the default), 'typesafe-decisions' (TypeSafe's envelope, POST {base}/systemone) or 'google-decisions' (Google's Decisions API, POST {base}/decisions).",
+        },
+        rank: {
+          type: "integer",
+          minimum: 1,
+          description:
+            "connect (apiType 'decisions'): where the endpoint stands among the built-in fallback decision models, on the catalogue's fallback rank (a whole number from 1; a built-in fallback without a rank is 0). Leave it out to put the endpoint ahead of every built-in fallback.",
         },
         models: {
           type: "array",
@@ -486,11 +527,15 @@ export function createProvidersTool() {
               return err("invalid_params", "name did not yield a usable id.");
             }
             if (conn.isDecisions) {
-              return await connectDecisionsEndpoint(conn, params.models, {
-                credentialRef: parsedCredentialRef.ref,
-                label,
-                projectId,
-              });
+              return await connectDecisionsEndpoint(
+                conn,
+                { models: params.models, judgementApi: params.judgementApi, rank: params.rank },
+                {
+                  credentialRef: parsedCredentialRef.ref,
+                  label,
+                  projectId,
+                },
+              );
             }
             await withLoopbackGateway(async (client) => {
               await client.request("providers.connect", {

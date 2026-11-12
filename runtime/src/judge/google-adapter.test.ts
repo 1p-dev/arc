@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
-import { googleJudgementAdapter } from "./google-adapter.js";
+import { googleDecisionsAdapter } from "./google-adapter.js";
+
+/** Gemini Decision through the Gemini API, as the judge builds it from Google's catalogue file (judge/wires.ts). */
+const googleJudgementAdapter = googleDecisionsAdapter({ provider: "google", vendor: "Google" });
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 const questions: JudgementQuestions = {
   kind: { type: "choice", instructions: "Which?", criteria: { a: "A", b: null } },
@@ -21,7 +25,7 @@ const call = (
   googleJudgementAdapter.judge({
     model: "gemini-decision-1",
     apiKey: KEY,
-    ...(extra.baseUrl !== undefined ? { baseUrl: extra.baseUrl } : {}),
+    baseUrl: "baseUrl" in extra ? extra.baseUrl : GEMINI_BASE,
     state: (extra.state ?? { text: "hello" }) as never,
     questions: extra.questions ?? questions,
     signal: new AbortController().signal,
@@ -86,9 +90,8 @@ describe("the Google judgment adapter", () => {
   });
 
   it("sends text state as the input itself, and takes the connection's base with its version path", async () => {
-    const cases: Array<[string | undefined, string]> = [
-      [undefined, "https://generativelanguage.googleapis.com/v1beta/decisions"],
-      ["", "https://generativelanguage.googleapis.com/v1beta/decisions"],
+    const cases: Array<[string, string]> = [
+      [GEMINI_BASE, "https://generativelanguage.googleapis.com/v1beta/decisions"],
       [
         "https://generativelanguage.googleapis.com/v1beta/",
         "https://generativelanguage.googleapis.com/v1beta/decisions",
@@ -98,8 +101,14 @@ describe("the Google judgment adapter", () => {
     for (const [baseUrl, expected] of cases) {
       const fetchFn = answering(200, okBody);
       await call(fetchFn, { baseUrl, state: "The mug arrived cracked." });
-      expect(sent(fetchFn)[0], String(baseUrl)).toBe(expected);
+      expect(sent(fetchFn)[0], baseUrl).toBe(expected);
       expect(JSON.parse(sent(fetchFn)[1].body as string).input).toBe("The mug arrived cracked.");
+    }
+    // No base: nothing is sent, and the key goes nowhere.
+    for (const baseUrl of [undefined, ""]) {
+      const fetchFn = answering(200, okBody);
+      await expect(call(fetchFn, { baseUrl }), String(baseUrl)).rejects.toMatchObject({ kind: "not_connected" });
+      expect(fetchFn).not.toHaveBeenCalled();
     }
   });
 

@@ -1,6 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
+import { getKnownProvider } from "../agents/providers/known-providers.js";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
-import { openRouterJudgementAdapter } from "./openrouter-adapter.js";
+import { judgementAdapters } from "./judgement-providers.js";
+
+/**
+ * OpenRouter's decisions, on TypeSafe's envelope (typesafe-adapter.ts) at the
+ * path its catalogue file names (`judgementPath: "/api/alpha/decisions"`): the
+ * adapter is the one the judge builds from that file, with no code of
+ * OpenRouter's own, on the base its connection names.
+ */
+const found = judgementAdapters({ endpoints: () => [] }).find((adapter) => adapter.provider === "openrouter");
+if (!found) {
+  throw new Error("the catalogue gives OpenRouter no decisions wire");
+}
+const openRouterJudgementAdapter = found;
+const OPENROUTER_BASE = getKnownProvider("openrouter")?.baseUrl ?? "";
 
 const questions: JudgementQuestions = {
   kind: { type: "choice", instructions: "Which?", criteria: { a: "A", b: "B" } },
@@ -14,7 +28,7 @@ function answering(status: number, body: unknown) {
   return vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 }
 
-const call = (fetchFn: typeof fetch, baseUrl?: string) =>
+const call = (fetchFn: typeof fetch, baseUrl: string | undefined = OPENROUTER_BASE) =>
   openRouterJudgementAdapter.judge({
     model: "typesafe/jev-1.13",
     apiKey: KEY,
@@ -46,7 +60,7 @@ const okBody = {
 const sentUrl = (fetchFn: typeof fetch) =>
   ((fetchFn as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit])[0];
 
-describe("the OpenRouter judgment adapter", () => {
+describe("OpenRouter's decisions on TypeSafe's envelope", () => {
   it("posts the contract's envelope to the alpha decisions path and reads typed answers back", async () => {
     const fetchFn = answering(200, okBody);
     const result = await call(fetchFn);
@@ -76,18 +90,34 @@ describe("the OpenRouter judgment adapter", () => {
   });
 
   it("hangs the path off the connection's host, not its /api/v1 base, so an in-region host keeps its decisions", async () => {
-    const cases: Array<[string | undefined, string]> = [
-      [undefined, "https://openrouter.ai/api/alpha/decisions"],
+    const cases: Array<[string, string]> = [
       ["https://openrouter.ai/api/v1", "https://openrouter.ai/api/alpha/decisions"],
       ["https://eu.openrouter.ai/api/v1/", "https://eu.openrouter.ai/api/alpha/decisions"],
-      ["", "https://openrouter.ai/api/alpha/decisions"],
-      ["not a url", "https://openrouter.ai/api/alpha/decisions"],
+      ["https://openrouter.ai", "https://openrouter.ai/api/alpha/decisions"],
     ];
     for (const [baseUrl, expected] of cases) {
       const fetchFn = answering(200, okBody);
       await call(fetchFn, baseUrl);
-      expect(sentUrl(fetchFn), String(baseUrl)).toBe(expected);
+      expect(sentUrl(fetchFn), baseUrl).toBe(expected);
     }
+    // No base, or one that is not an address: nothing is sent, and the key goes nowhere.
+    for (const baseUrl of ["", "not a url"]) {
+      const fetchFn = answering(200, okBody);
+      await expect(call(fetchFn, baseUrl), baseUrl).rejects.toMatchObject({ kind: "not_connected" });
+      expect(fetchFn).not.toHaveBeenCalled();
+    }
+    const fetchFn = answering(200, okBody);
+    await expect(
+      openRouterJudgementAdapter.judge({
+        model: "typesafe/jev-1.13",
+        apiKey: KEY,
+        state: "s",
+        questions,
+        signal: new AbortController().signal,
+        fetchFn,
+      }),
+    ).rejects.toMatchObject({ kind: "not_connected" });
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 
   it("never trusts an answer whose shape does not match its type, or a question left unanswered", async () => {

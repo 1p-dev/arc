@@ -5,46 +5,32 @@
  * lists (`models.purposes`) both read this, so the Decision Models page offers
  * exactly what the judge can use.
  *
+ * No provider is named here. A catalogue provider's adapter is its wire's
+ * (judge/wires.ts), made from what its catalogue file says: the wire
+ * (`judgementApi`) and, where the wire does not put it, the decisions path
+ * (`judgementPath`). An endpoint's is its connection's wire. So a decision
+ * provider on a wire the judge speaks is added with catalogue rows alone.
+ *
  * The judge uses a decision model whenever it has access to one (operator,
- * 2026-11-08), in this order: the catalogue's `native` rows (TypeSafe's Jev),
- * then the decisions endpoints connected here (connected for nothing but
- * judging), then the catalogue's fallbacks, each provider's first `limited`
- * row (OpenAI's GPT-6 Luna, and Vercel AI Gateway's, OpenRouter's and Google's
- * decision models), OpenRouter's and then Google's after the others (catalogue
- * `judgementFallbackRank`). An unpinned call that fails on one moves to the next
- * (judge/service.ts).
+ * 2026-11-08), in this order: the catalogue's `native` rows, each provider's
+ * leading one, then the fallbacks by rank: the decisions endpoints connected
+ * here, every model of each, and each catalogue provider's first `limited` row
+ * (catalogue `judgementFallbackRank`, absent meaning 0). An endpoint with no
+ * rank stands at 0 and ahead of any catalogue fallback of its rank, which is
+ * where every endpoint stood before an endpoint could take a rank. An unpinned
+ * call that fails on one moves to the next (judge/service.ts).
  */
+import { getKnownProvider } from "../agents/providers/known-providers.js";
 import {
   curatedJudgementChain,
-  curatedJudgementFallbackChain,
+  curatedJudgementFallbacks,
   curatedJudgementOfferedModelIdsForProvider,
   curatedJudgementOptInRefs,
+  curatedJudgementWire,
 } from "../catalog/curated-models.js";
 import { decisionsEndpoints, type DecisionsEndpoint } from "./decisions-endpoints.js";
-import { googleJudgementAdapter } from "./google-adapter.js";
-import { openAiDecisionsAdapter, openAiJudgementAdapter } from "./openai-adapter.js";
-import { openRouterJudgementAdapter } from "./openrouter-adapter.js";
 import type { JudgementAdapter } from "./types.js";
-import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
-
-/**
- * Vercel AI Gateway serves OpenAI's Decisions API under `/v1` and routes it to
- * any decision model it carries (vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions,
- * read 2026-11-08). Its connection's base is the root, where the Messages API lives.
- */
-const vercelAiGatewayJudgementAdapter = openAiDecisionsAdapter({
-  provider: "vercel-ai-gateway",
-  vendor: "Vercel AI Gateway",
-  fixedBaseUrl: "https://ai-gateway.vercel.sh/v1",
-});
-
-const CATALOGUE_ADAPTERS: readonly JudgementAdapter[] = [
-  typeSafeJudgementAdapter,
-  openAiJudgementAdapter,
-  vercelAiGatewayJudgementAdapter,
-  openRouterJudgementAdapter,
-  googleJudgementAdapter,
-];
+import { wireAdapter } from "./wires.js";
 
 /** Seams a test replaces. */
 export interface JudgementProviderSources {
@@ -53,16 +39,44 @@ export interface JudgementProviderSources {
 
 const PRODUCTION: JudgementProviderSources = { endpoints: decisionsEndpoints };
 
-function endpointAdapter(endpoint: DecisionsEndpoint): JudgementAdapter {
-  return openAiDecisionsAdapter({ provider: endpoint.provider, vendor: endpoint.provider });
+function providerOf(ref: string): string {
+  return ref.slice(0, ref.indexOf("/"));
+}
+
+/** The catalogue's decision model providers, in the order the chain meets them, each once. */
+function catalogueProviders(): string[] {
+  const refs = [...curatedJudgementChain(), ...curatedJudgementFallbacks().map((fallback) => fallback.ref)];
+  return [...new Set(refs.map(providerOf))];
+}
+
+/**
+ * One adapter per catalogue decision provider whose wire this build speaks. A
+ * provider whose file names no wire this build knows (a lenient read set a
+ * newer one aside) has none, and the chain passes over it.
+ */
+function catalogueAdapters(): JudgementAdapter[] {
+  return catalogueProviders().flatMap((provider) => {
+    const wire = curatedJudgementWire(provider);
+    if (!wire) {
+      return [];
+    }
+    const vendor = getKnownProvider(provider)?.displayName ?? provider;
+    return [wireAdapter(wire.api, { provider, vendor, ...(wire.path ? { path: wire.path } : {}) })];
+  });
+}
+
+/** The decisions endpoints that are not a catalogue decision provider: an endpoint never stands in for one. */
+function customEndpoints(sources: JudgementProviderSources): DecisionsEndpoint[] {
+  const known = new Set(catalogueProviders());
+  return sources.endpoints().filter((endpoint) => !known.has(endpoint.provider));
 }
 
 /** Every adapter the judge can call now: the catalogue's, then one per decisions endpoint. */
 export function judgementAdapters(sources: JudgementProviderSources = PRODUCTION): JudgementAdapter[] {
-  const known = new Set(CATALOGUE_ADAPTERS.map((adapter) => adapter.provider));
-  // An endpoint never shadows a catalogue provider's adapter, whatever id it was given.
-  const custom = sources.endpoints().filter((endpoint) => !known.has(endpoint.provider));
-  return [...CATALOGUE_ADAPTERS, ...custom.map(endpointAdapter)];
+  const endpoints = customEndpoints(sources).map((endpoint) =>
+    wireAdapter(endpoint.api, { provider: endpoint.provider, vendor: endpoint.provider }),
+  );
+  return [...catalogueAdapters(), ...endpoints];
 }
 
 /** The providers the judge has an adapter for. */
@@ -70,22 +84,21 @@ export function judgementProviderIds(sources: JudgementProviderSources = PRODUCT
   return judgementAdapters(sources).map((adapter) => adapter.provider);
 }
 
-function customEndpoints(sources: JudgementProviderSources): DecisionsEndpoint[] {
-  const known = new Set(CATALOGUE_ADAPTERS.map((adapter) => adapter.provider));
-  return sources.endpoints().filter((endpoint) => !known.has(endpoint.provider));
-}
-
 /**
- * The judgement chain, one model per provider, in the order the judge tries
- * them: the catalogue's `native` leads, each decisions endpoint's first model,
- * then the catalogue's fallbacks.
+ * The judgement chain, in the order the judge tries it: the catalogue's
+ * `native` leads (one model per provider), then the fallbacks by rank, the
+ * decisions endpoints (every model of each, in the order it names them) ahead
+ * of the catalogue's fallbacks (one model per provider) within a rank.
  */
 export function judgementChain(sources: JudgementProviderSources = PRODUCTION): string[] {
-  const native = curatedJudgementChain();
-  const custom = customEndpoints(sources).map((endpoint) => `${endpoint.provider}/${endpoint.models[0]}`);
-  const taken = new Set([...native, ...custom].map((ref) => ref.slice(0, ref.indexOf("/"))));
-  const fallbacks = curatedJudgementFallbackChain().filter((ref) => !taken.has(ref.slice(0, ref.indexOf("/"))));
-  return [...native, ...custom, ...fallbacks];
+  const endpoints = customEndpoints(sources).map((endpoint) => ({
+    refs: endpoint.models.map((model) => `${endpoint.provider}/${model}`),
+    rank: endpoint.rank ?? 0,
+  }));
+  const fallbacks = curatedJudgementFallbacks().map((fallback) => ({ refs: [fallback.ref], rank: fallback.rank }));
+  // A stable sort: the endpoints are listed first, so within a rank they stay ahead.
+  const ranked = [...endpoints, ...fallbacks].toSorted((a, b) => a.rank - b.rank);
+  return [...curatedJudgementChain(), ...ranked.flatMap((entry) => entry.refs)];
 }
 
 /** The catalogue's `limited` rows, every one of which a call or the operator may name. */
@@ -111,6 +124,6 @@ export function judgementDefaultFor(
   provider: string,
   sources: JudgementProviderSources = PRODUCTION,
 ): string | undefined {
-  const lead = judgementChain(sources).find((ref) => ref.slice(0, ref.indexOf("/")) === provider);
+  const lead = judgementChain(sources).find((ref) => providerOf(ref) === provider);
   return lead?.slice(lead.indexOf("/") + 1);
 }

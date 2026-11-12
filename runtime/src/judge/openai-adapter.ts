@@ -5,17 +5,29 @@ import type {
   JudgementQuestions,
   JudgementState,
 } from "../canon/judgement-contract.js";
-import { JudgementError, withoutKey, type JudgementAdapter, type JudgementAdapterResponse } from "./types.js";
+import { fetchDecisions } from "./decisions-fetch.js";
+import { decisionsUrl } from "./decisions-url.js";
+import {
+  JudgementError,
+  withoutKey,
+  type JudgementAdapter,
+  type JudgementAdapterResponse,
+  type JudgementWireSpec,
+} from "./types.js";
 
 /**
- * OpenAI's Decisions API on the wire. The ONLY place its endpoint, field names
- * and error shapes appear; everything above speaks the judgement contract.
+ * OpenAI's Decisions API on the wire (catalogue `judgementApi:
+ * "openai-decisions"`). The ONLY place its field names and error shapes appear;
+ * everything above speaks the judgement contract.
  *
  * The same request and response serve every endpoint that copies it: Vercel AI
- * Gateway's `/v1/decisions` routes it to any decision model it carries, and an
- * operator's own decisions endpoint (judge/decisions-endpoints.ts) speaks it
- * too. So the adapter is made per provider (`openAiDecisionsAdapter`), with the
- * vendor's name for its messages and the base its `/decisions` hangs off.
+ * Gateway's `/v1/decisions` routes it to any decision model it carries
+ * (vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions, read 2026-11-08;
+ * its catalogue file names the path, since its connection's base is the root,
+ * where the Messages API lives), and an operator's own decisions endpoint
+ * (judge/decisions-endpoints.ts) can speak it too. So the adapter is made per
+ * provider (`openAiDecisionsAdapter`), with the vendor's name for its messages
+ * and the path of its decisions endpoint against the connection's base.
  *
  * Read from OpenAI's Decisions guide and verified against the live API on
  * 2026-10-27 (one-token requests on an OpenAI API key, gpt-6-luna):
@@ -38,7 +50,8 @@ import { JudgementError, withoutKey, type JudgementAdapter, type JudgementAdapte
  * TypeSafe's are.
  */
 
-const DEFAULT_BASE_URL = "https://api.openai.com/v1";
+/** Where the Decisions API is against the base, when the provider names no path of its own. */
+const DECISIONS_PATH = "decisions";
 
 /** Error codes that mean the account, not the key or the request. */
 const ACCOUNT_CODES = new Set([
@@ -173,34 +186,18 @@ function readUsage(raw: unknown): JudgementAdapterResponse["usage"] {
   return input === undefined ? undefined : { inputTokens: input, outputTokens: output };
 }
 
-export interface OpenAiDecisionsAdapterOptions {
-  /** The provider id the adapter serves: a catalogue provider or a decisions endpoint's id. */
-  provider: string;
-  /** The vendor's name, as the adapter's messages say it. */
-  vendor: string;
-  /** The base `/decisions` hangs off when the provider's connection names none. */
-  defaultBaseUrl?: string;
-  /**
-   * The base to use whatever the connection names. For a provider whose
-   * connection base serves another API, such as Vercel AI Gateway, whose root
-   * serves Anthropic's Messages API and whose decisions live under `/v1`.
-   */
-  fixedBaseUrl?: string;
-}
-
-/** An adapter for one provider whose endpoint speaks OpenAI's Decisions API. */
-export function openAiDecisionsAdapter(options: OpenAiDecisionsAdapterOptions): JudgementAdapter {
-  const vendor = options.vendor;
+/** An adapter for one provider whose decisions endpoint speaks OpenAI's Decisions API. */
+export function openAiDecisionsAdapter(spec: JudgementWireSpec): JudgementAdapter {
+  const vendor = spec.vendor;
   return {
-    provider: options.provider,
+    provider: spec.provider,
     supports: ["choice", "score", "noul"],
     async judge(request): Promise<JudgementAdapterResponse> {
       const fetchFn = request.fetchFn ?? fetch;
-      const configured = options.fixedBaseUrl ?? (request.baseUrl?.trim() || options.defaultBaseUrl);
-      if (!configured) {
+      const url = decisionsUrl(request.baseUrl, spec.path ?? DECISIONS_PATH);
+      if (!url) {
         throw new JudgementError("not_connected", `${vendor} has no endpoint address`);
       }
-      const base = configured.replace(/\/+$/, "");
       const ids = Object.keys(request.questions);
       const questions: JudgementQuestions = request.questions;
       // Built before the call: a state that cannot be written as JSON is the caller's, not a network failure to retry.
@@ -219,17 +216,25 @@ export function openAiDecisionsAdapter(options: OpenAiDecisionsAdapterOptions): 
       }
       let response: Response;
       try {
-        response = await fetchFn(`${base}/decisions`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${request.apiKey}`,
-            "Content-Type": "application/json",
-            Accept: "application/json",
+        response = await fetchDecisions(
+          fetchFn,
+          url,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${request.apiKey}`,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: requestBody,
+            signal: request.signal,
           },
-          body: requestBody,
-          signal: request.signal,
-        });
+          vendor,
+        );
       } catch (error) {
+        if (error instanceof JudgementError) {
+          throw error;
+        }
         throw new JudgementError(
           "transient",
           withoutKey(
@@ -290,10 +295,3 @@ export function openAiDecisionsAdapter(options: OpenAiDecisionsAdapterOptions): 
     },
   };
 }
-
-/** OpenAI's own Decisions API. */
-export const openAiJudgementAdapter: JudgementAdapter = openAiDecisionsAdapter({
-  provider: "openai",
-  vendor: "OpenAI",
-  defaultBaseUrl: DEFAULT_BASE_URL,
-});

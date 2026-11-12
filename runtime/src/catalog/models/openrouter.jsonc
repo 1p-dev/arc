@@ -54,6 +54,12 @@
     "readAt": "2026-09-24",
     "note": "Artificial Analysis's measurements: each row is pinned to its maker's own endpoint, which Artificial Analysis measures; graded 0 to 10, its figures not published here",
   },
+  // The wire its decision rows speak (judge/wires.ts): TypeSafe's envelope, on OpenRouter's ALPHA decisions endpoint
+  // (openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request, read 2026-11-12). Not under
+  // `/api/v1`, where chat lives and that path is 404: it hangs off the connection's origin, so a connection on
+  // another OpenRouter host, such as the EU one, keeps its decisions on that host.
+  "judgementApi": "typesafe-decisions",
+  "judgementPath": "/api/alpha/decisions",
   "models": [
     // Closed: the Anthropic endpoint at Anthropic's price. Recommended, as anthropic.jsonc recommends it.
     // OpenRouter marks its reasoning mandatory, so there is no off. Like on Anthropic's own API, it refuses a forced
@@ -608,8 +614,9 @@
     // ALPHA endpoint ("the shape may change"): POST https://openrouter.ai/api/alpha/decisions, which takes the
     // {model, state, questions} envelope TypeSafe's own API takes and answers by question name
     // (https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request, read 2026-11-12). The
-    // judge's OpenRouter adapter (judge/openrouter-adapter.ts) calls it, so every row here carries minRuntimeVersion
-    // 4.0.25, the first release with that adapter: an older runtime would list a model it cannot call.
+    // judge calls it on that envelope's wire (judge/wires.ts, from this file's `judgementApi` and `judgementPath`), and
+    // every row here carries minRuntimeVersion 4.0.25, the first release that could call it: an older runtime would
+    // list a model it cannot call.
     // Display-only specialists like Vercel's decision rows: no chat `api`, never chat-dispatched. Graded
     // `judgement: "limited"`, so they are FALLBACKS and opt-ins, never the lead. `judgementFallbackRank: 1` puts
     // OpenRouter behind the fallbacks tenants already route through (OpenAI, and Vercel AI Gateway, which the index

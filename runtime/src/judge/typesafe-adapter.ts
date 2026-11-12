@@ -1,17 +1,20 @@
 import type { JudgementAnswer } from "../canon/judgement-contract.js";
+import { fetchDecisions } from "./decisions-fetch.js";
+import { decisionsUrl } from "./decisions-url.js";
 import {
   JudgementError,
   withoutKey,
   type JudgementAdapter,
   type JudgementAdapterResponse,
-  type JudgementFailureKind,
+  type JudgementWireSpec,
 } from "./types.js";
 
 /**
- * TypeSafe (Jev) on the wire. The ONLY place TypeSafe's endpoint, field names
- * and error shapes appear; everything above speaks the judgment contract.
+ * TypeSafe's envelope on the wire (catalogue `judgementApi: "typesafe-decisions"`). The
+ * ONLY place its field names and error shapes appear; everything above speaks
+ * the judgement contract.
  *
- * Verified against the live API on 2026-09-17 (private-repo/1p/plans/typesafe/):
+ * Verified against TypeSafe's live API on 2026-09-17 (private-repo/1p/plans/typesafe/):
  *   POST {base}/systemone  { model, state, questions } -> { model, answers, usage }
  *   the contract's question shapes ARE TypeSafe's, so the body passes through;
  *   `model` in the response is the resolved version even when an alias was sent;
@@ -21,37 +24,32 @@ import {
  * The JS SDK casts the response body without checking it, so this adapter does
  * not use the SDK: every answer is shape-checked before it is trusted.
  *
- * The envelope (`{ model, state, questions }` in, `answers` keyed by question
- * name out) is also what OpenRouter's decisions endpoint speaks, so the adapter
- * is made per vendor (`typeSafeEnvelopeAdapter`): the vendor's name for its
- * messages, the full URL it posts to, and its own words for a failed response.
- * TypeSafe's own adapter is the instance at the foot of this file.
+ * OpenRouter's decisions endpoint speaks the same envelope at its own path (its
+ * catalogue file's `judgementPath`), read from OpenRouter's API reference
+ * ("Submit a Decisions request",
+ * openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request,
+ * 2026-11-12). It is an ALPHA endpoint ("the shape may change"):
+ *   POST https://openrouter.ai/api/alpha/decisions   (not under /api/v1: that path is 404)
+ *     { model, state, questions }  ->  { id, model, provider, answers, usage }
+ *   one question the provider declined comes back as { type: "refusal" } while the rest answer;
+ *   usage is { input_tokens, output_tokens, cost (credits) };
+ *   an error is { error: { code, message, metadata } } on 400, 401, 402, 403, 404, 413,
+ *   429, 500, 502, 503, 524 and 529.
+ * So the wire reads both error shapes, a refusal (the caller's to change, as on
+ * OpenAI's wire), 402 as the account's (out of credits) and 404 as a model that
+ * is gone or a path that moved, which another decision model can cover, as the
+ * other wires read it. TypeSafe documents none of those three, so a call to its
+ * own API meets them only if it starts sending them. Before the wire was one
+ * adapter, TypeSafe's read a 402 or a 404 as the caller's mistake (the chain
+ * stopped) and a refusal as an unreadable answer (the chain moved on): one
+ * protocol now reads its answers one way, whoever serves it (phase 3 of the
+ * one-provider-connection plan).
  */
 
-const DEFAULT_BASE_URL = "https://api.typesafe.ai/v1";
+/** Where the envelope's endpoint is against the base, when the provider names no path of its own. */
+const SYSTEMONE_PATH = "systemone";
 
-export interface TypeSafeEnvelopeOptions {
-  /** The provider id the adapter serves. */
-  provider: string;
-  /** The vendor's name, as the adapter's messages say it. */
-  vendor: string;
-  /** The full URL a request posts to, from the connection's base (undefined when it names none). */
-  url: (baseUrl: string | undefined) => string;
-  /** The vendor's own words for a failed response, or `HTTP <status>` when its body says none. */
-  failureMessage: (status: number, body: unknown) => string;
-  /**
-   * The failure kind for a status the common mapping (401 and 403 auth; 429, 529
-   * and 5xx transient; the rest invalid_request) would misread. Absent or
-   * undefined: the common mapping stands.
-   */
-  failureKind?: (status: number) => JudgementFailureKind | undefined;
-  /**
-   * The vendor may answer one question with `{ type: "refusal" }` and the rest
-   * normally. Off, such an answer is read as one that does not match its type.
-   */
-  refusals?: boolean;
-}
-
+/** The vendor's own words for a failed response: TypeSafe's `detail` shapes, OpenRouter's `error`, or the status. */
 function describeFailure(status: number, body: unknown): string {
   if (typeof body === "object" && body !== null && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
@@ -64,7 +62,7 @@ function describeFailure(status: number, body: unknown): string {
     if (typeof detail === "object" && detail !== null) {
       const d = detail as { error_type?: unknown; message?: unknown };
       if (d.error_type === "max_tokens_exceeded") {
-        return "the request is too large: TypeSafe accepts 64k tokens across state and all questions, and 32k for state plus the longest question. Send less state or fewer questions.";
+        return "the request is too large for the model (max_tokens_exceeded). Send less state or fewer questions.";
       }
       if (typeof d.message === "string" && d.message) {
         return d.message;
@@ -74,7 +72,9 @@ function describeFailure(status: number, body: unknown): string {
       }
     }
   }
-  return `HTTP ${status}`;
+  const error = typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined;
+  const message = typeof error === "object" && error !== null ? (error as { message?: unknown }).message : undefined;
+  return typeof message === "string" && message ? message : `HTTP ${status}`;
 }
 
 export function num(value: unknown): number | undefined {
@@ -140,27 +140,39 @@ export function readEnvelopeAnswer(vendor: string, id: string, raw: unknown, ref
   throw new JudgementError("bad_response", `${vendor} returned an answer for "${id}" that does not match its type`);
 }
 
-/** An adapter for one vendor whose endpoint speaks TypeSafe's envelope. */
-export function typeSafeEnvelopeAdapter(options: TypeSafeEnvelopeOptions): JudgementAdapter {
-  const vendor = options.vendor;
+/** An adapter for one provider whose decisions endpoint speaks TypeSafe's envelope. */
+export function typeSafeEnvelopeAdapter(spec: JudgementWireSpec): JudgementAdapter {
+  const vendor = spec.vendor;
   return {
-    provider: options.provider,
+    provider: spec.provider,
     supports: ["choice", "score", "noul"],
     async judge(request): Promise<JudgementAdapterResponse> {
       const fetchFn = request.fetchFn ?? fetch;
+      const url = decisionsUrl(request.baseUrl, spec.path ?? SYSTEMONE_PATH);
+      if (!url) {
+        throw new JudgementError("not_connected", `${vendor} has no endpoint address`);
+      }
       let response: Response;
       try {
-        response = await fetchFn(options.url(request.baseUrl), {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${request.apiKey}`,
-            "Content-Type": "application/json",
-            Accept: "application/json",
+        response = await fetchDecisions(
+          fetchFn,
+          url,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${request.apiKey}`,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({ model: request.model, state: request.state, questions: request.questions }),
+            signal: request.signal,
           },
-          body: JSON.stringify({ model: request.model, state: request.state, questions: request.questions }),
-          signal: request.signal,
-        });
+          vendor,
+        );
       } catch (error) {
+        if (error instanceof JudgementError) {
+          throw error;
+        }
         throw new JudgementError(
           "transient",
           withoutKey(
@@ -178,13 +190,17 @@ export function typeSafeEnvelopeAdapter(options: TypeSafeEnvelopeOptions): Judge
       }
 
       if (!response.ok) {
-        const message = `${vendor}: ${options.failureMessage(response.status, body)}`;
-        const kind = options.failureKind?.(response.status);
-        if (kind) {
-          throw new JudgementError(kind, message, response.status);
-        }
+        const message = `${vendor}: ${describeFailure(response.status, body)}`;
         if (response.status === 401 || response.status === 403) {
           throw new JudgementError("auth", message, response.status);
+        }
+        if (response.status === 402) {
+          // Out of credits: the account's to fix, and the chain moves on to the next decision model.
+          throw new JudgementError("account", message, response.status);
+        }
+        if (response.status === 404) {
+          // The model is gone or the path moved: another decision model can cover it (as the other wires read it).
+          throw new JudgementError("bad_response", message, response.status);
         }
         if (response.status === 429 || response.status === 529 || response.status >= 500) {
           throw new JudgementError("transient", message, response.status);
@@ -199,13 +215,10 @@ export function typeSafeEnvelopeAdapter(options: TypeSafeEnvelopeOptions): Judge
       }
       const answers: Record<string, JudgementAnswer> = Object.fromEntries(
         Object.keys(request.questions).map((id) => {
-          if (!(id in rawAnswers)) {
+          if (!Object.hasOwn(rawAnswers, id)) {
             throw new JudgementError("bad_response", `${vendor} returned no answer for "${id}"`);
           }
-          return [
-            id,
-            readEnvelopeAnswer(vendor, id, (rawAnswers as Record<string, unknown>)[id], options.refusals === true),
-          ];
+          return [id, readEnvelopeAnswer(vendor, id, (rawAnswers as Record<string, unknown>)[id], true)];
         }),
       );
       const usage = readUsage(payload.usage);
@@ -217,11 +230,3 @@ export function typeSafeEnvelopeAdapter(options: TypeSafeEnvelopeOptions): Judge
     },
   };
 }
-
-/** TypeSafe's own Jev, at `{base}/systemone`. */
-export const typeSafeJudgementAdapter: JudgementAdapter = typeSafeEnvelopeAdapter({
-  provider: "typesafe",
-  vendor: "TypeSafe",
-  url: (baseUrl) => `${(baseUrl?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "")}/systemone`,
-  failureMessage: describeFailure,
-});

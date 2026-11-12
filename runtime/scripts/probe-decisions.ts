@@ -1,13 +1,14 @@
 /// <reference types="node" />
 // scripts/ is outside the runtime's tsconfig, and nothing this file imports brings Node's types in.
 /**
- * Live probe of the judge's OpenRouter and Google adapters (judge/openrouter-adapter.ts,
- * judge/google-adapter.ts), which no live call has proved yet.
+ * Live probe of the judge's adapters for OpenRouter and Google (their wires, judge/wires.ts, made
+ * from each provider's catalogue file), which no live call has proved yet.
  *
  * One noul, one choice and one score question per model, each sent alone through the adapter the
- * judge itself uses, so the request is exactly the judge's wire request. The adapters take the key
- * and the model as arguments and never read the catalogue, so this works on any build, whatever
- * `minRuntimeVersion` the rows carry.
+ * judge itself builds, on the base URL the provider's connection defaults to, so the request is
+ * exactly the judge's wire request. Run it from a source checkout: its development version keeps
+ * every row whatever `minRuntimeVersion` it carries, so the adapter is there, and the models are
+ * named here.
  *
  *   node --import tsx scripts/probe-decisions.ts --live \
  *     [--openrouter-key <file>] [--google-key <file>] \
@@ -25,9 +26,9 @@
  */
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { getKnownProvider } from "../src/agents/providers/known-providers.js";
 import type { JudgementPrimitive, JudgementQuestion } from "../src/canon/judgement-contract.js";
-import { googleJudgementAdapter } from "../src/judge/google-adapter.js";
-import { openRouterJudgementAdapter } from "../src/judge/openrouter-adapter.js";
+import { judgementAdapters } from "../src/judge/judgement-providers.js";
 import { JudgementError, type JudgementAdapter } from "../src/judge/types.js";
 
 type Json = Record<string, unknown>;
@@ -91,7 +92,17 @@ function readKey(path: string): string {
   return key;
 }
 
+/** The judge's adapter for a catalogue decision provider, as it builds it (no decisions endpoints). */
+function adapterFor(provider: string): JudgementAdapter {
+  const adapter = judgementAdapters({ endpoints: () => [] }).find((candidate) => candidate.provider === provider);
+  if (!adapter) {
+    throw new Error(`the catalogue gives ${provider} no decisions wire`);
+  }
+  return adapter;
+}
+
 async function probe(adapter: JudgementAdapter, model: string, apiKey: string): Promise<void> {
+  const baseUrl = getKnownProvider(adapter.provider)?.baseUrl;
   const cut = (text: string) => text.split(apiKey).join("[key]").slice(0, 400);
   for (const primitive of Object.keys(QUESTIONS) as JudgementPrimitive[]) {
     const label = { provider: adapter.provider, model, primitive };
@@ -111,6 +122,7 @@ async function probe(adapter: JudgementAdapter, model: string, apiKey: string): 
       const response = await adapter.judge({
         model,
         apiKey,
+        ...(baseUrl ? { baseUrl } : {}),
         state: STATE,
         questions: { probe: QUESTIONS[primitive] },
         signal: AbortSignal.timeout(30_000),
@@ -153,12 +165,12 @@ async function main(): Promise<void> {
   }
   const targets: Array<{ adapter: JudgementAdapter; models: string[]; keyFile?: string }> = [
     {
-      adapter: openRouterJudgementAdapter,
+      adapter: adapterFor("openrouter"),
       models: list(arg("openrouter-models"), ["typesafe/jev-1.13", "google/gemini-decision-1"]),
       keyFile: openRouterKey,
     },
     {
-      adapter: googleJudgementAdapter,
+      adapter: adapterFor("google"),
       models: list(arg("google-models"), ["gemini-decision-1"]),
       keyFile: googleKey,
     },

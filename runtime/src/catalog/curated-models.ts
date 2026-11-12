@@ -128,6 +128,8 @@ import {
   type GlobalGradeName,
   type GradeEvidence,
   type HarnessNameKey,
+  type JudgementApi,
+  type JudgementLimits,
   type KindPurpose,
   kindOfPurpose,
   type ModelFamily,
@@ -173,6 +175,8 @@ export type {
   EmbeddingInputKind,
   EmbeddingRow,
   HarnessNameKey,
+  JudgementApi,
+  JudgementLimits,
   KindPrice,
   KindPurpose,
   KindRow,
@@ -210,6 +214,7 @@ export {
   RELATIVE_COST_BASES,
   SPEED_BASES,
   HARNESS_NAME_KEYS,
+  JUDGEMENT_APIS,
   KIND_PURPOSES,
   MODEL_KINDS,
   SIGN_IN_CLIENT_VERSION,
@@ -1250,8 +1255,8 @@ export function curatedImageModelIdsForProvider(provider: string): string[] {
  * judgment equivalent of curatedImageGenerationChain, and it exists for the
  * same reason: no judge code anywhere names a provider or a model. The judge
  * service walks this chain and takes the first provider that has a credential,
- * so a second judgment vendor is a catalogue provider file plus an adapter and
- * nothing else.
+ * so a judgment vendor on a wire the judge speaks is a catalogue provider file
+ * with its `judgementApi` and nothing else (curatedJudgementWire).
  *
  * Like the image chain it does NOT exclude `chat: "unsupported"` rows (judgment
  * models are exactly that) and does not require `api` (they are display-only;
@@ -1314,6 +1319,15 @@ export function curatedJudgementOptInRefs(): string[] {
  * wherever the index places it.
  */
 export function curatedJudgementFallbackChain(): string[] {
+  return curatedJudgementFallbacks().map((fallback) => fallback.ref);
+}
+
+/**
+ * The judge's fallbacks with the rank each stands at (`curatedJudgementFallbackChain`),
+ * so a decisions endpoint can take its place among them by a rank of its own
+ * (judge/judgement-providers.ts).
+ */
+export function curatedJudgementFallbacks(): Array<{ ref: string; rank: number }> {
   const leading = new Set(curatedJudgementChain().map((ref) => ref.slice(0, ref.indexOf("/"))));
   const firstRows: CuratedModel[] = [];
   for (const m of judgementOptInRows()) {
@@ -1325,8 +1339,34 @@ export function curatedJudgementFallbackChain(): string[] {
   }
   // A stable sort: equal ranks keep the catalogue's provider order.
   return firstRows
-    .toSorted((a, b) => (a.judgementFallbackRank ?? 0) - (b.judgementFallbackRank ?? 0))
-    .map((m) => `${m.provider}/${m.id}`);
+    .map((m) => ({ ref: `${m.provider}/${m.id}`, rank: m.judgementFallbackRank ?? 0 }))
+    .toSorted((a, b) => a.rank - b.rank);
+}
+
+/**
+ * The wire a provider's decision rows speak and, where it is not the wire's
+ * own, the path of its decisions endpoint against the connection's base
+ * (`judgementApi`, `judgementPath`), or undefined when its file names none.
+ * The judge builds its adapter for the provider from this alone
+ * (judge/wires.ts), so a provider on a known wire needs no code.
+ */
+export function curatedJudgementWire(provider: string): { api: JudgementApi; path?: string } | undefined {
+  const entry = currentCatalogue().providers.find((candidate) => candidate.id === provider.trim());
+  if (!entry?.judgementApi) {
+    return undefined;
+  }
+  return { api: entry.judgementApi, ...(entry.judgementPath ? { path: entry.judgementPath } : {}) };
+}
+
+/**
+ * A decision model's limits for one request, as its row states them
+ * (`judgementLimits`), or undefined when the row states none or there is no
+ * row (a decisions endpoint's model). A row's other ids and dated ids
+ * resolve to it, as the tokenizer family's lookup does.
+ */
+export function curatedJudgementLimits(provider: string, id: string): JudgementLimits | undefined {
+  const limits = findCuratedRowFuzzy(provider, id)?.judgementLimits;
+  return limits ? { ...limits } : undefined;
 }
 
 function judgementOptInRows() {

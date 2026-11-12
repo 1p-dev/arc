@@ -29,6 +29,7 @@ import {
   type CatalogueRow,
   type FormatResult,
   type IndexSource,
+  type JudgementApi,
   type KindBlock,
   type ModelKind,
   type ProviderAccount,
@@ -60,6 +61,10 @@ export interface LoadedProvider {
   speedSource?: SpeedSource;
   /** What its sign-in route claims about the client, when the file declares it. */
   signIn?: ProviderSignIn;
+  /** The wire its decision rows speak, when it has any (the judge's adapter for it, judge/wires.ts). */
+  judgementApi?: JudgementApi;
+  /** Where its decisions endpoint is against the connection's base, when not where the wire puts it. */
+  judgementPath?: string;
   /** SHA-256 of `bytes`. */
   sha256: string;
   /** The provider file's exact published bytes (see catalogue-format.ts canonicalJson), kept so the cache can be written. */
@@ -195,6 +200,8 @@ export function buildCatalogueSnapshot(params: {
       ...(file.billing ? { billing: file.billing } : {}),
       ...(file.speedSource ? { speedSource: file.speedSource } : {}),
       ...(file.signIn ? { signIn: file.signIn } : {}),
+      ...(file.judgementApi ? { judgementApi: file.judgementApi } : {}),
+      ...(file.judgementPath ? { judgementPath: file.judgementPath } : {}),
       sha256: entry.sha256,
       bytes,
       models: withProvider(entry.id, file.models),
