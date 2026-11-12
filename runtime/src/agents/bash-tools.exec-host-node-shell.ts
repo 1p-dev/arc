@@ -16,6 +16,7 @@ import {
   addSession,
   createSessionSlug,
   appendOutput,
+  deleteSession,
   getSession,
   markExited,
   type ProcessSession,
@@ -44,6 +45,7 @@ import {
   type NodeShellError,
   type NodeShellRunParams,
   type NodeShellRunResult,
+  type NodeShellStartAck,
 } from "./bash-tools.exec-node-shell-contract.js";
 import { buildNodeShellResultText, buildNodeShellStartedText } from "./bash-tools.exec-node-shell-result.js";
 import { prepareNodeShellSecrets, type NodeShellSecrets } from "./bash-tools.exec-node-shell-vault.js";
@@ -421,8 +423,16 @@ function closeOneOffShell(nodeId: string, shellSessionKey: string): void {
 
 const ONE_OFF_NOTE_COMMAND_CHARS = 80;
 
-/** What the result says when the command did not run in the chat's own shell. */
-function oneOffShellNote(computer: string, oneOff: NonNullable<NodeShellRoute["oneOff"]>): string {
+/**
+ * What the result says when the command did not run in the chat's own shell.
+ * `startsIn` is where the one-off shell starts: the workdir the agent asked for,
+ * else where the chat's shell was last seen, else nowhere this gateway knows.
+ */
+function oneOffShellNote(
+  computer: string,
+  oneOff: NonNullable<NodeShellRoute["oneOff"]>,
+  startsIn: string | undefined,
+): string {
   const busy = oneOff.busyWith;
   const command = busy.command?.trim().replace(/\s+/g, " ");
   const shown =
@@ -437,10 +447,18 @@ function oneOffShellNote(computer: string, oneOff: NonNullable<NodeShellRoute["o
   const holder = pollable
     ? `still running session ${busy.runId}`
     : `still busy with an earlier command (run ${busy.runId})`;
+  // After a gateway restart, or before the chat's shell has reported a working
+  // directory, nothing says where it is. The computer then starts the shell in
+  // its own default directory, so an agent that cd'd earlier must hear that the
+  // cd does not apply here, and that `workdir` is how to start somewhere else.
+  const start = startsIn
+    ? `starting in ${startsIn}`
+    : "starting in the computer's default directory, not where the chat's shell is " +
+      "(this gateway does not know where that is, so an earlier cd does not apply; pass workdir to start elsewhere)";
   return (
     `Ran in a one-off shell: this chat's shell on ${computer} is ${holder}` +
     `${since ? `, started ${since} ago` : ""}${shown ? `: ${shown}` : ""}. ` +
-    `This command got a shell of its own${oneOff.cwd ? ` starting in ${oneOff.cwd}` : ""}, closed when it ends, ` +
+    `This command got a shell of its own ${start}, closed when it ends, ` +
     "so a cd or a variable set here does not carry into the chat's shell, and variables set there are not here. " +
     (pollable
       ? `The chat's shell is as it was; process poll sessionId=${busy.runId} checks on what it is running.`
@@ -527,21 +545,6 @@ async function attemptNodeShellCommand(
   // cannot both take it.
   const route = routeNodeShellRun({ params, runId, timeoutMs, busyReported });
   const chatShell = route.oneOff ? null : { nodeId, key: route.shellSessionKey };
-  const warnings = route.oneOff ? [oneOffShellNote(computer, route.oneOff), ...params.warnings] : params.warnings;
-  const invokeParams: NodeShellRunParams = {
-    runId,
-    command: params.command,
-    shellSessionKey: route.shellSessionKey,
-    shell: normalizeNodeShellName(params.requestedShell) ?? route.oneOff?.shell,
-    mode: params.startRequested ? "start" : "run",
-    cwd: params.requestedWorkdir?.trim() || route.oneOff?.cwd || undefined,
-    env: params.env && Object.keys(params.env).length > 0 ? params.env : undefined,
-    timeoutMs,
-    maxOutputBytes: wireClampBytes,
-    secrets: secrets?.substitutions,
-    agentId: params.agentId,
-    sessionKey: params.sessionKey,
-  };
 
   const remoteKill = async () => {
     await callGatewayTool(
@@ -550,7 +553,7 @@ async function attemptNodeShellCommand(
       {
         nodeId,
         command: NODE_SHELL_CLOSE_COMMAND,
-        params: { shellSessionKey: invokeParams.shellSessionKey },
+        params: { shellSessionKey: route.shellSessionKey },
         idempotencyKey: crypto.randomUUID(),
       },
     );
@@ -564,21 +567,51 @@ async function attemptNodeShellCommand(
     };
   };
 
-  // This chat is now one of the conversations driving that computer, which is
-  // what makes it worth telling when the computer changes mode underneath it
-  // (`infra/node-usage.ts`).
-  recordNodeUse({ nodeId, sessionKey: params.sessionKey });
+  // The route is taken, so every way out of here ends it: this block is the
+  // steps before the invoke, and a throw in it means nothing reached the
+  // computer. There is no run to stop and no one-off shell to close, so the
+  // chat's shell is given back and a one-off key is dropped without a close.
+  let warnings: string[];
+  let invokeParams: NodeShellRunParams;
+  let held: HeldNodeShellRun | null;
+  try {
+    const workdir = params.requestedWorkdir?.trim() || route.oneOff?.cwd || undefined;
+    warnings = route.oneOff ? [oneOffShellNote(computer, route.oneOff, workdir), ...params.warnings] : params.warnings;
+    invokeParams = {
+      runId,
+      command: params.command,
+      shellSessionKey: route.shellSessionKey,
+      shell: normalizeNodeShellName(params.requestedShell) ?? route.oneOff?.shell,
+      mode: params.startRequested ? "start" : "run",
+      cwd: workdir,
+      env: params.env && Object.keys(params.env).length > 0 ? params.env : undefined,
+      timeoutMs,
+      maxOutputBytes: wireClampBytes,
+      secrets: secrets?.substitutions, // secret-scan-ok: the wire field, a reference to values held elsewhere
+      agentId: params.agentId,
+      sessionKey: params.sessionKey,
+    };
 
-  // Non-null exactly when the run streams, and taken before the invoke so an
-  // exit that beats the acknowledgement is still ours (`holdNodeShellRun`).
-  const held = params.startRequested ? holdNodeShellRun(runId) : null;
+    // This chat is now one of the conversations driving that computer, which is
+    // what makes it worth telling when the computer changes mode underneath it
+    // (`infra/node-usage.ts`).
+    recordNodeUse({ nodeId, sessionKey: params.sessionKey });
+
+    // Non-null exactly when the run streams, and taken before the invoke so an
+    // exit that beats the acknowledgement is still ours (`holdNodeShellRun`).
+    held = params.startRequested ? holdNodeShellRun(runId) : null;
+  } catch (error) {
+    route.settle({ closed: true });
+    secrets?.forget();
+    await secrets?.release();
+    throw error;
+  }
 
   let payload: unknown;
   try {
     payload = await invokeShell({ nodeId, command: NODE_SHELL_RUN_COMMAND, invokeParams, timeoutMs: invokeTimeoutMs });
   } catch (error) {
-    held?.release();
-    await secrets?.release();
+    // The route first, so nothing below can leave it open.
     const explained = chatShell ? explainUnansweredRun(error, computer) : error;
     if (explained !== error) {
       // Unanswered: the shell may well be holding this command, so it stays
@@ -587,6 +620,8 @@ async function attemptNodeShellCommand(
     } else {
       route.settle();
     }
+    held?.release();
+    await secrets?.release();
     throw explained;
   } finally {
     // The values are on the wire; nothing here needs them again.
@@ -682,12 +717,194 @@ type NodeShellRunEnd = {
   scrubbedMatches: number;
 };
 
+/** A started run with its registry session and the promise of how it ended. */
+type ListeningRun = { session: ProcessSession; completion: Promise<NodeShellRunEnd> };
+
+/**
+ * Give a started run its registry session and its exit listener. Once the
+ * listener is attached the exit settles the route; before that, a throw here
+ * leaves a run nobody hears, which the caller stops (`stopUnlistenedRun`).
+ */
+function listenToStartedRun(args: {
+  ack: NodeShellStartAck;
+  params: ExecuteNodeShellCommandParams;
+  runId: string;
+  secrets: NodeShellSecrets | null; // secret-scan-ok: a type, not a value
+  held: HeldNodeShellRun;
+  route: NodeShellRoute;
+  chatShell: { nodeId: string; key: string } | null;
+  limits: NodeOutputLimits;
+  remoteKill: NonNullable<ProcessSession["remoteKill"]>;
+}): ListeningRun {
+  const { ack, params, runId, secrets, held, route, chatShell, limits, remoteKill } = args;
+  if (chatShell) {
+    rememberNodeShell(chatShell.nodeId, chatShell.key, { cwd: ack.session.cwd, shell: ack.shell?.name });
+  }
+  const session = createNodeShellSession({
+    runId,
+    command: params.command,
+    cwd: ack.session.cwd ?? params.requestedWorkdir?.trim(),
+    maxOutputChars: limits.retainChars,
+    retainMs: limits.retainMs,
+    sessionKey: params.sessionKey,
+    scopeKey: params.scopeKey,
+    notifyOnExit: params.notifyOnExit,
+    remoteKill,
+  });
+
+  const values = secrets?.values ?? [];
+  // One scrubber per stream, because a value can straddle two chunks.
+  const scrubbers = {
+    stdout: createStreamScrubber(values),
+    stderr: createStreamScrubber(values),
+  } as const;
+  let streamed = false;
+  let resolveEnd!: (end: NodeShellRunEnd) => void;
+  const completion = new Promise<NodeShellRunEnd>((resolve) => {
+    resolveEnd = resolve;
+  });
+  // Attached outside the promise's executor: `attach` replays what arrived
+  // before the ack, and a throw there has to reach the caller, which stops the
+  // run, rather than vanish as a rejected promise.
+  held.attach({
+    onOutput: (stream, chunk) => {
+      streamed = true;
+      appendOutput(session, stream, scrubbers[stream].push(chunk));
+    },
+    onExit: (exitPayload) => {
+      held.release();
+      // The run is over on the computer: the chat's shell is free again, or
+      // the one-off shell it had is closed.
+      route.settle();
+      void secrets?.release();
+      const result = parseNodeShellRunResult(exitPayload);
+      if (result && chatShell) {
+        rememberNodeShell(chatShell.nodeId, chatShell.key, { cwd: result.session.cwd, shell: result.shell.name });
+      }
+      // In place, so the error message a failure reports is scrubbed too and
+      // the streams below are the scrubbed ones.
+      const scrubbedMatches = result ? scrubResultStreams(result, secrets) : 0;
+      const failed = !result || result.timedOut || (result.exitCode !== null && result.exitCode !== 0);
+      for (const stream of ["stdout", "stderr"] as const) {
+        appendOutput(session, stream, scrubbers[stream].flush());
+      }
+      if (result && !streamed) {
+        // A companion that streamed nothing still has to report the run, so
+        // the final payload is the only copy of the output there is.
+        for (const stream of ["stdout", "stderr"] as const) {
+          appendOutput(session, stream, result[stream]);
+        }
+      }
+      markExited(session, result?.exitCode ?? null, null, failed ? "failed" : "completed");
+      logInfo(`exec: node shell run ${runId} finished on ${params.node.nodeId} (${failed ? "failed" : "completed"})`);
+      const durationMs = Date.now() - session.startedAt;
+      resolveEnd({
+        result,
+        scrubbedMatches,
+        outcome: failed
+          ? {
+              status: "failed",
+              exitCode: result?.exitCode ?? null,
+              exitSignal: null,
+              durationMs,
+              aggregated: session.aggregated,
+              timedOut: result?.timedOut === true,
+              failureKind: "runtime-error",
+              reason:
+                result?.error?.message ??
+                (result?.timedOut === true
+                  ? "the command timed out on the computer"
+                  : "the command exited with a non-zero code"),
+            }
+          : {
+              status: "completed",
+              exitCode: result?.exitCode ?? 0,
+              exitSignal: null,
+              durationMs,
+              aggregated: session.aggregated,
+              timedOut: false,
+            },
+      });
+    },
+  });
+  return { session, completion };
+}
+
+/**
+ * A run the computer started and this gateway could not follow: close the shell
+ * it runs in, so it does not carry on with nobody listening, and say so.
+ *
+ * Leaving it would be the worse failure. The run is going, and the chat's shell
+ * is busy with it: an old Sidekick queues the chat's next command behind it, and
+ * an exit nobody holds is dropped. Stopping it is what `process kill` does
+ * (`shell.close`), and it costs the chat's shell its state, which is what the
+ * words say. A one-off shell has no state worth keeping, so it is closed too.
+ *
+ * The cause stays in the log and on `cause`, not in the words: it is an
+ * internal fault, and its text could read to the error classifier as a passing
+ * fault the agent is then told to retry. The agent is told the facts instead,
+ * and that the command may have done part of its work.
+ *
+ * When the close itself fails the run may still be going. The chat's shell then
+ * stays claimed until the claim goes stale, so its next command goes to a
+ * one-off shell rather than behind this one, as for an unanswered start.
+ */
+async function stopUnlistenedRun(args: {
+  cause: unknown;
+  runId: string;
+  nodeId: string;
+  computer: string;
+  held: HeldNodeShellRun;
+  route: NodeShellRoute;
+  secrets: NodeShellSecrets | null; // secret-scan-ok: a type, not a value
+  remoteKill: () => Promise<unknown>;
+}): Promise<Error> {
+  const { cause, runId, nodeId, computer, held, route, secrets } = args;
+  logWarn(`exec: could not follow run ${runId} on ${nodeId} after it started, so stopping it: ${String(cause)}`);
+  // The agent is never told this id, so the run leaves no session behind, and
+  // the exit the close causes is dropped as it was before the run was held.
+  held.release();
+  deleteSession(runId);
+  try {
+    // Closes the key and ends the route, with the close already done.
+    await args.remoteKill();
+  } catch (closeError) {
+    logWarn(`exec: could not stop run ${runId} on ${nodeId}: ${String(closeError)}`);
+    if (route.oneOff) {
+      route.settle();
+    } else {
+      route.keepClaim();
+    }
+    return new Error(
+      `exec host=node: the command started on ${computer}, but this gateway failed while starting to follow it, ` +
+        "and it could not be stopped either, so it may still be running " +
+        (route.oneOff
+          ? "there in a one-off shell of its own, which leaves this chat's own shell as it was. "
+          : "in this chat's shell there, with nobody listening for its result. " +
+            "Until that shell is free, this chat's next commands run in a one-off shell beside it. ") +
+        "Do not send the command again as it is: check first, or ask the person.",
+      { cause },
+    );
+  } finally {
+    await secrets?.release();
+  }
+  return new Error(
+    `exec host=node: the command started on ${computer}, but this gateway failed while starting to follow it. ` +
+      (route.oneOff
+        ? "The command was stopped and the one-off shell it ran in was closed; this chat's own shell was not touched. "
+        : "The command was stopped and this chat's shell there was reset: it starts again in a fresh shell, " +
+          "with its working directory and variables back to the start. ") +
+      "Whatever the command did before it stopped stays done, so check before sending it again.",
+    { cause },
+  );
+}
+
 async function handleStartedRun(args: {
   params: ExecuteNodeShellCommandParams;
   runId: string;
   payload: unknown;
-  secrets: NodeShellSecrets | null;
-  remoteKill: ProcessSession["remoteKill"];
+  secrets: NodeShellSecrets | null; // secret-scan-ok: a type, not a value
+  remoteKill: NonNullable<ProcessSession["remoteKill"]>;
   limits: NodeOutputLimits;
   shownChars: number;
   wireClampBytes: number;
@@ -718,91 +935,35 @@ async function handleStartedRun(args: {
         (ack?.error?.message ? ` (${ack.error.message})` : "."),
     );
   }
-  if (chatShell) {
-    rememberNodeShell(chatShell.nodeId, chatShell.key, { cwd: ack.session.cwd, shell: ack.shell?.name });
-  }
-  const session = createNodeShellSession({
-    runId,
-    command: params.command,
-    cwd: ack.session.cwd ?? params.requestedWorkdir?.trim(),
-    maxOutputChars: args.limits.retainChars,
-    retainMs: args.limits.retainMs,
-    sessionKey: params.sessionKey,
-    scopeKey: params.scopeKey,
-    notifyOnExit: params.notifyOnExit,
-    remoteKill: args.remoteKill,
-  });
-
-  const values = secrets?.values ?? [];
-  // One scrubber per stream, because a value can straddle two chunks.
-  const scrubbers = {
-    stdout: createStreamScrubber(values),
-    stderr: createStreamScrubber(values),
-  } as const;
-  let streamed = false;
-  const completion = new Promise<NodeShellRunEnd>((resolve) => {
-    held.attach({
-      onOutput: (stream, chunk) => {
-        streamed = true;
-        appendOutput(session, stream, scrubbers[stream].push(chunk));
-      },
-      onExit: (exitPayload) => {
-        held.release();
-        // The run is over on the computer: the chat's shell is free again, or
-        // the one-off shell it had is closed.
-        route.settle();
-        void secrets?.release();
-        const result = parseNodeShellRunResult(exitPayload);
-        if (result && chatShell) {
-          rememberNodeShell(chatShell.nodeId, chatShell.key, { cwd: result.session.cwd, shell: result.shell.name });
-        }
-        // In place, so the error message a failure reports is scrubbed too and
-        // the streams below are the scrubbed ones.
-        const scrubbedMatches = result ? scrubResultStreams(result, secrets) : 0;
-        const failed = !result || result.timedOut || (result.exitCode !== null && result.exitCode !== 0);
-        for (const stream of ["stdout", "stderr"] as const) {
-          appendOutput(session, stream, scrubbers[stream].flush());
-        }
-        if (result && !streamed) {
-          // A companion that streamed nothing still has to report the run, so
-          // the final payload is the only copy of the output there is.
-          for (const stream of ["stdout", "stderr"] as const) {
-            appendOutput(session, stream, result[stream]);
-          }
-        }
-        markExited(session, result?.exitCode ?? null, null, failed ? "failed" : "completed");
-        logInfo(`exec: node shell run ${runId} finished on ${params.node.nodeId} (${failed ? "failed" : "completed"})`);
-        const durationMs = Date.now() - session.startedAt;
-        resolve({
-          result,
-          scrubbedMatches,
-          outcome: failed
-            ? {
-                status: "failed",
-                exitCode: result?.exitCode ?? null,
-                exitSignal: null,
-                durationMs,
-                aggregated: session.aggregated,
-                timedOut: result?.timedOut === true,
-                failureKind: "runtime-error",
-                reason:
-                  result?.error?.message ??
-                  (result?.timedOut === true
-                    ? "the command timed out on the computer"
-                    : "the command exited with a non-zero code"),
-              }
-            : {
-                status: "completed",
-                exitCode: result?.exitCode ?? 0,
-                exitSignal: null,
-                durationMs,
-                aggregated: session.aggregated,
-                timedOut: false,
-              },
-        });
-      },
+  // The computer has the command and nothing here listens to it yet. A throw
+  // before the exit listener is attached would leave it running unheard, so
+  // that window stops the run instead of leaving the chat's shell claimed.
+  let listening: ListeningRun;
+  try {
+    listening = listenToStartedRun({
+      ack,
+      params,
+      runId,
+      secrets,
+      held,
+      route,
+      chatShell,
+      limits: args.limits,
+      remoteKill: args.remoteKill,
     });
-  });
+  } catch (error) {
+    throw await stopUnlistenedRun({
+      cause: error,
+      runId,
+      nodeId: params.node.nodeId,
+      computer: params.node.displayName ?? params.node.nodeId,
+      held,
+      route,
+      secrets,
+      remoteKill: args.remoteKill,
+    });
+  }
+  const { session, completion } = listening;
 
   // `yieldMs` means "wait this long for the command, then background it" --
   // that is what it does on the gateway host, and the window arrives here

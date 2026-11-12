@@ -8,7 +8,8 @@
 // nobody listening. These cover the three pairings the fix has to keep working:
 // a current runtime with an old Sidekick (no busy code at all), with a current
 // one (which answers `SIDEKICK_SHELL_BUSY` at once), and the shape an older
-// runtime reads that answer through.
+// runtime reads that answer through. The last block pins that no way out of a
+// command, a throw included, leaves the chat's shell claimed for good.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -17,6 +18,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   callGatewayTool: vi.fn(),
+  // Steps the exec path takes by itself, made to throw on demand: one before the
+  // invoke leaves the gateway, and one once the computer has started the run.
+  fault: {
+    recordNodeUse: undefined as Error | undefined,
+    createStreamScrubber: undefined as Error | undefined,
+    // A scrubber that is made but throws on the first chunk it is given.
+    scrubberPush: undefined as Error | undefined,
+  },
 }));
 
 vi.mock("./tools/gateway.js", () => ({
@@ -24,9 +33,45 @@ vi.mock("./tools/gateway.js", () => ({
   readGatewayCallOptions: vi.fn(() => ({})),
 }));
 
-import { deliverNodeShellExit, resetNodeShellRunsForTests } from "../infra/node-shell-runs.js";
+vi.mock("../infra/node-usage.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../infra/node-usage.js")>();
+  return {
+    ...actual,
+    recordNodeUse: (...args: Parameters<typeof actual.recordNodeUse>) => {
+      if (mocks.fault.recordNodeUse) {
+        throw mocks.fault.recordNodeUse;
+      }
+      return actual.recordNodeUse(...args);
+    },
+  };
+});
+
+vi.mock("../vault/exact-scrub.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../vault/exact-scrub.js")>();
+  return {
+    ...actual,
+    createStreamScrubber: (...args: Parameters<typeof actual.createStreamScrubber>) => {
+      if (mocks.fault.createStreamScrubber) {
+        throw mocks.fault.createStreamScrubber;
+      }
+      const pushFault = mocks.fault.scrubberPush;
+      if (pushFault) {
+        return {
+          push: () => {
+            throw pushFault;
+          },
+          flush: () => "",
+          matches: 0,
+        };
+      }
+      return actual.createStreamScrubber(...args);
+    },
+  };
+});
+
+import { deliverNodeShellExit, deliverNodeShellOutput, resetNodeShellRunsForTests } from "../infra/node-shell-runs.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
-import { getSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
+import { getFinishedSession, getSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
 import { resetNodeShellBusyForTests } from "./bash-tools.exec-node-shell-busy.js";
 import {
@@ -99,16 +144,16 @@ type Call = { method: string; command: string; params: Record<string, unknown> }
 
 /**
  * A computer that answers `shell.run` through `answer` and `shell.close` with
- * `{closed}`, recording every call.
+ * `{closed}` (or through `closeAnswer`), recording every call.
  */
-function computer(answer: (call: Call) => unknown) {
+function computer(answer: (call: Call) => unknown, closeAnswer?: (call: Call) => unknown) {
   const calls: Call[] = [];
   mocks.callGatewayTool.mockImplementation(async (method: string, _opts: unknown, args: unknown) => {
     const { command, params: callParams } = args as { command: string; params: Record<string, unknown> };
     const call = { method, command, params: callParams };
     calls.push(call);
     if (command === "shell.close") {
-      return { payload: { shellSessionKey: callParams.shellSessionKey, closed: true } };
+      return closeAnswer?.(call) ?? { payload: { shellSessionKey: callParams.shellSessionKey, closed: true } };
     }
     return answer(call);
   });
@@ -149,6 +194,9 @@ let ledgerDir: string;
 
 beforeEach(() => {
   mocks.callGatewayTool.mockReset();
+  mocks.fault.recordNodeUse = undefined;
+  mocks.fault.createStreamScrubber = undefined;
+  mocks.fault.scrubberPush = undefined;
   resetProcessRegistryForTests();
   resetNodeShellRunsForTests();
   resetNodeShellBusyForTests();
@@ -195,6 +243,8 @@ describe("a command while this chat's background command holds its shell", () =>
       `Ran in a one-off shell: this chat's shell on Frank's PC is still running session ${holder}`,
     );
     expect(text).toContain("Start-Sleep 600");
+    expect(text).toContain("a shell of its own starting in C:\\work, closed when it ends");
+    expect(text).not.toContain("default directory");
     expect(text).toContain("does not carry into the chat's shell");
     expect(text).toContain(`process poll sessionId=${holder}`);
     expect(text).toContain("stdout:\nThursday 12 November 2026");
@@ -288,8 +338,12 @@ describe("a command while this chat's background command holds its shell", () =>
       call.params.mode === "start" ? startedAck(call) : { payload: finished(String(call.params.runId)) },
     );
     await executeNodeShellCommand(params({ command: "Start-Sleep 600", startRequested: true }));
-    await executeNodeShellCommand(params({ requestedWorkdir: "D:\\other", requestedShell: "powershell" }));
+    const second = await executeNodeShellCommand(
+      params({ requestedWorkdir: "D:\\other", requestedShell: "powershell" }),
+    );
     expect(node.runs()[1].params).toMatchObject({ cwd: "D:\\other", shell: "powershell" });
+    // The note names where the shell really starts, not where the chat's shell was.
+    expect(textOf(second)).toContain("a shell of its own starting in D:\\other, closed when it ends");
   });
 });
 
@@ -419,5 +473,180 @@ describe("the busy refusal as an older runtime reads it", () => {
 
   it("is never read as a passing fault", () => {
     expect(classifyToolError(busyError("r-long").message)).toBeUndefined();
+  });
+});
+
+describe("a one-off shell whose start directory is not known", () => {
+  // After a gateway restart, or before the chat's shell has reported a working
+  // directory, there is nothing to start the one-off shell in.
+  function busyAfterRestart() {
+    return computer((call) =>
+      call.params.shellSessionKey === CHAT_KEY
+        ? {
+            payload: {
+              ...finished(String(call.params.runId)),
+              ok: false,
+              exitCode: null,
+              error: busyError("pre-restart"),
+            },
+          }
+        : { payload: finished(String(call.params.runId)) },
+    );
+  }
+
+  it("says it starts in the computer's default directory, so an earlier cd does not apply", async () => {
+    const node = busyAfterRestart();
+    const result = await executeNodeShellCommand(params());
+    expect(node.runs()[1].params.cwd).toBeUndefined();
+    const text = textOf(result);
+    expect(text).toContain(
+      "a shell of its own starting in the computer's default directory, not where the chat's shell is",
+    );
+    expect(text).toContain("an earlier cd does not apply; pass workdir to start elsewhere");
+    expect(text).not.toContain("starting in C:\\work");
+  });
+
+  it("names the workdir the agent passed rather than claiming the default directory", async () => {
+    const node = busyAfterRestart();
+    const result = await executeNodeShellCommand(params({ requestedWorkdir: "D:\\other" }));
+    expect(node.runs()[1].params.cwd).toBe("D:\\other");
+    expect(textOf(result)).toContain("a shell of its own starting in D:\\other, closed when it ends");
+    expect(textOf(result)).not.toContain("default directory");
+  });
+});
+
+// Every way out of a command ends its route, whatever threw. Two throws are
+// different: one before the invoke leaves the gateway means nothing reached the
+// computer, and one after it has started the run means a command is going with
+// nobody listening. That one is stopped with `shell.close`, as `process kill`
+// does, rather than left claiming a shell it may be holding.
+describe("a throw on the way through a command does not leave its shell claimed", () => {
+  const BROKEN = "internal ledger fault: ECONNRESET while reading the store";
+
+  it("gives the chat's shell back when a step before the invoke throws, and sends nothing", async () => {
+    const node = computer((call) => ({ payload: finished(String(call.params.runId)) }));
+    mocks.fault.recordNodeUse = new Error(BROKEN);
+    await expect(executeNodeShellCommand(params({ startRequested: true }))).rejects.toThrow(BROKEN);
+    expect(node.calls).toEqual([]);
+
+    mocks.fault.recordNodeUse = undefined;
+    const next = await executeNodeShellCommand(params());
+    expect(node.runs()).toHaveLength(1);
+    expect(node.runs()[0].params.shellSessionKey).toBe(CHAT_KEY);
+    expect(textOf(next)).not.toContain("one-off shell");
+  });
+
+  // Passes with or without the settle, as an unsettled one-off route sends no
+  // close either: it pins that the settle is `closed: true` and not a plain one.
+  it("drops a one-off key whose command never left without closing a shell that was never opened", async () => {
+    const node = computer((call) =>
+      call.params.mode === "start" ? startedAck(call) : { payload: finished(String(call.params.runId)) },
+    );
+    const background = await executeNodeShellCommand(params({ command: "Start-Sleep 600", startRequested: true }));
+    mocks.fault.recordNodeUse = new Error(BROKEN);
+    await expect(executeNodeShellCommand(params())).rejects.toThrow(BROKEN);
+    await settle();
+    expect(node.runs()).toHaveLength(1);
+    expect(node.closes()).toEqual([]);
+    // The background run still holds the chat's shell: that claim is its own.
+    expect(getSession(idOf(background))?.exited).toBe(false);
+  });
+
+  it("stops a started command in the chat's shell with shell.close and says the shell was reset", async () => {
+    const node = computer((call) => startedAck(call));
+    const fault = new Error(BROKEN);
+    mocks.fault.createStreamScrubber = fault;
+    const failure = await executeNodeShellCommand(params({ command: "npm run dev", startRequested: true })).catch(
+      (error: Error) => error,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    const message = (failure as Error).message;
+    expect(message).toContain("The command was stopped and this chat's shell there was reset");
+    expect(message).toContain("check before sending it again");
+    // Not the fault's own words: they could read as a passing fault to retry.
+    expect(message).not.toContain("ECONNRESET");
+    expect((failure as Error).cause).toBe(fault);
+    expect(classifyToolError(message)).toBeUndefined();
+    expect(node.closes()).toEqual([CHAT_KEY]);
+
+    // No session is left behind for an id the agent was never given, and the
+    // exit the close causes is dropped.
+    const runId = String(node.runs()[0].params.runId);
+    expect(getSession(runId)).toBeUndefined();
+    expect(getFinishedSession(runId)).toBeUndefined();
+    expect(deliverNodeShellExit(runId, finished(runId))).toBe(false);
+
+    // The chat's shell is free again: the next command uses it.
+    mocks.fault.createStreamScrubber = undefined;
+    const next = await executeNodeShellCommand(params());
+    expect(node.runs().at(-1)?.params.shellSessionKey).toBe(CHAT_KEY);
+    expect(textOf(next)).not.toContain("one-off shell");
+  });
+
+  it("stops a started command whose early output cannot be replayed to its listener", async () => {
+    // Output that beats the ack is held and replayed when the listener attaches,
+    // which is a step of its own that can throw.
+    const node = computer((call) => {
+      if (call.params.mode === "start") {
+        expect(deliverNodeShellOutput(String(call.params.runId), "stdout", "early\n")).toBe(true);
+        return startedAck(call);
+      }
+      return { payload: finished(String(call.params.runId)) };
+    });
+    const fault = new Error(BROKEN);
+    mocks.fault.scrubberPush = fault;
+    const failure = await executeNodeShellCommand(params({ command: "npm run dev", startRequested: true })).catch(
+      (error: Error) => error,
+    );
+    expect((failure as Error).message).toContain("The command was stopped and this chat's shell there was reset");
+    expect((failure as Error).cause).toBe(fault);
+    expect(node.closes()).toEqual([CHAT_KEY]);
+    expect(getSession(String(node.runs()[0].params.runId))).toBeUndefined();
+
+    mocks.fault.scrubberPush = undefined;
+    await executeNodeShellCommand(params());
+    expect(node.runs().at(-1)?.params.shellSessionKey).toBe(CHAT_KEY);
+  });
+
+  it("stops a started one-off command by closing its own key, and leaves the chat's shell alone", async () => {
+    const node = computer((call) => startedAck(call));
+    const background = await executeNodeShellCommand(params({ command: "Start-Sleep 600", startRequested: true }));
+    mocks.fault.createStreamScrubber = new Error(BROKEN);
+    const failure = await executeNodeShellCommand(params({ command: "npm run build", startRequested: true })).catch(
+      (error: Error) => error,
+    );
+    const message = (failure as Error).message;
+    expect(message).toContain("The command was stopped and the one-off shell it ran in was closed");
+    expect(message).toContain("this chat's own shell was not touched");
+    expect(classifyToolError(message)).toBeUndefined();
+    const [, sent] = node.runs();
+    expect(sent.params.shellSessionKey).toMatch(new RegExp(`^${CHAT_KEY}#`));
+    await settle();
+    // Closed once, by the stop, and not again by the route ending.
+    expect(node.closes()).toEqual([String(sent.params.shellSessionKey)]);
+    expect(getSession(String(sent.params.runId))).toBeUndefined();
+    expect(getSession(idOf(background))?.exited).toBe(false);
+  });
+
+  it("keeps the chat's shell claimed, and says the command may still run, when it could not be stopped", async () => {
+    const node = computer(
+      (call) => startedAck(call),
+      () => {
+        throw new Error("gateway closed (1006 abnormal closure (no close frame)): no close reason");
+      },
+    );
+    mocks.fault.createStreamScrubber = new Error(BROKEN);
+    const failure = await executeNodeShellCommand(params({ command: "npm run dev", startRequested: true })).catch(
+      (error: Error) => error,
+    );
+    const message = (failure as Error).message;
+    expect(message).toContain("could not be stopped either, so it may still be running in this chat's shell there");
+    expect(message).toContain("Do not send the command again as it is");
+    expect(classifyToolError(message)).toBeUndefined();
+
+    // Whether the shell is free is not known, so the next command goes beside it.
+    mocks.fault.createStreamScrubber = undefined;
+    const next = await executeNodeShellCommand(params());
+    expect(node.runs().at(-1)?.params.shellSessionKey).toBe(`${CHAT_KEY}#${idOf(next)}`);
   });
 });
