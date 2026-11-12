@@ -49,7 +49,7 @@ The first tab, top to bottom:
 1. The team's name and summary, with **Edit team**.
 2. Its description, read only: three lines, then **Show more**. Then **Projects**: the projects the team is in, and **Change**, which opens the Projects tab.
 3. **Members**: a count, one line saying what the members are for, **Add member**, the project notice when it applies, then one row a member.
-4. **Chart**: a small panel beside the members on a wide screen, under them on a narrower one.
+4. **The reporting chart**: a small panel with no heading, beside the members on a wide screen, under them on a narrower one.
 
 Two notes can sit on the first tab. "This team is not in <project>, so its members are not checked against it." appears when the team is open under a project it is not in (a link from elsewhere, or the project just unticked on the Projects tab), with a **Projects** button to put it back. "This team has been deleted. What is shown here is how it was." appears when it is deleted while open. A team already on screen stays on screen through a failed refresh or a dropped connection; "Could not open this team" appears only when it never loaded.
 

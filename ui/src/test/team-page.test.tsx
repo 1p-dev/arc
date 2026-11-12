@@ -219,6 +219,9 @@ describe("the chart", () => {
     const panel = chart.closest<HTMLElement>("[data-team-chart-panel]")!;
     expect(within(panel).getAllByRole("button").every((button) => button.hasAttribute("data-team-chart-node"))).toBe(true);
     expect(within(panel).queryByText(/Not in/)).not.toBeInTheDocument();
+    // The panel carries no heading on screen; a screen reader still hears its name.
+    expect(screen.getByRole("region", { name: "Reporting chart" })).toBe(panel);
+    expect(within(panel).queryByRole("heading")).not.toBeInTheDocument();
   });
 
   it("says no one reports to anyone yet, rather than repeat the list", async () => {
