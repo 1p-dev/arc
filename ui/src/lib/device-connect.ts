@@ -212,21 +212,49 @@ export function parseDeviceConnectQuery(
   };
 }
 
+/** The port a URL reaches: its own, or the scheme's default. */
+function effectivePort(url: URL): string {
+  return url.port || (url.protocol === "https:" ? "443" : "80");
+}
+
+/**
+ * Does this redirect land on the instance whose page this is? The instance's
+ * own origin at any path, and any loopback address on the instance's port,
+ * whatever name the instance is reached by: a companion listens on a port of
+ * its own and cannot also be listening on the instance's. Mirrors
+ * `landsOnInstance` in `runtime/src/infra/device-code.ts`, which decides the
+ * grant.
+ */
+export function redirectLandsOnThisInstance(raw: string, ownOrigin: string): boolean {
+  let url: URL;
+  let own: URL;
+  try {
+    url = new URL(raw);
+    own = new URL(ownOrigin);
+  } catch {
+    return false;
+  }
+  if (url.origin === own.origin) return true;
+  return parseLoopbackRedirect(raw) !== null && effectivePort(url) === effectivePort(own);
+}
+
 /**
  * Does this approval end with the code on the page, for the person to carry?
  *
- * Only for a computer that asked to come back to this instance's own page: it
- * has nothing listening here (a server signing in from a terminal), so the
- * page shows the code to paste back instead of navigating with it, and the
- * runtime grants that code a node pairing alone (`deviceCodeGrantFor` in
- * `runtime/src/infra/device-code.ts`). A loopback or extension address takes
- * the code itself, and the extension reads its own from the tab, so those
- * navigate as before.
+ * Only for a computer that asked to come back to this instance itself: it has
+ * nothing listening here (a server signing in from a terminal), so the page
+ * shows the code to paste back instead of navigating with it, and the runtime
+ * grants that code a node pairing alone (`deviceCodeGrantFor` in
+ * `runtime/src/infra/device-code.ts`). This instance is tested before loopback
+ * is: an instance reached at `http://localhost:PORT` has its own page on
+ * loopback, and a loopback address is a program that is listening only where
+ * this instance is not. The extension reads its own code from the tab, and the
+ * reserved `chromiumapp.org` address belongs to the browser, so those navigate.
  */
 export function showsCodeToPerson(request: DeviceConnectRequest, ownOrigin: string = pageOrigin()): boolean {
   if (request.platform === "browser") return false;
-  if (parseLoopbackRedirect(request.redirectUri) || parseExtensionRedirect(request.redirectUri)) return false;
-  return parseSelfReturnRedirect(request.redirectUri, ownOrigin) !== null;
+  if (parseExtensionRedirect(request.redirectUri)) return false;
+  return redirectLandsOnThisInstance(request.redirectUri, ownOrigin);
 }
 
 /**

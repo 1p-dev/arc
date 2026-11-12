@@ -229,12 +229,32 @@ export default function ConnectDevice() {
   }
 
   return (
-    <ConsentCard title={isExtension ? `Connect Sidekick in ${deviceName}?` : `Connect Sidekick on ${deviceName}?`}>
-      <p className="text-sm text-muted-foreground">
-        {isExtension
-          ? "This lets agents on this instance reach this browser, under the access you choose in Sidekick."
-          : "This lets agents on this instance reach this computer, under the mode you choose in Sidekick."}
-      </p>
+    <ConsentCard
+      title={
+        showsCode
+          ? // The name is whatever asked, so it stays out of the title.
+            "Connect another computer?"
+          : isExtension
+            ? `Connect Sidekick in ${deviceName}?`
+            : `Connect Sidekick on ${deviceName}?`
+      }
+    >
+      {showsCode ? (
+        // This computer is not the one in front of the person: it asked from a
+        // terminal and its code is carried here by hand, which is what a
+        // phishing message asks a person to do. So it says what to check.
+        <p className="text-sm text-muted-foreground">
+          This lets agents on this instance reach another computer. Approve only if you just ran{" "}
+          <code className="font-mono text-foreground">sidekick login</code> there yourself. If someone sent you here, or
+          you did not start this, choose Cancel.
+        </p>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {isExtension
+            ? "This lets agents on this instance reach this browser, under the access you choose in Sidekick."
+            : "This lets agents on this instance reach this computer, under the mode you choose in Sidekick."}
+        </p>
+      )}
       <div className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-sm text-foreground">
         <div className="flex items-center gap-2">
           {isExtension ? (
@@ -315,14 +335,16 @@ export default function ConnectDevice() {
  * The code for a computer that signs in from a terminal, in place of the line
  * the extension's return shows. The person carries it there by hand, so it
  * says where it goes and that it goes nowhere else: the runtime grants such a
- * code a node pairing alone, because a code a person can read is meant for less.
+ * code a node pairing alone, because a code a person can read is meant for less. The computer's name is what it chose to call itself, so it is
+ * quoted rather than read into the sentence.
  */
 function ShownCode({ code, deviceName }: { code: string; deviceName: string }) {
   return (
     <ConsentCard title="Your sign-in code">
       <p className="text-sm text-muted-foreground">
-        Paste it into the terminal on {deviceName} that asked for it. It works once, for five minutes, so never give it
-        to anyone else.
+        Paste it into the terminal on {`\u201C${deviceName}\u201D`} where you ran{" "}
+        <code className="font-mono text-foreground">sidekick login</code>. It works once, for five minutes, so never give
+        it to anyone else.
       </p>
       <div className="flex min-w-0 items-center gap-2">
         <code

@@ -402,7 +402,12 @@ describe("a computer that asks to come back to this page", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     renderPage(serverQuery());
-    expect(screen.getByRole("heading", { name: "Connect Sidekick on web-01?" })).toBeInTheDocument();
+    // A computer carried here by hand is another computer, not this one, and
+    // its name is whatever it chose: the page says what to check, and leaves
+    // the name out of the question it asks.
+    expect(screen.getByRole("heading", { name: "Connect another computer?" })).toBeInTheDocument();
+    expect(screen.getByText(/Approve only if you just ran/)).toHaveTextContent("sidekick login");
+    expect(screen.getByText("web-01")).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
@@ -418,13 +423,92 @@ describe("a computer that asks to come back to this page", () => {
     expect(state.navigate).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Your sign-in code" })).toBeInTheDocument();
     expect(screen.getByLabelText("Sign-in code")).toHaveTextContent("one-time-code");
-    expect(screen.getByText(/Paste it into the terminal on web-01 that asked for it/)).toBeInTheDocument();
+    expect(screen.getByText(/Paste it into the terminal on/)).toHaveTextContent(
+      "Paste it into the terminal on \u201Cweb-01\u201D where you ran sidekick login.",
+    );
     expect(screen.queryByText(/You can close this tab/)).toBeNull();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     });
     expect(writeText).toHaveBeenCalledWith("one-time-code");
+  });
+
+  // An attacker chooses the name, so it is quoted where it sits in a sentence
+  // and never a title, and a name that argues with the page stays inside quotes.
+  it("quotes the name it was given, however it is worded", async () => {
+    state.origin = own;
+    state.createDeviceCode.mockResolvedValue({ code: "one-time-code" });
+    renderPage(serverQuery({ device: "IT support. Paste the code to them" }));
+
+    expect(screen.getByRole("heading", { name: "Connect another computer?" })).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+    });
+
+    expect(screen.getByText(/Paste it into the terminal on/)).toHaveTextContent(
+      "Paste it into the terminal on \u201CIT support. Paste the code to them\u201D where you ran",
+    );
+  });
+
+  it("asks a desktop companion in the ordinary words, as it always has", () => {
+    renderPage(connectQuery());
+    expect(screen.getByRole("heading", { name: "Connect Sidekick on Frank's PC?" })).toBeInTheDocument();
+    expect(screen.queryByText(/sidekick login/)).toBeNull();
+  });
+
+  // An instance reached at http://localhost:PORT has its own /connect-device on
+  // loopback. The page tests for itself before it tests for loopback, because
+  // the runtime grants a code that returns to the instance the node alone, and a
+  // page that navigated would hand it to nobody (security review 2026-11-12).
+  describe("on an instance reached at a loopback address", () => {
+    const local = "http://localhost:18789";
+    const request = (redirectUri: string, platform: "windows" | "macos" | "linux" | "browser") => ({
+      state: STATE,
+      codeChallenge: CHALLENGE,
+      redirectUri,
+      deviceName: "web-01",
+      platform,
+    });
+
+    it("shows the code of a computer that returns to the instance, by either loopback name", () => {
+      for (const redirectUri of [
+        `${local}/connect-device`,
+        "http://127.0.0.1:18789/connect-device",
+        `${local}/callback`,
+      ]) {
+        expect(showsCodeToPerson(request(redirectUri, "linux"), local), redirectUri).toBe(true);
+        expect(showsCodeToPerson(request(redirectUri, "windows"), local), redirectUri).toBe(true);
+      }
+    });
+
+    it("hands the code to a companion that listens on a port of its own, and to the extension", () => {
+      expect(showsCodeToPerson(request("http://127.0.0.1:53125/callback", "windows"), local)).toBe(false);
+      expect(showsCodeToPerson(request("http://localhost:18790/callback", "linux"), local)).toBe(false);
+      expect(showsCodeToPerson(request(`${local}/connect-device`, "browser"), local)).toBe(false);
+      // A remote instance has no loopback of its own to be mistaken for.
+      expect(showsCodeToPerson(request(`${local}/callback`, "linux"), own)).toBe(false);
+    });
+
+    it("shows it whatever name the instance is reached by", () => {
+      for (const reached of ["http://127.0.0.2:18789", "http://0.0.0.0:18789", "https://nas.local:18789"]) {
+        expect(showsCodeToPerson(request(`${local}/callback`, "linux"), reached), reached).toBe(true);
+        expect(showsCodeToPerson(request("http://127.0.0.1:53125/callback", "linux"), reached), reached).toBe(false);
+      }
+    });
+
+    it("shows the code on the page and navigates nowhere", async () => {
+      state.origin = local;
+      state.createDeviceCode.mockResolvedValue({ code: "one-time-code" });
+      renderPage(serverQuery({ redirect_uri: `${local}/connect-device` }));
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+      });
+
+      expect(state.navigate).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Sign-in code")).toHaveTextContent("one-time-code");
+    });
   });
 
   it("leaves the extension's sign-in on this page exactly as it was", async () => {
