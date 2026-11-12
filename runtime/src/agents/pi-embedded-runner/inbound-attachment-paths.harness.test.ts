@@ -38,6 +38,8 @@ const { runEmbeddedPiAgent } = await import("./run.js");
 const { SessionStore } = await import("../../config/sessions/session-store.js");
 const { buildInboundMediaSystemEntry } = await import("../../auto-reply/media-note.js");
 const { appendAttachmentManifestToText } = await import("../../sessions/chat-attachment-manifest-codec.js");
+const { getDefaultConfig, writePromptConfig } = await import("../prompt-config/config.js");
+const { LEAN_TOOL_KERNEL } = await import("../tools/policy/lean-tool-kernel.js");
 
 const AGENT_ID = "dev";
 const workspaceDir = path.join(tempHome, "workspace");
@@ -46,6 +48,7 @@ const sessionsDir = path.join(agentDir, "sessions");
 const storePath = path.join(sessionsDir, "sessions.json");
 const CASE_BUDGET_MS = scaleTestTimeout(240_000);
 const ID = "6f1c2d3e-0000-4000-8000-000000000001";
+const config = { agents: { list: [{ id: AGENT_ID }], defaults: { workspace: workspaceDir } } };
 
 // A one-page PDF, small and valid enough to be a PDF to anything that looks.
 const PDF_BYTES = Buffer.from(
@@ -88,7 +91,7 @@ async function readOnFirstTry(params: {
     sessionFile,
     workspaceDir,
     agentDir,
-    config: { agents: { list: [{ id: AGENT_ID }], defaults: { workspace: workspaceDir } } } as never,
+    config: config as never,
     provider: TEST_HARNESS_PROVIDER_ID,
     model: "chat-128k",
     prompt: params.prompt,
@@ -117,10 +120,20 @@ function statedPathOf(entryText: string | undefined): string {
 }
 
 describe("the path a message gives for its file opens on the model's first read", () => {
-  beforeAll(() => {
+  beforeAll(async () => {
     fs.mkdirSync(path.join(workspaceDir, "media", "inbound"), { recursive: true });
     fs.mkdirSync(path.join(workspaceDir, "attachments", "2026", "oct", "02"), { recursive: true });
     fs.mkdirSync(sessionsDir, { recursive: true });
+    // An agent the turn decider can read, whose kernel holds `read`. With no
+    // 1p.json the policy read finds nothing and the empty decision gives the
+    // lean kernel (run/turn-tools-filter.ts), which has no `read`, so the
+    // model's first call would be refused before it reached the file.
+    fs.writeFileSync(path.join(process.env.PLAYER_ONE_STATE_DIR ?? "", "1p.json"), JSON.stringify(config));
+    const workerConfig = getDefaultConfig("worker");
+    await writePromptConfig(workspaceDir, {
+      ...workerConfig,
+      tools: { hinted: [], ...workerConfig.tools, forceLoaded: [...LEAN_TOOL_KERNEL, "read"] },
+    });
     if (!ensureTestHarnessServerStarted()) {
       throw new Error("the test harness provider did not start");
     }
