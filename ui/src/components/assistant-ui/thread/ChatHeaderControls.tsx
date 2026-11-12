@@ -91,9 +91,11 @@ interface ChatHeaderControlsProps {
   readOnly?: boolean;
   /** Opens the workspace file browser in the right panel. The chat workspace
    *  supplies this whenever the surface has a right panel and a workspace to
-   *  browse; without it the control is not rendered. It exists because the
-   *  panel used to be openable only by the agent's `workspace_show` tool -- a
-   *  person had the thin edge tab on desktop and nothing at all on mobile. */
+   *  browse; without it there is no Files item. It is the first item of the
+   *  actions menu (a read-only chat, which has no menu, gets a row in the
+   *  information panel). It exists because the panel used to be openable only
+   *  by the agent's `workspace_show` tool -- a person had the thin edge tab on
+   *  desktop and nothing at all on mobile. */
   onOpenPreview?: () => void;
   /** No box of its own: the controls sit in a bar that already has one (the
    *  Sidekick panel's chat bar, SidekickChatBar) rather than floating over the
@@ -379,6 +381,15 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const iconStroke = flat ? undefined : SEGMENT_ICON_STROKE;
   const reach = flat ? null : <ShellTouchReach className={FLOATING_REACH} />;
 
+  // The chat's files, as a Files tab beside the chat (private-repo/1p/plans/panels/).
+  // Operator 2026-11-13: not an icon in the bar; the first item of the actions menu,
+  // and in a read-only chat (which has no menu) a row at the foot of the information panel.
+  const openFiles = () => {
+    setInfoOpen(false);
+    setActionsOpen(false);
+    onOpenPreview?.();
+  };
+
   // The two pickers, as the desktop's side-opening submenus or, on a phone
   // and in the Sidekick panel, as bottom sheets (RowActionSheet: a Radix
   // submenu assumes room beside the menu, and a 460 px column has none).
@@ -431,26 +442,6 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
         : "shell-float pointer-events-auto flex items-center gap-1 px-1"}
     >
       {liveCall ? <LiveCallBadge text="Live call" className="pl-2 pr-1.5" /> : null}
-      {onOpenPreview && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className={triggerClass}
-          // The chat's files, as a Files tab beside the chat (private-repo/1p/plans/panels/, operator 2026-10-13: a files icon,
-          // not the old pane icon).
-          aria-label="Open files"
-          title="Files"
-          onClick={() => {
-            setInfoOpen(false);
-            setActionsOpen(false);
-            onOpenPreview();
-          }}
-        >
-          <FolderOpen className="h-4 w-4" strokeWidth={iconStroke} />
-          {reach}
-        </Button>
-      )}
       {!readOnly && (
         <SharePillButton
           sessionKey={sessionKey}
@@ -554,6 +545,19 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               </>
             )}
           </dl>
+          {readOnly && onOpenPreview && (
+            <div className="border-t border-border p-1">
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-8 w-full justify-start px-3 text-sm font-normal"
+                onClick={openFiles}
+              >
+                <FolderOpen className="mr-2 h-4 w-4" />
+                Files
+              </Button>
+            </div>
+          )}
         </PopoverContent>
       </Popover>
 
@@ -593,6 +597,15 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             panelHandoffRef.current = null;
           }}
         >
+          {onOpenPreview && (
+            <>
+              <DropdownMenuItem onSelect={openFiles}>
+                <FolderOpen className="mr-2 h-4 w-4" />
+                Files
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem onSelect={() => startRename(actionsTriggerRef.current)}>
             <Pencil className="mr-2 h-4 w-4" />
             Rename

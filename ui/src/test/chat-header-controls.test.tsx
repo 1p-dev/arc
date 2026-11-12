@@ -320,22 +320,37 @@ describe("ChatHeaderControls", () => {
   });
 
   // The right panel used to open only when the agent called `workspace_show`.
-  // These pin the person's own way in: the control is present and calls back
+  // These pin the person's own way in: the Files item is present and calls back
   // when the chat workspace offers one, and stays away when it does not.
-  it("opens the preview panel from the chat header", async () => {
+  it("opens the preview panel from the Files item at the top of the actions menu", async () => {
     const onOpenPreview = vi.fn();
     renderControls({ onOpenPreview });
     await waitForSessionMeta();
+    await openActions();
 
-    const controls = screen.getByTestId("chat-header-controls");
-    const preview = within(controls).getByRole("button", { name: "Open files" });
-    expect(preview).toHaveAttribute("title", "Files");
-    expect(preview.querySelector("svg")).toHaveClass("lucide-folder-open");
-    expect(within(controls).getAllByRole("button")[0]).toBe(preview);
+    const items = screen.getAllByRole("menuitem");
+    const files = screen.getByRole("menuitem", { name: "Files" });
+    expect(items[0]).toBe(files);
+    expect(files.querySelector("svg")).toHaveClass("lucide-folder-open");
 
-    fireEvent.click(preview);
+    fireEvent.click(files);
 
     expect(onOpenPreview).toHaveBeenCalledTimes(1);
+    // The menu closes first, as the bar's button used to close it.
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  // Operator, 2026-11-13: "lets remove the files icon from the top left bar".
+  it("has no Files button in the bar, only Share, information and actions", async () => {
+    renderControls({ onOpenPreview: vi.fn() });
+    await waitForSessionMeta();
+
+    const controls = screen.getByTestId("chat-header-controls");
+    expect(within(controls).queryByRole("button", { name: "Open files" })).not.toBeInTheDocument();
+    expect(within(controls).queryByTitle("Files")).not.toBeInTheDocument();
+    expect(
+      within(controls).getAllByRole("button").map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Share", "Chat information", "Chat actions"]);
   });
 
   // private-repo/1p/plans/ui-shell/ B34: the chat's floating controls share the floating
@@ -355,7 +370,6 @@ describe("ChatHeaderControls", () => {
 
     const buttons = within(controls).getAllByRole("button");
     expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-      "Open files",
       "Share",
       "Chat information",
       "Chat actions",
@@ -395,25 +409,37 @@ describe("ChatHeaderControls", () => {
     }
   });
 
-  it("hides the preview control when the surface has no panel to open", async () => {
+  it("offers no Files item when the surface has no panel to open", async () => {
     renderControls();
     await waitForSessionMeta();
+    await openActions();
 
-    expect(
-      screen.queryByRole("button", { name: "Open files" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Files" })).not.toBeInTheDocument();
   });
 
-  it("keeps the preview control on a read-only transcript", async () => {
+  // A read-only transcript has no actions menu, so its way to the files is a row
+  // at the foot of the information panel.
+  it("keeps the way to the files on a read-only transcript, in the information panel", async () => {
     const onOpenPreview = vi.fn();
     renderControls({ readOnly: true, onOpenPreview });
     await waitForSessionMeta();
 
     const controls = screen.getByTestId("chat-header-controls");
-    expect(within(controls).getAllByRole("button")).toHaveLength(2);
-    fireEvent.click(within(controls).getByRole("button", { name: "Open files" }));
+    expect(within(controls).getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(within(controls).getByRole("button", { name: "Chat information" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Files" }));
 
     expect(onOpenPreview).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Roadmap review" })).not.toBeInTheDocument());
+  });
+
+  it("shows no Files row in a read-only information panel when there is no panel to open", async () => {
+    renderControls({ readOnly: true });
+    await waitForSessionMeta();
+
+    fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
+    await screen.findByRole("heading", { name: "Roadmap review" });
+    expect(screen.queryByRole("button", { name: "Files" })).not.toBeInTheDocument();
   });
 
   it("shows the core actions without a subagent action for a plain chat", async () => {

@@ -187,8 +187,20 @@ function renderChat({
   );
 }
 
-function previewControl() {
-  return screen.getByRole("button", { name: "Open files" });
+// The chat's Files item, first in the actions menu (the bar has no Files button,
+// operator 2026-11-13). Opens the menu with a pointer press, as a person does.
+async function openActionsMenu() {
+  const trigger = await screen.findByRole("button", { name: "Chat actions" });
+  await act(async () => {
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    await Promise.resolve();
+  });
+  await screen.findByRole("menu");
+}
+
+async function openFilesFromMenu() {
+  await openActionsMenu();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Files" }));
 }
 
 beforeEach(() => {
@@ -211,6 +223,8 @@ beforeEach(() => {
     }
     return { ok: true, payload: {} };
   });
+  // jsdom has no PointerEvent: without it the press loses its button and Radix ignores it.
+  vi.stubGlobal("PointerEvent", MouseEvent);
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     unobserve() {}
@@ -226,11 +240,14 @@ afterEach(() => {
 describe("person-side preview control", () => {
   it("opens the workspace file browser in the right panel on desktop", async () => {
     renderChat({ namedWorkspaceId: WORKSPACE_ID });
+    // The bar itself has no Files button; the menu item is the way in.
+    await waitFor(() => expect(screen.getByTestId("chat-header-controls")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Open files" })).not.toBeInTheDocument();
 
     // The panel starts closed -- nothing has asked for it yet.
     expect(screen.queryByTestId("workspace-browser")).not.toBeInTheDocument();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open files" }));
+    await openFilesFromMenu();
 
     expect(mocks.gateway.request).toHaveBeenCalledWith("panels.open", {
       sessionKey: SESSION_KEY,
@@ -253,7 +270,7 @@ describe("person-side preview control", () => {
     // panel is open -- so before the click there is no route in.
     expect(screen.queryByRole("tab", { name: "Preview" })).not.toBeInTheDocument();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open files" }));
+    await openFilesFromMenu();
 
     expect(await screen.findByTestId("workspace-browser")).toBeInTheDocument();
     // The tab bar is now present and sitting on Preview, so Chat is one tap back.
@@ -264,32 +281,32 @@ describe("person-side preview control", () => {
   it("stamps the first-open flag so the discovery pulse stops", async () => {
     renderChat({ namedWorkspaceId: WORKSPACE_ID });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open files" }));
+    await openFilesFromMenu();
 
     await waitFor(() => {
       expect(localStorage.getItem("aa:right-panel:opened-once")).toBe("1");
     });
   });
 
-  it("offers no control when the chat has no workspace to browse", async () => {
+  it("offers no Files item when the chat has no workspace to browse", async () => {
     renderChat();
 
     await waitFor(() => {
       expect(screen.getByTestId("chat-header-controls")).toBeInTheDocument();
     });
-    expect(
-      screen.queryByRole("button", { name: "Open files" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open files" })).not.toBeInTheDocument();
+    await openActionsMenu();
+    expect(screen.queryByRole("menuitem", { name: "Files" })).not.toBeInTheDocument();
   });
 
   it("re-asserts the open on a second press so a collapsed panel comes back", async () => {
     renderChat({ namedWorkspaceId: WORKSPACE_ID });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open files" }));
+    await openFilesFromMenu();
     await screen.findByTestId("workspace-browser");
     const before = mocks.sidebar.setPreviewActive.mock.calls.length;
 
-    fireEvent.click(previewControl());
+    await openFilesFromMenu();
 
     // Still the one folder tab: opening what is open focuses it rather than adding another.
     expect(screen.getByTestId("workspace-browser")).toBeInTheDocument();
@@ -304,7 +321,7 @@ describe("person-side preview control", () => {
       workspaces: [{ provider: "local", uri: "/w", workspaceId: "ws-job", path: "jobs/2026/Oct/report", label: "Report files" }],
     });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open files" }));
+    await openFilesFromMenu();
 
     expect(mocks.gateway.request).toHaveBeenCalledWith("panels.open", {
       sessionKey: SESSION_KEY,
