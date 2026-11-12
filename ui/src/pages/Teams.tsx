@@ -75,14 +75,23 @@ function ResolvedTeams() {
   const noneInProject = scopeProjectId !== undefined && (everywhere.isError || (everywhere.data?.length ?? 0) > 0);
   const emptySettled = scopeProjectId === undefined || !everywhere.isPending;
 
-  const newTeamButton = (
+  // In the header's size, or the size of the buttons beside it in a project's empty state.
+  const newTeam = (place: "header" | "empty") => (
     <ProjectActionGuardTooltip reason={createGuard.reason}>
-      <Button ref={newTeamRef} type="button" size="sm" className="h-11 gap-1.5 px-3 text-xs sm:h-8" onClick={() => setCreating(true)} disabled={createGuard.disabled}>
+      <Button
+        ref={newTeamRef}
+        type="button"
+        size={place === "header" ? "sm" : "default"}
+        className={place === "header" ? "h-11 gap-1.5 px-3 text-xs sm:h-8" : "min-h-11 gap-1.5"}
+        onClick={() => setCreating(true)}
+        disabled={createGuard.disabled}
+      >
         <Plus aria-hidden className="h-3.5 w-3.5" strokeWidth={2.5} />
         New team
       </Button>
     </ProjectActionGuardTooltip>
   );
+  const newTeamButton = newTeam("header");
 
   return (
     <PageShell
@@ -121,7 +130,7 @@ function ResolvedTeams() {
           </Notice>
         ) : teams.length === 0 ? (
           noneInProject ? (
-            <ProjectScopedEmptyState icon={Network} noun="teams" />
+            <ProjectScopedEmptyState icon={Network} noun="teams" action={newTeam("empty")} />
           ) : (
             <EmptyState
               icon={Network}

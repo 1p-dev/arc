@@ -84,10 +84,6 @@ vi.mock("@/lib/agentAvatar", () => ({
   handleAvatarError: () => undefined,
 }));
 
-vi.mock("@/components/ProjectScopedEmptyState", () => ({
-  ProjectScopedEmptyState: ({ noun }: { noun: string }) => <div>No {noun} in this project</div>,
-}));
-
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Teams from "@/pages/Teams";
 
@@ -301,6 +297,24 @@ describe("the Teams page follows the project on screen", () => {
     renderPage();
     expect(await screen.findByText("No teams in this project")).toBeInTheDocument();
     expect(screen.queryByText("No teams yet")).not.toBeInTheDocument();
+  });
+
+  it("leads with New team in a project with none, gives focus back to it, and offers the teams already made after it", async () => {
+    // It offered only Add... and Switch to Default Project, so a project with no teams had no way to make one.
+    state.teamsByScope = { "project-a": [], "*": [team("t-b", "Beta team")] };
+    renderPage();
+    expect(await screen.findByText("No teams in this project")).toBeInTheDocument();
+    const addExisting = screen.getByRole("button", { name: "Add existing…" });
+    const row = within(addExisting.parentElement!);
+    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual(["New team", "Add existing…", "Switch to Default Project"]);
+    const newTeam = row.getByRole("button", { name: "New team" });
+    fireEvent.click(newTeam);
+    const sheet = within(await screen.findByRole("dialog", { name: "New team" }));
+    expect(sheet.getByText(/It will be in Alpha Project\./)).toBeInTheDocument();
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(newTeam).toHaveFocus());
+    fireEvent.click(addExisting);
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/project\/manage\/team$/);
   });
 
   it("says there are no teams yet when there are none anywhere, and offers New team", async () => {

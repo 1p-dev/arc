@@ -38,7 +38,7 @@ One row a team: its name, its summary, up to five member faces with "+N", the me
 
 **Delete team** asks first: it deletes the team and what it says each member is for. The agents stay, with their chats and files, and so do any other teams they are in. It cannot be undone.
 
-When the selected project has no teams but others do, the page says "No teams in this project" and offers **Add...** (the project's Teams section, to add an existing team) and **Switch to Default Project**. With no teams anywhere it says "No teams yet" and offers **New team**, except in All projects, where a project is chosen first.
+When the selected project has no teams but others do, the page says "No teams in this project" and offers **New team** (the same sheet, making the team in this project), **Add existing...** (the project's Teams section, to add a team already made) and **Switch to Default Project**. With no teams anywhere it says "No teams yet" and offers **New team**, except in All projects, where a project is chosen first.
 
 ## A team's page
 
