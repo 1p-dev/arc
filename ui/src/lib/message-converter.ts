@@ -16,6 +16,13 @@ import { isForgeBootstrapMessage } from "./forgeBootstrap";
 import { LEGACY_TRANSCRIPT_KEYS } from "./legacy-transcript-keys";
 import { isAbortNoticeText } from "./abort-notice";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
+import {
+  CHAT_IMPORT_ENTRY_TYPE,
+  IMPORTED_REPLY_PROVIDER,
+  readImportedFrom,
+  readImportSource,
+  type UiImportedFrom,
+} from "./imported-reply";
 import { isScheduledToolsLoadResult, isValidToolsLoadedMarker, unwrapToolsLoadCall } from "./tools-loaded";
 import { isToolResultOmission, type ToolResultOmission } from "./tool-result-omission";
 import {
@@ -153,6 +160,11 @@ export type RawChatMessage = {
    * drawn as that provider after a reload as much as live.
    */
   remoteLiveVoice?: UiRemoteLiveVoice;
+  /**
+   * A reply brought in from another assistant (`lib/imported-reply.ts`): the
+   * product wrote it, not the agent, so it is drawn under that product's name.
+   */
+  importedFrom?: UiImportedFrom;
   /** Token usage for this assistant message. */
   usage?: AssistantUsageBuckets;
   /** Version-gated cumulative usage emitted only for supported new sessions. */
@@ -746,6 +758,9 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
   let carrySeqs: number[] = [];
   let carryClientIds: string[] = [];
   let carryHiddenInputs: HiddenSyntheticInputKind[] = [];
+  // The source the page's `chat-import` entry names, for an imported reply
+  // written before replies named their own.
+  let importSource: string | undefined;
   for (const msg of raw) {
     const ocMeta = (msg as Record<string, unknown>).__playerOne as
       | {
@@ -978,6 +993,16 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
 
     const remoteLiveVoice = readRemoteLiveVoice((msg as Record<string, unknown>).remoteLiveVoice);
     if (remoteLiveVoice) entry.remoteLiveVoice = remoteLiveVoice;
+
+    if (entry.system?.type === CHAT_IMPORT_ENTRY_TYPE) {
+      importSource = readImportSource(entry.system.data?.source) ?? importSource;
+    }
+    if (role === "assistant" && !entry.system) {
+      const importedFrom =
+        readImportedFrom((msg as Record<string, unknown>).importedFrom) ??
+        (entry.provider === IMPORTED_REPLY_PROVIDER ? { ...(importSource ? { source: importSource } : {}) } : undefined);
+      if (importedFrom) entry.importedFrom = importedFrom;
+    }
 
     // CLI-provider transcripts persist the model-facing marker block as the
     // user message text (see parseTeamChatModelText) with no structured record
@@ -1906,6 +1931,7 @@ function convertMessage(
   if (msg.liveTail) custom.liveTail = true;
   if (msg.teamChat) custom.teamChat = msg.teamChat;
   if (msg.remoteLiveVoice) custom.remoteLiveVoice = msg.remoteLiveVoice;
+  if (msg.importedFrom) custom.importedFrom = msg.importedFrom;
   addTranscriptMetadata(custom, msg);
   if (convertedTimeline?.length) custom.timelineAfter = convertedTimeline;
   const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
@@ -2030,6 +2056,9 @@ function fingerprint(
   const caller = msg.caller ? `caller:${msg.caller.number ?? ""}:` : "";
   const provider = msg.provider ?? "";
   const model = msg.model ?? "";
+  // An imported reply first seen on a page without its chat's entry is drawn
+  // unnamed; it re-converts once the page holding the entry names its source.
+  const imported = msg.importedFrom ? `imported:${msg.importedFrom.source ?? ""}:` : "";
   const usage = msg.usage
     ? `${msg.usage.input ?? ""},${msg.usage.output ?? ""},${msg.usage.cacheRead ?? ""},${msg.usage.cacheWrite ?? ""},${msg.usage.calls ?? ""},${msg.usage.last?.input ?? ""},${msg.usage.last?.cacheRead ?? ""},${msg.usage.last?.cacheWrite ?? ""}`
     : "";
@@ -2089,7 +2118,7 @@ function fingerprint(
   } else {
     contentSig = "0";
   }
-  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${live}${caller}${episode}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${live}${caller}${imported}${episode}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
 }
 
 type FoldedTimelineRow = {
@@ -2882,6 +2911,14 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
     // utterance with its own time: never folded into the agent's reply, nor
     // into the line before it.
     if (msg.remoteLiveVoice || prev.remoteLiveVoice) {
+      result.push(msg);
+      continue;
+    }
+
+    // An imported reply is the source's: never folded into the agent's own
+    // reply, nor the agent's into it. Two of the source's in a row stay one
+    // reply, as they were in the source.
+    if (!!msg.importedFrom !== !!prev.importedFrom || msg.importedFrom?.source !== prev.importedFrom?.source) {
       result.push(msg);
       continue;
     }

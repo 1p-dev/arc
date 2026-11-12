@@ -31,6 +31,7 @@ import { avatarPopClass } from "@/lib/avatarPop";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import type { UiRemoteLiveVoice, UiTeamChatRecord } from "@/lib/message-converter";
+import { importedReplyName, importSourceLogo, type UiImportedFrom } from "@/lib/imported-reply";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { resolveProviderFamily } from "@/components/modelProviders";
 import {
@@ -470,12 +471,34 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const remoteLiveVoice = (message.metadata?.custom as { remoteLiveVoice?: UiRemoteLiveVoice } | undefined)
     ?.remoteLiveVoice;
   const remoteVoiceProvider = remoteLiveVoice?.speaker === "voice-model" ? remoteLiveVoice.provider : undefined;
+  // A reply brought in from another assistant: that product wrote it, so the
+  // card is the product's, by its name and its logo, and opens no agent page.
+  const importedFrom = remoteVoiceProvider
+    ? undefined
+    : (message.metadata?.custom as { importedFrom?: UiImportedFrom } | undefined)?.importedFrom;
+  const importedLogo = importedFrom ? importSourceLogo(importedFrom.source) : undefined;
+  // Someone other than the agent spoke: no link to the agent's page, no badge.
+  const senderIsNotAgent = !!remoteVoiceProvider || !!importedFrom;
   const senderDisplayName = remoteVoiceProvider
     ? resolveProviderFamily(remoteVoiceProvider).label
-    : (senderAgent as { name?: string }).name
-      ?? (senderAgent as { id?: string }).id
-      ?? "Assistant";
-  const renderSenderAvatar = (className: string) => remoteVoiceProvider ? (
+    : importedFrom
+      ? importedReplyName(importedFrom)
+      : (senderAgent as { name?: string }).name
+        ?? (senderAgent as { id?: string }).id
+        ?? "Assistant";
+  const renderSenderAvatar = (className: string) => importedFrom ? (
+    <span
+      className={`shrink-0 ${className}`}
+      title={`Imported from ${senderDisplayName}`}
+      data-imported-reply={importedLogo ?? "other"}
+    >
+      <ProviderLogo
+        providerId={importedLogo}
+        name={senderDisplayName}
+        className={`w-8 h-8 shadow-sm ${senderAvatarPopClass}`}
+      />
+    </span>
+  ) : remoteVoiceProvider ? (
     <span
       className={`shrink-0 ${className}`}
       title={`${senderDisplayName} voice model`}
@@ -822,9 +845,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
             that puts a name over text. */}
         <div className={cn("flex items-center gap-2 pt-3 pb-2", outboard && "md:hidden")}>
           {!squeezed && renderSenderAvatar("")}
-          {remoteVoiceProvider ? (
+          {senderIsNotAgent ? (
             <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
-              {senderDisplayName}
+              <bdi>{senderDisplayName}</bdi>
             </span>
           ) : (
             <button
@@ -836,11 +859,12 @@ export const AssistantMessage = memo(function AssistantMessage() {
               {senderDisplayName}
             </button>
           )}
-          {senderIsRemoteAgent && !remoteVoiceProvider ? <RemoteAgentBadge /> : null}
+          {senderIsRemoteAgent && !senderIsNotAgent ? <RemoteAgentBadge /> : null}
+          {importedFrom ? <ImportedTag /> : null}
         </div>
         <div className={cn("hidden items-center gap-2 text-xs font-semibold text-foreground leading-tight pt-3 mb-1.5 tracking-tight", outboard && "md:flex")}>
-          {remoteVoiceProvider ? (
-            <span>{senderDisplayName}</span>
+          {senderIsNotAgent ? (
+            <span><bdi>{senderDisplayName}</bdi></span>
           ) : (
             <button
               type="button"
@@ -851,7 +875,8 @@ export const AssistantMessage = memo(function AssistantMessage() {
               {senderDisplayName}
             </button>
           )}
-          {senderIsRemoteAgent && !remoteVoiceProvider ? <RemoteAgentBadge /> : null}
+          {senderIsRemoteAgent && !senderIsNotAgent ? <RemoteAgentBadge /> : null}
+          {importedFrom ? <ImportedTag /> : null}
         </div>
         {failedAttempt && (
           // Above the body, never in the footer: the footer is a fixed-height
@@ -902,5 +927,14 @@ export function SegmentErrorNotice() {
     <Notice role="status" thread>
       <NoticeText className="text-muted-foreground">This part of the message could not be displayed.</NoticeText>
     </Notice>
+  );
+}
+
+/** Beside an imported reply's name: the product wrote it elsewhere, before the chat came here. */
+function ImportedTag() {
+  return (
+    <span className="text-[11px] font-normal text-muted-foreground" data-testid="imported-reply-tag">
+      imported
+    </span>
   );
 }

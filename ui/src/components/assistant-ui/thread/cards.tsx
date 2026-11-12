@@ -37,6 +37,7 @@ import {
   a2aTransferFolderHref,
 } from "@/lib/a2a-connections";
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
+import { ChatImportLine } from "@/components/chat/ChatImportLine";
 import { PermissionRequestNoticeCard } from "@/components/permissions/PermissionRequestCard";
 import { ShareNoticeLine } from "@/components/sharing/ShareNoticeLine";
 import { ShareRequestCard } from "@/components/sharing/ShareRequestCard";
@@ -1975,6 +1976,11 @@ export function SystemNoticeCard(
   }
   if (system.type === "system-events") {
     return <SystemEventLines data={system.data} />;
+  }
+  // A chat brought in from another assistant: one line at its top saying where
+  // from and when. The entry's text is for the agent, never shown.
+  if (system.type === "chat-import") {
+    return <ChatImportLine data={system.data} text={text} />;
   }
   if (system.type === "inline-user-turn-rejected") {
     return <InlineUserTurnRejectedCard data={system.data} />;

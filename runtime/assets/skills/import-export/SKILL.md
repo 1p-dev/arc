@@ -17,7 +17,7 @@ The `import-export` toolset (`tools_load` with toolset `import-export`) is the B
 
 ## Chats from another assistant
 
-The goal: each of the operator's old conversations becomes a chat here, in the project it belongs to, that its agent can carry on. The source's replies stay the source's: they arrive as ordinary replies carrying the source model's name, after a note at the top of the chat saying where it came from.
+The goal: each of the operator's old conversations becomes a chat here, in the project it belongs to, that its agent can carry on. The source's replies stay the source's: they arrive as ordinary replies carrying the source model's name, after a note at the top of the chat saying where it came from. The chat shows that note as a line ("Imported from ChatGPT on 12 Nov 2026") and each of the source's replies under the `source` you wrote, with its logo and an **imported** tag, not under the agent's name, so name the product as a person knows it.
 
 1. **Get the export into a workspace,** unpacked into a folder of its own. Work on it with a script through `exec` rather than reading it into your context: a ChatGPT `conversations.json` is often hundreds of megabytes.
 2. **List what is there** for the operator: title, date, number of messages and a few words on what each is about. Hundreds of chats are normal; group them by theme in the list rather than showing every one.
