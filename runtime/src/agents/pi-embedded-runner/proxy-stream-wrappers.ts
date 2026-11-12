@@ -878,6 +878,36 @@ export function createAnthropicNativeCacheControlWrapper(
     : createAnthropicMessageCachePlacementWrapper(underlying, toolPlan, onPlanDrift);
 }
 
+/**
+ * The placement rule alone, on every route that sends Anthropic's message
+ * format. pi-ai's adapter marks the last user message of each request on all of
+ * them, and when that message is this request's alone (a trailing-context copy
+ * on the call that introduces it, the compaction call's instruction) the mark
+ * is moved onto the message before it, which the next request sends the same.
+ * The wrappers for Anthropic's own API do this already; this covers Vertex,
+ * Kimi, MiniMax and the Claude rows of the gateways. It changes no TTL, adds no
+ * mark, and does nothing on a request that registered no one-off message.
+ */
+export function createAnthropicMessagesStableCachePlacementWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+  const underlying = baseStreamFn ?? streamSimple;
+  return (model, context, options) => {
+    const ephemeralModelContent = getEphemeralModelContent(context);
+    if (model.api !== "anthropic-messages" || !ephemeralModelContent?.length) {
+      return underlying(model, context, options);
+    }
+    const originalOnPayload = options?.onPayload;
+    return underlying(model, context, {
+      ...options,
+      onPayload: (payload) => {
+        if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+          placeFinalMessageCacheMarkerOnStableContent(payload as Record<string, unknown>, ephemeralModelContent);
+        }
+        return originalOnPayload?.(payload, model);
+      },
+    });
+  };
+}
+
 export function createOpenRouterWrapper(baseStreamFn: StreamFn | undefined, thinkingLevel?: ThinkLevel): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {

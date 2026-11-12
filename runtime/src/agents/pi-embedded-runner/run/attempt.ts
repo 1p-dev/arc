@@ -77,6 +77,7 @@ import {
   resolveCompactionBoundaries,
   type CompactionBoundaries,
 } from "../../compaction-boundaries.js";
+import type { CompactionCacheCallTransport } from "../../compaction-cache-call-transport.js";
 import {
   createPlayerOneCompactionScheduler,
   isPlayerOneCompactionSafeSeamPause,
@@ -106,7 +107,11 @@ import { resolveToolCallArgumentsEncoding } from "../../model-compat.js";
 import { normalizeProviderId, resolveDefaultModelForAgent } from "../../model-selection.js";
 import { supportsModelTools } from "../../model-tool-support.js";
 import { createConfiguredOllamaStreamFn } from "../../ollama-stream.js";
-import { createOpenAIWebSocketStreamFn, releaseWsSession } from "../../openai-ws-stream.js";
+import {
+  createOpenAIWebSocketStreamFn,
+  OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT,
+  releaseWsSession,
+} from "../../openai-ws-stream.js";
 import { resolveOwnerDisplaySetting } from "../../owner-display.js";
 import { createHeadlessAgentSession } from "../../pi-agent-session.runtime.js";
 import { streamSimple } from "../../pi-api-registry.js";
@@ -2583,6 +2588,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // so the size observers and the pause capture leave it alone.
       let compactionCacheCallInFlight = false;
       let compactionCacheCallCheckpoint: CompactionCacheCallCheckpoint | undefined;
+      // Set where the stream installed below keeps state between requests, so the call asks it for a whole one.
+      let compactionCacheCallTurnTransport: CompactionCacheCallTransport | undefined;
       // The run was handed fewer turns than the transcript holds (a channel's history limit):
       // a summary of what the model saw would not cover what the compaction replaces.
       let historyLimitedForRun = false;
@@ -3014,6 +3021,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           activeSession.agent.streamFunction = createOpenAIWebSocketStreamFn(wsApiKey, params.sessionId, {
             signal: runAbortController.signal,
           });
+          compactionCacheCallTurnTransport = OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT;
         } else {
           log.warn(`[ws-stream] no API key for provider=${params.provider}; using HTTP transport`);
           activeSession.agent.streamFunction = streamSimple;
@@ -4460,6 +4468,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 compaction: params.config?.agents?.defaults?.compaction,
                 reachableTool: (name) =>
                   allowedToolNames.has(name) || (allowedToolNames.has("tools_load") && loadableToolNames.has(name)),
+                turnTransport: compactionCacheCallTurnTransport,
                 signal: runAbortController.signal,
                 runId: params.runId,
                 setCallInFlight: (inFlight) => {

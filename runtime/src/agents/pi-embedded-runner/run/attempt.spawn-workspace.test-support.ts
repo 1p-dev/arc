@@ -242,6 +242,7 @@ vi.mock("../extra-params.js", () => ({
 
 vi.mock("../../openai-ws-stream.js", () => ({
   createOpenAIWebSocketStreamFn: vi.fn(),
+  OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT: { name: "openai-websocket", wholeRequestOptions: { transport: "sse" } },
   releaseWsSession: () => {},
 }));
 

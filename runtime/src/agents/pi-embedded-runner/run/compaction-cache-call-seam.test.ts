@@ -2,7 +2,9 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentCompactionConfig } from "../../../config/types.agent-defaults.js";
+import type { CompactionCacheCallTransport } from "../../compaction-cache-call-transport.js";
 import type { CacheCallAgent } from "../../compaction-cache-call.js";
+import { OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT } from "../../openai-ws-stream.js";
 import {
   attemptEndedRefusedForSize,
   findEntryIdForMessage,
@@ -113,7 +115,13 @@ describe("runAttemptCompactionCacheCall", () => {
   }
 
   function setup(
-    options: { api?: string; answer?: () => AssistantMessage; entries?: (messages: AgentMessage[]) => unknown[] } = {},
+    options: {
+      api?: string;
+      transport?: string;
+      turnTransport?: CompactionCacheCallTransport;
+      answer?: () => AssistantMessage;
+      entries?: (messages: AgentMessage[]) => unknown[];
+    } = {},
   ) {
     const messages = [
       { role: "user", content: "write the report", timestamp: now - 60_000 } as AgentMessage,
@@ -153,7 +161,7 @@ describe("runAttemptCompactionCacheCall", () => {
       },
       convertToLlm: (input: AgentMessage[]) => input,
       streamFunction,
-      transport: "sse",
+      transport: options.transport ?? "sse",
     } as unknown as CacheCallAgent;
     const entries =
       options.entries?.(messages) ?? messages.map((message, index) => ({ type: "message", id: `e-${index}`, message }));
@@ -165,6 +173,7 @@ describe("runAttemptCompactionCacheCall", () => {
         cacheLifetime: "unknown",
         compaction,
         reachableTool: (name) => name === "context_search",
+        turnTransport: options.turnTransport,
         signal: new AbortController().signal,
         runId: "run-1",
         setCallInFlight: (inFlight) => flag.push(inFlight),
@@ -209,12 +218,45 @@ describe("runAttemptCompactionCacheCall", () => {
     expect(await call()).toBeUndefined();
   });
 
-  it("leaves a transport that keeps state between requests to the separate compactor", async () => {
-    const { call, flag, streamFunction } = setup({ api: "openai-responses" });
+  it.each([
+    "anthropic-messages",
+    "bedrock-converse-stream",
+    "openai-responses",
+    "openai-codex-responses",
+    "openai-completions",
+    "google-generative-ai",
+    "ollama",
+  ])("makes the call on %s, which sends a whole request each time", async (api) => {
+    const { call, streamFunction } = setup({ api });
+
+    expect(await call()).toBeDefined();
+    expect(streamFunction).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves an API it has not read for state between requests to the separate compactor", async () => {
+    const { call, flag, streamFunction } = setup({ api: "mistral-conversations" });
 
     expect(await call()).toBeUndefined();
     expect(streamFunction).not.toHaveBeenCalled();
     expect(flag).toEqual([]);
+  });
+
+  it("asks a turn's OpenAI WebSocket stream for a whole request over HTTP", async () => {
+    const { call, streamFunction } = setup({
+      api: "openai-responses",
+      turnTransport: OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT,
+      transport: "auto",
+    });
+
+    expect(await call()).toBeDefined();
+    expect((streamFunction.mock.calls[0] as unknown[])[2]).toMatchObject({ transport: "sse" });
+  });
+
+  it("leaves the turn's own transport option alone on every other transport", async () => {
+    const { call, streamFunction } = setup({ api: "openai-responses", transport: "auto" });
+
+    expect(await call()).toBeDefined();
+    expect((streamFunction.mock.calls[0] as unknown[])[2]).toMatchObject({ transport: "auto" });
   });
 
   it.each<{ name: string; compaction: AgentCompactionConfig }>([

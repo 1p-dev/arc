@@ -116,6 +116,7 @@ async function sendOnce(params: {
   agent: CacheCallAgent;
   messages: AgentMessage[];
   instruction: string;
+  wholeRequestOptions?: Pick<SimpleStreamOptions, "transport">;
   signal: AbortSignal;
 }): Promise<AssistantMessage> {
   const { agent } = params;
@@ -140,6 +141,8 @@ async function sendOnce(params: {
     maxRetryDelayMs: agent.maxRetryDelayMs,
     apiKey: (await agent.getApiKey?.(model.provider)) || undefined,
     signal: params.signal,
+    // On a transport that sends only what is new, what makes this one request go out whole.
+    ...params.wholeRequestOptions,
   };
   const stream = await agent.streamFunction(model, context, options);
   return await stream.result();
@@ -197,6 +200,8 @@ export async function runCompactionCacheCall(params: {
   estimatedInstructionTokens: number;
   /** How long the route's cache keeps a request: how far back a cut may step and still be read from it. */
   cacheLifetime: PromptCacheLifetime;
+  /** Added to the call's stream options so its request goes out whole (compaction-cache-call-transport.ts). */
+  wholeRequestOptions?: Pick<SimpleStreamOptions, "transport">;
   signal: AbortSignal;
   now?: () => number;
 }): Promise<CompactionCacheCallResult> {
@@ -239,6 +244,7 @@ export async function runCompactionCacheCall(params: {
         agent: params.agent,
         messages: [...messages.slice(0, cut.cutIndex), instructionMessage, ...(prior?.messages ?? [])],
         instruction: params.instruction,
+        wholeRequestOptions: params.wholeRequestOptions,
         signal: params.signal,
       });
       reportUsage(reply);

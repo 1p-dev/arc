@@ -35,6 +35,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { curatedSupportsExplicitPromptCacheMode } from "../catalog/curated-models.js";
+import type { CompactionCacheCallTransport } from "./compaction-cache-call-transport.js";
 import {
   OPENAI_PROMPT_CACHE_TTL,
   OpenAIWebSocketManager,
@@ -54,6 +55,18 @@ import {
   buildUsageWithNoCost,
   buildStreamErrorAssistantMessage,
 } from "./stream-message-shared.js";
+
+/**
+ * How the compaction call asks this stream for a whole request
+ * (compaction-cache-call-transport.ts). `transport: "sse"` goes over HTTP
+ * before the session's chain is read or written: the request carries the
+ * whole conversation and no `previous_response_id`, and the chain the turn
+ * built is left as it was.
+ */
+export const OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT: CompactionCacheCallTransport = {
+  name: "openai-websocket",
+  wholeRequestOptions: { transport: "sse" },
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Per-session state

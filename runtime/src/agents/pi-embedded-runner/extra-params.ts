@@ -39,6 +39,7 @@ import {
 import { createAgentPromptCacheKeyWrapper } from "./prompt-cache-key.js";
 import {
   appliesAnthropicNativeCacheControl,
+  createAnthropicMessagesStableCachePlacementWrapper,
   createAnthropicNativeCacheControlWrapper,
 } from "./proxy-stream-wrappers.js";
 import type { RunToolPlan, RunToolPlanDrift } from "./run-tool-plan.js";
@@ -305,6 +306,12 @@ export function applyExtraParamsToAgent(
       onToolPlanDrift,
     );
   }
+  // Every other route that sends Anthropic's message format (Claude on Vertex,
+  // Kimi, MiniMax, the gateways' Claude rows) keeps pi-ai's own marks, and
+  // nothing above translates a row's cache_control for them. The placement rule
+  // still holds there: the final message mark stays off a one-off message.
+  // Running it after the wrapper above changes nothing on Anthropic's own API.
+  agent.streamFn = createAnthropicMessagesStableCachePlacementWrapper(agent.streamFn);
 
   if (!providerWrapperHandled && shouldApplyMoonshotPayloadCompat({ provider, modelId })) {
     // Preserve the legacy Moonshot compatibility path when no plugin wrapper
