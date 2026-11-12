@@ -1631,6 +1631,7 @@
     overflow: hidden;
     height: 32px;
     background: hsl(var(--foreground) / 0.06);
+    transition: opacity 200ms ease-out;
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='32'%3E%3Crect x='2' width='6' height='32' rx='2'/%3E%3C/svg%3E") center / 10px 100% space;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='32'%3E%3Crect x='2' width='6' height='32' rx='2'/%3E%3C/svg%3E") center / 10px 100% space;
   }
@@ -1651,28 +1652,28 @@
     animation: compaction-ribbon-sweep 1.6s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
     transition: opacity 200ms ease-out;
   }
-  /* A request is the same light, dimmed; an ending stops it and takes it away */
-  .compaction-card[data-stage="requested"] .compaction-ribbon-glow {
+  /* A request is the same bar, dimmed (on the wrapper, so the reduced-motion pulse
+     below does not undo it); an ending stops the light and takes it away, and lets
+     go of its layer, which would otherwise stay promoted under the result pill */
+  .compaction-card[data-stage="requested"] .compaction-ribbon {
     opacity: 0.7;
   }
   .compaction-card:is([data-stage="cancelled"], [data-stage="failed"], [data-stage="skipped"], [data-stage="completed"]) .compaction-ribbon-glow {
     opacity: 0;
     animation-play-state: paused;
+    will-change: auto;
   }
 
-  /* The edge: the notice accent bar, always there and shown for the endings that
-     need a second look, so a stage change fades it rather than adding a shadow */
-  .compaction-card-edge {
-    position: absolute;
-    inset-block: 0;
-    left: 0;
-    width: 3px;
-    background: hsl(var(--notice-tone));
-    opacity: 0;
-    transition: opacity 200ms ease-out, background-color 200ms ease-out;
+  /* The edge: the notice accent bar (an inset 3 px shadow, so it follows the corners
+     and the row needs no clip of its own), always present and clear until an ending
+     that needs a second look gives it a colour, so a stage change fades it rather
+     than adding a shadow */
+  .compaction-card {
+    box-shadow: inset 3px 0 0 hsl(var(--notice-tone) / 0), var(--notice-shadow);
+    transition: box-shadow 200ms ease-out, opacity 100ms linear;
   }
-  .compaction-card:is(.notice-danger, .notice-warning) .compaction-card-edge {
-    opacity: 1;
+  .compaction-card:is(.notice-danger, .notice-warning) {
+    box-shadow: inset 3px 0 0 hsl(var(--notice-tone)), var(--notice-shadow);
   }
 
   /* The label: 8 px on every side of the icon and the words, which makes it as tall
@@ -1729,8 +1730,9 @@
     animation: none;
     opacity: 0;
   }
+  .compaction-ribbon,
   .compaction-ribbon-glow,
-  .compaction-card-edge,
+  .compaction-card,
   .compaction-chip {
     transition: none;
   }

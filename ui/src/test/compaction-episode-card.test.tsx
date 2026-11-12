@@ -48,6 +48,7 @@ const pill = () => document.querySelector<HTMLElement>(".compaction-bar") as HTM
 const announced = () => bar().querySelector(".sr-only")?.textContent;
 const chips = () => Array.from(document.querySelectorAll<HTMLElement>("[data-compaction-row] .compaction-chip"));
 const shownChip = () => chips().filter((chip) => chip.dataset.active === "true");
+const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "");
 const squiggles = () => document.querySelectorAll<SVGElement>("[data-compaction-episode] svg.text-border");
 
 describe("the compaction episode card", () => {
@@ -76,11 +77,10 @@ describe("the compaction episode card", () => {
   it("is a single row: the bar and its chips, with no heading above them", () => {
     render(<CompactionEpisodeCard episode={episodeIn("running")} />);
     expect(document.querySelectorAll("[data-compaction-row]")).toHaveLength(1);
-    // Edge, bar and the chips' layer: nothing that is a title or a line of text of its own.
-    expect(Array.from(row().children).map((child) => child.className.split(" ")[0])).toEqual([
-      "compaction-card-edge",
-      "compaction-ribbon",
-      "pointer-events-none",
+    // The bar and the chips' layer: nothing that is a title or a line of text of its own.
+    expect(Array.from(row().children).map((child) => (child as HTMLElement).classList.contains("compaction-ribbon") ? "bar" : (child as HTMLElement).classList.contains("compaction-chips") ? "chips" : "other")).toEqual([
+      "bar",
+      "chips",
     ]);
     expect(row().querySelector(".notice-title, .notice-text, h1, h2, h3, h4")).toBeNull();
     // The words are the chip's, over the bar, and are not in the flow above it.
@@ -105,6 +105,19 @@ describe("the compaction episode card", () => {
     expect(heightOf("running").cell).toContain("grid");
   });
 
+  it("makes the row's 40 px out of the padding and the bar: 4 + 32 + 4", () => {
+    render(<CompactionEpisodeCard episode={episodeIn("running")} />);
+    // Tailwind's scale is 4 px a step: h-10 is 40 px and p-1 is 4 px.
+    expect(row()).toHaveClass("h-10", "p-1");
+    const css = stripComments(readFileSync(resolve(process.cwd(), "src/index.css"), "utf8"));
+    const bar = Number(css.match(/\.compaction-ribbon\s*{[^}]*?height: (\d+)px;/)?.[1]);
+    expect(4 + bar + 4).toBe(40);
+    // The chip, padded 8 px each side of a 16 px line, is as tall as the bar and no taller.
+    const chip = css.match(/\.compaction-chip\s*{([^}]*)}/)?.[1] ?? "";
+    expect(Number(chip.match(/padding: (\d+)px;/)?.[1]) * 2 + 16).toBe(bar);
+    expect(chips()[0]).toHaveClass("leading-4");
+  });
+
   it("names one chip per stage and shows only the current one", () => {
     const { rerender } = render(<CompactionEpisodeCard key="entry-1" episode={episodeIn("requested")} />);
     // Every stage's label is in the DOM, so a stage change is a cross-fade of opacity in CSS.
@@ -120,13 +133,17 @@ describe("the compaction episode card", () => {
     expect(document.querySelectorAll("[role=status]")).toHaveLength(1);
   });
 
-  it("puts the same icon and label in every chip, with the same padding on every side", () => {
+  it("puts an icon and a label in every chip, coloured by the stage's tone", () => {
     render(<CompactionEpisodeCard episode={episodeIn("running")} />);
-    for (const chip of chips()) {
-      expect(chip.querySelector("svg"), chip.textContent ?? "").not.toBeNull();
-      expect(chip.className).not.toMatch(/\b(p|px|py|pt|pb|pl|pr)-/);
-    }
     // The padding is one value in the stylesheet (see the CSS pins below), never a pair.
+    const iconClass = (stage: string) => chips().find((chip) => chip.textContent === compactionBarTitle({ state: stage as "failed" }))?.querySelector("svg")?.getAttribute("class") ?? "";
+    for (const chip of chips()) expect(chip.querySelector("svg"), chip.textContent ?? "").not.toBeNull();
+    expect(iconClass("failed")).toContain("tone-danger-fg");
+    expect(iconClass("cancelled")).toContain("tone-warning-fg");
+    for (const stage of ["requested", "running", "skipped"]) {
+      expect(iconClass(stage), stage).toContain("text-muted-foreground");
+      expect(iconClass(stage), stage).not.toContain("tone-");
+    }
   });
 
   it("keeps the colour for the endings that need a second look, and for those alone", () => {
@@ -348,7 +365,6 @@ describe("the ribbon is CSS alone", () => {
     }
   });
 
-  const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "");
   /** How many blocks are open at `index`: 0 is the top level, outside every `@layer`. */
   const depthAt = (text: string, index: number) =>
     (text.slice(0, index).match(/{/g) ?? []).length - (text.slice(0, index).match(/}/g) ?? []).length;
@@ -386,13 +402,30 @@ describe("the ribbon is CSS alone", () => {
     expect(block).not.toMatch(/translateX/);
     // The pulse would otherwise light an ending that has no light, so the endings say none.
     expect(block).toMatch(/\[data-stage="failed"\][^{]*\.compaction-ribbon-glow\s*{\s*animation: none;\s*opacity: 0;/);
-    expect(block).toMatch(/\.compaction-chip\s*{\s*transition: none;/);
+    expect(block).toMatch(/\.compaction-card,\s*\.compaction-chip\s*{\s*transition: none;/);
   });
 
-  it("takes the light off an ending, and dims it for a request", () => {
+  it("draws the edge as the notice accent: an inset shadow that follows the corners, clear until an ending needs it", () => {
     const css = stripComments(source("index.css"));
-    expect(css).toMatch(/\.compaction-card\[data-stage="requested"\] \.compaction-ribbon-glow\s*{\s*opacity: 0\.7;/);
-    const ended = css.match(/\.compaction-card:is\(([^)]*)\) \.compaction-ribbon-glow\s*{\s*opacity: 0;\s*animation-play-state: paused;/);
+    const base = css.match(/\.compaction-card\s*{([^}]*)}/)?.[1] ?? "";
+    // Present in both states with the same shape, so the change can be a transition, and clear at rest.
+    expect(base).toMatch(/box-shadow: inset 3px 0 0 hsl\(var\(--notice-tone\) \/ 0\), var\(--notice-shadow\);/);
+    expect(base).toMatch(/transition: box-shadow 200ms/);
+    expect(css).toMatch(/\.compaction-card:is\(\.notice-danger, \.notice-warning\)\s*{\s*box-shadow: inset 3px 0 0 hsl\(var\(--notice-tone\)\), var\(--notice-shadow\);/);
+    // No clip on the row: a composited child under a squircle clip loses the squircle on the GPU path
+    // (see the avatar ring in index.css), and the ribbon clips itself.
+    render(<CompactionEpisodeCard episode={episodeIn("failed")} />);
+    expect(row().className).not.toMatch(/overflow-hidden/);
+    expect(css).toMatch(/\.compaction-ribbon\s*{[^}]*overflow: hidden;/);
+  });
+
+  it("takes the light off an ending, and dims the bar for a request", () => {
+    const css = stripComments(source("index.css"));
+    // The dim is on the bar, not the light, so the reduced-motion pulse (which sets the light's own opacity) cannot undo it.
+    expect(css).toMatch(/\.compaction-card\[data-stage="requested"\] \.compaction-ribbon\s*{\s*opacity: 0\.7;/);
+    // An ending stops the light, hides it and lets go of its compositor layer, which would
+    // otherwise stay promoted for as long as the row stays mounted under the pill.
+    const ended = css.match(/\.compaction-card:is\(([^)]*)\) \.compaction-ribbon-glow\s*{\s*opacity: 0;\s*animation-play-state: paused;\s*will-change: auto;/);
     expect(ended?.[1]).toBe(
       ["cancelled", "failed", "skipped", "completed"].map((stage) => `[data-stage="${stage}"]`).join(", "),
     );

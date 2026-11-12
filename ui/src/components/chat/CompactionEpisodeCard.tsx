@@ -20,7 +20,8 @@ import { CompactionReportBody } from "./CompactionReportPanel";
  * Every stage before the result is one 40 px row on the chat's common notice
  * surface (the surface tier's shadow, no grey fill): the bar itself, with a
  * small blurred chip over its middle holding the stage's icon and short label,
- * 8 px of padding on every side.
+ * 8 px of padding on every side. The edge is the notice accent, an inset shadow
+ * that is clear until an ending needs one.
  * There is no heading above it, so the stages have one height and a change of
  * stage moves nothing:
  *
@@ -118,15 +119,14 @@ export function CompactionEpisodeCard({ episode }: { episode: CompactionEpisode 
               aria-hidden={completed || undefined}
               className={cn(
                 noticeClassName({ tone }, false),
-                "compaction-card relative col-start-1 row-start-1 h-10 overflow-hidden p-1 transition-opacity duration-100 motion-reduce:transition-none",
+                "compaction-card relative col-start-1 row-start-1 h-10 p-1",
                 completed && "pointer-events-none opacity-0",
               )}
             >
-              <span aria-hidden="true" className="compaction-card-edge" />
               <div aria-hidden="true" className="compaction-ribbon">
                 <span className="compaction-ribbon-glow" />
               </div>
-              <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center">
+              <div aria-hidden="true" className="compaction-chips pointer-events-none absolute inset-0 grid place-items-center">
                 {COMPACTION_CARD_STAGES.map((stage) => (
                   <span
                     key={stage}
