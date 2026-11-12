@@ -1,6 +1,6 @@
 ---
 name: decision-provider-setup
-description: "Walking the customer through getting a decision model when Player One has none: signing up for TypeSafe's Jev from scratch, getting an API key and connecting it, with a step-by-step guide open in a tab beside the chat; OpenAI's Decisions API, Vercel AI Gateway, OpenRouter and any OpenAI-compatible decisions endpoint as the alternatives. Pinned into the chat the new-chat notice opens."
+description: "Walking the customer through getting a decision model when Player One has none: signing up for TypeSafe's Jev from scratch, getting an API key and connecting it, with a step-by-step guide open in a tab beside the chat; OpenAI's Decisions API, Vercel AI Gateway, OpenRouter, Google's Gemini Decision 1 and any OpenAI-compatible decisions endpoint as the alternatives. Pinned into the chat the new-chat notice opens."
 parent: judge-router
 tier: deferred
 metadata:
@@ -29,6 +29,7 @@ Checked on 2026-11-08.
 - **OpenAI, Decisions API** (GPT-6 Luna): generally available since 22 October 2026, $0.10 per million input tokens. It needs an OpenAI API key with billing set up, and works as soon as that key is connected.
 - **Vercel AI Gateway**: one key reaches several decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's). Jev answers as soon as the key is connected; the others are picked on Admin > Decision Models. For a customer who wants a vendor TypeSafe and OpenAI are not.
 - **OpenRouter**: one key reaches four decision models (Jev, Microsoft Decision-1, Perplexity Decider, OpenAI's GPT-6 Luna), through OpenRouter's Decisions API, which is an alpha and may change (checked on 2026-11-12). Jev answers as soon as the key is connected; the others are picked on Admin > Decision Models. For a customer who already has an OpenRouter key.
+- **Google, Gemini Decision 1** (Gemini API): released 11 November 2026, $0.10 per million input tokens, output free (checked on 2026-11-12). It needs a Google API key from Google AI Studio and works as soon as that key is connected, after the other decision providers. Google's free tier costs nothing but lets Google use what is sent to improve its products, so a customer who sends private text adds billing to the Google project first. For a customer who already has a Gemini key.
 - **Any other decisions server**: one that speaks OpenAI's Decisions API (`POST /v1/decisions`) connects with `providers` `connect`, `apiType: "decisions"`, a name, its `baseUrl` and the model ids it serves in `models`. The judge then uses it, with no pick needed. For a vendor none of the above carries.
 
 If the customer finds TypeSafe's sign-up closed (a waitlist, or a notice that sign-ups are paused), take the OpenAI route instead, and update the guide to say so.

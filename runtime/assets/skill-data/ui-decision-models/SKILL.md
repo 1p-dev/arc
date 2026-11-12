@@ -17,7 +17,7 @@ It lists the decision models of the providers the judge can call, a group per pr
 
 ## The order that decides a model
 
-For each `decide` call: the call's own `model` first; then the pick on this page, while its provider is connected and switched on; then Automatic: TypeSafe's Jev, then a decisions endpoint the customer connected, then OpenAI's GPT-6 Luna, then Vercel AI Gateway, then OpenRouter, the first that is usable. A pick on a provider that is not connected or is switched off falls to Automatic, as if nothing were chosen, so a disconnected provider never stops a judgement. A call that names no model and fails on one model moves on to the next usable one in that order. While a decision model is in use (the pick here, or Automatic's lead), the same model also ranks agents' search results, unless the operator has a Search ranking rule on Agent Models; with none connected, ranking takes the fast pick.
+For each `decide` call: the call's own `model` first; then the pick on this page, while its provider is connected and switched on; then Automatic: TypeSafe's Jev, then a decisions endpoint the customer connected, then OpenAI's GPT-6 Luna, then Vercel AI Gateway, then OpenRouter, then Google's Gemini Decision 1, the first that is usable. A pick on a provider that is not connected or is switched off falls to Automatic, as if nothing were chosen, so a disconnected provider never stops a judgement. A call that names no model and fails on one model moves on to the next usable one in that order. While a decision model is in use (the pick here, or Automatic's lead), the same model also ranks agents' search results, unless the operator has a Search ranking rule on Agent Models; with none connected, ranking takes the fast pick.
 
 ## Acting on this page
 
