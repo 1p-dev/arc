@@ -73,8 +73,14 @@ function buildInstructionMessage(instruction: string, now: number): AgentMessage
   return { role: "user", content: [{ type: "text", text: instruction }], timestamp: now } as AgentMessage;
 }
 
-/** Said to each tool call a summary reply makes: the call carries the turn's tools, so the model can still reach for one. */
-export const CACHE_CALL_TOOL_REFUSAL = "No tool runs during compaction, so this call was not made.";
+/**
+ * Said to each tool call a summary reply makes: the call carries the turn's
+ * tools, so the model can still reach for one. It says the refusal is not an
+ * event of the conversation: one summary on the dev host wrote it up as the
+ * runtime refusing the agent's compact call (roll 15).
+ */
+export const CACHE_CALL_TOOL_REFUSAL =
+  "This call was not made: no tool runs while you write the summary. It is not part of the conversation, so leave it out of the summary.";
 
 /**
  * The stray reply, a refusal for each of its tool calls, and the instruction

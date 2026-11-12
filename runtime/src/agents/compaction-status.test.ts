@@ -45,7 +45,9 @@ describe("the completed entry is what the model resumes from", () => {
     // or two sentences, no schemas, nothing that depends on the language of
     // the conversation.
     const text = completedText();
-    expect(text).toBe("The conversation was compacted; continue where you left off.");
+    expect(text).toBe(
+      "The conversation was compacted once, here: the summary and the messages between it and this notice come from before the compaction, so a step both show happened once; continue where you left off.",
+    );
   });
 
   it("names the tools still loaded so the model need not load them again", () => {

@@ -325,7 +325,11 @@ function skippedCompactionStatusText(reason?: string): string {
  */
 function completedCompactionStatusText(loadedTools?: readonly string[]): string {
   const names = (loadedTools ?? []).map((name) => name.trim()).filter(Boolean);
-  const continuation = "The conversation was compacted; continue where you left off.";
+  // "Once", and where it ran: a kept part can show again the end of what the
+  // summary covers, and the request to compact, and without this the next reply
+  // told the operator of a second compaction (dev host, rolls 13 to 15).
+  const continuation =
+    "The conversation was compacted once, here: the summary and the messages between it and this notice come from before the compaction, so a step both show happened once; continue where you left off.";
   if (names.length === 0) {
     return continuation;
   }
