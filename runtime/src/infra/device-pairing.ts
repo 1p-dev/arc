@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { normalizePlatformId } from "../gateway/node-command-policy.js";
 import { normalizeDeviceAuthScopes } from "../shared/device-auth.js";
 import { resolveMissingRequestedScope, roleScopesAllow } from "../shared/operator-scope-compat.js";
 import { deriveDeviceIdFromPublicKey, normalizeDevicePublicKeyBase64Url } from "./device-identity.js";
@@ -857,6 +858,34 @@ export type ApproveDevicePairingOptions = {
 };
 
 /**
+ * Does the name on a retired row belong to the device that replaces it?
+ *
+ * Only when both are the same role on the same platform, and never on Linux.
+ * A reinstall of a Windows or Mac companion is one computer with a new keypair,
+ * so the operator's name for it carries. But a machine id is the device's own
+ * claim, so a claim of a different role or platform is not the computer the name
+ * was given to, and servers cloned from one image share `/etc/machine-id`: the
+ * name of one is not the name of the next, and a Linux server keeps its own,
+ * which defaults to its hostname (Sidekick plan, decided 2026-11-12). Platforms
+ * are compared as the node command policy reads them, so `win32` and `windows`
+ * are one. A device that says nothing about either is compared as saying the
+ * same nothing, which is how reinstalls were always treated.
+ */
+function carriesNameTo(retired: PairedDevice, replacement: PairedDevice): boolean {
+  const platform = normalizePlatformId(replacement.platform, replacement.deviceFamily);
+  if (platform === "linux") {
+    return false;
+  }
+  // A row's `role` is the last one approved and `roles` every one it holds, so
+  // the replacement's role is the same if the row ever held it.
+  const rolesHeld = new Set([...(retired.roles ?? []), retired.role].map((role) => normalizeRole(role)));
+  return (
+    platform === normalizePlatformId(retired.platform, retired.deviceFamily) &&
+    rolesHeld.has(normalizeRole(replacement.role))
+  );
+}
+
+/**
  * Retire the dead keys of the machine that just re-paired.
  *
  * Each target loses its row, its tokens (they live on the row), any pending
@@ -893,8 +922,10 @@ function replaceSameMachineDevices(params: {
       continue;
     }
     // The name the operator gave the computer belongs to the computer, not to
-    // the keypair that died with the reinstall.
-    carriedLabel ??= target.label;
+    // the keypair that died with the reinstall, when it is the same computer.
+    if (carriesNameTo(target, params.device)) {
+      carriedLabel ??= target.label;
+    }
     delete params.state.pairedByDeviceId[targetId];
     for (const [pendingId, pending] of Object.entries(params.state.pendingById)) {
       if (normalizeDeviceId(pending.deviceId) === targetId) {
