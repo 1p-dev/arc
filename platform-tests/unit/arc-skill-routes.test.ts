@@ -134,14 +134,17 @@ describe("arc skill routes", () => {
   it("tells every session the ombudsman is there, how to reach it, and that work questions stay with its manager", () => {
     const common = read("skill-data/arc-common");
     expect(common).toContain("**The arc has an ombudsman, always there, for anything you think needs mentioning:**");
-    expect(common).toContain("the label made of your arc's name and `-ombudsman`, such as `arc1-ombudsman`, with the message call below");
-    expect(common).toContain("You need no one's permission, it does not pass through your manager");
+    // A report written as a file in the reporter's own space is one its manager can read.
+    expect(common).toContain("Write it in the message itself, a few lines with no file in your space");
+    expect(common).toContain("the label made of your arc's name and `-ombudsman`, such as `arc1-ombudsman`, which `ARC.md` also names");
+    expect(common).toContain("You need no one's permission and it does not pass through your manager");
     expect(common).toContain("Work questions still go to your own manager.");
-    expect(common).toContain("send with `teammate({ action: \"send\", label, message })`");
   });
 
   it("has the main chat start the ombudsman at setup beside the planner, holding operator_notify", () => {
     const setup = read("skill-data/arc-setup");
+    // The label setup gives it is the one arc-common tells every session to send to.
+    expect(setup).toContain("with the label `<arc name>-ombudsman`");
     expect(setup).toContain("a specialist in the top team beside the planner");
     expect(setup).toContain("Start it before the first manager");
     expect(setup).toContain("`arc-ombudsman` beside `arc-worker` and `arc-common` in its skills, and `operator_notify` beside the usual tools");
@@ -168,8 +171,9 @@ describe("arc skill routes", () => {
     expect(ombudsman).toContain("`operator_notify({ message, urgency })`");
     expect(ombudsman).toContain("`ombudsman/register.md` in the top team's arc-repo");
     expect(ombudsman).toContain("| Id | Date | From | Summary | Status | Outcome |");
-    expect(ombudsman).toContain("never a label");
+    expect(ombudsman).toContain("`From` is the reporter's position in words, such as \"a worker on billing\", never a label");
     expect(read("skill-data/arc-repository")).toContain("ombudsman/register.md");
+    expect(read("skill-data/arc-repository")).toContain("the ombudsman keeps its register (`arc-ombudsman`)");
   });
 
   it("routes a concern or a complaint about the process to the ombudsman from arc-router", () => {
