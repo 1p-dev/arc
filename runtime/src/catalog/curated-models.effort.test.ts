@@ -97,10 +97,16 @@ describe("EffortSpec catalogue invariants", () => {
   });
 
   it("derives the floor from the row's own ladder, never inventing a level", () => {
-    // high when the row can express it...
+    // high when the row has a rung above it...
     expect(platformEffortFloor(["off", "low", "medium", "high", "xhigh", "max"])).toBe("high");
-    // ...its ceiling when it cannot...
-    expect(platformEffortFloor(["off", "minimal", "low", "medium"])).toBe("medium");
+    expect(platformEffortFloor(["low", "high", "max"])).toBe("high");
+    // ...else the middle of its own ladder, never its top or bottom (operator, 2026-11-12)...
+    expect(platformEffortFloor(["low", "medium", "high"])).toBe("medium");
+    expect(platformEffortFloor(["off", "minimal", "low", "medium"])).toBe("low");
+    expect(platformEffortFloor(["minimal", "low", "medium", "high"])).toBe("medium");
+    // ...the lower of two rungs, and a single rung itself...
+    expect(platformEffortFloor(["low", "high"])).toBe("low");
+    expect(platformEffortFloor(["medium"])).toBe("medium");
     // ...and nothing at all for a row with no rungs, so adaptive-only and
     // off-only rows keep what they declare.
     expect(platformEffortFloor(["adaptive"])).toBeUndefined();

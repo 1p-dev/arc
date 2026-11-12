@@ -523,8 +523,12 @@ export function isEffortAdjustable(spec: Pick<EffortSpec, "levels">): boolean {
  * (we're agentic - it means customer jobs get done better)").
  *
  * A row starts at `high` -- one step above `medium`, the middle of the scale --
- * or at the highest rung it can express when it cannot express high. Never
- * invent a level a row does not advertise.
+ * when it has a rung above high. When high is its highest rung, or it has no
+ * high, it starts in the middle of its own ladder (the upper middle of an even
+ * one), never at the top or the bottom (operator, 2026-11-12: "avoid making the
+ * model default the max or min level - if not sure pick the middle"). So a
+ * low/medium/high row starts at medium, and a row offering xhigh or max starts
+ * at high. Never invent a level a row does not advertise.
  *
  * `off` is an absence and `adaptive` is a delegation, so neither is a rung: a
  * row whose only levels are those has no floor and keeps whatever it declares.
@@ -542,7 +546,12 @@ export function platformEffortFloor(levels: readonly EffortLevel[]): EffortLevel
   if (ladder.length === 0) {
     return undefined;
   }
-  return ladder.includes("high") ? "high" : ladder[ladder.length - 1];
+  const highAt = ladder.indexOf("high");
+  if (highAt >= 0 && highAt < ladder.length - 1) {
+    return "high";
+  }
+  // The middle rung, the upper one of an even ladder, but never the top while there is more than one rung.
+  return ladder[ladder.length === 1 ? 0 : Math.min(Math.ceil((ladder.length - 1) / 2), ladder.length - 2)];
 }
 
 /** True when a row starts at or above the platform floor (or keeps adaptive). */
