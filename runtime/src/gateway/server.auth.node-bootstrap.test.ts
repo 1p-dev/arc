@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { WebSocket } from "ws";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
-import { getPairedDevice, type PairedDevice } from "../infra/device-pairing.js";
+import { getPairedDevice, isDeviceRevoked, type PairedDevice } from "../infra/device-pairing.js";
 import { resolvePairingPaths } from "../infra/pairing-files.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
 import { createPlayerOneAuthService, type PlayerOneAuthService } from "./player-one-auth-service.js";
@@ -281,6 +281,69 @@ describe("node-role bootstrap from a Player One login", () => {
     } finally {
       ws?.close();
       reconnected?.close();
+      started.ws.close();
+      await started.server.close();
+      started.envSnapshot.restore();
+    }
+  });
+
+  // Servers cloned from one image share /etc/machine-id, so two live
+  // computers can name one machine. A device connected right now is a clone,
+  // not a reinstall, and the automatic approval keeps its row; one whose
+  // device has gone is replaced as before (Sidekick plan, decided 2026-11-12).
+  test("keeps a connected clone's pairing when another server with its machine id signs in", async () => {
+    const service = await createAuthService();
+    const started = await startServerWithClient("secret");
+    const machineId = "c".repeat(64);
+    const sockets: WebSocket[] = [];
+
+    const signInServer = async (name: string) => {
+      const identityPath = identityPathFor(name);
+      const identity = loadOrCreateDeviceIdentity(identityPath);
+      const ws = await openWs(started.port);
+      sockets.push(ws);
+      const connected = await connectReq(ws, {
+        skipDefaultAuth: true,
+        bootstrapToken: (await service.issueBootstrapToken("node")) ?? "",
+        role: "node",
+        scopes: [],
+        commands: ["shell.run"],
+        client: { ...NODE_CLIENT, displayName: "web-01", platform: "linux", machineId },
+        deviceIdentityPath: identityPath,
+      });
+      expect(connected.ok, `${name} refused: ${connected.error?.message ?? "(no message)"}`).toBe(true);
+      return { ws, deviceId: identity.deviceId };
+    };
+
+    try {
+      const first = await signInServer("clone-first");
+      const second = await signInServer("clone-second");
+      expect(first.deviceId).not.toBe(second.deviceId);
+      await expect(getPairedDevice(first.deviceId)).resolves.not.toBeNull();
+      await expect(isDeviceRevoked(first.deviceId)).resolves.toBe(false);
+      expect(first.ws.readyState).toBe(WebSocket.OPEN);
+
+      // The first goes away, and a new key signs in from the same machine:
+      // that is a reinstall, and the row that went away is retired.
+      first.ws.close();
+      const deadline = Date.now() + 5_000;
+      // The gateway stamps the disconnect after it drops the socket from its
+      // connection table, so the stamp says the first is no longer connected.
+      while ((await getPairedDevice(first.deviceId))?.lastDisconnectedAtMs === undefined) {
+        expect(Date.now(), "the first clone's disconnect was never recorded").toBeLessThan(deadline);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      const reinstall = await signInServer("clone-reinstall");
+      await expect(getPairedDevice(first.deviceId)).resolves.toBeNull();
+      await expect(isDeviceRevoked(first.deviceId)).resolves.toBe(true);
+      // The second is still connected, so it is still a computer of its own.
+      await expect(getPairedDevice(second.deviceId)).resolves.not.toBeNull();
+      await expect(isDeviceRevoked(second.deviceId)).resolves.toBe(false);
+      await expect(getPairedDevice(reinstall.deviceId)).resolves.not.toBeNull();
+    } finally {
+      for (const socket of sockets) {
+        socket.close();
+      }
       started.ws.close();
       await started.server.close();
       started.envSnapshot.restore();

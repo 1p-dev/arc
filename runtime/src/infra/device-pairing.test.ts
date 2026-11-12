@@ -1084,6 +1084,59 @@ describe("approveDevicePairing replace", () => {
 
     await expect(getPendingDevicePairing(oldKnocking.request.requestId, baseDir)).resolves.toBeNull();
   });
+
+  // Servers cloned from one image share /etc/machine-id. The first clone is
+  // connected when the second signs in, and its key is alive: it is a second
+  // computer, not a reinstall's dead row (Sidekick plan, decided 2026-11-12).
+  test("never retires a row whose device is connected right now: that is a clone", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    const clone = await requestReinstall(baseDir);
+    expect(clone.request.sameMachineAs).toEqual(["old-device"]);
+
+    const approved = await approveDevicePairing(
+      clone.request.requestId,
+      { connectedDeviceIds: new Set(["old-device"]) },
+      baseDir,
+    );
+    expect(approved?.status === "approved" ? approved.replaced : ["unexpected"]).toEqual([]);
+
+    const list = await listDevicePairing(baseDir);
+    expect(list.paired.map((device) => device.deviceId).toSorted()).toEqual(["new-device", "old-device"]);
+    await expect(isDeviceRevoked("old-device", baseDir)).resolves.toBe(false);
+  });
+
+  test("still retires a row whose device is not connected, beside one that is", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    const live = await requestDevicePairing(
+      {
+        deviceId: "live-clone",
+        publicKey: "live-clone-public-key",
+        displayName: "web-01",
+        machineId: MACHINE_ID,
+        role: "node",
+        scopes: [],
+      },
+      baseDir,
+    );
+    await approveDevicePairing(live.request.requestId, { connectedDeviceIds: new Set(["old-device"]) }, baseDir);
+    const next = await requestReinstall(baseDir);
+    expect(next.request.sameMachineAs?.toSorted()).toEqual(["live-clone", "old-device"]);
+
+    // The old row's device went away; the live clone is connected.
+    const approved = await approveDevicePairing(
+      next.request.requestId,
+      { connectedDeviceIds: new Set(["live-clone", "some-browser"]) },
+      baseDir,
+    );
+    expect(approved?.status === "approved" ? approved.replaced : ["unexpected"]).toEqual(["old-device"]);
+
+    const list = await listDevicePairing(baseDir);
+    expect(list.paired.map((device) => device.deviceId).toSorted()).toEqual(["live-clone", "new-device"]);
+    await expect(isDeviceRevoked("old-device", baseDir)).resolves.toBe(true);
+    await expect(isDeviceRevoked("live-clone", baseDir)).resolves.toBe(false);
+  });
 });
 
 describe("forgetStaleDevices", () => {

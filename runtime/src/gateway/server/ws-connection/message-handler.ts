@@ -916,8 +916,12 @@ export function attachGatewayWsMessageHandler(params: {
             // proof of authorisation, so approve regardless of the merged flag.
             const autoApprove = pairing.request.silent === true || allowBootstrapAutoPair;
             if (autoApprove) {
-              const approved = await approveDevicePairing(pairing.request.requestId);
-              if (approved) {
+              // A device connected right now with the same machine id is a
+              // clone of one image, not a reinstall, so its row is kept.
+              const approved = await approveDevicePairing(pairing.request.requestId, {
+                connectedDeviceIds: context.listConnectedDeviceIds(),
+              });
+              if (approved?.status === "approved") {
                 logGateway.info(
                   `device pairing auto-approved device=${approved.device.deviceId} role=${approved.device.role ?? "unknown"}`,
                 );

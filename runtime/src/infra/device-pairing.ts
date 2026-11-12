@@ -832,10 +832,18 @@ export async function requestDevicePairing(
  * This changes what an APPROVAL does and nothing else. A machine id never
  * approves anything by itself: an operator still says yes to every request,
  * exactly as before.
+ *
+ * `connectedDeviceIds` names the devices with a live connection right now, and
+ * a replacement leaves their rows alone. A live device with the same machine
+ * id is not a reinstall's dead key but a second computer: servers cloned from
+ * one image share `/etc/machine-id`, and without this the second clone to sign
+ * in would revoke the first (Sidekick plan, decided 2026-11-12). The automatic
+ * approval passes it; a row whose device is not connected is replaced as before.
  */
 export type ApproveDevicePairingOptions = {
   callerScopes?: readonly string[];
   replace?: boolean;
+  connectedDeviceIds?: ReadonlySet<string>;
 };
 
 /**
@@ -855,12 +863,17 @@ function replaceSameMachineDevices(params: {
   state: DevicePairingStateFile;
   device: PairedDevice;
   targets: readonly string[];
+  connectedDeviceIds?: ReadonlySet<string>;
 }): { replaced: string[]; carriedLabel?: string } {
   const replaced: string[] = [];
   let carriedLabel: string | undefined;
   for (const candidate of params.targets) {
     const targetId = normalizeDeviceId(candidate);
     if (!targetId || targetId === normalizeDeviceId(params.device.deviceId)) {
+      continue;
+    }
+    if (params.connectedDeviceIds?.has(targetId)) {
+      // Connected right now, so its key is alive: a clone, not a reinstall.
       continue;
     }
     const target = params.state.pairedByDeviceId[targetId];
@@ -972,7 +985,12 @@ export async function approveDevicePairing(
     const { replaced, carriedLabel } =
       options?.replace === false || !pending.sameMachineAs?.length
         ? { replaced: [] as string[], carriedLabel: undefined }
-        : replaceSameMachineDevices({ state, device, targets: pending.sameMachineAs });
+        : replaceSameMachineDevices({
+            state,
+            device,
+            targets: pending.sameMachineAs,
+            connectedDeviceIds: options?.connectedDeviceIds,
+          });
     device.label ??= carriedLabel;
     state.pairedByDeviceId[device.deviceId] = device;
     await persistState(state, baseDir);
