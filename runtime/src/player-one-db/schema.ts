@@ -20,6 +20,7 @@ import {
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
 import { ensureLocksSchema } from "./locks-schema.js";
+import { ensureMachinesSchema } from "./machines-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareTables } from "./share-schema.js";
@@ -164,7 +165,13 @@ const TEAMS_SCHEMA_VERSION = AGENT_PROFILES_SCHEMA_VERSION + 1;
  * `locks-schema.ts`. A new table only. Chained after teams, never a literal.
  */
 const LOCKS_SCHEMA_VERSION = TEAMS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = LOCKS_SCHEMA_VERSION;
+/**
+ * Machines (private-repo/1p/plans/machines/PLAN.md): the `machines` table,
+ * owned by `ensureMachinesSchema` in `machines-schema.ts`. A new table only.
+ * Chained after locks, never a literal.
+ */
+const MACHINES_SCHEMA_VERSION = LOCKS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = MACHINES_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2571,6 +2578,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureAgentProfilesSchema(db);
   ensureTeamsSchema(db);
   ensureLocksSchema(db);
+  ensureMachinesSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);

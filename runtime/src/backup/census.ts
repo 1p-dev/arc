@@ -190,6 +190,12 @@ export const API_KEYS_CARRIED = `name <> '${HISTORY_READ_SERVICE_KEY_NAME.replac
 /** A2A peers a backup carries: the paired instances, never this instance's own identity row. */
 export const A2A_PEERS_CARRIED = "is_self = 0";
 
+/**
+ * Machines a backup carries: the servers reached over SSH, never the installation's own machine, whose
+ * record (what is installed, how much room) describes the source host and is wrong on the target.
+ */
+export const MACHINES_CARRIED = "kind <> 'local'";
+
 export const CENSUS: readonly CensusEntry[] = [
   // -------------------------------------------------------------------------
   // state/: the config file and its ring
@@ -440,6 +446,11 @@ export const CENSUS: readonly CensusEntry[] = [
     { secret: true },
   ),
   pathOwner("leave", "state", "sharing", "The sharing tree; its named entries are owned below."),
+  carry(
+    "state",
+    "machines",
+    "A known_hosts file for each server in the machines list, the host key its first connection recorded (accept-new); it travels with the table, so a restored server is still checked against the key already seen.",
+  ),
   pathOwner("leave", "state", "sharing/outbox", "Send snapshots, alive only for their transfer (D15)."),
   carry("state", "sharing/link-secret", "The secret every share link is derived from; travels with the identity.", {
     secret: true,
@@ -728,6 +739,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "locks",
     { owner: "leave" },
     "Claims on shared resources and their queues, in flight: they name the source's sessions and time out on their own.",
+  ),
+  table(
+    "1p.db",
+    "machines",
+    { owner: "instance", filter: MACHINES_CARRIED },
+    "The servers work can run on, with their address, the vault reference of their key, what was found installed and their notes. The installation's own machine does not travel: its record describes the source host. A key reference whose vault item did not travel names nothing on the target, and the machine fails to connect until the key is added there.",
   ),
   table("1p.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
   table("1p.db", "player_one_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
