@@ -1,6 +1,5 @@
 import type { Team, TeamMember } from "@/gateway/teamsApi";
-import { ENGRAM_AGENT_ID } from "@/lib/agent-detail-policy";
-import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
+import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import type { AgentEntry } from "@/monitors/agents";
 import { TEAM_LIMITS } from "./team-limits";
 

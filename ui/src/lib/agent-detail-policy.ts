@@ -1,8 +1,6 @@
 import { REMOTE_AGENT_CONTROL_REASON } from "@/lib/a2a-connections";
-import { isSystemAgent, PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
+import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { isRemoteAgentExecutionKind, type AgentExecutionKind } from "@/lib/agentExecutionKind";
-
-export const ENGRAM_AGENT_ID = "engram";
 
 /** Engram is coordinator-owned and cannot be selected as an ordinary chat target. */
 export function canChatWithAgent(agentId: string | null | undefined): agentId is string {
@@ -327,30 +325,31 @@ export type DangerousActions = {
 /**
  * What the agent page's Dangerous section offers this agent.
  *
- * A system agent is neither made the main agent nor deleted, and a sandboxed
- * agent is not made the main one (the main agent has to administer the others,
- * and a jailed agent cannot). The gateway refuses the same cases, so a missing
- * button is never a gap a script can walk through. The main agent is not
- * deleted either, and says so.
+ * The main agent says so first, whatever else is true of it. A system agent is
+ * neither made the main agent nor deleted, and a sandboxed agent is not made the
+ * main one (the main agent has to administer the others, and a jailed agent
+ * cannot). The gateway refuses the same cases, so a missing button is never a gap
+ * a script can walk through. A system agent is one of the fixed ids the gateway
+ * names, never one the System tag is found on: the tag also sits on agents the
+ * gateway deletes, and they keep their Delete button.
  */
 export function allowedDangerousActions(agent: {
   id: string;
-  tags?: readonly string[];
   sandbox?: boolean;
   isDefault?: boolean;
 }): DangerousActions {
-  if (isSystemAgent(agent.id, agent.tags ?? [])) {
-    return {
-      makeMain: false,
-      delete: false,
-      note: "This is a system agent. Player One relies on it, so it cannot be made the main agent or deleted.",
-    };
-  }
   if (agent.isDefault) {
     return {
       makeMain: false,
       delete: false,
       note: "This is the main agent. To make another agent the main one, open that agent's Advanced, Dangerous.",
+    };
+  }
+  if (isRequiredSystemAgentId(agent.id)) {
+    return {
+      makeMain: false,
+      delete: false,
+      note: "This is a system agent. Player One relies on it, so it cannot be made the main agent or deleted.",
     };
   }
   if (agent.sandbox) {

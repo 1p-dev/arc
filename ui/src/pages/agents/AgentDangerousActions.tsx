@@ -17,7 +17,7 @@ export function AgentDangerousActions({
   name,
   onDelete,
 }: {
-  agent: { id: string; tags?: readonly string[]; sandbox?: boolean; isDefault?: boolean };
+  agent: { id: string; sandbox?: boolean; isDefault?: boolean };
   name: string;
   onDelete: () => void;
 }) {
