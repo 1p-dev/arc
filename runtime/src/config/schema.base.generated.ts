@@ -12037,6 +12037,15 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          apiKeys: {
+            type: "object",
+            properties: {
+              seatKeys: {
+                type: "boolean",
+              },
+            },
+            additionalProperties: false,
+          },
           push: {
             type: "object",
             properties: {
@@ -13629,6 +13638,16 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Gateway HTTP API",
       help: "Gateway HTTP API configuration grouping endpoint toggles and transport-facing API exposure controls. Keep only required endpoints enabled to reduce attack surface.",
       tags: ["network"],
+    },
+    "gateway.apiKeys": {
+      label: "Gateway API Keys",
+      help: "API keys Player One makes itself rather than the operator on the API keys page.",
+      tags: ["security", "auth", "network"],
+    },
+    "gateway.apiKeys.seatKeys": {
+      label: "Agents May Make Seat Keys",
+      help: "Let agents have a key made for a seat they hold on a machine, so a coding harness there takes its inference from this installation's LLM endpoint without signing in on that machine (default: false). The key opens model calls only, lives in the vault, and stops working when its seat ends. Only the operator changes this; turning it off ends every seat key at once.",
+      tags: ["security", "auth", "network"],
     },
     "gateway.http.endpoints": {
       label: "Gateway HTTP Endpoints",

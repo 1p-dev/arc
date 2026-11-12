@@ -943,6 +943,12 @@ export const PlayerOneSchema = z
           })
           .strict()
           .optional(),
+        apiKeys: z
+          .object({
+            seatKeys: z.boolean().optional(),
+          })
+          .strict()
+          .optional(),
         push: z
           .object({
             apns: z

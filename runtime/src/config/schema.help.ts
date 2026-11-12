@@ -132,6 +132,9 @@ export const FIELD_HELP: Record<string, string> = {
     "Filesystem path to the TLS private key file used by the gateway when TLS is enabled. Keep this key file permission-restricted and rotate per your security policy.",
   "gateway.tls.caPath":
     "Optional CA bundle path for client verification or custom trust-chain requirements at the gateway edge. Use this when private PKI or custom certificate chains are part of deployment.",
+  "gateway.apiKeys": "API keys Player One makes itself rather than the operator on the API keys page.",
+  "gateway.apiKeys.seatKeys":
+    "Let agents have a key made for a seat they hold on a machine, so a coding harness there takes its inference from this installation's LLM endpoint without signing in on that machine (default: false). The key opens model calls only, lives in the vault, and stops working when its seat ends. Only the operator changes this; turning it off ends every seat key at once.",
   "gateway.http":
     "Gateway HTTP API configuration grouping endpoint toggles and transport-facing API exposure controls. Keep only required endpoints enabled to reduce attack surface.",
   "gateway.http.endpoints":

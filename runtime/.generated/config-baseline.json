@@ -40165,6 +40165,38 @@
       "hasChildren": false
     },
     {
+      "path": "gateway.apiKeys",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "auth",
+        "network",
+        "security"
+      ],
+      "label": "Gateway API Keys",
+      "help": "API keys Player One makes itself rather than the operator on the API keys page.",
+      "hasChildren": true
+    },
+    {
+      "path": "gateway.apiKeys.seatKeys",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "auth",
+        "network",
+        "security"
+      ],
+      "label": "Agents May Make Seat Keys",
+      "help": "Let agents have a key made for a seat they hold on a machine, so a coding harness there takes its inference from this installation's LLM endpoint without signing in on that machine (default: false). The key opens model calls only, lives in the vault, and stops working when its seat ends. Only the operator changes this; turning it off ends every seat key at once.",
+      "hasChildren": false
+    },
+    {
       "path": "gateway.auth",
       "kind": "core",
       "type": "object",

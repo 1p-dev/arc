@@ -104,6 +104,8 @@ export const FIELD_LABELS: Record<string, string> = {
   "gateway.tls.keyPath": "Gateway TLS Key Path",
   "gateway.tls.caPath": "Gateway TLS CA Path",
   "gateway.http": "Gateway HTTP API",
+  "gateway.apiKeys": "Gateway API Keys",
+  "gateway.apiKeys.seatKeys": "Agents May Make Seat Keys",
   "gateway.http.endpoints": "Gateway HTTP Endpoints",
   "gateway.http.securityHeaders": "Gateway HTTP Security Headers",
   "gateway.http.securityHeaders.strictTransportSecurity": "Strict Transport Security Header",

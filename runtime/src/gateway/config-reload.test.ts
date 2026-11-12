@@ -187,6 +187,12 @@ describe("buildGatewayReloadPlan", () => {
     expect(plan.hotReasons).toContain("gateway.channelHealthCheckMinutes");
   });
 
+  it("treats the seat-key switch as no-op: it is read on every request, so no restart cuts harnesses off", () => {
+    const plan = buildGatewayReloadPlan(["gateway.apiKeys.seatKeys"]);
+    expect(plan.restartGateway).toBe(false);
+    expect(plan.noopPaths).toContain("gateway.apiKeys.seatKeys");
+  });
+
   it("treats gateway.remote as no-op", () => {
     const plan = buildGatewayReloadPlan(["gateway.remote.url"]);
     expect(plan.restartGateway).toBe(false);
