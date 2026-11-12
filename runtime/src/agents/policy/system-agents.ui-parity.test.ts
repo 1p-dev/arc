@@ -1,10 +1,10 @@
 // The built-in system agents have two copies of their ids in packages with no
 // import path between them: the owner here, which the gateway refuses to delete
 // or make main by, and the UI's copy in ui/src/lib/agent-project-policy.ts, which
-// decides whether the agent page draws Make main agent and Delete. A UI list
+// decides whether the agent page draws Delete. A UI list
 // longer than this one hides Delete from an agent the gateway would delete (the
 // System tag sat on `main` and eight dev agents on mai when the page read the tag
-// instead); a shorter one draws buttons the gateway refuses. The UI module is
+// instead); a shorter one draws a button the gateway refuses. The UI module is
 // loaded by a computed path so the runtime's type-check never follows it out of
 // the package (TS6059).
 

@@ -780,7 +780,7 @@ function AgentDetailContent({
                   title="Dangerous"
                   description="Changes that reach past this agent, or that cannot be undone."
                 />
-                <AgentDangerousActions agent={agent} name={name} onDelete={() => setDeleteStep(1)} />
+                <AgentDangerousActions agent={agent} onDelete={() => setDeleteStep(1)} />
               </section>
             )}
           </>
