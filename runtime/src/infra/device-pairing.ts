@@ -837,24 +837,35 @@ export async function requestDevicePairing(
  * a replacement leaves their rows alone. A live device with the same machine
  * id is not a reinstall's dead key but a second computer: servers cloned from
  * one image share `/etc/machine-id`, and without this the second clone to sign
- * in would revoke the first (Sidekick plan, decided 2026-11-12). The automatic
- * approval passes it; a row whose device is not connected is replaced as before.
+ * in would revoke the first (Sidekick plan, decided 2026-11-12). Both the
+ * operator's approval and the automatic one pass it; a row whose device is not
+ * connected is replaced as before.
+ *
+ * `forgetReplaced` retires the rows a replacement removes by FORGETTING them
+ * instead of denylisting them. The operator's approval keeps the denylist: a
+ * person looked at the Devices page and said these keys are dead. The automatic
+ * approval has no one looking, and "not connected right now" is also a clone
+ * that is rebooting, so burning its device id would lock it out for good
+ * (`isDeviceRevoked` refuses it at every later sign-in). Forgotten, it signs in
+ * again and pairs afresh.
  */
 export type ApproveDevicePairingOptions = {
   callerScopes?: readonly string[];
   replace?: boolean;
   connectedDeviceIds?: ReadonlySet<string>;
+  forgetReplaced?: boolean;
 };
 
 /**
  * Retire the dead keys of the machine that just re-paired.
  *
  * Each target loses its row, its tokens (they live on the row), any pending
- * request it still has open, and joins the revocation denylist -- `revoke: true`,
- * because these are a computer's OLD keys after a reinstall: nothing can ever
- * legitimately present them again, and a still-open browser holding one must
- * not walk back in. That is the opposite of forgetting, which exists so a
- * LIVING computer can pair again under the identity it still has.
+ * request it still has open, and, unless `forget` is set, joins the revocation
+ * denylist -- `revoke: true`, because these are a computer's OLD keys after a
+ * reinstall: nothing can ever legitimately present them again, and a still-open
+ * browser holding one must not walk back in. That is the opposite of forgetting,
+ * which exists so a LIVING computer can pair again under the identity it still
+ * has.
  *
  * The reserved internal identity cannot appear here: it is stored with no
  * machine id at all, so nothing ever matches it as the same machine.
@@ -864,6 +875,7 @@ function replaceSameMachineDevices(params: {
   device: PairedDevice;
   targets: readonly string[];
   connectedDeviceIds?: ReadonlySet<string>;
+  forget?: boolean;
 }): { replaced: string[]; carriedLabel?: string } {
   const replaced: string[] = [];
   let carriedLabel: string | undefined;
@@ -889,7 +901,9 @@ function replaceSameMachineDevices(params: {
         delete params.state.pendingById[pendingId];
       }
     }
-    params.state.revokedDeviceIds.add(targetId);
+    if (!params.forget) {
+      params.state.revokedDeviceIds.add(targetId);
+    }
     replaced.push(targetId);
   }
   return { replaced, carriedLabel };
@@ -990,6 +1004,7 @@ export async function approveDevicePairing(
             device,
             targets: pending.sameMachineAs,
             connectedDeviceIds: options?.connectedDeviceIds,
+            forget: options?.forgetReplaced === true,
           });
     device.label ??= carriedLabel;
     state.pairedByDeviceId[device.deviceId] = device;

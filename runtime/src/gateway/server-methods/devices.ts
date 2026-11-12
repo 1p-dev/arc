@@ -22,7 +22,7 @@ import {
 import { normalizeDeviceAuthScopes } from "../../shared/device-auth.js";
 import { findClashingDeviceNames, resolveShownDeviceName } from "../../shared/device-name.js";
 import { resolveMissingRequestedScope } from "../../shared/operator-scope-compat.js";
-import { peekProcessPlayerOneAuthService } from "../player-one-auth-process.js";
+import { revokeCompanionKeysForRemovedDevice } from "../device-companion-keys.js";
 import {
   ErrorCodes,
   errorShape,
@@ -117,21 +117,6 @@ function buildShownNameIndex(paired: readonly PairedDevice[], reservedDeviceId: 
   return names;
 }
 
-/**
- * Drop the renewal authority a device holds, and say how many keys went.
- *
- * A companion that signed in through the browser keeps a persisted renewal key
- * (`infra/companion-keys.ts`) so its chat windows can mint a bootstrap token
- * long after the ten-minute one from sign-in expired. Every path that takes a
- * device away has to take that key with it, or a removed computer keeps the
- * authority to hand itself a fresh connection. The peek never constructs an
- * auth service: when this process has not started one there is no store to
- * clear either.
- */
-async function revokeCompanionKeysForRemovedDevice(deviceId: string): Promise<number> {
-  return (await peekProcessPlayerOneAuthService()?.revokeCompanionKeysForDevice(deviceId)) ?? 0;
-}
-
 function logDeviceTokenRotationDenied(params: {
   log: { warn: (message: string) => void };
   deviceId: string;
@@ -210,7 +195,14 @@ export const deviceHandlers: GatewayRequestHandlers = {
     }
     const { requestId, replace } = params as { requestId: string; replace?: boolean };
     const callerScopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
-    const approved = await approveDevicePairing(requestId, { callerScopes, replace });
+    // A device connected right now is a second computer, not a reinstall's dead
+    // key, so the row it holds is kept whoever says yes (Sidekick plan, decided
+    // 2026-11-12). The operator's approval still revokes what it does retire.
+    const approved = await approveDevicePairing(requestId, {
+      callerScopes,
+      replace,
+      connectedDeviceIds: context.listConnectedDeviceIds(),
+    });
     if (!approved) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown requestId"));
       return;

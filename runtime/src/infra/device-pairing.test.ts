@@ -1137,6 +1137,53 @@ describe("approveDevicePairing replace", () => {
     await expect(isDeviceRevoked("old-device", baseDir)).resolves.toBe(true);
     await expect(isDeviceRevoked("live-clone", baseDir)).resolves.toBe(false);
   });
+
+  // The automatic approval has no one looking at the Devices page, and a row
+  // that is not connected may be a clone that is only rebooting. Denylisting it
+  // would refuse its device id at every later sign-in, for good (Sidekick plan,
+  // security review 2026-11-12, finding 3).
+  test("retires a replaced row without denylisting it, so its device can pair again", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    const next = await requestReinstall(baseDir);
+
+    const approved = await approveDevicePairing(next.request.requestId, { forgetReplaced: true }, baseDir);
+    expect(approved?.status === "approved" ? approved.replaced : ["unexpected"]).toEqual(["old-device"]);
+    const list = await listDevicePairing(baseDir);
+    expect(list.paired.map((device) => device.deviceId)).toEqual(["new-device"]);
+    await expect(isDeviceRevoked("old-device", baseDir)).resolves.toBe(false);
+
+    // It knocks again, is flagged as the same machine as the one that is now
+    // connected, and is approved beside it.
+    const again = await requestDevicePairing(
+      {
+        deviceId: "old-device",
+        publicKey: "old-public-key",
+        displayName: "host.example.com",
+        machineId: MACHINE_ID,
+        role: "node",
+        scopes: [],
+      },
+      baseDir,
+    );
+    const repaired = await approveDevicePairing(
+      again.request.requestId,
+      { forgetReplaced: true, connectedDeviceIds: new Set(["new-device"]) },
+      baseDir,
+    );
+    expect(repaired?.status).toBe("approved");
+    const relisted = await listDevicePairing(baseDir);
+    expect(relisted.paired.map((device) => device.deviceId).toSorted()).toEqual(["new-device", "old-device"]);
+  });
+
+  test("keeps denylisting what an approval without it replaces", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    const next = await requestReinstall(baseDir);
+
+    await approveDevicePairing(next.request.requestId, {}, baseDir);
+    await expect(isDeviceRevoked("old-device", baseDir)).resolves.toBe(true);
+  });
 });
 
 describe("forgetStaleDevices", () => {

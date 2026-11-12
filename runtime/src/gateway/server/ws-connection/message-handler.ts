@@ -41,6 +41,7 @@ import {
   mintCanvasCapabilityToken,
 } from "../../canvas-capability.js";
 import { normalizeDeviceMetadataForAuth } from "../../device-auth.js";
+import { revokeCompanionKeysForRemovedDevice } from "../../device-companion-keys.js";
 import { normalizeDeviceHardware, normalizeDeviceMachineId } from "../../device-metadata-normalization.js";
 import {
   authenticateLocalRuntimeGatewayCapability,
@@ -917,14 +918,29 @@ export function attachGatewayWsMessageHandler(params: {
             const autoApprove = pairing.request.silent === true || allowBootstrapAutoPair;
             if (autoApprove) {
               // A device connected right now with the same machine id is a
-              // clone of one image, not a reinstall, so its row is kept.
+              // clone of one image, not a reinstall, so its row is kept. One
+              // that is not connected may be a clone that is rebooting, and no
+              // one is looking at the Devices page, so what is retired is
+              // forgotten rather than denylisted and can pair again.
               const approved = await approveDevicePairing(pairing.request.requestId, {
                 connectedDeviceIds: context.listConnectedDeviceIds(),
+                forgetReplaced: true,
               });
               if (approved?.status === "approved") {
                 logGateway.info(
                   `device pairing auto-approved device=${approved.device.deviceId} role=${approved.device.role ?? "unknown"}`,
                 );
+                // The clean-up the operator's approval does (`device.pair.approve`):
+                // a retired row keeps no renewal key to hand itself a fresh
+                // connection, and no socket.
+                for (const replacedDeviceId of approved.replaced) {
+                  const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(replacedDeviceId);
+                  logGateway.info(
+                    `device pairing replaced device=${replacedDeviceId} by=${approved.device.deviceId} ` +
+                      `revoked=no companionKeys=${companionKeysRemoved}`,
+                  );
+                  context.closeDeviceConnections(replacedDeviceId, 1008, "device replaced");
+                }
                 context.broadcast(
                   "device.pair.resolved",
                   {
