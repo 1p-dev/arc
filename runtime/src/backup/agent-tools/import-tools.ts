@@ -295,6 +295,10 @@ export function createImportApplyTool(ctx: ImportToolContext): AnyAgentTool {
         sessionKey: ctx.sessionKey,
         expected: card,
         sameSession: (a, b) => runtime.canonicalSessionKey(a) === runtime.canonicalSessionKey(b),
+        normalize: (components) => {
+          const result = runtime.validateCardStructure({ components });
+          return result.ok ? result.card.components : null;
+        },
       });
       if (!check.ok) {
         return errorResult({

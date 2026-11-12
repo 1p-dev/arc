@@ -6,7 +6,10 @@
 // operator's answer, never the model's word that they agreed. The second
 // `import_apply` call names the card, and the apply goes ahead only when the
 // stored card is the one handed out, word for word, for this import and this
-// exact plan, in this chat, answered with its one final action.
+// exact plan, in this chat, answered with its one final action. "Word for
+// word" is in the form `ui_show` stores, which is the card catalogue's
+// normalised one (a Button's `label` becomes a `child` Text): the expected
+// card is put through the same normalisation before the two are compared.
 //
 // The words are the tool's, written from the plan: which kinds of thing are
 // added and replaced, and whether secrets come with them. An agent that wrote
@@ -111,6 +114,15 @@ export function importConfirmCard(facts: ImportConfirmFacts): ImportConfirmCard 
   };
 }
 
+/**
+ * The card catalogue's normalisation of a component list, as `ui_show` stores it
+ * (`validateCardStructure`), or null when the list does not validate. Injected:
+ * the catalogue is a large module the tools' eager half does not load.
+ */
+export type NormalizeCardComponents = (
+  components: ReadonlyArray<Record<string, unknown>>,
+) => ReadonlyArray<Record<string, unknown>> | null;
+
 export type ImportConfirmCheck =
   | { ok: true }
   | {
@@ -126,6 +138,7 @@ function shape(components: ReadonlyArray<Record<string, unknown>>): string {
         id: component.id,
         component: component.component,
         children: component.children ?? null,
+        child: component.child ?? null,
         action: component.action ?? null,
         label: component.label ?? null,
         text: component.text ?? null,
@@ -139,6 +152,7 @@ export function checkImportConfirmation(params: {
   sessionKey: string;
   expected: ImportConfirmCard;
   sameSession: (a: string, b: string) => boolean;
+  normalize: NormalizeCardComponents;
 }): ImportConfirmCheck {
   const { card, expected } = params;
   if (!card) {
@@ -148,11 +162,13 @@ export function checkImportConfirmation(params: {
     return { ok: false, reason: "other_chat" };
   }
   const finalActions = [...card.finalActions].toSorted();
+  const shown = params.normalize(expected.components);
   if (
+    !shown ||
     card.title !== expected.title ||
     (card.summary ?? "") !== expected.summary ||
     JSON.stringify(finalActions) !== JSON.stringify(expected.finalActions) ||
-    shape(card.spec.components) !== shape(expected.components)
+    shape(card.spec.components) !== shape(shown)
   ) {
     return { ok: false, reason: "not_this_card" };
   }

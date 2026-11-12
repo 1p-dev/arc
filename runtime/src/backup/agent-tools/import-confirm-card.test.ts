@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
 import type { CardRecord } from "../../ui-cards/types.js";
 import {
   checkImportConfirmation,
@@ -17,6 +18,22 @@ const expected = importConfirmCard({
   includesSecrets: false,
 });
 
+type Components = CardRecord["spec"]["components"];
+
+/** The catalogue's own normalisation, the form `ui_show` stores a card in (the live check of 2026-11-12). */
+function normalize(components: ReadonlyArray<Record<string, unknown>>): Components | null {
+  const result = validateCardStructure({ components });
+  return result.ok ? result.card.components : null;
+}
+
+function asShown(components: ReadonlyArray<Record<string, unknown>>): Components {
+  const shown = normalize(components);
+  if (!shown) {
+    throw new Error("the card does not validate");
+  }
+  return shown;
+}
+
 function stored(overrides: Partial<CardRecord> = {}): CardRecord {
   return {
     version: "v0.9.1",
@@ -26,9 +43,7 @@ function stored(overrides: Partial<CardRecord> = {}): CardRecord {
     projectId: null,
     title: expected.title,
     summary: expected.summary,
-    spec: {
-      components: expected.components.map((component) => ({ ...component })) as CardRecord["spec"]["components"],
-    },
+    spec: { components: asShown(expected.components) },
     data: { ...expected.data },
     finalActions: [...expected.finalActions],
     wait: true,
@@ -47,7 +62,7 @@ function stored(overrides: Partial<CardRecord> = {}): CardRecord {
 }
 
 function check(card: CardRecord | null, sessionKey = SESSION) {
-  return checkImportConfirmation({ card, sessionKey, expected, sameSession: (a, b) => a === b });
+  return checkImportConfirmation({ card, sessionKey, expected, sameSession: (a, b) => a === b, normalize });
 }
 
 describe("importConfirmCard", () => {
@@ -95,17 +110,54 @@ describe("checkImportConfirmation", () => {
     expect(check(stored())).toEqual({ ok: true });
   });
 
+  it("confirms the card in the form ui_show stores it, with the Button's label compiled into a child Text", () => {
+    const components = stored().spec.components;
+    expect(components.find((component) => component.id === "confirm")).toMatchObject({ child: "confirm__label" });
+    expect(components.find((component) => component.id === "confirm")).not.toHaveProperty("label");
+    expect(components.find((component) => component.id === "confirm__label")).toMatchObject({
+      component: "Text",
+      text: "Import",
+    });
+    expect(check(stored())).toEqual({ ok: true });
+  });
+
+  it("refuses when the expected card cannot be normalised, rather than comparing it raw", () => {
+    const card = stored();
+    const refuse = checkImportConfirmation({
+      card,
+      sessionKey: SESSION,
+      expected,
+      sameSession: (a, b) => a === b,
+      normalize: () => null,
+    });
+    expect(refuse).toEqual({ ok: false, reason: "not_this_card" });
+  });
+
   it("refuses a card whose words were changed, so a press means what the operator read", () => {
     expect(check(stored({ title: "Allow notifications?" }))).toEqual({ ok: false, reason: "not_this_card" });
     expect(check(stored({ summary: "Turns on notifications." }))).toEqual({ ok: false, reason: "not_this_card" });
     const relabelled = stored({
       spec: {
-        components: expected.components.map((component) =>
-          component.id === "confirm" ? { ...component, label: "OK" } : { ...component },
-        ) as CardRecord["spec"]["components"],
+        components: asShown(
+          expected.components.map((component) =>
+            component.id === "confirm" ? { ...component, label: "OK" } : { ...component },
+          ),
+        ),
       },
     });
     expect(check(relabelled)).toEqual({ ok: false, reason: "not_this_card" });
+    // The Button pointed at another Text than its own label.
+    const repointed = stored({
+      spec: {
+        components: [
+          ...stored().spec.components.map((component) =>
+            component.id === "confirm" ? { ...component, child: "other" } : component,
+          ),
+          { id: "other", component: "Text", text: "See the weather" },
+        ],
+      },
+    });
+    expect(check(repointed)).toEqual({ ok: false, reason: "not_this_card" });
   });
 
   it("refuses a card it does not know", () => {
@@ -144,15 +196,17 @@ describe("checkImportConfirmation", () => {
   it("refuses a card whose controls were changed, so a press elsewhere cannot stand for Import", () => {
     const rewired = stored({
       spec: {
-        components: [
-          ...(expected.components as CardRecord["spec"]["components"]),
+        components: asShown([
+          ...expected.components.map((component) =>
+            component.id === "actions" ? { ...component, children: ["confirm", "decoy"] } : component,
+          ),
           {
             id: "decoy",
             component: "Button",
             label: "See the weather",
             action: { event: { name: IMPORT_CONFIRM_ACTION } },
           },
-        ],
+        ]),
       },
     });
     expect(check(rewired)).toEqual({ ok: false, reason: "not_this_card" });
