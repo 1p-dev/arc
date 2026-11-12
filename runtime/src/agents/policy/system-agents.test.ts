@@ -15,6 +15,7 @@ import {
   PASSTHROUGH_OPERATOR_SCOPE,
   REQUIRED_SYSTEM_AGENT_IDS,
   SYSTEM_AGENT_TAG,
+  systemAgentRefusal,
 } from "./system-agents.js";
 
 describe("the reserved tag and ids", () => {
@@ -124,5 +125,27 @@ describe("isOperatorPassthroughSessionKey", () => {
     expect(isOperatorPassthroughSessionKey(" agent:passthrough:aa:x")).toBe(false);
     expect(isOperatorPassthroughSessionKey("passthrough:aa:x")).toBe(false);
     expect(isOperatorPassthroughSessionKey("")).toBe(false);
+  });
+});
+
+describe("systemAgentRefusal", () => {
+  it("refuses every built-in system agent, in the one code, for deleting and for making it the main agent", () => {
+    for (const agentId of REQUIRED_SYSTEM_AGENT_IDS) {
+      expect(systemAgentRefusal(agentId, "delete"), agentId).toEqual({
+        error: "protected_system_agent",
+        message: `'${agentId}' is a system agent. The platform relies on it, so it cannot be deleted.`,
+      });
+      expect(systemAgentRefusal(agentId, "make_main"), agentId).toEqual({
+        error: "protected_system_agent",
+        message: `'${agentId}' is a system agent. The platform relies on it, so it cannot be made the main agent.`,
+      });
+    }
+  });
+
+  it("says nothing about any other agent, the generic worker and main included", () => {
+    for (const agentId of ["main", "general", "writer", "system-notes", "Passthrough"]) {
+      expect(systemAgentRefusal(agentId, "delete"), agentId).toBeNull();
+      expect(systemAgentRefusal(agentId, "make_main"), agentId).toBeNull();
+    }
   });
 });

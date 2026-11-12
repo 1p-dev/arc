@@ -1,5 +1,5 @@
 import { REMOTE_AGENT_CONTROL_REASON } from "@/lib/a2a-connections";
-import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
+import { isSystemAgent, PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { isRemoteAgentExecutionKind, type AgentExecutionKind } from "@/lib/agentExecutionKind";
 
 export const ENGRAM_AGENT_ID = "engram";
@@ -315,4 +315,50 @@ const ORDINARY_ACCESS: AgentDetailAccess = {
 /** Engram exposes static identity and Model Routing as its sole control. */
 export function agentDetailAccess(agentId: string | undefined): AgentDetailAccess {
   return agentId === ENGRAM_AGENT_ID ? ENGRAM_ACCESS : ORDINARY_ACCESS;
+}
+
+export type DangerousActions = {
+  makeMain: boolean;
+  delete: boolean;
+  /** One line for why an action is not offered, or null when both are. */
+  note: string | null;
+};
+
+/**
+ * What the agent page's Dangerous section offers this agent.
+ *
+ * A system agent is neither made the main agent nor deleted, and a sandboxed
+ * agent is not made the main one (the main agent has to administer the others,
+ * and a jailed agent cannot). The gateway refuses the same cases, so a missing
+ * button is never a gap a script can walk through. The main agent is not
+ * deleted either, and says so.
+ */
+export function allowedDangerousActions(agent: {
+  id: string;
+  tags?: readonly string[];
+  sandbox?: boolean;
+  isDefault?: boolean;
+}): DangerousActions {
+  if (isSystemAgent(agent.id, agent.tags ?? [])) {
+    return {
+      makeMain: false,
+      delete: false,
+      note: "This is a system agent. Player One relies on it, so it cannot be made the main agent or deleted.",
+    };
+  }
+  if (agent.isDefault) {
+    return {
+      makeMain: false,
+      delete: false,
+      note: "This is the main agent. To make another agent the main one, open that agent's Advanced, Dangerous.",
+    };
+  }
+  if (agent.sandbox) {
+    return {
+      makeMain: false,
+      delete: true,
+      note: "A sandboxed agent cannot be the main agent, because the main agent has to manage the others and a sandboxed one is locked out of that.",
+    };
+  }
+  return { makeMain: true, delete: true, note: null };
 }

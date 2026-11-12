@@ -151,3 +151,16 @@ export function describeDefaultAgentSandboxRefusal(params: {
     `or set ${params.configPath}.mode="off".`
   );
 }
+
+/**
+ * Why a SANDBOXED agent may not be made the main agent: the rule above, said
+ * to the one asking for the other half of it. Same reason, same way out.
+ */
+export function describeSandboxedAgentMainRefusal(agentId: string): string {
+  return (
+    `'${agentId}' is sandboxed, so it cannot be made the main agent. ` +
+    "The main agent has to be an un-jailed owner: only it can administer the other agents, and a jailed " +
+    "agent cannot reach the operator tools that do. " +
+    "Keep it for the public-facing role and make another agent the main one, or turn its sandbox off first."
+  );
+}

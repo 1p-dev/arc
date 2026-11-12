@@ -43,10 +43,11 @@ import {
 } from "../../update-gate/index.js";
 import { agentNameFrom, isImportedAgentEntry } from "../agent-name.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
-import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import { ENGRAM_AGENT_ID, systemAgentRefusal } from "../policy/system-agents.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {
   describeDefaultAgentSandboxRefusal,
+  describeSandboxedAgentMainRefusal,
   describeUnusableSandboxBackend,
   isSandboxEnabled,
   resolveSandboxBackendId,
@@ -805,7 +806,11 @@ function resolveSandboxWriteForAgent(
   safeUpdates: Record<string, any>,
 ): { ok: true; recordBackend?: string } | { ok: false; message: string } {
   const touchesSandbox = Object.keys(safeUpdates).some((key) => key === "sandbox" || key.startsWith("sandbox."));
-  if (!touchesSandbox) {
+  // Making an agent the main one is the same rule as jailing the main one
+  // (#717), seen from the other side, so it is judged here, on the sandbox the
+  // agent will have once the update lands.
+  const makesMain = safeUpdates.default === true;
+  if (!touchesSandbox && !makesMain) {
     return { ok: true };
   }
   // The entry as it will be once these updates land.
@@ -827,6 +832,9 @@ function resolveSandboxWriteForAgent(
       ok: false,
       message: describeDefaultAgentSandboxRefusal({ sandbox, agentId, configPath: "sandbox" }) ?? "",
     };
+  }
+  if (makesMain) {
+    return { ok: false, message: describeSandboxedAgentMainRefusal(agentId) };
   }
   const message = describeUnusableSandboxBackend({
     sandbox,
@@ -971,6 +979,12 @@ export function applyAgentOp(
     } else {
       rejected.push(key);
     }
+  }
+  // `default: true` is how an agent is made the main one, and a system agent
+  // never is. (A sandboxed one is refused below, with the sandbox rules.)
+  const systemRefusal = safeUpdates.default === true ? systemAgentRefusal(agentId, "make_main") : null;
+  if (systemRefusal) {
+    return { ok: false, ...systemRefusal };
   }
   const sandboxWrite = resolveSandboxWriteForAgent(config, agentId, agent, safeUpdates);
   if (!sandboxWrite.ok) {

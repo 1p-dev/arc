@@ -6,6 +6,7 @@ import { describeRemovalFailures, removeAgentRecord } from "../../agents/agent-r
 import { settleNewAgentRecord } from "../../agents/agent-record/settle.js";
 import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
+import { systemAgentRefusal } from "../../agents/policy/system-agents.js";
 import { trashAgentData } from "../../agents/registry/trash-agent-data.js";
 import {
   DEFAULT_AGENTS_FILENAME,
@@ -831,8 +832,17 @@ export const agentsHandlers: GatewayRequestHandlers = {
     }
 
     const agentId = normalizeAgentId(params.agentId ?? "");
-    if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
+    if (agentId === DEFAULT_AGENT_ID) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `"${agentId}" cannot be deleted`));
+      return;
+    }
+    const systemRefusal = systemAgentRefusal(agentId, "delete");
+    if (systemRefusal) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, systemRefusal.message, { details: { code: systemRefusal.error } }),
+      );
       return;
     }
 

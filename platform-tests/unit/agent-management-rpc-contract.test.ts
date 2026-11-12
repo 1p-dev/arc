@@ -146,6 +146,22 @@ describe("the Engram protection, which three handlers share", () => {
     expect(result.body).toMatchObject({ error: "protected_system_agent" });
     expect(rpc.teardown).not.toHaveBeenCalled();
   });
+
+  it("refuses to delete any system agent, and never reaches the teardown", async () => {
+    // Registered, so the refusal is the system rule and not "not found".
+    writeConfig({
+      agents: {
+        list: [{ id: "main" }, { id: "passthrough" }, { id: "coordinator" }, { id: "flowdown-compiler" }],
+        default: "main",
+      },
+    });
+    for (const agentId of ["passthrough", "coordinator", "flowdown-compiler"]) {
+      const result = await call("agent.delete", { agentId });
+      expect(result.ok, agentId).toBe(false);
+      expect(result.body, agentId).toMatchObject({ error: "protected_system_agent" });
+    }
+    expect(rpc.teardown).not.toHaveBeenCalled();
+  });
 });
 
 describe("agent.delete's guards", () => {

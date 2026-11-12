@@ -27,6 +27,7 @@ import { parseAgentIdFromKey } from "../../sessions/session-files.js";
 import { seedAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
+import { systemAgentRefusal } from "../policy/system-agents.js";
 import { flowEditorSessions } from "../session-directives/flow-editor.js";
 import { forgeActiveSessions } from "../session-directives/forge.js";
 import { refreshSkillIndex } from "../skills/sync.js";
@@ -691,11 +692,9 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       respond(false, { error: "missing agentId" });
       return;
     }
-    if (agentId === "engram") {
-      respond(false, {
-        error: "protected_system_agent",
-        message: "Engram is a reserved system agent and cannot be deleted.",
-      });
+    const systemRefusal = systemAgentRefusal(agentId, "delete");
+    if (systemRefusal) {
+      respond(false, systemRefusal);
       return;
     }
 

@@ -28,7 +28,9 @@ The tool does the full registration teardown (config entry + a deletion tombston
    operator's call. Memory systems keep working standalone; reassign
    their access via the Memories page if another agent should own them.
 
-Refused: `main`, the default agent, and core-provisioned agents (boot
+Refused: `main`, the default agent, the system agents (`passthrough`,
+`coordinator`, `flowdown-compiler`, `engram`; the code is
+`protected_system_agent`), and the other core-provisioned agents (boot
 re-creates those -- disable or repurpose them instead).
 
 **Confirming a sandbox deprovision.** `agent_delete` reports its

@@ -1,11 +1,11 @@
 import { resolveAgentDir, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
+import { systemAgentRefusal } from "../agents/policy/system-agents.js";
 import { trashAgentData } from "../agents/registry/trash-agent-data.js";
 import { playerOneStatePath } from "../canon/paths.js";
 import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import { resolveSessionTranscriptsDirForAgent } from "../config/sessions.js";
 import { formatErrorMessage } from "../infra/errors.js";
-import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
@@ -76,8 +76,10 @@ export async function agentsDeleteCommand(
   if (agentId !== input) {
     runtime.log(`Normalized agent id to "${agentId}".`);
   }
-  if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
-    runtime.error(`"${agentId}" cannot be deleted.`);
+  const refusal =
+    agentId === DEFAULT_AGENT_ID ? `"${agentId}" cannot be deleted.` : systemAgentRefusal(agentId, "delete")?.message;
+  if (refusal) {
+    runtime.error(refusal);
     runtime.exit(1);
     return;
   }

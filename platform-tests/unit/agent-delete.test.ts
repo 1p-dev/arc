@@ -1032,14 +1032,21 @@ describe("agent_delete confirm lock", () => {
     );
   });
 
-  it("refuses main, core agents, and the default agent even with confirm", async () => {
+  it("refuses main, system agents, core agents, and the default agent even with confirm", async () => {
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const tool = createAgentDeleteTool();
 
     const main = parse(await tool.execute("t", { agentId: "main", confirm: "main" }));
     expect(main.error).toBe("protected_agent");
 
-    const core = parse(await tool.execute("t", { agentId: "coordinator", confirm: "coordinator" }));
+    // The system agents answer in the one code every delete path uses.
+    for (const agentId of ["coordinator", "passthrough", "flowdown-compiler", "engram"]) {
+      const system = parse(await tool.execute("t", { agentId, confirm: agentId }));
+      expect(system.error, agentId).toBe("protected_system_agent");
+    }
+
+    // The generic worker is core-provisioned but not a system agent.
+    const core = parse(await tool.execute("t", { agentId: "general", confirm: "general" }));
     expect(core.error).toBe("core_agent");
 
     const file = writeAgentFile("scratch-default", { default: true });

@@ -1,5 +1,5 @@
 import { Link as RouterLink, useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { Pencil, X, Loader2, ChevronLeft, ChevronRight, FolderOpen, FolderPlus, Upload, Trash2, AlertTriangle } from "lucide-react";
+import { Pencil, X, Loader2, ChevronLeft, ChevronRight, FolderOpen, FolderPlus, Upload, AlertTriangle } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
@@ -62,7 +62,7 @@ import { AgentStrengthsEditor } from "./agents/AgentStrengthsEditor";
 import { AgentSkillsImport, type PendingSession } from "./agents/AgentSkillsImport";
 import { useAgentPageTabs } from "./agents/use-agent-page-tabs";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
-import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -78,6 +78,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { AgentIdentity } from "./agents/AgentIdentity";
 import { AgentDeleteDialog } from "./agents/AgentDeleteDialog";
+import { AgentDangerousActions } from "./agents/AgentDangerousActions";
 import {
   AGENT_PAGE_TABS,
   INFO_FILES,
@@ -779,53 +780,7 @@ function AgentDetailContent({
                   title="Dangerous"
                   description="Changes that reach past this agent, or that cannot be undone."
                 />
-                {agent && !agent.isDefault && (
-                  <section aria-labelledby="agent-make-main-heading" className="space-y-1">
-                    <h3 id="agent-make-main-heading" className="text-base font-semibold text-foreground">Make main agent</h3>
-                    <p className="max-w-2xl pb-2 text-sm text-muted-foreground">
-                      Sends the main chat, and messages that name no agent, to this agent. Useful for a coordinator that hands work to other agents. There is one main agent at a time.
-                    </p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-8 text-xs"
-                      onClick={async () => {
-                        try {
-                          const res = await gw.request("agent.setDefault", { agentId });
-                          if (res.ok) {
-                            toast.success(`${name} is now the main agent.`);
-                          } else {
-                            toast.error(res.error?.message || (res.payload as { message?: string })?.message || "Failed to set the main agent.");
-                          }
-                        } catch (err) {
-                          toast.error(err instanceof Error ? err.message : "Failed to set the main agent.");
-                        }
-                      }}
-                    >
-                      Make {name} the main agent
-                    </Button>
-                  </section>
-                )}
-
-                {agent && !agent.isDefault ? (
-                  <Notice tone="danger" accent>
-                    <AlertTriangle aria-hidden="true" />
-                    <NoticeTitle><h3>Danger zone</h3></NoticeTitle>
-                    <NoticeText>
-                      Permanently delete this agent, its workspaces, sessions, Fold project, and connected cloud storage. This action cannot be undone.
-                    </NoticeText>
-                    <div className="mt-3">
-                      <Button type="button" variant="destructive" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setDeleteStep(1)}>
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Delete this agent
-                      </Button>
-                    </div>
-                  </Notice>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    This is the main agent. To make another agent the main one, open that agent&apos;s Advanced, Dangerous.
-                  </p>
-                )}
+                <AgentDangerousActions agent={agent} name={name} onDelete={() => setDeleteStep(1)} />
               </section>
             )}
           </>

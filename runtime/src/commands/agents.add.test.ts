@@ -60,6 +60,14 @@ import { WizardCancelledError } from "../wizard/prompts.js";
 import { agentsAddCommand, agentsDeleteCommand } from "./agents.js";
 
 const runtime = createTestRuntime();
+// A delete that gets past its refusals must not reach a gateway running on this
+// machine: one is "there, and not answering", so the command stops and deletes nothing.
+const NO_GATEWAY = {
+  askGateway: async () => {
+    throw new Error("no gateway in this test");
+  },
+  gatewayListener: async () => ({ at: "nowhere", listens: true }),
+};
 
 describe("agents add command", () => {
   beforeEach(() => {
@@ -114,10 +122,32 @@ describe("agents add command", () => {
       config: { agents: { list: [{ id: "engram", workspace: "/tmp/engram" }] } },
     });
 
-    await agentsDeleteCommand({ id: "engram", force: true }, runtime);
+    await agentsDeleteCommand({ id: "engram", force: true }, runtime, NO_GATEWAY);
 
-    expect(runtime.error).toHaveBeenCalledWith('"engram" cannot be deleted.');
+    expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("'engram' is a system agent"));
     expect(runtime.exit).toHaveBeenCalledWith(1);
+    expect(writeConfigFileMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to delete a system agent, spelled the way it is registered or not", async () => {
+    for (const [asked, id] of [
+      ["passthrough", "passthrough"],
+      ["coordinator", "coordinator"],
+      ["flowdown-compiler", "flowdown-compiler"],
+      ["Coordinator", "coordinator"],
+    ] as const) {
+      runtime.error.mockClear();
+      runtime.exit.mockClear();
+      readConfigFileSnapshotMock.mockResolvedValue({
+        ...baseConfigSnapshot,
+        config: { agents: { list: [{ id, workspace: `/tmp/${id}` }] } },
+      });
+
+      await agentsDeleteCommand({ id: asked, force: true }, runtime, NO_GATEWAY);
+
+      expect(runtime.error, asked).toHaveBeenCalledWith(expect.stringContaining(`'${id}' is a system agent`));
+      expect(runtime.exit, asked).toHaveBeenCalledWith(1);
+    }
     expect(writeConfigFileMock).not.toHaveBeenCalled();
   });
 

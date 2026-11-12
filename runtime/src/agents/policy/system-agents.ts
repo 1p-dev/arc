@@ -20,6 +20,33 @@ export function isRequiredSystemAgentId(agentId: string): boolean {
   return REQUIRED_SYSTEM_AGENT_IDS.includes(agentId as (typeof REQUIRED_SYSTEM_AGENT_IDS)[number]);
 }
 
+/** What no system agent allows. */
+export type SystemAgentAction = "delete" | "make_main";
+
+/**
+ * The refusal for `action` on a system agent, or null for any other agent.
+ *
+ * One owner for the code and the sentence, as `systemAgentDispatchBlock` is for
+ * its own: `agent.delete`, `agents.delete`, the CLI's `agents delete`,
+ * `agent_delete` and `site_admin` `update_agent` (the one writer that can set
+ * `default`) all read it, so no door answers differently from the others.
+ * A system agent is one `isRequiredSystemAgentId` names, the list its reserved
+ * System tag is repaired from on every boot.
+ */
+export function systemAgentRefusal(
+  agentId: string,
+  action: SystemAgentAction,
+): { error: "protected_system_agent"; message: string } | null {
+  if (!isRequiredSystemAgentId(agentId)) {
+    return null;
+  }
+  const what = action === "delete" ? "deleted" : "made the main agent";
+  return {
+    error: "protected_system_agent",
+    message: `'${agentId}' is a system agent. The platform relies on it, so it cannot be ${what}.`,
+  };
+}
+
 /**
  * Why a system agent the roster lists cannot be given work, or null for any
  * other agent. One owner for the sentence: the roster's `notDispatchableReason`
