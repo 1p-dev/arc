@@ -33,6 +33,7 @@ import type { ToolGroup } from "../tools/policy/agent-groups.js";
 import { planProfiledCreation, type ProfiledCreationPlan } from "./creation.js";
 import { guessAgentProfile, guessWorkerKind, profileOfToolGroup, reservedAgentProfile } from "./guess.js";
 import { readAgentProfileRow, recordChosenAgentProfile, recordGuessedAgentProfile } from "./store.js";
+import type { WorkerKindId } from "./worker-kinds.js";
 
 const log = createSubsystemLogger("agent-profiles");
 
@@ -56,8 +57,8 @@ export function profileToolOverrideOfChosenRow(agentId: string): ProfiledCreatio
 
 /**
  * The operator moved the agent to `group`: its row is that group's profile,
- * chosen. A worker keeps the kind it is worked out to have. Not for a reserved
- * system agent, whose profile is its id's.
+ * chosen. A worker keeps the kind its row records (`workerKindOf`). Not for a
+ * reserved system agent, whose profile is its id's.
  *
  * A jailed agent has its row written too, whether its own block or the
  * instance's default jails it. The jail is read before any row (`resolve.ts`),
@@ -73,8 +74,11 @@ export async function recordProfileOfChosenToolGroup(agentId: string, group: Too
       return;
     }
     const profile = profileOfToolGroup(group);
-    const workerKind = profile === "worker" ? guessWorkerKind(agentId) : undefined;
-    await recordChosenAgentProfile({ agentId, profile, ...(workerKind ? { workerKind } : {}) });
+    await recordChosenAgentProfile({
+      agentId,
+      profile,
+      ...(profile === "worker" ? { workerKind: workerKindOf(agentId) } : {}),
+    });
   } catch (error) {
     log.warn(
       `the profile of the ${group} tool group chosen for agent ${agentId} could not be recorded in 1p.db: ${formatErrorMessage(error)}`,
@@ -84,14 +88,29 @@ export async function recordProfileOfChosenToolGroup(agentId: string, group: Too
 
 /**
  * The operator cleared the agent's tool override: its row is what the agent is
- * worked out to be without one, guessed, over a row that was chosen.
+ * worked out to be without one, guessed, over a row that was chosen. A worker
+ * keeps the kind its row records.
  */
 export async function recordProfileWithoutToolOverride(agentId: string): Promise<void> {
   try {
-    await recordGuessedAgentProfile({ agentId, ...guessAgentProfile(agentId) });
+    const guess = guessAgentProfile(agentId);
+    await recordGuessedAgentProfile({
+      agentId,
+      ...guess,
+      ...(guess.profile === "worker" ? { workerKind: workerKindOf(agentId) } : {}),
+    });
   } catch (error) {
     log.warn(
       `the profile of agent ${agentId} without its tool override could not be recorded in 1p.db: ${formatErrorMessage(error)}`,
     );
   }
+}
+
+/**
+ * The kind a worker's row records, which an agent from before kinds were
+ * declared got from the words on its card; for an agent whose row records
+ * none, the kind its id or its card's domain declares (`guess.ts`).
+ */
+function workerKindOf(agentId: string): WorkerKindId {
+  return readAgentProfileRow(agentId)?.workerKind ?? guessWorkerKind(agentId);
 }

@@ -25,9 +25,9 @@
  * for words such as "testing", "qa" or "bug", called a match a debugger, and
  * wrote the debugger's core skills into the new agent's prompt-config.json, so
  * a QA tester or a throwaway test agent carried the skill for inspecting
- * Player One jobs on every call (operator, 2026-11-11). The inference no
- * longer answers "debugger" from words, but a list already written is the
- * agent's own and outranks the defaults. So when a worker's row is written
+ * Player One jobs on every call (operator, 2026-11-11). No kind is read from
+ * words now (`declaredWorkerKind` in worker-kinds.ts), but a list already
+ * written is the agent's own and outranks the defaults. So when a worker's row is written
  * here, those skills leave its force-loaded list. That is once an agent: the
  * row then says what it is, and an operator who wants the skill on an agent
  * adds it in the Prompt tab afterwards and it stays. The built-in Debugger is
@@ -121,7 +121,7 @@ export async function fillGuessedAgentProfiles(): Promise<FillGuessedAgentProfil
   }
   const rows = new Map(listStoredAgentProfileRows().map((row) => [row.agentId, row]));
   // One read of the registered cards for the whole pass, and only on a pass
-  // that has a row to write: the worker kind is guessed from the card, and
+  // that has a row to write: the worker kind is the card's domain's, and
   // looking each up alone reads the registry anew.
   let cards: Map<string, AgentProfile> | undefined;
   const cardOf = (agentId: string) =>

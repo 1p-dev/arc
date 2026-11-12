@@ -1,96 +1,78 @@
 import { describe, expect, it } from "vitest";
 
-import { getAgentProfile } from "../../runtime/src/agents/registry/profiles.js";
-import {
-  getDefaultForceLoadedSkills,
-  getDefaultHintedSkills,
-  inferPromptConfigRoleHint,
-  inferSkillsRoleHint,
-} from "../../runtime/src/agents/prompt-config/config.js";
-import { resolveRoleHint, resolveSkillsRoleHint } from "../../runtime/src/agents/prompt-config/roles.js";
+import { guessWorkerKind } from "../../runtime/src/agents/agent-profiles/guess.js";
+import { declaredWorkerKind } from "../../runtime/src/agents/agent-profiles/worker-kinds.js";
+import { inferPromptConfigRoleHint } from "../../runtime/src/agents/prompt-config/config.js";
+import { resolveRoleHint } from "../../runtime/src/agents/prompt-config/roles.js";
+import type { AgentProfile } from "../../runtime/src/agents/registry/builtin-profiles.js";
 
 /**
- * CHUNK 13 PIN -- the two role resolvers, which had no direct coverage: three
- * suites doubled them and none exercised them.
+ * An agent's prompt role and its worker kind come from what was declared about
+ * it, never from words in its title or description (operator, 2026-11-12).
  *
- * They are four lines each and that is the point. Everything that reads a
- * per-agent prompt default -- `prompt-config.get`, `prompt-config.defaults`,
- * `prompt-config.skill-defaults`, the bootstrap hook, the prompt builder --
- * goes through one of them, and each is just "look the agent up in the profile
- * registry, then infer". The behaviour worth pinning is the JOIN: an agent with
- * a registered profile must be resolved from that profile's domain, name and
- * strengths, and an agent with none must still resolve rather than throw. A
- * resolver that quietly stopped consulting the registry would produce the
- * generic default for every named specialist and nothing would fail.
- *
- * `resolveRoleHint` collapses onto the six prompt roles, `resolveSkillsRoleHint`
- * keeps the wider skills taxonomy. Conflating them is how a coder agent gets
- * main's skill list.
+ * The prompt role is the agent's id: everything that reads a per-agent prompt
+ * default goes through `resolveRoleHint`. The worker kind is the agent's id
+ * when that names a kind, else the kind whose domain skill is
+ * `job-worker-<domain>` for its declared domain, else `general`; it is what a
+ * forged agent is seeded with and what its profile row records.
  */
 describe("resolveRoleHint", () => {
-  it("resolves the reserved agents to their own roles", () => {
+  it("resolves the reserved and operator-facing agents to their own roles", () => {
     expect(resolveRoleHint("engram")).toBe("engram");
     expect(resolveRoleHint("passthrough")).toBe("passthrough");
     expect(resolveRoleHint("coordinator")).toBe("coordinator");
     expect(resolveRoleHint("main")).toBe("main");
   });
 
-  it("collapses every ordinary role onto worker", () => {
-    // The prompt-config taxonomy has six roles; the skills taxonomy has twelve.
-    for (const agentId of ["general", "some-forged-agent", "ada"]) {
+  it("collapses every other agent onto worker", () => {
+    for (const agentId of ["general", "coder", "some-forged-agent", "ada", "zz-no-such-agent-lane13"]) {
       expect(resolveRoleHint(agentId)).toBe("worker");
     }
   });
 
-  it("agrees with the underlying inference for an agent with no profile", () => {
-    const unknown = "zz-no-such-agent-lane13";
-    expect(getAgentProfile(unknown)).toBeFalsy();
-    expect(resolveRoleHint(unknown)).toBe(inferPromptConfigRoleHint({ agentId: unknown }));
-  });
-
-  it("feeds the registered profile's fields into the inference, not just the id", () => {
-    // The join is the whole function. A profile-backed agent must resolve the
-    // same way the raw inference does when handed that profile's fields -- if
-    // the registry lookup were dropped, this would still pass for `engram` (a
-    // known id) and silently change for every Forge-named specialist.
-    const profile = getAgentProfile("engram");
-    expect(profile).toBeTruthy();
-    expect(resolveRoleHint("engram")).toBe(
-      inferPromptConfigRoleHint({
-        agentId: "engram",
-        domain: profile?.domain,
-        title: profile?.name,
-        description: profile?.strengths,
-      }),
-    );
+  it("is the prompt role the agent's id alone gives", () => {
+    for (const agentId of ["main", "engram", "ada"]) {
+      expect(resolveRoleHint(agentId)).toBe(inferPromptConfigRoleHint({ agentId }));
+    }
+    expect(inferPromptConfigRoleHint({ agentId: "main", sandbox: true })).toBe("sandbox");
   });
 });
 
-describe("resolveSkillsRoleHint", () => {
-  it("keeps the wider skills taxonomy rather than collapsing to worker", () => {
-    expect(resolveSkillsRoleHint("general")).toBe("general");
-    expect(resolveSkillsRoleHint("coder")).toBe("coder");
-    expect(resolveSkillsRoleHint("writer")).toBe("writer");
-    expect(resolveSkillsRoleHint("engram")).toBe("engram");
+describe("the worker kind declared for an agent", () => {
+  it("is the kind its id names", () => {
+    expect(declaredWorkerKind("writer", "code")).toBe("writer");
+    expect(declaredWorkerKind("flowdown-compiler", undefined)).toBe("flowdown-compiler");
+    expect(declaredWorkerKind("debugger", "general")).toBe("debugger");
   });
 
-  it("is what `prompt-config.skill-defaults` resolves its lists through", () => {
-    // The RPC answers with getDefaultForceLoadedSkills(resolveSkillsRoleHint(id)),
-    // so a resolver that returned "worker" for a coder would hand the UI the
-    // fallback list and the operator would see the wrong "reset to defaults".
-    const role = resolveSkillsRoleHint("coder");
-    expect(getDefaultForceLoadedSkills(role)).toContain("job-worker-code");
-    expect(getDefaultHintedSkills(role)).toEqual([]);
+  it("is the kind whose job-worker skill its domain names", () => {
+    expect(declaredWorkerKind("stella", "code")).toBe("coder");
+    expect(declaredWorkerKind("stella", "writing")).toBe("writer");
+    expect(declaredWorkerKind("stella", " Creative ")).toBe("designer");
+    expect(declaredWorkerKind("stella", "research")).toBe("researcher");
+    expect(declaredWorkerKind("stella", "sysadmin")).toBe("sysadmin");
   });
 
-  it("agrees with the underlying inference for an agent with no profile", () => {
-    const unknown = "zz-no-such-agent-lane13";
-    expect(resolveSkillsRoleHint(unknown)).toBe(inferSkillsRoleHint({ agentId: unknown }));
+  it("is general for a domain that names no kind, whatever its words suggest", () => {
+    for (const domain of ["brand", "frontend", "seo", "analytics", "security", "general", "", undefined]) {
+      expect(declaredWorkerKind("stella", domain), String(domain)).toBe("general");
+    }
   });
 
-  it("CONTROL: the two resolvers genuinely disagree somewhere", () => {
-    // Without this, both describe blocks would pass against one resolver
-    // aliased to the other.
-    expect(resolveSkillsRoleHint("coder")).not.toBe(resolveRoleHint("coder"));
+  it("is never the debugger by domain: that kind is the Debugger agent, by its id", () => {
+    for (const domain of ["debugger", "debug", "testing", "qa"]) {
+      expect(declaredWorkerKind("pip", domain), domain).toBe("general");
+    }
+  });
+
+  it("reads its card's domain, and never its name or strengths", () => {
+    const card = (fields: Partial<AgentProfile>) =>
+      ({ agentId: "stella", role: "worker", capabilities: [], antiPatterns: [], ...fields }) as AgentProfile;
+    expect(
+      guessWorkerKind("stella", card({ domain: "general", name: "Frontend Developer", strengths: "Builds React apps." })),
+    ).toBe("general");
+    expect(guessWorkerKind("stella", card({ domain: "code", name: "Stella", strengths: "Writes blog posts." }))).toBe(
+      "coder",
+    );
   });
 });

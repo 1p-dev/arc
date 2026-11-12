@@ -176,7 +176,6 @@ vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOrigina
 vi.mock("../../runtime/src/agents/prompt-config/roles.js", () => ({
   resolveRoleHint: (agentId: string) =>
     agentId === "coordinator" ? "coordinator" : agentId === "main" ? "main" : "worker",
-  resolveSkillsRoleHint: () => "general",
 }));
 
 vi.mock("../../runtime/src/agents/registry/agent-workspace.js", () => ({

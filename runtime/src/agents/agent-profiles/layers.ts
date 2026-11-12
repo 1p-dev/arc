@@ -30,7 +30,7 @@ export const NANO_BASELINE = [
   // nano-jobs left on 2026-11-11 (Frank): its event rules ride in the job
   // event texts and the job tools' descriptions, its nesting gate in
   // job-coordinator and job-worker, its policy line in work-router.
-  "nano-team", // team awareness: off-role work -> check the team skill; agent/team changes -> team-management
+  "nano-team", // teams exist; leave agentId off a teammate start to place work; team-router has the rest
   "nano-follow-through", // never "I'll look into it" without a concrete next action
   "nano-tool-naming", // oc_ prefix rule
   "nano-tool-list", // the lean tool kernel: the basic tools to load by name (2026-11-07)

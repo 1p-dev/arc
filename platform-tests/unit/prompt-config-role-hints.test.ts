@@ -11,77 +11,51 @@ import {
   getEffectiveSkillsConfig,
   getEffectiveToolsConfig,
   inferPromptConfigRoleHint,
-  inferSkillsRoleHint,
 } from "../../runtime/src/agents/prompt-config/config.js";
 
 describe("prompt-config role inference", () => {
-  it("maps blank Forge frontend roles to coder defaults", () => {
-    expect(
-      inferSkillsRoleHint({
-        title: "Frontend Developer",
-        domain: "general",
-        description: "Builds responsive React apps.",
-      }),
-    ).toBe("coder");
+  it("seeds a forged agent with the stack of the kind its domain declares, even when the draft had no explicit skills", () => {
+    const config = buildForgedSkillsConfig({ agentId: "stella", domain: "code", forceLoaded: [], hinted: [] });
 
-    expect(
-      inferPromptConfigRoleHint({
-        title: "Frontend Developer",
-        domain: "general",
-        description: "Builds responsive React apps.",
-      }),
-    ).toBe("worker");
-  });
-
-  it("maps writer-like roles from natural language, not only exact ids", () => {
-    expect(
-      inferSkillsRoleHint({
-        title: "Blog Writer",
-        domain: "general",
-        description: "Writes SEO articles and content briefs.",
-      }),
-    ).toBe("writer");
-  });
-
-  it("builds forged configs with role defaults even when the draft had no explicit skills", () => {
-    const config = buildForgedSkillsConfig({
-      title: "Frontend Developer",
-      domain: "general",
-      description: "Builds responsive React apps.",
-      forceLoaded: [],
-      hinted: [],
-    });
-
+    expect(config.forceLoaded).toEqual(getDefaultForceLoadedSkills("coder"));
     expect(config.forceLoaded).toContain("job-worker-code");
     // A coder's only domain hint used to be git-workspace. That skill is gone,
     // so the role now contributes nothing beyond its force-loaded set.
     expect(config.hinted).toEqual([]);
   });
 
+  it("seeds a forged agent whose domain names no kind as a general worker, whatever its title says", () => {
+    // Its title and description were read for words such as "frontend" or
+    // "writer" until 2026-11-12. The forge passes them still; nothing reads them.
+    const draft: Parameters<typeof buildForgedSkillsConfig>[0] & Record<string, unknown> = {
+      agentId: "stella",
+      domain: "general",
+      title: "Frontend Developer",
+      description: "Builds responsive React apps and writes SEO blog content.",
+      forceLoaded: ["pack-core"],
+      hinted: [],
+    };
+    const config = buildForgedSkillsConfig(draft);
+
+    expect(config.forceLoaded).toEqual([...getDefaultForceLoadedSkills("general"), "pack-core"]);
+    expect(config.forceLoaded.filter((name) => name.startsWith("job-worker-"))).toEqual([]);
+    expect(inferPromptConfigRoleHint({ agentId: "stella" })).toBe("worker");
+  });
+
   it("keeps passthrough skill defaults empty", () => {
-    expect(inferSkillsRoleHint({ agentId: "passthrough" })).toBe("passthrough");
+    expect(inferPromptConfigRoleHint({ agentId: "passthrough" })).toBe("passthrough");
     expect(getDefaultForceLoadedSkills("passthrough")).toEqual([]);
     expect(getDefaultHintedSkills("passthrough")).toEqual([]);
   });
 
-  it("never makes an agent a debugger from the words on its card", () => {
+  it("never makes a forged agent a debugger", () => {
     // "testing", "qa", "bug" and the rest used to mean debugger, so a QA tester
     // or a throwaway test agent was given the skill for inspecting Player One
     // jobs (operator, 2026-11-11). Only the built-in Debugger is one, by its id.
-    for (const words of [
-      { title: "QA Tester", description: "Testing the checkout flow and filing each bug." },
-      { title: "Pip", description: "A throwaway agent for testing a restricted tool policy." },
-      { title: "Incident Responder", description: "Troubleshoot outages." },
-      { title: "Debugger", description: "Finds the bug." },
-    ]) {
-      const hint = inferSkillsRoleHint({ domain: "general", ...words });
-      expect(hint, words.title).not.toBe("debugger");
-      expect(buildForgedSkillsConfig({ domain: "general", ...words }).forceLoaded, words.title).not.toContain(
-        "job-debugger",
-      );
+    for (const domain of ["qa", "testing", "debugger", "general"]) {
+      expect(buildForgedSkillsConfig({ agentId: "pip", domain }).forceLoaded, domain).not.toContain("job-debugger");
     }
-    expect(inferSkillsRoleHint({ title: "Test Engineer", description: "Automates browser tests." })).toBe("coder");
-    expect(inferSkillsRoleHint({ agentId: "debugger" })).toBe("debugger");
+    expect(buildForgedSkillsConfig({ agentId: "debugger" }).forceLoaded).toContain("job-debugger");
     expect(getDefaultForceLoadedSkills("debugger")).toContain("job-debugger");
   });
 
@@ -108,7 +82,6 @@ describe("prompt-config role inference", () => {
   });
 
   it("keeps Engram outside ordinary skill and tool defaults", () => {
-    expect(inferSkillsRoleHint({ agentId: "engram" })).toBe("engram");
     expect(inferPromptConfigRoleHint({ agentId: "engram" })).toBe("engram");
     expect(getDefaultForceLoadedSkills("engram")).toEqual([]);
     expect(getDefaultHintedSkills("engram")).toEqual([]);

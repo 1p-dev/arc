@@ -36,6 +36,7 @@ import {
   type PromptConfigShape,
 } from "../agent-profiles/table.js";
 import {
+  declaredWorkerKind,
   WORKER_KIND_IDS,
   workerKindForceLoadedSkills,
   workerKindHintedSkills,
@@ -94,20 +95,6 @@ export interface PromptConfig {
   /** Tiered tool visibility config. Optional; defaults via getEffectiveToolsConfig. */
   tools?: ToolsConfig;
 }
-
-export type SkillsRoleHint =
-  | "main"
-  | "coordinator"
-  | "general"
-  | "coder"
-  | "writer"
-  | "designer"
-  | "researcher"
-  | "sysadmin"
-  | "debugger"
-  | "engram"
-  | "passthrough"
-  | "sandbox";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -245,8 +232,8 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   passthrough: [...AGENT_PROFILES.passthrough.hintedSkills],
 };
 
-// Fallback for any worker id not matched above (e.g. a forged worker whose role
-// could not be inferred). Lean, like every other worker role.
+// Fallback for any worker id not matched above (e.g. a forged worker, whose
+// id names no kind). Lean, like every other worker role.
 const DEFAULT_HINTS: readonly string[] = AGENT_PROFILES.worker.hintedSkills;
 
 /**
@@ -607,8 +594,8 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
   coordinator: [...AGENT_PROFILES.coordinator.forceLoadedTools],
   worker: [...AGENT_PROFILES.worker.forceLoadedTools],
   // `general` is the catch-all worker shape: the literal agent named
-  // "general" on every install plus any Forge agent that didn't match a
-  // more specific role. Same kernel as worker so they can claim/complete/
+  // "general" on every install plus any agent whose id and domain name no
+  // other kind. Same kernel as worker so they can claim/complete/
   // fail tasks. Earlier split dropped these tools from general and broke
   // job execution -- see engram inbox 2026-05-11.
   general: [...AGENT_PROFILES.worker.forceLoadedTools],
@@ -952,184 +939,37 @@ function defaultReservedConfig(): PromptConfig {
 
 export type AgentRoleHint = "main" | "coordinator" | "worker" | "engram" | "passthrough" | "sandbox";
 
-function normaliseRoleText(value: string | undefined): string {
-  return (
-    value
-      ?.toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim() ?? ""
-  );
-}
-
-function includesAny(haystack: string, needles: readonly string[]): boolean {
-  const paddedHaystack = ` ${haystack} `;
-  return needles.some((needle) => {
-    const normalisedNeedle = normaliseRoleText(needle);
-    if (!normalisedNeedle) {
-      return false;
-    }
-    return paddedHaystack.includes(` ${normalisedNeedle} `);
-  });
-}
-
 /**
- * Infer which curated worker stack best matches an agent's identity text.
- *
- * Forge-created agents have friendly IDs like `stella` that do not line up with
- * ROLE_*_DEFAULTS keys. We infer from the human-facing fields instead so blank
- * Forge agents can still inherit the right default stack.
- *
- * The words never make an agent a debugger: that kind is the built-in Debugger
- * agent alone, by its id. Its stack force-loads the skill for inspecting how a
- * Player One job ran, and a card that said "testing", "qa" or "bug" used to get
- * it too, so a QA tester or a throwaway test agent carried that skill on every
- * call (operator, 2026-11-11). Such an agent now takes whichever later kind its
- * words suggest, or general.
+ * The prompt role an agent's defaults are read by: `sandbox` for a jailed
+ * agent, its id for `main`, `coordinator`, `engram` and `passthrough`, else
+ * `worker`. Words in its title or description are never read: they once
+ * chose a worker kind here, and every kind is a `worker` to the prompt.
  */
-export function inferSkillsRoleHint(params: {
-  agentId?: string;
-  domain?: string;
-  title?: string;
-  description?: string;
-  sandbox?: boolean;
-}): SkillsRoleHint {
+export function inferPromptConfigRoleHint(params: { agentId?: string; sandbox?: boolean }): AgentRoleHint {
   if (params.sandbox) {
     return "sandbox";
   }
-
-  const directId = normaliseRoleText(params.agentId);
-  switch (directId) {
-    case "main":
-    case "coordinator":
-    case "general":
-    case "coder":
-    case "writer":
-    case "designer":
-    case "researcher":
-    case "sysadmin":
-    case "debugger":
-    case "engram":
-    case "passthrough":
-      return directId;
-  }
-
-  const haystack = normaliseRoleText(
-    [params.agentId, params.domain, params.title, params.description].filter(Boolean).join(" "),
-  );
-
-  if (!haystack) {
-    return "general";
-  }
-
-  if (
-    includesAny(haystack, [
-      "sysadmin",
-      "devops",
-      "site reliability",
-      "sre",
-      "platform engineer",
-      "infrastructure",
-      "infra",
-      "kubernetes",
-      "cloud",
-      "security engineer",
-      "security",
-    ])
-  ) {
-    return "sysadmin";
-  }
-
-  if (
-    includesAny(haystack, ["designer", "design", "ux", "ui", "creative", "brand", "motion", "video", "illustration"])
-  ) {
-    return "designer";
-  }
-
-  if (
-    includesAny(haystack, [
-      "writer",
-      "writing",
-      "copywriter",
-      "copy",
-      "editorial",
-      "content",
-      "seo",
-      "blog",
-      "social media",
-    ])
-  ) {
-    return "writer";
-  }
-
-  if (
-    includesAny(haystack, [
-      "researcher",
-      "research",
-      "analyst",
-      "analytics",
-      "data",
-      "bi",
-      "business intelligence",
-      "insight",
-      "insights",
-    ])
-  ) {
-    return "researcher";
-  }
-
-  if (
-    includesAny(haystack, [
-      "coder",
-      "developer",
-      "engineer",
-      "software",
-      "frontend",
-      "backend",
-      "fullstack",
-      "mobile",
-      "web",
-      "app",
-      "code",
-    ])
-  ) {
-    return "coder";
-  }
-
-  return "general";
+  const id = params.agentId?.trim().toLowerCase();
+  return id === "main" || id === "coordinator" || id === "engram" || id === "passthrough" ? id : "worker";
 }
 
-export function inferPromptConfigRoleHint(params: {
-  agentId?: string;
-  domain?: string;
-  title?: string;
-  description?: string;
-  sandbox?: boolean;
-}): AgentRoleHint {
-  const skillRole = inferSkillsRoleHint(params);
-  if (
-    skillRole === "main" ||
-    skillRole === "coordinator" ||
-    skillRole === "engram" ||
-    skillRole === "passthrough" ||
-    skillRole === "sandbox"
-  ) {
-    return skillRole;
-  }
-  return "worker";
-}
-
+/**
+ * The skills a forged agent's prompt-config.json is seeded with: its worker
+ * kind's stack, then what the pack or its creator names. The kind is the one
+ * its id or its domain declares (`declaredWorkerKind`), so a pack's own
+ * `domain` decides it and an agent whose title alone suggested a kind starts
+ * as a general worker (operator, 2026-11-12).
+ */
 export function buildForgedSkillsConfig(params: {
   agentId?: string;
   domain?: string;
-  title?: string;
-  description?: string;
   sandbox?: boolean;
   forceLoaded?: string[];
   hinted?: string[];
   /** The profile the creator chose for the agent, if any. */
   profile?: string;
 }): SkillsConfig {
-  const roleHint = inferSkillsRoleHint(params);
+  const kind = declaredWorkerKind(params.agentId, params.domain);
   const explicitForceLoaded = Array.isArray(params.forceLoaded) ? params.forceLoaded.map(String).filter(Boolean) : [];
   const explicitHinted = Array.isArray(params.hinted) ? params.hinted.map(String).filter(Boolean) : [];
 
@@ -1137,8 +977,8 @@ export function buildForgedSkillsConfig(params: {
   // the pack adds is stored: writing a role's defaults here would give a
   // coding agent the whole worker stack back.
   const exact = !params.sandbox && isAgentProfileId(params.profile) && AGENT_PROFILES[params.profile].exact === true;
-  const roleForceDefaults = exact ? [] : getDefaultForceLoadedSkillsForAgent(roleHint, !!params.sandbox);
-  const roleHintDefaults = params.sandbox || exact ? [] : getDefaultHintedSkills(roleHint);
+  const roleForceDefaults = exact ? [] : getDefaultForceLoadedSkillsForAgent(kind, !!params.sandbox);
+  const roleHintDefaults = params.sandbox || exact ? [] : getDefaultHintedSkills(kind);
 
   return {
     forceLoaded: [...new Set([...roleForceDefaults, ...explicitForceLoaded])],

@@ -25,13 +25,13 @@
 import { type AgentEntryCache, createAgentEntryCache } from "../policy/agent-entry-cache.js";
 import { isAgentJailedByItsOwnBlock } from "../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../policy/system-agents.js";
-import { resolveSkillsRoleHint } from "../prompt-config/roles.js";
 import type { AgentProfile } from "../registry/builtin-profiles.js";
+import { getAgentProfile } from "../registry/profiles.js";
 import type { ToolGroup } from "../tools/policy/agent-groups.js";
 import { getAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import type { AgentProfileChoice } from "./store.js";
 import type { AgentProfileId } from "./table.js";
-import { isWorkerKindId, type WorkerKindId } from "./worker-kinds.js";
+import { declaredWorkerKind, type WorkerKindId } from "./worker-kinds.js";
 
 /** What an agent's profile is inferred from. */
 export type AgentProfileFacts = {
@@ -143,17 +143,15 @@ export function guessAgentProfileId(agentId: string): AgentProfileId {
 }
 
 /**
- * The kind of worker an agent is today: its id when that names a kind, which
- * is what its default skills are looked up by, else the kind its card's words
- * suggest (`resolveSkillsRoleHint`), which is what creation seeded its skills
- * from and what the prompt panel resets them to.
+ * The kind of worker an agent is: the one its id or its card's domain
+ * declares (`declaredWorkerKind`), which is the kind creation seeded its
+ * skills from. Words in its card's title or strengths are not read.
  */
-export function guessWorkerKind(agentId: string, card?: AgentProfile): WorkerKindId | undefined {
-  if (isWorkerKindId(agentId)) {
-    return agentId;
-  }
-  const hint = resolveSkillsRoleHint(agentId, card);
-  return isWorkerKindId(hint) ? hint : undefined;
+export function guessWorkerKind(
+  agentId: string,
+  card: AgentProfile | undefined = getAgentProfile(agentId),
+): WorkerKindId {
+  return declaredWorkerKind(agentId, card?.domain);
 }
 
 /**

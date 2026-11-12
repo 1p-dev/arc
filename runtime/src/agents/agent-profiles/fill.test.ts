@@ -22,15 +22,15 @@ import { listStoredAgentProfileRows, recordChosenAgentProfile, type StoredAgentP
  */
 
 // One agent whose guess throws, to hold the others to being filled anyway.
-vi.mock("../prompt-config/roles.js", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../prompt-config/roles.js")>();
+vi.mock("./worker-kinds.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./worker-kinds.js")>();
   return {
     ...real,
-    resolveSkillsRoleHint: (...args: Parameters<typeof real.resolveSkillsRoleHint>) => {
+    declaredWorkerKind: (...args: Parameters<typeof real.declaredWorkerKind>) => {
       if (args[0] === "broken") {
         throw new Error("this agent's card cannot be read");
       }
-      return real.resolveSkillsRoleHint(...args);
+      return real.declaredWorkerKind(...args);
     },
   };
 });
@@ -122,6 +122,8 @@ describe("the boot's fill of agent_profiles", () => {
     register({ id: "designer", tools: { profile: "coding" } });
     register({ id: "stella", tools: { profile: "coding" } });
     card("stella", { domain: "brand design", role: "worker", strengths: "Logos and brand systems." });
+    register({ id: "ada", tools: { profile: "coding" } });
+    card("ada", { domain: "creative", role: "worker", strengths: "Writes copy and does research." });
     register({ id: "nova", sandbox: { mode: "all" }, tools: { allow: ["read"] } });
     register({ id: "grouped", tools: { profile: "coding" } });
     storeToolGroup("grouped", "coordinator");
@@ -130,11 +132,11 @@ describe("the boot's fill of agent_profiles", () => {
     const result = await fillGuessedAgentProfiles();
 
     expect(result).toEqual({
-      changed: 8,
+      changed: 9,
       failed: [],
       registryUnreadable: false,
       debuggerSkillsRemoved: [],
-      agents: 8,
+      agents: 9,
       rowsDiffer: [],
     });
     expect(rows()).toEqual({
@@ -142,9 +144,11 @@ describe("the boot's fill of agent_profiles", () => {
       scout: guessed("worker", "general"),
       // A coordinator by its tool base, with no card and nothing stored.
       lead: guessed("coordinator"),
-      // A kind by the agent's id, and one by its card's words.
+      // A kind by the agent's id, and one by its card's domain. The words of
+      // a card's domain or strengths make none (operator, 2026-11-12).
       designer: guessed("worker", "designer"),
-      stella: guessed("worker", "designer"),
+      stella: guessed("worker", "general"),
+      ada: guessed("worker", "designer"),
       nova: guessed("public"),
       // The stored tool group wins, as in the tool policy.
       grouped: guessed("coordinator"),
@@ -170,7 +174,7 @@ describe("the boot's fill of agent_profiles", () => {
     register({ id: "boss", default: true, tools: { profile: "coding" } });
     invalidateAgentProfileFactsCache();
     await fillGuessedAgentProfiles();
-    expect(rows()).toMatchObject({ boss: guessed("main"), main: guessed("worker") });
+    expect(rows()).toMatchObject({ boss: guessed("main"), main: guessed("worker", "general") });
   });
 
   it("never records the instance's default jail: an agent is recorded as its own block and the sweep make it, and resolves public while the default stands", async () => {

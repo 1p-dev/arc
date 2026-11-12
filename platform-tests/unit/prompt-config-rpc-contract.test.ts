@@ -3,8 +3,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
-import { DEFAULT_CONFIGS, getDefaultConfig } from "../../runtime/src/agents/prompt-config/config.js";
+import { recordChosenAgentProfile, recordGuessedAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
+import {
+  DEFAULT_CONFIGS,
+  getDefaultConfig,
+  getDefaultForceLoadedSkills,
+  getDefaultHintedSkills,
+} from "../../runtime/src/agents/prompt-config/config.js";
 import {
   captureCacheKey,
   getLlmInputCache,
@@ -234,6 +239,27 @@ describe("prompt-config.defaults and .skill-defaults", () => {
       await recordChosenAgentProfile({ agentId: "bob", profile: "worker" });
       const worker = await call("prompt-config.skill-defaults", { agentId: "bob" });
       expect(worker.body.forceLoaded).toEqual(expect.arrayContaining(["nano-loop", "nano-delegate"]));
+    } finally {
+      closePlayerOneDb();
+    }
+  });
+
+  it("resets a worker to the kind its profile row records, and one with no row to a general worker", async () => {
+    // Words on an agent's card once chose its kind; a row written then keeps
+    // it, and the reset reads the row (operator, 2026-11-12).
+    closePlayerOneDb();
+    try {
+      await recordGuessedAgentProfile({ agentId: "stella", profile: "worker", workerKind: "designer" });
+      expect(await call("prompt-config.skill-defaults", { agentId: "stella" })).toEqual({
+        ok: true,
+        body: { forceLoaded: getDefaultForceLoadedSkills("designer"), hinted: getDefaultHintedSkills("designer") },
+      });
+      expect(getDefaultForceLoadedSkills("designer")).toContain("job-worker-creative");
+
+      expect(await call("prompt-config.skill-defaults", { agentId: "bob" })).toEqual({
+        ok: true,
+        body: { forceLoaded: getDefaultForceLoadedSkills("general"), hinted: getDefaultHintedSkills("general") },
+      });
     } finally {
       closePlayerOneDb();
     }

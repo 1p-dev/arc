@@ -3,11 +3,12 @@
  * nano-skills ahead of the security layer and its domain skills after it, and
  * may carry hints that nothing force-loaded already names.
  *
- * A worker's kind is stored beside its profile (`store.ts`). For an agent
- * nobody chose one for, it is still worked out from the agent's id and card,
- * as before profiles existed (`guessWorkerKind` in guess.ts).
+ * A worker's kind is stored beside its profile (`store.ts`), and is what was
+ * declared about the agent (`declaredWorkerKind`): never words in its title
+ * or description (operator, 2026-11-12).
  */
 
+import { JOB_WORKER_VARIANT_PREFIX } from "../skills/declared-skills.js";
 import { COMMON_HINTS, NANO_BASELINE, NANO_CONFIG, NANO_WORKER, SECURITY } from "./layers.js";
 
 type WorkerKind = {
@@ -32,7 +33,7 @@ export const WORKER_KINDS = {
   // job-debugger is the debugger's force-loaded core.
   debugger: { ...NO_EXTRAS, domainSkills: ["job-debugger"] },
   // The catch-all worker shape: the literal agent named "general" on every
-  // install plus any Forge agent that did not match a more specific role.
+  // install plus any agent whose id and domain name no other kind.
   general: NO_EXTRAS,
   // flowdown-compiler-system is force-loaded for this kind, so it is not
   // hinted, and it names flowdown-compile-coordinator itself.
@@ -58,6 +59,24 @@ export const WORKER_KIND_IDS = Object.keys(WORKER_KINDS) as WorkerKindId[];
 
 export function isWorkerKindId(value: unknown): value is WorkerKindId {
   return typeof value === "string" && Object.hasOwn(WORKER_KINDS, value);
+}
+
+/**
+ * The kind of a worker, from what was declared about it: its id when that
+ * names a kind (the agents named `general`, `writer` and the rest, whose
+ * default skills are looked up by it), else the kind whose domain skill is
+ * `job-worker-<domain>` for the domain its creator or its pack gave (`code`,
+ * `writing`, `creative`, `research`, `sysadmin`), else `general`. A domain
+ * never makes a debugger: that kind is the Debugger agent, by its id.
+ */
+export function declaredWorkerKind(agentId: string | undefined, domain: string | undefined): WorkerKindId {
+  if (isWorkerKindId(agentId)) {
+    return agentId;
+  }
+  const domainSkill = `${JOB_WORKER_VARIANT_PREFIX}${(domain ?? "").trim().toLowerCase()}`;
+  return (
+    WORKER_KIND_IDS.find((kind) => WORKER_KINDS[kind].domainSkills.some((skill) => skill === domainSkill)) ?? "general"
+  );
 }
 
 /** A worker kind's force-loaded skills, in prompt order. */
