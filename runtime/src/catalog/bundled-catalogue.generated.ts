@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 202,
-  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
+  "revision": 203,
+  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
     {
@@ -209,6 +209,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "synthetic",
       "sha256": "4936d98dabe14b92f4d846db13bba81b5285d529f0b2de313a7155a289784e09",
       "url": "synthetic.4936d98dabe14b92.json"
+    },
+    {
+      "id": "perplexity",
+      "sha256": "422c676dacd2b425bff6fe78794ca7ef9f409215b4ed9dbcf3c3deb2103030e7",
+      "url": "perplexity.422c676dacd2b425.json"
     }
   ],
   "rankingSources": [
@@ -805,6 +810,9 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "evidence": "maker-reported",
       "reference": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"
     },
+    "nemotron-3.5-super-120b": {
+      "name": "Nemotron 3.5 Super"
+    },
     "qwen3.5-397b-a17b": {
       "name": "Qwen3.5 397B A17B",
       "grades": {
@@ -890,6 +898,10 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
         "agent": "maker-reported"
       },
       "reference": "modelstudio-api/qwen3.8-max"
+    },
+    "sonar": {
+      "name": "Sonar",
+      "reference": "perplexity/perplexity/sonar"
     },
     "venice-uncensored-1.2": {
       "name": "Venice Uncensored 1.2",
@@ -14013,6 +14025,301 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "flags": "i"
     }
   ],
+  "disabled": []
+}
+`,
+  perplexity: `{
+  "provider": "perplexity",
+  "links": {
+    "models": "https://docs.perplexity.ai/docs/agent-api/models",
+    "pricing": "https://docs.perplexity.ai/docs/getting-started/pricing",
+    "changelog": "https://docs.perplexity.ai/docs/resources/changelog",
+    "docs": "https://docs.perplexity.ai/docs/agent-api/quickstart",
+    "status": "https://status.perplexity.com/",
+    "keys": "https://console.perplexity.ai/project/keys",
+    "terms": "https://www.perplexity.ai/hub/legal/perplexity-api-terms-of-service",
+    "dataUse": "https://docs.perplexity.ai/docs/resources/privacy-security",
+    "modelsEndpoint": {
+      "url": "https://api.perplexity.ai/v1/models",
+      "auth": "key"
+    }
+  },
+  "account": {
+    "termsNote": "Perplexity does not train on your content by default, and keeps zero data retention for eligible accounts under a written agreement. Its API terms let it switch off a key used by an application it judges competitive with Perplexity.",
+    "billingNote": "Billed per token at Perplexity's own rates, and reasoning tokens bill as output. Player One uses none of Perplexity's per-call tools, so a turn costs tokens only. A new account is held to 1 request a second until you have bought $50 of credit."
+  },
+  "billing": {
+    "perToken": true,
+    "plan": false
+  },
+  "speedSource": {
+    "basis": "borrowed",
+    "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model, and the two rows with no such timing are estimates"
+  },
+  "models": [
+    {
+      "id": "perplexity/kimi-k3",
+      "name": "Kimi K3",
+      "family": "kimi-k3",
+      "recommended": true,
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 8
+      },
+      "tokenizerFamily": "perplexity-moonshot",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is reasoning.effort low, medium, high or max (Perplexity maps minimal to low and xhigh to max)."
+      },
+      "releasedAt": "2026-07-16",
+      "tagline": "Moonshot's 1M-context flagship, hosted by Perplexity",
+      "description": "Kimi K3 on Perplexity's Agent API: Moonshot AI's open-weight 1M-context flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work. Perplexity hosts it. $3/$15 per 1M tokens, $0.30 cache reads, and reasoning tokens bill as output.",
+      "docs": "https://huggingface.co/moonshotai/Kimi-K3"
+    },
+    {
+      "id": "perplexity/glm-5.3",
+      "name": "GLM-5.3",
+      "family": "glm-5.3",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1310720,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 1.4,
+        "output": 4.4,
+        "cacheRead": 0.26,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 1,
+        "cost": 6
+      },
+      "tokenizerFamily": "perplexity-zai",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is reasoning.effort low, high or max (Perplexity also takes none to xhigh, which think no less than low or no more than max)."
+      },
+      "releasedAt": "2026-08-26",
+      "tagline": "Z.AI's GLM-5.3 flagship, hosted by Perplexity",
+      "description": "GLM-5.3 on Perplexity's Agent API: Z.AI's large reasoning model for complex software engineering and long-horizon agent tasks, hosted by Perplexity. Text only. $1.40/$4.40 per 1M tokens, $0.26 cache reads, and reasoning tokens bill as output.",
+      "docs": "https://docs.z.ai"
+    },
+    {
+      "id": "perplexity/glm-5.3-flash",
+      "name": "GLM-5.3 Flash",
+      "family": "glm-5.3-flash",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1310720,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.15,
+        "output": 0.5,
+        "cacheRead": 0.03,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 3
+      },
+      "tokenizerFamily": "perplexity-zai",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "max",
+        "default": "max",
+        "note": "Always thinks; effort is reasoning.effort low, high or max (Perplexity also takes none to xhigh, which think no less than low or no more than max)."
+      },
+      "releasedAt": "2026-08-26",
+      "tagline": "Z.AI's multimodal GLM-5 at flash price, hosted by Perplexity",
+      "description": "GLM-5.3 Flash on Perplexity's Agent API: Z.AI's natively multimodal GLM-5 reasoning model for coding and sustained agentic work, with text and image input. The cheapest model here at $0.15/$0.50 per 1M tokens, $0.03 cache reads, and reasoning tokens bill as output.",
+      "docs": "https://huggingface.co/zai-org/GLM-5.3-Flash"
+    },
+    {
+      "id": "perplexity/deepseek-v4-pro-0813",
+      "name": "DeepSeek V4 Pro 0813",
+      "family": "deepseek-v4-pro-0813",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 1.32,
+        "output": 3.96,
+        "cacheRead": 0.044,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 5,
+        "speed": 1,
+        "cost": 6
+      },
+      "tokenizerFamily": "perplexity-deepseek-v4",
+      "capabilities": {
+        "agentic": "native",
+        "vision": "unsupported",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Thinks as Perplexity serves it; it refuses reasoning.effort, so Player One sends none."
+      },
+      "releasedAt": "2026-08-13",
+      "tagline": "DeepSeek's frontier open coder, hosted by Perplexity",
+      "description": "DeepSeek V4 Pro 0813 on Perplexity's Agent API: the GA build of DeepSeek's 1.6T-parameter MoE for reasoning, coding and long-horizon agentic work, hosted by Perplexity. Text only. $1.32/$3.96 per 1M tokens, $0.044 cache reads. Its reasoning does not show in the usage, but it bills as output.",
+      "docs": "https://docs.perplexity.ai/docs/agent-api/models"
+    },
+    {
+      "id": "perplexity/nemotron-3.5-super-120b-a12b",
+      "name": "Nemotron 3.5 Super",
+      "family": "nemotron-3.5-super-120b",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0.2,
+        "output": 0.5,
+        "cacheRead": 0.04,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 2,
+        "speed": 6,
+        "speedBasis": "estimate",
+        "cost": 4
+      },
+      "tokenizerFamily": "perplexity-nemotron-3.5",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "adaptive",
+        "adaptive": true,
+        "note": "Perplexity accepts reasoning.effort for it and ignores it, so Player One sends none."
+      },
+      "tagline": "NVIDIA's 1M-context open reasoning model, hosted by Perplexity",
+      "description": "Nemotron 3.5 Super on Perplexity's Agent API: NVIDIA's 120B-parameter (12B active) open reasoning model with a 1M-token context and up to 131K output, hosted by Perplexity. Text input only. A light model: it did not follow effort levels or hold up on a sum in testing. $0.20/$0.50 per 1M tokens, $0.04 cache reads.",
+      "docs": "https://docs.perplexity.ai/docs/agent-api/models"
+    },
+    {
+      "id": "perplexity/sonar",
+      "name": "Sonar",
+      "family": "sonar",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 500000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.25,
+        "output": 2.5,
+        "cacheRead": 0.0625,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 2,
+        "speed": 6,
+        "speedBasis": "estimate",
+        "cost": 5
+      },
+      "tokenizerFamily": "perplexity-sonar",
+      "capabilities": {
+        "agentic": "limited"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "medium",
+          "high",
+          "max"
+        ],
+        "native": "off",
+        "default": "low",
+        "note": "Thinks only from low up; off sends reasoning.effort none."
+      },
+      "tagline": "Perplexity's own small model, without its web search",
+      "description": "Sonar on Perplexity's Agent API: Perplexity's own model, with text and image input and function calling. Its web grounding comes from Perplexity's web_search tool, which Player One does not send, so here it answers from the model alone and can be wrong about recent facts. $0.25/$2.50 per 1M tokens, $0.0625 cache reads, and reasoning tokens bill as output.",
+      "docs": "https://docs.perplexity.ai/docs/agent-api/models"
+    }
+  ],
+  "superseded": {},
+  "removed": [],
   "disabled": []
 }
 `,
