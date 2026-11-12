@@ -81,17 +81,34 @@ Tasks render in three columns: Pending, In Progress (`planning`, `approved`, `cl
 
 ## Cancel, resume and close
 
-Cancellation is a resumable pause. `cancelJob` in `runtime/src/jobs/lifecycle/cancel.ts` writes the durable state as one block (phases, tasks, the job row, the worker ledger) before any delivery, then interrupts each worker and the coordinator. It deletes no phase, task, session, transcript or workspace. It returns before anyone has stopped, and says so with `cancellation: "requested"`.
+Cancellation is a resumable pause. `cancelJob` in `runtime/src/jobs/lifecycle/cancel.ts` writes the durable state as one block (phases, tasks, the job row, the worker ledger) before any delivery, then interrupts each worker and the coordinator with a `job-cancelled-stop` message. It deletes no phase, task, session, transcript or workspace. It returns before anyone has stopped, and says so with `cancellation: "requested"`.
 
 `rearmJobForResume` in `runtime/src/jobs/lifecycle/resume.ts` is the other half. It revives cancelled work through `job-revive.ts` (newest cancelled phase first, older work kept pending, an existing worker session preferred over a fresh spawn), clears the attention flags, resets the resume budget for a caller that is not the job itself, and dispatches through the same `resumeJob` funnel the timer uses, so the cap, the load governor and the provider-capacity hold still apply.
 
 Both functions are shared by the `job_cancel` and `job_resume` tools and the `job.cancel` and `job.resume` RPCs. The rules about what cancelling writes and what resume refuses do not survive being written twice.
 
+### Cancelling one worker
+
+`worker_cancel` is the brake, not a request (operator ruling, 2026-11-11): it stops one worker at once, where `job_cancel` asks. Asking a worker to wind down in its own time is a message to it. The tool (`createWorkerCancelTool` in `runtime/src/agents/tools/jobs/workers.ts`, its effects in `worker-cancel-stop.ts`) works in four steps, in this order:
+
+1. The worker's ledger row is marked `cancelled` first, so the end of the run it is about to cut is read as a cancelled worker's: `task_complete`, `task_fail`, `task_drop`, `task_log` and `task_link_session` refuse it with `worker_cancelled`, and neither the silent-exit reminder nor the restart nudge speaks to it.
+2. The stop is the one `oc_subagents` `kill` makes, through `stopSessionByKey` in `runtime/src/agents/subagent-control.ts`: the worker's turn is cut (the model call and any tool call in progress end), the sessions it started below stop, and the halt removes its timers, drops its queued inputs, ends its background commands and marks its session row halted. The authority is the ledger, not the session tree, since the resource guard cancels workers it did not spawn. The session, its transcript and its workspace are kept, and the task stays claimed for the coordinator to reassign. A coding-harness session's turn is not cut from here.
+3. The worker is told why by a typed `worker-cancelled` entry (runtime-written only, memory policy `omit`) through `recordPassiveSystemEntry`, which starts no turn and answers only once the write has succeeded. After an abort the entry is written behind the stopped run; when the stop could not be made it joins the turn still running. The cancel waits at most 5 seconds for it.
+4. The result says what happened: `controlMode: "hard_abort"`, `termination` (`aborted`, `not_running`, or `failed`, the one a caller must not read as stopped), `workerNotice` (`recorded`, `joined_running_turn`, `queued` or `not_recorded` with `workerNoticeError`), and `stoppedBelow`, `wakesRemoved`, `commandsEnded` and their siblings when the halt did something.
+
+A worker cannot cancel itself (`invalid_request`): the stop would cut the turn making the call.
+
+**Resuming a cancelled worker.** A job resume is the only thing that un-cancels a worker. It revives the worker's ledger row, lifts the halt of each worker it revives (`liftSessionHalt` with `{ jobResume: true }`), and, before the coordinator is dispatched, writes each one a `worker-resumed` entry (`tellRevivedWorker` in `runtime/src/jobs/lifecycle/worker-resume-notice.ts`, the same passive path). Without it a revived worker's transcript still ends on its stop entries, which outrank a teammate's "carry on", and a worker on the dev host rightly refused its coordinator. The entry names who resumed the job (the calling chat's session key, or the operator for the job page's Resume), the reason as one line of at most 300 characters, says it ends every earlier notice to stop, and says either that the task tools take the worker's calls again for the tasks it still holds or, holding none, to wait for the coordinator. The resume reports the workers it could not tell as `revived.workersNotTold` (a worker that never ran has no transcript), and the coordinator's resume note names them. The coordinator's message is still what starts a revived worker again.
+
+A manager's own message to a halted worker lifts the halt but does not revive a cancelled ledger row, so the task tools still refuse it. The operator's message in the worker's chat lifts the halt and writes no entry.
+
+**No reminder contradicts a stop.** The silent-exit reminder (`runtime/src/gateway/player-one-registrations/silent-exit-reminder.ts`) tells a worker whose run ended with a claimed task to close it. It stays silent when a stop stands behind the run end (`stopBehindRunEnd`), read from three witnesses because no one of them sees every stop: a standing stop (`standingWorkerStop` in `jobs/lifecycle/worker-stop-state.ts`: the ledger row is cancelled or the session is halted), the hook's own outcome (`killed`, `reset` or `deleted`), and a stop the gateway recorded for that same run id (`peekRecentSessionAbort`), which covers the operator's Stop and a manager's stop whose halt has not reached the session row yet.
+
 `job.close` is completion only: planned and pending phases go done, active ones failed, the job `completed`, the attention flags cleared.
 
 ## Recovery
 
-`createOrchestrationService` in `runtime/src/jobs/orchestrator/service.ts` registers one loop. On start, `startupRecovery` scans active jobs for in-flight tasks: a `claimed` task with a worker session key gets a resume nudge queued against that session so the worker keeps its context, and the rest reset to pending with a coordinator resume armed. A timer then runs `checkJob` over every active job.
+`createOrchestrationService` in `runtime/src/jobs/orchestrator/service.ts` registers one loop. On start, `startupRecovery` scans active jobs for in-flight tasks: a `claimed` task with a worker session key gets a resume nudge queued against that session so the worker keeps its context, and the rest reset to pending with a coordinator resume armed. The nudge reads the worker's stop state when it is sent (`sendTaskResumeNudges` in `runtime/src/jobs/orchestrator/task-resume-nudge.ts`) and skips a worker that is cancelled or halted, logging `task-resume-nudge-skipped`; a stop state it cannot read skips that worker only. A timer then runs `checkJob` over every active job.
 
 The thresholds live in `runtime/src/jobs/orchestrator/timings.ts`.
 
@@ -107,6 +124,10 @@ The thresholds live in `runtime/src/jobs/orchestrator/timings.ts`.
 | `MAX_RESUME_ATTEMPTS` | 3 | the resume budget, overridable per job by `maxResumeAttempts` (set at creation through `job_create`'s `config.maxResumeAttempts`, an integer 0 to 10), where 0 means never |
 
 Two limits, plainly. Transcript modification time is the only liveness signal available, so the watchdog cannot tell a coordinator stalled inside a provider retry from a dead one. And when every configured account is rate limited, resume is held and `waitingOnProviderUntil` is written, so a waiting job does not read as a stalled one.
+
+## Inspecting how a job ran
+
+`job-debugger` is the platform skill for tracing a job across its coordinator and workers, with the `job-debug` toolset (`debug_job_trace`, `debug_session_list`, `debug_session_read`). One agent force-loads it: the built-in Debugger, which is not a core agent and is made only when the operator runs the hidden `/trace` command (`ensureDebuggerAgent` in `runtime/src/agents/registry/provision.ts`). Nothing else adds it (operator, 2026-11-11). The words on a forged agent's card no longer make it a debugger, the coordinator's default hint went, and the boot's fill of `agent_profiles` removed it once from the agents an earlier build had given it that way (`wasGuessedDebuggerFromWords` in `runtime/src/agents/agent-profiles/fill.ts`). A force-load or hint an operator adds by hand stays. Testing jobs loads it by hand and takes it off in the same round, since a result read with it on is not a result about the product (`dev-skills/testing-live/SKILL.md`).
 
 ## The RPC surface
 
