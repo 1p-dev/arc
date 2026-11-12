@@ -33,12 +33,7 @@ export function decodePerplexityEmbedding(embedding: unknown): number[] {
   if (typeof embedding !== "string") {
     return [];
   }
-  const bytes = new Int8Array(Buffer.from(embedding, "base64"));
-  const vector = new Array<number>(bytes.length);
-  for (let index = 0; index < bytes.length; index += 1) {
-    vector[index] = bytes[index] / 128;
-  }
-  return vector;
+  return Array.from(new Int8Array(Buffer.from(embedding, "base64")), (byte) => byte / 128);
 }
 
 /** True when the request goes to Perplexity itself, which answers only int8; another host (OpenRouter) is left to its default. */

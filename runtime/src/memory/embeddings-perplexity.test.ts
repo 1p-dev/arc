@@ -103,7 +103,8 @@ describe("perplexity embedding provider", () => {
     );
     const [url, init] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit | undefined];
     expect(url).toBe("https://api.perplexity.ai/v1/embeddings");
-    expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer perplexity-test-key");
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer perplexity-test-key");
     expect(JSON.parse(init?.body as string)).toEqual({
       model: "pplx-embed-v1-4b",
       input: ["first", "second"],
