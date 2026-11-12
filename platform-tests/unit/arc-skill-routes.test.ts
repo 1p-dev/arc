@@ -35,4 +35,28 @@ describe("arc skill routes", () => {
     expect(common).toContain("list one folder at a time with `workspace_list_files({ path })`");
     expect(common).toContain("`workspace_list` takes no filter");
   });
+
+  // Test arc 9 (2026-11-12): setup sent a real Telegram test before asking;
+  // main, manager and worker each read all six files of a space; main did the
+  // manager's work; and nobody linked the finished files from ARC.md.
+  it("offers the channel test and sends it only on a yes", () => {
+    expect(read("skill-data/arc-setup")).toContain("offer to send one test through the channel they rely on; send it (`action: \"test\"`, `channel`) only if they say yes");
+  });
+
+  it("says how many files a manager may inspect itself", () => {
+    expect(read("skill-data/arc-manager")).toContain("look yourself only if it is no more than a few files, since a manager does not do the work (\"a few\" means about five or fewer)");
+  });
+
+  it("has sessions work from the space directive rather than re-reading the sources", () => {
+    expect(read("skill-data/arc-common")).toContain("Once a space has its `space-<name>.md` directive, work from it rather than re-reading the space's sources");
+  });
+
+  it("leaves the team's own work to the manager, not the main chat", () => {
+    expect(read("skill-data/arc-setup")).toContain("The main chat sets the arc up and hands down; the team's own work, reading its sources and writing its decisions included, is the manager's.");
+  });
+
+  it("has whoever writes ARC.md link the finished files", () => {
+    expect(read("skill-data/arc-manager")).toContain("Whoever writes `ARC.md` links it there");
+    expect(read("skill-data/arc-repository")).toContain("a team's line as well when that manager's directive keeps it out of `ARC.md`");
+  });
 });
