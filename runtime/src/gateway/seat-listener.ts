@@ -73,6 +73,7 @@ export type SeatListenerDeps = {
 
 /** Whether `pathname` is under one of the endpoint's surfaces, the only paths served here. */
 export function isSeatListenerPath(pathname: string): boolean {
+  // path-comparison-allow: a URL route prefix on the seat listener, not a file path
   return PROTOCOL_PROXY_ENDPOINTS.some((endpoint) => pathname.startsWith(`${endpoint.basePath}/`));
 }
 
