@@ -800,6 +800,11 @@ export function createOpenAIWebSocketStreamFn(
       // ── 3. Compute incremental vs full input ─────────────────────────────
       const prevResponseId = session.manager.previousResponseId;
       let inputItems: InputItem[];
+      // The response this request continues. Only a request that sends what is
+      // new continues one: a whole request chained to a previous response would
+      // land on top of the conversation the server already holds, and the model
+      // would read it twice.
+      let chainedTo: string | undefined;
 
       if (prevResponseId && session.lastContextLength > 0) {
         // Subsequent turn: only send new messages (tool results) since last call
@@ -812,10 +817,11 @@ export function createOpenAIWebSocketStreamFn(
           inputItems = buildFullInput(context, model);
         } else {
           inputItems = convertMessagesToInputItems(toolResults, model);
+          chainedTo = prevResponseId;
+          log.debug(
+            `[ws-stream] session=${sessionId}: incremental send (${inputItems.length} tool results) previous_response_id=${prevResponseId}`,
+          );
         }
-        log.debug(
-          `[ws-stream] session=${sessionId}: incremental send (${inputItems.length} tool results) previous_response_id=${prevResponseId}`,
-        );
       } else {
         // First turn: send full context
         inputItems = buildFullInput(context, model);
@@ -876,7 +882,7 @@ export function createOpenAIWebSocketStreamFn(
         input: promptCache.inputItems,
         instructions: context.systemPrompt ?? undefined,
         tools: tools.length > 0 ? tools : undefined,
-        ...(prevResponseId ? { previous_response_id: prevResponseId } : {}),
+        ...(chainedTo ? { previous_response_id: chainedTo } : {}),
         ...promptCache.payloadFields,
         ...extraParams,
       };
