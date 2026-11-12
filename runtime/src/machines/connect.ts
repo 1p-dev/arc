@@ -79,8 +79,22 @@ export const SSH_SCRIPT = [
 ].join(" ");
 
 /** The vault reference as the launcher reads it: any item id is written in braces. */
-function launcherRef(keyRef: string): string {
+export function launcherRef(keyRef: string): string {
   return `vault:{${keyRef.slice("vault:".length)}}`;
+}
+
+/** The port, destination and known_hosts folder and file, each quoted: the arguments every ssh script here starts with. */
+export function addressArguments(address: SshAddress, knownHosts: MachineKnownHosts): string[] {
+  // The file is spliced into an ssh option, so it must be a slug: nothing ssh would split or expand.
+  if (!/^[a-z0-9-]+$/.test(knownHosts.file)) {
+    throw new Error("the known_hosts file is named for a machine's slug");
+  }
+  return [
+    shellQuote(String(address.port)),
+    shellQuote(`${address.user}@${address.host}`),
+    shellQuote(knownHosts.dir),
+    shellQuote(knownHosts.file),
+  ];
 }
 
 /**
@@ -88,17 +102,10 @@ function launcherRef(keyRef: string): string {
  * more argument. Every stored value is quoted for the shell.
  */
 export function sshCommand(address: SshAddress, knownHosts: MachineKnownHosts): string {
-  // The file is spliced into an ssh option, so it must be a slug: nothing ssh would split or expand.
-  if (!/^[a-z0-9-]+$/.test(knownHosts.file)) {
-    throw new Error("the known_hosts file is named for a machine's slug");
-  }
   return [
     `player-one-vault file KEY_FILE=${shellQuote(launcherRef(address.keyRef))} --`,
     `sh -c ${shellQuote(SSH_SCRIPT)} sh`,
-    shellQuote(String(address.port)),
-    shellQuote(`${address.user}@${address.host}`),
-    shellQuote(knownHosts.dir),
-    shellQuote(knownHosts.file),
+    ...addressArguments(address, knownHosts),
   ].join(" ");
 }
 
