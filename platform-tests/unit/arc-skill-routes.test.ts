@@ -59,4 +59,40 @@ describe("arc skill routes", () => {
     expect(read("skill-data/arc-manager")).toContain("Whoever writes `ARC.md` links it there");
     expect(read("skill-data/arc-repository")).toContain("a team's line as well when that manager's directive keeps it out of `ARC.md`");
   });
+
+  // Test arc 10 (2026-11-12, coding): main told its manager a seven-file
+  // repository had six files and the manager read all seven itself; the
+  // arc-repo's commits carried the host's address; a finished team was written
+  // "done"; main loaded three agent-create skills for one call; and deadlines
+  // were 45, 20 and 15 minutes for jobs of 3 minutes, 30 s and 25 s.
+  it("has a manager count a space's files first, and load arc-coding before reading a repository", () => {
+    const manager = read("skill-data/arc-manager");
+    expect(manager).toContain("List the space and count its files before you open any: more than about five goes to one agent (step 2), and in a repository you load `arc-coding` first");
+    expect(manager).toContain("5. Write the directive for your workers as `space-<name>.md`");
+  });
+
+  it("keeps main from counting or describing a space's files for its manager", () => {
+    expect(read("skill-data/arc-setup")).toContain("a directive to a manager does not count or describe a space's files: that is the manager's inspection");
+  });
+
+  it("gives an arc-repo a commit identity naming the arc, never the host's", () => {
+    expect(read("skill-data/arc-repository")).toContain("`git config user.name` and `git config user.email`, local to that repo, naming the arc");
+    expect(read("skill-data/arc-repository")).toContain("never the machine's default or a person's address");
+  });
+
+  it("states a team's status words once: a finished team stays active until it is closed", () => {
+    const repository = read("skill-data/arc-repository");
+    expect(repository).toContain("`planning`, `active` or `closed`. A team whose work is finished stays `active` until it is closed (`arc-close-team`); `done` is not a status.");
+    expect(repository.match(/`planning`, `active` or `closed`/g)).toHaveLength(1);
+  });
+
+  it("needs no other skill to create or start the coding agent", () => {
+    expect(read("skill-data/arc-setup")).toContain("no other skill is needed to create or start it");
+  });
+
+  it("sizes a deadline to the usual time for the work", () => {
+    const handDown = read("skill-data/arc-hand-down");
+    expect(handDown).toContain("**Size the deadline to the work.** A deadline is the usual time for that kind of work and a little over, in agent time");
+    expect(handDown).toContain("A deadline timer is set, in agent time and sized to the usual time for that work");
+  });
 });
