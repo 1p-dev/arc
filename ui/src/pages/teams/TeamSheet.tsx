@@ -62,6 +62,7 @@ function TeamForm({ team, guard, onDone }: { team?: Team; guard: MutableRefObjec
   guard.current = { dirty: changed.length > 0, saving };
 
   const save = async (fields: TeamFields) => {
+    if (!canSave) return;
     setRefusal(null);
     try {
       if (team) {

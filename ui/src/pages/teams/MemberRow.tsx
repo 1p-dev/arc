@@ -40,6 +40,7 @@ export function MemberRow({
   reportsToName,
   project,
   adding,
+  anyAdding,
   onOpen,
   onAddToProject,
   onRemove,
@@ -50,7 +51,10 @@ export function MemberRow({
   reportsToName: string | null;
   /** The project the members are checked against, when they are. */
   project: string | null;
+  /** This member's agent is being added to the project. */
   adding: boolean;
+  /** Some agent is being added: one add at a time, so every Add waits. */
+  anyAdding: boolean;
   onOpen: () => void;
   onAddToProject: () => void;
   onRemove: () => void;
@@ -65,7 +69,7 @@ export function MemberRow({
     ...(agent.kind === "agent"
       ? [{ key: "open", label: "Open agent", icon: FolderOpen, onSelect: () => navigate(`/agents/${encodeURIComponent(member.agentId)}`) }]
       : []),
-    ...(outside ? [{ key: "add", label: `Add to ${project}`, icon: Plus, disabled: adding, onSelect: onAddToProject }] : []),
+    ...(outside ? [{ key: "add", label: `Add to ${project}`, icon: Plus, disabled: anyAdding, onSelect: onAddToProject }] : []),
     { key: "remove", label: "Remove from team", icon: UserMinus, destructive: true, separatorBefore: true, onSelect: onRemove },
   ];
   const details = missing ? "This agent no longer exists." : [member.title, member.summary].filter(Boolean).join(" · ");
@@ -105,7 +109,7 @@ export function MemberRow({
               size="sm"
               variant="secondary"
               className="h-11 gap-1.5 text-xs sm:h-7"
-              disabled={adding}
+              disabled={anyAdding}
               onClick={onAddToProject}
             >
               {adding ? <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" /> : null}

@@ -248,6 +248,16 @@ describe("the roster and the connection", () => {
     expect(screen.getByText("Loading the agents…")).toBeInTheDocument();
   });
 
+  it("checks no member against the project until the agents have loaded, so nothing is offered to add", async () => {
+    state.rosterLoaded = false;
+    renderAt("/manage/teams/t1");
+    await waitFor(() => rowOf("helper"));
+    // The read says helper is not in Alpha Project, but its agent is not known yet.
+    expect(screen.queryByText("Not in Alpha Project")).not.toBeInTheDocument();
+    expect(document.querySelector("[data-team-project-notice]")).toBeNull();
+    expect(screen.queryByRole("button", { name: /to Alpha Project/ })).not.toBeInTheDocument();
+  });
+
   it("leaves Projects for the team's first tab when Projects is off, and shows no projects", async () => {
     state.projectsEnabled = false;
     renderAt("/manage/teams/t1/projects");

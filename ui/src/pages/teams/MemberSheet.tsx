@@ -1,7 +1,8 @@
-import { forwardRef, useId, useMemo, useState, type ComponentPropsWithoutRef, type MutableRefObject, type ReactNode } from "react";
+import { forwardRef, useEffect, useId, useMemo, useRef, useState, type ComponentPropsWithoutRef, type MutableRefObject, type ReactNode } from "react";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 
 import { AgentPicker } from "@/components/AgentPicker";
 import { Button } from "@/components/ui/button";
@@ -145,6 +146,9 @@ function MemberForm({
   const [refusal, setRefusal] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
+  // Set once the sheet closes on its own account (a save landed, a removal began), so the member
+  // leaving or coming back in the reads that follow says nothing.
+  const closing = useRef(false);
   const form = useForm<MemberFields>({ defaultValues: opened });
   const values = form.watch();
   const saving = form.formState.isSubmitting;
@@ -159,7 +163,10 @@ function MemberForm({
   }
   if (values.reportsTo !== opened.reportsTo) changes.reportsTo = values.reportsTo;
   const changed = Object.keys(changes).length > 0;
-  const canSave = role !== "" && (member ? changed : agentId !== "");
+  const chosen = member ? null : choices.find((entry) => entry.id === values.agentId) ?? null;
+  // Adding needs the chosen agent still free to join: one that joined meanwhile (another tab, the
+  // assistant) leaves the list, and setting it would write over that member as a new worker.
+  const canSave = role !== "" && (member ? changed : chosen !== null);
   guard.current = { dirty: changed || (!member && agentId !== ""), saving: saving || removing };
 
   const reportsTo = useMemo(
@@ -167,11 +174,22 @@ function MemberForm({
     [agentId, roster.byId, team.members],
   );
   const agent = member ? resolveMemberAgent(member, roster) : null;
-  const chosen = member ? null : choices.find((entry) => entry.id === values.agentId) ?? null;
+
+  // A member that leaves the team while its sheet is open (the assistant, another tab) closes the
+  // sheet and says so, since a save would add it back; but not while a save of it is on its way,
+  // which the operator pressed, nor once the sheet is closing on its own account.
+  const left = member !== undefined && !team.members.some((m) => m.agentId === member.agentId);
+  useEffect(() => {
+    if (!left || !agent || saving || removing || closing.current) return;
+    closing.current = true;
+    toast.info(`${agent.name} is no longer in ${team.name}.`);
+    onDone();
+  }, [agent, left, onDone, removing, saving, team.name]);
   const reportsToName = values.reportsTo ? roster.byId.get(values.reportsTo)?.name || values.reportsTo : "No one";
   const reportsToAgent = values.reportsTo ? roster.byId.get(values.reportsTo) : undefined;
 
   const save = async (fields: MemberFields) => {
+    if (!canSave) return;
     setRefusal(null);
     try {
       if (member) {
@@ -190,6 +208,7 @@ function MemberForm({
           ...(fields.reportsTo ? { reportsTo: fields.reportsTo } : {}),
         });
       }
+      closing.current = true;
       onDone();
     } catch (cause) {
       const named = cause instanceof TeamRefusalError ? cause.field : undefined;
@@ -204,8 +223,12 @@ function MemberForm({
     if (!member) return;
     setConfirming(false);
     setRemoving(true);
+    closing.current = true;
     // On success the page closes the sheet; it stays, and can be used again, when the removal fails.
-    if (!(await onRemove(member))) setRemoving(false);
+    if (!(await onRemove(member))) {
+      closing.current = false;
+      setRemoving(false);
+    }
   };
 
   const textField = (name: (typeof NOTES)[number], label: string, limit: number, placeholder: string, multiline = false) => (

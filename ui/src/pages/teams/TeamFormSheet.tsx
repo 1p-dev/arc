@@ -50,9 +50,13 @@ export function TeamFormSheet({
         data-assist-surface={surface}
         onInteractOutside={(event) => { if (guard.current.dirty || guard.current.saving) event.preventDefault(); }}
         onCloseAutoFocus={(event) => {
-          // No trigger holds the sheet, so Radix has nowhere to put focus back.
+          // No trigger holds the sheet, so Radix has nowhere to put focus back. The page body is
+          // no place to return to: a click that does not focus what it pressed (Safari) leaves it there.
           event.preventDefault();
-          const target = opening.opener instanceof HTMLElement && opening.opener.isConnected ? opening.opener : returnFocus?.();
+          const opener = opening.opener;
+          const target = opener instanceof HTMLElement && opener.isConnected && opener !== opener.ownerDocument.body
+            ? opener
+            : returnFocus?.();
           if (target?.isConnected) target.focus();
         }}
       >

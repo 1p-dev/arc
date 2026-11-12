@@ -70,9 +70,17 @@ export function useAddAgentToProject(): {
       setAddingIds(new Set(agents.map((agent) => agent.id)));
       try {
         const result = await bulkUpdateContextConnections(gateway, request);
-        const failed = result.results.find((item) => item.status === "failed");
-        if (!result.ok || failed) throw new Error(failed?.message ?? `Could not add ${words} to ${project}.`);
-        toast.success(`Added ${words} to ${project}`);
+        const failures = result.results.filter((item) => item.status === "failed");
+        if (result.ok && failures.length === 0) {
+          toast.success(`Added ${words} to ${project}`);
+        } else {
+          // Some went in and some did not: say which went in, with the first refusal's words.
+          const refused = new Set(failures.filter((item) => item.entityType === "agent").map((item) => item.entityId));
+          const added = failures.length > 0 ? agents.filter((agent) => !refused.has(agent.id)) : [];
+          const reason = failures.find((item) => item.message)?.message ?? `Could not add ${words} to ${project}.`;
+          toast.error(added.length > 0 ? `Added ${agentsWords(added)} to ${project}. ${reason}` : reason);
+        }
+        // An answer means the runtime may have changed something, so the page reads again either way.
         await projectsMonitor.refresh().catch(() => undefined);
         void queryClient.invalidateQueries({ queryKey: teamsKeys.all });
       } catch (cause) {

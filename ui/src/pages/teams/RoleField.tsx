@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 
 import { SegmentedFilter, type SegmentedFilterOption } from "@/components/SegmentedFilter";
@@ -23,6 +24,7 @@ const ROLE_OPTIONS: ReadonlyArray<SegmentedFilterOption<RoleChoice>> = [
  * stored as typed; while it is empty the sheet cannot be saved.
  */
 export function RoleField() {
+  const hintId = useId();
   const { control, setValue } = useFormContext<RoleFields>();
   const choice = useWatch({ control, name: "roleChoice" });
   return (
@@ -31,6 +33,7 @@ export function RoleField() {
       <p aria-hidden className="text-sm font-medium leading-none">Role</p>
       <SegmentedFilter
         label="Role"
+        describedBy={hintId}
         value={choice}
         onChange={(next) => setValue("roleChoice", next, { shouldDirty: true })}
         options={ROLE_OPTIONS}
@@ -53,7 +56,7 @@ export function RoleField() {
           )}
         />
       ) : null}
-      <p className="text-xs text-muted-foreground">A manager may change this team. Otherwise a role only guides.</p>
+      <p id={hintId} className="text-xs text-muted-foreground">A manager may change this team. Otherwise a role only guides.</p>
     </div>
   );
 }

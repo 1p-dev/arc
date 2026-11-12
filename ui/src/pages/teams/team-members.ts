@@ -95,11 +95,13 @@ export function resolveMemberAgent(member: TeamMember, roster: TeamRoster): Memb
 /**
  * Whether to warn that a member's agent is outside the project on screen. Only
  * a read that named a project answers it; without one (All projects, or a team
- * read without its project) there is nothing to warn about, and a missing
- * agent carries its own state instead.
+ * read without its project) there is nothing to warn about. Only an agent the
+ * page has loaded is warned about: a missing agent carries its own state, and
+ * one not loaded yet is neither, so nothing is offered to add before the agents
+ * are known.
  */
 export function memberOutsideProject(member: TeamMember, agent: MemberAgent): boolean {
-  return agent.kind !== "missing" && member.inProject === false;
+  return agent.kind === "agent" && member.inProject === false;
 }
 
 /**

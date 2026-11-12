@@ -81,7 +81,6 @@ export function TeamMembers({
   const { add, addingIds, dialog } = useAddAgentToProject();
   const [sheet, setSheet] = useState<SheetState>({ open: false, member: null });
   const [confirming, setConfirming] = useState<TeamMember | null>(null);
-  const [removingId, setRemovingId] = useState<string | null>(null);
 
   const choices = useMemo(() => {
     const inTeam = new Set(team.members.map((member) => member.agentId));
@@ -94,21 +93,16 @@ export function TeamMembers({
     : rows.filter(({ member, agent }) => memberOutsideProject(member, agent)).map(({ member, agent }) => ({ id: member.agentId, name: agent.name }));
   const inProject = team.members.filter((member) => member.inProject === true).length;
   const total = team.members.length;
-
-  // A member that leaves the team while its sheet is open (the assistant, another tab) closes the
-  // sheet: a save would put it back, since setting a member adds one that is not there.
-  const editedId = sheet.open ? sheet.member?.agentId ?? null : null;
-  const editedLeft = editedId !== null && editedId !== removingId && !team.members.some((member) => member.agentId === editedId);
-  useEffect(() => {
-    if (!editedLeft || !sheet.member) return;
-    toast.info(`${resolveMemberAgent(sheet.member, roster).name} is no longer in ${team.name}.`);
-    setSheet((current) => ({ ...current, open: false }));
-  }, [editedLeft, roster, sheet.member, team.name]);
+  const memberIds = new Set(team.members.map((member) => member.agentId));
+  // Only a member it reports to is named, as the chart draws it: older data may name an agent outside the team.
+  const reportsToName = (member: TeamMember): string | null =>
+    member.reportsTo && member.reportsTo !== member.agentId && memberIds.has(member.reportsTo)
+      ? roster.byId.get(member.reportsTo)?.name || member.reportsTo
+      : null;
 
   const openSheet = (member: TeamMember | null) => setSheet({ open: true, member });
   const removeMember = async (member: TeamMember): Promise<boolean> => {
     const index = team.members.findIndex((m) => m.agentId === member.agentId);
-    setRemovingId(member.agentId);
     try {
       await actions.removeMember(team.id, member.agentId);
       setSheet((current) => (current.member?.agentId === member.agentId ? { ...current, open: false } : current));
@@ -117,8 +111,6 @@ export function TeamMembers({
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "Could not remove the member.");
       return false;
-    } finally {
-      setRemovingId(null);
     }
   };
 
@@ -171,9 +163,10 @@ export function TeamMembers({
                 key={member.agentId}
                 member={member}
                 agent={agent}
-                reportsToName={member.reportsTo ? roster.byId.get(member.reportsTo)?.name || member.reportsTo : null}
+                reportsToName={reportsToName(member)}
                 project={project}
                 adding={addingIds.has(member.agentId)}
+                anyAdding={addingIds.size > 0}
                 onOpen={() => openSheet(member)}
                 onAddToProject={() => void add([{ id: member.agentId, name: agent.name }])}
                 onRemove={() => setConfirming(member)}

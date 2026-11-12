@@ -18,11 +18,14 @@ export function SegmentedFilter<Value extends string>({
   onChange,
   options,
   label,
+  describedBy,
 }: {
   value: Value;
   onChange: (value: Value) => void;
   options: ReadonlyArray<SegmentedFilterOption<Value>>;
   label: string;
+  /** The id of a line on screen that says what the choice does. */
+  describedBy?: string;
 }) {
   return (
     <ToggleGroup
@@ -32,6 +35,7 @@ export function SegmentedFilter<Value extends string>({
         if (next) onChange(next as Value);
       }}
       aria-label={label}
+      aria-describedby={describedBy}
       className={SEGMENTED_TRACK_CLASS}
     >
       {options.map((option) => (

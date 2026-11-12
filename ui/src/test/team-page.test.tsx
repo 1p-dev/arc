@@ -81,6 +81,15 @@ async function openRowMenu(name: string) {
   return within(await screen.findByRole("menu"));
 }
 
+/** What the runtime sends when a team changes: the page reads it again. */
+function teamsChanged() {
+  const handler = gateway.on.mock.calls.find(([event]) => event === "teams.changed")?.[1] as (payload: unknown) => void;
+  act(() => handler({ teamIds: ["t1"] }));
+}
+
+/** Radix listens for a press outside a sheet from the task after it opens. */
+const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 /** The project notice above the members; throws until it is there, so `waitFor` waits for it. */
 function projectNotice(): HTMLElement {
   const notice = document.querySelector<HTMLElement>("[data-team-project-notice]");
@@ -130,6 +139,15 @@ describe("a member is a row", () => {
     expect(within(rowOf("lead")).getByText("Manager")).toBeInTheDocument();
     expect(within(rowOf("lead")).queryByText(/Reports to/)).not.toBeInTheDocument();
     expect(state.getTeam).toHaveBeenCalledWith(gateway, "t1", "project-a");
+  });
+
+  it("names who a member reports to only when that one is in the team, as the chart draws it", async () => {
+    // Older data: helper reports to an agent outside the team, which the chart puts on the top row.
+    state.team = { ...makeTeam(), members: makeTeam().members.map((m) => (m.agentId === "helper" ? { ...m, reportsTo: "beta" } : m)) };
+    renderAt();
+    await waitFor(() => rowOf("helper"));
+    expect(within(rowOf("helper")).queryByText(/Reports to/)).not.toBeInTheDocument();
+    expect(within(rowOf("gone")).getByText("Reports to Lead Agent")).toBeInTheDocument();
   });
 
   it("opens the member's sheet, and the same member in the chart opens the same sheet", async () => {
@@ -277,11 +295,87 @@ describe("the member sheet writes on Save", () => {
     const sheet = await openMember("helper");
     fireEvent.change(sheet.getByLabelText("Title"), { target: { value: "Half typed" } });
     state.team = { ...current(), members: current().members.filter((m) => m.agentId !== "helper") };
-    const changed = gateway.on.mock.calls.find(([event]) => event === "teams.changed")?.[1] as (payload: unknown) => void;
-    act(() => changed({ teamIds: ["t1"] }));
+    teamsChanged();
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
     expect(state.toastInfo).toHaveBeenCalledWith("Helper Agent is no longer in Research.");
     expect(state.setTeamMember).not.toHaveBeenCalled();
+  });
+});
+
+describe("closing the member sheet", () => {
+  it("is not done by a press outside while it holds a change, though a press outside closes it when it holds none", async () => {
+    renderAt();
+    await openMember("helper");
+    await nextTask();
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
+
+    const sheet = await openMember("helper");
+    fireEvent.change(sheet.getByLabelText("Title"), { target: { value: "Half typed" } });
+    await nextTask();
+    fireEvent.pointerDown(document.body);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole("dialog", { name: "Edit member" })).toBeInTheDocument();
+    expect(sheet.getByLabelText("Title")).toHaveValue("Half typed");
+    expect(state.setTeamMember).not.toHaveBeenCalled();
+  });
+
+  it("is not done by Escape or the cross while its save is on its way", async () => {
+    let finish: (team: Team) => void = () => undefined;
+    state.setTeamMember.mockImplementation(() => new Promise<Team>((resolve) => { finish = resolve; }));
+    renderAt();
+    const sheet = await openMember("helper");
+    fireEvent.change(sheet.getByLabelText("Title"), { target: { value: "Editor" } });
+    save(sheet);
+    await waitFor(() => expect(sheet.getByRole("button", { name: "Save" })).toBeDisabled());
+    expect(sheet.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.click(sheet.getByRole("button", { name: "Close" }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole("dialog", { name: "Edit member" })).toBeInTheDocument();
+    await act(async () => finish({ ...current(), members: current().members.map((m) => (m.agentId === "helper" ? { ...m, title: "Editor" } : m)) }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
+  });
+
+  it("puts focus back on the member's row", async () => {
+    renderAt();
+    const opener = await waitFor(() => openerOf("helper"));
+    act(() => opener.focus());
+    fireEvent.click(opener);
+    const sheet = within(await screen.findByRole("dialog", { name: "Edit member" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(openerOf("helper")).toHaveFocus());
+  });
+
+  it("puts focus on the member's row when the sheet came from the row's menu, which has gone", async () => {
+    renderAt();
+    await waitFor(() => rowOf("helper"));
+    const menu = await openRowMenu("Helper Agent");
+    fireEvent.click(menu.getByRole("menuitem", { name: /Edit member/ }));
+    await screen.findByRole("dialog", { name: "Edit member" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
+    await waitFor(() => expect(openerOf("helper")).toHaveFocus());
+  });
+
+  it("stays open, and says nothing, when its member leaves while its save is on its way", async () => {
+    let finish: (team: Team) => void = () => undefined;
+    state.setTeamMember.mockImplementation(() => new Promise<Team>((resolve) => { finish = resolve; }));
+    renderAt();
+    const sheet = await openMember("helper");
+    fireEvent.change(sheet.getByLabelText("Title"), { target: { value: "Editor" } });
+    save(sheet);
+    await waitFor(() => expect(sheet.getByRole("button", { name: "Save" })).toBeDisabled());
+    const before = current();
+    state.team = { ...before, members: before.members.filter((m) => m.agentId !== "helper") };
+    teamsChanged();
+    await waitFor(() => expect(document.querySelector('[data-team-member-row="helper"]')).toBeNull());
+    expect(screen.getByRole("dialog", { name: "Edit member" })).toBeInTheDocument();
+    // The save lands as it was pressed: setting a member adds it back.
+    await act(async () => finish({ ...before, members: before.members.map((m) => (m.agentId === "helper" ? { ...m, title: "Editor" } : m)) }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state.toastInfo).not.toHaveBeenCalled();
   });
 });
 
@@ -292,6 +386,7 @@ describe("the role control", () => {
     const role = sheet.getByRole("group", { name: "Role" });
     expect(within(role).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["Manager", "Worker", "Specialist", "Other"]);
     expect(within(role).getByRole("radio", { name: "Worker" })).toBeChecked();
+    expect(role).toHaveAccessibleDescription("A manager may change this team. Otherwise a role only guides.");
     fireEvent.click(within(role).getByRole("radio", { name: "Manager" }));
     save(sheet);
     await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "helper", role: "manager" }));
@@ -348,6 +443,21 @@ describe("adding a member", () => {
     await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledTimes(1));
     expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "beta", role: "worker", reportsTo: "lead" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add member" })).not.toBeInTheDocument());
+  });
+
+  it("cannot be saved once the chosen agent has joined the team meanwhile, so no member is written over", async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole("button", { name: "Add member" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add member" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Agent Choose an agent" }));
+    fireEvent.click(within(openPicker()).getByText("Beta Agent"));
+    expect(sheet.getByRole("button", { name: "Add member" })).toBeEnabled();
+    // Beta joins as a manager elsewhere (another tab, the assistant) while the sheet is open.
+    state.team = { ...current(), members: [...current().members, member("beta", { role: "manager", position: 3, inProject: true })] };
+    teamsChanged();
+    await waitFor(() => expect(sheet.getByRole("button", { name: "Add member" })).toBeDisabled());
+    expect(sheet.getByRole("button", { name: "Agent Choose an agent" })).toBeInTheDocument();
+    expect(state.setTeamMember).not.toHaveBeenCalled();
   });
 
   it("is unavailable at fifty members, and says so", async () => {
@@ -473,6 +583,40 @@ describe("members outside the selected project", () => {
     const notice = await waitFor(() => projectNotice());
     expect(notice).toHaveTextContent("5 members are not in Alpha Project, so work placed there leaves them out.");
     expect(within(notice).getByRole("button", { name: "Add 5 agents to Alpha Project" })).toBeInTheDocument();
+  });
+
+  it("go in one add at a time: every Add waits while one is on its way", async () => {
+    let finish: () => void = () => undefined;
+    state.bulkUpdate.mockImplementation(() => new Promise((resolve) => {
+      finish = () => resolve({ ok: true, projectIds: ["project-a"], results: [], summary: { total: 1, updated: 1, unchanged: 0, failed: 0 } });
+    }));
+    state.team = { ...makeTeam(), members: [...makeTeam().members, member("beta", { position: 3, inProject: false })] };
+    renderAt();
+    await waitFor(() => rowOf("beta"));
+    fireEvent.click(within(rowOf("helper")).getByRole("button", { name: /^Add/ }));
+    await waitFor(() => expect(within(rowOf("beta")).getByRole("button", { name: /^Add/ })).toBeDisabled());
+    expect(within(projectNotice()).getByRole("button", { name: "Add both to Alpha Project" })).toBeDisabled();
+    await act(async () => finish());
+    await waitFor(() => expect(within(rowOf("beta")).getByRole("button", { name: /^Add/ })).toBeEnabled());
+    expect(state.bulkUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("says which went in when only some are added, and reads the team again", async () => {
+    state.team = { ...makeTeam(), members: [...makeTeam().members, member("beta", { position: 3, inProject: false })] };
+    state.bulkUpdate.mockResolvedValue({
+      ok: false,
+      projectIds: ["project-a"],
+      results: [
+        { type: "project_membership", entityType: "agent", entityId: "helper", status: "updated", projectIds: ["project-a"] },
+        { type: "project_membership", entityType: "agent", entityId: "beta", status: "failed", projectIds: [], message: "Beta Agent cannot join this project." },
+      ],
+      summary: { total: 2, updated: 1, unchanged: 0, failed: 1 },
+    });
+    renderAt();
+    fireEvent.click(within(await waitFor(() => projectNotice())).getByRole("button", { name: "Add both to Alpha Project" }));
+    await waitFor(() => expect(state.toastError).toHaveBeenCalledWith("Added Helper Agent to Alpha Project. Beta Agent cannot join this project."));
+    expect(state.toastSuccess).not.toHaveBeenCalled();
+    await waitFor(() => expect(state.getTeam.mock.calls.length).toBeGreaterThan(1));
   });
 
   it("is added one at a time by a row's Add", async () => {
