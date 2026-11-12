@@ -3,7 +3,7 @@ name: sidekick-use
 parent: sidekick-router
 description: "Operating manual for a computer, Linux server or browser paired through Sidekick: screenshots, a window's elements, clicking, typing, dragging, the granted folders and exec with a persistent shell; in their browser, snapshots, tabs, the consent prompt and every refusal. Load when you need to see or act on one."
 tier: deferred
-tags: [sidekick, desktop, computer, server, linux, sudo, root, tmux, no-terminal, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control, tabs, switch-tab, open-tab, close-tab]
+tags: [sidekick, desktop, computer, server, linux, sudo, root, tmux, no-terminal, systemd, upgrade, restart, reboot, ceiling, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control, tabs, switch-tab, open-tab, close-tab]
 metadata:
   player-one:
     emoji: "⌨️"
@@ -29,7 +29,7 @@ The standing line, for reference: `screen` is looking (screenshots, the window l
 exec { host: "node", command: "Get-ChildItem <home>\\Invoices" }
 ```
 
-- The command is text, run by a real shell on their machine: PowerShell on Windows (PowerShell 7 when installed, else Windows PowerShell 5.1), the login shell on macOS. Write it the way its owner would type it, in that shell's own dialect.
+- The command is text, run by a real shell on their machine: PowerShell on Windows (PowerShell 7 when installed, else Windows PowerShell 5.1), the login shell on macOS, bash on a Linux server. Write it the way its owner would type it, in that shell's own dialect.
 - `shell` picks another one for a single call: `pwsh`, `powershell`, `cmd`, `bash`, `zsh` or `sh`. Leaving it out uses the computer's default, which is the shell that keeps state across calls.
 - `node` names the computer by id or display name. Needed only when more than one is attached. With several and no name, the call refuses and lists them rather than picking one, because a command that ran on the wrong person's computer cannot be taken back.
 - `workdir` is a path on that computer. Leave it out and the shell stays where the last command left it.
@@ -76,11 +76,16 @@ When something was cut, the marker says which limit cut it and what to do about 
 
 ## On a Linux server
 
-A line that names an account and a sudo state, `[Sidekick on web-01: Full access, bash, as sidekick, sudo without a password]`, is a Linux server running Sidekick as a service: the shell and Files, no screen, and nobody logged in. Three things differ from a desktop.
+A line that names an account and a sudo state, `[Sidekick on web-01: Full access, bash, as sidekick, sudo without a password]`, is a Linux server running Sidekick as a service: a shell and Files, no screen, nobody logged in. Under Change things it lists what is granted, `shell, files (app rw)`. A server never offers `screen_capture`, `ui_snapshot` or the `input_` actions, whatever its access, so do not try them. Four things differ from a desktop.
 
-- **Root is `sudo -n`, never a bare `sudo`.** There is no terminal for sudo to ask a password on, so a bare `sudo` hangs until the call times out, where `-n` fails at once and says why. The line says what to expect: `sudo without a password` is every command, `for some commands` is the list `sudo -n -l` prints, and `no sudo` is none. The account is root wherever sudo answers, so treat a root command as Full access asks below, and run each as its own `sudo -n` command so it lands in the server's sudo log under its own name.
-- **No terminal.** Commands run without one. A program that insists on a terminal runs under `script -qec '<command>' /dev/null`, and anything long-lived or interactive goes in `tmux`, which, like work started with `nohup`, outlives the shell when it closes.
-- **Restarting the service or the machine ends this session.** `sudo -n systemctl restart sidekick`, a reboot, or anything that stops the service cuts the connection the request came from, so the result of that command may never arrive and the chat waits until the server's line comes back. Say so before you do it, and make it the last step.
+- **Root is `sudo -n`, never a bare `sudo`.** There is no terminal for sudo to ask a password on, so a bare `sudo` hangs until the call times out, where `-n` fails at once and says why. The line says what to expect: `sudo without a password` is every command, `for some commands` is the list `sudo -n -l` prints, and `no sudo` is none. Sudo is checked when the server connects and every 15 minutes, and the line follows. The account is root wherever sudo answers, so treat a root command as Full access asks below, and run each as its own `sudo -n` command so it lands in the server's sudo log under its own name.
+- **No terminal, and what outlives what.** Commands run without one. A program that insists on a terminal runs under `script -qec '<command>' /dev/null`, and anything long-lived or interactive goes in `tmux`, which, like work started with `nohup`, outlives the shell when it closes from idling. It does not outlive a stop: Off, a pause, a sign-out, Forget or Revoke on the Devices page and any stop or restart of the service end everything you started, `tmux` included.
+- **Restarting the service or the machine ends this session.** `sudo -n systemctl restart sidekick`, a reboot, or anything that stops the service cuts the connection the request came from, so the result of that command may never arrive and the chat waits until the server's line comes back; the next command starts a fresh shell. Say so before you do it, and make it the last step. Never `systemctl stop` or `disable` it: a stopped service stays stopped until root starts it again, and nothing from here can.
+- **Upgrading Sidekick is safe from here.** `sudo -n apt-get upgrade` or `sudo -n dnf upgrade` can run in this shell. The package asks the service to restart once no command is running, so your command finishes first; a moment later the connection drops and comes back by itself with a fresh shell, and anything left in `tmux` has ended. Until then `sidekick status` shows a Restart line.
+
+`sidekick status` needs no sudo and says where the access, the ceiling, the folders and sudo stand, and names any Problem (`--json` for a script). Run it when a file call is refused or the line surprises you.
+
+**A refusal on a server names a command, not a control.** There is no connection page and no tick; the sentence says what to ask for. A shell or a file write refused: root runs `sudo sidekick access change`. A path outside the granted folders, or a write into one granted read only: root adds a `[[folder]]` entry to `/etc/sidekick/access.toml`, a full `path` and `access = "r"` or `"rw"`; a folder with no `access` line is read only. The server's own sentence also offers Full access for a folder: ask for the entry instead, as the read-only rule below says. Under Observe only every folder is read only. Nothing gives a server a screen. Tell the person which, then stop: do not retry. You hold sudo, so you could raise your own access, lift a pause with `sudo sidekick resume` or edit that file, and Sidekick is no sandbox against it. Do not: those are limits the person set, and moving them is making their decision for them. Lowering the access is fine when they ask.
 
 ## Seeing the screen
 
@@ -248,9 +253,9 @@ Every one of them names the browser it came from, so with two paired you can say
 
 ## Files on the computer
 
-The folders in the standing line are the whole of what the `fs_` actions can reach: `Documents rw` is read and write, `Projects r` is read only. No `files (...)` in the line means the owner has granted no folder, and nothing you do with a path will find one; ask them to add it on the connection page.
+The folders in the standing line are the whole of what the `fs_` actions can reach: `Documents rw` is read and write, `Projects r` is read only. No `files (...)` in the line means the owner has granted no folder, and nothing you do with a path will find one; ask them to add it on the connection page (on a server, as a `[[folder]]` entry, above).
 
-Paths are absolute, or start with `~`. There is no working directory here the way there is in a shell session, so a relative path is refused before the call leaves.
+Paths are absolute, or start with `~`. There is no working directory here the way there is in a shell session, so a relative path is refused before the call leaves. On a Linux server write absolute paths: `~` is the `sidekick` account's own home, `/var/lib/sidekick`, where Sidekick keeps its state, and not the person's.
 
 - `oc_nodes { action: "fs_list", path: "~/Documents" }` -- name, kind and size, folders first. `depth` goes further down, 1 by default; `includeHidden` adds dotfiles. A listing that says the computer stopped early has more in it than you can see: list a subfolder rather than assuming the rest is not there.
 - `oc_nodes { action: "fs_stat", path: "~/Documents/march.pdf" }` -- kind, size, modified time, and whether it can be written.
@@ -263,11 +268,11 @@ Paths are absolute, or start with `~`. There is no working directory here the wa
 
 ## When it refuses
 
-Every refusal names its cause and `sidekick-troubleshoot` has each one with its fix; a browser's own are in the table above. The two to tell apart on sight, on either surface: `SIDEKICK_MODE_REFUSED` names a mode the person has to choose, `SIDEKICK_TOOL_NOT_GRANTED` names a box they have to tick.
+Every refusal names its cause and `sidekick-troubleshoot` has each one with its fix; a browser's own are in the table above, and a server's name a command for someone with root to run ("On a Linux server"). The two to tell apart on sight, on either surface: `SIDEKICK_MODE_REFUSED` names a mode the person has to choose, `SIDEKICK_TOOL_NOT_GRANTED` names a box they have to tick.
 
 ## What Full access is
 
-Full access is the person handing you their own account on their own machine. There is no sandbox and no isolation: you can do anything they can do to their files, their applications and their signed-in sessions, and nothing here undoes it. What they chose on that computer's connection page is the boundary, and it is the only one.
+Full access is the person handing you their own account on their own machine. There is no sandbox and no isolation: you can do anything they can do to their files, their applications and their signed-in sessions, and nothing here undoes it. What they chose on that computer's connection page (on a server, `sudo sidekick access` and the ceiling file) is the boundary, and it is the only one.
 
 So treat destructive work as you would on someone else's laptop: say what you are about to do, prefer a reversible step, and check before deleting, overwriting or installing. When they ask what Full access means, tell them this plainly rather than implying a safety net that does not exist.
 

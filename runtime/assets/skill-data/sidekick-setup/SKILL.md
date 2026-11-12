@@ -1,9 +1,9 @@
 ---
 name: sidekick-setup
 parent: sidekick-router
-description: "Install Sidekick on a Windows PC or Mac, on a Linux server, or its browser extension, and connect it to this instance: download, install, sign in, approve the device and choose the access. Load when the operator asks to set up, install or pair Sidekick, or when it will not connect."
+description: "Install Sidekick on a Windows PC or Mac, on a Linux server with apt or dnf, or its browser extension, and connect it to this instance: download, install, sign in, approve the device, choose the access, and remove it from a server. Load when the operator asks to set up, install, pair or remove Sidekick, or when it will not connect."
 tier: deferred
-tags: [sidekick, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access, download, wizard, companion, gatekeeper, smartscreen, power-user, tick-boxes, off, computer, machine, fix, approve, browser, extension, chrome, brave, edge, unpacked, web-store, side-panel, debugger, never-capture, browser-extension, chrome-web-store, connect-device, signed, smart-apps-limited, publisher, linux, server, my-server, headless, terminal, apt, dnf, sudo, login, paste-code]
+tags: [sidekick, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access, download, wizard, companion, gatekeeper, smartscreen, power-user, tick-boxes, off, computer, machine, fix, approve, browser, extension, chrome, brave, edge, unpacked, web-store, side-panel, debugger, never-capture, browser-extension, chrome-web-store, connect-device, signed, smart-apps-limited, publisher, linux, server, my-server, headless, terminal, apt, dnf, sudo, login, paste-code, ssh, systemd, debian, ubuntu, rhel, fedora, uninstall, remove, logout, ceiling]
 metadata:
   player-one:
     emoji: "🔌"
@@ -17,7 +17,7 @@ Until the next release, the app, its tray or menu bar menu, the browser extensio
 
 **First check they do not already have it.** `oc_nodes` with `devices` lists every computer this instance has paired. A computer listed there but not connected is installed and paired already: it only needs waking, so name it and ask them to open Sidekick on it and sign in, rather than sending them to install anything. This skill is for a computer that has never been paired.
 
-Sidekick is a small app that sits in the tray of a computer and connects it to this instance, so agents can work on that machine; a person can pair as many as they like, each with its own access. It is the same app on Windows and on a Mac (macOS 14 or later, Apple silicon or Intel); only the install and the Mac's permission grants differ, below.
+Sidekick is a small app that sits in the tray of a computer and connects it to this instance, so agents can work on that machine; a person can pair as many as they like, each with its own access. It is the same app on Windows and on a Mac (macOS 14 or later, Apple silicon or Intel); only the install and the Mac's permission grants differ, below. A Linux server runs a service instead of an app, in its own section.
 
 You are guiding a person through their own screen, one step at a time. Plain words, no internal names, and wait for them after each step. When they are done, `sidekick-use` is the skill for actually working on the machine.
 
@@ -61,13 +61,37 @@ A person can change any of this at any moment. It survives a restart of the app 
 
 ## A Linux server
 
-On a Linux server Sidekick is a service with no screen: it starts at boot with nobody logged in and gives the agent a shell and files, the way SSH would, over the same outbound connection as any other computer. It runs as an account of its own, `sidekick`, and the package gives that account every command through sudo with no password, so an agent that writes `sudo -n` runs as root there. Say that plainly with the consent above, before they install: on a server, Full access with sudo is root.
+On a Linux server Sidekick is a service with no screen. It starts at boot with nobody logged in and gives the agent a shell and files, the way SSH would, over an outbound connection to this instance, so there is no port to open and no key to keep. It runs as an account of its own, `sidekick`, and the package lets that account use sudo with no password, so an agent that writes `sudo -n` is root there. Say that plainly with the consent above, before they install: on a server, Change things or Full access with sudo is root.
 
-1. **Install.** `curl -fsSL https://pkg.1p.dev/sidekick.sh | sh` adds the signing key and the repository and installs the package. For someone who will not pipe a script to a shell, the repository lines are published beside it; after adding them by hand it is `sudo apt install sidekick` or `sudo dnf install sidekick`. The machine's own upgrades keep it up to date from then on.
-2. **Sign in.** `sudo sidekick login <this instance's address>`, with the address they use for this instance in their browser. The terminal prints an address to open.
-3. **Approve and paste the code back.** They open that address in any browser, on any device, sign in as usual and approve **"Connect Sidekick on \<the server\>?"**. The page then shows a sign-in code with a **Copy** button; they paste it into the terminal that asked. The code works once, for five minutes, and pairs that server and nothing else, so it is never read out to anyone.
+The person works in a terminal on the server, since Sidekick cannot be reached before it is signed in. They need root or an account with sudo, and a server with systemd on x86_64 or aarch64 running Debian 11, Ubuntu 20.04, RHEL 8 or a rebuild (Rocky, Alma), a later version of any of those, a current Fedora or Amazon Linux 2023.
 
-The server then appears on the Devices page like any computer, and revoking or forgetting it there works as it does for one.
+1. **Install.** `curl -fsSL https://pkg.1p.dev/sidekick.sh | sh` adds the signed repository and installs the package, using sudo for the steps that need it. It does not sign in, and the service reaches nothing until it is signed in. For someone who will not pipe a script to a shell:
+
+   ```
+   # Debian and Ubuntu
+   curl -fsSL https://pkg.1p.dev/sidekick.gpg | sudo tee /usr/share/keyrings/sidekick-archive-keyring.gpg >/dev/null
+   echo "deb [signed-by=/usr/share/keyrings/sidekick-archive-keyring.gpg] https://pkg.1p.dev/apt stable main" | sudo tee /etc/apt/sources.list.d/sidekick.list
+   sudo apt update && sudo apt install sidekick
+
+   # Fedora, RHEL and its rebuilds, Amazon Linux
+   sudo curl -fsSL -o /etc/yum.repos.d/sidekick.repo https://pkg.1p.dev/sidekick.repo
+   sudo dnf install sidekick
+   ```
+
+   The packages and the repositories are signed by Generation One Malta Limited, key fingerprint `9C1E A04E DE74 7C7A 6C61 52F7 3C85 EC50 C3C0 A6C7`. Pre-releases are opt in: `curl -fsSL https://pkg.1p.dev/sidekick.sh | sh -s -- --testing`, or `testing` in place of `stable` in the apt line and `sidekick-testing.repo` for dnf. Not for anyone who has not been asked to test.
+2. **Sign in.** `sudo sidekick login https://<this instance>`, with the address they use for this instance in their browser. It needs root and says so when `sudo` is left out. It reports what sudo the account has, asks which access agents should have on this server (1 to 4, Enter for Off) and prints an address. `--access off|observe|change|full` answers that in advance, and with no terminal and no `--access` the access is Off. `--name` sets the name this instance shows, the host name otherwise. `--no-sudo` empties the sudoers file first (below).
+3. **Approve.** They open the address in a browser on any device and sign in to this instance if asked. The page asks **"Connect another computer?"** and shows the server's name. They approve only if they have just run `sidekick login` there themselves; if someone sent them the address, or they did not start it, they choose Cancel.
+4. **Paste the code.** After Approve the page shows **Your sign-in code** with a **Copy** button. They paste it at the terminal's **Code or address:** prompt; the whole address the browser ended on works too. The code works once, for five minutes, and pairs that server and nothing else, so it is never read out to anyone.
+
+The server then appears on the Devices page like any computer, its line arrives in the chat when it connects, and it reconnects by itself after a reboot or a restart of this instance. Each server signs in on its own, clones of one image included. Forgetting or revoking it on the Devices page works as for any computer.
+
+**Access on a server** has the four choices and no ticks: Off; Observe only reads files in the granted folders; Change things runs commands and reads and writes files in the granted folders; Full access is the shell and every file the `sidekick` account can open. Anyone on the server can lower it; only root raises it, with `sudo sidekick access off|observe|change|full` (`sidekick access` alone shows where it stands). Root also sets a ceiling, the highest access the server gives, with `sudo sidekick ceiling <choice>`. It lives in `/etc/sidekick/access.toml`, which starts with an `access = "<choice>"` line (Sidekick writes the file the first time root raises the access) and also holds the folders: one `[[folder]]` block each, with a full `path`, an `access` of `"r"` or `"rw"` (read only when left out) and an optional `label`. Sidekick reads the file again every few seconds, and believes it only while root owns it and nobody else can write it.
+
+**Sudo.** `sudo sidekick login --no-sudo <address>` empties `/etc/sudoers.d/sidekick` to one comment line, and upgrades leave it empty; deleting it instead would be undone by the next upgrade. To narrow it, `sudo visudo -f /etc/sudoers.d/sidekick` and name the commands the account may run. The standing line then reads "for some commands" or "no sudo".
+
+**Updates** come with the server's own: `sudo apt upgrade` or `sudo dnf upgrade`. A Debian or Ubuntu server with unattended upgrades takes Sidekick only if its administrator allowed the repository's origin.
+
+**Removing it** is done from their own terminal, never an agent's shell: removal stops the service, which ends that shell and can cut the package manager off. First `sudo sidekick logout`, which asks this instance to forget the server. Then on Debian or Ubuntu `sudo apt remove sidekick` uninstalls it and keeps its sign-in, settings, `sidekick` account and sudoers file, and `sudo apt purge sidekick` removes those too. On Fedora, RHEL and Amazon Linux `sudo dnf remove sidekick` removes everything, since an rpm erase is a purge. If they uninstalled without logging out first, they choose Forget on the server's row on the Devices page.
 
 ## The browser extension
 
