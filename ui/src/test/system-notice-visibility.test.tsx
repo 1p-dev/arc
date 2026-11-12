@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
+import { ENTRY_TYPES_WITH_NO_CARD } from "@/lib/system-entry-visibility";
 
 describe("SystemNoticeCard explicit notice visibility", () => {
   it("announces an interrupted response as a polite, atomic status", () => {
@@ -208,6 +209,18 @@ describe("SystemNoticeCard explicit notice visibility", () => {
   it("says nothing to the operator about the share wake", () => {
     const { container } = render(
       <SystemNoticeCard system={{ type: "share-wake", severity: "info" }} text="Wake now." />,
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  // The converter does not let these entries part two notices because the card
+  // has no branch for them (lib/system-entry-visibility.ts). The card does not
+  // read that list, so this is the pin: an entry that later gets a card fails
+  // here, instead of a drawn card being treated as invisible.
+  it.each([...ENTRY_TYPES_WITH_NO_CARD])("draws nothing for %s, as the converter assumes", (type) => {
+    const { container } = render(
+      <SystemNoticeCard system={{ type, severity: "info", data: {} }} text="For the agent." />,
     );
 
     expect(container).toBeEmptyDOMElement();

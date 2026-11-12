@@ -5,6 +5,7 @@ import {
   type ThreadMessageLike,
 } from "./message-converter";
 import { collapseInterruptionNotices } from "./interrupted-turn-rows";
+import { ENTRY_TYPES_WITH_NO_CARD } from "./system-entry-visibility";
 
 // A deploy restarts the instance mid-reply. The runtime leaves several rows for
 // that one event: the fragment the model had written, a notice from the drain
@@ -203,6 +204,33 @@ describe("interruption notices next to each other", () => {
 
     // The stop notice (3) is gone; the hidden entry (4) stays in the timeline
     // and draws nothing; the restart notice (5) is the one the operator sees.
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-4", "msg-seq-5"]);
+  });
+
+  // Chat 0a0b705d on mai (2026-11-12): a Sidekick reconnecting during the
+  // restart wrote this entry between the drain's note and the boot's entry. It
+  // has no card, so the operator saw two notices with nothing between them.
+  it("is not parted by the Sidekick line a reconnect writes", () => {
+    const thread = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      stopNotice(3),
+      systemEntry(4, "sidekick-mode-changed", { nodeId: "node-1", mode: "observe" }),
+      restartNotice(5),
+    ]);
+
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-4", "msg-seq-5"]);
+  });
+
+  it.each([...ENTRY_TYPES_WITH_NO_CARD])("is not parted by an entry of type %s, which has no card", (type) => {
+    const thread = convert([
+      user(1, "list the files"),
+      reply(2, "Looking."),
+      stopNotice(3),
+      systemEntry(4, type),
+      restartNotice(5),
+    ]);
+
     expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-4", "msg-seq-5"]);
   });
 

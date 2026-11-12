@@ -32,9 +32,9 @@ function isDuplicateVoiceInterruption(system: EntryFacts): boolean {
 }
 
 /**
- * Whether the chat draws nothing for this entry, whatever else is true of the
- * chat. An entry with no card of its own also draws nothing, but that is the
- * card's dispatch and not a fact to read here.
+ * Whether the card is told to draw nothing for this entry: the deliberate
+ * hides. The card reads this one; the converter reads it through
+ * {@link drawsNothingForOperator}.
  */
 export function isHiddenFromOperator(system: EntryFacts | undefined): boolean {
   if (!system) return false;
@@ -44,4 +44,53 @@ export function isHiddenFromOperator(system: EntryFacts | undefined): boolean {
     // The wake that starts a turn for a member the agent shared with.
     system.type === "share-wake"
   );
+}
+
+/**
+ * Entry types the card dispatch (`SystemNoticeCard`) has no branch for at all,
+ * so it falls through to nothing whatever the entry carries. The runtime writes
+ * them for the agent: a Sidekick computer's access changing, a worker's stop
+ * order, a lock changing hands, the files a run was given. A type whose card
+ * can still return nothing on bad data (`a2a-transfer`, `a2a-delivery-failed`),
+ * one the chat draws from another component (`engram-session-context`) and the
+ * catch-all `system-notice` are not here.
+ *
+ * Why a list, and not the card's own answer: the converter would have to import
+ * the dispatch, and with it a 2,000-line module and everything it renders, into
+ * a library the chat's sync code loads. The list is pinned the dangerous way
+ * round, by a test that renders the card for every entry in it
+ * (system-notice-visibility.test.tsx): an entry here that later gets a card
+ * fails that test. A type missing from it only means two notices around it are
+ * both drawn, which is how they were drawn before.
+ */
+export const ENTRY_TYPES_WITH_NO_CARD: ReadonlySet<string> = new Set([
+  "acp-progress",
+  "cli-watchdog",
+  "compaction-warning",
+  "connection-setup",
+  "exec-event",
+  "fold-unindexed",
+  "inbound-media",
+  "lock",
+  "manager-stop",
+  "notification-event",
+  "prepared-agent-attachment",
+  "prepared-agent-result",
+  "prepared-agent-task",
+  "sidekick-mode-changed",
+  "storage-cleanup-requested",
+  "team-chat-guidance",
+  "tool-call-recovery",
+  "user-prompt-answer-unverified",
+  "worker-cancelled",
+  "worker-resumed",
+]);
+
+/**
+ * Whether the chat draws nothing for this entry, so that it does not stand
+ * between two notices. The deliberate hides, and the types with no card.
+ */
+export function drawsNothingForOperator(system: EntryFacts | undefined): boolean {
+  if (!system) return false;
+  return isHiddenFromOperator(system) || ENTRY_TYPES_WITH_NO_CARD.has(system.type);
 }
