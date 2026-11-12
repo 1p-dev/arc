@@ -9,12 +9,12 @@ const gatewayMocks = vi.hoisted(() => ({
 const nodeUtilsMocks = vi.hoisted(() => ({
   resolveNodeId: vi.fn(async () => "pc-1"),
   resolveNode: vi.fn(
-    async (): Promise<{ nodeId: string; commands?: string[]; caps?: string[] }> => ({
+    async (): Promise<{ nodeId: string; commands?: string[]; caps?: string[]; platform?: string }> => ({
       nodeId: "pc-1",
       commands: [],
     }),
   ),
-  listNodes: vi.fn(async () => [] as Array<{ nodeId: string; commands?: string[] }>),
+  listNodes: vi.fn(async () => [] as Array<{ nodeId: string; commands?: string[]; platform?: string }>),
   resolveNodeIdFromList: vi.fn(() => "pc-1"),
 }));
 
@@ -240,6 +240,29 @@ describe("createNodesTool Sidekick file actions", () => {
 
     await expect(tool.execute("call-1", { action: "fs_list", path: "/etc" })).rejects.toThrow(
       "that path is outside the folders the user granted (Documents rw, Projects r); ask the user to add it on the connection page",
+    );
+  });
+
+  it("refuses a path outside the folders in Linux words for a node that declares linux, on both paths", async () => {
+    // The payload path (the node answers `ok: false`) and the thrown path (the
+    // gateway flattens the refusal into an error) both carry the node's platform.
+    nodeUtilsMocks.listNodes.mockResolvedValue([{ ...sidekickPc(), platform: "linux" }]);
+    const expected =
+      'that path is outside the folders the user granted (Documents rw); ask whoever administers this computer to grant a folder with a [[folder]] entry in /etc/sidekick/access.toml (a path and an access of "r" or "rw"), or to set Full access with "sudo sidekick access full"';
+
+    answerWith({ "fs.list": { ok: false, error: { code: "SIDEKICK_FS_OUTSIDE_ROOTS" } } });
+    await expect(createNodesTool().execute("call-1", { action: "fs_list", path: "/etc" })).rejects.toThrow(expected);
+
+    gatewayMocks.callGatewayTool.mockReset();
+    gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: SIDEKICK_FS_OUTSIDE_ROOTS"));
+    await expect(createNodesTool().execute("call-2", { action: "fs_list", path: "/etc" })).rejects.toThrow(expected);
+  });
+
+  it("keeps the connection page words for a macOS node", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([{ ...sidekickPc(), platform: "darwin" }]);
+    answerWith({ "fs.list": { ok: false, error: { code: "SIDEKICK_FS_OUTSIDE_ROOTS" } } });
+    await expect(createNodesTool().execute("call-1", { action: "fs_list", path: "/etc" })).rejects.toThrow(
+      "that path is outside the folders the user granted (Documents rw); ask the user to add it on the connection page",
     );
   });
 

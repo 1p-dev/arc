@@ -318,7 +318,7 @@ export async function executeNodeShellCommand(
   // Run commands ticked.
   const declaredMode = readSidekickModeFromCaps(params.node.caps);
   if (declaredMode && !sidekickCapsAdmitShell(params.node.caps)) {
-    throw new Error(sidekickModeRefusalMessage(computer, declaredMode));
+    throw new Error(sidekickModeRefusalMessage(computer, declaredMode, params.node.platform));
   }
   const first = await attemptNodeShellCommand(params);
   if (first.kind === "done") {

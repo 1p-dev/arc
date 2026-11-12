@@ -239,6 +239,8 @@ type SidekickComputer = {
   files: boolean;
   /** How far its file verbs reach, so a refusal can name it rather than guess. */
   roots: string;
+  /** The platform it declared: a Linux node is refused in Linux words. */
+  platform?: string;
 };
 
 async function resolveSidekickComputer(
@@ -267,6 +269,7 @@ async function resolveSidekickComputer(
     // the granted folders are "none advertised" sends somebody to add a folder
     // on a connection page that offers no list to add it to.
     roots: sidekickFileReachFromCaps(resolved.caps),
+    ...(resolved.platform === undefined ? {} : { platform: resolved.platform }),
   };
 }
 
@@ -321,7 +324,7 @@ async function invokeSidekickCommand(params: {
   // general wording.
   const foreground = params.command !== INPUT_DRAG_COMMAND && params.commandParams?.background === false;
   const refusal = computer.files
-    ? sidekickFilesPayloadFailure(payload, computer.mode, computer.needs, computer.roots)
+    ? sidekickFilesPayloadFailure(payload, computer.mode, computer.needs, computer.roots, computer.platform)
     : computer.control
       ? sidekickControlPayloadFailure(payload, computer.mode, computer.needs, foreground)
       : sidekickPayloadFailure(payload, computer.mode, computer.needs);
@@ -1133,6 +1136,7 @@ export function createNodesTool(options?: {
       let sidekickMode: string | undefined;
       let sidekickNeeds: string | undefined;
       let sidekickRoots: string | undefined;
+      let sidekickPlatform: string | undefined;
       let sidekickCall = false;
       let sidekickControlCall = false;
       let sidekickFilesCall = false;
@@ -1141,6 +1145,7 @@ export function createNodesTool(options?: {
         sidekickMode = computer.mode;
         sidekickNeeds = computer.needs;
         sidekickRoots = computer.roots;
+        sidekickPlatform = computer.platform;
         sidekickCall = true;
         sidekickControlCall = computer.control;
         sidekickFilesCall = computer.files;
@@ -1990,7 +1995,7 @@ export function createNodesTool(options?: {
           const sidekickForeground = params.foreground === true && action !== "input_drag";
           message =
             (sidekickFilesCall
-              ? sidekickFilesMessageFailure(message, sidekickMode, sidekickNeeds, sidekickRoots)
+              ? sidekickFilesMessageFailure(message, sidekickMode, sidekickNeeds, sidekickRoots, sidekickPlatform)
               : sidekickControlCall
                 ? sidekickControlMessageFailure(message, sidekickMode, sidekickNeeds, sidekickForeground)
                 : sidekickMessageFailure(message, sidekickMode, sidekickNeeds)) ?? message;
