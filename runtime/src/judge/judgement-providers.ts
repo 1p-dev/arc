@@ -9,8 +9,9 @@
  * 2026-11-08), in this order: the catalogue's `native` rows (TypeSafe's Jev),
  * then the decisions endpoints connected here (connected for nothing but
  * judging), then the catalogue's fallbacks, each provider's first `limited`
- * row (OpenAI's GPT-6 Luna, Vercel AI Gateway's decision models). An unpinned
- * call that fails on one moves to the next (judge/service.ts).
+ * row (OpenAI's GPT-6 Luna, Vercel AI Gateway's and OpenRouter's decision
+ * models), OpenRouter's after the others (catalogue `judgementFallbackRank`). An
+ * unpinned call that fails on one moves to the next (judge/service.ts).
  */
 import {
   curatedJudgementChain,
@@ -20,6 +21,7 @@ import {
 } from "../catalog/curated-models.js";
 import { decisionsEndpoints, type DecisionsEndpoint } from "./decisions-endpoints.js";
 import { openAiDecisionsAdapter, openAiJudgementAdapter } from "./openai-adapter.js";
+import { openRouterJudgementAdapter } from "./openrouter-adapter.js";
 import type { JudgementAdapter } from "./types.js";
 import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
 
@@ -38,6 +40,7 @@ const CATALOGUE_ADAPTERS: readonly JudgementAdapter[] = [
   typeSafeJudgementAdapter,
   openAiJudgementAdapter,
   vercelAiGatewayJudgementAdapter,
+  openRouterJudgementAdapter,
 ];
 
 /** Seams a test replaces. */

@@ -1295,23 +1295,29 @@ export function curatedJudgementOptInRefs(): string[] {
 }
 
 /**
- * The judge's fallbacks: each provider's first `limited` row, in catalogue
- * provider order, for the providers with no `native` row. The judge takes them
- * after the `native` chain, so a tenant whose only judging account is OpenAI or
- * Vercel AI Gateway still has a judge (operator, 2026-11-08: "the system should
- * use a decision model when it has access to one").
+ * The judge's fallbacks: each provider's first `limited` row, for the providers
+ * with no `native` row, lowest `judgementFallbackRank` first (absent is 0) and in
+ * catalogue provider order within a rank. The judge takes them after the `native`
+ * chain, so a tenant whose only judging account is OpenAI, Vercel AI Gateway or
+ * OpenRouter still has a judge (operator, 2026-11-08: "the system should use a
+ * decision model when it has access to one"). A provider that joins later takes a
+ * rank, so it sits behind the fallbacks that tenants already route through,
+ * wherever the index places it.
  */
 export function curatedJudgementFallbackChain(): string[] {
   const leading = new Set(curatedJudgementChain().map((ref) => ref.slice(0, ref.indexOf("/"))));
-  const out: string[] = [];
+  const firstRows: CuratedModel[] = [];
   for (const m of judgementOptInRows()) {
     if (leading.has(m.provider)) {
       continue;
     }
     leading.add(m.provider);
-    out.push(`${m.provider}/${m.id}`);
+    firstRows.push(m);
   }
-  return out;
+  // A stable sort: equal ranks keep the catalogue's provider order.
+  return firstRows
+    .toSorted((a, b) => (a.judgementFallbackRank ?? 0) - (b.judgementFallbackRank ?? 0))
+    .map((m) => `${m.provider}/${m.id}`);
 }
 
 function judgementOptInRows() {

@@ -704,6 +704,15 @@ export interface CuratedModel extends CuratedModelMeta {
   contextWindow?: number;
   maxTokens?: number;
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
+  /**
+   * Where this row's provider stands among the judge's fallbacks, on a row graded
+   * `judgement: "limited"`: a whole number from 1, absent meaning 0. The judge
+   * takes the fallback providers lowest rank first, and in catalogue provider
+   * order within a rank, so a provider added later can sit after those whose
+   * routing must not change (`curatedJudgementFallbackChain`). The provider's
+   * first `limited` row says; give every one of its rows the same rank.
+   */
+  judgementFallbackRank?: number;
   /** Per-model effort surface; absent = derived from `reasoning` (see effortSpecForModel). */
   effort?: EffortSpec;
   /** Wire-level compat overrides forwarded onto pi-ai Model.compat (dispatch only). */
@@ -1410,6 +1419,7 @@ const ROW_FIELDS = [
   "cost",
   "tokenizerFamily",
   "capabilities",
+  "judgementFallbackRank",
   "effort",
   "fast",
   "compat",
@@ -1659,6 +1669,19 @@ function checkImageGeometry(value: Record<string, unknown>, label: string, error
   }
 }
 
+function checkJudgementFallbackRank(value: Record<string, unknown>, label: string, errors: string[]): void {
+  if (value.judgementFallbackRank === undefined) {
+    return;
+  }
+  if (!isPositiveInteger(value.judgementFallbackRank)) {
+    errors.push(`${label}.judgementFallbackRank must be a whole number from 1; leave it out for the default order`);
+  }
+  const capabilities = value.capabilities;
+  if (!isObject(capabilities) || capabilities.judgement !== "limited") {
+    errors.push(`${label}.judgementFallbackRank is only for a row with capabilities.judgement "limited"`);
+  }
+}
+
 /** The efforts an off setting can take as its ceiling: a real effort, never off, minimal or adaptive. */
 const OFF_CEILING_LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -1871,6 +1894,7 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
     }
   }
   checkImageGeometry(value, label, errors);
+  checkJudgementFallbackRank(value, label, errors);
   checkEffort(value.effort, `${label}.effort`, errors);
   if (value.fast !== undefined) {
     const fast = value.fast;

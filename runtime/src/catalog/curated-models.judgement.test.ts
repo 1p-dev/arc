@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
-import { realCatalogue } from "../../test/helpers/models.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { loadFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
 import { getKnownProvider, knownProvidersWithoutPlugin } from "../agents/providers/known-providers.js";
 import { isKnownRole, type ModelRole as RoutingRole } from "../agents/routing/roles.js";
+import { currentCatalogue, replaceCatalogue } from "./catalogue-holder.js";
 import {
   CURATED,
   curatedJudgementChain,
+  curatedJudgementFallbackChain,
   curatedJudgementModelIdsForProvider,
   curatedJudgementOfferedModelIdsForProvider,
   curatedJudgementOptInRefs,
@@ -136,5 +141,88 @@ describe("judgment models in the curated catalogue", () => {
       expect(known, `${provider} needs a KNOWN_PROVIDERS entry to be connectable`).toBeDefined();
       expect(known?.curated).toBe(true);
     }
+  });
+});
+
+describe("the judge's fallback order", () => {
+  let restore: (() => void) | undefined;
+  let dir: string | undefined;
+  afterEach(() => {
+    restore?.();
+    restore = undefined;
+    if (dir) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      dir = undefined;
+    }
+  });
+
+  const decider = (id: string, capabilities: Record<string, string>, extra: Record<string, unknown> = {}) => ({
+    id,
+    name: `Fixture ${id}`,
+    reasoning: false,
+    input: ["text"],
+    contextWindow: 32_000,
+    cost: { input: 0.04, output: 0, cacheRead: 0, cacheWrite: 0 },
+    tokenizerFamily: "fixture-decider",
+    capabilities: {
+      agentic: "limited",
+      vision: "unsupported",
+      chat: "unsupported",
+      "tool-use": "unsupported",
+      ...capabilities,
+    },
+    effort: { levels: ["off"], native: "off", default: "off" },
+    ...extra,
+  });
+
+  /** Installs a catalogue of display-only decision providers, in the order given, and returns their ids. */
+  function install(providers: Record<string, unknown[]>): void {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "judgement-rank-"));
+    const ids = Object.keys(providers);
+    fs.writeFileSync(
+      path.join(dir, "index.jsonc"),
+      JSON.stringify({ schemaVersion: 1, revision: 1, news: null, providers: ids }),
+    );
+    for (const [id, models] of Object.entries(providers)) {
+      fs.writeFileSync(
+        path.join(dir, `${id}.jsonc`),
+        JSON.stringify({ provider: id, models, superseded: {}, removed: [], disabled: [] }),
+      );
+    }
+    restore = (
+      (previous) => () =>
+        replaceCatalogue(previous)
+    )(currentCatalogue());
+    replaceCatalogue(loadFixtureCatalogue(dir));
+  }
+
+  const limited = { judgement: "limited" };
+
+  it("takes the fallback providers in catalogue order, then those with a rank, lowest rank first", () => {
+    install({
+      "fixture-a": [decider("a1", limited, { judgementFallbackRank: 2 })],
+      "fixture-b": [decider("b1", limited)],
+      "fixture-c": [decider("c1", limited, { judgementFallbackRank: 1 })],
+      "fixture-d": [decider("d1", limited)],
+      "fixture-e": [decider("e1", limited, { judgementFallbackRank: 1 })],
+    });
+    // Unranked providers keep the index's order and lead; ranked ones follow by rank, then by the index's order.
+    expect(curatedJudgementFallbackChain()).toEqual([
+      "fixture-b/b1",
+      "fixture-d/d1",
+      "fixture-c/c1",
+      "fixture-e/e1",
+      "fixture-a/a1",
+    ]);
+  });
+
+  it("reads a provider's rank from its first limited row, and leaves a native provider to the lead chain", () => {
+    install({
+      "fixture-a": [decider("a1", limited), decider("a2", limited, { judgementFallbackRank: 1 })],
+      "fixture-b": [decider("b0", { judgement: "native" }), decider("b1", limited, { judgementFallbackRank: 1 })],
+      "fixture-c": [decider("c1", limited, { judgementFallbackRank: 1 })],
+    });
+    expect(curatedJudgementChain()).toEqual(["fixture-b/b0"]);
+    expect(curatedJudgementFallbackChain()).toEqual(["fixture-a/a1", "fixture-c/c1"]);
   });
 });

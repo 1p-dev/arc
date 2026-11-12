@@ -423,6 +423,36 @@ describe("imageGeometry", () => {
   });
 });
 
+describe("judgementFallbackRank", () => {
+  const decisionRow = (extra: Record<string, unknown> = {}, judgement = "limited") =>
+    chatRow("fixture-decider", {
+      api: undefined,
+      capabilities: { agentic: "limited", judgement, chat: "unsupported", "tool-use": "unsupported" },
+      ...extra,
+    });
+  const withRows = (...rows: unknown[]) =>
+    providerFile({ models: [chatRow("fixture-flagship", { recommended: true }), ...rows] });
+
+  it("is accepted on a row graded judgement limited, and carried to the projection", () => {
+    const result = read(withRows(decisionRow({ judgementFallbackRank: 1 })));
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value.models[1]?.judgementFallbackRank).toBe(1);
+  });
+
+  it("is refused when it is not a whole number from 1, or the row is not a limited decision model", () => {
+    const cases: Array<[unknown, string]> = [
+      [decisionRow({ judgementFallbackRank: 0 }), "judgementFallbackRank must be a whole number from 1"],
+      [decisionRow({ judgementFallbackRank: 1.5 }), "judgementFallbackRank must be a whole number from 1"],
+      [decisionRow({ judgementFallbackRank: "1" }), "judgementFallbackRank must be a whole number from 1"],
+      [decisionRow({ judgementFallbackRank: 1 }, "native"), 'only for a row with capabilities.judgement "limited"'],
+      [chatRow("fixture-small", { judgementFallbackRank: 1 }), 'only for a row with capabilities.judgement "limited"'],
+    ];
+    for (const [row, message] of cases) {
+      expect(errorsOf(withRows(row)).join("\n"), message).toContain(message);
+    }
+  });
+});
+
 describe("the rules across provider files", () => {
   const provider = (id: string, rows: unknown[], superseded: Record<string, string> = {}) =>
     ({ provider: id, models: rows, superseded, removed: [], disabled: [] }) as unknown as Parameters<

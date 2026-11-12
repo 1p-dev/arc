@@ -20,7 +20,7 @@ const sources = (endpoints: DecisionsEndpoint[]) => ({ endpoints: () => endpoint
 describe("the providers the judge can call", () => {
   it("are the catalogue's, the native ones first and then each fallback provider's first model", () => {
     const none = sources([]);
-    expect(judgementProviderIds(none)).toEqual(["typesafe", "openai", "vercel-ai-gateway"]);
+    expect(judgementProviderIds(none)).toEqual(["typesafe", "openai", "vercel-ai-gateway", "openrouter"]);
     expect(judgementChain(none)).toEqual([...curatedJudgementChain(), ...curatedJudgementFallbackChain()]);
     expect(judgementChain(none)).toEqual([
       "typesafe/jev-1.13.0",
