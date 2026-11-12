@@ -82,6 +82,10 @@ Call:
 }
 ```
 
+## Where it runs
+
+`oc_sessions_spawn` starts the harness on this machine. Before you start one, load `machines` for the choice of machine and the seat: take a shared seat on `machine:local` with `lock` for the harness and release it when the harness is done, since a harness has no `lock` tool of its own.
+
 ## Runtime ownership and authentication
 
 The ACP runtime owns an exact pinned plugin-local ACPX copy. A global ACPX installation is not runtime authority and may be a different version.
