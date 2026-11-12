@@ -43,6 +43,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Update gate and release notes](subsystems/update-gate.md)
 - [Resource awareness](subsystems/resources.md)
 - [Coding harness](subsystems/coding-harness.md)
+- [Machines](subsystems/machines.md)
 - [Player One MCP server](subsystems/player-one-mcp.md)
 - [Signed requests](subsystems/signed-requests.md)
 - [Managed browser](subsystems/browser.md)
