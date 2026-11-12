@@ -81,6 +81,8 @@ Sections run in order: `## Summary` in one paragraph, `## What you need to do` a
 
 The file addresses another model running as the main assistant, so it is second person and imperative. Any line quoted for the operator to hear addresses a person with no technical background and no time: session, cache, schema, restart, file paths and command snippets are banned inside those lines, the default is the safe edit made silently, and asking is the last resort. Supersession is stated in the summary, because the assistant plans across the whole set and skips an action a later file cancels.
 
+A note that asks the agent to change the operator's own files is instructions, not code: the agent does the work with its own tools, and no helper script ships beside the note. A shipped parser turns each case into a rule to get right and each case it misses into a silent "nothing found", where the agent reading the files can tell a roster from the operator's notes. The safety is in the steps: look first and change nothing, ask once, act only on a clear yes, copy every file before changing it, keep the operator's own words, and report. Point the note at the skill that already says how to do the work rather than restating it. The 4.0.25 note, which brings old team pages onto the Teams page through `team-manage`, is the example ([Teams](teams.md#teams-from-before)).
+
 ## Related
 
 - [Prompt assembly and instruction scopes](../runtime/prompt-assembly.md)
