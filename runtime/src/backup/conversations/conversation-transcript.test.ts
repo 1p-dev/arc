@@ -59,6 +59,7 @@ type Row = {
     usage?: { totalTokens: number };
     provenance?: unknown;
     playerOneSystem?: unknown;
+    importedFrom?: unknown;
   };
 };
 
@@ -83,7 +84,12 @@ describe("buildConversationTranscript", () => {
     expect(first.message.provenance).toEqual({ kind: "internal_system" });
     expect(first.message.playerOneSystem).toMatchObject({
       type: "chat-import",
-      data: { source: "ChatGPT", sourceId: "conv-1", models: ["GPT Luna 6.1"] },
+      data: {
+        source: "ChatGPT",
+        sourceId: "conv-1",
+        models: ["GPT Luna 6.1"],
+        importedAt: Date.parse("2026-11-11T09:00:00Z"),
+      },
     });
     expect(textOf(first)).toContain("imported from ChatGPT on 2026-11-11");
   });
@@ -116,6 +122,15 @@ describe("buildConversationTranscript", () => {
       stopReason: "stop",
     });
     expect(reply.usage?.totalTokens).toBe(0);
+  });
+
+  it("names the source on every reply, so the chat draws it as the source's", () => {
+    const rows = entries(build().lines);
+    expect(rows.filter((row) => row.message.role === "assistant").map((row) => row.message.importedFrom)).toEqual([
+      { source: "ChatGPT" },
+      { source: "ChatGPT" },
+    ]);
+    expect(rows.filter((row) => row.message.role !== "assistant").every((row) => !row.message.importedFrom)).toBe(true);
   });
 
   it("names the source as the model when the reply names none", () => {

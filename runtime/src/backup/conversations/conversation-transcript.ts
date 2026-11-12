@@ -9,7 +9,8 @@
 //     agent that carries the chat on knows the earlier replies were not its own;
 //   - the source's replies as ordinary assistant replies carrying the source
 //     model's name, so the chat reads and continues like one that changed
-//     models, never as team-chat messages;
+//     models, never as team-chat messages; each also names its source
+//     (`importedFrom`), so the chat draws it as that product's, not the agent's;
 //   - a user message's files as its `<chat-attachments>` manifest, the shape an
 //     upload has; an assistant reply's files as `workspace://` links in its text,
 //     since an attachment belongs to a user message.
@@ -24,6 +25,14 @@ import type { ConversationFile } from "./conversation-file.js";
 
 /** Stamped on an imported reply's `api` and `provider`: no live provider wrote it. */
 export const IMPORTED_REPLY_PROVIDER = "imported";
+
+/**
+ * On every imported reply: the product that wrote it, as the file names it.
+ * The chat draws the reply under that name and logo instead of the agent's.
+ * Carried on each reply, not only on the `chat-import` entry, because a long
+ * chat's history loads a page at a time and the entry is on the first page.
+ */
+export type ImportedFrom = { source: string };
 
 export type ConversationTranscriptInput = {
   conversation: ConversationFile;
@@ -120,7 +129,7 @@ export function buildConversationTranscript(input: ConversationTranscriptInput):
     buildSystemEntryMessage({
       type: "chat-import",
       text: importNoticeText(conversation, input.importedAt),
-      data: { source: conversation.source, sourceId: conversation.sourceId, models },
+      data: { source: conversation.source, sourceId: conversation.sourceId, models, importedAt: input.importedAt },
       now: startedAt,
     }),
     startedAt,
@@ -152,6 +161,7 @@ export function buildConversationTranscript(input: ConversationTranscriptInput):
         usage: ZERO_USAGE,
         stopReason: "stop",
         timestamp: at,
+        importedFrom: { source: conversation.source } satisfies ImportedFrom,
       },
       at,
     );
