@@ -160,7 +160,9 @@ A provider-wide failure is NOT a cache problem; flushing will not help. Converse
 
 ## Auto-compaction availability differs by provider
 
-When the operator says a model "ran out of context" or compacted unexpectedly, the recovery behaviour depends on which provider's path the request takes — not just the model. There are two distinct triggers in the fork.
+When the operator says a model "ran out of context" or compacted unexpectedly, the recovery behaviour depends on which provider's path the request takes — not just the model. There are three triggers.
+
+**The session's trigger (every path except OpenAI's server-side one).** A session compacts once a reply's measured prompt passes its trigger setting: by default 95% of the room above its base prompt (the system prompt and tools), or the percentage the session sets, or `"full"`, which leaves only the reactive path below. The provider's own count decides it, never an estimate. `sessions.patch` with `compaction.trigger` changes it for one session; `agents.defaults.compaction.trigger` for all.
 
 **Server-side trigger (OpenAI Responses API, ~70% of catalog window).** We pass `context_management: [{type: "compaction", compact_threshold: floor(contextWindow * 0.7)}]` on the request. OpenAI compacts inside their infrastructure when the rendered prompt crosses that token count, emits a compaction item in the stream, and continues. Per OpenAI docs (https://developers.openai.com/api/docs/guides/compaction). The plumbing lives in `openai-stream-wrappers.ts`. **Gated narrowly**:
 
@@ -171,7 +173,7 @@ When the operator says a model "ran out of context" or compacted unexpectedly, t
 | `openai-codex` provider (chatgpt.com backend-api) | **NO** — gate excludes `openai-codex-responses` and `openai-codex` |
 | `anthropic`, `openrouter`, `xai`, `google`, `mistral`, `groq`, `deepseek`, `cohere`, `together`, `cloud-ollama`, anyone else | NO |
 
-**Reactive overflow recovery (every other path).** When the provider returns a `context_window_exceeded`-style error, the embedded-Pi runner matches it via `isLikelyContextOverflowError`, runs an in-attempt compact, and retries (up to 3 attempts). Triggers effectively at ~100% of whatever the *provider* enforces.
+**Reactive overflow recovery (every path).** When the provider returns a `context_window_exceeded`-style error, the embedded-Pi runner matches it via `isLikelyContextOverflowError`, runs an in-attempt compact, and retries (up to 3 attempts). Triggers effectively at ~100% of whatever the *provider* enforces: under `"full"`, or when one batch of tool results carries a turn past both its trigger and the window.
 
 Why this matters for healing:
 
@@ -182,7 +184,7 @@ Why this matters for healing:
 
 **A terminal "no working model is configured" card is not proof the chain is broken.** That wording used to appear whenever the real reason failed to survive aggregation, including when a provider had rejected one malformed REQUEST — and operators added accounts and refreshed credentials against a chain that was never at fault. The card now carries the actual reason when one is known, so read it before touching the chain, and when it does say the chain is empty or unusable, confirm with the `routing` tool's get before rebuilding anything.
 
-The operator-facing UI gauge in the composer divides a turn's prompt tokens by the context window of **the model that produced that count**, not by whatever model the session is set to now. The distinction is load-bearing: a count measured on one model over another model's window is not merely wrong but unconvertible, because two providers tokenise the same text differently, so no correction factor rescues the figure. A gauge pinned at 100% on a thread that has never compacted is that mismatch, not a full window. Otherwise it is the same view for all providers — but the *trigger* underneath is provider-specific. A gauge showing 65% on an openai-direct session is genuinely "no action needed yet" (server will compact at 70%); the same 65% on an openai-codex session means "you have ~35% headroom before the wall".
+The operator-facing UI gauge in the composer divides a turn's prompt tokens by the context window of **the model that produced that count**, not by whatever model the session is set to now. The distinction is load-bearing: a count measured on one model over another model's window is not merely wrong but unconvertible, because two providers tokenise the same text differently, so no correction factor rescues the figure. A gauge pinned at 100% on a thread that has never compacted is that mismatch, not a full window. Otherwise it is the same view for all providers, and its tooltip names the session's compaction point. On an openai-direct session the server compacts at 70% of the window first, so 65% there is "no action needed yet".
 
 ## Guardrails
 

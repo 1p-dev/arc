@@ -185,6 +185,13 @@ export type SessionPin = {
   at: number;
 };
 
+/** A session's first request as the provider counted it, and the model that counted it. */
+export type MeasuredBasePrompt = {
+  tokens: number;
+  provider: string;
+  model: string;
+};
+
 export type SessionEntry = {
   /**
    * Last delivered heartbeat payload (used to suppress duplicate heartbeat notifications).
@@ -346,6 +353,14 @@ export type SessionEntry = {
    * (agents/pi-embedded-runner/run/session-last-turn-store.ts).
    */
   lastTurn?: StoredSessionLastTurn;
+  /**
+   * The provider's count of this session's first request, its system prompt,
+   * tools and first message, with the model that measured it: the base a
+   * compaction percentage counts the room above (agents/compaction-base-prompt.ts).
+   * Recorded once, by the turn that first measures it, so a compaction that
+   * later removes that request from the transcript does not lose it.
+   */
+  measuredBasePrompt?: MeasuredBasePrompt;
   queueMode?: "steer" | "followup" | "collect" | "steer-backlog" | "steer+backlog" | "queue" | "interrupt";
   queueDebounceMs?: number;
   queueCap?: number;

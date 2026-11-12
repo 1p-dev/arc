@@ -1664,7 +1664,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
                   contextEngine,
                   contextTokenBudget: ctxInfo.tokens,
-                  suppressPlayerOneCompaction: playerOneCompactionContinuationGate.consumeThresholdSuppression(),
+                  compactionTriggerDisarmed: playerOneCompactionContinuationGate.consumeTriggerDisarm(),
                   skillsSnapshot: params.skillsSnapshot,
                   prompt,
                   inputSystemEntry: params.inputSystemEntry,
@@ -2562,7 +2562,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   // Asked for by the agent or by the operator while the turn ran.
                   const askedFor = isAskedCompactionCause(request.cause);
                   // The output floor and an asked-for compaction compact now,
-                  // below any threshold, as a manual /compact does.
+                  // below any threshold, as a manual /compact does. The
+                  // session's trigger compacts to its threshold, mid-turn at the
+                  // seam or, crossed on the last reply, as the turn ends.
                   const forcedCompaction = request.cause === "output_allowance_exhausted" || askedFor;
                   const localCompactionDiagId = createCompactionDiagId();
                   const localRuntimeContext = {
@@ -2598,8 +2600,8 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     ...(askedFor
                       ? { requestSource: request.cause === "user_requested" ? ("user" as const) : ("agent" as const) }
                       : {}),
-                    ...(request.projectedInputTokens !== undefined
-                      ? { currentTokenCount: request.projectedInputTokens }
+                    ...(request.measuredPromptTokens !== undefined
+                      ? { currentTokenCount: request.measuredPromptTokens }
                       : {}),
                     triggerPolicy: request.boundaries.diagnostics,
                     // The attempt already made the summary from the turn's own request.
@@ -2613,7 +2615,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       `contextWindow=${request.boundaries.contextWindowTokens} ` +
                       `warningBoundary=${request.boundaries.warningBoundaryTokens} ` +
                       `trigger=${request.boundaries.compactionTriggerTokens} ` +
-                      `observedContext=${request.projectedInputTokens ?? "provider_output_floor"}`,
+                      `observedContext=${request.measuredPromptTokens ?? "provider_output_floor"}`,
                   );
                   const localEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
                   const localCompactionOperationId = `${params.runId}:${localCompactionDiagId}`;
@@ -2676,8 +2678,8 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       sessionKey: params.sessionKey,
                       sessionFile: params.sessionFile,
                       tokenBudget: ctxInfo.tokens,
-                      ...(request.projectedInputTokens !== undefined
-                        ? { currentTokenCount: request.projectedInputTokens }
+                      ...(request.measuredPromptTokens !== undefined
+                        ? { currentTokenCount: request.measuredPromptTokens }
                         : {}),
                       force: forcedCompaction,
                       compactionTarget: forcedCompaction ? "budget" : "threshold",
@@ -2741,13 +2743,6 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     if (pausedResolution.action === "resume_after_compaction") {
                       // The persisted assistant/tool batch remains the active turn.
                       // Reload it and continue before the provider subcall we paused.
-                      continue;
-                    }
-                    if (pausedResolution.action === "retry_once_without_threshold") {
-                      log.info(
-                        `[compaction] mechanism=local_player_one outcome=${pausedResolution.reason} ` +
-                          "continuing once without the Player One threshold scheduler",
-                      );
                       continue;
                     }
                     if (pausedResolution.action === "impossible_fit") {

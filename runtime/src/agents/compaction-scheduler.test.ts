@@ -25,116 +25,101 @@ const boundaries = {
   reasons: [],
 };
 
-describe("createPlayerOneCompactionScheduler", () => {
-  it("starts exactly one local operation at the Player One trigger", () => {
-    const onTrigger = vi.fn();
-    const scheduler = createPlayerOneCompactionScheduler({
-      boundaries,
-      thresholdEnabled: true,
-      onTrigger,
-    });
+/** A scheduler for a session whose trigger is a percentage, already over its threshold. */
+function crossedTrigger() {
+  const scheduler = createPlayerOneCompactionScheduler({ boundaries, measuredTrigger: true });
+  const request = scheduler.observeMeasuredPromptTokens(108_000);
+  return { scheduler, request };
+}
 
-    expect(scheduler.observeProjectedInputTokens(107_999)).toBeUndefined();
-    const request = scheduler.observeProjectedInputTokens(108_000);
-    expect(request).toMatchObject({
+describe("the session's trigger in the scheduler", () => {
+  it("raises one request when a reply's measured request reaches the threshold", () => {
+    const onTrigger = vi.fn();
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries, measuredTrigger: true, onTrigger });
+
+    expect(scheduler.observeMeasuredPromptTokens(107_999)).toBeUndefined();
+    expect(scheduler.observeMeasuredPromptTokens(108_000)).toMatchObject({
       mechanism: "local_player_one",
-      cause: "estimated_threshold",
-      projectedInputTokens: 108_000,
+      cause: "measured_threshold",
+      measuredPromptTokens: 108_000,
+      boundaries,
     });
-    const refreshedRequest = scheduler.observeProjectedInputTokens(120_000);
-    expect(refreshedRequest).not.toBe(request);
-    expect(refreshedRequest).toMatchObject({
-      mechanism: "local_player_one",
-      projectedInputTokens: 120_000,
-    });
-    expect(scheduler.getPendingRequest()).toBe(refreshedRequest);
-    expect(onTrigger).toHaveBeenCalledTimes(1);
+    expect(onTrigger).toHaveBeenCalledOnce();
   });
 
-  it("refreshes pending diagnostics and clears a request made stale by tool growth", () => {
+  it("holds the request until its seam: a later, smaller figure does not cancel it", () => {
     const onTrigger = vi.fn();
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries, measuredTrigger: true, onTrigger });
+    const request = scheduler.observeMeasuredPromptTokens(110_000);
+    const refreshed = { ...boundaries, compactionTriggerTokens: 112_000 };
+
+    const held = scheduler.observeMeasuredPromptTokens(1_000, refreshed);
+    expect(held).toMatchObject({ cause: "measured_threshold", measuredPromptTokens: 110_000, boundaries: refreshed });
+    expect(held).not.toBe(request);
+    expect(scheduler.getPendingRequest()).toBe(held);
+    expect(onTrigger).toHaveBeenCalledOnce();
+    expect(() => pauseForPendingPlayerOneCompaction(scheduler)).toThrowError(PlayerOneCompactionSafeSeamPause);
+  });
+
+  it('never raises one when the trigger is "full": a request that no longer fits is what compacts', () => {
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries });
+
+    expect(scheduler.observeMeasuredPromptTokens(128_000)).toBeUndefined();
+    expect(scheduler.getPendingRequest()).toBeUndefined();
+    expect(() => pauseForPendingPlayerOneCompaction(scheduler)).not.toThrow();
+  });
+
+  it("after its own compaction, waits for a reply measured under the threshold before it fires again", () => {
     const scheduler = createPlayerOneCompactionScheduler({
       boundaries,
-      thresholdEnabled: true,
-      onTrigger,
+      measuredTrigger: true,
+      measuredTriggerArmed: false,
     });
-    const initialRequest = scheduler.observeProjectedInputTokens(110_000);
-    const refreshedBoundaries = {
-      ...boundaries,
-      compactionTriggerTokens: 109_000,
-      diagnostics: {
-        contextWindowTokens: 128_000,
-        estimatedImmutablePromptTokens: 20_000,
-        retainedHistoryTargetTokens: 20_000,
-        checkpointAllowanceTokens: 10_000,
-        replyHeadroomTokens: 1_000,
-        minimumSavingsTokens: 1_000,
-        compactionTriggerTokens: 109_000,
-        reasons: ["compaction_trigger:model_relative_viability_floor"],
-      },
-      reasons: ["compaction_trigger:model_relative_viability_floor"],
-    };
 
-    const refreshedRequest = scheduler.observeProjectedInputTokens(110_000, refreshedBoundaries);
-    expect(refreshedRequest).not.toBe(initialRequest);
-    expect(refreshedRequest?.boundaries.diagnostics).toMatchObject({
-      estimatedImmutablePromptTokens: 20_000,
-      compactionTriggerTokens: 109_000,
-    });
-    expect(onTrigger).toHaveBeenCalledTimes(1);
-
-    const raisedBoundaries = {
-      ...refreshedBoundaries,
-      compactionTriggerTokens: 112_000,
-      diagnostics: {
-        ...refreshedBoundaries.diagnostics,
-        estimatedImmutablePromptTokens: 23_000,
-        compactionTriggerTokens: 112_000,
-      },
-    };
-    expect(scheduler.observeProjectedInputTokens(110_000, raisedBoundaries)).toBeUndefined();
-    expect(scheduler.getPendingRequest()).toBeUndefined();
-
-    expect(scheduler.observeProjectedInputTokens(112_000, raisedBoundaries)).toMatchObject({
-      projectedInputTokens: 112_000,
-      boundaries: {
-        diagnostics: {
-          estimatedImmutablePromptTokens: 23_000,
-          compactionTriggerTokens: 112_000,
-        },
-      },
-    });
-    expect(onTrigger).toHaveBeenCalledTimes(2);
+    // The compaction could not bring the session under the threshold.
+    expect(scheduler.observeMeasuredPromptTokens(120_000)).toBeUndefined();
+    // Under it once, the trigger is armed again.
+    expect(scheduler.observeMeasuredPromptTokens(100_000)).toBeUndefined();
+    expect(scheduler.observeMeasuredPromptTokens(108_500)).toMatchObject({ cause: "measured_threshold" });
   });
 
   it("does not trigger while OpenAI server compaction owns the boundary", () => {
     const scheduler = createPlayerOneCompactionScheduler({
       boundaries: { ...boundaries, suppression: "openai_server" },
-      thresholdEnabled: true,
+      measuredTrigger: true,
     });
 
-    expect(scheduler.observeProjectedInputTokens(128_000)).toBeUndefined();
+    expect(scheduler.observeMeasuredPromptTokens(128_000)).toBeUndefined();
     expect(scheduler.requestImmediateCompaction("output_allowance_exhausted")).toBeUndefined();
   });
 
-  it("does not trigger during an explicit one-attempt continuation bypass", () => {
+  it("does not trigger when the base prompt alone cannot fit", () => {
     const scheduler = createPlayerOneCompactionScheduler({
-      boundaries,
-      enabled: false,
-      thresholdEnabled: true,
+      boundaries: { ...boundaries, impossibleFitReason: "base_prompt_exceeds_model_window" },
+      measuredTrigger: true,
     });
 
-    expect(scheduler.observeProjectedInputTokens(128_000)).toBeUndefined();
-    expect(() => pauseForPendingPlayerOneCompaction(scheduler)).not.toThrow();
+    expect(scheduler.observeMeasuredPromptTokens(128_000)).toBeUndefined();
   });
 
-  it("does not observe estimated thresholds unless the policy is explicitly enabled", () => {
-    const scheduler = createPlayerOneCompactionScheduler({ boundaries });
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])("ignores a figure that is not a count: %s", (figure) => {
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries, measuredTrigger: true });
 
-    expect(scheduler.observeProjectedInputTokens(128_000)).toBeUndefined();
-    expect(scheduler.getPendingRequest()).toBeUndefined();
+    expect(scheduler.observeMeasuredPromptTokens(figure)).toBeUndefined();
   });
 
+  it("gives way to the output floor, which compacts forced", () => {
+    const { scheduler } = crossedTrigger();
+
+    expect(scheduler.requestImmediateCompaction("output_allowance_exhausted")?.cause).toBe(
+      "output_allowance_exhausted",
+    );
+    // The floor's request is held in turn.
+    expect(scheduler.observeMeasuredPromptTokens(130_000)?.cause).toBe("output_allowance_exhausted");
+  });
+});
+
+describe("createPlayerOneCompactionScheduler", () => {
   it("requests immediate compaction when provider output allowance is exhausted", () => {
     const onTrigger = vi.fn();
     const scheduler = createPlayerOneCompactionScheduler({ boundaries, onTrigger });
@@ -144,7 +129,7 @@ describe("createPlayerOneCompactionScheduler", () => {
       cause: "output_allowance_exhausted",
       boundaries,
     });
-    expect(scheduler.observeProjectedInputTokens(0)).toMatchObject({
+    expect(scheduler.observeMeasuredPromptTokens(1)).toMatchObject({
       cause: "output_allowance_exhausted",
     });
     expect(() => pauseForPendingPlayerOneCompaction(scheduler)).toThrowError(PlayerOneCompactionSafeSeamPause);
@@ -161,7 +146,7 @@ describe("createPlayerOneCompactionScheduler", () => {
       boundaries,
     });
     // A small context still compacts: the agent chose the place, not a threshold.
-    expect(scheduler.observeProjectedInputTokens(1_000)).toMatchObject({ cause: "agent_requested" });
+    expect(scheduler.observeMeasuredPromptTokens(1_000)).toMatchObject({ cause: "agent_requested" });
     // Asking twice before the seam is one compaction.
     expect(scheduler.requestImmediateCompaction("agent_requested")?.cause).toBe("agent_requested");
     expect(onTrigger).toHaveBeenCalledOnce();
@@ -182,7 +167,7 @@ describe("createPlayerOneCompactionScheduler", () => {
     const scheduler = createPlayerOneCompactionScheduler({ boundaries, onTrigger });
 
     expect(scheduler.requestImmediateCompaction("user_requested")).toMatchObject({ cause: "user_requested" });
-    expect(scheduler.observeProjectedInputTokens(1_000)).toMatchObject({ cause: "user_requested" });
+    expect(scheduler.observeMeasuredPromptTokens(1_000)).toMatchObject({ cause: "user_requested" });
     // "Compact now" while the agent's own request is pending is one compaction.
     expect(scheduler.requestImmediateCompaction("agent_requested")?.cause).toBe("user_requested");
     expect(onTrigger).toHaveBeenCalledOnce();
@@ -192,6 +177,21 @@ describe("createPlayerOneCompactionScheduler", () => {
     expect(asked.requestImmediateCompaction("user_requested")?.cause).toBe("agent_requested");
   });
 
+  it.each(["agent_requested", "user_requested"] as const)(
+    "lets %s take the place of the trigger's pending request: one compaction, made as asked",
+    (cause) => {
+      const onTrigger = vi.fn();
+      const scheduler = createPlayerOneCompactionScheduler({ boundaries, measuredTrigger: true, onTrigger });
+      scheduler.observeMeasuredPromptTokens(108_000);
+
+      expect(scheduler.requestImmediateCompaction(cause)).toMatchObject({ cause });
+      expect(scheduler.getPendingRequest()?.cause).toBe(cause);
+      expect(onTrigger).toHaveBeenCalledOnce();
+      // Once asked, a later crossing does not take it back.
+      expect(scheduler.observeMeasuredPromptTokens(120_000)?.cause).toBe(cause);
+    },
+  );
+
   it("resumes the turn the operator's compaction paused, whatever became of it", () => {
     const gate = createPlayerOneCompactionContinuationGate();
     expect(gate.resolvePausedCompaction({ ok: false, compacted: false, cause: "user_requested" })).toEqual({
@@ -200,24 +200,21 @@ describe("createPlayerOneCompactionScheduler", () => {
   });
 
   it("pauses before the next provider subcall after a post-call crossing", () => {
-    const scheduler = createPlayerOneCompactionScheduler({ boundaries, thresholdEnabled: true });
-
     // message_end is authoritative, but tools from that assistant message must
     // finish before compaction. The following pre-call transform is the safe seam.
-    scheduler.observeProjectedInputTokens(108_000);
+    const { scheduler } = crossedTrigger();
 
     expect(() => pauseForPendingPlayerOneCompaction(scheduler)).toThrowError(PlayerOneCompactionSafeSeamPause);
     expect(scheduler.getPendingRequest()).toMatchObject({
       mechanism: "local_player_one",
-      cause: "estimated_threshold",
-      projectedInputTokens: 108_000,
+      cause: "measured_threshold",
+      measuredPromptTokens: 108_000,
     });
   });
 
   it("keeps the pause request when Pi swallows the transform error and reports zero usage", async () => {
     const sessionDir = mkdtempSync(path.join(tmpdir(), "player-one-compaction-safe-seam-"));
-    const scheduler = createPlayerOneCompactionScheduler({ boundaries, thresholdEnabled: true });
-    scheduler.observeProjectedInputTokens(108_000);
+    const { scheduler } = crossedTrigger();
 
     const model = {
       api: "openai-completions",
@@ -252,7 +249,7 @@ describe("createPlayerOneCompactionScheduler", () => {
         sessionManager.appendMessage(event.message as Parameters<SessionManager["appendMessage"]>[0]);
         if (event.message.role === "assistant") {
           syntheticAssistant = event.message;
-          scheduler.observeProjectedInputTokens(event.message.usage.input);
+          scheduler.observeMeasuredPromptTokens(event.message.usage.input);
         }
       }
     });
@@ -269,11 +266,13 @@ describe("createPlayerOneCompactionScheduler", () => {
         errorMessage: "Player One compaction is pending at the next pre-call safe seam",
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
       });
-      expect(scheduler.getPendingRequest()).toBeUndefined();
+      // The zero-usage reply Pi writes for the pause neither cancels the
+      // request nor counts as a measurement.
+      expect(scheduler.getPendingRequest()).toBe(pausedRequest);
       expect(pausedRequest).toMatchObject({
         mechanism: "local_player_one",
-        cause: "estimated_threshold",
-        projectedInputTokens: 108_000,
+        cause: "measured_threshold",
+        measuredPromptTokens: 108_000,
         boundaries,
       });
 
@@ -309,8 +308,7 @@ describe("createPlayerOneCompactionScheduler", () => {
   });
 
   it("does not remove a same-text assistant error with the wrong Pi shape", () => {
-    const scheduler = createPlayerOneCompactionScheduler({ boundaries, thresholdEnabled: true });
-    const request = scheduler.observeProjectedInputTokens(108_000);
+    const { request } = crossedTrigger();
     const sessionManager = SessionManager.inMemory("unrelated-error");
     sessionManager.appendMessage({ role: "user", content: "continue", timestamp: 1 });
     const session = {
@@ -358,8 +356,7 @@ describe("createPlayerOneCompactionScheduler", () => {
   });
 
   it("removes the live Anthropic Pi empty-content safe-seam sentinel", () => {
-    const scheduler = createPlayerOneCompactionScheduler({ boundaries, thresholdEnabled: true });
-    const request = scheduler.observeProjectedInputTokens(108_000);
+    const { request } = crossedTrigger();
     const sessionManager = SessionManager.inMemory("anthropic-safe-seam");
     sessionManager.appendMessage({ role: "user", content: "continue", timestamp: 1 });
     const session = {
@@ -404,23 +401,9 @@ describe("createPlayerOneCompactionScheduler", () => {
   });
 
   it("continues through a pre-call seam while no compaction is pending", () => {
-    const scheduler = createPlayerOneCompactionScheduler({ boundaries });
+    const scheduler = createPlayerOneCompactionScheduler({ boundaries, measuredTrigger: true });
 
     expect(() => pauseForPendingPlayerOneCompaction(scheduler)).not.toThrow();
-  });
-
-  it("does not apply a threshold-only retry bypass to output exhaustion", () => {
-    const gate = createPlayerOneCompactionContinuationGate();
-
-    expect(
-      gate.resolvePausedCompaction({
-        ok: true,
-        compacted: false,
-        reason: "no_real_history",
-        cause: "output_allowance_exhausted",
-      }),
-    ).toEqual({ action: "failed", reason: "no_real_history" });
-    expect(gate.consumeThresholdSuppression()).toBe(false);
   });
 });
 
@@ -436,10 +419,27 @@ describe("createPlayerOneCompactionContinuationGate", () => {
     expect(gate.resolvePausedCompaction({ ...result, cause: "agent_requested" })).toEqual({
       action: "resume_after_compaction",
     });
-    expect(gate.consumeThresholdSuppression()).toBe(false);
+    expect(gate.consumeTriggerDisarm()).toBe(false);
   });
 
-  it("consumes a no-history threshold bypass exactly once", () => {
+  it.each([
+    ["compacted", { ok: true, compacted: true }],
+    ["had no history", { ok: true, compacted: false, reason: "no_real_history" }],
+    ["failed", { ok: false, compacted: false, reason: "provider error" }],
+    ["could not fit", { ok: true, compacted: false, reason: "newest_turn_exceeds_model_window" }],
+  ] as const)(
+    "resumes the turn the trigger paused when its compaction %s, and disarms the next attempt's trigger once",
+    (_outcome, result) => {
+      const gate = createPlayerOneCompactionContinuationGate();
+      expect(gate.resolvePausedCompaction({ ...result, cause: "measured_threshold" })).toEqual({
+        action: "resume_after_compaction",
+      });
+      expect(gate.consumeTriggerDisarm()).toBe(true);
+      expect(gate.consumeTriggerDisarm()).toBe(false);
+    },
+  );
+
+  it("ends the turn when the output floor's compaction frees nothing", () => {
     const gate = createPlayerOneCompactionContinuationGate();
 
     expect(
@@ -447,10 +447,10 @@ describe("createPlayerOneCompactionContinuationGate", () => {
         ok: true,
         compacted: false,
         reason: "no_real_history",
+        cause: "output_allowance_exhausted",
       }),
-    ).toEqual({ action: "retry_once_without_threshold", reason: "no_real_history" });
-    expect(gate.consumeThresholdSuppression()).toBe(true);
-    expect(gate.consumeThresholdSuppression()).toBe(false);
+    ).toEqual({ action: "failed", reason: "no_real_history" });
+    expect(gate.consumeTriggerDisarm()).toBe(false);
   });
 
   it.each(["base_prompt_exceeds_model_window", "newest_turn_exceeds_model_window"] as const)(
@@ -458,11 +458,13 @@ describe("createPlayerOneCompactionContinuationGate", () => {
     (reason) => {
       const gate = createPlayerOneCompactionContinuationGate();
 
-      expect(gate.resolvePausedCompaction({ ok: true, compacted: false, reason })).toEqual({
+      expect(
+        gate.resolvePausedCompaction({ ok: true, compacted: false, reason, cause: "output_allowance_exhausted" }),
+      ).toEqual({
         action: "impossible_fit",
         reason,
       });
-      expect(gate.consumeThresholdSuppression()).toBe(false);
+      expect(gate.consumeTriggerDisarm()).toBe(false);
     },
   );
 });

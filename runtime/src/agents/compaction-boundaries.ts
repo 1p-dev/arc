@@ -149,12 +149,25 @@ export function providerImmutablePrefixTokens(
   if (!convert || !first.provider || !first.model) {
     return total;
   }
-  const measuredOn = convert.charsPerToken({ provider: first.provider, id: first.model });
-  const runsOn = convert.charsPerToken(convert.to);
-  if (!(measuredOn > 0) || !(runsOn > 0) || measuredOn === runsOn) {
-    return total;
+  return carryTokenCountToModel(total, { provider: first.provider, id: first.model }, convert);
+}
+
+/**
+ * A count measured in one model's tokeniser, carried into another's by the two
+ * families' calibrated characters per token. Unchanged when the families share
+ * a ratio or either is unknown.
+ */
+export function carryTokenCountToModel(
+  tokens: number,
+  measuredOn: TokenizerModelRef,
+  convert: { to: TokenizerModelRef; charsPerToken: (model: TokenizerModelRef) => number },
+): number {
+  const measuredRatio = convert.charsPerToken(measuredOn);
+  const runsOnRatio = convert.charsPerToken(convert.to);
+  if (!(measuredRatio > 0) || !(runsOnRatio > 0) || measuredRatio === runsOnRatio) {
+    return tokens;
   }
-  return Math.ceil((total * measuredOn) / runsOn);
+  return Math.ceil((tokens * measuredRatio) / runsOnRatio);
 }
 
 function normalizeNonNegativeInteger(value: unknown): number | undefined {

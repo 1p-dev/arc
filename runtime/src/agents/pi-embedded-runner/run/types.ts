@@ -26,8 +26,12 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   contextEngine?: ContextEngine;
   /** Resolved model context window in tokens for assemble/compact budgeting. */
   contextTokenBudget?: number;
-  /** Skip the Player One threshold scheduler for this one continuation attempt only. */
-  suppressPlayerOneCompaction?: boolean;
+  /**
+   * The trigger's own compaction paused this turn: in the attempt that resumes
+   * it, the trigger waits for a reply measured under the threshold before it
+   * can fire again.
+   */
+  compactionTriggerDisarmed?: boolean;
   /** Auth profile resolved for this attempt's provider/model call. */
   authProfileId?: string;
   /** Credential class selected for this attempt, without account identity. */

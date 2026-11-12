@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 import { resolveCompactionBoundaries, type CompactionBoundaries } from "./compaction-boundaries.js";
 import { scanCompactionGeneration } from "./compaction-generation.js";
+import { resolveCompactionTriggerTokens } from "./compaction-threshold.js";
 import {
   buildContextNoticeText,
   createContextNoticeMonitor,
@@ -211,6 +212,24 @@ Compaction is due: it starts in about 18,000 more.`);
     );
     const early = boundariesFor(200_000, { trigger: 100_000 });
     expect(resolveContextNoticeMarks(early).map((mark) => mark.tokens)).toEqual([60_000, 80_000, 90_000]);
+  });
+
+  it("follow a session's percentage trigger: at 50% of 200,000 tokens they come at 66,000, 88,000 and 99,000", () => {
+    // session-compaction-strategies, section 03, "What follows the trigger".
+    const trigger = resolveCompactionTriggerTokens({ trigger: { percent: 50 }, contextWindowTokens: 200_000 });
+    const half = boundariesFor(200_000, { trigger });
+    expect(half.compactionTriggerTokens).toBe(110_000);
+    expect(half.warningBoundaryTokens).toBe(105_000);
+    expect(resolveContextNoticeMarks(half).map((mark) => mark.tokens)).toEqual([66_000, 88_000, 99_000]);
+    expect(buildContextNoticeText(monitorFor(half).observe(66_000)!, NONE)).toContain(
+      "Your context is 60% full, about 66,000 of 110,000 tokens, the point set for automatic compaction (the model's window is 200,000).",
+    );
+    // The default, 95%, is 191,000 over the default base.
+    const byDefault = boundariesFor(200_000, {
+      trigger: resolveCompactionTriggerTokens({ trigger: { percent: 95 }, contextWindowTokens: 200_000 }),
+    });
+    expect(byDefault.compactionTriggerTokens).toBe(191_000);
+    expect(resolveContextNoticeMarks(byDefault).map((mark) => mark.tokens)).toEqual([114_600, 152_800, 171_900]);
   });
 
   it("the notice and the pre-compaction warning never both say the same thing", () => {

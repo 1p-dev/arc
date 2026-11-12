@@ -16,7 +16,7 @@ import { consultDispatchFault } from "../../../canon/provider-result.js";
 import { recordEngramSessionContextChat } from "../../../chat-catalog/store.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
-import { getSessionEntry, resolveStorePath } from "../../../config/sessions.js";
+import { getSessionEntry, resolveStorePath, updateSessionStoreEntry } from "../../../config/sessions.js";
 import type { ModelInitiatedBy } from "../../../config/sessions/types.js";
 import type { ModelCompatConfig } from "../../../config/types.models.js";
 import { resolveEngramPromptBuildResult } from "../../../engram/prompt-boundary.js";
@@ -72,6 +72,7 @@ import {
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../../bootstrap-files.js";
 import { createCacheTrace } from "../../cache-trace.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../../channel-tools.js";
+import { isMeasuredBasePrompt, readSessionBasePrompt } from "../../compaction-base-prompt.js";
 import {
   estimateCompactionImmutablePromptTokens,
   resolveCompactionBoundaries,
@@ -81,7 +82,6 @@ import type { CompactionCacheCallTransport } from "../../compaction-cache-call-t
 import {
   createPlayerOneCompactionScheduler,
   isPlayerOneCompactionSafeSeamPause,
-  pauseForPendingPlayerOneCompaction,
   type PlayerOneCompactionRequest,
   type PlayerOneCompactionSafeSeamPause,
 } from "../../compaction-scheduler.js";
@@ -92,6 +92,7 @@ import {
   emitCompactionWarning,
   resolveCompactionWarningRuntimeState,
 } from "../../compaction-warning.js";
+import { resolveCompactionCharsPerToken } from "../../compaction.js";
 import {
   type ContextNoticeActions,
   createContextNoticeMonitor,
@@ -275,6 +276,11 @@ import {
   selectCompactionTimeoutSnapshot,
   shouldFlagCompactionTimeout,
 } from "./compaction-timeout.js";
+import {
+  type AttemptCompactionThreshold,
+  createAttemptCompactionThreshold,
+  createCompactionTriggerObservers,
+} from "./compaction-trigger.js";
 import {
   continueFailedTurn,
   prepareFallbackTransitionContext,
@@ -2601,6 +2607,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       let estimatedImmutablePromptTokens = 0;
       let preflightImpossibleFitReason: CompactionBoundaries["impossibleFitReason"];
       let playerOneCompactionScheduler: ReturnType<typeof createPlayerOneCompactionScheduler> | undefined;
+      // The session's trigger on this window, counted above its measured base (run/compaction-trigger.ts).
+      let compactionThreshold: AttemptCompactionThreshold | undefined;
+      let onCompactionThresholdMoved: (() => void) | undefined;
       let playerOneCompactionPaused = false;
       // True while this attempt sends its own compaction call: the one-off request is not a turn's,
       // so the size observers and the pause capture leave it alone.
@@ -2826,6 +2835,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           sessionManager: activeSessionManager,
         });
       };
+      // Only a reply's measured size raises the session's trigger; the seam
+      // before each model call pauses for what is pending and reads no size.
+      const compactionTriggerObservers = createCompactionTriggerObservers({
+        scheduler: () => playerOneCompactionScheduler,
+        boundaries: () => compactionBoundaries,
+        threshold: () => compactionThreshold,
+        onThresholdMoved: () => onCompactionThresholdMoved?.(),
+        onPause: (pause) => {
+          // Pi deliberately converts transformContext failures into a
+          // zero-usage assistant error. Capture the control signal at
+          // its source so the later message_end observation cannot
+          // erase the pending request before run.ts receives it.
+          capturePlayerOneCompactionPause(pause);
+        },
+      });
       const captureModelSwitchPause = () => {
         if (compactionCacheCallInFlight) {
           return;
@@ -2978,23 +3002,17 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 if (!warningMonitor) {
                   return;
                 }
-                const projectedTokens =
-                  /* secret-scan-ok -- token count */ warningMonitor.observeEstimatedContextChars(
-                    estimatedContextChars,
-                    estimatedImmutablePromptTokens,
-                    preflightImpossibleFitReason !== undefined,
-                  );
-                playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
+                // The estimate between replies feeds the warning only: it
+                // never starts a compaction.
+                warningMonitor.observeEstimatedContextChars(
+                  estimatedContextChars,
+                  estimatedImmutablePromptTokens,
+                  preflightImpossibleFitReason !== undefined,
+                );
                 // transformContext runs after the preceding tool batch is
                 // durable and before the next provider subcall. Pause here so
                 // Player One can compact outside the active Pi session, then resume.
-                pauseForPendingPlayerOneCompaction(playerOneCompactionScheduler, (pause) => {
-                  // Pi deliberately converts transformContext failures into a
-                  // zero-usage assistant error. Capture the control signal at
-                  // its source so the later message_end observation cannot
-                  // erase the pending request before run.ts receives it.
-                  capturePlayerOneCompactionPause(pause);
-                });
+                compactionTriggerObservers.atSeam();
               },
             }
           : {}),
@@ -3641,9 +3659,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 if (!warningMonitor) {
                   return;
                 }
+                // The provider's count, the one figure the trigger reads. First,
+                // so the warning and the notices see the boundaries it settles.
+                compactionTriggerObservers.atReply(promptTokens);
                 const projectedTokens =
                   /* secret-scan-ok -- token count */ warningMonitor.observeAssistantPromptTokens(promptTokens);
-                playerOneCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
                 // At a reply, where it is known whether the turn goes on.
                 observeContextNotice?.(projectedTokens, reply.callFollows);
                 params.onProviderPromptTokens?.(projectedTokens);
@@ -3906,6 +3926,44 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             /* secret-scan-ok -- token count */ managedCompactionSession
               ? settingsManager.getCompactionKeepRecentTokens()
               : undefined;
+          // The session's trigger on this window, from its measured base or the
+          // default one. A base found unrecorded on the transcript, or measured
+          // at this attempt's first reply, is recorded on the session once.
+          const compactionStorePath = resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId });
+          const compactionSessionKey = params.sessionKey?.trim();
+          compactionThreshold = managedCompactionSession
+            ? createAttemptCompactionThreshold({
+                trigger: compactionSettings.trigger,
+                contextWindowTokens: effectiveContextWindowTokens, // secret-scan-ok -- token count
+                base: readSessionBasePrompt({
+                  recorded: sessionStoreEntry?.measuredBasePrompt,
+                  readBranch: () => sessionManager?.getBranch() ?? [],
+                }),
+                baseRecorded: isMeasuredBasePrompt(sessionStoreEntry?.measuredBasePrompt),
+                runsOn: { provider: params.provider, id: params.modelId },
+                charsPerToken: /* secret-scan-ok -- a ratio function */ resolveCompactionCharsPerToken,
+                recordBase: (base) => {
+                  if (!compactionSessionKey) {
+                    return;
+                  }
+                  void updateSessionStoreEntry({
+                    storePath: compactionStorePath,
+                    sessionKey: compactionSessionKey,
+                    update: async (entry) =>
+                      isMeasuredBasePrompt(entry.measuredBasePrompt) ? null : { measuredBasePrompt: base },
+                  })
+                    .then(() => {
+                      log.info(
+                        `evt=compaction_base_prompt_recorded tokens=${base.tokens} ` +
+                          `model=${base.provider}/${base.model} runId=${params.runId}`,
+                      );
+                    })
+                    .catch((error: unknown) => {
+                      log.warn(`compaction base prompt not recorded: ${describeUnknownError(error)}`);
+                    });
+                },
+              })
+            : undefined;
           const resolveAttemptCompactionBoundaries = (
             nextEstimatedImmutablePromptTokens: number,
           ): CompactionBoundaries =>
@@ -3927,13 +3985,15 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                     checkpointOutputAllowanceTokens: compactionSummarySize.targetTokens, // secret-scan-ok -- token count
                   }
                 : {}),
-              // Safeguard mode disables Pi's reserve threshold. Player One observes
-              // the precise output guard and the agent's own request. The session's
-              // trigger setting is not read here yet: the measured trigger that
-              // reads it (plan session-compaction-strategies, section 03) replaces
-              // the estimated one, so until then a managed session compacts when a
-              // request no longer fits. Explicit default mode keeps Pi-native
-              // reserve behavior.
+              // Safeguard mode disables Pi's reserve threshold. Player One
+              // compacts at the session's trigger, measured at each reply
+              // (absent for "full", which compacts when a request no longer
+              // fits), at the precise output guard and at the agent's own
+              // request. The resolver clamps the trigger. Explicit default mode
+              // keeps Pi-native reserve behavior.
+              ...(managedCompactionSession
+                ? { compactionTriggerTokens: compactionThreshold?.triggerTokens() } // secret-scan-ok -- token count
+                : {}),
               automaticCompactionEnabled: managedCompactionSession ? true : settingsManager.getCompactionEnabled(),
               openAIResponsesServerCompactionEnabled,
             });
@@ -3946,6 +4006,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           const boundaries = resolveAttemptCompactionBoundaries(estimatedImmutablePromptTokens);
           compactionBoundaries = boundaries;
           preflightImpossibleFitReason = managedCompactionSession ? boundaries.impossibleFitReason : undefined;
+          const applyManagedCompactionBoundaries = () => {
+            const nextBoundaries = resolveAttemptCompactionBoundaries(estimatedImmutablePromptTokens);
+            compactionBoundaries = nextBoundaries;
+            preflightImpossibleFitReason = nextBoundaries.impossibleFitReason;
+            compactionWarningMonitor?.updateBoundaries(nextBoundaries);
+          };
           refreshCompactionBoundaryInputs = () => {
             const nextEstimatedImmutablePromptTokens =
               /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
@@ -3956,19 +4022,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               return;
             }
             estimatedImmutablePromptTokens = /* secret-scan-ok -- token count */ nextEstimatedImmutablePromptTokens;
-            if (!managedCompactionSession) {
-              return;
+            if (managedCompactionSession) {
+              applyManagedCompactionBoundaries();
             }
-            const nextBoundaries = resolveAttemptCompactionBoundaries(nextEstimatedImmutablePromptTokens);
-            compactionBoundaries = nextBoundaries;
-            preflightImpossibleFitReason = nextBoundaries.impossibleFitReason;
-            compactionWarningMonitor?.updateBoundaries(nextBoundaries);
           };
+          // The session's first request was measured at this reply: the trigger
+          // now counts from the measured base, not the default one.
+          onCompactionThresholdMoved = managedCompactionSession ? applyManagedCompactionBoundaries : undefined;
           playerOneCompactionScheduler =
             managedCompactionSession && !preflightImpossibleFitReason
               ? createPlayerOneCompactionScheduler({
                   boundaries,
-                  thresholdEnabled: false,
+                  measuredTrigger: compactionSettings.trigger !== "full",
+                  // After the trigger's own compaction paused this turn, it
+                  // waits for a reply measured under the threshold.
+                  measuredTriggerArmed: params.compactionTriggerDisarmed !== true,
                 })
               : undefined;
 
@@ -4041,7 +4109,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 onWarning: (projectedTokens) => {
                   // The last rung: no context notice follows it in this generation.
                   contextNoticeMonitor?.noteWarningGiven();
-                  if (!warningSessionKey || !generation) {
+                  // Nothing once a compaction is pending, as for the notices:
+                  // the reply that crossed the warning crossed the trigger too,
+                  // and the compaction it would warn of is already coming.
+                  if (!warningSessionKey || !generation || playerOneCompactionScheduler?.getPendingRequest()) {
                     return;
                   }
                   emitCompactionWarning({
