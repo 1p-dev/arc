@@ -214,6 +214,15 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
+    "description": "Find somewhere to run a coding harness or heavy work: the installation's own machine and servers over SSH (machines), with who holds a seat on each, and take or give back a seat (lock).",
+    "id": "machines",
+    "label": "Machines",
+    "tools": [
+      "machines",
+      "lock",
+    ],
+  },
+  {
     "description": "Generate images and analyse images / PDFs with vision models.",
     "id": "media",
     "label": "Image and PDF analysis",

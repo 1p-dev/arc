@@ -537,6 +537,11 @@ export const TOOLS_ANY_ACTIVE = [
   // holder is the run's own session; break is refused in-tool to a turn without the operator's
   // authority. NOT in SUPPORT_TOOLS or SANDBOX_BUILTINS, and refused in-tool to a sandboxed turn.
   "lock",
+  // The machines work can run on (private-repo/1p/plans/machines/PLAN.md): loadable by every
+  // active agent through the `machines` toolset, never force-loaded or hinted. NOT in SUPPORT_TOOLS
+  // or SANDBOX_BUILTINS; refused in-tool to a sandboxed, passthrough or remote-peer turn and open to
+  // every other turn, with no owner gate.
+  "machines",
   // Host file + shell built-ins -- loadable (not force-loaded) for every
   // active agent; exec-approvals gate execution at runtime.
   ...TOOLS_CODING,

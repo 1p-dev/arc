@@ -421,6 +421,16 @@ const TOOLSET_LIST: readonly Toolset[] = [
       "Work in an arc tree: start and message the sessions below you (teammate, or its message-only form for a session that starts none), see the tree, set your status line, steer or stop a branch (oc_subagents), schedule a check-in (timer), write and read the journal of your branch, your tree or everything, pin files, notes, skills and tools to yourself (pins), and locks (lock).",
     tools: ["journal", "teammate", "oc_subagents", "timer", "pins", TEAMMATE_SEND_TOOL_NAME, "lock"],
   },
+  // The places work can run (private-repo/1p/plans/machines/PLAN.md), and the lock a seat on
+  // one is. `machines` is first so the set is found by it; `lock` is also the arc toolset's last
+  // member, and a tool's place is its lowest index across the sets that hold it.
+  {
+    id: "machines",
+    label: "Machines",
+    description:
+      "Find somewhere to run a coding harness or heavy work: the installation's own machine and servers over SSH (machines), with who holds a seat on each, and take or give back a seat (lock).",
+    tools: ["machines", "lock"],
+  },
 ];
 
 const TOOLSET_INDEX: ReadonlyMap<string, Toolset> = new Map(TOOLSET_LIST.map((t) => [t.id, t]));

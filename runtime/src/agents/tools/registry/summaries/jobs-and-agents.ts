@@ -130,6 +130,10 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
     "Arc's shared record: writes this session's status (active, waiting, blocked, completed, failed) with its task and files, and reads its branch's entries by time, status, file, task, writer or text.",
   lock: "The installation's locks on shared things (a test runner, a deploy target, a machine seat): claim, queue and be woken, release, see who holds what and why; claims time out on their own, and the operator can break one.",
 
+  // ── Machines ──────────────────────────────────────────────────────────
+  machines:
+    "The places work can run: this machine and servers over SSH, with what is installed and signed in (Claude Code, Codex), room, and who holds a seat. Gives the command to run something on one; adds, updates and removes servers.",
+
   // ── Every session ─────────────────────────────────────────────────────
   pins: "Pins files, texts, skills and tools to this session or one below it so they stay through every compaction, and lists or removes them with who pinned each and when.",
 

@@ -88,6 +88,7 @@ import {
 import { createJournalTool } from "../../agents/tools/journal-tool.js";
 import { createLockTool } from "../../agents/tools/lock-tool.js";
 import { createLogsQueryTool } from "../../agents/tools/logs-query.js";
+import { createMachinesTool } from "../../agents/tools/machines-tool.js";
 import { createModelsTool } from "../../agents/tools/models.js";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
 import { createOcVaultTool } from "../../agents/tools/oc-vault-tool.js";
@@ -316,6 +317,18 @@ export function installCoreAgentTools(): void {
   // this run's session, and only a turn with the operator's authority may break a lock.
   api.registerTool((ctx) =>
     createLockTool({ sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed, senderIsOwner: ctx.senderIsOwner }),
+  );
+  // The machines work can run on (private-repo/1p/plans/machines/PLAN.md): loadable by every
+  // active agent through the `machines` toolset, never force-loaded. Open to every turn but a
+  // sandboxed session, the passthrough agent, an agent-to-agent chat and a remote peer's turn,
+  // which it refuses in-tool, as `lock` refuses a sandboxed session: no owner gate.
+  api.registerTool((ctx) =>
+    createMachinesTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      runId: ctx.runId,
+      senderIsOwner: ctx.senderIsOwner,
+    }),
   );
   // What stays with a session (operator, 2026-11-10): files, texts, skills and tools any
   // active agent pins to itself. The run's facts decide whether this turn may (pins-tool.ts).

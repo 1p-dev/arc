@@ -536,6 +536,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // `lock`: the session already holds or waits for the resource as the other
   // kind (exclusive or shared); the sentence says to release it first.
   "kind_mismatch",
+  // `machines` add: a machine of that name is already in the list; the sentence says to update it.
+  "machine_exists",
+  // `machines` add: the list holds the most servers it takes; the sentence says to remove one.
+  "machines_full",
   // ── Census pass, 2026-09-15: the codes the scan itself could not see.
   //
   // The 2026-09-10 pass ruled every code the census showed it and emptied the
