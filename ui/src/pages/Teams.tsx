@@ -5,7 +5,7 @@ import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
-import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
@@ -15,6 +15,7 @@ import { useAgentsMonitor } from "@/monitors/hooks";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { cn } from "@/lib/utils";
+import { AddTeamsSheet } from "./teams/AddTeamsSheet";
 import { TeamRow } from "./teams/TeamRow";
 import { TeamSheet } from "./teams/TeamSheet";
 import { teamRoster } from "./teams/team-members";
@@ -54,8 +55,12 @@ function ResolvedTeams() {
   const { enabled: projectsEnabled, allProjects, selectedProject, scopeProjectId, projects } = useProject();
   const createGuard = useProjectActionGuard("create");
   const [creating, setCreating] = useState(false);
-  // The last New team button on screen: the header's, or the empty state's when there are no teams.
-  const newTeamRef = useRef<HTMLButtonElement>(null);
+  const [addingExisting, setAddingExisting] = useState(false);
+  // Where a sheet's focus goes back to when the press that opened it focused nothing: the empty
+  // state's button while it is there, else the header's New team (an added team takes the empty state away).
+  const headerNewTeamRef = useRef<HTMLButtonElement>(null);
+  const emptyNewTeamRef = useRef<HTMLButtonElement>(null);
+  const addExistingRef = useRef<HTMLButtonElement>(null);
   const scoped = useTeams(scopeProjectId);
   const teams = useMemo(() => scoped.data ?? [], [scoped.data]);
   // Only asked when the project has none: are there teams elsewhere?
@@ -75,14 +80,14 @@ function ResolvedTeams() {
   const noneInProject = scopeProjectId !== undefined && (everywhere.isError || (everywhere.data?.length ?? 0) > 0);
   const emptySettled = scopeProjectId === undefined || !everywhere.isPending;
 
-  // In the header's size, or the size of the buttons beside it in a project's empty state.
+  // The header's compact button, or the empty state's, in the size of the row it stands in.
   const newTeam = (place: "header" | "empty") => (
     <ProjectActionGuardTooltip reason={createGuard.reason}>
       <Button
-        ref={newTeamRef}
+        ref={place === "header" ? headerNewTeamRef : emptyNewTeamRef}
         type="button"
-        size={place === "header" ? "sm" : "default"}
-        className={place === "header" ? "h-11 gap-1.5 px-3 text-xs sm:h-8" : "min-h-11 gap-1.5"}
+        size={place === "header" ? "sm" : EMPTY_STATE_BUTTON_SIZE}
+        className={place === "header" ? "h-11 gap-1.5 px-3 text-xs sm:h-8" : undefined}
         onClick={() => setCreating(true)}
         disabled={createGuard.disabled}
       >
@@ -130,13 +135,24 @@ function ResolvedTeams() {
           </Notice>
         ) : teams.length === 0 ? (
           noneInProject ? (
-            <ProjectScopedEmptyState icon={Network} noun="teams" action={newTeam("empty")} />
+            <ProjectScopedEmptyState
+              icon={Network}
+              noun="teams"
+              actions={(
+                <>
+                  {newTeam("empty")}
+                  <Button ref={addExistingRef} type="button" size={EMPTY_STATE_BUTTON_SIZE} variant="outline" onClick={() => setAddingExisting(true)}>
+                    Add existing…
+                  </Button>
+                </>
+              )}
+            />
           ) : (
             <EmptyState
               icon={Network}
               title="No teams yet"
               description="Make a team, add its agents, and say what each one is for in it."
-              action={createGuard.disabled ? undefined : newTeamButton}
+              action={createGuard.disabled ? undefined : newTeam("empty")}
             />
           )
         ) : (
@@ -155,7 +171,8 @@ function ResolvedTeams() {
           </ul>
         )}
       </div>
-      <TeamSheet open={creating} onOpenChange={setCreating} returnFocus={() => newTeamRef.current} />
+      <TeamSheet open={creating} onOpenChange={setCreating} returnFocus={() => emptyNewTeamRef.current ?? headerNewTeamRef.current} />
+      <AddTeamsSheet open={addingExisting} onOpenChange={setAddingExisting} returnFocus={() => addExistingRef.current ?? headerNewTeamRef.current} />
       {teamDelete.dialog}
     </PageShell>
   );

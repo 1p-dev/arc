@@ -1,13 +1,20 @@
 /**
- * The teams gallery: the real team page (`TeamPage.tsx`, with its members, the member sheet and the agent pickers in
- * it) at `/manage/teams/research`, over a fake gateway, so a real browser can drive what jsdom only simulates.
- * `ui/e2e/teams-member-search.spec.ts` drives it. Nothing here ships; it sits outside the app's entry graph and is
- * served by `vite` from `ui/` at `/dev-cards/gallery-teams.html`.
+ * The teams gallery: the real Teams pages over a fake gateway, so a real browser can drive what jsdom only simulates.
+ * `ui/e2e/teams-member-search.spec.ts` and `ui/e2e/teams-empty-state.spec.ts` drive it. Nothing here ships; it sits
+ * outside the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-teams.html`.
+ *
+ * Query parameters:
+ * - `page=teams`: the Teams list (`Teams.tsx`) at `/manage/teams`; without it, the team page (`TeamPage.tsx`, with
+ *   its members, the member sheet and the agent pickers in it) at `/manage/teams/research`.
+ * - `project=<id>`: the project the browser had selected (`project-garden` is the shell fixtures' Garden, which has
+ *   no teams, so the list shows its empty state). Without it, the Default Project.
  *
  * The gateway is the shell galleries' stand-in (`createShellGateway`, which answers the projects, the site's settings
- * and the rest), with the agents and the team answered here. One team, Research, in the Default Project, led by Lead.
- * The agents that may join are named on their contact cards, as a live instance's are, so a name need not hold the id:
- * `general` is called Atlas. Each has a model, which is the line its picker row shows under the name.
+ * and the rest), with the agents, the teams and `project.link` answered here. Two teams, Research (led by Lead) and
+ * Writers, both in the Default Project; `project.link` puts a team in another project, and the reads follow. The
+ * agents that may join are named on their contact cards, as a live instance's are, so a name need not hold the id:
+ * `general` is called Atlas. Each has a model, which is the line its picker row shows under the name. Under the page,
+ * `[data-gallery-scope]` says which project is selected ("all" for All projects), for a test to read.
  */
 /* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
 import { StrictMode, useEffect } from "react";
@@ -16,17 +23,29 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "../src/index.css";
 import { TooltipProvider } from "../src/components/ui/tooltip";
-import { ProjectProvider } from "../src/contexts/ProjectContext";
+import { ProjectProvider, useProject } from "../src/contexts/ProjectContext";
 import type { GatewayClient } from "../src/gateway/client";
 import { GatewayContext } from "../src/gateway/store";
 import type { ResponseFrame } from "../src/gateway/types";
+import { PROJECT_SCOPE_STORAGE_KEY, SELECTED_PROJECT_STORAGE_KEY } from "../src/lib/project-scope";
 import { agentsMonitor } from "../src/monitors/instances";
 import { DEFAULT_PROJECT_ID } from "../src/monitors/projects";
+import Teams from "../src/pages/Teams";
 import TeamPage from "../src/pages/teams/TeamPage";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { createShellGateway } from "./gallery-shell-gateway";
 
-const TEAM_ID = "research";
+const params = new URLSearchParams(window.location.search);
+const INITIAL_ENTRY = params.get("page") === "teams" ? "/manage/teams" : "/manage/teams/research";
+const seededProject = params.get("project");
+if (seededProject) {
+  try {
+    localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, seededProject);
+    localStorage.setItem(PROJECT_SCOPE_STORAGE_KEY, seededProject);
+  } catch {
+    /* a blocked store: the Default Project */
+  }
+}
 
 const AGENTS = [
   { id: "lead", name: "Lead", model: "claude-opus-4-1" },
@@ -35,30 +54,49 @@ const AGENTS = [
   { id: "scout", name: "Scout", model: "gpt-5-mini" },
 ];
 
-const TEAM = {
-  id: TEAM_ID,
-  name: "Research",
-  summary: "Finds things out",
-  description: "",
-  createdAt: "2026-11-12T09:00:00.000Z",
-  updatedAt: "2026-11-12T09:00:00.000Z",
-  members: [
-    { agentId: "lead", role: "manager", title: "Lead", summary: "", description: "", reportsTo: null, position: 0, inProject: true },
-  ],
-  projectIds: [DEFAULT_PROJECT_ID],
-};
+function team(id: string, name: string, summary: string, members: Array<{ agentId: string; role: string; title: string }>) {
+  return {
+    id,
+    name,
+    summary,
+    description: "",
+    createdAt: "2026-11-12T09:00:00.000Z",
+    updatedAt: "2026-11-12T09:00:00.000Z",
+    members: members.map((m, position) => ({ ...m, summary: "", description: "", reportsTo: null, position })),
+    projectIds: [DEFAULT_PROJECT_ID],
+  };
+}
+
+const TEAMS = [
+  team("research", "Research", "Finds things out", [{ agentId: "lead", role: "manager", title: "Lead" }]),
+  team("writers", "Writers", "Drafts and edits", []),
+];
+
+/** A team as a read naming `projectId` answers it: each member says whether its agent is in that project. */
+function scoped(row: (typeof TEAMS)[number], projectId: unknown) {
+  return typeof projectId === "string" ? { ...row, members: row.members.map((m) => ({ ...m, inProject: true })) } : row;
+}
 
 /** What this gallery answers itself; undefined leaves the read to the shell's stand-in. */
-function answer(method: string): unknown {
+function answer(method: string, p: Record<string, unknown>): unknown {
   switch (method) {
     case "agents.list":
       return { agents: AGENTS, defaultId: "lead" };
     case "project.members.list":
       return { entityIds: AGENTS.map((a) => a.id), linkedEntityIds: AGENTS.map((a) => a.id) };
-    case "teams.get":
-      return { team: TEAM };
+    case "teams.get": {
+      const row = TEAMS.find((t) => t.id === p.id);
+      return row ? { team: scoped(row, p.projectId) } : { ok: false, code: "team_not_found", message: `There is no team ${String(p.id)}.` };
+    }
     case "teams.list":
-      return { teams: [TEAM] };
+      return {
+        teams: TEAMS.filter((t) => typeof p.projectId !== "string" || t.projectIds.includes(p.projectId)).map((t) => scoped(t, p.projectId)),
+      };
+    case "project.link": {
+      const row = p.entityType === "team" ? TEAMS.find((t) => t.id === p.entityId) : undefined;
+      if (row && typeof p.projectId === "string" && !row.projectIds.includes(p.projectId)) row.projectIds.push(p.projectId);
+      return { ok: true };
+    }
     default:
       return undefined;
   }
@@ -66,12 +104,18 @@ function answer(method: string): unknown {
 
 const gateway = createShellGateway({ chats: false });
 const shellRequest = gateway.request.bind(gateway) as GatewayClient["request"];
-gateway.request = (async (method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> => {
-  const own = answer(method);
-  return own === undefined ? shellRequest(method, params) : { type: "res", id: method, ok: true, payload: own };
+gateway.request = (async (method: string, p: Record<string, unknown> = {}): Promise<ResponseFrame> => {
+  const own = answer(method, p);
+  return own === undefined ? shellRequest(method, p) : { type: "res", id: method, ok: true, payload: own };
 }) as GatewayClient["request"];
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+/** Which project is selected, for a test: the id, or "all". */
+function ScopeReadout() {
+  const { ready, allProjects, scopeProjectId } = useProject();
+  return <output data-gallery-scope hidden>{ready ? (allProjects ? "all" : scopeProjectId ?? "") : ""}</output>;
+}
 
 function Page() {
   useEffect(() => {
@@ -81,9 +125,11 @@ function Page() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Routes>
+        <Route path="/manage/teams" element={<Teams />} />
         <Route path="/manage/teams/:teamId" element={<TeamPage />} />
         <Route path="/manage/teams/:teamId/:tab" element={<TeamPage />} />
       </Routes>
+      <ScopeReadout />
     </div>
   );
 }
@@ -94,7 +140,7 @@ createRoot(document.getElementById("root") as HTMLElement).render(
       <QueryClientProvider client={queryClient}>
         <SiteAssistProvider>
           <TooltipProvider>
-            <MemoryRouter initialEntries={[`/manage/teams/${TEAM_ID}`]}>
+            <MemoryRouter initialEntries={[INITIAL_ENTRY]}>
               <ProjectProvider>
                 <Page />
               </ProjectProvider>

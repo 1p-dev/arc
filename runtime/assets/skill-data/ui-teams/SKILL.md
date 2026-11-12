@@ -38,7 +38,7 @@ One row a team: its name, its summary, up to five member faces with "+N", the me
 
 **Delete team** asks first: it deletes the team and what it says each member is for. The agents stay, with their chats and files, and so do any other teams they are in. It cannot be undone.
 
-When the selected project has no teams but others do, the page says "No teams in this project" and offers **New team** (the same sheet, making the team in this project), **Add existing...** (the project's Teams section, to add a team already made) and **Switch to Default Project**. With no teams anywhere it says "No teams yet" and offers **New team**, except in All projects, where a project is chosen first.
+When the selected project has no teams but others do, the page says "No teams in this project" and offers **New team** (the same sheet, making the team in this project) and **Add existing...**. Add existing opens a sheet over the page listing every team in every project, each with its projects on the same line, and a search box: tick one or more and **Add team** puts them in the selected project, which stays selected. A team already in it reads "In this project" and has no tick. With no teams anywhere it says "No teams yet" and offers **New team**, except in All projects, where a project is chosen first.
 
 ## A team's page
 
@@ -112,7 +112,7 @@ The page updates live when a team changes, so a change made elsewhere appears wi
 - **"Why does it say Not in Alpha Project?"** The member's agent is not in the project selected in the sidebar, so work placed there leaves it out. Nothing is blocked; **Add** puts the agent there, and the notice adds every such agent at once.
 - **"I added the team to a project; why are its agents not there?"** Putting a team in a project does not add its agents, because adding an agent brings its Memory Space and Workspace with it. Select that project, open the team and use the notice's button.
 - **"Does the manager run the team?"** No. A role is a hint, not an instruction: it says what the member is for, and nothing makes the agent or anyone else follow it. A team needs no manager.
-- **"I cannot find my team."** The list follows the selected project: look under **All projects**, or on the team's Projects tab to see which projects it is in. The Manage Project page's Teams section adds an existing team to the selected project.
+- **"I cannot find my team."** The list follows the selected project: look under **All projects**, or on the team's Projects tab to see which projects it is in. The Manage Project page's Teams section, or **Add existing...** on a project with no teams, adds an existing team to the selected project.
 - **"What happens to the agents if I delete a team?"** Nothing: they stay with their chats and files, and keep any other team they are in.
 
 ## What the assistant can do here today

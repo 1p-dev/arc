@@ -17,6 +17,9 @@ const state = vi.hoisted(() => ({
   createTeam: vi.fn(),
   deleteTeam: vi.fn(),
   toastError: vi.fn(),
+  linkEntity: vi.fn(),
+  setAllProjects: vi.fn(),
+  setSelectedProjectId: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: state.toastError } }));
@@ -36,8 +39,8 @@ vi.mock("@/contexts/ProjectContext", () => ({
       ],
       lastProjectId: "project-a",
       requireProjectId: () => (concrete ? "project-a" : null),
-      setAllProjects: vi.fn(),
-      setSelectedProjectId: vi.fn(),
+      setAllProjects: state.setAllProjects,
+      setSelectedProjectId: state.setSelectedProjectId,
     };
   },
 }));
@@ -72,6 +75,12 @@ vi.mock("@/monitors/hooks", () => ({
     error: null,
   }),
 }));
+
+vi.mock("@/monitors/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/monitors/projects")>()),
+  linkEntity: state.linkEntity,
+}));
+vi.mock("@/monitors/instances", () => ({ projectsMonitor: { refresh: vi.fn(async () => undefined) } }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({
   useSiteAssist: () => ({ openWithPrompt: vi.fn(), activeDefinition: { prompts: [] } }),
@@ -299,22 +308,44 @@ describe("the Teams page follows the project on screen", () => {
     expect(screen.queryByText("No teams yet")).not.toBeInTheDocument();
   });
 
-  it("leads with New team in a project with none, gives focus back to it, and offers the teams already made after it", async () => {
-    // It offered only Add... and Switch to Default Project, so a project with no teams had no way to make one.
+  it("offers New team and Add existing... in a project with none, and New team gives focus back to it", async () => {
+    // It offered Add... and Switch to Default Project only, so a project with no teams had no way to make one,
+    // and then Switch, which had nothing to do with teams (operator, 2026-11-12).
     state.teamsByScope = { "project-a": [], "*": [team("t-b", "Beta team")] };
     renderPage();
     expect(await screen.findByText("No teams in this project")).toBeInTheDocument();
+    expect(screen.getByText("Make one, or add existing teams to this project.")).toBeInTheDocument();
     const addExisting = screen.getByRole("button", { name: "Add existing…" });
     const row = within(addExisting.parentElement!);
-    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual(["New team", "Add existing…", "Switch to Default Project"]);
+    expect(row.getAllByRole("button").map((button) => button.textContent)).toEqual(["New team", "Add existing…"]);
     const newTeam = row.getByRole("button", { name: "New team" });
     fireEvent.click(newTeam);
     const sheet = within(await screen.findByRole("dialog", { name: "New team" }));
     expect(sheet.getByText(/It will be in Alpha Project\./)).toBeInTheDocument();
     fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(newTeam).toHaveFocus());
-    fireEvent.click(addExisting);
-    expect(screen.getByTestId("location")).toHaveTextContent(/^\/project\/manage\/team$/);
+  });
+
+  it("adds an existing team to the project on screen in place, and never changes the project", async () => {
+    const beta = { ...team("t-b", "Beta team"), projectIds: ["project-b"] };
+    state.teamsByScope = { "project-a": [], "*": [beta] };
+    state.linkEntity.mockReset().mockImplementation(async (_gateway: unknown, projectId: string) => {
+      const linked = { ...beta, projectIds: [...beta.projectIds, projectId] };
+      state.teamsByScope = { "project-a": [linked], "*": [linked] };
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Add existing…" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add existing teams" }));
+    const box = await sheet.findByRole("checkbox", { name: /^Beta team/ });
+    expect(sheet.getByText("Beta Project")).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/manage\/teams$/);
+    fireEvent.click(box);
+    fireEvent.click(sheet.getByRole("button", { name: "Add team" }));
+    await waitFor(() => expect(state.linkEntity).toHaveBeenCalledWith(gateway, "project-a", "team", "t-b"));
+    expect(await rowLink("Beta team")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Add existing teams" })).not.toBeInTheDocument();
+    expect(state.setAllProjects).not.toHaveBeenCalled();
+    expect(state.setSelectedProjectId).not.toHaveBeenCalled();
   });
 
   it("says there are no teams yet when there are none anywhere, and offers New team", async () => {

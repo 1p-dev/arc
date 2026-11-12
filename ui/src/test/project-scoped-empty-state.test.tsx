@@ -44,38 +44,37 @@ describe("ProjectScopedEmptyState", () => {
     expect(screen.getByRole("button", { name: "Add…" })).toBeEnabled();
   });
 
-  it("sends Add for teams to the project's Teams section", () => {
+  it("sends Add for agents to the project's Agents section, beside Switch, both in the row's one size", () => {
     state.project.allProjects = false;
     render(
-      <MemoryRouter initialEntries={["/manage/teams"]}>
+      <MemoryRouter initialEntries={["/agents"]}>
         <Routes>
-          <Route path="/manage/teams" element={<ProjectScopedEmptyState noun="teams" icon={FolderOpen} />} />
-          <Route path="/project/manage/team" element={<p>Project teams</p>} />
+          <Route path="/agents" element={<ProjectScopedEmptyState noun="agents" icon={FolderOpen} />} />
+          <Route path="/project/agents" element={<p>Project agents</p>} />
         </Routes>
       </MemoryRouter>,
     );
-    expect(screen.getByText("No teams in this project")).toBeInTheDocument();
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual(["Add…", "Switch to Default Project"]);
+    // One size, the Button's own "lg": a "sm" Switch stood shorter than Add... beside it (operator, 2026-11-12).
+    for (const button of buttons) expect(button).toHaveClass("h-11", "px-8", "rounded-full");
     fireEvent.click(screen.getByRole("button", { name: "Add…" }));
-    expect(screen.getByText("Project teams")).toBeInTheDocument();
+    expect(screen.getByText("Project agents")).toBeInTheDocument();
   });
 
-  it("puts a page's own action first, with adding existing ones after it", () => {
+  it("gives the row to a page's own actions, with no Add... and no Switch", () => {
     state.project.allProjects = false;
     render(
-      <MemoryRouter initialEntries={["/manage/teams"]}>
-        <Routes>
-          <Route
-            path="/manage/teams"
-            element={<ProjectScopedEmptyState noun="teams" icon={FolderOpen} action={<button type="button">New team</button>} />}
-          />
-          <Route path="/project/manage/team" element={<p>Project teams</p>} />
-        </Routes>
+      <MemoryRouter>
+        <ProjectScopedEmptyState
+          noun="teams"
+          icon={FolderOpen}
+          actions={<><button type="button">New team</button><button type="button">Add existing…</button></>}
+        />
       </MemoryRouter>,
     );
-    expect(screen.getByText("Make one, add existing teams to this project, or switch projects.")).toBeInTheDocument();
-    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["New team", "Add existing…", "Switch to Default Project"]);
-    fireEvent.click(screen.getByRole("button", { name: "Add existing…" }));
-    expect(screen.getByText("Project teams")).toBeInTheDocument();
+    expect(screen.getByText("Make one, or add existing teams to this project.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["New team", "Add existing…"]);
   });
 
   it("preserves the concrete legacy empty state when Projects is unavailable", () => {
