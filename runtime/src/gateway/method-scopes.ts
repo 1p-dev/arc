@@ -990,6 +990,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "apikeys.reissue",
     "apikeys.revoke",
     "apikeys.setPreview",
+    // The operator's switch that lets agents make seat keys (`seat-keys/`):
+    // it changes who may mint runtime credentials, so ADMIN like the rest.
+    "apikeys.setSeatKeys",
     "skills.install",
     "skills.update",
     "secrets.reload",

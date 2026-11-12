@@ -29,6 +29,7 @@ import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
+import { SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL, SEAT_KEY_SWITCH_PATH } from "../../seat-keys/switch.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   changedOperatorOnlySignedRequestPaths,
@@ -1037,6 +1038,17 @@ export function applyConfigOp(
       ok: false,
       error: "operator_only",
       message: `Refusing update_config: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL}.`,
+    };
+  }
+
+  // Whether agents may make seat keys is the operator's switch
+  // (`seat-keys/switch.ts`), and update_config writes a section's direct
+  // children one by one, so `gateway.apiKeys` is the only way to it here.
+  if (section === "gateway" && Object.hasOwn(updates, "apiKeys")) {
+    return {
+      ok: false,
+      error: "operator_only",
+      message: `Refusing update_config: ${SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL} (${SEAT_KEY_SWITCH_PATH}).`,
     };
   }
 

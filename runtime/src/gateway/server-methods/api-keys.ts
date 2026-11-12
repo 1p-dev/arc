@@ -1,6 +1,18 @@
 import { type ApiKeyScope, isMcpScope } from "../../canon/api-key-scopes.js";
 import { loadConfig } from "../../config/config.js";
+import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import type { PlayerOneConfig } from "../../config/types.player-one.js";
 import { ensureChannelContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { endAllSeatKeys, endSeatKey } from "../../seat-keys/end.js";
+import { listSeatKeyRows, readSeatKeyRow } from "../../seat-keys/store.js";
+import {
+  applySeatKeySwitch,
+  SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL,
+  SEAT_KEY_SWITCH_PATH,
+  seatKeysAllowed,
+} from "../../seat-keys/switch.js";
+import { seatKeyListed, seatKeyView } from "../../seat-keys/view.js";
 import {
   createApiKey,
   describeApiKeyScopeProblem,
@@ -12,9 +24,11 @@ import {
   revokeApiKey,
   setApiKeyStorePreview,
 } from "../api-keys-store.js";
+import { formatControlPlaneActor, resolveControlPlaneActor } from "../control-plane-audit.js";
 import { PROTOCOL_PROXY_ENDPOINTS, type ProtocolProxyId, type ProtocolProxyWire } from "../protocol-proxy-endpoints.js";
 import { listProtocolProxyModels } from "../protocol-proxy-inference.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { isAgentConfigWriter } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // Scoped API-key control plane (api-keys-store.ts) plus the read-only descriptor
@@ -31,6 +45,14 @@ import type { GatewayRequestHandlers } from "./types.js";
 // and a coding harness's key (a non-empty set of `mcp.*` scopes), which is
 // also a contact on channel `mcp` so what the harness says is attributed to it
 // (private-repo/1p/plans/easy-mcp/PLAN.md, "Keys and contacts").
+//
+// A third kind is made by agents, never here: a seat key (`seat-keys/`), for
+// a coding harness on another machine. The list carries each one's seat and
+// the operator's switch that allows them; `apikeys.setSeatKeys` is that
+// switch; revoking one here ends it and removes its vault item; and a seat
+// key is never reissued, since its secret lives only in the agent's vault item.
+
+const log = createSubsystemLogger("api-keys");
 
 /** Descriptor for one protocol proxy endpoint, as shown on /manage/endpoints. */
 export type EndpointDescriptor = {
@@ -168,7 +190,60 @@ async function createHarnessApiKey(params: CreateApiKeyParams): Promise<ReturnTy
 
 export const apiKeysHandlers: GatewayRequestHandlers = {
   "apikeys.list": async ({ respond }) => {
-    respond(true, { keys: listApiKeys() }, undefined);
+    try {
+      const seats = new Map(listSeatKeyRows().map((seat) => [seat.keyId, seat]));
+      const now = Date.now();
+      // A seat key long ended leaves the page; its rows keep the call log's names.
+      const keys = listApiKeys().flatMap((key) => {
+        const seat = seats.get(key.id);
+        if (!seat) {
+          return [key];
+        }
+        return seatKeyListed(seat, key, now) ? [{ ...key, seat: seatKeyView(seat) }] : [];
+      });
+      respond(true, { keys, seatKeys: { enabled: seatKeysAllowed(loadConfig()) } }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  "apikeys.setSeatKeys": async ({ params, respond, context, client }) => {
+    // The operator's switch that lets agents make seat keys. Off ends every
+    // seat key at once, as well as stopping new ones; the gate refuses them
+    // all while it is off whichever way it was turned off.
+    const enabled = params.enabled;
+    if (typeof enabled !== "boolean" || Object.keys(params).some((key) => key !== "enabled")) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "enabled (boolean) is the only parameter"));
+      return;
+    }
+    if (isAgentConfigWriter(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `apikeys.setSeatKeys refused: ${SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL} (${SEAT_KEY_SWITCH_PATH}).`,
+        ),
+      );
+      return;
+    }
+    let ended = 0;
+    try {
+      await mutateConfigFile((config) => (applySeatKeySwitch(config as PlayerOneConfig, enabled) ? true : SKIP_WRITE), {
+        label: "apikeys.setSeatKeys",
+      });
+      if (!enabled) {
+        ended = await endAllSeatKeys("switch-off");
+      }
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+      return;
+    }
+    log.info(
+      `evt=seat-keys-switch enabled=${enabled} ended=${ended} ${formatControlPlaneActor(resolveControlPlaneActor(client))}`,
+    );
+    context.broadcast("apikeys.changed", {}, { dropIfSlow: true });
+    respond(true, { enabled, ended }, undefined);
   },
 
   "apikeys.create": async ({ params, respond, context }) => {
@@ -201,6 +276,10 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
     let revoked: boolean;
     try {
       revoked = revokeApiKey(id);
+      // A seat key ends with it: its seat row records why, and its vault item goes.
+      if (revoked && readSeatKeyRow(id)) {
+        await endSeatKey(id, "revoked");
+      }
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
       return;
@@ -226,6 +305,17 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
     }
     let reissued: ReturnType<typeof reissueApiKey>;
     try {
+      if (readSeatKeyRow(id)) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `API key ${id} is a seat key an agent had made; its secret is kept only in that agent's vault item, so it is not reissued. Revoke it, and the agent can have a new one made.`,
+          ),
+        );
+        return;
+      }
       const current = resolveLiveApiKeyById(id);
       if (current && !current.scopes.every(isOperatorIssuableScope)) {
         respond(

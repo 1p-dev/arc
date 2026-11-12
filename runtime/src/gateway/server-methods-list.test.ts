@@ -77,6 +77,7 @@ const ADVERTISED = [
   "apikeys.reissue",
   "apikeys.revoke",
   "apikeys.setPreview",
+  "apikeys.setSeatKeys",
   "browser.request",
   "channel.pair.approve",
   "channel.pair.list",
