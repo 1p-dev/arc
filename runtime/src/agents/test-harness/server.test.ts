@@ -79,15 +79,29 @@ describe("test harness command shorthand", () => {
 describe("test harness catalogue and request context", () => {
   it("registers four sized models, one tool-less and one vision model per wire API", () => {
     const config = buildTestHarnessProviderConfig(23456);
-    expect(config.models).toHaveLength(18);
+    expect(config.models).toHaveLength(42);
     expect(new Set(config.models?.map((model) => model.api))).toEqual(
-      new Set(["openai-completions", "openai-responses", "anthropic-messages"]),
+      new Set([
+        "openai-completions",
+        "openai-responses",
+        "anthropic-messages",
+        "openai-codex-responses",
+        "google-generative-ai",
+        "ollama",
+        "bedrock-converse-stream",
+      ]),
     );
     expect(config.models?.find((model) => model.id === "responses-128k")).toMatchObject({
       baseUrl: "http://127.0.0.1:23456/v1",
       compat: { supportsToolSearch: true },
     });
-    expect(config.models?.find((model) => model.id === "anthropic-128k")?.baseUrl).toBe("http://127.0.0.1:23456");
+    // Each adapter appends its own path to these.
+    const baseUrl = (id: string) => config.models?.find((model) => model.id === id)?.baseUrl;
+    expect(baseUrl("anthropic-128k")).toBe("http://127.0.0.1:23456");
+    expect(baseUrl("codex-128k")).toBe("http://127.0.0.1:23456/v1");
+    expect(baseUrl("google-128k")).toBe("http://127.0.0.1:23456/v1beta");
+    expect(baseUrl("ollama-128k")).toBe("http://127.0.0.1:23456");
+    expect(baseUrl("bedrock-128k")).toBe("http://127.0.0.1:23456");
   });
 
   it("registers a tool-less variant per wire API for the fallback tool-support path", () => {
@@ -97,6 +111,10 @@ describe("test harness catalogue and request context", () => {
       "chat-128k-notools",
       "responses-128k-notools",
       "anthropic-128k-notools",
+      "codex-128k-notools",
+      "google-128k-notools",
+      "ollama-128k-notools",
+      "bedrock-128k-notools",
     ]);
     for (const model of toolLess) {
       // The single property that empties the runner's whole per-turn tool array.
@@ -114,6 +132,10 @@ describe("test harness catalogue and request context", () => {
       "chat-128k-vision",
       "responses-128k-vision",
       "anthropic-128k-vision",
+      "codex-128k-vision",
+      "google-128k-vision",
+      "ollama-128k-vision",
+      "bedrock-128k-vision",
     ]);
     for (const model of vision) {
       expect(model.input).toEqual(["text", "image"]);

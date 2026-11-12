@@ -7,7 +7,7 @@ Enable it with `PLAYER_ONE_TEST_HARNESS_PROVIDER=1`. With the gate off the provi
 ## What it is
 
 - Registered on the model registry in process by `registerTestHarnessProvider`, credentialled by provider name in `runtime/src/agents/model-auth.ts`. No config entry, no auth profile, no key to place.
-- Four context sizes (`16k`, `32k`, `64k`, `128k`) on each of three wire paths, OpenAI Chat Completions (`chat-*`), OpenAI Responses (`responses-*`) and Anthropic Messages (`anthropic-*`), plus a tool-less and a vision model per path.
+- Four context sizes (`16k`, `32k`, `64k`, `128k`) on each of seven wire paths, one for every transport a catalogue row uses: OpenAI Chat Completions (`chat-*`), OpenAI Responses (`responses-*`), Anthropic Messages (`anthropic-*`), OpenAI Codex Responses (`codex-*`), Google generative AI (`google-*`), Ollama (`ollama-*`) and Amazon Bedrock Converse (`bedrock-*`), plus a tool-less and a vision model per path.
 - One image generation model, `avatar-image`, which returns avatars from the runtime's avatar pool as test images. See "Images" below.
 - A real HTTP server on `127.0.0.1:19791` (`PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT` moves it), so the request that arrives is the request the runtime actually built.
 

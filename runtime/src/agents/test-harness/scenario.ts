@@ -116,7 +116,14 @@ export interface TestHarnessScenario {
 export interface TestHarnessCapture {
   id: string;
   receivedAt: string;
-  protocol: "openai-chat" | "openai-responses" | "anthropic-messages";
+  /** The wire the request came in on. Codex's requests are Responses requests on their own path. */
+  protocol:
+    | "openai-chat"
+    | "openai-responses"
+    | "anthropic-messages"
+    | "google-generative-ai"
+    | "ollama"
+    | "bedrock-converse-stream";
   method: string;
   path: string;
   headers: Record<string, string | string[]>;

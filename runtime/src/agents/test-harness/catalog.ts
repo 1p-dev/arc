@@ -4,7 +4,20 @@ export const TEST_HARNESS_PROVIDER_ID = "player-one-test-harness";
 export const TEST_HARNESS_API_KEY = "player-one-test-harness-local"; // secret-scan-ok: inert loopback fixture
 export const TEST_HARNESS_DEFAULT_PORT = 19791;
 
-export const TEST_HARNESS_APIS = ["openai-completions", "openai-responses", "anthropic-messages"] as const;
+/**
+ * The wires the harness answers, one set of rows each. Every transport a
+ * catalogue row uses has one, so a test of any of them runs without a real
+ * provider.
+ */
+export const TEST_HARNESS_APIS = [
+  "openai-completions",
+  "openai-responses",
+  "anthropic-messages",
+  "openai-codex-responses",
+  "google-generative-ai",
+  "ollama",
+  "bedrock-converse-stream",
+] as const;
 
 export type TestHarnessApi = (typeof TEST_HARNESS_APIS)[number];
 
@@ -25,6 +38,10 @@ const API_LABELS: Record<TestHarnessApi, string> = {
   "openai-completions": "chat",
   "openai-responses": "responses",
   "anthropic-messages": "anthropic",
+  "openai-codex-responses": "codex",
+  "google-generative-ai": "google",
+  ollama: "ollama",
+  "bedrock-converse-stream": "bedrock",
 };
 
 /**
@@ -143,9 +160,28 @@ export function testHarnessOrigin(port: number = resolveTestHarnessPort()): stri
   return `http://127.0.0.1:${port}`;
 }
 
+/** Each adapter appends its own path: Anthropic's `/v1/messages`, Ollama's `/api/chat`, Bedrock's `/model/...`. */
 export function testHarnessBaseUrl(api: TestHarnessApi, port: number = resolveTestHarnessPort()): string {
   const origin = testHarnessOrigin(port);
-  return api === "anthropic-messages" ? origin : `${origin}/v1`;
+  if (api === "anthropic-messages" || api === "ollama" || api === "bedrock-converse-stream") {
+    return origin;
+  }
+  return api === "google-generative-ai" ? `${origin}/v1beta` : `${origin}/v1`;
+}
+
+/**
+ * The inert key the harness's Codex rows are sent with. pi-ai's Codex adapter
+ * reads the ChatGPT account id out of its key as a JWT and refuses a key that
+ * is not one, so the harness's plain key would not do. This one carries a
+ * fixture account id, is unsigned, and means nothing outside the loopback.
+ */
+export function testHarnessCodexToken(): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return [
+    part({ alg: "none", typ: "JWT" }),
+    part({ "https://api.openai.com/auth": { chatgpt_account_id: TEST_HARNESS_PROVIDER_ID } }),
+    "harness",
+  ].join(".");
 }
 
 export function testHarnessContextWindow(modelId: string): number | undefined {
