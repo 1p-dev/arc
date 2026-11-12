@@ -517,10 +517,11 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
 
               <DialogFooter className="gap-2 sm:justify-between">
                 <div className="flex items-center gap-2">
-                  <Button variant="outline" size="sm" onClick={formatDraft} disabled={editor.loading || editor.saving}>
+                  {/* The footer's four buttons are one size, the Button's own (ui-design: one row, one size). */}
+                  <Button variant="outline" onClick={formatDraft} disabled={editor.loading || editor.saving}>
                     Format
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => copyPath(editor.row.path)}>
+                  <Button variant="outline" onClick={() => copyPath(editor.row.path)}>
                     <Copy className="mr-1.5 h-3.5 w-3.5" />
                     Copy path
                   </Button>
