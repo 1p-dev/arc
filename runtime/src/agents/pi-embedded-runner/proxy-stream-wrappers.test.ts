@@ -8,7 +8,7 @@ import {
   createOpenRouterSystemCacheWrapper,
   createOpenRouterWrapper,
 } from "./proxy-stream-wrappers.js";
-import { createRunToolPlan, INERT_RUN_TOOL_PLAN, withSessionLoads } from "./run-tool-plan.js";
+import { createRunToolPlan, INERT_RUN_TOOL_PLAN, withSessionLoads, type RunToolPlanDrift } from "./run-tool-plan.js";
 import { withFinalSystemContextForCache } from "./system-prompt-cache-context.js";
 import { withTrailingModelContext } from "./trailing-model-context.js";
 
@@ -908,6 +908,124 @@ describe("proxy stream wrappers", () => {
       ]);
       expect(out.tools[2].defer_loading).toBeUndefined();
       expect(out.tools.slice(3).every((tool) => tool.defer_loading === true)).toBe(true);
+    });
+
+    // The tripwire. A request that names plan tools nobody answers to, beside
+    // tools the plan does not name, is the shape of the 2026-11-12 defect (a
+    // `Read` the plan did not know as `read`) whatever the next rename is.
+    describe("the tripwire for a name the plan does not read", () => {
+      /** Every request goes through one wrapper, as a run's requests do. */
+      function driftOver(
+        payloads: Array<{ tools: ToolEntry[] }>,
+        extraParams: Record<string, unknown> = { cache_control: { type: "ephemeral", ttl: "1h" } },
+      ): RunToolPlanDrift[] {
+        const drifts: RunToolPlanDrift[] = [];
+        let current: { tools: ToolEntry[] } | undefined;
+        const baseStreamFn: StreamFn = (_model, _context, options) => {
+          options?.onPayload?.(current, {} as Model<"anthropic">);
+          return createAssistantMessageEventStream();
+        };
+        const wrapped = createAnthropicNativeCacheControlWrapper(baseStreamFn, extraParams, plan, (drift) =>
+          drifts.push(drift),
+        );
+        for (const payload of payloads) {
+          current = payload;
+          void wrapped(anthropicModel, { messages: [] } as Context, { onPayload: () => undefined });
+        }
+        return drifts;
+      }
+
+      /** The payload as pi builds it, with one plan tool going out under another spelling. */
+      function withWireName(from: string, to: string) {
+        const payload = piPayload({ kernel, universe, loaded: [] });
+        for (const tool of payload.tools) {
+          if (tool.name === from) {
+            tool.name = to;
+          }
+        }
+        return payload;
+      }
+
+      // Both wrapper paths: the explicit generic setting is mai's.
+      const paths: Array<[string, Record<string, unknown>]> = [
+        ["a native cache_control", { cache_control: { type: "ephemeral", ttl: "1h" } }],
+        ["a generic cache retention", { cacheRetention: "short" }],
+      ];
+
+      it.each(paths)("fires once an attempt on a name that is not a change of case, with %s", (_label, extraParams) => {
+        // `audio_say` goes out as `Audio-Say`: not a rename the plan reads.
+        const drifts = driftOver(
+          [withWireName("audio_say", "Audio-Say"), withWireName("audio_say", "Audio-Say")],
+          extraParams,
+        );
+
+        expect(drifts).toEqual([{ unmatchedDeferred: ["audio_say"], unplanned: ["Audio-Say"] }]);
+      });
+
+      it.each(paths)("is silent on a change of case the plan reads, with %s", (_label, extraParams) => {
+        // The sign-in route's `Audio_say`: the plan reads it back, so nothing is unmatched.
+        expect(driftOver([withWireName("audio_say", "Audio_say")], extraParams)).toEqual([]);
+      });
+
+      it("is silent on a client tool beside a plan every name of which is answered", () => {
+        const payload = piPayload({ kernel, universe, loaded: [] });
+        payload.tools.push({ name: "client_tool" });
+
+        expect(driftOver([payload])).toEqual([]);
+      });
+
+      it("is silent when the plan names a tool the request has no definition for and nothing else is unplanned", () => {
+        const payload = piPayload({ kernel, universe: ["oc_resource_status", "audio_say"], loaded: [] });
+
+        expect(driftOver([payload])).toEqual([]);
+      });
+
+      // The limit: a plan name the run has no definition for (attempt.ts warns
+      // about that on its own) reads the same as a rename once a client tool is
+      // also on the request.
+      it("also fires for a plan name with no definition when a client tool is on the request", () => {
+        const payload = piPayload({ kernel, universe: ["oc_resource_status", "audio_say"], loaded: [] });
+        payload.tools.push({ name: "client_tool" });
+
+        expect(driftOver([payload])).toEqual([{ unmatchedDeferred: ["web_search"], unplanned: ["client_tool"] }]);
+      });
+
+      it("never fails the request when the report throws, and leaves the array as it was", () => {
+        const throwing = withWireName("audio_say", "Audio-Say");
+        const baseStreamFn: StreamFn = (_model, _context, options) => {
+          options?.onPayload?.(throwing, {} as Model<"anthropic">);
+          return createAssistantMessageEventStream();
+        };
+        const wrapped = createAnthropicNativeCacheControlWrapper(
+          baseStreamFn,
+          { cache_control: { type: "ephemeral", ttl: "1h" } },
+          plan,
+          () => {
+            throw new Error("the sink is down");
+          },
+        );
+
+        expect(() =>
+          wrapped(anthropicModel, { messages: [] } as Context, { onPayload: () => undefined }),
+        ).not.toThrow();
+        expect(JSON.stringify(throwing.tools)).toEqual(
+          JSON.stringify(run(withWireName("audio_say", "Audio-Say"), plan).tools),
+        );
+      });
+
+      it("is silent on a request that carries none of the plan's deferred tools", () => {
+        // Another call through the agent's stream function, with its own tools.
+        expect(driftOver([{ tools: [{ name: "tools_search" }, { name: "client_tool" }] }])).toEqual([]);
+      });
+
+      it("changes nothing about the array it leaves on the wire", () => {
+        const reported = withWireName("audio_say", "Audio-Say");
+        driftOver([reported]);
+
+        expect(JSON.stringify(reported.tools)).toEqual(
+          JSON.stringify(run(withWireName("audio_say", "Audio-Say"), plan).tools),
+        );
+      });
     });
 
     it("orders two held tools by the plan, whichever order the row holds them in", () => {

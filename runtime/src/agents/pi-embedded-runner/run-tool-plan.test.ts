@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { createTaggedLogger } from "../../logging/tagged-log.js";
 import {
   createPlanNameResolver,
   createRunToolPlan,
   INERT_RUN_TOOL_PLAN,
   isDeferredToolName,
   isRunToolPlanActive,
+  RUN_TOOL_PLAN_DRIFT_EVENT,
+  runToolPlanDriftFields,
   withSessionLoads,
 } from "./run-tool-plan.js";
 
@@ -122,6 +125,60 @@ describe("run tool plan contract", () => {
       expect(twins("Read")).toBe("Read");
       expect(twins("read")).toBe("read");
       expect(twins("READ")).toBe("Read");
+    });
+  });
+
+  describe("the tripwire's line", () => {
+    const fields = (
+      drift: { unmatchedDeferred: string[]; unplanned: string[] },
+      sessionKey: string | undefined = "agent:main:aa:s1",
+    ) =>
+      runToolPlanDriftFields({
+        runId: "9f1c2d3e-aaaa-bbbb-cccc-000000000000",
+        sessionKey,
+        model: "anthropic/claude-opus-5-5",
+        drift,
+      });
+
+    it("is the shipped event, with the ids logs_query joins on and the names", () => {
+      expect(RUN_TOOL_PLAN_DRIFT_EVENT).toBe("tool-plan-unmatched");
+      const lines: string[] = [];
+      const logger = createTaggedLogger(
+        { info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m), error: (m: string) => lines.push(m) },
+        "tools-visibility",
+      );
+
+      logger.warn(fields({ unmatchedDeferred: ["read", "write"], unplanned: ["Read", "Write"] }));
+
+      expect(lines).toEqual([
+        "[tools-visibility] lvl=warn evt=tool-plan-unmatched run=9f1c2d3e session=agent:main:aa:s1 " +
+          "model=anthropic/claude-opus-5-5 unmatchedDeferred=2 unmatchedNames=read,write unplanned=2 unplannedNames=Read,Write",
+      ]);
+    });
+
+    it("counts every name and shows the first twelve", () => {
+      const many = Array.from({ length: 15 }, (_, index) => `tool_${index}`);
+      const out = fields({ unmatchedDeferred: many, unplanned: ["Read"] });
+
+      expect(out.unmatchedDeferred).toBe(15);
+      expect(out.unmatchedNames).toBe(`${many.slice(0, 12).join(",")},+3`);
+      expect(out.unmatchedNames).not.toContain("tool_12");
+    });
+
+    it("leaves the session out of the line for a run with no session key", () => {
+      const out = runToolPlanDriftFields({
+        runId: "9f1c2d3e-aaaa-bbbb-cccc-000000000000",
+        sessionKey: undefined,
+        model: "anthropic/claude-opus-5-5",
+        drift: { unmatchedDeferred: ["read"], unplanned: ["Read"] },
+      });
+      const lines: string[] = [];
+      createTaggedLogger(
+        { info: () => {}, warn: (m: string) => lines.push(m), error: () => {} },
+        "tools-visibility",
+      ).warn(out);
+
+      expect(lines[0]).not.toContain("session=");
     });
   });
 });

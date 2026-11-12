@@ -39,7 +39,7 @@ import {
 } from "./openai-stream-wrappers.js";
 import { createAgentPromptCacheKeyWrapper } from "./prompt-cache-key.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
-import type { RunToolPlan } from "./run-tool-plan.js";
+import type { RunToolPlan, RunToolPlanDrift } from "./run-tool-plan.js";
 import { createXaiEffortWrapper, createXaiPromptCacheAffinityWrapper } from "./xai-stream-wrappers.js";
 import { createZaiEffortWrapper } from "./zai-stream-wrappers.js";
 
@@ -213,6 +213,7 @@ export function applyExtraParamsToAgent(
   agentId?: string,
   workspaceDir?: string,
   toolPlan?: RunToolPlan,
+  onToolPlanDrift?: (drift: RunToolPlanDrift) => void,
 ): void {
   const resolvedExtraParams = resolveExtraParams({
     cfg,
@@ -293,7 +294,12 @@ export function applyExtraParamsToAgent(
     // Catalogue params stay provider-native. Anthropic owns cache_control;
     // absent native params leave pi-ai's default prompt caching enabled. Either
     // way the final message breakpoint is moved off ephemeral content.
-    agent.streamFn = createAnthropicNativeCacheControlWrapper(agent.streamFn, effectiveExtraParams, toolPlan);
+    agent.streamFn = createAnthropicNativeCacheControlWrapper(
+      agent.streamFn,
+      effectiveExtraParams,
+      toolPlan,
+      onToolPlanDrift,
+    );
   }
 
   if (!providerWrapperHandled && shouldApplyMoonshotPayloadCompat({ provider, modelId })) {

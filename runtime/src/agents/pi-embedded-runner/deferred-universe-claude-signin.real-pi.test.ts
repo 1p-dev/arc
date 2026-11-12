@@ -16,16 +16,22 @@
  * renames a tool, which is why none of them saw it. This one builds the payload
  * with the real `streamAnthropic` and a sign-in shaped key, behind the sign-in
  * wrapper a run installs, which renames `mcp_` tools of its own.
+ *
+ * The plan holds `read`, `write` and `edit` because those are the three Claude
+ * Code names mai's registry has. It also holds `bash` and `task`, two more from
+ * pi's table (`claudeCodeTools` in `api/anthropic-messages.js`), so the file pins
+ * the whole class of renamed names and not the three of that run. A name pi's
+ * table gains later is one more entry in `DEFERRED`.
  */
 
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Message, Model, ToolResultMessage, Tool } from "@earendil-works/pi-ai";
 import { streamAnthropic } from "@earendil-works/pi-ai/compat";
 import { Type } from "@sinclair/typebox";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createAnthropicOAuthPreambleWrapper } from "./anthropic-stream-wrappers.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
-import { createRunToolPlan, withSessionLoads, type RunToolPlan } from "./run-tool-plan.js";
+import { createRunToolPlan, withSessionLoads, type RunToolPlan, type RunToolPlanDrift } from "./run-tool-plan.js";
 
 const SIGN_IN_KEY = "sk-ant-oat01-fixture"; // secret-scan-ok: test fixture
 
@@ -43,9 +49,21 @@ const MODEL: Model<"anthropic-messages"> = {
 };
 
 const KERNEL = ["context_search", "tools_load", "skills_load"];
-const DEFERRED = ["edit", "exec", "mcp_lookup", "process", "read", "todo", "web_search", "write"];
+// Claude Code names (pi renames them on this route): read, write, edit, bash,
+// task. Not renamed: exec, process, todo, web_search. Renamed by our own guard:
+// mcp_lookup.
+const DEFERRED = ["bash", "edit", "exec", "mcp_lookup", "process", "read", "task", "todo", "web_search", "write"];
+const RENAMED_BY_PI = ["bash", "edit", "read", "task", "write"];
 
 type WireTool = { name: string; defer_loading?: boolean; cache_control?: unknown };
+
+/** What the payload wrapper's tripwire reported, over every request a test built. */
+const drifts: RunToolPlanDrift[] = [];
+
+// The plan is read right on this route, so no request below may trip the wire.
+afterEach(() => {
+  expect(drifts.splice(0)).toEqual([]);
+});
 
 function plan(): RunToolPlan {
   return createRunToolPlan({ kernel: KERNEL, deferred: DEFERRED, enabled: true, fingerprint: "fp-signin" });
@@ -114,6 +132,7 @@ async function wireTools(
     createAnthropicOAuthPreambleWrapper(transport, { agentId: "main" }),
     extraParams,
     runPlan,
+    (drift) => drifts.push(drift),
   );
   let captured: WireTool[] | undefined;
   const stream = await wrapped(
@@ -148,7 +167,7 @@ const PATHS: Array<[string, Record<string, unknown>, boolean]> = [
   ["a native cache_control", { cache_control: { type: "ephemeral", ttl: "1h" } }, true],
 ];
 
-const LOADS = ["read", "write", "edit", "mcp_lookup", "exec"];
+const LOADS = [...RENAMED_BY_PI, "mcp_lookup", "exec"];
 
 describe.each(PATHS)("a tool loaded mid-run on a Claude sign-in, with %s", (_label, extraParams, ownBreakpoint) => {
   /** The array as the model and the cache see it; with our own breakpoint, the breakpoint too. */
@@ -159,11 +178,11 @@ describe.each(PATHS)("a tool loaded mid-run on a Claude sign-in, with %s", (_lab
     const names = tools.map((tool) => tool.name);
 
     // If either rename stopped, the rest of this file would pass for the wrong reason.
-    expect(names).toContain("Read");
-    expect(names).toContain("Write");
-    expect(names).toContain("Edit");
+    for (const renamed of RENAMED_BY_PI) {
+      expect(names).toContain(`${renamed[0].toUpperCase()}${renamed.slice(1)}`);
+      expect(names).not.toContain(renamed);
+    }
     expect(names).toContain("MCP_lookup");
-    expect(names).not.toContain("read");
     expect(names).not.toContain("mcp_lookup");
   });
 
@@ -200,6 +219,13 @@ describe.each(PATHS)("a tool loaded mid-run on a Claude sign-in, with %s", (_lab
       messages.push(...loadTurn(`toolu_${index}`, [loaded]));
       expect(seen(await wireTools(extraParams, plan(), messages))).toEqual(seen(first));
     }
+  });
+
+  it("keeps it byte-identical when one load names every tool pi renames", async () => {
+    const before = await wireTools(extraParams, plan(), FIRST_TURN);
+    const after = await wireTools(extraParams, plan(), [...FIRST_TURN, ...loadTurn("toolu_all", RENAMED_BY_PI)]);
+
+    expect(seen(after)).toEqual(seen(before));
   });
 
   it("keeps a tool the session already held in full under its sign-in name, and still across a load", async () => {

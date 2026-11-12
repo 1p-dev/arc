@@ -185,7 +185,7 @@ import {
   resolveProviderFirstContentTimeoutMs,
   wrapStreamFnFirstContentTimeout,
 } from "../provider-first-content-timeout.js";
-import { isRunToolPlanActive, withSessionLoads } from "../run-tool-plan.js";
+import { isRunToolPlanActive, runToolPlanDriftFields, withSessionLoads } from "../run-tool-plan.js";
 import { clearActiveEmbeddedRun, setActiveEmbeddedRun, updateActiveEmbeddedRunSnapshot } from "../runs.js";
 import { buildEmbeddedSandboxInfo } from "../sandbox-info.js";
 import { prewarmSessionFile, trackSessionManagerAccess } from "../session-manager-cache.js";
@@ -3152,6 +3152,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // delivery gives) has no transcript reference, so the payload wrapper
         // must not declare it deferred.
         withSessionLoads(turnToolPlan, toolVisibilityInputs?.loadedTools ?? []),
+        // The tripwire for a tool name the plan does not read: one line an attempt.
+        (drift) =>
+          getTaggedLogger("tools-visibility").warn(
+            runToolPlanDriftFields({
+              runId: params.runId,
+              sessionKey: params.sessionKey,
+              model: `${params.provider}/${params.modelId}`,
+              drift,
+            }),
+          ),
       );
       // xAI on Responses falls back to Chat Completions for an account the
       // Responses surface refuses before any output (HTTP 403), re-entering the

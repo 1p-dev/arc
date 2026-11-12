@@ -181,3 +181,60 @@ export function createPlanNameResolver(plan: RunToolPlan, onWire: ReadonlySet<st
   }
   return (wireName) => (own.has(wireName) ? wireName : (byLowerCase.get(wireName.toLowerCase()) ?? wireName));
 }
+
+/**
+ * What a request carried that the plan could not place: the tripwire for a tool
+ * name the payload wrapper does not read.
+ *
+ * The 2026-11-12 defect (a renamed `Read` that the plan did not know as `read`)
+ * ran silently from 16 September, because nothing compared the two sides. A
+ * request that names plan tools nobody answers to, beside tools the plan does
+ * not name, is that shape whatever the next rename is, so the wrapper reports it
+ * once an attempt and the log carries it. It changes nothing on the wire.
+ *
+ * Two limits. A plan name the run has no definition for (which `attempt.ts`
+ * already warns about) looks the same as a rename when a client tool is also on
+ * the request, so that combination reports too. And a plan whose every deferred
+ * name is renamed leaves the request with none of them, which is
+ * indistinguishable from a call that does not use the plan, so it stays silent.
+ */
+export interface RunToolPlanDrift {
+  /** Plan deferred names that no tool on the request answers to. */
+  readonly unmatchedDeferred: readonly string[];
+  /** Names on the request that the plan does not name, immediate or deferred. */
+  readonly unplanned: readonly string[];
+}
+
+/** The `evt=` of the tripwire's line. Shipped, so it never changes: sweeps match it. */
+export const RUN_TOOL_PLAN_DRIFT_EVENT = "tool-plan-unmatched";
+
+const DRIFT_NAMES_SHOWN = 12;
+
+function driftNames(names: readonly string[]): string {
+  const shown = names.slice(0, DRIFT_NAMES_SHOWN).join(",");
+  return names.length > DRIFT_NAMES_SHOWN ? `${shown},+${names.length - DRIFT_NAMES_SHOWN}` : shown;
+}
+
+/**
+ * The tripwire's fields for the tagged logger: tool names and counts, with the
+ * ids that `logs_query` joins on (`run`, `session`). Names are capped, and a
+ * name is a tool's, never a message's.
+ */
+export function runToolPlanDriftFields(params: {
+  runId: string;
+  sessionKey: string | undefined;
+  model: string;
+  drift: RunToolPlanDrift;
+}) {
+  const { drift } = params;
+  return {
+    evt: RUN_TOOL_PLAN_DRIFT_EVENT,
+    run: params.runId,
+    session: params.sessionKey,
+    model: params.model,
+    unmatchedDeferred: drift.unmatchedDeferred.length,
+    unplanned: drift.unplanned.length,
+    unmatchedNames: driftNames(drift.unmatchedDeferred),
+    unplannedNames: driftNames(drift.unplanned),
+  };
+}
