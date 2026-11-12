@@ -132,6 +132,7 @@ export default function BottomTabBar({
   return (
     <nav
       aria-label="Primary navigation"
+      data-bottom-tab-bar
       // Collapsed, the bar is off screen but still mounted, so it leaves the
       // tab order and the accessibility tree too: inert and aria-hidden, not
       // only pointer-events-none (dev-skills/accessibility).

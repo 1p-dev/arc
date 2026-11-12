@@ -1,10 +1,12 @@
 /* eslint-disable react-refresh/only-export-components */
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { X } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Toaster as Sonner, toast, type ExternalToast } from "sonner";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { noticeClassName, type NoticeTone } from "@/components/ui/notice";
+import { measureToastInset, TOAST_EDGE_PX, type ToastInset } from "@/components/ui/toast-clearance";
 import { cn } from "@/lib/utils";
 
 type ToasterProps = ComponentProps<typeof Sonner>;
@@ -155,18 +157,49 @@ function dismissCloseableToastFromSurface(event: MouseEvent<HTMLDivElement>): vo
   toastElement?.querySelector<HTMLButtonElement>("[data-close-button]")?.click();
 }
 
+/**
+ * The stack's inset, measured when a toast arrives or leaves and when the
+ * window resizes, so it clears the pinned sidebar and sits above the composer
+ * and the phone's tab bar. The observer watches only Sonner's own output.
+ */
+function useToastInset() {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [inset, setInset] = useState<ToastInset>({ left: TOAST_EDGE_PX, bottom: TOAST_EDGE_PX });
+  const measure = useCallback(() => {
+    const next = measureToastInset();
+    setInset((prev) => (prev.left === next.left && prev.bottom === next.bottom ? prev : next));
+  }, []);
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const observer = new MutationObserver(measure);
+    observer.observe(host, { childList: true, subtree: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [measure]);
+  return { hostRef, inset };
+}
+
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme();
+  const { hostRef, inset } = useToastInset();
+  const offset = { top: TOAST_EDGE_PX, right: TOAST_EDGE_PX, ...inset };
 
   return (
-    <div className="contents" onClick={dismissCloseableToastFromSurface}>
+    <div ref={hostRef} className="contents" onClick={dismissCloseableToastFromSurface}>
       <Sonner
         theme={theme as ToasterProps["theme"]}
         // Always lay toasts out at their real height. With the default collapsed
         // stack, a taller notification jumps to its true position on hover.
         expand
-        // Top-right keeps notifications clear of the composer and chat controls.
-        position="top-right"
+        // Bottom-left (operator, 2026-11-12). The inset (above) keeps the stack
+        // clear of the pinned sidebar, the composer and the phone's tab bar.
+        position="bottom-left"
+        offset={offset}
+        mobileOffset={offset}
         // Sonner's close control is also the stable dismissal boundary used by
         // surface clicks. Non-dismissible and loading toasts keep it hidden.
         closeButton
