@@ -13,11 +13,9 @@ export function choiceKey(provider: string, id: string): string {
   return `${provider}/${id}`;
 }
 
-/** What each reason tells the operator. `no-key` depends on the job, so the page says what key. */
-export function unusableText(reason: PurposeUnusableReason | undefined, noKeyText: string): string {
+/** What each reason tells the operator. Every use runs on the provider's one connection, so the fix is on the Providers page. */
+export function unusableText(reason: PurposeUnusableReason | undefined): string {
   switch (reason) {
-    case "no-key":
-      return noKeyText;
     case "switched-off":
       return "Switched off.";
     case "unavailable":
@@ -32,9 +30,6 @@ export function unusableText(reason: PurposeUnusableReason | undefined, noKeyTex
 export function purposeGroups(
   answer: PurposeAnswer | undefined,
   opts: {
-    noKeyText?: string;
-    /** Where a provider with no key of its own for the job gets one (null: no link). */
-    noKeyFix?: { to: string; label: string } | null;
     facts?: (row: PurposeRow) => string[];
   } = {},
 ): ModelChoiceGroup[] {
@@ -55,10 +50,7 @@ export function purposeGroups(
       ),
       ...(provider.default ? { defaultId: provider.default } : {}),
       usable: provider.usable,
-      ...(provider.usable
-        ? {}
-        : { unusableText: unusableText(provider.reason, opts.noKeyText ?? "Connected, but this needs its own key.") }),
-      ...(!provider.usable && provider.reason === "no-key" && opts.noKeyFix !== undefined ? { fix: opts.noKeyFix } : {}),
+      ...(provider.usable ? {} : { unusableText: unusableText(provider.reason) }),
       ...(provider.accountKind ? { accountKind: provider.accountKind } : {}),
     }));
 }

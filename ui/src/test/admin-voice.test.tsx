@@ -28,7 +28,8 @@ const state = vi.hoisted(() => ({
   voiceConfigs: {} as Record<string, Record<string, unknown>>,
   voicePlans: {} as Record<string, Record<string, unknown>>,
   voiceConfigParams: [] as Array<Record<string, unknown>>,
-  credentials: [] as Array<{ credentialId: string; provider: string }>,
+  // The voice providers whose connection serves voice (voice.connections).
+  connected: [] as string[],
   providerVoices: {} as Record<string, Array<Record<string, unknown>>>,
 }));
 
@@ -80,7 +81,7 @@ beforeEach(() => {
   state.voiceConfigs = {};
   state.voicePlans = {};
   state.voiceConfigParams = [];
-  state.credentials = [];
+  state.connected = [];
   state.providerVoices = {};
   state.gateway.request.mockReset().mockImplementation(async (method: string, params: Record<string, unknown>) => {
     switch (method) {
@@ -98,8 +99,8 @@ beforeEach(() => {
           payload: { config: state.voiceConfigs[params.agentId as string] ?? {}, ...(voicePlan ? { voicePlan } : {}) },
         };
       }
-      case "voice.credential.list":
-        return { ok: true, payload: { credentials: state.credentials } };
+      case "voice.connections":
+        return { ok: true, payload: { providers: state.connected.map((provider) => ({ provider, connected: true })) } };
       case "voice.provider.listVoices":
         return { ok: true, payload: { voices: state.providerVoices[params.provider as string] ?? [] } };
       default:
@@ -197,17 +198,18 @@ describe("Admin > Voice Models > Models: one pick per voice provider", () => {
     );
   });
 
-  it("greys out a provider with no voice key, says so, and cannot pick it", async () => {
+  it("greys out a provider whose connection cannot serve voice, says why, and links the Providers page", async () => {
+    // Voice runs on the provider's connection (one-provider-connection, phase 6): no voice key of its own.
     const speech = voiceProvider("speech");
-    Object.assign(speech, { usable: false, reason: "no-key" });
+    Object.assign(speech, { usable: false, reason: "needs-api-key" });
     renderModels();
     const list = await waitFor(() => screen.getByRole("group", { name: "Spoken reply models" }));
     const choice = cardFor(list, speech.provider, speech.default!);
     expect(choice.disabled).toBe(true);
     const group = choice.closest("section") as HTMLElement;
-    expect(within(group).getByText(/voice needs its own key: ask the assistant to set up voice\./)).toBeTruthy();
-    // The voice key is not a provider connection, so there is no Providers link to follow.
-    expect(within(group).queryByRole("link", { name: "Providers" })).toBeNull();
+    expect(within(group).getByText(/Connected by a sign-in\. Add an API key to it on the Providers page\./)).toBeTruthy();
+    expect(within(group).getByRole("link", { name: "Providers" }).getAttribute("href")).toBe("/admin/providers");
+    expect(within(group).queryByText(/own key/)).toBeNull();
     fireEvent.click(choice);
     expect(patches()).toEqual([]);
   });
@@ -471,7 +473,7 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
       "fixture-agent-a": { ttsProvider: library, ttsVoiceId: "fixture-library-voice", ttsVoiceName: "Library Voice" },
       "fixture-agent-b": { ttsProvider: library, ttsVoiceId: "fixture-plain-voice", ttsVoiceName: "Plain Voice" },
     };
-    state.credentials = [{ credentialId: "fixture-credential", provider: library }];
+    state.connected = [library];
     state.providerVoices = {
       [library]: [
         { voiceId: "fixture-library-voice", name: "Library Voice", gender: "male", accent: "Fixture accent" },
@@ -481,10 +483,7 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     renderAgents();
     const table = await screen.findByRole("table", { name: "Agents' voices" });
     await waitFor(() => expect(within(table).getByText(/male · Fixture accent/)).toBeTruthy());
-    expect(state.gateway.request).toHaveBeenCalledWith("voice.provider.listVoices", {
-      provider: library,
-      credentialId: "fixture-credential",
-    });
+    expect(state.gateway.request).toHaveBeenCalledWith("voice.provider.listVoices", { provider: library });
     const plain = within(table).getByText("Plain Voice").closest("td") as HTMLElement;
     expect(plain.textContent).not.toContain("·");
   });

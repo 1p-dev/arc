@@ -25,22 +25,13 @@ function storedItem(aliases: string[] = [], id = "item-1") {
 }
 
 const NO_DEPENDENCIES = {
-  listVoiceBindings: () => [],
   listFoldSources: () => [],
   listFlowTriggers: async () => [],
 };
 
 describe("Vault integration reference sources", () => {
-  it("reports voice, Fold, flow and dynamic-tool links without material", async () => {
+  it("reports Fold, flow and dynamic-tool links without material", async () => {
     const source = createPlayerOneVaultReferenceSource({
-      listVoiceBindings: () => [
-        {
-          credentialId: "voice:elevenlabs:default",
-          provider: "elevenlabs",
-          ref: targetRef,
-          kind: "tts",
-        },
-      ],
       listFoldSources: () => [
         {
           id: "fold-1",
@@ -81,13 +72,14 @@ describe("Vault integration reference sources", () => {
 
     expect(references).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ source: "voice-credentials", consumer: "voice:elevenlabs" }),
         expect.objectContaining({ source: "fold-sources", consumer: "fold:fold-1" }),
         expect.objectContaining({ source: "flow-triggers", consumer: "flow:trigger-1" }),
         expect.objectContaining({ source: "dynamic-tools", consumer: "dynamic-tools" }),
       ]),
     );
-    expect(references).toHaveLength(4);
+    expect(references).toHaveLength(3);
+    // The voice key store was retired (one-provider-connection, phase 6): no voice link is reported.
+    expect(references.some((reference) => reference.source === "voice-credentials")).toBe(false);
     expect(JSON.stringify(references)).not.toContain("opaque-fingerprint");
   });
   it("is the `player-one-plugin-integrations` source", () => {
@@ -98,15 +90,7 @@ describe("Vault integration reference sources", () => {
 
   it("reports NOTHING for an item nothing references, which is what makes a delete safe", async () => {
     const source = createPlayerOneVaultReferenceSource({
-      // All three carry entries, none of them for item-1.
-      listVoiceBindings: () => [
-        {
-          credentialId: "voice:elevenlabs:default",
-          provider: "elevenlabs",
-          ref: { source: "vault" as const, provider: "player-one" as const, id: "other-item" },
-          kind: "tts",
-        },
-      ],
+      // Both carry entries, none of them for item-1.
       listFoldSources: () => [
         { id: "fold-1", name: "Team memory", config: { credentialRef: { source: "vault", provider: "player-one", id: "other-item" } } },
       ],
@@ -123,16 +107,13 @@ describe("Vault integration reference sources", () => {
     expect(await source.listReferences(storedItem())).toEqual([]);
     // The control: the SAME source does report, for the item those entries name.
     // Without it an empty array proves only that the fixture was inert.
-    expect(await source.listReferences(storedItem([], "other-item"))).toHaveLength(3);
+    expect(await source.listReferences(storedItem([], "other-item"))).toHaveLength(2);
   });
 
   it("pins the reference id grammar and the kind of each link", async () => {
     // These strings reach the operator in the deletion refusal, and `kind`
     // decides whether a link reads as a native ref or an integration link.
     const source = createPlayerOneVaultReferenceSource({
-      listVoiceBindings: () => [
-        { credentialId: "voice:elevenlabs:default", provider: "elevenlabs", ref: targetRef, kind: "tts" },
-      ],
       listFoldSources: () => [
         { id: "fold-1", name: "Team memory", config: { credentialRef: targetRef } },
       ],
@@ -155,9 +136,7 @@ describe("Vault integration reference sources", () => {
       "dynamic-tool:weather_api",
       "flow:trigger-1:auth.credentialRef",
       "fold:fold-1:credentialRef",
-      "voice:voice:elevenlabs:default",
     ]);
-    expect(byId.get("voice:voice:elevenlabs:default")?.kind).toBe("native-ref");
     expect(byId.get("fold:fold-1:credentialRef")?.kind).toBe("native-ref");
     expect(byId.get("flow:trigger-1:auth.credentialRef")?.kind).toBe("native-ref");
     // The dynamic-tool slot is the one integration link, not a native ref.

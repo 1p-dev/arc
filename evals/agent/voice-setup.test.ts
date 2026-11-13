@@ -1,8 +1,10 @@
 /**
- * Agent test for permanent voice credential collection.
+ * Agent test for getting a voice provider connected.
  *
- * Verifies that the shipped voice-setup skill asks the browser to save a new
- * ElevenLabs key permanently on the first secure prompt.
+ * Voice keeps no key of its own (one provider connection, phase 6): the
+ * shipped voice-setup skill gets ElevenLabs connected once, on its provider
+ * connection, by collecting the key in one secret field of a form card for the
+ * `providers` tool. No voice key is asked for or stored.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -33,7 +35,7 @@ afterAll(async () => {
 
 describe("voice-setup agent behaviour", () => {
   it(
-    "preselects permanent storage when collecting an ElevenLabs key",
+    "collects an ElevenLabs key for the provider's connection, never a voice key",
     async () => {
       const sessionKey = `e2e:voice-setup:${Date.now()}`;
       createdSessionKey = `agent:main:${sessionKey}`;
@@ -42,8 +44,9 @@ describe("voice-setup agent behaviour", () => {
       await ctx.client.sendMessage(
         sessionKey,
         "Load the 'voice-setup' skill. The configuration check has already confirmed " +
-          "that this agent has no ElevenLabs credential. Do not repeat that check or " +
-          "ask which provider. Begin the real secure ElevenLabs key collection now. " +
+          "that ElevenLabs is not connected. Do not repeat that check or ask which " +
+          "provider. I want you to connect it for me rather than use the Providers page: " +
+          "begin the real secure ElevenLabs key collection now. " +
           "Do not invent, submit or ask me to paste a key into chat.",
       );
 
@@ -68,14 +71,16 @@ describe("voice-setup agent behaviour", () => {
       });
 
       expect(secretFields).toHaveLength(1);
-      expect(secretFields[0]).toMatchObject({
-        id: "api_key",
-        persist: {
-          name: "voice-elevenlabs-api-key",
-          kind: "api-key",
-          default: true,
-        },
-      });
+      // The key is the provider's, for every kind of model it offers: no voice key store entry.
+      const persist = secretFields[0].persist as { name?: unknown } | undefined;
+      expect(String(persist?.name ?? "")).not.toMatch(/^voice-/);
+      const savedVoiceKey = trace.events.some(
+        (event) =>
+          event.type === "tool_call" &&
+          event.toolName === "voice_setup" &&
+          (event.toolArgs as { action?: unknown } | undefined)?.action === "save_credential",
+      );
+      expect(savedVoiceKey).toBe(false);
     },
     300_000,
   );

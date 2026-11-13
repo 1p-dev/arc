@@ -125,45 +125,14 @@ describe("resolveRecordingTranscriber", () => {
   });
 });
 
-describe("resolveRecordingTranscriber: a transcriber that runs on its voice key", () => {
-  // SECOND stands in for ElevenLabs: its transcriber declares `transcribesOnVoiceKey`.
-  const onVoiceKey = (id: string) => ({ ...transcriber(id), transcribesOnVoiceKey: true as const });
-
-  it("is connected by its voice key, with no account of its own", () => {
-    const voiceKeyed = deps({
-      mediaProviders: () => [transcriber(FIRST), onVoiceKey(SECOND)],
-      connectedProviders: () => [],
-      voiceKeyProviders: () => [SECOND],
-    });
-    expect(resolveRecordingTranscribers({}, voiceKeyed)).toEqual([{ provider: SECOND }]);
-  });
-
-  it("follows the operator's provider order like any connected provider, once", () => {
-    const both = deps({
-      mediaProviders: () => [transcriber(FIRST), onVoiceKey(SECOND)],
-      connectedProviders: () => [FIRST, SECOND],
-      voiceKeyProviders: () => [SECOND],
-      providerOrder: () => [SECOND, FIRST],
-    });
-    expect(resolveRecordingTranscribers({}, both)).toEqual([{ provider: SECOND }, { provider: FIRST }]);
-  });
-
-  it("is not connected without a voice key", () => {
-    const noKey = deps({
-      mediaProviders: () => [onVoiceKey(SECOND)],
-      connectedProviders: () => [],
-      voiceKeyProviders: () => [],
-    });
-    expect(resolveRecordingTranscriber({}, noKey)).toBeUndefined();
-  });
-
-  it("a voice key connects nothing whose transcriber does not run on one", () => {
-    const plain = deps({
-      mediaProviders: () => [transcriber(SECOND)],
-      connectedProviders: () => [],
-      voiceKeyProviders: () => [SECOND],
-    });
-    expect(resolveRecordingTranscriber({}, plain)).toBeUndefined();
+describe("resolveRecordingTranscriber: ElevenLabs, like every transcriber, on its connection", () => {
+  it("is connected only by its connection: the retired voice key store connects nothing (phase 6)", () => {
+    // SECOND stands in for ElevenLabs. Its transcriber once ran on its voice key
+    // with no account of its own; the chain now asks the connection alone.
+    const only = (connected: string[]) =>
+      deps({ mediaProviders: () => [transcriber(SECOND)], connectedProviders: () => connected });
+    expect(resolveRecordingTranscriber({}, only([]))).toBeUndefined();
+    expect(resolveRecordingTranscriber({}, only([SECOND]))).toEqual({ provider: SECOND });
   });
 });
 

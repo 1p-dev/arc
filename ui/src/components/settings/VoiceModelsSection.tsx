@@ -65,7 +65,7 @@ const VOICE_ASSIST_DEF = defineAssist({
   summary:
     "Admin → Voice Models → Models: the models agents speak replies and narration with, transcribe files and live calls " +
     "with, and run Fast voice calls on, one pick per voice provider (files: one pick for the installation). " +
-    "A provider with no voice key is greyed out. Fast voice stays each agent's own switch, off by default.",
+    "A provider whose connection cannot serve voice is greyed out, with the way to the Providers page. Fast voice stays each agent's own switch, off by default.",
   skills: ["ui-voice"],
   panel: {
     autoOpen: true,
@@ -97,8 +97,6 @@ function voiceFacts(row: PurposeRow): string[] {
   if (row.liveCalls === false) facts.push("Not on live calls, which speak with the default");
   return facts;
 }
-
-const VOICE_KEY_TEXT = "Connected, but voice needs its own key: ask the assistant to set up voice.";
 
 function Section({
   id,
@@ -165,7 +163,7 @@ function PerProviderList({
   onPick: (purpose: keyof typeof VOICE_MODELS_KEY, provider: PurposeProvider, row: PurposeRow) => void;
 }) {
   const groups = useMemo(() => {
-    const all = purposeGroups(answer, { noKeyText: VOICE_KEY_TEXT, noKeyFix: null, facts: voiceFacts }).map(
+    const all = purposeGroups(answer, { facts: voiceFacts }).map(
       (group) => ({ ...group, label: group.label ?? voiceProviderLabel(group.provider) }),
     );
     return [...all.filter((group) => group.usable), ...all.filter((group) => !group.usable)];

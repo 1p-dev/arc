@@ -98,6 +98,21 @@ describe("the retired settings a config carries", () => {
     ]);
   });
 
+  it("name voice's retired key and endpoint settings, under speech and, for the telephony plugin's Realtime key, live transcription", () => {
+    expect(
+      retiredProviderSettingsInConfig({
+        messages: { tts: { provider: "openai", openai: { apiKey: KEY, voice: "alloy" } } },
+        talk: { apiKey: KEY, providers: { elevenlabs: { baseUrl: "https://proxy.example", voiceId: "v" } } },
+        plugins: { entries: { "voice-call": { config: { streaming: { openaiApiKey: KEY } } } } },
+      }),
+    ).toEqual([
+      { purpose: "speech", setting: "messages.tts.openai.apiKey" },
+      { purpose: "speech", setting: "talk.apiKey" },
+      { purpose: "speech", setting: "talk.providers.elevenlabs.baseUrl" },
+      { purpose: "realtime-transcription", setting: "plugins.entries.voice-call.config.streaming.openaiApiKey" },
+    ]);
+  });
+
   it("keeps a recorded media or image feature, which models.purposes does not list, across a read", () => {
     const retired = [
       { purpose: "video-description", setting: "tools.media.video.baseUrl" },

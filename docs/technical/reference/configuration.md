@@ -788,14 +788,12 @@ The outbound message envelope: chunking, queueing, typing indicators, acknowledg
 | `messages.tts.auto` | `off` \| `always` \| `inbound` \| `tagged` |  |  | next read |
 | `messages.tts.edge` | object |  |  | next read |
 | `messages.tts.elevenlabs` | object |  |  | next read |
-| `messages.tts.elevenlabs.apiKey` | string \| SecretRef |  |  | next read |
 | `messages.tts.enabled` | boolean |  |  | next read |
 | `messages.tts.maxTextLength` | integer |  |  | next read |
 | `messages.tts.microsoft` | object |  |  | next read |
 | `messages.tts.mode` | `final` \| `all` |  |  | next read |
 | `messages.tts.modelOverrides` | object |  |  | next read |
 | `messages.tts.openai` | object |  |  | next read |
-| `messages.tts.openai.apiKey` | string \| SecretRef |  |  | next read |
 | `messages.tts.prefsPath` | string |  |  | next read |
 | `messages.tts.provider` | string |  |  | next read |
 | `messages.tts.summaryModel` | string |  |  | next read |
@@ -1035,14 +1033,12 @@ Voice mode: the voice, the model behind it, and how a spoken turn is ended.
 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
-| `talk.apiKey` | string \| SecretRef |  | Use this legacy ElevenLabs API key for Talk mode only during migration, and keep secrets in env-backed storage. | next read |
 | `talk.interruptOnSpeech` | boolean |  | If true (default), stop assistant speech when the user starts speaking in Talk mode. | next read |
 | `talk.modelId` | string | `eleven_v3` | Legacy ElevenLabs model ID for Talk mode. | next read |
 | `talk.outputFormat` | string |  | Use this legacy ElevenLabs output format for Talk mode (for example pcm_44100 or mp3_44100_128) only during migration. | next read |
 | `talk.provider` | string |  | Active Talk provider id (for example "elevenlabs"). | next read |
 | `talk.providers` | record of object |  | Provider-specific Talk settings keyed by provider id. | next read |
 | `talk.providers.*` | object |  |  | next read |
-| `talk.providers.*.apiKey` | string \| SecretRef |  | Provider API key for Talk mode. | next read |
 | `talk.providers.*.modelId` | string |  | Provider default model ID for Talk mode. | next read |
 | `talk.providers.*.outputFormat` | string |  | Provider default output format for Talk mode. | next read |
 | `talk.providers.*.voiceAliases` | record of string |  | Optional provider voice alias map for Talk directives. | next read |

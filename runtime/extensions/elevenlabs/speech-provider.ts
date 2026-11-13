@@ -36,38 +36,38 @@ export async function listElevenLabsVoices(params: { apiKey: string; baseUrl?: s
     : [];
 }
 
+/**
+ * ElevenLabs' speech for spoken replies, Talk and the telephony plugin. It
+ * speaks on ElevenLabs' connection (Settings, Providers): the core hands each
+ * call its key and endpoint (`connection`), and nothing else is read, neither
+ * a key in the speech settings nor one in the environment (plan
+ * one-provider-connection, phase 6).
+ */
+function requireConnection(connection: { apiKey: string; baseUrl?: string } | undefined) {
+  if (!connection?.apiKey) {
+    throw new Error("ElevenLabs is not connected. Connect ElevenLabs on the Providers page (Settings, Providers).");
+  }
+  return connection;
+}
+
 export function buildElevenLabsSpeechProvider(): SpeechProviderPlugin {
   return {
     id: "elevenlabs",
     label: "ElevenLabs",
+    connection: "elevenlabs",
     // The model catalogue's ElevenLabs speech rows, read when asked.
     get models() {
       return curatedKindModels("speech", "elevenlabs").map((row) => row.id);
     },
-    listVoices: async (req) => {
-      const apiKey =
-        req.apiKey || req.config?.elevenlabs.apiKey || process.env.ELEVENLABS_API_KEY || process.env.XI_API_KEY;
-      if (!apiKey) {
-        throw new Error("ElevenLabs API key missing");
-      }
-      return listElevenLabsVoices({
-        apiKey,
-        baseUrl: req.baseUrl ?? req.config?.elevenlabs.baseUrl,
-      });
-    },
-    isConfigured: ({ config }) =>
-      Boolean(config.elevenlabs.apiKey || process.env.ELEVENLABS_API_KEY || process.env.XI_API_KEY),
+    listVoices: async (req) => listElevenLabsVoices(requireConnection(req.connection)),
     synthesize: async (req) => {
-      const apiKey = req.config.elevenlabs.apiKey || process.env.ELEVENLABS_API_KEY || process.env.XI_API_KEY;
-      if (!apiKey) {
-        throw new Error("ElevenLabs API key missing");
-      }
+      const { apiKey, baseUrl } = requireConnection(req.connection);
       const outputFormat =
         req.overrides?.elevenlabs?.outputFormat ?? (req.target === "voice-note" ? "opus_48000_64" : "mp3_44100_128");
       const audioBuffer = await elevenLabsTTS({
         text: req.text,
         apiKey,
-        baseUrl: req.config.elevenlabs.baseUrl,
+        baseUrl: normalizeElevenLabsBaseUrl(baseUrl),
         voiceId: req.overrides?.elevenlabs?.voiceId ?? req.config.elevenlabs.voiceId,
         modelId: req.overrides?.elevenlabs?.modelId ?? req.config.elevenlabs.modelId,
         outputFormat,
@@ -89,16 +89,13 @@ export function buildElevenLabsSpeechProvider(): SpeechProviderPlugin {
       };
     },
     synthesizeTelephony: async (req) => {
-      const apiKey = req.config.elevenlabs.apiKey || process.env.ELEVENLABS_API_KEY || process.env.XI_API_KEY;
-      if (!apiKey) {
-        throw new Error("ElevenLabs API key missing");
-      }
+      const { apiKey, baseUrl } = requireConnection(req.connection);
       const outputFormat = "pcm_22050";
       const sampleRate = 22_050;
       const audioBuffer = await elevenLabsTTS({
         text: req.text,
         apiKey,
-        baseUrl: req.config.elevenlabs.baseUrl,
+        baseUrl: normalizeElevenLabsBaseUrl(baseUrl),
         voiceId: req.config.elevenlabs.voiceId,
         modelId: req.config.elevenlabs.modelId,
         outputFormat,

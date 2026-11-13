@@ -55,21 +55,11 @@ vi.mock("../../runtime/src/voice/sessions.js", async (importOriginal) => ({
   primeVoiceCall: vi.fn(),
   startVoiceSession: vi.fn(),
 }));
-vi.mock("../../runtime/src/voice/credentials.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  listVoiceCredentials: vi.fn(),
-  removeVoiceCredential: vi.fn(),
-  resolveVoiceCredentials: vi.fn(),
-}));
 vi.mock("../../runtime/src/voice/config.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   setAgentVoiceConfig: vi.fn(),
   getVoiceBotPublicUrl: vi.fn(),
   hasVoiceBotUrl: vi.fn(() => false),
-}));
-vi.mock("../../runtime/src/voice/setup-tool.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  linkVoiceCredentialRef: vi.fn(),
 }));
 
 vi.mock("../../runtime/src/workspaces/pptx-preview.js", () => ({

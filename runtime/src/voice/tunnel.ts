@@ -14,7 +14,7 @@ import { ROUTING_SURFACE_HEADER, pickWireHeaders } from "../canon/wire-headers.j
  */
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { setAgentVoiceConfig } from "./config.js";
-import { resolveVoiceCredentials } from "./credentials.js";
+import { resolveVoiceCallConnections, voiceCallKeys } from "./connection.js";
 import { deriveGatewayIdFromCredential, deriveVoiceBotCredential, signVoiceStart } from "./gateway-identity.js";
 import { appendRealtimeVoiceTranscript } from "./realtime-transcript.js";
 import {
@@ -371,13 +371,15 @@ export class VoiceTunnelClient {
       // Resolve the selected providers before mutating the live-call registry.
       // Otherwise an invalid direct/control start leaves voice mode stuck on
       // even though the voice-bot never received a usable session.
-      const runtime = await resolveVoiceCredentials({
-        stateDir: this.stateDir,
+      // Each direction's key from its provider's connection (voice/connection.ts),
+      // on the account the call started on while it can serve.
+      const connections = await resolveVoiceCallConnections({
         sttProvider: body?.sttProvider ?? body?.stt_provider ?? preexistingCall?.sttProvider,
         ttsProvider: body?.ttsProvider ?? body?.tts_provider ?? preexistingCall?.ttsProvider,
         sttCredentialId: body?.sttCredentialId ?? body?.stt_credential_id ?? preexistingCall?.sttCredentialId,
         ttsCredentialId: body?.ttsCredentialId ?? body?.tts_credential_id ?? preexistingCall?.ttsCredentialId,
       });
+      const runtime = voiceCallKeys(connections);
       const supportsPreparationAck = this.supportsCapability(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK);
       const session = startVoiceSession({
         ...body,

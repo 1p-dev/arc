@@ -35,7 +35,7 @@ The caller's words appear as their own turns, headed "Caller" with the number, o
 
 ## Speech pipeline
 
-Voice goes through a dedicated Python service running a streaming speech-to-text → LLM → text-to-speech pipeline. Live calls use ElevenLabs by default, or OpenAI when both directions are set to OpenAI; voice messages recorded in chat are transcribed by the provider chosen for files on Admin > Voice Models, else by the platform's own transcription, listed there as Player One Provider, else by the first connected provider that transcribes. xAI transcribes on the xAI account connected under Providers; ElevenLabs on its voice key, the one `voice_setup` stores. The LLM turn runs through the same agent session as text chat, so the agent's memory and tool calls are identical. Every spoken turn, not just the first of the call, is chosen by the Model Router as the voice surface, so a voice routing rule governs the whole call; a model pinned on the call itself still wins.
+Voice goes through a dedicated Python service running a streaming speech-to-text → LLM → text-to-speech pipeline. Live calls use ElevenLabs by default, or OpenAI when both directions are set to OpenAI; voice messages recorded in chat are transcribed by the provider chosen for files on Admin > Voice Models, else by the platform's own transcription, listed there as Player One Provider, else by the first connected provider that transcribes. Every provider transcribes, speaks and listens on its connection under Providers: xAI on the xAI account, ElevenLabs on the ElevenLabs account. Voice keeps no key of its own. The LLM turn runs through the same agent session as text chat, so the agent's memory and tool calls are identical. Every spoken turn, not just the first of the call, is chosen by the Model Router as the voice surface, so a voice routing rule governs the whole call; a model pinned on the call itself still wins.
 
 An agent with **Fast voice (OpenAI Realtime)** switched on (beta, off by default) runs the whole call on OpenAI Realtime instead: OpenAI's model hears, thinks and speaks, which is faster, but it is not the agent's usual model and has no tools. The call's words are still saved in the chat.
 
@@ -69,7 +69,7 @@ Voice is the right channel when the user wants to:
 3. Pick an agent (or stay on the default)
 4. Talk
 
-If ElevenLabs credentials aren't connected, the operator is prompted to add them; otherwise the first tap just works. Sending a recorded voice message needs a provider that can transcribe it: without one the send is refused with a message asking the operator to check which provider transcribes voice notes on Admin > Voice Models.
+If no voice provider is connected, the operator is walked to the Providers page to connect ElevenLabs or OpenAI once (one connection serves its chat models and its voices); otherwise the first tap just works. Sending a recorded voice message needs a provider that can transcribe it: without one the send is refused with a message asking the operator to check which provider transcribes voice notes on Admin > Voice Models.
 
 ## Related skills
 

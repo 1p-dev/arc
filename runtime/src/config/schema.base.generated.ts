@@ -7859,95 +7859,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               elevenlabs: {
                 type: "object",
                 properties: {
-                  apiKey: {
-                    anyOf: [
-                      {
-                        type: "string",
-                      },
-                      {
-                        oneOf: [
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "env",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                                pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "file",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "exec",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "vault",
-                              },
-                              provider: {
-                                type: "string",
-                                const: "player-one",
-                              },
-                              id: {
-                                type: "string",
-                                minLength: 1,
-                                maxLength: 128,
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                  baseUrl: {
-                    type: "string",
-                  },
                   voiceId: {
                     type: "string",
                   },
@@ -8001,95 +7912,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               openai: {
                 type: "object",
                 properties: {
-                  apiKey: {
-                    anyOf: [
-                      {
-                        type: "string",
-                      },
-                      {
-                        oneOf: [
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "env",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                                pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "file",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "exec",
-                              },
-                              provider: {
-                                type: "string",
-                                pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                              },
-                              id: {
-                                type: "string",
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                          {
-                            type: "object",
-                            properties: {
-                              source: {
-                                type: "string",
-                                const: "vault",
-                              },
-                              provider: {
-                                type: "string",
-                                const: "player-one",
-                              },
-                              id: {
-                                type: "string",
-                                minLength: 1,
-                                maxLength: 128,
-                              },
-                            },
-                            required: ["source", "provider", "id"],
-                            additionalProperties: false,
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                  baseUrl: {
-                    type: "string",
-                  },
                   model: {
                     type: "string",
                   },
@@ -9930,92 +9752,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 outputFormat: {
                   type: "string",
                 },
-                apiKey: {
-                  anyOf: [
-                    {
-                      type: "string",
-                    },
-                    {
-                      oneOf: [
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "env",
-                            },
-                            provider: {
-                              type: "string",
-                              pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                            },
-                            id: {
-                              type: "string",
-                              pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "file",
-                            },
-                            provider: {
-                              type: "string",
-                              pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                            },
-                            id: {
-                              type: "string",
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "exec",
-                            },
-                            provider: {
-                              type: "string",
-                              pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                            },
-                            id: {
-                              type: "string",
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                        {
-                          type: "object",
-                          properties: {
-                            source: {
-                              type: "string",
-                              const: "vault",
-                            },
-                            provider: {
-                              type: "string",
-                              const: "player-one",
-                            },
-                            id: {
-                              type: "string",
-                              minLength: 1,
-                              maxLength: 128,
-                            },
-                          },
-                          required: ["source", "provider", "id"],
-                          additionalProperties: false,
-                        },
-                      ],
-                    },
-                  ],
-                },
               },
               additionalProperties: {},
             },
@@ -10037,92 +9773,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
           },
           outputFormat: {
             type: "string",
-          },
-          apiKey: {
-            anyOf: [
-              {
-                type: "string",
-              },
-              {
-                oneOf: [
-                  {
-                    type: "object",
-                    properties: {
-                      source: {
-                        type: "string",
-                        const: "env",
-                      },
-                      provider: {
-                        type: "string",
-                        pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                      },
-                      id: {
-                        type: "string",
-                        pattern: "^[A-Z][A-Z0-9_]{0,127}$",
-                      },
-                    },
-                    required: ["source", "provider", "id"],
-                    additionalProperties: false,
-                  },
-                  {
-                    type: "object",
-                    properties: {
-                      source: {
-                        type: "string",
-                        const: "file",
-                      },
-                      provider: {
-                        type: "string",
-                        pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                      },
-                      id: {
-                        type: "string",
-                      },
-                    },
-                    required: ["source", "provider", "id"],
-                    additionalProperties: false,
-                  },
-                  {
-                    type: "object",
-                    properties: {
-                      source: {
-                        type: "string",
-                        const: "exec",
-                      },
-                      provider: {
-                        type: "string",
-                        pattern: "^[a-z][a-z0-9_-]{0,63}$",
-                      },
-                      id: {
-                        type: "string",
-                      },
-                    },
-                    required: ["source", "provider", "id"],
-                    additionalProperties: false,
-                  },
-                  {
-                    type: "object",
-                    properties: {
-                      source: {
-                        type: "string",
-                        const: "vault",
-                      },
-                      provider: {
-                        type: "string",
-                        const: "player-one",
-                      },
-                      id: {
-                        type: "string",
-                        minLength: 1,
-                        maxLength: 128,
-                      },
-                    },
-                    required: ["source", "provider", "id"],
-                    additionalProperties: false,
-                  },
-                ],
-              },
-            ],
           },
           interruptOnSpeech: {
             type: "boolean",
@@ -15643,18 +15293,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Provider default output format for Talk mode.",
       tags: ["media"],
     },
-    "talk.providers.*.apiKey": {
-      label: "Talk Provider API Key",
-      help: "Provider API key for Talk mode.",
-      tags: ["security", "auth", "media"],
-      sensitive: true,
-    },
-    "talk.apiKey": {
-      label: "Talk API Key",
-      help: "Use this legacy ElevenLabs API key for Talk mode only during migration, and keep secrets in env-backed storage. Prefer talk.providers.elevenlabs.apiKey (fallback: ELEVENLABS_API_KEY).",
-      tags: ["security", "auth", "media"],
-      sensitive: true,
-    },
     "channels.defaults": {
       label: "Channel Defaults",
       help: "Default channel behavior applied across providers when provider-specific settings are not set. Use this to enforce consistent baseline policy before per-provider tuning.",
@@ -16737,14 +16375,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       sensitive: true,
       tags: ["security", "storage"],
     },
-    "messages.tts.elevenlabs.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "media"],
-    },
-    "messages.tts.openai.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "media"],
-    },
     "channels.telegram.webhookSecret": {
       sensitive: true,
       tags: ["security", "auth", "network", "channels"],
@@ -16757,25 +16387,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       sensitive: true,
       tags: ["security", "auth", "network", "channels"],
     },
-    "channels.discord.voice.tts.elevenlabs.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "network", "media", "channels"],
-    },
-    "channels.discord.voice.tts.openai.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "network", "media", "channels"],
-    },
     "channels.discord.accounts.*.token": {
       sensitive: true,
       tags: ["security", "auth", "network", "channels"],
-    },
-    "channels.discord.accounts.*.voice.tts.elevenlabs.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "network", "media", "channels"],
-    },
-    "channels.discord.accounts.*.voice.tts.openai.apiKey": {
-      sensitive: true,
-      tags: ["security", "auth", "network", "media", "channels"],
     },
     "channels.discord.accounts.*.pluralkit.token": {
       sensitive: true,

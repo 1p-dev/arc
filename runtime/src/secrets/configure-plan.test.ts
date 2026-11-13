@@ -11,8 +11,8 @@ import {
 describe("secrets configure plan helpers", () => {
   it("builds configure candidates from supported configure targets", () => {
     const config = {
-      talk: {
-        apiKey: "plain", // pragma: allowlist secret
+      cron: {
+        webhookToken: "plain", // pragma: allowlist secret
       },
       channels: {
         telegram: {
@@ -23,7 +23,7 @@ describe("secrets configure plan helpers", () => {
 
     const candidates = buildConfigureCandidates(config);
     const paths = candidates.map((entry) => entry.path);
-    expect(paths).toContain("talk.apiKey");
+    expect(paths).toContain("cron.webhookToken");
     expect(paths).toContain("channels.telegram.botToken");
   });
 
@@ -83,8 +83,8 @@ describe("secrets configure plan helpers", () => {
   it("captures existing refs for prefilled configure prompts", () => {
     const candidates = buildConfigureCandidatesForScope({
       config: {
-        talk: {
-          apiKey: {
+        cron: {
+          webhookToken: {
             source: "env",
             provider: "default",
             id: "TALK_API_KEY",
@@ -113,7 +113,7 @@ describe("secrets configure plan helpers", () => {
     expect(candidates).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          path: "talk.apiKey",
+          path: "cron.webhookToken",
           existingRef: {
             source: "env",
             provider: "default",
@@ -132,41 +132,42 @@ describe("secrets configure plan helpers", () => {
     );
   });
 
-  it("marks normalized alias paths as derived when not authored directly", () => {
+  it("marks a candidate as derived when the authored config does not hold it", () => {
     const candidates = buildConfigureCandidatesForScope({
       config: {
-        talk: {
-          provider: "elevenlabs",
-          providers: {
+        cron: {
+          webhookToken: "demo-cron-token", // pragma: allowlist secret // secret-scan-ok
+        },
+        skills: {
+          entries: {
             elevenlabs: {
-              apiKey: "demo-talk-key", // pragma: allowlist secret
+              apiKey: "demo-skill-key", // pragma: allowlist secret // secret-scan-ok
             },
           },
-          apiKey: "demo-talk-key", // pragma: allowlist secret
         },
       } as PlayerOneConfig,
       authoredPlayerOneConfig: {
-        talk: {
-          apiKey: "demo-talk-key", // pragma: allowlist secret
+        cron: {
+          webhookToken: "demo-cron-token", // pragma: allowlist secret // secret-scan-ok
         },
       } as PlayerOneConfig,
     });
 
-    const legacy = candidates.find((entry) => entry.path === "talk.apiKey");
-    const normalized = candidates.find((entry) => entry.path === "talk.providers.elevenlabs.apiKey");
-    expect(legacy?.isDerived).not.toBe(true);
-    expect(normalized?.isDerived).toBe(true);
+    const authored = candidates.find((entry) => entry.path === "cron.webhookToken");
+    const derived = candidates.find((entry) => entry.path === "skills.entries.elevenlabs.apiKey");
+    expect(authored?.isDerived).not.toBe(true);
+    expect(derived?.isDerived).toBe(true);
   });
 
   it("reports configure change presence and builds deterministic plan shape", () => {
     const selected = new Map([
       [
-        "talk.apiKey",
+        "cron.webhookToken",
         {
-          type: "talk.apiKey",
-          path: "talk.apiKey",
-          pathSegments: ["talk", "apiKey"],
-          label: "talk.apiKey",
+          type: "cron.webhookToken",
+          path: "cron.webhookToken",
+          pathSegments: ["cron", "webhookToken"],
+          label: "cron.webhookToken",
           configFile: "1p.json" as const,
           expectedResolvedValue: "string" as const,
           ref: {
@@ -196,7 +197,7 @@ describe("secrets configure plan helpers", () => {
       generatedAt: "2026-02-28T00:00:00.000Z",
     });
     expect(plan.targets).toHaveLength(1);
-    expect(plan.targets[0]?.path).toBe("talk.apiKey");
+    expect(plan.targets[0]?.path).toBe("cron.webhookToken");
     expect(plan.providerUpserts).toBeDefined();
     expect(plan.options).toEqual({
       scrubEnv: true,

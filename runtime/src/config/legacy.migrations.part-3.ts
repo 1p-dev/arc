@@ -19,6 +19,7 @@ import { DEFAULT_GATEWAY_PORT } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
 import { RETIRED_MEDIA_KEYS_NOTE, stripRetiredMediaKeys } from "./retired-media-keys.js";
 import { RETIRED_MEMORY_SEARCH_KEYS_NOTE, stripRetiredMemorySearchKeys } from "./retired-memory-search-keys.js";
+import { RETIRED_VOICE_KEYS_NOTE, stripRetiredVoiceKeys } from "./retired-voice-keys.js";
 import { RETIRED_WEB_SEARCH_KEYS_NOTE, stripRetiredWebSearchKeys } from "./retired-web-search-keys.js";
 
 const AGENT_HEARTBEAT_KEYS = new Set([
@@ -567,6 +568,19 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
     apply: (raw, changes) => {
       for (const path of stripRetiredMediaKeys(raw)) {
         changes.push(`Removed retired ${path}: ${RETIRED_MEDIA_KEYS_NOTE}.`);
+      }
+    },
+  },
+  {
+    id: "remove-voice-own-provider-settings",
+    describe: "Remove voice's own key and endpoint settings, retired for the provider's connection",
+    // Operator, 2026-11-12: "providers are providers". Spoken replies, Discord's
+    // voice, Talk and the telephony plugin speak on their provider's
+    // connection; no value is moved there and none is logged (plan
+    // one-provider-connection, phase 6, no migration).
+    apply: (raw, changes) => {
+      for (const path of stripRetiredVoiceKeys(raw)) {
+        changes.push(`Removed retired ${path}: ${RETIRED_VOICE_KEYS_NOTE}.`);
       }
     },
   },

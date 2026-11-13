@@ -140,13 +140,9 @@ describe("secrets runtime snapshot", () => {
           },
         },
       },
-      talk: {
-        apiKey: { source: "env", provider: "default", id: "TALK_API_KEY" },
-        providers: {
-          elevenlabs: {
-            apiKey: { source: "env", provider: "default", id: "TALK_PROVIDER_API_KEY" },
-          },
-        },
+      // Talk's keys were retired for the provider's connection (one-provider-connection, phase 6).
+      cron: {
+        webhookToken: { source: "env", provider: "default", id: "CRON_WEBHOOK_TOKEN_REF" },
       },
       gateway: {
         mode: "remote",
@@ -192,8 +188,7 @@ describe("secrets runtime snapshot", () => {
         GITHUB_TOKEN: "ghp-env-token", // pragma: allowlist secret
         REVIEW_SKILL_API_KEY: "sk-skill-ref", // pragma: allowlist secret
         REVIEW_SERVICE_TOKEN_REF: "review-service-ref", // pragma: allowlist secret
-        TALK_API_KEY: "talk-ref-key", // pragma: allowlist secret
-        TALK_PROVIDER_API_KEY: "talk-provider-ref-key", // pragma: allowlist secret
+        CRON_WEBHOOK_TOKEN_REF: "cron-webhook-ref", // pragma: allowlist secret
         REMOTE_GATEWAY_TOKEN: "remote-token-ref",
         REMOTE_GATEWAY_PASSWORD: "remote-password-ref", // pragma: allowlist secret
         TELEGRAM_BOT_TOKEN_REF: "telegram-bot-ref",
@@ -233,8 +228,7 @@ describe("secrets runtime snapshot", () => {
       REVIEW_SERVICE_TOKEN: "review-service-ref",
       REVIEW_REGION: "eu",
     });
-    expect(snapshot.config.talk?.apiKey).toBe("talk-ref-key");
-    expect(snapshot.config.talk?.providers?.elevenlabs?.apiKey).toBe("talk-provider-ref-key");
+    expect(snapshot.config.cron?.webhookToken).toBe("cron-webhook-ref");
     expect(snapshot.config.gateway?.remote?.token).toBe("remote-token-ref");
     expect(snapshot.config.gateway?.remote?.password).toBe("remote-password-ref");
     expect(snapshot.config.channels?.telegram?.botToken).toEqual({
@@ -784,8 +778,8 @@ describe("secrets runtime snapshot", () => {
   it("disables a consumer when an active exec ref id is invalid", async () => {
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config: asConfig({
-        talk: {
-          apiKey: { source: "exec", provider: "vault", id: "a/../b" },
+        cron: {
+          webhookToken: { source: "exec", provider: "vault", id: "a/../b" },
         },
         secrets: {
           providers: {
@@ -801,12 +795,12 @@ describe("secrets runtime snapshot", () => {
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
-    expect(snapshot.config.talk?.apiKey).toBeUndefined();
+    expect(snapshot.config.cron?.webhookToken).toBeUndefined();
     expect(snapshot.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           code: "SECRET_UNRESOLVED_DISABLED",
-          path: "talk.apiKey",
+          path: "cron.webhookToken",
         }),
       ]),
     );
@@ -1675,78 +1669,13 @@ describe("secrets runtime snapshot", () => {
     expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.discord.pluralkit.token");
   });
 
-  it("treats Discord voice TTS refs as inactive when voice is disabled", async () => {
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({
-        channels: {
-          discord: {
-            voice: {
-              enabled: false,
-              tts: {
-                openai: {
-                  apiKey: {
-                    source: "env",
-                    provider: "default",
-                    id: "MISSING_DISCORD_VOICE_TTS_OPENAI",
-                  },
-                },
-              },
-            },
-            accounts: {
-              work: {
-                enabled: true,
-                voice: {
-                  enabled: false,
-                  tts: {
-                    openai: {
-                      apiKey: {
-                        source: "env",
-                        provider: "default",
-                        id: "MISSING_DISCORD_WORK_VOICE_TTS_OPENAI",
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      }),
-      env: {},
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () => ({ version: 1, profiles: {} }),
-    });
-
-    expect(snapshot.config.channels?.discord?.voice?.tts?.openai?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "MISSING_DISCORD_VOICE_TTS_OPENAI",
-    });
-    expect(snapshot.config.channels?.discord?.accounts?.work?.voice?.tts?.openai?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "MISSING_DISCORD_WORK_VOICE_TTS_OPENAI",
-    });
-    expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
-      expect.arrayContaining([
-        "channels.discord.voice.tts.openai.apiKey",
-        "channels.discord.accounts.work.voice.tts.openai.apiKey",
-      ]),
-    );
-  });
-
   it("handles Discord nested inheritance for enabled and disabled accounts", async () => {
+    // Discord's voice speech keys were retired (one-provider-connection, phase 6):
+    // PluralKit's token is the nested secret an account inherits or overrides.
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config: asConfig({
         channels: {
           discord: {
-            voice: {
-              tts: {
-                openai: {
-                  apiKey: { source: "env", provider: "default", id: "DISCORD_BASE_TTS_OPENAI" },
-                },
-              },
-            },
             pluralkit: {
               token: { source: "env", provider: "default", id: "DISCORD_BASE_PK_TOKEN" },
             },
@@ -1756,37 +1685,14 @@ describe("secrets runtime snapshot", () => {
               },
               enabledOverride: {
                 enabled: true,
-                voice: {
-                  tts: {
-                    openai: {
-                      apiKey: {
-                        source: "env",
-                        provider: "default",
-                        id: "DISCORD_ENABLED_OVERRIDE_TTS_OPENAI",
-                      },
-                    },
-                  },
+                pluralkit: {
+                  token: { source: "env", provider: "default", id: "DISCORD_ENABLED_OVERRIDE_PK_TOKEN" },
                 },
               },
               disabledOverride: {
                 enabled: false,
-                voice: {
-                  tts: {
-                    openai: {
-                      apiKey: {
-                        source: "env",
-                        provider: "default",
-                        id: "DISCORD_DISABLED_OVERRIDE_TTS_OPENAI",
-                      },
-                    },
-                  },
-                },
                 pluralkit: {
-                  token: {
-                    source: "env",
-                    provider: "default",
-                    id: "DISCORD_DISABLED_OVERRIDE_PK_TOKEN",
-                  },
+                  token: { source: "env", provider: "default", id: "DISCORD_DISABLED_OVERRIDE_PK_TOKEN" },
                 },
               },
             },
@@ -1794,66 +1700,40 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {
-        DISCORD_BASE_TTS_OPENAI: "base-tts-openai",
         DISCORD_BASE_PK_TOKEN: "base-pk-token",
-        DISCORD_ENABLED_OVERRIDE_TTS_OPENAI: "enabled-override-tts-openai",
+        DISCORD_ENABLED_OVERRIDE_PK_TOKEN: "enabled-override-pk-token", // secret-scan-ok: inert fixture
       },
       agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
-    expect(snapshot.config.channels?.discord?.voice?.tts?.openai?.apiKey).toBe("base-tts-openai");
     expect(snapshot.config.channels?.discord?.pluralkit?.token).toBe("base-pk-token");
-    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey).toBe(
-      "enabled-override-tts-openai",
+    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.pluralkit?.token).toBe(
+      "enabled-override-pk-token",
     );
-    expect(snapshot.config.channels?.discord?.accounts?.disabledOverride?.voice?.tts?.openai?.apiKey).toEqual({
-      source: "env",
-      provider: "default",
-      id: "DISCORD_DISABLED_OVERRIDE_TTS_OPENAI",
-    });
     expect(snapshot.config.channels?.discord?.accounts?.disabledOverride?.pluralkit?.token).toEqual({
       source: "env",
       provider: "default",
       id: "DISCORD_DISABLED_OVERRIDE_PK_TOKEN",
     });
     expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
-      expect.arrayContaining([
-        "channels.discord.accounts.disabledOverride.voice.tts.openai.apiKey",
-        "channels.discord.accounts.disabledOverride.pluralkit.token",
-      ]),
+      expect.arrayContaining(["channels.discord.accounts.disabledOverride.pluralkit.token"]),
     );
   });
 
-  it("skips top-level Discord voice refs when all enabled accounts override nested voice config", async () => {
+  it("skips top-level Discord PluralKit refs when all enabled accounts override it", async () => {
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config: asConfig({
         channels: {
           discord: {
-            voice: {
-              tts: {
-                openai: {
-                  apiKey: {
-                    source: "env",
-                    provider: "default",
-                    id: "DISCORD_UNUSED_BASE_TTS_OPENAI",
-                  },
-                },
-              },
+            pluralkit: {
+              token: { source: "env", provider: "default", id: "DISCORD_UNUSED_BASE_PK_TOKEN" },
             },
             accounts: {
               enabledOverride: {
                 enabled: true,
-                voice: {
-                  tts: {
-                    openai: {
-                      apiKey: {
-                        source: "env",
-                        provider: "default",
-                        id: "DISCORD_ENABLED_ONLY_TTS_OPENAI",
-                      },
-                    },
-                  },
+                pluralkit: {
+                  token: { source: "env", provider: "default", id: "DISCORD_ENABLED_ONLY_PK_TOKEN" },
                 },
               },
               disabledInherited: {
@@ -1864,21 +1744,21 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {
-        DISCORD_ENABLED_ONLY_TTS_OPENAI: "enabled-only-tts-openai",
+        DISCORD_ENABLED_ONLY_PK_TOKEN: "enabled-only-pk-token", // secret-scan-ok: inert fixture
       },
       agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
     });
 
-    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey).toBe(
-      "enabled-only-tts-openai",
+    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.pluralkit?.token).toBe(
+      "enabled-only-pk-token",
     );
-    expect(snapshot.config.channels?.discord?.voice?.tts?.openai?.apiKey).toEqual({
+    expect(snapshot.config.channels?.discord?.pluralkit?.token).toEqual({
       source: "env",
       provider: "default",
-      id: "DISCORD_UNUSED_BASE_TTS_OPENAI",
+      id: "DISCORD_UNUSED_BASE_PK_TOKEN",
     });
-    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.discord.voice.tts.openai.apiKey");
+    expect(snapshot.warnings.map((warning) => warning.path)).toContain("channels.discord.pluralkit.token");
   });
 
   it("degrades when an enabled Discord account override has an unresolved nested ref", async () => {
@@ -1886,26 +1766,14 @@ describe("secrets runtime snapshot", () => {
       config: asConfig({
         channels: {
           discord: {
-            voice: {
-              tts: {
-                openai: {
-                  apiKey: { source: "env", provider: "default", id: "DISCORD_BASE_TTS_OK" },
-                },
-              },
+            pluralkit: {
+              token: { source: "env", provider: "default", id: "DISCORD_BASE_PK_OK" },
             },
             accounts: {
               enabledOverride: {
                 enabled: true,
-                voice: {
-                  tts: {
-                    openai: {
-                      apiKey: {
-                        source: "env",
-                        provider: "default",
-                        id: "DISCORD_ENABLED_OVERRIDE_TTS_MISSING",
-                      },
-                    },
-                  },
+                pluralkit: {
+                  token: { source: "env", provider: "default", id: "DISCORD_ENABLED_OVERRIDE_PK_MISSING" },
                 },
               },
             },
@@ -1913,7 +1781,7 @@ describe("secrets runtime snapshot", () => {
         },
       }),
       env: {
-        DISCORD_BASE_TTS_OK: "base-tts-openai",
+        DISCORD_BASE_PK_OK: "base-pk-token",
       },
       agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () => ({ version: 1, profiles: {} }),
@@ -1924,10 +1792,10 @@ describe("secrets runtime snapshot", () => {
     expect(snapshot.warnings).toContainEqual(
       expect.objectContaining({
         code: "CHANNEL_SECRET_UNRESOLVED_DISABLED",
-        path: "channels.discord.accounts.enabledOverride.voice.tts.openai.apiKey",
+        path: "channels.discord.accounts.enabledOverride.pluralkit.token",
       }),
     );
-    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey).toBeUndefined();
+    expect(snapshot.config.channels?.discord?.accounts?.enabledOverride?.pluralkit?.token).toBeUndefined();
   });
 
   it("does not write inherited auth stores during runtime secret activation", async () => {

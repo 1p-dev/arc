@@ -49,9 +49,9 @@ describe("secrets plan validation", () => {
       generatedBy: "manual",
       targets: [
         {
-          type: "talk.apiKey",
-          path: "talk.apiKey",
-          pathSegments: ["talk", "apiKey"],
+          type: "cron.webhookToken",
+          path: "cron.webhookToken",
+          pathSegments: ["cron", "webhookToken"],
           ref: { source: "env", provider: "default", id: "TALK_API_KEY" },
         },
       ],
@@ -103,9 +103,9 @@ describe("secrets plan validation", () => {
         generatedBy: "manual",
         targets: [
           {
-            type: "talk.apiKey",
-            path: "talk.apiKey",
-            pathSegments: ["talk", "apiKey"],
+            type: "cron.webhookToken",
+            path: "cron.webhookToken",
+            pathSegments: ["cron", "webhookToken"],
             ref: { source: "exec", provider: "vault", id },
           },
         ],
@@ -123,9 +123,9 @@ describe("secrets plan validation", () => {
         generatedBy: "manual",
         targets: [
           {
-            type: "talk.apiKey",
-            path: "talk.apiKey",
-            pathSegments: ["talk", "apiKey"],
+            type: "cron.webhookToken",
+            path: "cron.webhookToken",
+            pathSegments: ["cron", "webhookToken"],
             ref: { source: "exec", provider: "vault", id },
           },
         ],

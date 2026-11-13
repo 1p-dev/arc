@@ -60,15 +60,18 @@ describe("provider environment migration discovery", () => {
   it("marks identical values as duplicates without merging candidates", () => {
     const discovered = discoverProviderEnvironmentCandidates({
       env: {
-        ELEVENLABS_API_KEY: "same-elevenlabs-value", // secret-scan-ok
-        XI_API_KEY: "same-elevenlabs-value", // secret-scan-ok
+        HUGGINGFACE_HUB_TOKEN: "same-huggingface-value", // secret-scan-ok
+        HF_TOKEN: "same-huggingface-value", // secret-scan-ok
       },
     });
     expect(discovered.candidates).toHaveLength(2);
     expect(discovered.candidates[1]?.duplicateSourceId).toBe(discovered.candidates[0]?.sourceId);
   });
 
-  it("discovers the active ElevenLabs TTS aliases", () => {
+  it("binds ElevenLabs' environment keys to no provider: voice runs on the provider's connection", () => {
+    // One provider connection, phase 6: ElevenLabs is connected on its card, and
+    // ELEVENLABS_API_KEY or XI_API_KEY is no provider's key. A host's copy is kept
+    // as a legacy Vault item the operator can paste into the card, never a profile.
     const discovered = discoverProviderEnvironmentCandidates({
       env: {
         ELEVENLABS_API_KEY: "primary-elevenlabs-value", // secret-scan-ok
@@ -76,11 +79,8 @@ describe("provider environment migration discovery", () => {
       },
     });
 
-    expect(discovered.candidates).toEqual([
-      expect.objectContaining({ sourceName: "ELEVENLABS_API_KEY", providers: ["elevenlabs"] }),
-      expect.objectContaining({ sourceName: "XI_API_KEY", providers: ["elevenlabs"] }),
-    ]);
-    expect(discovered.candidates.every((candidate) => candidate.conflictGroupId)).toBe(true);
+    expect(discovered.candidates.flatMap((candidate) => candidate.providers)).not.toContain("elevenlabs");
+    expect(discovered.candidates.flatMap((candidate) => candidate.authProfileProviders)).toEqual([]);
   });
 
   it("keeps configured provider routing and mirrors other custom credential names", () => {

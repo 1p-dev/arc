@@ -18,6 +18,7 @@
 import { isInstanceBoundConfigPath } from "../canon/instance-bound-config.js";
 import { stripRetiredMediaKeys } from "../config/retired-media-keys.js";
 import { stripRetiredMemorySearchKeys } from "../config/retired-memory-search-keys.js";
+import { stripRetiredVoiceKeys } from "../config/retired-voice-keys.js";
 import { stripRetiredWebSearchKeys } from "../config/retired-web-search-keys.js";
 import { SECRET_SENTINEL } from "./redact.js";
 
@@ -132,6 +133,11 @@ export function mergeStagedConfigKeys(
       // Likewise media understanding's and image generation's retired endpoint
       // and header settings (tools.media, models.providers.*.imageBaseUrl).
       stripRetiredMediaKeys({ [key]: value }, key);
+    }
+    if (key === "messages" || key === "channels" || key === "talk" || key === "plugins") {
+      // Likewise voice's retired key and endpoint settings (messages.tts, Discord's
+      // voice, talk, the telephony plugin's speech and Realtime keys).
+      stripRetiredVoiceKeys({ [key]: value }, key);
     }
     if (value === undefined) {
       delete live[key];

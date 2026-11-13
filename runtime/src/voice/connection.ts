@@ -1,0 +1,226 @@
+/**
+ * Voice on the provider's connection (plan one-provider-connection, phase 6;
+ * operator, 2026-11-12: "providers are providers"). A live call, `audio_say`,
+ * `voice_setup`'s provider reads, the Voice pages, spoken replies and Talk take
+ * a voice provider's key and endpoint from the one connection the Providers
+ * page makes, through the provider access seam, and from nothing else: the
+ * voice key store (its files, its Vault bindings and grants) is gone, and no
+ * environment variable or config key is read. Connecting OpenAI or ElevenLabs
+ * once is all voice needs.
+ *
+ * A provider whose connection cannot serve is answered with the seam's reason
+ * as a value and the one plain sentence that names the Providers page
+ * (provider-access-message.ts); a caller decides on the reason, never on the
+ * sentence.
+ */
+import { connectionProviderName, describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import {
+  type ProviderAccessDeps,
+  type ProviderAccessReason,
+  productionProviderAccessDeps,
+  providerAccessStatus,
+  resolveProviderAccess,
+} from "../agents/providers/provider-access.js";
+import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { loadConfig } from "../config/config.js";
+
+/** Whether a voice provider's connection can serve voice now, and why not. */
+export type VoiceConnectionStatus =
+  | { provider: string; connected: true }
+  | { provider: string; connected: false; reason: ProviderAccessReason; message: string };
+
+/** What a connected voice provider gives a call: its key, the API root its paths start under, and the account chosen. */
+export type VoiceConnection = { provider: string; apiKey: string; baseUrl?: string; profileId: string };
+
+/** A voice provider's connection cannot serve: the seam's reason as a value, and the sentence for the operator. */
+export class VoiceConnectionError extends Error {
+  readonly provider: string;
+  readonly reason: ProviderAccessReason;
+  constructor(provider: string, reason: ProviderAccessReason, message?: string) {
+    super(message ?? describeConnectionUnavailable(provider, reason));
+    this.name = "VoiceConnectionError";
+    this.provider = provider;
+    this.reason = reason;
+  }
+}
+
+function configOrNone(cfg: PlayerOneConfig | undefined): PlayerOneConfig | undefined {
+  if (cfg) {
+    return cfg;
+  }
+  try {
+    return loadConfig();
+  } catch {
+    // No readable config (embedded and test contexts): the account order is the store's own.
+    return undefined;
+  }
+}
+
+/**
+ * The root a voice provider's API paths start under. The voice paths name
+ * their version (`/v1/audio/speech`, `/v1/voices`), and a connection's
+ * endpoint may carry it (OpenAI's is `https://api.openai.com/v1`), so a
+ * trailing `/v1` is the root's, not the path's.
+ */
+export function voiceApiRoot(baseUrl: string | undefined): string | undefined {
+  const trimmed = baseUrl?.trim().replace(/\/+$/, "");
+  return trimmed ? trimmed.replace(/\/v1$/, "") : undefined;
+}
+
+/** Whether `provider`'s connection can serve voice, without reading its key. */
+export function voiceConnectionStatus(
+  provider: string,
+  params: { cfg?: PlayerOneConfig } = {},
+  deps: ProviderAccessDeps = productionProviderAccessDeps,
+): VoiceConnectionStatus {
+  const status = providerAccessStatus({ provider, cfg: configOrNone(params.cfg) }, deps);
+  return status.ok
+    ? { provider: status.provider, connected: true }
+    : {
+        provider: status.provider,
+        connected: false,
+        reason: status.reason,
+        message: describeConnectionUnavailable(status.provider, status.reason),
+      };
+}
+
+/** Every voice provider (the canon's, in its order) with whether its connection can serve voice now. */
+export function voiceConnectionStatuses(
+  params: { cfg?: PlayerOneConfig } = {},
+  deps: ProviderAccessDeps = productionProviderAccessDeps,
+): VoiceConnectionStatus[] {
+  const cfg = configOrNone(params.cfg);
+  return VOICE_CALL_PROVIDERS.map((provider) => voiceConnectionStatus(provider, { cfg }, deps));
+}
+
+/** The voice providers whose connection can serve voice now, in the canon's order. Never throws. */
+export function connectedVoiceProviders(
+  params: { cfg?: PlayerOneConfig } = {},
+  deps: ProviderAccessDeps = productionProviderAccessDeps,
+): string[] {
+  try {
+    return voiceConnectionStatuses(params, deps)
+      .filter((status) => status.connected)
+      .map((status) => status.provider);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The key and API root `provider`'s connection gives a voice call, or a
+ * `VoiceConnectionError` with the seam's reason. `preferredProfile` names the
+ * account a call already started on, so a reconnect stays on it while it can
+ * serve (the seam's soft preference).
+ */
+export async function resolveVoiceConnection(
+  provider: string,
+  params: { cfg?: PlayerOneConfig; preferredProfile?: string } = {},
+  deps: ProviderAccessDeps = productionProviderAccessDeps,
+): Promise<VoiceConnection> {
+  const access = await resolveProviderAccess(
+    { provider, cfg: configOrNone(params.cfg), preferredProfile: params.preferredProfile },
+    deps,
+  );
+  if (!access.ok) {
+    throw new VoiceConnectionError(access.provider, access.reason);
+  }
+  const baseUrl = voiceApiRoot(access.baseUrl);
+  return {
+    provider: access.provider,
+    apiKey: access.apiKey, // secret-scan-ok: the seam's key passed on, no literal
+    profileId: access.profileId,
+    ...(baseUrl ? { baseUrl } : {}),
+  };
+}
+
+/**
+ * The public API root each voice provider's live calls go to. The voice-bot
+ * builds its socket URLs to these hosts itself, so a live call runs only on a
+ * connection whose endpoint is this one (or names none).
+ */
+const LIVE_CALL_ROOTS: Readonly<Record<string, string>> = {
+  openai: "https://api.openai.com",
+  elevenlabs: "https://api.elevenlabs.io",
+};
+
+/**
+ * A connection with an endpoint of its own (a gateway or a proxy) holds a key
+ * for that endpoint, and a live call would send it to the provider's public
+ * host instead. So that connection does not serve live calls: the reason is
+ * `unavailable`, with a sentence that says why.
+ */
+function requireLiveCallEndpoint(connection: VoiceConnection): VoiceConnection {
+  const root = LIVE_CALL_ROOTS[connection.provider];
+  if (!root || !connection.baseUrl || connection.baseUrl === root) {
+    return connection;
+  }
+  const name = connectionProviderName(connection.provider);
+  throw new VoiceConnectionError(
+    connection.provider,
+    "unavailable",
+    `${name}'s connection names an endpoint of its own, and live calls reach ${name} only at its public address, so its key is not sent there. Live calls need ${name} connected without an endpoint of its own on the Providers page (Settings, Providers).`,
+  );
+}
+
+/** The connection each direction of a live call runs on; a direction not asked for is absent. */
+export type VoiceCallConnections = { stt?: VoiceConnection; tts?: VoiceConnection };
+
+/**
+ * The connections a live call listens (`sttProvider`) and speaks
+ * (`ttsProvider`) on, or a `VoiceConnectionError` for the first that cannot
+ * serve. `sttCredentialId` and `ttsCredentialId` name the account a call
+ * started on, preferred while it can serve; one provider for both directions
+ * is resolved once. A connection with an endpoint of its own does not serve a
+ * live call (`requireLiveCallEndpoint`).
+ */
+export async function resolveVoiceCallConnections(
+  params: {
+    sttProvider?: string;
+    ttsProvider?: string;
+    sttCredentialId?: string;
+    ttsCredentialId?: string;
+    cfg?: PlayerOneConfig;
+  },
+  deps: ProviderAccessDeps = productionProviderAccessDeps,
+): Promise<VoiceCallConnections> {
+  const cfg = configOrNone(params.cfg);
+  const sttProvider = params.sttProvider?.trim().toLowerCase();
+  const ttsProvider = params.ttsProvider?.trim().toLowerCase();
+  const sttPreferred = params.sttCredentialId?.trim() || undefined;
+  const ttsPreferred = params.ttsCredentialId?.trim() || undefined;
+  const stt = sttProvider
+    ? requireLiveCallEndpoint(await resolveVoiceConnection(sttProvider, { cfg, preferredProfile: sttPreferred }, deps))
+    : undefined;
+  const tts = !ttsProvider
+    ? undefined
+    : stt && ttsProvider === sttProvider && (!ttsPreferred || ttsPreferred === stt.profileId)
+      ? stt
+      : requireLiveCallEndpoint(
+          await resolveVoiceConnection(ttsProvider, { cfg, preferredProfile: ttsPreferred }, deps),
+        );
+  return { ...(stt ? { stt } : {}), ...(tts ? { tts } : {}) };
+}
+
+/**
+ * What a live call hands the voice-bot: each direction's key and the account
+ * it came from (`sttCredentialId` and `ttsCredentialId`, the names the
+ * voice-bot reads). The voice-bot builds its own socket URLs to the provider's
+ * public hosts, so no endpoint is sent (an HTTP root there would break them),
+ * and a connection with an endpoint of its own never reaches here.
+ */
+export type VoiceCallKeys = {
+  sttCredentialId?: string;
+  sttApiKey?: string;
+  ttsCredentialId?: string;
+  ttsApiKey?: string;
+};
+
+export function voiceCallKeys(connections: VoiceCallConnections): VoiceCallKeys {
+  const { stt, tts } = connections;
+  return {
+    ...(stt ? { sttCredentialId: stt.profileId, sttApiKey: stt.apiKey } : {}), // secret-scan-ok: the seam's key passed on
+    ...(tts ? { ttsCredentialId: tts.profileId, ttsApiKey: tts.apiKey } : {}), // secret-scan-ok: the seam's key passed on
+  };
+}

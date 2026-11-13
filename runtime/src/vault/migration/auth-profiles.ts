@@ -43,24 +43,6 @@ function environmentSourceRank(candidate: VaultMigrationCandidate): number {
   return candidate.sourceType === "process-env" ? 0 : 1;
 }
 
-function preferredEnvironmentCandidate(
-  candidates: VaultMigrationCandidate[],
-  provider: string,
-): VaultMigrationCandidate | undefined {
-  return candidates
-    .filter(
-      (candidate) =>
-        (candidate.sourceType === "process-env" || candidate.sourceType === "config-env") &&
-        candidate.providers.includes(provider),
-    )
-    .toSorted(
-      (left, right) =>
-        left.precedence - right.precedence ||
-        environmentSourceRank(left) - environmentSourceRank(right) ||
-        left.sourceId.localeCompare(right.sourceId),
-    )[0];
-}
-
 function planTargetForPath(path: string, ref: VaultRef): SecretsPlanTarget | undefined {
   const pathSegments = path.split(".");
   const resolved = resolveConfigSecretTargetByPath(pathSegments);
@@ -131,57 +113,6 @@ export function buildIntegrationEnvironmentVaultTargets(params: {
       throw new Error(`No registered secret target for integration migration path ${path}.`);
     }
     targets.push(target);
-  }
-  return targets;
-}
-
-/** Binds observed TTS environment credentials without loading dormant providers. */
-export function buildProviderTtsVaultTargets(params: {
-  config?: PlayerOneConfig;
-  candidates: VaultMigrationCandidate[];
-  refs: Map<string, VaultRef>;
-}): SecretsPlanTarget[] {
-  const targets = ["elevenlabs", "openai"].flatMap((provider) => {
-    const candidate = preferredEnvironmentCandidate(params.candidates, provider);
-    const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
-    const target = ref ? planTargetForPath(`messages.tts.${provider}.apiKey`, ref) : undefined;
-    return target ? [target] : [];
-  });
-  const plugins = record(params.config?.plugins);
-  const entries = record(plugins?.entries);
-  const voiceCallEntry = record(entries?.["voice-call"]);
-  const voiceCall = voiceCallEntry?.enabled === false ? undefined : record(voiceCallEntry?.config);
-  if (!voiceCall) {
-    return targets;
-  }
-  const streaming = record(voiceCall.streaming);
-  const tts = record(voiceCall.tts);
-  const voiceBindings = [
-    ...(streaming?.enabled === true
-      ? [{ provider: "openai", path: "plugins.entries.voice-call.config.streaming.openaiApiKey" }]
-      : []),
-    ...(tts?.enabled !== false && tts?.provider === "openai"
-      ? [{ provider: "openai", path: "plugins.entries.voice-call.config.tts.openai.apiKey" }]
-      : []),
-    ...(tts?.enabled !== false && tts?.provider === "elevenlabs"
-      ? [
-          {
-            provider: "elevenlabs",
-            path: "plugins.entries.voice-call.config.tts.elevenlabs.apiKey",
-          },
-        ]
-      : []),
-  ];
-  for (const binding of voiceBindings) {
-    if (hasConfiguredSecretValue(configValueAtPath(params.config, binding.path))) {
-      continue;
-    }
-    const candidate = preferredEnvironmentCandidate(params.candidates, binding.provider);
-    const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
-    const target = ref ? planTargetForPath(binding.path, ref) : undefined;
-    if (target) {
-      targets.push(target);
-    }
   }
   return targets;
 }
@@ -485,8 +416,8 @@ export async function cutoverProviderEnvironmentMigration(
       refs,
     }),
     // No web search or web fetch binding: they run on their provider's
-    // connection and keep no key of their own (one-provider-connection, phase 4).
-    ...buildProviderTtsVaultTargets({ config: input.config, candidates, refs }),
+    // connection and keep no key of their own (one-provider-connection, phase 4),
+    // and no speech binding: voice runs on its provider's connection (phase 6).
   ];
   const plan: SecretsApplyPlan = {
     version: 1,

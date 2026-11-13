@@ -83,6 +83,9 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // Transcription-only (no chat models): listed for its label on Admin > Voice
   // Models' Files list and its connection on Providers, where it transcribes.
   { id: "deepgram", label: "Deepgram", providers: ["deepgram"], logo: "/provider-logos/deepgram.svg" },
+  // Voice-only (no chat models): listed for its label on Admin > Voice Models and
+  // its connection on Providers, where it speaks, listens and transcribes.
+  { id: "elevenlabs", label: "ElevenLabs", providers: ["elevenlabs"], logo: "/provider-logos/elevenlabs.svg" },
   // Search-only (no chat models): listed for their labels on Admin > Web Search
   // and their connections on Providers, where web search runs. No logo is
   // cleared for any of them yet (PROVIDERS_WITHOUT_LOGO), so each shows initials.

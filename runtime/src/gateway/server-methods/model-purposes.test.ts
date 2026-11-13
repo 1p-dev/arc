@@ -73,7 +73,6 @@ function deps(
     cfg: overrides.cfg ?? {},
     hasProviderAuth: (provider) => connected.has(provider),
     isSwitchedOff: () => false,
-    voiceKeyProviders: () => new Set([KINDS]),
     mediaProviders: () => [
       mediaProvider(IMAGE, ["image"]),
       mediaProvider(API, ["image"]),
@@ -234,21 +233,6 @@ describe("models.purposes", () => {
       expect(payload.purposes.transcription.providers.map((entry) => entry.provider)).not.toContain("player-one-voice");
     });
 
-    it("offers a transcriber that runs on its voice key when the key is there, as an API key", () => {
-      // KINDS stands in for ElevenLabs: no account, a voice key, and a transcriber that runs on it.
-      const media = () => [{ ...mediaProvider(KINDS, ["audio"]), transcribesOnVoiceKey: true as const }];
-      const onKey = modelPurposesPayload(
-        deps({ connected: [], mediaProviders: media, accountKind: () => "subscription" }),
-      );
-      expect(provider(onKey, "transcription", KINDS)).toMatchObject({ usable: true, accountKind: "api" });
-      expect(provider(onKey, "transcription", KINDS)).not.toHaveProperty("reason");
-
-      const noKey = modelPurposesPayload(
-        deps({ connected: [], mediaProviders: media, voiceKeyProviders: () => new Set() }),
-      );
-      expect(provider(noKey, "transcription", KINDS)).toMatchObject({ usable: false, reason: "not-connected" });
-    });
-
     it("answers from the provider's connection, as a transcription call takes its key (phase 5)", () => {
       // An environment key alone made hasProviderAuth true; a transcription call no longer reads it.
       const envOnly = modelPurposesPayload(
@@ -256,23 +240,9 @@ describe("models.purposes", () => {
       );
       expect(provider(envOnly, "transcription", KINDS)).toMatchObject({ usable: false, reason: "not-connected" });
       const signInOnly = modelPurposesPayload(
-        deps({
-          connectionAccess: () => ({ usable: false, reason: "needs-api-key" }),
-          voiceKeyProviders: () => new Set(),
-        }),
+        deps({ connectionAccess: () => ({ usable: false, reason: "needs-api-key" }) }),
       );
       expect(provider(signInOnly, "transcription", KINDS)).toMatchObject({ usable: false, reason: "needs-api-key" });
-    });
-
-    it("a voice key connects no transcriber that does not run on one", () => {
-      const payload = modelPurposesPayload(deps({ connected: [] }));
-      expect(provider(payload, "transcription", KINDS)).toMatchObject({ usable: false, reason: "not-connected" });
-    });
-
-    it("a transcriber with an account of its own is labelled by that account, voice key or not", () => {
-      const media = () => [{ ...mediaProvider(KINDS, ["audio"]), transcribesOnVoiceKey: true as const }];
-      const payload = modelPurposesPayload(deps({ mediaProviders: media, accountKind: () => "subscription" }));
-      expect(provider(payload, "transcription", KINDS)).toMatchObject({ usable: true, accountKind: "subscription" });
     });
 
     it("calls a list of several entries, or a CLI entry, custom", () => {
@@ -308,7 +278,7 @@ describe("models.purposes", () => {
 
     it("carries what the provider states about a row's voices, and nothing where it states none", () => {
       const STATED = "player-one-fixture-l8"; // speech and realtime rows with voiceDetails
-      const stated = deps({ voiceProviders: () => [KINDS, STATED], voiceKeyProviders: () => new Set([KINDS, STATED]) });
+      const stated = deps({ voiceProviders: () => [KINDS, STATED] });
       const payload = modelPurposesPayload(stated);
       const speech = provider(payload, "speech", STATED).rows[0];
       expect(speech.voiceDetails).toEqual({
@@ -359,18 +329,25 @@ describe("models.purposes", () => {
       expect(provider(payload, "realtime-voice", KINDS).current).toBeUndefined();
     });
 
-    it("needs the provider's own voice key: no key when only its chat account is connected", () => {
-      const noVoiceKey = deps({ voiceKeyProviders: () => new Set() });
-      expect(provider(modelPurposesPayload(noVoiceKey), "speech", KINDS)).toMatchObject({
-        usable: false,
-        reason: "no-key",
-      });
-      const nothing = deps({ voiceKeyProviders: () => new Set(), connected: [] });
-      expect(provider(modelPurposesPayload(nothing), "speech", KINDS)).toMatchObject({
-        usable: false,
-        reason: "not-connected",
-      });
-      expect(provider(modelPurposesPayload(deps()), "speech", KINDS)).toMatchObject({ usable: true });
+    it("answers from the provider's connection, as a live call takes its key (phase 6), never no-key", () => {
+      // An environment key alone made hasProviderAuth true; a live call never reads it.
+      const envOnly = deps({ hasProviderAuth: () => true, connected: [] });
+      const signInOnly = deps({ connectionAccess: () => ({ usable: false, reason: "needs-api-key" }) });
+      for (const purpose of ["speech", "narration", "realtime-transcription", "realtime-voice"] as const) {
+        expect(provider(modelPurposesPayload(envOnly), purpose, KINDS), purpose).toMatchObject({
+          usable: false,
+          reason: "not-connected",
+        });
+        expect(provider(modelPurposesPayload(signInOnly), purpose, KINDS), purpose).toMatchObject({
+          usable: false,
+          reason: "needs-api-key",
+        });
+        // Connected: usable, on an API key whatever the provider's chat accounts are.
+        expect(
+          provider(modelPurposesPayload(deps({ accountKind: () => "subscription" })), purpose, KINDS),
+          purpose,
+        ).toMatchObject({ usable: true, accountKind: "api" });
+      }
     });
   });
 
@@ -622,12 +599,11 @@ describe("models.purposes: the kind of account each list shows beside a provider
 });
 
 describe("models.purposes on the real catalogue", () => {
-  it("offers xAI and ElevenLabs for files only when connected: xAI by its account, ElevenLabs by its voice key", () => {
+  it("offers xAI and ElevenLabs for files only when connected, each by its connection", () => {
     const media = () => [...BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS];
     const nothing = modelPurposesPayload({
       ...deps({ connected: [] }),
       mediaProviders: media,
-      voiceKeyProviders: () => new Set(),
     });
     for (const id of ["xai", "elevenlabs"]) {
       expect(provider(nothing, "transcription", id)).toMatchObject({
@@ -638,11 +614,10 @@ describe("models.purposes on the real catalogue", () => {
     }
 
     const connected = modelPurposesPayload({
-      ...deps({ connected: ["xai"] }),
+      ...deps({ connected: ["xai", "elevenlabs"] }),
       mediaProviders: media,
-      voiceKeyProviders: () => new Set(["elevenlabs"]),
-      // An xAI sign-in; ElevenLabs has no account, only the voice key.
-      accountKind: (id) => (id === "xai" ? accountKindForCredential(id, { type: "oauth" }) : undefined),
+      // An xAI sign-in, and an ElevenLabs API key on its own card.
+      accountKind: (id) => accountKindForCredential(id, id === "xai" ? { type: "oauth" } : { type: "api_key" }),
     });
     expect(provider(connected, "transcription", "xai")).toMatchObject({ usable: true, accountKind: "subscription" });
     expect(provider(connected, "transcription", "elevenlabs")).toMatchObject({ usable: true, accountKind: "api" });
@@ -655,7 +630,6 @@ describe("models.purposes on the real catalogue", () => {
     const payload = modelPurposesPayload({
       ...deps({ connected: [] }),
       voiceProviders: () => VOICE_CALL_PROVIDERS,
-      voiceKeyProviders: () => new Set(),
     });
     for (const voice of VOICE_CALL_PROVIDERS) {
       const speech = provider(payload, "speech", voice);
@@ -672,7 +646,6 @@ describe("models.purposes on the real catalogue", () => {
     const payload = modelPurposesPayload({
       ...deps({ connected: [] }),
       voiceProviders: () => VOICE_CALL_PROVIDERS,
-      voiceKeyProviders: () => new Set(),
     });
     for (const voice of VOICE_CALL_PROVIDERS) {
       const offSocket = realCatalogue

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { parseByteSize } from "../cli/parse-bytes.js";
 import { parseDurationMs } from "../cli/parse-duration.js";
 import { INSTANCE_SIGNATURE_MCP_AUTH } from "../signed-requests/mcp-auth.js";
+import { RETIRED_SPEECH_KEYS, RETIRED_VOICE_KEYS_NOTE } from "./retired-voice-keys.js";
 import { ToolsSchema } from "./zod-schema.agent-runtime.js";
 import { AgentsSchema, AudioSchema, BindingsSchema, BroadcastSchema } from "./zod-schema.agents.js";
 import { ApprovalsSchema } from "./zod-schema.approvals.js";
@@ -158,15 +159,29 @@ const PluginEntrySchema = z
   })
   .strict();
 
+// Talk speaks on the provider's connection: a provider entry's apiKey and
+// baseUrl are retired and removed on load (retired-voice-keys.ts). The entry
+// takes other keys of a provider's own, so the two are refused by name, at
+// their own path: a boot that must drop one drops that key, never the entry.
 const TalkProviderEntrySchema = z
   .object({
     voiceId: z.string().optional(),
     voiceAliases: z.record(z.string(), z.string()).optional(),
     modelId: z.string().optional(),
     outputFormat: z.string().optional(),
-    apiKey: SecretInputSchema.optional().register(sensitive),
   })
-  .catchall(z.unknown());
+  .catchall(z.unknown())
+  .superRefine((entry, ctx) => {
+    for (const key of RETIRED_SPEECH_KEYS) {
+      if (Object.hasOwn(entry, key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: `talk.providers.*.${key} was retired (${RETIRED_VOICE_KEYS_NOTE}).`,
+        });
+      }
+    }
+  });
 
 const TalkSchema = z
   .object({
@@ -176,7 +191,6 @@ const TalkSchema = z
     voiceAliases: z.record(z.string(), z.string()).optional(),
     modelId: z.string().optional(),
     outputFormat: z.string().optional(),
-    apiKey: SecretInputSchema.optional().register(sensitive),
     interruptOnSpeech: z.boolean().optional(),
     silenceTimeoutMs: z.number().int().positive().optional(),
   })

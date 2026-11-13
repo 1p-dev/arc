@@ -62,12 +62,12 @@ describe("Player One config vault migration", () => {
 
   it("imports, grants, and atomically replaces plaintext config values with native refs", async () => {
     const secret = "config-only-example-secret";
-    const config = { talk: { apiKey: secret } } as PlayerOneConfig;
+    const config = { cron: { webhookToken: secret } } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
     const scan = await scanPlayerOneConfigMigration({ service, context: operator, config });
-    expect(scan.candidates).toEqual([expect.objectContaining({ sourceName: "talk.apiKey", status: "ready" })]);
+    expect(scan.candidates).toEqual([expect.objectContaining({ sourceName: "cron.webhookToken", status: "ready" })]);
     expect(JSON.stringify(scan)).not.toContain(secret);
 
     const imported = await importPlayerOneConfigMigration({ service, context: operator, config });
@@ -75,7 +75,7 @@ describe("Player One config vault migration", () => {
     const itemId = imported.records[0].ref?.id;
     expect(itemId).toBeTruthy();
     expect(await service.listItemGrants(operator, itemId!)).toEqual(
-      expect.arrayContaining([expect.objectContaining({ principalType: "integration", principalId: "voice:default" })]),
+      expect.arrayContaining([expect.objectContaining({ principalType: "integration", principalId: "cron" })]),
     );
 
     const cutover = await cutoverPlayerOneConfigMigration({
@@ -86,27 +86,27 @@ describe("Player One config vault migration", () => {
     });
     expect(cutover.applied).toEqual(expect.objectContaining({ mode: "write", changed: true }));
     const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
-    expect(written.talk?.apiKey).toEqual({ source: "vault", provider: "player-one", id: itemId });
+    expect(written.cron?.webhookToken).toEqual({ source: "vault", provider: "player-one", id: itemId });
     expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
   });
 
   it("finds a value an older build imported under its own source id, instead of importing it twice (ruling 45)", async () => {
     const secret = "config-imported-by-an-older-build"; // secret-scan-ok
-    const config = { talk: { apiKey: secret } } as PlayerOneConfig;
+    const config = { cron: { webhookToken: secret } } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
     // Filed as the build before the rename filed it, with no exposure stamped.
     const old = await service.createItem(operator, {
       metadata: {
         kind: "api-key",
-        title: "talk.apiKey",
+        title: "cron.webhookToken",
         tags: ["migration"],
-        aliases: ["talk.apiKey"],
+        aliases: ["cron.webhookToken"],
         provenance: {
           sourceType: "openclaw-config",
-          sourceId: "openclaw-config:talk.apiKey",
-          sourceName: "talk.apiKey",
-          consumers: ["voice:default"],
+          sourceId: "openclaw-config:cron.webhookToken",
+          sourceName: "cron.webhookToken",
+          consumers: ["cron"],
         },
       },
       material: Buffer.from(secret, "utf8"),
@@ -117,8 +117,8 @@ describe("Player One config vault migration", () => {
     const scan = await scanPlayerOneConfigMigration({ service, context: operator, config });
     expect(scan.candidates).toEqual([
       expect.objectContaining({
-        sourceId: "player-one-config:talk.apiKey",
-        sourceName: "talk.apiKey",
+        sourceId: "player-one-config:cron.webhookToken",
+        sourceName: "cron.webhookToken",
         status: "already-imported",
       }),
     ]);
@@ -136,14 +136,14 @@ describe("Player One config vault migration", () => {
     );
 
     // The item now carries the new source id too, so the next run finds it directly.
-    expect((await service.findImportedItem(operator, "player-one-config:talk.apiKey"))?.id).toBe(old.id);
+    expect((await service.findImportedItem(operator, "player-one-config:cron.webhookToken"))?.id).toBe(old.id);
     const again = await importPlayerOneConfigMigration({ service, context: operator, config });
     expect(again.records).toEqual([expect.objectContaining({ status: "already-imported" })]);
     expect(await service.findItemsWithMaterial(operator, Buffer.from(secret, "utf8"))).toHaveLength(1);
   });
 
   it("ignores empty optional credential fields without review noise", async () => {
-    const config = { talk: { apiKey: "" } } as PlayerOneConfig;
+    const config = { cron: { webhookToken: "" } } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
@@ -155,7 +155,7 @@ describe("Player One config vault migration", () => {
   });
 
   it("keeps oversized credential fields marked for review", async () => {
-    const config = { talk: { apiKey: "x".repeat(1024 * 1024 + 1) } } as PlayerOneConfig;
+    const config = { cron: { webhookToken: "x".repeat(1024 * 1024 + 1) } } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
@@ -164,7 +164,7 @@ describe("Player One config vault migration", () => {
     expect(scan.candidates).toEqual([]);
     expect(scan.unknown).toEqual([
       expect.objectContaining({
-        sourceName: "talk.apiKey",
+        sourceName: "cron.webhookToken",
         status: "review-required",
       }),
     ]);
@@ -249,9 +249,9 @@ describe("Player One config vault migration", () => {
   it("fails closed when the resolved config file is not the scanned config", async () => {
     const scannedSecret = "scanned-config-secret"; // secret-scan-ok
     const liveSecret = "unrelated-live-secret"; // secret-scan-ok
-    const config = { talk: { apiKey: scannedSecret } } as PlayerOneConfig; // secret-scan-ok
+    const config = { cron: { webhookToken: scannedSecret } } as PlayerOneConfig; // secret-scan-ok
     const liveConfig = {
-      messages: { tts: { openai: { apiKey: liveSecret } } },
+      skills: { entries: { search: { apiKey: liveSecret } } },
     } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(liveConfig, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
@@ -263,7 +263,7 @@ describe("Player One config vault migration", () => {
         config,
         env: process.env,
       }),
-    ).rejects.toThrow("Secrets apply source changed at talk.apiKey; re-scan before cutover.");
+    ).rejects.toThrow("Secrets apply source changed at cron.webhookToken; re-scan before cutover.");
 
     expect(JSON.parse(fs.readFileSync(configPath, "utf8"))).toEqual(liveConfig);
   });
@@ -271,8 +271,8 @@ describe("Player One config vault migration", () => {
   it("fails closed when a target changes between discovery and cutover", async () => {
     const scannedSecret = "stale-config-secret"; // secret-scan-ok
     const replacementSecret = "replacement-config-secret"; // secret-scan-ok
-    const config = { talk: { apiKey: scannedSecret } } as PlayerOneConfig; // secret-scan-ok
-    const changedConfig = { talk: { apiKey: replacementSecret } } as PlayerOneConfig; // secret-scan-ok
+    const config = { cron: { webhookToken: scannedSecret } } as PlayerOneConfig; // secret-scan-ok
+    const changedConfig = { cron: { webhookToken: replacementSecret } } as PlayerOneConfig; // secret-scan-ok
     fs.writeFileSync(configPath, `${JSON.stringify(changedConfig, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
@@ -283,7 +283,7 @@ describe("Player One config vault migration", () => {
         config,
         env: process.env,
       }),
-    ).rejects.toThrow("Secrets apply source changed at talk.apiKey; re-scan before cutover.");
+    ).rejects.toThrow("Secrets apply source changed at cron.webhookToken; re-scan before cutover.");
 
     expect(JSON.parse(fs.readFileSync(configPath, "utf8"))).toEqual(changedConfig);
   });

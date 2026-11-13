@@ -109,7 +109,6 @@ function buildTalkTtsConfig(
     auto: "always",
     provider,
   };
-  const baseUrl = trimString(providerConfig.baseUrl);
   const voiceId = trimString(providerConfig.voiceId);
   const modelId = trimString(providerConfig.modelId);
   const languageCode = trimString(providerConfig.languageCode);
@@ -118,10 +117,9 @@ function buildTalkTtsConfig(
     const seed = finiteNumber(providerConfig.seed);
     const applyTextNormalization = normalizeTextNormalization(providerConfig.applyTextNormalization);
     const voiceSettings = readTalkVoiceSettings(providerConfig);
+    // The key and endpoint are ElevenLabs' connection's (the speech settings' path, tts/tts.ts).
     talkTts.elevenlabs = {
       ...baseTts.elevenlabs,
-      ...(providerConfig.apiKey === undefined ? {} : { apiKey: providerConfig.apiKey }),
-      ...(baseUrl == null ? {} : { baseUrl }),
       ...(voiceId == null ? {} : { voiceId }),
       ...(modelId == null ? {} : { modelId }),
       ...(seed == null ? {} : { seed }),
@@ -132,10 +130,9 @@ function buildTalkTtsConfig(
   } else if (provider === "openai") {
     const speed = finiteNumber(providerConfig.speed);
     const instructions = trimString(providerConfig.instructions);
+    // The key and endpoint are OpenAI's connection's (the speech settings' path, tts/tts.ts).
     talkTts.openai = {
       ...baseTts.openai,
-      ...(providerConfig.apiKey === undefined ? {} : { apiKey: providerConfig.apiKey }),
-      ...(baseUrl == null ? {} : { baseUrl }),
       ...(modelId == null ? {} : { model: modelId }),
       ...(voiceId == null ? {} : { voice: voiceId }),
       ...(speed == null ? {} : { speed }),

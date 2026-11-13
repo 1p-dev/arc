@@ -69,16 +69,15 @@ describe("chat.mode as a core gateway method", () => {
   it("registers, classifies and advertises every voice.* method", () => {
     // The list is the contract the Voice settings page and the orb call; it was
     // thirteen plugin registrations and thirteen core handlers, and the three
-    // `voice.bot.*` methods joined them for #903.
+    // `voice.bot.*` methods joined them for #903. `voice.connections` replaced the
+    // three `voice.credential.*` methods with the voice key store (phase 6).
     const VOICE_METHODS = [
       "voice.session.start",
       "voice.session.prime",
       "voice.session.get",
       "voice.session.end",
       "voice.event",
-      "voice.credential.upsert",
-      "voice.credential.list",
-      "voice.credential.remove",
+      "voice.connections",
       "voice.provider.listVoices",
       "voice.config.get",
       "voice.config.set",

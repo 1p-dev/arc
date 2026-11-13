@@ -63,7 +63,7 @@ export type PurposeVoiceDetail = {
   useCases?: string[];
 };
 
-export type PurposeUnusableReason = "not-connected" | "no-key" | "switched-off" | "unavailable" | "needs-api-key";
+export type PurposeUnusableReason = "not-connected" | "switched-off" | "unavailable" | "needs-api-key";
 
 export type PurposeCurrent = {
   saved: string;

@@ -717,8 +717,6 @@ export const FIELD_LABELS: Record<string, string> = {
   "talk.providers.*.voiceAliases": "Talk Provider Voice Aliases",
   "talk.providers.*.modelId": "Talk Provider Model ID",
   "talk.providers.*.outputFormat": "Talk Provider Output Format",
-  "talk.providers.*.apiKey": "Talk Provider API Key", // pragma: allowlist secret
-  "talk.apiKey": "Talk API Key", // pragma: allowlist secret
   channels: "Channels",
   "channels.defaults": "Channel Defaults",
   "channels.defaults.groupPolicy": "Default Group Policy",

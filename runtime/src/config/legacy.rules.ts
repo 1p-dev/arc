@@ -1,6 +1,7 @@
 import type { LegacyConfigRule } from "./legacy.shared.js";
 import { RETIRED_MEDIA_KEYS_NOTE, retiredMediaBlockKeys, retiredProviderImageKeys } from "./retired-media-keys.js";
 import { retiredMemorySearchKeysIn } from "./retired-memory-search-keys.js";
+import { RETIRED_VOICE_KEYS_NOTE, retiredVoiceKeyPathsUnder } from "./retired-voice-keys.js";
 import { RETIRED_WEB_SEARCH_KEY_PATHS, RETIRED_WEB_SEARCH_KEYS_NOTE } from "./retired-web-search-keys.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -108,6 +109,41 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     message: `models.providers.*.imageBaseUrl was retired (${RETIRED_MEDIA_KEYS_NOTE}; a custom connection generates images at its own endpoint) and is removed automatically on load.`,
     match: (value) => retiredProviderImageKeys(value).length > 0,
   },
+  // Voice's own key and endpoint settings (phase 6). Each rule matches the
+  // smallest block it can name; the strict speech and Talk schemas name each
+  // key on its own should the migration not reach it.
+  {
+    path: ["messages", "tts"],
+    message: `messages.tts.elevenlabs and .openai apiKey and baseUrl were retired (${RETIRED_VOICE_KEYS_NOTE}) and are removed automatically on load.`,
+    match: (value) => retiredVoiceKeyPathsUnder("messages", { tts: value }).length > 0,
+  },
+  {
+    path: ["channels", "discord"],
+    message: `channels.discord voice.tts (and each account's) elevenlabs and openai apiKey and baseUrl were retired (${RETIRED_VOICE_KEYS_NOTE}) and are removed automatically on load.`,
+    match: (value) => retiredVoiceKeyPathsUnder("channels", { discord: value }).length > 0,
+  },
+  {
+    path: ["talk", "apiKey"],
+    message: `talk.apiKey was retired (${RETIRED_VOICE_KEYS_NOTE}) and is removed automatically on load.`,
+  },
+  {
+    path: ["talk", "providers"],
+    message: `talk.providers.*.apiKey and baseUrl were retired (${RETIRED_VOICE_KEYS_NOTE}) and are removed automatically on load.`,
+    match: (value) => retiredVoiceKeyPathsUnder("talk", { providers: value }).length > 0,
+  },
+  // The telephony plugin's config is not in the core schema, so each key is
+  // a rule of its own: a boot that must drop one drops that key, never the
+  // plugin's speech or streaming block.
+  ...[
+    ["tts", "elevenlabs", "apiKey"],
+    ["tts", "elevenlabs", "baseUrl"],
+    ["tts", "openai", "apiKey"],
+    ["tts", "openai", "baseUrl"],
+    ["streaming", "openaiApiKey"],
+  ].map((key) => ({
+    path: ["plugins", "entries", "voice-call", "config", ...key],
+    message: `plugins.entries.voice-call.config.${key.join(".")} was retired (${RETIRED_VOICE_KEYS_NOTE}) and is removed automatically on load.`,
+  })),
   {
     path: ["whatsapp"],
     message: "whatsapp config moved to channels.whatsapp (auto-migrated on load).",

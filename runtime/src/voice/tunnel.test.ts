@@ -82,12 +82,15 @@ const { sessions, credentials, config } = vi.hoisted(() => ({
     recordVoiceCallEnded: vi.fn(),
     startVoiceSession: vi.fn(),
   },
-  credentials: { resolveVoiceCredentials: vi.fn(async () => ({})) },
+  credentials: { resolveVoiceCallConnections: vi.fn(async (): Promise<Record<string, unknown>> => ({})) },
   config: { setAgentVoiceConfig: vi.fn() },
 }));
 
 vi.mock("./sessions.js", () => sessions);
-vi.mock("./credentials.js", () => credentials);
+vi.mock("./connection.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./connection.js")>()),
+  resolveVoiceCallConnections: credentials.resolveVoiceCallConnections,
+}));
 vi.mock("./config.js", () => config);
 
 const {
@@ -132,7 +135,7 @@ beforeEach(() => {
   sockets.length = 0;
   vi.clearAllMocks();
   sessions.primeVoiceCall.mockResolvedValue({ runId: "run-1" });
-  credentials.resolveVoiceCredentials.mockResolvedValue({});
+  credentials.resolveVoiceCallConnections.mockResolvedValue({});
 });
 
 afterEach(() => {
@@ -341,11 +344,11 @@ describe("health ping", () => {
 });
 
 describe("control requests", () => {
-  it("starts a call, resolving credentials before touching the registry", async () => {
+  it("starts a call, resolving each direction's connection before touching the registry", async () => {
     const session = { sessionKey: "agent:main:v", callId: "c", instanceId: "i" };
-    credentials.resolveVoiceCredentials.mockResolvedValue({
-      sttCredentialId: "stt-1",
-      ttsCredentialId: "tts-1",
+    credentials.resolveVoiceCallConnections.mockResolvedValue({
+      stt: { provider: "openai", profileId: "stt-1", apiKey: "stt-key", baseUrl: "https://api.openai.com" }, // secret-scan-ok
+      tts: { provider: "openai", profileId: "tts-1", apiKey: "tts-key", baseUrl: "https://api.openai.com" }, // secret-scan-ok
     });
     sessions.startVoiceSession.mockReturnValue(session);
     const { socket } = connected();
@@ -354,7 +357,7 @@ describe("control requests", () => {
 
     // Order matters: an invalid provider key must fail as a start error rather
     // than leave voice mode active with no usable call.
-    expect(credentials.resolveVoiceCredentials).toHaveBeenCalledWith(expect.objectContaining({ stateDir: "/state" }));
+    expect(credentials.resolveVoiceCallConnections).toHaveBeenCalledOnce();
     expect(sessions.startVoiceSession).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "agent:main:v",
@@ -366,6 +369,14 @@ describe("control requests", () => {
     expect(sessions.primeVoiceCall).toHaveBeenCalledWith(session);
     expect(sessions.armVoiceSessionPreparationLease).toHaveBeenCalledWith(session);
     expect(result).toMatchObject({ status: 200, body: { ok: true, sessionKey: "agent:main:v" } });
+    // The voice-bot gets each direction's key and account, and no endpoint: it builds
+    // its own socket URLs to the provider's public hosts.
+    expect((result as { body: { runtime: unknown } }).body.runtime).toEqual({
+      sttCredentialId: "stt-1",
+      sttApiKey: "stt-key",
+      ttsCredentialId: "tts-1",
+      ttsApiKey: "tts-key",
+    });
   });
 
   it("arms no lease when the voice-bot cannot acknowledge one", async () => {

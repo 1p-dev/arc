@@ -8,22 +8,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { speaksOnLiveCalls } from "../canon/voice-speech-models.js";
 
-const { getAgentVoiceConfig, listVoiceCredentials, setAgentVoiceConfig } = vi.hoisted(() => ({
+const { getAgentVoiceConfig, voiceConnectionStatus, setAgentVoiceConfig } = vi.hoisted(() => ({
   getAgentVoiceConfig: vi.fn(),
-  listVoiceCredentials: vi.fn(),
+  voiceConnectionStatus: vi.fn(),
   setAgentVoiceConfig: vi.fn((_agentId: string, patch: Record<string, unknown>) => patch),
 }));
 
-vi.mock("./credentials.js", () => ({
-  listProviderVoices: vi.fn(),
-  listVoiceCredentials,
-  resolveVoiceCredentials: vi.fn(),
-  validateVoiceCredential: vi.fn(),
+vi.mock("./connection.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./connection.js")>()),
+  voiceConnectionStatus,
+  voiceConnectionStatuses: vi.fn(() => []),
+  resolveVoiceConnection: vi.fn(),
 }));
+vi.mock("./provider-voices.js", () => ({ listProviderVoices: vi.fn() }));
 vi.mock("./elevenlabs-api.js", () => ({ readElevenLabsAccount: vi.fn(), readElevenLabsVoice: vi.fn() }));
 vi.mock("./config.js", () => ({ getAgentVoiceConfig, setAgentVoiceConfig }));
 
-const { createVoiceCredentialSaveTool } = await import("./setup-tool.js");
+const { createVoiceSetupTool } = await import("./setup-tool.js");
 
 type ToolResult = { content: Array<{ type: string; text: string }> };
 
@@ -31,7 +32,7 @@ type ToolResult = { content: Array<{ type: string; text: string }> };
 const openaiVoice = () => realCatalogue.kindDefault("realtime", "openai", "realtime-voice").row.voices[0];
 
 async function setVoice(params: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const result = (await createVoiceCredentialSaveTool().execute("set-voice-test", {
+  const result = (await createVoiceSetupTool().execute("set-voice-test", {
     action: "set_voice",
     agentId: "main",
     ...params,
@@ -52,10 +53,7 @@ function stored(): { patch: Record<string, unknown>; remove: string[] } {
 beforeEach(() => {
   getAgentVoiceConfig.mockReset().mockReturnValue(null);
   setAgentVoiceConfig.mockClear();
-  listVoiceCredentials.mockReset().mockReturnValue([
-    { credentialId: "voice:elevenlabs:default", provider: "elevenlabs" },
-    { credentialId: "voice:openai:default", provider: "openai" },
-  ]);
+  voiceConnectionStatus.mockReset().mockImplementation((provider: string) => ({ provider, connected: true }));
 });
 
 describe("set_voice", () => {
@@ -113,5 +111,18 @@ describe("set_voice", () => {
     getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs", ttsModel: "elevenlabs-speech" });
     await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc" });
     expect(stored().remove).toEqual([]);
+  });
+
+  it("refuses a provider whose connection cannot serve voice, with the seam's reason and the Providers page", async () => {
+    voiceConnectionStatus.mockImplementation((provider: string) => ({
+      provider,
+      connected: false,
+      reason: "needs-api-key",
+      message: "OpenAI is connected by a sign-in, and this needs an API key.",
+    }));
+    const result = await setVoice({ provider: "openai", ttsVoiceId: openaiVoice() });
+    expect(result).toMatchObject({ error: "provider_not_connected", provider: "openai", reason: "needs-api-key" });
+    expect(String(result.message)).toContain("Providers page");
+    expect(setAgentVoiceConfig).not.toHaveBeenCalled();
   });
 });

@@ -64,13 +64,11 @@ vi.mock("@/contexts/VoiceSettingsContext", () => ({
       sttProvider: "elevenlabs",
       sttModel: "scribe_v2_realtime",
       sttLanguage: "en",
-      sttCredentialId: "voice:elevenlabs:default",
       ttsProvider: "elevenlabs",
       ttsModel: "eleven_flash_v2_5",
       ttsVoiceId: "voice-1",
       ttsInstructions: "",
       ttsSpeed: 1,
-      ttsCredentialId: "voice:elevenlabs:default",
     },
   }),
 }));
@@ -87,8 +85,8 @@ vi.mock("@/contexts/ChatModelContext", () => ({
 }));
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
-vi.mock("@/hooks/useVoiceCredentials", () => ({
-  useVoiceCredentials: () => ({ ready: true, refresh: state.refreshCredentials }),
+vi.mock("@/hooks/useVoiceConnections", () => ({
+  useVoiceConnections: () => ({ ready: true, refresh: state.refreshCredentials }),
 }));
 vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
 vi.mock("@/gateway/voiceGatewayApi", () => ({
@@ -144,9 +142,7 @@ describe("VoiceOrb call finalisation", () => {
     state.endPreparedVoiceSession.mockResolvedValue(undefined);
     state.endVoiceBotSession.mockResolvedValue(undefined);
     state.primeVoiceSession.mockResolvedValue(undefined);
-    state.refreshCredentials.mockResolvedValue([
-      { credentialId: "voice:elevenlabs:default", provider: "elevenlabs" },
-    ]);
+    state.refreshCredentials.mockResolvedValue([{ provider: "elevenlabs", connected: true }]);
     state.gateway.request.mockResolvedValue({
       ok: true,
       payload: { config: { ttsProvider: "elevenlabs", ttsVoiceId: "voice-1" } },

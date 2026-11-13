@@ -49,8 +49,8 @@ const { FIXTURE_HOST_RULES, writeHostRulesPackage } =
   await import("../plugins/operator-extensions/package.test-fixtures.js");
 
 let workspace: string;
-const openai = [{ provider: "openai" }];
-const elevenlabs = [{ provider: "elevenlabs" }];
+const openai = ["openai"];
+const elevenlabs = ["elevenlabs"];
 
 beforeEach(() => {
   workspace = mkdtempSync(path.join(tmpdir(), "player-one-fast-voice-"));
@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 describe("which calls run on OpenAI Realtime", () => {
-  it("is off unless the agent's switch is on, and needs OpenAI connected for voice", () => {
+  it("is off unless the agent's switch is on, and needs OpenAI's connection to serve", () => {
     expect(realtimeVoiceEnabled(undefined, openai)).toBe(false);
     expect(realtimeVoiceEnabled({}, openai)).toBe(false);
     expect(realtimeVoiceEnabled({ realtimeMode: false }, openai)).toBe(false);
@@ -90,13 +90,17 @@ describe("which calls run on OpenAI Realtime", () => {
 
   it("gives an enabled call the catalogue's Realtime model, the voice and instructions", async () => {
     await expect(
-      resolveRealtimeVoiceSession({ agentId: "ada", agentVoice: { realtimeMode: true }, credentials: elevenlabs }),
+      resolveRealtimeVoiceSession({
+        agentId: "ada",
+        agentVoice: { realtimeMode: true },
+        connectedProviders: elevenlabs,
+      }),
     ).resolves.toBeUndefined();
     const realtime = await resolveRealtimeVoiceSession({
       agentId: "ada",
       sessionKey: "agent:ada:voice:c1",
       agentVoice: { realtimeMode: true },
-      credentials: openai,
+      connectedProviders: openai,
     });
     expect(realtime).toMatchObject({
       model: realCatalogue.kindDefault("realtime", "openai", "realtime-voice").id,
@@ -110,7 +114,7 @@ describe("which calls run on OpenAI Realtime", () => {
     const restore = installFixtureCatalogue();
     try {
       await expect(
-        resolveRealtimeVoiceSession({ agentId: "ada", agentVoice: { realtimeMode: true }, credentials: openai }),
+        resolveRealtimeVoiceSession({ agentId: "ada", agentVoice: { realtimeMode: true }, connectedProviders: openai }),
       ).resolves.toBeUndefined();
     } finally {
       restore();
@@ -135,7 +139,7 @@ describe("the Realtime model the installation picks", () => {
     const session = await resolveRealtimeVoiceSession({
       agentId: "ada",
       agentVoice: { realtimeMode: true },
-      credentials: openai,
+      connectedProviders: openai,
     });
     return session?.model;
   }

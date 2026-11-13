@@ -444,10 +444,10 @@ export const TtsConfigSchema = z
       })
       .strict()
       .optional(),
+    // ElevenLabs and OpenAI speak on their provider's connection: their own
+    // apiKey and baseUrl are retired and removed on load (retired-voice-keys.ts).
     elevenlabs: z
       .object({
-        apiKey: SecretInputSchema.optional().register(sensitive),
-        baseUrl: z.string().optional(),
         voiceId: z.string().optional(),
         modelId: z.string().optional(),
         seed: z.number().int().min(0).max(4294967295).optional(),
@@ -468,8 +468,6 @@ export const TtsConfigSchema = z
       .optional(),
     openai: z
       .object({
-        apiKey: SecretInputSchema.optional().register(sensitive),
-        baseUrl: z.string().optional(),
         model: z.string().optional(),
         voice: z.string().optional(),
         speed: z.number().min(0.25).max(4).optional(),

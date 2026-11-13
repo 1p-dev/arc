@@ -1,16 +1,18 @@
 /** @vitest-environment jsdom */
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Fast voice (OpenAI Realtime) is the agent's own switch on its Voice tab
 // (#821). It is off unless turned on, marked Beta, and can be turned on only
-// while OpenAI is connected for voice; the runtime decides each call from it.
+// while OpenAI's connection serves voice; the runtime decides each call from it.
 
 const state = vi.hoisted(() => {
   const request = vi.fn();
   return {
-    credentials: [] as Array<{ credentialId: string; provider: string }>,
+    // The voice providers whose connection serves voice (voice.connections).
+    connected: [] as string[],
     config: {} as Record<string, unknown>,
     request,
     // One gateway object, as the app's hook returns: the editor reloads its
@@ -24,9 +26,10 @@ vi.mock("@/gateway/hooks", () => ({
   useGateway: () => state.gateway,
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
-vi.mock("@/hooks/useVoiceCredentials", () => ({
-  useVoiceCredentials: () => ({
-    credentials: state.credentials,
+vi.mock("@/hooks/useVoiceConnections", () => ({
+  useVoiceConnections: () => ({
+    connections: state.connected.map((provider) => ({ provider, connected: true as const })),
+    connected: state.connected,
     api: state.api,
   }),
 }));
@@ -36,7 +39,7 @@ import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.credentials = [];
+  state.connected = [];
   state.config = {};
   state.request.mockImplementation(async (method: string, params: { config?: Record<string, unknown> }) => {
     if (method === "voice.config.get") return { ok: true, payload: { config: state.config, voiceEnabled: true } };
@@ -50,13 +53,17 @@ beforeEach(() => {
 });
 
 async function renderEditor() {
-  render(<AgentVoiceEditor agentId="ada" />);
+  render(
+    <MemoryRouter>
+      <AgentVoiceEditor agentId="ada" />
+    </MemoryRouter>,
+  );
   return waitFor(() => screen.getByRole("switch", { name: "Fast voice (OpenAI Realtime)" }));
 }
 
 describe("the agent's fast voice switch", () => {
   it("is off by default, marked Beta, and says what it means", async () => {
-    state.credentials = [{ credentialId: "voice:openai:default", provider: "openai" }];
+    state.connected = ["openai"];
     const toggle = await renderEditor();
 
     expect(toggle).toHaveAttribute("aria-checked", "false");
@@ -66,7 +73,7 @@ describe("the agent's fast voice switch", () => {
   });
 
   it("cannot be turned on until OpenAI is connected for voice", async () => {
-    state.credentials = [{ credentialId: "voice:elevenlabs:default", provider: "elevenlabs" }];
+    state.connected = ["elevenlabs"];
     const toggle = await renderEditor();
 
     expect(toggle).toBeDisabled();
@@ -74,7 +81,7 @@ describe("the agent's fast voice switch", () => {
   });
 
   it("saves the agent's setting and shows it back", async () => {
-    state.credentials = [{ credentialId: "voice:openai:default", provider: "openai" }];
+    state.connected = ["openai"];
     const toggle = await renderEditor();
 
     fireEvent.click(toggle);
@@ -97,7 +104,7 @@ describe("the agent's fast voice switch", () => {
 
 describe("the agent's Voice section", () => {
   it("is one section on the page: the header with the voices counted, the shared search, and the voices on one surface", async () => {
-    state.credentials = [{ credentialId: "voice:elevenlabs:default", provider: "elevenlabs" }];
+    state.connected = ["elevenlabs"];
     state.api.listProviderVoices.mockImplementation(async () => [
       { voiceId: "v1", name: "Aria", category: "premade", gender: "female" },
       { voiceId: "v2", name: "Brook", category: "premade", gender: "male" },

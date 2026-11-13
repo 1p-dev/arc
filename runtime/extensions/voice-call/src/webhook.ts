@@ -1,5 +1,11 @@
 import http from "node:http";
 import { URL } from "node:url";
+import {
+  describeConnectionUnavailable,
+  providerAccessStatus,
+  providerEndpoint,
+  resolveProviderAccess,
+} from "player-one/plugin-sdk/provider-auth";
 import { createWebhookInFlightLimiter, WEBHOOK_BODY_READ_DEFAULTS } from "player-one/plugin-sdk/webhook-ingress";
 import { isRequestBodyLimitError, readRequestBodyWithLimit, requestBodyErrorToText } from "../api.js";
 import { normalizeVoiceCallConfig, type VoiceCallConfig } from "./config.js";
@@ -13,6 +19,22 @@ import { OpenAIRealtimeSTTProvider } from "./providers/stt-openai-realtime.js";
 import type { TwilioProvider } from "./providers/twilio.js";
 import type { CallRecord, NormalizedEvent, WebhookContext } from "./types.js";
 import { startStaleCallReaper } from "./webhook/stale-call-reaper.js";
+
+/** Where the Realtime transcription socket goes (providers/stt-openai-realtime.ts). */
+const OPENAI_PUBLIC_ROOT = "https://api.openai.com";
+
+const OWN_ENDPOINT_REFUSAL =
+  "OpenAI's connection names an endpoint of its own, and Realtime transcription reaches OpenAI only at its public address, so its key is not sent there.";
+
+/**
+ * Whether a connection's endpoint is OpenAI's public one (with or without its
+ * version), the only one the Realtime socket reaches. A connection with an
+ * endpoint of its own (a gateway, whose key is for it) is never sent there.
+ */
+function isOpenAIPublicEndpoint(baseUrl: string | undefined): boolean {
+  const root = baseUrl?.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
+  return !root || root === OPENAI_PUBLIC_ROOT;
+}
 
 const MAX_WEBHOOK_BODY_BYTES = WEBHOOK_BODY_READ_DEFAULTS.preAuth.maxBytes;
 const WEBHOOK_BODY_TIMEOUT_MS = WEBHOOK_BODY_READ_DEFAULTS.preAuth.timeoutMs;
@@ -126,19 +148,47 @@ export class VoiceCallWebhookServer {
   }
 
   /**
-   * Initialize media streaming with OpenAI Realtime STT.
+   * The key the Realtime transcription runs on: OpenAI's connection
+   * (Settings, Providers), through the provider access seam, read each time a
+   * stream opens, so a key replaced on the connection serves the next call.
+   * Never a key of the plugin's own or one in the environment
+   * (one-provider-connection, phase 6).
+   */
+  private async resolveRealtimeKey(): Promise<string> {
+    const access = await resolveProviderAccess({ provider: "openai", cfg: this.coreConfig ?? undefined });
+    if (!access.ok) {
+      throw new Error(describeConnectionUnavailable(access.provider, access.reason));
+    }
+    if (!isOpenAIPublicEndpoint(access.baseUrl)) {
+      throw new Error(OWN_ENDPOINT_REFUSAL);
+    }
+    return access.apiKey;
+  }
+
+  /**
+   * Initialize media streaming with OpenAI Realtime STT. Without a connection
+   * that can serve it when the plugin starts there is no stream handler, so
+   * calls stay on the non-streaming path rather than opening a stream nothing
+   * listens to (the same as when this plugin had no key of its own); once
+   * OpenAI is connected, a restart of the plugin turns streaming on.
    */
   private initializeMediaStreaming(): void {
     const streaming = this.config.streaming;
-    const apiKey = streaming.openaiApiKey ?? process.env.OPENAI_API_KEY;
-
-    if (!apiKey) {
-      console.warn("[voice-call] Streaming enabled but no OpenAI API key found");
+    const access = providerAccessStatus({ provider: "openai", cfg: this.coreConfig ?? undefined });
+    const refusal = !access.ok
+      ? describeConnectionUnavailable(access.provider, access.reason)
+      : isOpenAIPublicEndpoint(providerEndpoint("openai"))
+        ? undefined
+        : OWN_ENDPOINT_REFUSAL;
+    if (refusal) {
+      console.warn(
+        `[voice-call] Streaming is off: Realtime transcription cannot run. ${refusal} Restart the gateway once it is fixed to turn streaming on.`,
+      );
       return;
     }
 
     const sttProvider = new OpenAIRealtimeSTTProvider({
-      apiKey,
+      apiKey: () => this.resolveRealtimeKey(),
       model: streaming.sttModel,
       silenceDurationMs: streaming.silenceDurationMs,
       vadThreshold: streaming.vadThreshold,

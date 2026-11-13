@@ -178,7 +178,7 @@ import {
 import { createContextSearchTool } from "../../search/context-search.js";
 import { uiCardsTools } from "../../ui-cards/index.js";
 import { createAudioSayTool } from "../../voice/audio-say-tool.js";
-import { createVoiceCredentialSaveTool } from "../../voice/setup-tool.js";
+import { createVoiceSetupTool } from "../../voice/setup-tool.js";
 import { workspaceCallerContext } from "../../workspaces/access.js";
 import {
   createWorkspaceCloudAttachTool,
@@ -535,7 +535,7 @@ export function installCoreAgentTools(): void {
     api.registerTool((ctx: any) => createToolSandboxMigrateTool(ctx.agentId, apiHandle));
   }
 
-  api.registerTool((_ctx: any) => createVoiceCredentialSaveTool());
+  api.registerTool((_ctx: any) => createVoiceSetupTool());
   api.registerTool((ctx: any) => createAudioSayTool(workspaceCallerContext(ctx)));
   // sessionKey feeds site_admin(begin_update) — the walkthrough lock is
   // per-conversation, so the tool needs to know which conversation it is.

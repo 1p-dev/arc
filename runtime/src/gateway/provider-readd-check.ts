@@ -39,6 +39,13 @@ export const READD_PURPOSES = [
   // audio description with it.
   "transcription",
   "audio-description",
+  // Phase 6: a live call, audio_say and spoken replies take their key from the
+  // connection (voice/connection.ts), so a saved voice model pick on a
+  // provider that is not connected is a voice that lost it.
+  "speech",
+  "narration",
+  "realtime-transcription",
+  "realtime-voice",
 ] as const satisfies readonly ModelPurpose[];
 
 /**
@@ -107,6 +114,35 @@ function savedSearchProviderFindings(payload: ModelPurposesPayload): ReaddFindin
   return entry && !entry.usable && entry.reason && LOST_REASONS.has(entry.reason)
     ? [{ kind: "choice", purpose: "web-search", provider: entry.provider, reason: entry.reason }]
     : [];
+}
+
+/**
+ * The voice providers the retired voice key store held a key for
+ * (voice/retired-key-store.ts), whose connection cannot serve voice now until
+ * it is connected: a live call and spoken replies on them stopped when the
+ * store was retired (phase 6). Read from the speech answer, which is the
+ * provider access seam's; settled once the provider is connected.
+ */
+export function voiceKeyStoreFindings(
+  payload: ModelPurposesPayload,
+  storeProviders: readonly string[],
+): ReaddFinding[] {
+  return payload.purposes.speech.providers.flatMap((entry): ReaddFinding[] =>
+    storeProviders.includes(entry.provider) && !entry.usable && entry.reason && LOST_REASONS.has(entry.reason)
+      ? [{ kind: "choice", purpose: "speech", provider: entry.provider, reason: entry.reason }]
+      : [],
+  );
+}
+
+/** The saved choices and the voice key store's providers that lost their provider, each finding once. */
+export function choiceFindings(payload: ModelPurposesPayload, voiceStoreProviders: readonly string[]): ReaddFinding[] {
+  const findings: ReaddFinding[] = [];
+  for (const finding of [...savedChoiceFindings(payload), ...voiceKeyStoreFindings(payload, voiceStoreProviders)]) {
+    if (!findings.some((seen) => findingKey(seen) === findingKey(finding))) {
+      findings.push(finding);
+    }
+  }
+  return findings;
 }
 
 export type ReaddInputs = {

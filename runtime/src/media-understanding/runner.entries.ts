@@ -428,7 +428,6 @@ export async function runProviderEntry(params: {
       cfg,
       entry,
       agentDir: params.agentDir,
-      voiceKey: provider.transcribesOnVoiceKey === true,
     });
     const providerQuery = resolveProviderQuery({
       providerId,

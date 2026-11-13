@@ -8,19 +8,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { useFixtureCatalogue } from "../../test/helpers/models.js";
 
-const { listVoiceCredentials, listProviderVoices } = vi.hoisted(() => ({
-  listVoiceCredentials: vi.fn(),
-  listProviderVoices: vi.fn(),
-}));
+const { listProviderVoices } = vi.hoisted(() => ({ listProviderVoices: vi.fn() }));
 
-vi.mock("./credentials.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./credentials.js")>()),
-  listVoiceCredentials,
+vi.mock("./provider-voices.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./provider-voices.js")>()),
   listProviderVoices,
 }));
 
-const { builtInVoiceRecords } = await import("./credentials.js");
-const { createVoiceCredentialSaveTool } = await import("./setup-tool.js");
+const { builtInVoiceRecords } = await import("./provider-voices.js");
+const { createVoiceSetupTool } = await import("./setup-tool.js");
 
 describe("builtInVoiceRecords", () => {
   // player-one-fixture-l8 states facts about two of its three realtime voices.
@@ -49,7 +45,6 @@ describe("builtInVoiceRecords", () => {
 
 describe("voice_setup list_voices", () => {
   it("passes each voice's stated facts on, and leaves out the ones not stated", async () => {
-    listVoiceCredentials.mockReturnValue([{ credentialId: "voice:openai:default", provider: "openai" }]);
     listProviderVoices.mockResolvedValue([
       {
         voiceId: "voice-one",
@@ -63,11 +58,11 @@ describe("voice_setup list_voices", () => {
       },
       { voiceId: "voice-three", name: "Voice-three", category: "built-in" },
     ]);
-    const result = await createVoiceCredentialSaveTool().execute("call-1", {
+    const result = await createVoiceSetupTool().execute("call-1", {
       action: "list_voices",
       provider: "openai",
     });
-    expect(listProviderVoices).toHaveBeenCalledWith({ provider: "openai", credentialId: "voice:openai:default" });
+    expect(listProviderVoices).toHaveBeenCalledWith({ provider: "openai" });
     expect(JSON.parse(result.content[0].text)).toEqual({
       voices: [
         {

@@ -559,18 +559,16 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // method already resolved to, so classifying at it changes nothing, and
     // loosening a read to `operator.read` is a separate decision with its own
     // evidence. `session.start` prepares a live call, `bot.start` sends it to
-    // the voice-bot with a short-lived HMAC voice token, and
-    // `credential.upsert` links a Vault item, so the family is not a read
-    // family in any case. `voice.bot.start`, `.end` and `.call` came later
+    // the voice-bot with a short-lived HMAC voice token, so the family is not
+    // a read family in any case. `voice.connections` replaced the voice key
+    // store's `credential.*` methods (one-provider-connection, phase 6). `voice.bot.start`, `.end` and `.call` came later
     // (#903): they reach the voice-bot for the browser.
     "voice.session.start",
     "voice.session.prime",
     "voice.session.get",
     "voice.session.end",
     "voice.event",
-    "voice.credential.upsert",
-    "voice.credential.list",
-    "voice.credential.remove",
+    "voice.connections",
     "voice.provider.listVoices",
     "voice.config.get",
     "voice.config.set",

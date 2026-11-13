@@ -2,12 +2,13 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
+import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
+import { providerAccessStatus, providerEndpoint, resolveProviderAccess } from "../agents/providers/provider-access.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
 import type { ChannelId } from "../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { normalizeResolvedSecretInputString } from "../config/types.secrets.js";
 import type { TtsConfig, TtsAutoMode, TtsMode, TtsProvider, TtsModelOverrideConfig } from "../config/types.tts.js";
 import { logVerbose } from "../globals.js";
 import { createManagedTempDirSync } from "../infra/managed-temp.js";
@@ -15,9 +16,8 @@ import { OPENAI_DEFAULT_TTS_VOICE as DEFAULT_OPENAI_VOICE } from "../plugins/pro
 import { stripMarkdown } from "../shared/text/strip-markdown.js";
 import { CONFIG_DIR, resolveUserPath } from "../utils.js";
 import { getSpeechProvider, listSpeechProviders, normalizeSpeechProviderId } from "./provider-registry.js";
-import type { SpeechVoiceOption } from "./provider-types.js";
+import type { SpeechConnection, SpeechVoiceOption } from "./provider-types.js";
 import {
-  DEFAULT_OPENAI_BASE_URL,
   isValidOpenAIModel,
   isValidOpenAIVoice,
   isValidVoiceId,
@@ -36,7 +36,6 @@ const DEFAULT_TTS_MAX_LENGTH = 1500;
 const DEFAULT_TTS_SUMMARIZE = true;
 const DEFAULT_MAX_TEXT_LENGTH = 4096;
 
-const DEFAULT_ELEVENLABS_BASE_URL = "https://api.elevenlabs.io";
 const DEFAULT_ELEVENLABS_VOICE_ID = "pMsXgVXv3BLzUgSXRplE";
 const DEFAULT_EDGE_VOICE = "en-US-MichelleNeural";
 const DEFAULT_EDGE_LANG = "en-US";
@@ -76,8 +75,6 @@ export type ResolvedTtsConfig = {
   summaryModel?: string;
   modelOverrides: ResolvedTtsModelOverrides;
   elevenlabs: {
-    apiKey?: string;
-    baseUrl: string;
     voiceId: string;
     modelId: string;
     seed?: number;
@@ -92,8 +89,6 @@ export type ResolvedTtsConfig = {
     };
   };
   openai: {
-    apiKey?: string;
-    baseUrl: string;
     model: string;
     voice: string;
     speed?: number;
@@ -264,12 +259,11 @@ export function resolveTtsConfig(cfg: PlayerOneConfig): ResolvedTtsConfig {
     providerSource,
     summaryModel: raw.summaryModel?.trim() || undefined,
     modelOverrides: resolveModelOverridePolicy(raw.modelOverrides),
+    // ElevenLabs and OpenAI speak on their provider's connection: its key and
+    // endpoint, through the provider access seam (resolveSpeechConnection), never
+    // a key or endpoint of the speech settings' own (retired, plan
+    // one-provider-connection, phase 6) or the environment.
     elevenlabs: {
-      apiKey: normalizeResolvedSecretInputString({
-        value: raw.elevenlabs?.apiKey,
-        path: "messages.tts.elevenlabs.apiKey",
-      }),
-      baseUrl: raw.elevenlabs?.baseUrl?.trim() || DEFAULT_ELEVENLABS_BASE_URL,
       voiceId: raw.elevenlabs?.voiceId ?? DEFAULT_ELEVENLABS_VOICE_ID,
       // Empty when nothing is configured and the catalogue has no default; the
       // request then refuses, naming this setting.
@@ -288,16 +282,6 @@ export function resolveTtsConfig(cfg: PlayerOneConfig): ResolvedTtsConfig {
       },
     },
     openai: {
-      apiKey: normalizeResolvedSecretInputString({
-        value: raw.openai?.apiKey,
-        path: "messages.tts.openai.apiKey",
-      }),
-      // Config > env var > default; strip trailing slashes for consistency.
-      baseUrl: (
-        raw.openai?.baseUrl?.trim() ||
-        process.env.OPENAI_TTS_BASE_URL?.trim() ||
-        DEFAULT_OPENAI_BASE_URL
-      ).replace(/\/+$/, ""),
       model: raw.openai?.model ?? curatedDefaultFor("openai", "speech") ?? "",
       voice: raw.openai?.voice ?? DEFAULT_OPENAI_VOICE,
       speed: raw.openai?.speed,
@@ -445,13 +429,24 @@ export function getTtsProvider(config: ResolvedTtsConfig, prefsPath: string): Tt
     return normalizeSpeechProviderId(config.provider) ?? config.provider;
   }
 
-  if (resolveTtsApiKey(config, "openai")) {
-    return "openai";
-  }
-  if (resolveTtsApiKey(config, "elevenlabs")) {
-    return "elevenlabs";
+  // Nothing chosen: the first speech provider whose connection can serve, else
+  // the keyless Microsoft voice.
+  for (const provider of ["openai", "elevenlabs"] as const) {
+    if (providerAccessStatus({ provider }).ok) {
+      return provider;
+    }
   }
   return "microsoft";
+}
+
+/**
+ * Whether the operator chose the speech provider (`/tts provider`, the prefs
+ * file, or `messages.tts.provider`), rather than it being picked for them. A
+ * chosen provider whose connection cannot serve says so; it is never swapped
+ * for another voice behind the operator's back.
+ */
+export function isTtsProviderChosen(config: ResolvedTtsConfig, prefsPath: string): boolean {
+  return Boolean(normalizeSpeechProviderId(readPrefs(prefsPath).tts?.provider)) || config.providerSource === "config";
 }
 
 export function setTtsProvider(prefsPath: string, provider: TtsProvider): void {
@@ -508,15 +503,32 @@ function resolveEdgeOutputFormat(config: ResolvedTtsConfig): string {
   return config.edge.outputFormat;
 }
 
-export function resolveTtsApiKey(config: ResolvedTtsConfig, provider: TtsProvider): string | undefined {
-  const normalizedProvider = normalizeSpeechProviderId(provider);
-  if (normalizedProvider === "elevenlabs") {
-    return config.elevenlabs.apiKey || process.env.ELEVENLABS_API_KEY || process.env.XI_API_KEY;
+/**
+ * Whether a speech provider that speaks on a connection (`connection` in its
+ * registration) can serve now, and if not, the seam's reason and the sentence
+ * naming the Providers page: what speech status shows. Undefined for a
+ * provider that needs no connection (Microsoft's voice) or is not registered.
+ */
+export function speechProviderConnectionStatus(
+  provider: TtsProvider,
+  cfg?: PlayerOneConfig,
+):
+  | { connection: string; connected: true }
+  | { connection: string; connected: false; reason: string; message: string }
+  | undefined {
+  const connection = getSpeechProvider(provider, cfg)?.connection;
+  if (!connection) {
+    return undefined;
   }
-  if (normalizedProvider === "openai") {
-    return config.openai.apiKey || process.env.OPENAI_API_KEY;
-  }
-  return undefined;
+  const status = providerAccessStatus({ provider: connection, cfg });
+  return status.ok
+    ? { connection, connected: true }
+    : {
+        connection,
+        connected: false,
+        reason: status.reason,
+        message: describeConnectionUnavailable(connection, status.reason),
+      };
 }
 
 export const TTS_PROVIDERS = ["openai", "elevenlabs", "microsoft"] as const;
@@ -544,7 +556,13 @@ export function isTtsProviderConfigured(
   cfg?: PlayerOneConfig,
 ): boolean {
   const resolvedProvider = getSpeechProvider(provider, cfg);
-  return resolvedProvider?.isConfigured({ cfg, config }) ?? false;
+  if (!resolvedProvider) {
+    return false;
+  }
+  if (resolvedProvider.connection) {
+    return providerAccessStatus({ provider: resolvedProvider.connection, cfg }).ok;
+  }
+  return resolvedProvider.isConfigured?.({ cfg, config }) ?? true;
 }
 
 function formatTtsProviderError(provider: TtsProvider, err: unknown): string {
@@ -562,27 +580,60 @@ function buildTtsFailureResult(errors: string[]): { success: false; error: strin
   };
 }
 
-function resolveReadySpeechProvider(params: {
+/**
+ * The key and endpoint a speech provider that names a `connection` speaks on:
+ * that provider's connection, through the provider access seam, and nothing
+ * else. Undefined for a provider that needs none.
+ */
+async function resolveSpeechConnection(
+  connection: string | undefined,
+  cfg?: PlayerOneConfig,
+): Promise<{ ok: true; connection?: SpeechConnection } | { ok: false; error: string }> {
+  if (!connection) {
+    return { ok: true };
+  }
+  const access = await resolveProviderAccess({ provider: connection, cfg });
+  if (!access.ok) {
+    return { ok: false, error: describeConnectionUnavailable(access.provider, access.reason) };
+  }
+  return {
+    ok: true,
+    connection: { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) }, // secret-scan-ok: the seam's key passed on
+  };
+}
+
+type ReadySpeechProvider = {
+  provider: NonNullable<ReturnType<typeof getSpeechProvider>>;
+  connection?: SpeechConnection;
+};
+
+async function resolveReadySpeechProvider(params: {
   provider: TtsProvider;
   cfg: PlayerOneConfig;
   config: ResolvedTtsConfig;
   errors: string[];
   requireTelephony?: boolean;
-}): NonNullable<ReturnType<typeof getSpeechProvider>> | null {
+}): Promise<ReadySpeechProvider | { unavailable: true } | null> {
   const resolvedProvider = getSpeechProvider(params.provider, params.cfg);
   if (!resolvedProvider) {
     params.errors.push(`${params.provider}: no provider registered`);
-    return null;
-  }
-  if (!resolvedProvider.isConfigured({ cfg: params.cfg, config: params.config })) {
-    params.errors.push(`${params.provider}: not configured`);
     return null;
   }
   if (params.requireTelephony && !resolvedProvider.synthesizeTelephony) {
     params.errors.push(`${params.provider}: unsupported for telephony`);
     return null;
   }
-  return resolvedProvider;
+  const configured = resolvedProvider.isConfigured?.({ cfg: params.cfg, config: params.config }) ?? true;
+  if (!resolvedProvider.connection && !configured) {
+    params.errors.push(`${params.provider}: not configured`);
+    return null;
+  }
+  const connection = await resolveSpeechConnection(resolvedProvider.connection, params.cfg);
+  if (!connection.ok) {
+    params.errors.push(`${params.provider}: ${connection.error}`);
+    return { unavailable: true };
+  }
+  return { provider: resolvedProvider, ...(connection.connection ? { connection: connection.connection } : {}) };
 }
 
 function resolveTtsRequestSetup(params: {
@@ -595,6 +646,8 @@ function resolveTtsRequestSetup(params: {
   | {
       config: ResolvedTtsConfig;
       providers: TtsProvider[];
+      /** The first provider was chosen (by the call or the operator), so its connection's absence ends the attempt. */
+      chosen: boolean;
     }
   | {
       error: string;
@@ -608,10 +661,12 @@ function resolveTtsRequestSetup(params: {
   }
 
   const userProvider = getTtsProvider(config, prefsPath);
-  const provider = normalizeSpeechProviderId(params.providerOverride) ?? userProvider;
+  const override = normalizeSpeechProviderId(params.providerOverride);
+  const provider = override ?? userProvider;
   return {
     config,
     providers: params.disableFallback ? [provider] : resolveTtsProviderOrder(provider, params.cfg),
+    chosen: Boolean(override) || isTtsProviderChosen(config, prefsPath),
   };
 }
 
@@ -662,30 +717,35 @@ export async function synthesizeSpeech(params: {
     return { success: false, error: setup.error };
   }
 
-  const { config, providers } = setup;
+  const { config, providers, chosen } = setup;
   const channelId = resolveChannelId(params.channel);
   const target = channelId && VOICE_BUBBLE_CHANNELS.has(channelId) ? "voice-note" : "audio-file";
 
   const errors: string[] = [];
 
-  for (const provider of providers) {
+  for (const [index, provider] of providers.entries()) {
     const providerStart = Date.now();
     try {
-      const resolvedProvider = resolveReadySpeechProvider({
+      const ready = await resolveReadySpeechProvider({
         provider,
         cfg: params.cfg,
         config,
         errors,
       });
-      if (!resolvedProvider) {
+      if (ready && "unavailable" in ready && index === 0 && chosen) {
+        // The chosen voice's connection cannot serve: say so, never swap in another voice.
+        break;
+      }
+      if (!ready || "unavailable" in ready) {
         continue;
       }
-      const synthesis = await resolvedProvider.synthesize({
+      const synthesis = await ready.provider.synthesize({
         text: params.text,
         cfg: params.cfg,
         config,
         target,
         overrides: params.overrides,
+        ...(ready.connection ? { connection: ready.connection } : {}),
       });
       return {
         success: true,
@@ -718,27 +778,32 @@ export async function textToSpeechTelephony(params: {
     return { success: false, error: setup.error };
   }
 
-  const { config, providers } = setup;
+  const { config, providers, chosen } = setup;
 
   const errors: string[] = [];
 
-  for (const provider of providers) {
+  for (const [index, provider] of providers.entries()) {
     const providerStart = Date.now();
     try {
-      const resolvedProvider = resolveReadySpeechProvider({
+      const ready = await resolveReadySpeechProvider({
         provider,
         cfg: params.cfg,
         config,
         errors,
         requireTelephony: true,
       });
-      if (!resolvedProvider?.synthesizeTelephony) {
+      if (ready && "unavailable" in ready && index === 0 && chosen) {
+        // The chosen voice's connection cannot serve: say so, never swap in another voice.
+        break;
+      }
+      if (!ready || "unavailable" in ready || !ready.provider.synthesizeTelephony) {
         continue;
       }
-      const synthesis = await resolvedProvider.synthesizeTelephony({
+      const synthesis = await ready.provider.synthesizeTelephony({
         text: params.text,
         cfg: params.cfg,
         config,
+        ...(ready.connection ? { connection: ready.connection } : {}),
       });
 
       return {
@@ -761,8 +826,6 @@ export async function listSpeechVoices(params: {
   provider: string;
   cfg?: PlayerOneConfig;
   config?: ResolvedTtsConfig;
-  apiKey?: string;
-  baseUrl?: string;
 }): Promise<SpeechVoiceOption[]> {
   const provider = normalizeSpeechProviderId(params.provider);
   if (!provider) {
@@ -779,11 +842,14 @@ export async function listSpeechVoices(params: {
   if (!resolvedProvider.listVoices) {
     throw new Error(`speech provider ${provider} does not support voice listing`);
   }
+  const connection = await resolveSpeechConnection(resolvedProvider.connection, params.cfg);
+  if (!connection.ok) {
+    throw new Error(connection.error);
+  }
   return await resolvedProvider.listVoices({
     cfg: params.cfg,
     config,
-    apiKey: params.apiKey,
-    baseUrl: params.baseUrl,
+    ...(connection.connection ? { connection: connection.connection } : {}),
   });
 }
 
@@ -814,7 +880,8 @@ export async function maybeApplyTtsToPayload(params: {
 
   const reply = resolveSendableOutboundReplyParts(params.payload);
   const text = reply.text;
-  const directives = parseTtsDirectives(text, config.modelOverrides, config.openai.baseUrl);
+  // A custom OpenAI endpoint takes any voice and model: the connection's own endpoint says whether it is one.
+  const directives = parseTtsDirectives(text, config.modelOverrides, providerEndpoint("openai"));
   if (directives.warnings.length > 0) {
     logVerbose(`TTS: ignored directive overrides (${directives.warnings.join("; ")})`);
   }

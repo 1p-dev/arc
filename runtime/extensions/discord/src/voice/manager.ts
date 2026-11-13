@@ -16,6 +16,7 @@ import {
   requireExtensionDependency,
 } from "player-one/plugin-sdk/infra-runtime";
 import { transcribeAudioFile } from "player-one/plugin-sdk/media-understanding-runtime";
+import { providerEndpoint } from "player-one/plugin-sdk/provider-auth";
 import { resolveAgentRoute } from "player-one/plugin-sdk/routing";
 import { logVerbose, shouldLogVerbose } from "player-one/plugin-sdk/runtime-env";
 import { createSubsystemLogger } from "player-one/plugin-sdk/runtime-env";
@@ -620,7 +621,9 @@ export class DiscordVoiceManager {
       cfg: this.params.cfg,
       override: this.params.discordConfig.voice?.tts,
     });
-    const directive = parseTtsDirectives(replyText, ttsConfig.modelOverrides, ttsConfig.openai.baseUrl);
+    // OpenAI speaks on its connection's endpoint (one-provider-connection, phase 6), so a directive is held to
+    // OpenAI's own voices and models only on OpenAI's public endpoint, as on every other spoken reply.
+    const directive = parseTtsDirectives(replyText, ttsConfig.modelOverrides, providerEndpoint("openai"));
     const speakText = directive.overrides.ttsText ?? directive.cleanedText.trim();
     if (!speakText) {
       logVoiceVerbose(`tts skipped (empty): guild ${entry.guildId} channel ${entry.channelId} user ${userId}`);

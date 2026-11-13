@@ -258,6 +258,8 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   "amazon-bedrock": { name: "Amazon Bedrock", color: "bg-orange-500/10 text-orange-600" },
   // Transcription-only (no chat models): voice notes and audio files are transcribed on its connection.
   deepgram: { name: "Deepgram", color: "bg-neutral-500/10 text-neutral-600" },
+  // Voice-only (no chat models): live calls, spoken replies and voice notes run on its connection.
+  elevenlabs: { name: "ElevenLabs", color: "bg-neutral-500/10 text-neutral-600" },
   // Search-only (no chat models): web search runs on their connection.
   brave: { name: "Brave Search", color: "bg-orange-500/10 text-orange-600" },
   exa: { name: "Exa", color: "bg-indigo-500/10 text-indigo-600" },

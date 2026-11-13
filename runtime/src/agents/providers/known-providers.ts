@@ -847,6 +847,38 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       logo: "groq.svg",
     },
   },
+  // ElevenLabs: speech, live-call listening and transcription, with no chat
+  // rows (its catalogue file holds `speech`, `transcription` and their
+  // live-call rows only). Its plugin registers a speech provider and no auth
+  // method, so `agentConnectableAuth` lists it for an agent's `providers` tool,
+  // as for Voyage. Live calls, audio_say, spoken replies and voice-note
+  // transcription run on the connection's key and endpoint through the
+  // provider access seam (plan one-provider-connection, phase 6), which
+  // replaced the voice key store. The endpoint is a host root: every
+  // ElevenLabs path names its own version (`/v1/...`). No `envVars`: a key in
+  // the environment is never used to call a provider. The key link is the
+  // catalogue file's `links.keys`.
+  elevenlabs: {
+    id: "elevenlabs",
+    displayName: "ElevenLabs",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.elevenlabs.io",
+    curated: true,
+    agentConnectableAuth: "api_key",
+    card: {
+      auth: "api_key",
+      description:
+        "Voices for live calls and spoken replies, and speech to text, billed per character and per hour of audio",
+      keyPlaceholder: "sk_...",
+      keyHelp: {
+        url: "https://elevenlabs.io/app/developers/api-keys",
+        linkText: "Create an ElevenLabs API key",
+      },
+      docsUrl: "https://elevenlabs.io/docs/overview/models",
+      logo: "elevenlabs.svg",
+    },
+  },
   // Venice: an OpenAI-compatible aggregator. Its models are the curated
   // catalogue's venice rows (curated:true keeps the live /models scan off).
   // Key help: https://docs.venice.ai/overview/guides/generating-api-key.

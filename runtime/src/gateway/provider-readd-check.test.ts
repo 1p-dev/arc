@@ -8,7 +8,9 @@ import {
   type ReaddInputs,
   type ReaddRecord,
   type RetiredSetting,
+  choiceFindings,
   savedChoiceFindings,
+  voiceKeyStoreFindings,
 } from "./provider-readd-check.js";
 import type { ModelPurposesPayload, PurposeAnswer, PurposeProvider } from "./server-methods/model-purposes.js";
 
@@ -238,11 +240,64 @@ describe("the saved choices that lost their provider", () => {
     ]);
   });
 
-  it("cover only the purposes whose part takes its provider from the connection alone", () => {
-    // Voice still reads a key of its own until its phase lands: a pick there is not a lost provider yet.
+  // Phase 6: voice takes its key from the connection, so a saved voice model
+  // pick on a provider that is not connected is a voice that lost it.
+  it("include a saved voice model pick whose provider is not connected, for each voice purpose", () => {
+    const lost = {
+      providers: [provider({ provider: "elevenlabs", usable: false, reason: "not-connected", current: saved })],
+    };
     const found = savedChoiceFindings(
-      payload({ speech: { providers: [provider({ usable: false, reason: "not-connected", current: saved })] } }),
+      payload({ speech: lost, narration: lost, "realtime-transcription": lost, "realtime-voice": lost }),
+    );
+    expect(found.map((finding) => finding.kind === "choice" && finding.purpose)).toEqual([
+      "speech",
+      "narration",
+      "realtime-transcription",
+      "realtime-voice",
+    ]);
+  });
+});
+
+describe("the voice key store's providers that lost their voice", () => {
+  // Phase 6: the voice key store is no longer read. A provider it held a key
+  // for is a lost voice until its connection serves, whatever is saved.
+  const speech = (entries: PurposeProvider[]) => payload({ speech: { providers: entries } });
+
+  it("are the store's providers whose connection cannot serve until it is connected", () => {
+    const found = voiceKeyStoreFindings(
+      speech([
+        provider({ provider: "elevenlabs", usable: false, reason: "not-connected" }),
+        provider({ provider: "openai", usable: false, reason: "needs-api-key" }),
+      ]),
+      ["elevenlabs", "openai"],
+    );
+    expect(found).toEqual([
+      { kind: "choice", purpose: "speech", provider: "elevenlabs", reason: "not-connected" },
+      { kind: "choice", purpose: "speech", provider: "openai", reason: "needs-api-key" },
+    ]);
+  });
+
+  it("leave out a provider the store never held, one that serves now, and one switched off", () => {
+    const found = voiceKeyStoreFindings(
+      speech([
+        provider({ provider: "elevenlabs", usable: false, reason: "not-connected" }),
+        provider({ provider: "openai", usable: true }),
+        provider({ provider: "fixture-voice", usable: false, reason: "switched-off" }),
+      ]),
+      ["openai", "fixture-voice"],
     );
     expect(found).toEqual([]);
+  });
+
+  it("are listed once beside a saved pick on the same provider", () => {
+    const lost = provider({
+      provider: "elevenlabs",
+      usable: false,
+      reason: "not-connected",
+      current: { saved: "fixture-speech", status: "current" },
+    });
+    expect(choiceFindings(speech([lost]), ["elevenlabs"])).toEqual([
+      { kind: "choice", purpose: "speech", provider: "elevenlabs", reason: "not-connected" },
+    ]);
   });
 });

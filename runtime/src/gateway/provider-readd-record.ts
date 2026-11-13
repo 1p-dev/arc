@@ -2,6 +2,7 @@ import { playerOneStatePath } from "../canon/paths.js";
 import { agentFilesEnabled, listAgentEntryFiles } from "../config/agent-files.js";
 import { retiredMediaSettingsInConfig } from "../config/retired-media-keys.js";
 import { retiredMemorySearchSettingsInConfig } from "../config/retired-memory-search-keys.js";
+import { retiredVoiceSettingsInConfig } from "../config/retired-voice-keys.js";
 import { retiredWebSearchKeysIn } from "../config/retired-web-search-keys.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { readJsonFile, writeJsonAtomic } from "../infra/json-files.js";
@@ -33,6 +34,10 @@ const RETIRED_SETTING_READERS: ReadonlyArray<{ purpose: ReaddFeature; inConfig: 
   { purpose: "image-description", inConfig: (raw) => retiredMediaSettingsInConfig(raw, "image-description") },
   { purpose: "video-description", inConfig: (raw) => retiredMediaSettingsInConfig(raw, "video-description") },
   { purpose: "image-generation", inConfig: (raw) => retiredMediaSettingsInConfig(raw, "image-generation") },
+  // Phase 6: voice's own key and endpoint settings (config/retired-voice-keys.ts): spoken replies, Discord's voice,
+  // Talk and the telephony plugin's speech under speech, its Realtime transcription key under realtime-transcription.
+  { purpose: "speech", inConfig: (raw) => retiredVoiceSettingsInConfig(raw, "speech") },
+  { purpose: "realtime-transcription", inConfig: (raw) => retiredVoiceSettingsInConfig(raw, "realtime-transcription") },
 ];
 
 /** The retired settings a raw config (`1p.json` as read, before its migration) carries, with the feature each served. */

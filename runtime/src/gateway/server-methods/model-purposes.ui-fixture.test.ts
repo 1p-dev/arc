@@ -66,7 +66,6 @@ function fixturePayload() {
     isSwitchedOff: () => false,
     connectionAccess: (provider) =>
       connected.has(provider) ? { usable: true } : { usable: false, reason: "not-connected" },
-    voiceKeyProviders: () => new Set([KINDS]),
     mediaProviders: () => [media(IMAGE, "image"), media(API, "image"), media(KINDS, "audio")],
     platformProviders: () => [],
     voiceProviders: () => [KINDS],

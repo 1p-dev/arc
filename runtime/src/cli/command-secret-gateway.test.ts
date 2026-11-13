@@ -20,11 +20,14 @@ beforeEach(async () => {
   callGateway.mockReset();
 });
 
+// The sample targets are cron.webhookToken (a fixed path) and skills.entries.*.apiKey
+// (a wildcard). They were talk.apiKey and talk.providers.*.apiKey until Talk's own
+// key was retired for the provider's connection (one-provider-connection, phase 6).
 describe("resolveCommandSecretRefsViaGateway", () => {
   function makeTalkApiKeySecretRefConfig(envKey: string): PlayerOneConfig {
     return {
-      talk: {
-        apiKey: { source: "env", provider: "default", id: envKey },
+      cron: {
+        webhookToken: { source: "env", provider: "default", id: envKey },
       },
     } as PlayerOneConfig;
   }
@@ -55,13 +58,13 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     return resolveCommandSecretRefsViaGateway({
       config: makeTalkApiKeySecretRefConfig(params.envKey),
       commandName: params.commandName ?? "memory status",
-      targetIds: new Set(["talk.apiKey"]),
+      targetIds: new Set(["cron.webhookToken"]),
       mode: params.mode,
     });
   }
 
   function expectTalkApiKeySecretRef(result: Awaited<ReturnType<typeof resolveTalkApiKey>>, envKey: string) {
-    expect(result.resolvedConfig.talk?.apiKey).toEqual({
+    expect(result.resolvedConfig.cron?.webhookToken).toEqual({
       source: "env",
       provider: "default",
       id: envKey,
@@ -70,14 +73,14 @@ describe("resolveCommandSecretRefsViaGateway", () => {
 
   it("returns config unchanged when no target SecretRefs are configured", async () => {
     const config = {
-      talk: {
-        apiKey: "plain", // pragma: allowlist secret
+      cron: {
+        webhookToken: "plain", // pragma: allowlist secret
       },
     } as PlayerOneConfig;
     const result = await resolveCommandSecretRefsViaGateway({
       config,
       commandName: "memory status",
-      targetIds: new Set(["talk.apiKey"]),
+      targetIds: new Set(["cron.webhookToken"]),
     });
     expect(result.resolvedConfig).toEqual(config);
     expect(callGateway).not.toHaveBeenCalled();
@@ -108,22 +111,22 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     callGateway.mockResolvedValueOnce({
       assignments: [
         {
-          path: "talk.apiKey",
-          pathSegments: ["talk", "apiKey"],
+          path: "cron.webhookToken",
+          pathSegments: ["cron", "webhookToken"],
           value: "sk-live",
         },
       ],
       diagnostics: [],
     });
     const config = {
-      talk: {
-        apiKey: { source: "env", provider: "default", id: "TALK_API_KEY" },
+      cron: {
+        webhookToken: { source: "env", provider: "default", id: "TALK_API_KEY" },
       },
     } as PlayerOneConfig;
     const result = await resolveCommandSecretRefsViaGateway({
       config,
       commandName: "memory status",
-      targetIds: new Set(["talk.apiKey"]),
+      targetIds: new Set(["cron.webhookToken"]),
     });
     expect(callGateway).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -132,11 +135,11 @@ describe("resolveCommandSecretRefsViaGateway", () => {
         requiredMethods: ["secrets.resolve"],
         params: {
           commandName: "memory status",
-          targetIds: ["talk.apiKey"],
+          targetIds: ["cron.webhookToken"],
         },
       }),
     );
-    expect(result.resolvedConfig.talk?.apiKey).toBe("sk-live");
+    expect(result.resolvedConfig.cron?.webhookToken).toBe("sk-live");
   });
 
   it("enforces unresolved checks only for allowed paths when provided", async () => {
@@ -187,12 +190,12 @@ describe("resolveCommandSecretRefsViaGateway", () => {
       await expect(
         resolveCommandSecretRefsViaGateway({
           config: {
-            talk: {
-              apiKey: { source: "env", provider: "default", id: envKey },
+            cron: {
+              webhookToken: { source: "env", provider: "default", id: envKey },
             },
           } as PlayerOneConfig,
           commandName: "memory status",
-          targetIds: new Set(["talk.apiKey"]),
+          targetIds: new Set(["cron.webhookToken"]),
         }),
       ).rejects.toThrow(/failed to resolve secrets from the active gateway snapshot/i);
     } finally {
@@ -211,8 +214,8 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     try {
       const result = await resolveCommandSecretRefsViaGateway({
         config: {
-          talk: {
-            apiKey: { source: "env", provider: "default", id: "TALK_API_KEY" },
+          cron: {
+            webhookToken: { source: "env", provider: "default", id: "TALK_API_KEY" },
           },
           secrets: {
             providers: {
@@ -221,10 +224,10 @@ describe("resolveCommandSecretRefsViaGateway", () => {
           },
         } as PlayerOneConfig,
         commandName: "memory status",
-        targetIds: new Set(["talk.apiKey"]),
+        targetIds: new Set(["cron.webhookToken"]),
       });
 
-      expect(result.resolvedConfig.talk?.apiKey).toBe("local-fallback-key");
+      expect(result.resolvedConfig.cron?.webhookToken).toBe("local-fallback-key");
       expect(result.diagnostics.some((entry) => entry.includes("gateway secrets.resolve unavailable"))).toBe(true);
       expect(result.diagnostics.some((entry) => entry.includes("resolved command secrets locally"))).toBe(true);
     } finally {
@@ -283,12 +286,12 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     await expect(
       resolveCommandSecretRefsViaGateway({
         config: {
-          talk: {
-            apiKey: { source: "env", provider: "default", id: "TALK_API_KEY" },
+          cron: {
+            webhookToken: { source: "env", provider: "default", id: "TALK_API_KEY" },
           },
         } as PlayerOneConfig,
         commandName: "memory status",
-        targetIds: new Set(["talk.apiKey"]),
+        targetIds: new Set(["cron.webhookToken"]),
       }),
     ).rejects.toThrow(/invalid secrets\.resolve payload/i);
   });
@@ -297,8 +300,8 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     callGateway.mockResolvedValueOnce({
       assignments: [
         {
-          path: "talk.providers.elevenlabs.apiKey",
-          pathSegments: ["talk", "providers", "elevenlabs", "apiKey"],
+          path: "skills.entries.elevenlabs.apiKey",
+          pathSegments: ["skills", "entries", "elevenlabs", "apiKey"],
           value: "sk-live",
         },
       ],
@@ -307,12 +310,12 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     await expect(
       resolveCommandSecretRefsViaGateway({
         config: {
-          talk: {
-            apiKey: { source: "env", provider: "default", id: "TALK_API_KEY" },
+          cron: {
+            webhookToken: { source: "env", provider: "default", id: "TALK_API_KEY" },
           },
         } as PlayerOneConfig,
         commandName: "memory status",
-        targetIds: new Set(["talk.apiKey"]),
+        targetIds: new Set(["cron.webhookToken"]),
       }),
     ).rejects.toThrow(/Path segment does not exist/i);
   });
@@ -326,7 +329,7 @@ describe("resolveCommandSecretRefsViaGateway", () => {
 
     await withEnvValue(envKey, undefined, async () => {
       await expect(resolveTalkApiKey({ envKey })).rejects.toThrow(
-        /talk\.apiKey is unresolved in the active runtime snapshot/i,
+        /cron\.webhookToken is unresolved in the active runtime snapshot/i,
       );
     });
   });
@@ -334,14 +337,16 @@ describe("resolveCommandSecretRefsViaGateway", () => {
   it("allows unresolved refs when gateway diagnostics mark the target as inactive", async () => {
     callGateway.mockResolvedValueOnce({
       assignments: [],
-      diagnostics: ["talk.apiKey: secret ref is configured on an inactive surface; skipping command-time assignment."],
+      diagnostics: [
+        "cron.webhookToken: secret ref is configured on an inactive surface; skipping command-time assignment.",
+      ],
     });
 
     const result = await resolveTalkApiKey({ envKey: "TALK_API_KEY" });
 
     expectTalkApiKeySecretRef(result, "TALK_API_KEY");
     expect(result.diagnostics).toEqual([
-      "talk.apiKey: secret ref is configured on an inactive surface; skipping command-time assignment.",
+      "cron.webhookToken: secret ref is configured on an inactive surface; skipping command-time assignment.",
     ]);
   });
 
@@ -349,7 +354,7 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     callGateway.mockResolvedValueOnce({
       assignments: [],
       diagnostics: ["talk api key inactive"],
-      inactiveRefPaths: ["talk.apiKey"],
+      inactiveRefPaths: ["cron.webhookToken"],
     });
 
     const result = await resolveTalkApiKey({ envKey: "TALK_API_KEY" });
@@ -362,12 +367,12 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     callGateway.mockResolvedValueOnce({
       assignments: [],
       diagnostics: ["talk provider ref inactive"],
-      inactiveRefPaths: ["talk.providers.elevenlabs.apiKey"],
+      inactiveRefPaths: ["skills.entries.elevenlabs.apiKey"],
     });
 
     const config = {
-      talk: {
-        providers: {
+      skills: {
+        entries: {
           elevenlabs: { apiKey: { source: "env", provider: "default", id: "MISSING_TALK_PROVIDER_KEY" } },
         },
       },
@@ -376,10 +381,10 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     const result = await resolveCommandSecretRefsViaGateway({
       config,
       commandName: "talk",
-      targetIds: new Set(["talk.providers.*.apiKey"]),
+      targetIds: new Set(["skills.entries.*.apiKey"]),
     });
 
-    expect(result.resolvedConfig.talk?.providers?.elevenlabs?.apiKey).toEqual({
+    expect(result.resolvedConfig.skills?.entries?.elevenlabs?.apiKey).toEqual({
       source: "env",
       provider: "default",
       id: "MISSING_TALK_PROVIDER_KEY",
@@ -399,11 +404,11 @@ describe("resolveCommandSecretRefsViaGateway", () => {
         commandName: "status",
         mode: "read_only_status",
       });
-      expect(result.resolvedConfig.talk?.apiKey).toBeUndefined();
+      expect(result.resolvedConfig.cron?.webhookToken).toBeUndefined();
       expect(result.hadUnresolvedTargets).toBe(true);
-      expect(result.targetStatesByPath["talk.apiKey"]).toBe("unresolved");
+      expect(result.targetStatesByPath["cron.webhookToken"]).toBe("unresolved");
       expect(
-        result.diagnostics.some((entry) => entry.includes("talk.apiKey is unavailable in this command path")),
+        result.diagnostics.some((entry) => entry.includes("cron.webhookToken is unavailable in this command path")),
       ).toBe(true);
     });
   });
@@ -418,12 +423,12 @@ describe("resolveCommandSecretRefsViaGateway", () => {
       const result = await resolveCommandSecretRefsViaGateway({
         config: makeTalkApiKeySecretRefConfig(envKey),
         commandName: "status",
-        targetIds: new Set(["talk.apiKey"]),
+        targetIds: new Set(["cron.webhookToken"]),
         mode: "summary",
       });
-      expect(result.resolvedConfig.talk?.apiKey).toBeUndefined();
+      expect(result.resolvedConfig.cron?.webhookToken).toBeUndefined();
       expect(result.hadUnresolvedTargets).toBe(true);
-      expect(result.targetStatesByPath["talk.apiKey"]).toBe("unresolved");
+      expect(result.targetStatesByPath["cron.webhookToken"]).toBe("unresolved");
     });
   });
 
@@ -439,9 +444,9 @@ describe("resolveCommandSecretRefsViaGateway", () => {
         commandName: "status",
         mode: "read_only_status",
       });
-      expect(result.resolvedConfig.talk?.apiKey).toBe("recovered-locally");
+      expect(result.resolvedConfig.cron?.webhookToken).toBe("recovered-locally");
       expect(result.hadUnresolvedTargets).toBe(false);
-      expect(result.targetStatesByPath["talk.apiKey"]).toBe("resolved_local");
+      expect(result.targetStatesByPath["cron.webhookToken"]).toBe("resolved_local");
       expect(
         result.diagnostics.some((entry) =>
           entry.includes("resolved 1 secret path locally after the gateway snapshot was incomplete"),
@@ -460,8 +465,8 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     callGateway.mockResolvedValueOnce({
       assignments: [
         {
-          path: "talk.apiKey",
-          pathSegments: ["talk", "apiKey"],
+          path: "cron.webhookToken",
+          pathSegments: ["cron", "webhookToken"],
           value: "resolved-by-gateway",
         },
       ],
@@ -471,9 +476,11 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     try {
       const result = await resolveCommandSecretRefsViaGateway({
         config: {
-          talk: {
-            apiKey: { source: "env", provider: "default", id: gatewayResolvedKey },
-            providers: {
+          cron: {
+            webhookToken: { source: "env", provider: "default", id: gatewayResolvedKey },
+          },
+          skills: {
+            entries: {
               elevenlabs: {
                 apiKey: { source: "env", provider: "default", id: locallyRecoveredKey },
               },
@@ -481,14 +488,14 @@ describe("resolveCommandSecretRefsViaGateway", () => {
           },
         } as PlayerOneConfig,
         commandName: "message send",
-        targetIds: new Set(["talk.apiKey", "talk.providers.*.apiKey"]),
+        targetIds: new Set(["cron.webhookToken", "skills.entries.*.apiKey"]),
       });
 
-      expect(result.resolvedConfig.talk?.apiKey).toBe("resolved-by-gateway");
-      expect(result.resolvedConfig.talk?.providers?.elevenlabs?.apiKey).toBe("recovered-locally");
+      expect(result.resolvedConfig.cron?.webhookToken).toBe("resolved-by-gateway");
+      expect(result.resolvedConfig.skills?.entries?.elevenlabs?.apiKey).toBe("recovered-locally");
       expect(result.hadUnresolvedTargets).toBe(false);
-      expect(result.targetStatesByPath["talk.apiKey"]).toBe("resolved_gateway");
-      expect(result.targetStatesByPath["talk.providers.elevenlabs.apiKey"]).toBe("resolved_local");
+      expect(result.targetStatesByPath["cron.webhookToken"]).toBe("resolved_gateway");
+      expect(result.targetStatesByPath["skills.entries.elevenlabs.apiKey"]).toBe("resolved_local");
     } finally {
       if (priorGatewayResolvedValue === undefined) {
         delete process.env[gatewayResolvedKey];
@@ -515,8 +522,8 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     try {
       const result = await resolveCommandSecretRefsViaGateway({
         config: {
-          talk: {
-            apiKey: { source: "env", provider: "default", id: talkEnvKey },
+          cron: {
+            webhookToken: { source: "env", provider: "default", id: talkEnvKey },
           },
           gateway: {
             auth: {
@@ -525,13 +532,13 @@ describe("resolveCommandSecretRefsViaGateway", () => {
           },
         } as PlayerOneConfig,
         commandName: "status",
-        targetIds: new Set(["talk.apiKey"]),
+        targetIds: new Set(["cron.webhookToken"]),
         mode: "read_only_status",
       });
 
-      expect(result.resolvedConfig.talk?.apiKey).toBe("target-only");
+      expect(result.resolvedConfig.cron?.webhookToken).toBe("target-only");
       expect(result.hadUnresolvedTargets).toBe(false);
-      expect(result.targetStatesByPath["talk.apiKey"]).toBe("resolved_local");
+      expect(result.targetStatesByPath["cron.webhookToken"]).toBe("resolved_local");
     } finally {
       if (priorTalkValue === undefined) {
         delete process.env[talkEnvKey];
@@ -555,18 +562,18 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     try {
       const result = await resolveCommandSecretRefsViaGateway({
         config: {
-          talk: {
-            apiKey: { source: "env", provider: "default", id: envKey },
+          cron: {
+            webhookToken: { source: "env", provider: "default", id: envKey },
           },
         } as PlayerOneConfig,
         commandName: "channels resolve",
-        targetIds: new Set(["talk.apiKey"]),
+        targetIds: new Set(["cron.webhookToken"]),
         mode: "read_only_operational",
       });
 
-      expect(result.resolvedConfig.talk?.apiKey).toBeUndefined();
+      expect(result.resolvedConfig.cron?.webhookToken).toBeUndefined();
       expect(result.hadUnresolvedTargets).toBe(true);
-      expect(result.targetStatesByPath["talk.apiKey"]).toBe("unresolved");
+      expect(result.targetStatesByPath["cron.webhookToken"]).toBe("unresolved");
       expect(result.diagnostics.some((entry) => entry.includes("attempted local command-secret resolution"))).toBe(
         true,
       );

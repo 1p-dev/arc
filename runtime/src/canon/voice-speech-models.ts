@@ -62,8 +62,9 @@ export const HOUSE_SPEECH_VOICES: Readonly<Record<string, string>> = {
 
 /**
  * The providers a live call can listen and speak with: the ones the voice-bot
- * and the voice credential store support. Their `speech`, `transcription` and
- * `realtime` rows are the ones a call, `audio_say` and the Voice page use.
+ * can build. Each speaks and listens on its provider's connection
+ * (voice/connection.ts). Their `speech`, `transcription` and `realtime` rows
+ * are the ones a call, `audio_say` and the Voice page use.
  */
 export const VOICE_CALL_PROVIDERS: readonly string[] = ["elevenlabs", "openai"];
 

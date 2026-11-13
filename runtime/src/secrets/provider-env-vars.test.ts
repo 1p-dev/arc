@@ -106,4 +106,22 @@ describe("provider env vars", () => {
     }
     expect(listKnownSecretEnvVarNames()).toEqual(expect.arrayContaining(["PLAYER_ONE_LIVE_GROQ_KEY"]));
   });
+
+  it("keeps ElevenLabs' environment keys on the scrub lists, and never as a provider's key", () => {
+    // ElevenLabs speaks, listens and transcribes on its provider's connection
+    // (one-provider-connection, phase 6). A host may carry either spelling, and a
+    // child process must not inherit it.
+    for (const name of ["ELEVENLABS_API_KEY", "XI_API_KEY"]) {
+      expect(listKnownSecretEnvVarNames()).toContain(name);
+      expect(listKnownProviderAuthEnvVarNames()).toContain(name);
+    }
+    expect(getProviderEnvVars("elevenlabs")).toEqual([]);
+    // Its rotation names stay scrubbed as they were while ElevenLabs was a candidate.
+    const env = { ELEVENLABS_API_KEYS: "a,b", ELEVENLABS_API_KEY_2: "c" };
+    for (const name of ["ELEVENLABS_API_KEYS", "ELEVENLABS_API_KEY_2"]) {
+      expect(listKnownSecretEnvVarNames(env)).toContain(name);
+      expect(listKnownProviderAuthEnvVarNames(env)).toContain(name);
+    }
+    expect(listKnownSecretEnvVarNames()).toEqual(expect.arrayContaining(["PLAYER_ONE_LIVE_ELEVENLABS_KEY"]));
+  });
 });

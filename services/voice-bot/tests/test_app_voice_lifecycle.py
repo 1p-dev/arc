@@ -91,16 +91,12 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
         app_module._pending_session_expiry_tasks.clear()
 
     async def test_missing_provider_key_returns_422_before_gateway_start(self):
+        # The call carries no key: the voice-bot has none of its own to fall back to.
         providerless_config = replace(
             app_module.config,
             runtime=replace(
                 app_module.config.runtime,
                 boot_mode="live",
-            ),
-            providers=replace(
-                app_module.config.providers,
-                stt_api_key=None,
-                tts_api_key=None,
             ),
         )
         start_gateway = AsyncMock()
@@ -128,7 +124,7 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
             await app_module.start_session(request)
 
         self.assertEqual(raised.exception.status_code, 422)
-        self.assertIn("Voice settings", raised.exception.detail)
+        self.assertIn("Providers page", raised.exception.detail)
         start_gateway.assert_not_awaited()
         self.assertEqual(app_module.active_sessions, {})
 

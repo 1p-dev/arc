@@ -6,12 +6,13 @@ import {
 } from "../channels/operator/registry.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { retiredVoiceKeyStoreProviders } from "../voice/retired-key-store.js";
 import {
+  choiceFindings,
   decideProviderReadd,
   EMPTY_READD_RECORD,
   type ReaddFinding,
   type RetiredSetting,
-  savedChoiceFindings,
 } from "./provider-readd-check.js";
 import { type ReaddRecordStore, readdRecordStore } from "./provider-readd-record.js";
 import { modelPurposesPayload } from "./server-methods/model-purposes.js";
@@ -39,6 +40,8 @@ export const PROVIDER_READD_SKILL = "providers-readd";
 export type ProviderReaddDeps = ReaddRecordStore & {
   /** `models.purposes`, as the admin model pages read it. */
   purposes: () => ReturnType<typeof modelPurposesPayload>;
+  /** The voice providers the retired voice key store held a key for (names only). Absent: none. */
+  voiceKeyStoreProviders?: () => string[];
   isPending: (requestId: string) => boolean;
   notify: (params: NotifyOpenChatParams) => Promise<{ requestId: string }>;
   cancel: (dedupeKey: string, reason: string) => Promise<void>;
@@ -50,6 +53,7 @@ function productionDeps(): ProviderReaddDeps {
   return {
     ...readdRecordStore(),
     purposes: () => modelPurposesPayload(),
+    voiceKeyStoreProviders: () => retiredVoiceKeyStoreProviders(),
     isPending: (requestId) => getOperatorRequest(requestId)?.status === "pending",
     notify: (params) => notifyOpenChat(params),
     cancel: async (dedupeKey, reason) => {
@@ -93,7 +97,7 @@ export async function runProviderReaddCheck(
     const decision = decideProviderReadd({
       record,
       noticePending,
-      choices: savedChoiceFindings(deps.purposes()),
+      choices: choiceFindings(deps.purposes(), deps.voiceKeyStoreProviders?.() ?? []),
       retiredNow: params.retiredAtLoad,
     });
     if (decision.action === "clear") {

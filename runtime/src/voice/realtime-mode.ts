@@ -5,8 +5,8 @@
  * call is faster than the chained path (transcription, this agent's own model,
  * speech), but it is not the agent's usual model and has no tools. It is a
  * per-agent choice, off unless the operator turns it on (`realtimeMode` in the
- * agent's voice config), and it takes effect only while an OpenAI voice key is
- * connected; otherwise the call runs the ordinary way.
+ * agent's voice config), and it takes effect only while OpenAI's connection
+ * can serve voice (voice/connection.ts); otherwise the call runs the ordinary way.
  *
  * The gateway decides the mode here when it prepares a call and stores it on
  * the live session, where the voice-bot reads it. The browser does not choose
@@ -45,12 +45,12 @@ export const REALTIME_INSTRUCTIONS_MAX_CHARS = 16_000;
 const ROLE_MAX_CHARS = 4_000;
 const NOTES_MAX_CHARS = 6_000;
 
-/** Whether this agent's calls run on OpenAI Realtime: its switch is on and OpenAI is connected for voice. */
+/** Whether this agent's calls run on OpenAI Realtime: its switch is on and OpenAI's connection can serve voice. */
 export function realtimeVoiceEnabled(
   agentVoice: AgentVoiceConfig | null | undefined,
-  credentials: ReadonlyArray<{ provider: string }>,
+  connectedProviders: readonly string[],
 ): boolean {
-  return agentVoice?.realtimeMode === true && credentials.some((credential) => credential.provider === "openai");
+  return agentVoice?.realtimeMode === true && connectedProviders.includes("openai");
 }
 
 /**
@@ -177,9 +177,10 @@ export async function resolveRealtimeVoiceSession(params: {
   agentId: string;
   sessionKey?: string;
   agentVoice: AgentVoiceConfig | null | undefined;
-  credentials: ReadonlyArray<{ provider: string }>;
+  /** The voice providers whose connection can serve voice now (voice/connection.ts). */
+  connectedProviders: readonly string[];
 }): Promise<RealtimeVoiceSession | undefined> {
-  if (!realtimeVoiceEnabled(params.agentVoice, params.credentials)) {
+  if (!realtimeVoiceEnabled(params.agentVoice, params.connectedProviders)) {
     return undefined;
   }
   const model = defaultVoiceModelFor(loadConfig(), "realtimeVoice", "openai");

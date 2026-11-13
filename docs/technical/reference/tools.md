@@ -231,7 +231,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `tools_search` | Search the live tool catalogue for tools you can load. | deferred | - | coordinator, main, worker | - |
 | `ui_show` | Show the person a card in the chat: what you found (places, stays, products, a comparison), choices, a form, a plan, progress. | deferred | `teammates` | coordinator, main, sandbox, support, worker | floor |
 | `ui_update` | Change a card you showed earlier, in place: patch the data its components bind, close one that waits for an answer, or reset it for another answer. | deferred | `teammates` | coordinator, main, worker | - |
-| `voice_setup` | Link securely captured voice credentials, list provider voices, inspect a voice or the ElevenLabs account, and set per-agent voice defaults, including the narration model audio_say uses for expressive delivery. | deferred | `voice` | main, worker | - |
+| `voice_setup` | List a voice provider's voices, inspect a voice or the ElevenLabs account, and set per-agent voice defaults, including the narration model audio_say uses for expressive delivery. It takes no key: voice runs on the provider's connection. | deferred | `voice` | main, worker | - |
 | `web_fetch` | Fetch and extract readable content from a URL | core | `web` | coordinator, main, worker | - |
 | `web_search` | Search the web | core | `web` | coordinator, main, worker | - |
 | `webhook` | Create, list, and revoke persistent inbound webhook endpoints | core | - | main, worker | - |

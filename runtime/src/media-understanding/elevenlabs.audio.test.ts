@@ -4,7 +4,7 @@
  * `model_id`, `language_code` and the file, the key in `xi-api-key`, `{ text }`
  * back, and each documented refusal read as the recording chain must read it.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { resolveFailoverReasonFromError } from "../agents/failover-error.js";
 import { withFetchPreconnect } from "../test-utils/fetch-mock.js";
@@ -12,6 +12,19 @@ import { createRequestCaptureJsonFetch, installPinnedHostnameTestHooks } from ".
 import { elevenLabsMediaUnderstandingProvider, transcribeElevenLabsAudio } from "./elevenlabs-provider.js";
 import { isExhaustedAccountFailure } from "./recording-transcriber.js";
 import type { AudioTranscriptionRequest } from "./types.js";
+
+// The real request helper, watched: what the transcriber allows it to reach.
+const { posted } = vi.hoisted(() => ({ posted: [] as Array<{ allowPrivateNetwork?: boolean }> }));
+vi.mock("./shared.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./shared.js")>();
+  return {
+    ...actual,
+    postTranscriptionRequest: (params: Parameters<typeof actual.postTranscriptionRequest>[0]) => {
+      posted.push({ allowPrivateNetwork: params.allowPrivateNetwork });
+      return actual.postTranscriptionRequest(params);
+    },
+  };
+});
 
 installPinnedHostnameTestHooks();
 
@@ -95,10 +108,21 @@ describe("transcribeElevenLabsAudio: the request", () => {
     expect(formOf(without.getRequest().init).get("language_code")).toBeNull();
   });
 
-  it("goes to the host a voice key was stored with, a host root as the voice tools use it", async () => {
+  it("goes to the connection's endpoint, a host root as the voice tools use it", async () => {
     const { fetchFn, getRequest } = createRequestCaptureJsonFetch({ text: "ok" });
     await transcribeElevenLabsAudio(request(fetchFn, { baseUrl: "https://api.eu.residency.elevenlabs.io/" }));
     expect(getRequest().url).toBe("https://api.eu.residency.elevenlabs.io/v1/speech-to-text");
+  });
+
+  it("reaches a private network only on an endpoint of the connection's own, never on ElevenLabs' public host", async () => {
+    // Before phase 6 any endpoint allowed one, and the connection now always gives one.
+    posted.length = 0;
+    const { fetchFn } = createRequestCaptureJsonFetch({ text: "ok" });
+    await transcribeElevenLabsAudio(request(fetchFn, { baseUrl: "https://api.elevenlabs.io" }));
+    await transcribeElevenLabsAudio(request(fetchFn, { baseUrl: "https://api.elevenlabs.io/" }));
+    await transcribeElevenLabsAudio(request(fetchFn));
+    await transcribeElevenLabsAudio(request(fetchFn, { baseUrl: "https://api.eu.residency.elevenlabs.io" }));
+    expect(posted.map((call) => call.allowPrivateNetwork)).toEqual([false, false, false, true]);
   });
 });
 
@@ -176,12 +200,10 @@ describe("transcribeElevenLabsAudio: failures, as the recording chain reads them
 });
 
 describe("elevenLabsMediaUnderstandingProvider", () => {
-  it("transcribes audio on its voice key, and describes nothing", () => {
-    expect(elevenLabsMediaUnderstandingProvider).toMatchObject({
-      id: "elevenlabs",
-      capabilities: ["audio"],
-      transcribesOnVoiceKey: true,
-    });
+  it("transcribes audio, on ElevenLabs' connection like every transcriber, and describes nothing", () => {
+    expect(elevenLabsMediaUnderstandingProvider).toMatchObject({ id: "elevenlabs", capabilities: ["audio"] });
+    // The voice key store and its fallback were retired (one-provider-connection, phase 6).
+    expect(elevenLabsMediaUnderstandingProvider).not.toHaveProperty("transcribesOnVoiceKey");
     expect(elevenLabsMediaUnderstandingProvider.describeImage).toBeUndefined();
   });
 });

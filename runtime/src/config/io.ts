@@ -51,7 +51,6 @@ import {
   applyModelDefaults,
   applySessionDefaults,
   applyTalkConfigNormalization,
-  applyTalkApiKey,
 } from "./defaults.js";
 import { restoreEnvVarRefs } from "./env-preserve.js";
 import { type EnvSubstitutionWarning, containsEnvVarReference, resolveConfigEnvVars } from "./env-substitution.js";
@@ -1324,13 +1323,14 @@ function finalizeSnapshotConfig(validatedConfig: PlayerOneConfig): PlayerOneConf
   // entries fromHook=false), while loadConfig() on the same file said
   // "safeguard".
   const snapshotConfig = normalizeConfigPaths(
-    applyTalkApiKey(
-      applyTalkConfigNormalization(
-        applyModelDefaults(
-          applyCompactionDefaults(
-            applySentryDefaults(
-              applyAgentDefaults(applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validatedConfig)))),
-            ),
+    // Talk takes no key of its own: it speaks on the provider's connection
+    // (one-provider-connection, phase 6), so nothing reads ELEVENLABS_API_KEY
+    // or the shell's profile files into it any more.
+    applyTalkConfigNormalization(
+      applyModelDefaults(
+        applyCompactionDefaults(
+          applySentryDefaults(
+            applyAgentDefaults(applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validatedConfig)))),
           ),
         ),
       ),
@@ -1614,12 +1614,10 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     const exists = deps.fs.existsSync(configPath);
     if (!exists) {
       const hash = hashConfigRaw(null);
-      const config = applyTalkApiKey(
-        applyTalkConfigNormalization(
-          applyModelDefaults(
-            applyCompactionDefaults(
-              applySentryDefaults(applyAgentDefaults(applySessionDefaults(applyMessageDefaults({})))),
-            ),
+      const config = applyTalkConfigNormalization(
+        applyModelDefaults(
+          applyCompactionDefaults(
+            applySentryDefaults(applyAgentDefaults(applySessionDefaults(applyMessageDefaults({})))),
           ),
         ),
       );

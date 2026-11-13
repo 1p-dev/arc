@@ -6,7 +6,7 @@ import { WebSocketVoiceClient } from "@/components/voice/wsClient";
 import { Link } from "react-router-dom";
 import { VoiceDebug, VoiceLiveState } from "@/components/voice/VoiceCallState";
 import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
-import { VoiceCredentialSetup } from "@/components/voice/VoiceCredentialSetup";
+import { VoiceConnectSetup } from "@/components/voice/VoiceConnectSetup";
 import { VoiceGroup, VoiceReadout, VoiceSection } from "@/components/voice/VoiceSection";
 import { VoiceTranscript, type TranscriptEntry } from "@/components/voice/VoiceTranscript";
 import { Badge } from "@/components/ui/badge";
@@ -22,7 +22,7 @@ import {
   type VoiceModelCatalogue,
 } from "@/gateway/voiceGatewayApi";
 import { takesAccountVoices, voiceProviderLabel } from "@/lib/voice-providers";
-import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
+import { useVoiceConnections } from "@/hooks/useVoiceConnections";
 import { endVoiceBotSession, getVoiceBotCall, startPreparedVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import { type VoiceCallStatusResponse, type VoiceStartRequest, type VoiceStartResponse } from "@/gateway/voiceApi";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
@@ -103,13 +103,11 @@ function normaliseForm(form: VoiceSettings): VoiceStartRequest {
     sttProvider: form.sttProvider.trim(),
     sttModel: form.sttModel.trim(),
     sttLanguage: form.sttLanguage.trim(),
-    sttCredentialId: form.sttCredentialId?.trim() || undefined,
     ttsProvider: form.ttsProvider.trim(),
     ttsModel: form.ttsModel.trim(),
     ttsVoiceId: form.ttsVoiceId?.trim() || undefined,
     ttsInstructions: form.ttsInstructions?.trim() || undefined,
     ttsSpeed: form.ttsSpeed !== 1.0 ? form.ttsSpeed : undefined,
-    ttsCredentialId: form.ttsCredentialId?.trim() || undefined,
   };
 }
 
@@ -203,23 +201,14 @@ export default function VoicePage() {
   const { status: gatewayStatus } = useGatewayStatus();
   const { settings: form, update } = useVoiceSettings();
   const voiceModels = useVoiceModels();
+  // The voice providers' connections (Settings, Providers): voice keeps no key of its own.
   const {
-    api: voiceCredentialsApi,
-    credentials,
-    loading: credentialsLoading,
-    error: credentialsError,
-    refresh: refreshCredentials,
+    connections,
+    connected,
+    loading: connectionsLoading,
+    error: connectionsError,
     ready,
-  } = useVoiceCredentials();
-  // Clear stale credential references that no longer exist on the backend.
-  useEffect(() => {
-    if (credentialsLoading || !ready) return;
-    const ids = new Set(credentials.map((c) => c.credentialId));
-    const patch: Partial<VoiceSettings> = {};
-    if (form.sttCredentialId && !ids.has(form.sttCredentialId)) patch.sttCredentialId = "";
-    if (form.ttsCredentialId && !ids.has(form.ttsCredentialId)) patch.ttsCredentialId = "";
-    if (Object.keys(patch).length > 0) update(patch);
-  }, [credentials, credentialsLoading, ready, form.sttCredentialId, form.ttsCredentialId, update]);
+  } = useVoiceConnections();
 
   const [transportState, setTransportState] = useState<"disconnected" | "connecting" | "connected">("disconnected");
   const [busy, setBusy] = useState(false);
@@ -595,11 +584,8 @@ export default function VoicePage() {
             </>
           )}
         >
-          {!credentialsLoading && credentials.length === 0 && ready ? (
-            <VoiceCredentialSetup
-              api={voiceCredentialsApi}
-              onSaved={async () => { await refreshCredentials(); }}
-            />
+          {!connectionsLoading && connected.length === 0 && ready ? (
+            <VoiceConnectSetup connections={connections} />
           ) : null}
 
           <VoiceConfigurationForm
@@ -612,14 +598,17 @@ export default function VoicePage() {
               rows={[
                 { label: "Runtime status", value: gatewayStatus },
                 { label: "Voice transport", value: voiceBotUrlRef.current ?? "not set", mono: true },
-                { label: "Stored credentials", value: credentialsLoading ? "loading..." : credentials.length },
+                {
+                  label: "Connected voice providers",
+                  value: connectionsLoading ? "loading..." : connected.map(voiceProviderLabel).join(", ") || "none",
+                },
               ]}
             />
           </VoiceGroup>
 
-          {credentialsError ? (
+          {connectionsError ? (
             <Notice tone="danger" accent>
-              <NoticeText>{credentialsError}</NoticeText>
+              <NoticeText>{connectionsError}</NoticeText>
             </Notice>
           ) : null}
 

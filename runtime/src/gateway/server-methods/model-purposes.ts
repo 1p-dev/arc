@@ -6,7 +6,6 @@ import { providerAccessStatus } from "../../agents/providers/provider-access.js"
 import { getProvider } from "../../agents/providers/store.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
-import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { type ModelKind, type SpeechRow, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
@@ -37,7 +36,6 @@ import { listManagedInfrastructureProviders } from "../../media-understanding/re
 import { resolveModelEntries } from "../../media-understanding/resolve.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import { embeddingCatalogueProvider, MEMORY_REMOTE_EMBEDDING_PROVIDERS } from "../../memory/embedding-catalogue.js";
-import { listVoiceCredentials } from "../../voice/credentials.js";
 import { listWebSearchProviders, resolveWebSearchProviderId } from "../../web-search/runtime.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -106,8 +104,6 @@ export type PurposeRow = {
 export type PurposeUnusableReason =
   /** No account for the provider at all. */
   | "not-connected"
-  /** The provider is connected, but this use reads a key of its own (a voice key, until voice runs on the connection). */
-  | "no-key"
   /** The operator switched the provider, or every account it has, off on the Providers page, and this use honours that. */
   | "switched-off"
   /** Connected, but none of its accounts can serve right now (cooling down or failed). */
@@ -144,9 +140,9 @@ export type PurposeProvider = {
   /**
    * The kind of account this use runs on here: "api", "subscription" or
    * "included" (canon/account-kind.ts), the word the list shows beside the
-   * provider. A use that reads a key of its own (a live call's voice key, a
-   * web-search key) runs on that key, an API key; any other on the provider's
-   * own accounts. Absent for a provider the catalogue has no file for.
+   * provider. Voice runs on the provider's API-key account (the seam serves
+   * no sign-in); any other use on the provider's own accounts. Absent for a
+   * provider the catalogue has no file for.
    */
   accountKind?: AccountKind;
 };
@@ -171,7 +167,6 @@ export type ModelPurposesDeps = {
   cfg: PlayerOneConfig;
   hasProviderAuth: (provider: string) => boolean;
   isSwitchedOff: (provider: string) => boolean;
-  voiceKeyProviders: () => ReadonlySet<string>;
   mediaProviders: () => MediaUnderstandingProvider[];
   /** Providers holding a key the platform supplies: Player One Provider, when this instance has it. */
   platformProviders: () => readonly string[];
@@ -209,13 +204,6 @@ function productionDeps(): ModelPurposesDeps {
       } catch {
         // No providers store (embedded and test contexts): no operator override.
         return false;
-      }
-    },
-    voiceKeyProviders: () => {
-      try {
-        return new Set(listVoiceCredentials(resolvePlayerOneStateDir()).map((credential) => credential.provider));
-      } catch {
-        return new Set();
       }
     },
     mediaProviders: () => [...buildMediaUnderstandingRegistry().values()],
@@ -410,15 +398,15 @@ function withCurrent(purpose: ModelPurpose, provider: PurposeProvider, saved: st
   return saved ? { ...provider, current: currentFor(purpose, provider.provider, provider.rows, saved) } : provider;
 }
 
-/** A key a use reads of its own (a voice key, a web-search key): an API key, whatever the provider's chat accounts are. */
-const OWN_KEY = { type: "api_key" } as const;
+/** What a use on the provider access seam runs on: an API-key account, whatever the provider's chat accounts are. */
+const API_KEY_ACCOUNT = { type: "api_key" } as const;
 
 export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps()): ModelPurposesPayload {
   const { cfg } = deps;
   // The kind each list shows beside a provider: its own accounts' for a use
   // that runs on them, an API key's for one that reads a key of its own.
   const accountsKind = (provider: string) => kindField(deps.accountKind?.(provider));
-  const ownKeyKind = (provider: string) => kindField(accountKindForCredential(provider, OWN_KEY));
+  const apiKeyKind = (provider: string) => kindField(accountKindForCredential(provider, API_KEY_ACCOUNT));
   const accountFor = (provider: string) =>
     deps.hasProviderAuth(provider) ? { usable: true } : { usable: false, reason: "not-connected" as const };
   const media = deps.mediaProviders();
@@ -475,19 +463,6 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const transcribers = mediaWith((provider) => typeof provider.transcribeAudio === "function")
     .filter((provider) => !isVoiceOnlyProvider(provider) || isPlatform(provider))
     .toSorted((a, b) => Number(isPlatform(b)) - Number(isPlatform(a)));
-  const voiceKeys = deps.voiceKeyProviders();
-  // A provider not connected whose transcriber runs on its voice key (ElevenLabs,
-  // voice/transcription-key.ts) is served by that key, an API key, as the media
-  // runner's fallback reads it (provider-connection.ts) until phase 6.
-  const onVoiceKey = (provider: string) => {
-    const access = deps.connectionAccess(provider);
-    return (
-      !access.usable &&
-      access.reason === "not-connected" &&
-      mediaRegistry.get(provider)?.transcribesOnVoiceKey === true &&
-      voiceKeys.has(provider)
-    );
-  };
   const fileAnswer = (purpose: "transcription" | "audio-description"): PurposeAnswer => ({
     providers: transcribers
       .map((provider) =>
@@ -495,10 +470,8 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         // is the fact that makes it included, so its label reads "Included" through AccountKindLabel.
         isPlatform(provider)
           ? entry(purpose, provider, { usable: true }, { label: PLAYER_ONE_VOICE_DISPLAY_NAME, ...platformKind })
-          : onVoiceKey(provider)
-            ? entry(purpose, provider, { usable: true }, ownKeyKind(provider))
-            : // A transcription call takes its key from the connection (media-understanding/provider-connection.ts).
-              entry(purpose, provider, deps.connectionAccess(provider), accountsKind(provider)),
+          : // A transcription call takes its key from the connection (media-understanding/provider-connection.ts).
+            entry(purpose, provider, deps.connectionAccess(provider), accountsKind(provider)),
       )
       .filter((provider) => provider.rows.length > 0)
       .map((provider) => {
@@ -514,20 +487,13 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     ...(audioEntries.length > 0 && !single ? { custom: true as const } : {}),
   });
 
-  // Voice: the providers a live call uses, with their own voice key.
+  // Voice: the providers a live call uses. A call, audio_say and spoken
+  // replies take the key from the connection (voice/connection.ts), on an
+  // API-key account, so the seam's answer is the list's.
   const voiceAnswer = (purpose: VoicePurpose): PurposeAnswer => ({
     providers: deps
       .voiceProviders()
-      .map((provider) =>
-        entry(
-          purpose,
-          provider,
-          voiceKeys.has(provider)
-            ? { usable: true }
-            : { usable: false, reason: deps.hasProviderAuth(provider) ? "no-key" : "not-connected" },
-          ownKeyKind(provider),
-        ),
-      )
+      .map((provider) => entry(purpose, provider, deps.connectionAccess(provider), apiKeyKind(provider)))
       .filter((provider) => provider.rows.length > 0)
       .map((provider) => {
         // The installation's pick for this provider (agents.defaults.voiceModels).

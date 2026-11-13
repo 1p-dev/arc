@@ -97,7 +97,7 @@ beforeEach(() => {
           rows: [{ id: "am-speech-fast", name: "Fixture AM Speech Fast" }],
           default: "am-speech-fast",
           usable: false,
-          reason: "no-key",
+          reason: "needs-api-key",
         },
       ],
     },
@@ -155,7 +155,7 @@ describe("models list by kind", () => {
       "l8-speech (Fixture Speech) · $1/1M characters · 3 voices (1 female) · default current",
     );
     expect(other).toMatchObject({ provider: OTHER_VOICE, usable: false });
-    expect(other?.why).toContain("a key of its own");
+    expect(other?.why).toContain("needs an API key on the same provider");
     expect(String(result.legend)).toContain("current = what this instance uses");
   });
 

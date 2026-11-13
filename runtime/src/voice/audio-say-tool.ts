@@ -7,8 +7,10 @@
  * in a voice quote under the player (#78); the agent's reply text is only what
  * it adds, and it never predicts a media tag before the tool has finished.
  *
- * Provider selection is open: whichever credential is configured wins. Explicit
- * provider arg > agent voice-config ttsProvider > first available credential.
+ * Provider selection: an explicit provider arg (it must be connected) > agent
+ * voice-config ttsProvider > the first voice provider whose connection can
+ * serve. The key and endpoint are the provider's connection's, through the
+ * provider access seam (voice/connection.ts), and nothing else.
  * Voice selection mirrors voice calls: explicit voiceId > agent voice-config
  * ttsVoiceId > provider's house voice.
  * Model selection: explicit model id > `model: "narration"` (agent
@@ -24,8 +26,9 @@
  * sets no stability. Anything unset keeps the voice's stored setting, and the
  * result echoes exactly what was sent so an approved read can be repeated.
  *
- * On no credential the tool returns a structured error the agent can react to
- * (prompt the operator for a key, save it via voice_setup, retry).
+ * With no voice provider connected the tool returns a structured error with the
+ * seam's reason, which the agent turns into "connect OpenAI or ElevenLabs on
+ * the Providers page".
  */
 
 import * as path from "node:path";
@@ -47,7 +50,12 @@ import { workspaceFileUrl, workspaceMarkdownLink } from "../workspaces/media-ref
 import { revalidateWorkspaceCommit } from "../workspaces/tools/shared.js";
 import { AUDIO_SAY_TOOL_NAME } from "./audio-say-spoken.js";
 import { getAgentVoiceConfig } from "./config.js";
-import { listVoiceCredentials, resolveVoiceCredentials } from "./credentials.js";
+import {
+  connectedVoiceProviders,
+  resolveVoiceConnection,
+  VoiceConnectionError,
+  voiceConnectionStatus,
+} from "./connection.js";
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
 import { defaultVoiceModelFor } from "./voice-models.js";
 
@@ -114,7 +122,7 @@ const AudioSayInput = {
       type: "string",
       enum: ["elevenlabs", "openai"],
       description:
-        "Optional provider override. Default: agent voice-config ttsProvider, else whichever provider has a credential configured.",
+        "Optional provider override; it must be connected. Default: agent voice-config ttsProvider, else the first connected voice provider.",
     },
     model: {
       type: "string",
@@ -366,7 +374,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
     name: AUDIO_SAY_TOOL_NAME,
     label: "Speak Inline",
     description:
-      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success the chat shows the spoken words in a voice quote under the player; reply text is only for anything you add. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). The tool detects configured ElevenLabs or OpenAI credentials. On `error: no_credential`, collect the key with a secret field in a `form` card, pass its native `credentialRef` to `voice_setup save_credential`, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
+      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success the chat shows the spoken words in a voice quote under the player; reply text is only for anything you add. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). It speaks on the ElevenLabs or OpenAI connection made on the Providers page. On `error: provider_not_connected`, tell the operator what its message says (connect the provider on the Providers page, or add an API key to it), or connect it with the providers tool, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
     parameters: AudioSayInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const text = typeof params.text === "string" ? params.text.trim() : "";
@@ -409,49 +417,49 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         return fail("workspace_access_denied", (error as Error).message);
       }
 
-      // Enumerate available credentials. Empty list -> no provider configured.
-      const credentials = listVoiceCredentials();
-      const availableProviders = Array.from(new Set(credentials.map((c) => c.provider))).filter(
-        (p): p is SupportedProvider => (SUPPORTED as string[]).includes(p),
+      // The voice providers whose connection can serve now.
+      const availableProviders = connectedVoiceProviders().filter((p): p is SupportedProvider =>
+        (SUPPORTED as string[]).includes(p),
       );
-
+      // A provider the call names must be connected: never a silent switch to another.
+      const explicit = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
+      const explicitStatus =
+        explicit && (SUPPORTED as string[]).includes(explicit) ? voiceConnectionStatus(explicit) : undefined;
+      if (explicitStatus && !explicitStatus.connected) {
+        return fail("provider_not_connected", explicitStatus.message, {
+          provider: explicit,
+          reason: explicitStatus.reason,
+        });
+      }
       if (availableProviders.length === 0) {
         return fail(
-          "no_credential",
-          "No TTS provider credential configured. Collect an ElevenLabs or OpenAI API key with a secret field in a form card (ui_show), then save its native reference with voice_setup({ action: 'save_credential', provider, credentialRef }) and retry.",
-          {
-            supportedProviders: SUPPORTED,
-            recommended: "elevenlabs",
-            keyUrls: {
-              elevenlabs: "https://elevenlabs.io/app/settings/api-keys",
-              openai: "https://platform.openai.com/api-keys",
-            },
-          },
+          "provider_not_connected",
+          "No voice provider is connected. Ask the operator to connect ElevenLabs or OpenAI on the Providers page (Settings, Providers), or connect one with the providers tool, then retry.",
+          { supportedProviders: SUPPORTED, recommended: "elevenlabs" },
         );
       }
 
-      // Provider selection: explicit > agent voice-config > first available.
+      // Provider selection: explicit > agent voice-config > first connected.
       const agentVoice = getAgentVoiceConfig(agentId);
-      const provider = pickProvider(params.provider as string | undefined, agentVoice?.ttsProvider, availableProviders);
+      const provider = pickProvider(explicit || undefined, agentVoice?.ttsProvider, availableProviders);
       if (!provider) {
-        return fail("no_supported_provider", "Configured credentials are not for a supported TTS provider.", {
+        return fail("no_supported_provider", "No connected voice provider can render speech.", {
           supportedProviders: SUPPORTED,
-          configuredProviders: Array.from(new Set(credentials.map((c) => c.provider))),
         });
       }
 
-      // Resolve API key for the chosen provider.
-      let apiKey: string | undefined;
+      // The key and endpoint from the provider's connection.
+      let apiKey: string;
       let baseUrl: string | undefined;
       try {
-        const resolved = await resolveVoiceCredentials({ ttsProvider: provider });
-        apiKey = resolved.ttsApiKey;
-        baseUrl = resolved.ttsBaseUrl;
+        const connection = await resolveVoiceConnection(provider);
+        apiKey = connection.apiKey; // secret-scan-ok: the connection's key passed on, no literal
+        baseUrl = connection.baseUrl;
       } catch (error) {
-        return fail("credential_resolve_failed", (error as Error).message);
-      }
-      if (!apiKey) {
-        return fail("no_credential", `No ${provider} credential available.`, { supportedProviders: SUPPORTED });
+        if (error instanceof VoiceConnectionError) {
+          return fail("provider_not_connected", error.message, { provider, reason: error.reason });
+        }
+        return fail("connection_failed", (error as Error).message);
       }
 
       // Voice + model selection. A stored value is provider-specific, so it

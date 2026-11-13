@@ -6,8 +6,19 @@ import type { VoiceCallProvider } from "./providers/base.js";
 import type { CallRecord, NormalizedEvent } from "./types.js";
 import { VoiceCallWebhookServer } from "./webhook.js";
 
-const { generateVoiceResponseMock } = vi.hoisted(() => ({ generateVoiceResponseMock: vi.fn() }));
+const { generateVoiceResponseMock, openaiAccess, openaiEndpoint } = vi.hoisted(() => ({
+  generateVoiceResponseMock: vi.fn(),
+  openaiAccess: vi.fn(() => ({ ok: true, provider: "openai", profileId: "openai:default" })),
+  openaiEndpoint: vi.fn((): string | undefined => "https://api.openai.com/v1"),
+}));
 vi.mock("./response-generator.js", () => ({ generateVoiceResponse: generateVoiceResponseMock }));
+// OpenAI's connection, as the provider access seam answers it: streaming's
+// Realtime transcription runs on it (one-provider-connection, phase 6).
+vi.mock("player-one/plugin-sdk/provider-auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("player-one/plugin-sdk/provider-auth")>()),
+  providerAccessStatus: openaiAccess,
+  providerEndpoint: openaiEndpoint,
+}));
 
 const provider: VoiceCallProvider = {
   name: "mock",
@@ -615,7 +626,6 @@ describe("VoiceCallWebhookServer stream disconnect grace", () => {
       streaming: {
         ...createConfig().streaming,
         enabled: true,
-        openaiApiKey: "test-key",
       },
     });
     const server = new VoiceCallWebhookServer(config, manager, twilioProvider as unknown as VoiceCallProvider);
@@ -702,7 +712,6 @@ describe("VoiceCallWebhookServer barge-in suppression during initial message", (
       streaming: {
         ...createConfig().streaming,
         enabled: true,
-        openaiApiKey: "test-key",
       },
     });
     const server = new VoiceCallWebhookServer(
@@ -768,7 +777,7 @@ describe("VoiceCallWebhookServer barge-in suppression during initial message", (
     } as unknown as CallManager;
     const config = createConfig({
       provider: "twilio",
-      streaming: { ...createConfig().streaming, enabled: true, openaiApiKey: "test-key" },
+      streaming: { ...createConfig().streaming, enabled: true },
     });
     const server = new VoiceCallWebhookServer(
       config,
@@ -831,7 +840,6 @@ describe("VoiceCallWebhookServer barge-in suppression during initial message", (
       streaming: {
         ...createConfig().streaming,
         enabled: true,
-        openaiApiKey: "test-key",
       },
     });
     const server = new VoiceCallWebhookServer(
@@ -847,6 +855,41 @@ describe("VoiceCallWebhookServer barge-in suppression during initial message", (
       expect(clearTtsQueue).toHaveBeenCalledTimes(2);
     } finally {
       await server.stop();
+    }
+  });
+});
+
+describe("VoiceCallWebhookServer streaming on OpenAI's connection", () => {
+  it("sets up no stream handler while OpenAI's connection cannot serve, and says why", () => {
+    openaiAccess.mockReturnValueOnce({ ok: false, provider: "openai", reason: "not-connected" } as never);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const config = createConfig({
+        provider: "twilio",
+        streaming: { ...createConfig().streaming, enabled: true },
+      });
+      const server = new VoiceCallWebhookServer(config, {} as CallManager, provider);
+      // No handler: calls stay on the non-streaming path instead of a stream nothing hears.
+      expect(server.getMediaStreamHandler()).toBeNull();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Connect OpenAI on the Providers page"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("sets up no stream handler on a connection with an endpoint of its own, whose key the socket would carry elsewhere", () => {
+    openaiEndpoint.mockReturnValueOnce("https://gateway.example/openai/v1");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const config = createConfig({
+        provider: "twilio",
+        streaming: { ...createConfig().streaming, enabled: true },
+      });
+      const server = new VoiceCallWebhookServer(config, {} as CallManager, provider);
+      expect(server.getMediaStreamHandler()).toBeNull();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("names an endpoint of its own"));
+    } finally {
+      warn.mockRestore();
     }
   });
 });

@@ -86,11 +86,6 @@
       "label": "Enable Streaming",
       "advanced": true
     },
-    "streaming.openaiApiKey": {
-      "label": "OpenAI Realtime API Key",
-      "sensitive": true,
-      "advanced": true
-    },
     "streaming.sttModel": {
       "label": "Realtime STT Model",
       "advanced": true
@@ -112,26 +107,12 @@
       "label": "OpenAI TTS Voice",
       "advanced": true
     },
-    "tts.openai.apiKey": {
-      "label": "OpenAI API Key",
-      "sensitive": true,
-      "advanced": true
-    },
     "tts.elevenlabs.modelId": {
       "label": "ElevenLabs Model ID",
       "advanced": true
     },
     "tts.elevenlabs.voiceId": {
       "label": "ElevenLabs Voice ID",
-      "advanced": true
-    },
-    "tts.elevenlabs.apiKey": {
-      "label": "ElevenLabs API Key",
-      "sensitive": true,
-      "advanced": true
-    },
-    "tts.elevenlabs.baseUrl": {
-      "label": "ElevenLabs Base URL",
       "advanced": true
     },
     "publicUrl": {
@@ -349,9 +330,6 @@
             "type": "string",
             "enum": ["openai-realtime"]
           },
-          "openaiApiKey": {
-            "type": "string"
-          },
           "sttModel": {
             "type": "string"
           },
@@ -459,12 +437,6 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "apiKey": {
-                "type": "string"
-              },
-              "baseUrl": {
-                "type": "string"
-              },
               "voiceId": {
                 "type": "string"
               },
@@ -518,12 +490,6 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "apiKey": {
-                "type": "string"
-              },
-              "baseUrl": {
-                "type": "string"
-              },
               "model": {
                 "type": "string"
               },

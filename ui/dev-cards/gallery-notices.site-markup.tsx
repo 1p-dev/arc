@@ -610,15 +610,6 @@ export function ServerRefusalMarkup() {
   );
 }
 
-/** components/voice/VoiceCredentialSetup.tsx:147 (main :146) */
-export function VoiceCredentialErrorMarkup() {
-  return (
-    <Notice tone="danger" accent>
-      <NoticeText>ElevenLabs rejected the key: invalid API key.</NoticeText>
-    </Notice>
-  );
-}
-
 /** components/workspace/CloudFoldersDialog.tsx:659 (main :658) */
 export function StorageFullMarkup() {
   return (

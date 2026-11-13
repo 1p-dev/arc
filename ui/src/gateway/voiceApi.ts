@@ -7,13 +7,11 @@ export interface VoiceStartRequest {
   sttProvider: string;
   sttModel: string;
   sttLanguage: string;
-  sttCredentialId?: string;
   ttsProvider: string;
   ttsModel: string;
   ttsVoiceId?: string;
   ttsInstructions?: string;
   ttsSpeed?: number;
-  ttsCredentialId?: string;
 }
 
 export interface VoiceStartResponse {

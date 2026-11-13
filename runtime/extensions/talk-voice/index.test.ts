@@ -49,7 +49,6 @@ describe("talk-voice plugin", () => {
         providers: {
           microsoft: {
             voiceId: "en-US-AvaNeural",
-            apiKey: "secret-token",
           },
         },
       },
@@ -58,23 +57,16 @@ describe("talk-voice plugin", () => {
     const result = await command.handler(createCommandContext(""));
 
     expect(result).toEqual({
-      text:
-        "Talk voice status:\n" +
-        "- provider: microsoft\n" +
-        "- talk.voiceId: en-US-AvaNeural\n" +
-        "- microsoft.apiKey: secret…",
+      text: "Talk voice status:\n" + "- provider: microsoft\n" + "- talk.voiceId: en-US-AvaNeural",
     });
   });
 
-  it("lists voices from the active provider", async () => {
+  it("lists voices from the active provider, on its connection: no key or endpoint of Talk's own is passed", async () => {
     const { command, runtime } = createHarness({
       talk: {
         provider: "elevenlabs",
         providers: {
-          elevenlabs: {
-            apiKey: "sk-eleven",
-            baseUrl: "https://voices.example.test",
-          },
+          elevenlabs: { voiceId: "voice-a" },
         },
       },
     });
@@ -91,15 +83,10 @@ describe("talk-voice plugin", () => {
         talk: {
           provider: "elevenlabs",
           providers: {
-            elevenlabs: {
-              apiKey: "sk-eleven",
-              baseUrl: "https://voices.example.test",
-            },
+            elevenlabs: { voiceId: "voice-a" },
           },
         },
       },
-      apiKey: "sk-eleven",
-      baseUrl: "https://voices.example.test",
     });
     expect(result).toEqual({
       text: "ElevenLabs voices: 2\n\n" + "- Claudia · general\n" + "  id: voice-a\n\n" + "(showing first 1)",
@@ -144,9 +131,7 @@ describe("talk-voice plugin", () => {
       talk: {
         provider: "elevenlabs",
         providers: {
-          elevenlabs: {
-            apiKey: "sk-eleven",
-          },
+          elevenlabs: {},
         },
       },
     });
@@ -159,7 +144,6 @@ describe("talk-voice plugin", () => {
         provider: "elevenlabs",
         providers: {
           elevenlabs: {
-            apiKey: "sk-eleven",
             voiceId: "voice-a",
           },
         },

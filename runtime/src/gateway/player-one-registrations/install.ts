@@ -362,7 +362,7 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // (platform-tests/unit/agent-tool-reachability-inventory.test.ts).
   const tools: { registerTool: (factory: CoreToolFactory) => void } = api;
 
-  bootTimeSync("vault:reference-sources", () => registerPlayerOneVaultReferenceSources(stateDir));
+  bootTimeSync("vault:reference-sources", () => registerPlayerOneVaultReferenceSources());
   // Wire the global tagged-logger sink so tools executed via the tool
   // registry (which don't receive `api` per call) can emit structured
   // [orch]/[task-claim]/etc. log lines without threading the logger

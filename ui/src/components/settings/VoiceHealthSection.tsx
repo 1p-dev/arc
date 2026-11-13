@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, CheckCircle2, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { listVoiceCredentials } from "@/gateway/voiceGatewayApi";
+import { listVoiceConnections } from "@/gateway/voiceGatewayApi";
+import { voiceProviderLabel } from "@/lib/voice-providers";
 
 type CheckStatus = "idle" | "running" | "pass" | "fail" | "warn";
 
@@ -34,7 +35,7 @@ function makeChecks(): HealthCheck[] {
     { label: "VOICE_BOT_URL configured", status: "idle" },
     { label: "Tunnel connected", status: "idle" },
     { label: "Tunnel round-trip", status: "idle" },
-    { label: "Voice credentials", status: "idle" },
+    { label: "Voice provider connections", status: "idle" },
   ];
 }
 
@@ -153,17 +154,18 @@ export function VoiceHealthSection() {
       });
     }
 
-    // 3: Voice credentials
+    // 3: The voice providers' connections (Settings, Providers): voice keeps no key of its own.
     updateCheck(3, { status: "running" });
     try {
       const t0 = performance.now();
-      const creds = await listVoiceCredentials(gateway);
+      const connections = await listVoiceConnections(gateway);
       const ms = Math.round(performance.now() - t0);
+      const connected = connections.filter((connection) => connection.connected).map((connection) => connection.provider);
       updateCheck(3, {
-        status: creds.length > 0 ? "pass" : "warn",
-        detail: creds.length > 0
-          ? `${creds.length} credential${creds.length !== 1 ? "s" : ""} stored`
-          : "No voice credentials configured",
+        status: connected.length > 0 ? "pass" : "warn",
+        detail: connected.length > 0
+          ? `Connected: ${connected.map(voiceProviderLabel).join(", ")}`
+          : "No voice provider is connected. Connect OpenAI or ElevenLabs on the Providers page.",
         durationMs: ms,
       });
     } catch (err) {

@@ -7,12 +7,12 @@ import {
   isTtsEnabled,
   isTtsProviderConfigured,
   resolveTtsAutoMode,
-  resolveTtsApiKey,
   resolveTtsConfig,
   resolveTtsPrefsPath,
   resolveTtsProviderOrder,
   setTtsEnabled,
   setTtsProvider,
+  speechProviderConnectionStatus,
   textToSpeech,
 } from "../../tts/tts.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -37,8 +37,12 @@ export const ttsHandlers: GatewayRequestHandlers = {
         fallbackProvider: fallbackProviders[0] ?? null,
         fallbackProviders,
         prefsPath,
-        hasOpenAIKey: Boolean(resolveTtsApiKey(config, "openai")),
-        hasElevenLabsKey: Boolean(resolveTtsApiKey(config, "elevenlabs")),
+        // The provider's connection when it speaks on one: connected, or the seam's
+        // reason and the sentence naming the Providers page.
+        connection: speechProviderConnectionStatus(provider, cfg) ?? null,
+        // OpenAI and ElevenLabs speak on their connection (one-provider-connection, phase 6).
+        hasOpenAIKey: isTtsProviderConfigured(config, "openai", cfg),
+        hasElevenLabsKey: isTtsProviderConfigured(config, "elevenlabs", cfg),
         microsoftEnabled: isTtsProviderConfigured(config, "microsoft", cfg),
       });
     } catch (err) {
@@ -123,7 +127,7 @@ export const ttsHandlers: GatewayRequestHandlers = {
         providers: listSpeechProviders(cfg).map((provider) => ({
           id: provider.id,
           name: provider.label,
-          configured: provider.isConfigured({ cfg, config }),
+          configured: isTtsProviderConfigured(config, provider.id, cfg),
           models:
             provider.id === "openai" && provider.models == null ? openaiTtsModels() : [...(provider.models ?? [])],
           voices:

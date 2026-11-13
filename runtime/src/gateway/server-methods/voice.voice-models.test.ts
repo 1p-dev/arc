@@ -9,15 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue } from "../../../test/helpers/models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 
-const { getAgentVoiceConfig, listVoiceCredentials, resolveVoiceCredentials, startVoiceSession, state } = vi.hoisted(
-  () => ({
+const { getAgentVoiceConfig, connectedVoiceProviders, resolveVoiceCallConnections, startVoiceSession, state } =
+  vi.hoisted(() => ({
     getAgentVoiceConfig: vi.fn(),
-    listVoiceCredentials: vi.fn(),
-    resolveVoiceCredentials: vi.fn(),
+    connectedVoiceProviders: vi.fn(),
+    resolveVoiceCallConnections: vi.fn(),
     startVoiceSession: vi.fn(),
     state: { cfg: {} as Record<string, unknown> },
-  }),
-);
+  }));
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
@@ -34,13 +33,14 @@ vi.mock("../../voice/sessions.js", () => ({
   recordVoiceCallEnded: vi.fn(),
   startVoiceSession,
 }));
-vi.mock("../../voice/credentials.js", () => ({
-  listProviderVoices: vi.fn(),
-  listVoiceCredentials,
-  removeVoiceCredential: vi.fn(),
-  resolveVoiceCredentials,
-  validateVoiceCredential: vi.fn(),
+vi.mock("../../voice/connection.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../voice/connection.js")>()),
+  connectedVoiceProviders,
+  resolveVoiceCallConnections,
+  resolveVoiceConnection: vi.fn(),
+  voiceConnectionStatuses: vi.fn(() => []),
 }));
+vi.mock("../../voice/provider-voices.js", () => ({ listProviderVoices: vi.fn() }));
 vi.mock("../../voice/config.js", () => ({
   getAgentVoiceConfig,
   setAgentVoiceConfig: vi.fn(),
@@ -48,7 +48,6 @@ vi.mock("../../voice/config.js", () => ({
   getVoiceBotPublicUrl: () => "https://voice.example",
   hasVoiceBotUrl: () => true,
 }));
-vi.mock("../../voice/setup-tool.js", () => ({ linkVoiceCredentialRef: vi.fn() }));
 vi.mock("../../voice/conversation-modes.js", () => ({
   getSpeakBackMode: vi.fn(),
   setSpeakBackMode: vi.fn(),
@@ -93,8 +92,8 @@ beforeEach(() => {
   restore = installFixtureCatalogue();
   state.cfg = {};
   getAgentVoiceConfig.mockReset().mockReturnValue(undefined);
-  listVoiceCredentials.mockReset().mockReturnValue([]);
-  resolveVoiceCredentials.mockReset().mockReturnValue({});
+  connectedVoiceProviders.mockReset().mockReturnValue([]);
+  resolveVoiceCallConnections.mockReset().mockResolvedValue({});
   startVoiceSession.mockReset().mockImplementation((input: Record<string, unknown>) => ({
     ...input,
     sessionKey: "agent:main:aa:voice-models",

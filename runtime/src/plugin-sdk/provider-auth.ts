@@ -63,11 +63,13 @@ export { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js
 export {
   PROVIDER_ACCESS_REASONS,
   providerAccessStatus,
+  providerEndpoint,
   resolveProviderAccess,
   type ProviderAccess,
   type ProviderAccessReason,
   type ProviderAccessStatus,
 } from "../agents/providers/provider-access.js";
+export { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 export { deriveCodexAccountId } from "../agents/codex-account-id.js";
 export { formatApiKeyPreview, normalizeApiKeyInput, validateApiKeyInput } from "../plugins/provider-auth-input.js";
 export {

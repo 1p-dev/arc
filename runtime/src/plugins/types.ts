@@ -915,7 +915,15 @@ export type SpeechProviderPlugin = {
   aliases?: string[];
   models?: readonly string[];
   voices?: readonly string[];
-  isConfigured: (ctx: SpeechProviderConfiguredContext) => boolean;
+  /**
+   * The provider whose connection it speaks on (`openai`, `elevenlabs`): its
+   * key and endpoint, through the provider access seam, handed to each call as
+   * `connection`. The provider is configured while that connection can serve.
+   * Absent for a voice that needs no key (Microsoft's).
+   */
+  connection?: string;
+  /** Whether a provider that names no `connection` is set up; absent: it is. */
+  isConfigured?: (ctx: SpeechProviderConfiguredContext) => boolean;
   synthesize: (req: SpeechSynthesisRequest) => Promise<SpeechSynthesisResult>;
   synthesizeTelephony?: (req: SpeechTelephonySynthesisRequest) => Promise<SpeechTelephonySynthesisResult>;
   listVoices?: (req: SpeechListVoicesRequest) => Promise<SpeechVoiceOption[]>;

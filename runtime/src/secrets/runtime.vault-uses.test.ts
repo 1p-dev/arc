@@ -54,7 +54,7 @@ describe("prepareSecretsRuntimeSnapshot - vault uses", () => {
   it("resolves an item once per consumer however many agent stores name it", async () => {
     const agentDirs = Array.from({ length: 39 }, (_, index) => `/tmp/vault-uses-agent-${index}`);
     const snapshot = await prepareSecretsRuntimeSnapshot({
-      config: asConfig({ talk: { apiKey: vaultRef("talk-item") } }),
+      config: asConfig({ cron: { webhookToken: vaultRef("talk-item") } }),
       agentDirs,
       loadAuthStore: storeFor,
     });
@@ -63,14 +63,14 @@ describe("prepareSecretsRuntimeSnapshot - vault uses", () => {
     for (const { store } of snapshot.authStores) {
       expect(store.profiles["openai:default"]).toMatchObject({ key: "material-openai-item" });
     }
-    expect(snapshot.config.talk?.apiKey).toBe("material-talk-item");
-    expect(uses.toSorted()).toEqual(["provider:openai openai-item", "test:talk.apiKey talk-item"]);
+    expect(snapshot.config.cron?.webhookToken).toBe("material-talk-item");
+    expect(uses.toSorted()).toEqual(["provider:openai openai-item", "test:cron.webhookToken talk-item"]);
   });
 
   it("still resolves the same item separately for each consumer, and again on the next preparation", async () => {
     const config = asConfig({
-      talk: { apiKey: vaultRef("shared-item") },
-      messages: { tts: { elevenlabs: { apiKey: vaultRef("shared-item") } } },
+      cron: { webhookToken: vaultRef("shared-item") },
+      skills: { entries: { search: { apiKey: vaultRef("shared-item") } } },
     });
     await prepareSecretsRuntimeSnapshot({ config, agentDirs: ["/tmp/vault-uses-one"], loadAuthStore: storeFor });
     expect(uses.filter((use) => use.endsWith(" shared-item"))).toHaveLength(2);

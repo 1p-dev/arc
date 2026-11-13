@@ -27,8 +27,6 @@ export async function resolveMediaConnection(params: {
   cfg: PlayerOneConfig;
   entry: MediaUnderstandingModelConfig;
   agentDir?: string;
-  /** The provider's transcriber runs on its voice key when it has no account (types.ts `transcribesOnVoiceKey`). */
-  voiceKey?: boolean;
 }): Promise<MediaConnection> {
   const pinned = params.entry.profile?.trim() || undefined;
   const access = await resolveProviderAccess({
@@ -50,23 +48,9 @@ export async function resolveMediaConnection(params: {
   if (access.ok) {
     return { apiKey: access.apiKey, ...(access.baseUrl ? { baseUrl: access.baseUrl } : {}) }; // secret-scan-ok: the connection's key passed on
   }
-  if (access.reason === "not-connected" && params.voiceKey && !pinned) {
-    // ElevenLabs transcribes on the voice key store until voice moves onto the
-    // connection (phase 6, which removes the store). The key is bound to the
-    // host it was stored with. Read only here, so no other path loads the store.
-    const { resolveVoiceTranscriptionKey } = await import("../voice/transcription-key.js");
-    const voiceKey = await resolveVoiceTranscriptionKey(params.providerId);
-    if (voiceKey) {
-      return { apiKey: voiceKey.apiKey, ...(voiceKey.baseUrl ? { baseUrl: voiceKey.baseUrl } : {}) }; // secret-scan-ok: typed runtime value, not a literal secret
-    }
-  }
-  const sentence = describeConnectionUnavailable(access.provider, access.reason);
   throw new MediaUnderstandingSkipError(
     "no-connection",
-    // A transcriber that runs on its voice key until voice moves onto the connection (phase 6) has that way too.
-    params.voiceKey && access.reason === "not-connected"
-      ? `${sentence} Or add its voice key in voice setup.`
-      : sentence,
+    describeConnectionUnavailable(access.provider, access.reason),
     access.reason,
   );
 }

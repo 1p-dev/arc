@@ -44,8 +44,8 @@ describe("provider environment migration import", () => {
   it("imports idempotently, preserves collisions and grants provider use", async () => {
     const env = {
       OPENAI_API_KEY: "first-openai-value", // secret-scan-ok
-      ELEVENLABS_API_KEY: "shared-elevenlabs-value", // secret-scan-ok
-      XI_API_KEY: "shared-elevenlabs-value", // secret-scan-ok
+      HUGGINGFACE_HUB_TOKEN: "shared-huggingface-value", // secret-scan-ok
+      HF_TOKEN: "shared-huggingface-value", // secret-scan-ok
     };
     const authStore = { version: 1, profiles: {} };
     const config = { env: { vars: { OPENAI_API_KEY: "first-openai-value" } } }; // secret-scan-ok
@@ -53,7 +53,7 @@ describe("provider environment migration import", () => {
     const scan = await scanProviderEnvironmentMigration(runtime);
     expect(scan.summary).toMatchObject({ ready: 4, duplicates: 2 });
     expect(JSON.stringify(scan)).not.toContain("first-openai-value");
-    expect(JSON.stringify(scan)).not.toContain("shared-elevenlabs-value");
+    expect(JSON.stringify(scan)).not.toContain("shared-huggingface-value");
 
     const first = await importProviderEnvironmentMigration(runtime);
     expect(first.summary).toMatchObject({ imported: 4, failed: 0 });
@@ -63,8 +63,8 @@ describe("provider environment migration import", () => {
     expect(new Set(openaiRecords.map((record) => record.ref?.id))).toHaveProperty("size", 1);
     const openai = openaiRecords[0];
     expect(openai?.ref).toBeDefined();
-    const elevenlabsDuplicate = first.records.find((record) => record.sourceName === "XI_API_KEY");
-    expect(elevenlabsDuplicate?.duplicateOf).toBeDefined();
+    const huggingfaceDuplicate = first.records.find((record) => record.sourceName === "HF_TOKEN");
+    expect(huggingfaceDuplicate?.duplicateOf).toBeDefined();
 
     await expect(
       service.resolveForIntegration(

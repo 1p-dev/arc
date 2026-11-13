@@ -185,7 +185,6 @@ CURATED: dict[str, tuple[str, str, str]] = {
     "PLAYER_ONE_SOFFICE_PATH": (BEHAVIOUR, "LibreOffice binary used to render document previews and Download as PDF.", "the first of the fixed system paths, never `soffice` on PATH"),
     "SHERPA_ONNX_MODEL_DIR": (BEHAVIOUR, "Directory holding the local speech model files.", ""),
     "WHISPER_CPP_MODEL": (BEHAVIOUR, "Local transcription model file.", ""),
-    "OPENAI_TTS_BASE_URL": (BEHAVIOUR, "Base URL for an OpenAI-compatible speech endpoint.", "the provider default"),
     "MINIMAX_API_HOST": (BEHAVIOUR, "Regional API host for the `minimax` provider.", "the provider default"),
     "FIRECRAWL_BASE_URL": (BEHAVIOUR, "Base URL for a self-hosted `firecrawl` endpoint.", "the hosted service"),
     "CLAWHUB_URL": (BEHAVIOUR, "Skill hub endpoint.", "the public hub"),
@@ -1063,9 +1062,7 @@ def main() -> int:
         "VOICE_DEFAULT_TTS_MODEL": "Text to speech model.",
         "VOICE_DEFAULT_TTS_VOICE_ID": "Voice.",
         "VOICE_DEFAULT_TTS_INSTRUCTIONS": "Delivery instructions for the voice.",
-        "VOICE_STT_API_KEY": "Key for the speech to text provider.",
-        "VOICE_STT_BASE_URL": "Endpoint for the speech to text provider.",
-        "VOICE_TTS_API_KEY": "Key for the text to speech provider.",
+        "VOICE_STT_BASE_URL": "Endpoint for the speech to text provider, for a test or local stand-in. The key comes only with each call, from the provider's connection: there is no `VOICE_STT_API_KEY` or `VOICE_TTS_API_KEY`.",
         "VOICE_TTS_BASE_URL": "Endpoint for the text to speech provider.",
     }
     parts.append(table(["Name", "Meaning", "Default"], [

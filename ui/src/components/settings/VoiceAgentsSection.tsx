@@ -5,7 +5,7 @@ import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useModelPurposes, type ModelPurposes, type PurposeVoiceDetail } from "@/gateway/modelPurposesApi";
 import type { AccountKind } from "@/lib/accountKind";
-import { listProviderVoices, listVoiceCredentials } from "@/gateway/voiceGatewayApi";
+import { listProviderVoices, listVoiceConnections } from "@/gateway/voiceGatewayApi";
 import { voiceProviderLabel } from "@/lib/voice-providers";
 import { useAgentList } from "@/monitors/hooks";
 import { settingsSubTabPath } from "@/pages/agents/agent-settings-tabs";
@@ -52,7 +52,7 @@ const HEALTH_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin → Voice Models → Health and agents: the checks that trace the call path (tunnel configured, connected, " +
-    "round-trip, stored voice credentials), and a table of each agent's voice, the models it pins, and whether " +
+    "round-trip, the voice providers' connections), and a table of each agent's voice, the models it pins, and whether " +
     "Fast voice is on.",
   skills: ["ui-voice"],
   panel: {
@@ -145,14 +145,14 @@ export function VoiceAgentsSection() {
     if (status !== "connected" || !voices) return;
     const providers = [...new Set(Object.values(voices).map((voice) => voice.ttsProvider).filter(Boolean))] as string[];
     let live = true;
-    void listVoiceCredentials(gw)
-      .then(async (credentials) => {
+    void listVoiceConnections(gw)
+      .then(async (connections) => {
         const labels: Record<string, Record<string, VoiceLabel>> = {};
         for (const provider of providers) {
-          const credential = credentials.find((entry) => entry.provider === provider);
-          if (!credential) continue;
+          // A provider whose connection cannot serve has no voice list to read.
+          if (!connections.some((entry) => entry.provider === provider && entry.connected)) continue;
           try {
-            const list = await listProviderVoices(gw, { provider, credentialId: credential.credentialId });
+            const list = await listProviderVoices(gw, { provider });
             labels[provider] = Object.fromEntries(
               list.map((voice) => [voice.voiceId, { gender: voice.gender, accent: voice.accent }]),
             );

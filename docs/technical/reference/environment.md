@@ -179,7 +179,6 @@ Runtime behaviour that is not expressed in the config document. Most of these ex
 | `LINES` |  |  | `runtime/src/node_modules/.cache/jiti/dist-terminal.69b6a49a.cjs` |
 | `LLAMA_BASE_URL` |  |  | `runtime/src/node_modules/.cache/jiti/llama-provider.b2508c88.cjs` |
 | `MOSH_CONNECTION` |  |  | `runtime/src/node_modules/.cache/jiti/utils-clipboard.c6762fb7.cjs` |
-| `OPENAI_TTS_BASE_URL` | Base URL for an OpenAI-compatible speech endpoint. | the provider default | `runtime/src/node_modules/.cache/jiti/dist-pi-embedded-DUcQNGtQ.1273dc36.cjs` |
 | `PLAYER_ONE_ALLOW_CRITICAL_PLUGIN_FAILURE` | Continue booting when a plugin marked critical fails to load. | boot stops | `runtime/src/plugins/loader.ts` |
 | `PLAYER_ONE_ALLOW_PROJECT_LOCAL_BIN` | Allow a project-local binary directory onto the agent's PATH. Off because a repository could then ship an executable the agent runs. | off | `runtime/src/infra/path-env.ts` |
 | `PLAYER_ONE_BASH_PENDING_MAX_OUTPUT_CHARS` | Cap on the output a background command keeps pending, clamped between 1000 and 200000. | `30000` | `runtime/src/agents/bash-tools.exec-runtime.ts` |
@@ -428,9 +427,9 @@ Provider keys are recognised by provider id. The map is generated from the exten
 
 Setting a provider key in the environment is the fallback path. The supported path is to connect the provider, which stores the credential in the vault; see [Models, providers and routing](../subsystems/models.md).
 
-Memory search's embeddings, web search, image generation and media understanding's transcription and video description never read these names, nor the rotation set: they run on the provider's connection only, through the provider access seam (`runtime/src/agents/providers/provider-access.ts`). Until the provider is connected on the Providers page, a key that is only in the environment leaves memory search with no embedding provider, matching by text, web search on DuckDuckGo when the search provider is `auto`, and image generation and transcription saying the provider is not connected. Brave, Exa, Tavily, Firecrawl, Deepgram and Groq are connected there like any other provider and have no variable here. Image description runs on a chat model, so it follows chat. The live tests read their own keys (`runtime/src/agents/live-test-keys.ts`).
+Memory search's embeddings, web search, image generation, media understanding's transcription and video description, and voice (live calls, `audio_say`, spoken replies, Talk and the telephony plugin) never read these names, nor the rotation set: they run on the provider's connection only, through the provider access seam (`runtime/src/agents/providers/provider-access.ts`). Until the provider is connected on the Providers page, a key that is only in the environment leaves memory search with no embedding provider, matching by text, web search on DuckDuckGo when the search provider is `auto`, and image generation and transcription saying the provider is not connected. Brave, Exa, Tavily, Firecrawl, Deepgram, Groq and ElevenLabs are connected there like any other provider and have no variable here. Image description runs on a chat model, so it follows chat. The live tests read their own keys (`runtime/src/agents/live-test-keys.ts`).
 
-Two names are platform credentials, which no provider key lookup reads: `GOOGLE_API_KEY`, in this table, is Fold's embedding key, and `GROQ_API_KEY`, which is no longer in it, is Player One Provider's voice key (`runtime/src/vault/platform-credential-env.ts`). `DEEPGRAM_API_KEY` and `GROQ_API_KEY` stay on the child-process scrub lists, beside the search providers' old names.
+Two names are platform credentials, which no provider key lookup reads: `GOOGLE_API_KEY`, in this table, is Fold's embedding key, and `GROQ_API_KEY`, which is no longer in it, is Player One Provider's voice key (`runtime/src/vault/platform-credential-env.ts`). `DEEPGRAM_API_KEY` and `GROQ_API_KEY` stay on the child-process scrub lists, beside the search providers' old names and ElevenLabs' `ELEVENLABS_API_KEY` and `XI_API_KEY`, which no voice path reads any more.
 
 A name in this table is sent as that provider's key, so a name that only a feature reads stays out of it.
 
@@ -443,7 +442,6 @@ A name in this table is sent as that provider's key, so a name that only a featu
 | `clawhub` | `PLAYER_ONE_CLAWHUB_TOKEN`, `CLAWHUB_TOKEN`, `CLAWHUB_AUTH_TOKEN` |
 | `cloudflare-ai-gateway` | `CLOUDFLARE_AI_GATEWAY_API_KEY` |
 | `deepseek` | `DEEPSEEK_API_KEY` |
-| `elevenlabs` | `ELEVENLABS_API_KEY`, `XI_API_KEY` |
 | `fal` | `FAL_KEY` |
 | `github-copilot` | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN` |
 | `google` | `GEMINI_API_KEY`, `GOOGLE_API_KEY` |
@@ -597,9 +595,7 @@ The voice service is Python and reads its whole configuration from the environme
 | `VOICE_DEFAULT_TTS_MODEL` | Text to speech model. | `eleven_flash_v2_5` |
 | `VOICE_DEFAULT_TTS_PROVIDER` | Text to speech provider. | `elevenlabs` |
 | `VOICE_DEFAULT_TTS_VOICE_ID` | Voice. | unset |
-| `VOICE_STT_API_KEY` | Key for the speech to text provider. | unset |
-| `VOICE_STT_BASE_URL` | Endpoint for the speech to text provider. | unset |
-| `VOICE_TTS_API_KEY` | Key for the text to speech provider. | unset |
+| `VOICE_STT_BASE_URL` | Endpoint for the speech to text provider, for a test or local stand-in. The key comes only with each call, from the provider's connection: there is no `VOICE_STT_API_KEY` or `VOICE_TTS_API_KEY`. | unset |
 | `VOICE_TTS_BASE_URL` | Endpoint for the text to speech provider. | unset |
 
 ### Vault

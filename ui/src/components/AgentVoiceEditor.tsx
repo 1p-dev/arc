@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Check, Loader2, Play, RefreshCw, Save, Square, X } from "lucide-react";
 import { toast } from "sonner";
+import { Link } from "react-router-dom";
 import { useGateway } from "@/gateway/hooks";
 import { useVoiceModels } from "@/gateway/voiceGatewayApi";
-import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
+import { useVoiceConnections } from "@/hooks/useVoiceConnections";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
 import { ShellSearchField } from "@/components/shell/ShellSearchField";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import type { VoiceCredentialRecord, VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
+import type { VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
 import { voiceProviderIds, voiceProviderLabel } from "@/lib/voice-providers";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { MODEL_ROW_HOVER_FILL, MODEL_ROW_PRIMARY_FILL } from "@/components/model-row-surface";
@@ -61,11 +62,6 @@ function collectFilterOptions(voices: VoiceProviderVoiceRecord[], key: FilterKey
   return [...set].sort();
 }
 
-/** A credential that can list and speak voices (not one kept for transcription only). */
-function speaksWith(credential: VoiceCredentialRecord, provider: string): boolean {
-  return credential.provider === provider && (!credential.kind || credential.kind === "shared" || credential.kind === "tts");
-}
-
 function voiceMatchesLabel(voice: VoiceProviderVoiceRecord, q: string): boolean {
   return (
     voice.name.toLowerCase().includes(q) ||
@@ -84,7 +80,7 @@ function voiceMatchesLabel(voice: VoiceProviderVoiceRecord, q: string): boolean 
 
 export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   const gw = useGateway();
-  const { api, credentials } = useVoiceCredentials();
+  const { api, connections, connected } = useVoiceConnections();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -108,27 +104,29 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
 
   // The voices are the agent's own voice provider's. An agent with none set
   // gets the first voice provider (in the runtime's order, voice.models) with
-  // a key that speaks, and a saved voice then sets that provider too.
+  // a connection that can serve voice, and a saved voice then sets that provider too.
   // Follow-up: switching an agent to another provider needs voice.config.set
   // to drop the old provider's model pins, which it cannot yet.
   const voiceModels = useVoiceModels();
   const agentProvider = serverConfig.ttsProvider?.trim().toLowerCase() || undefined;
   const provider = useMemo(() => {
     if (agentProvider) return agentProvider;
-    const order = voiceProviderIds(voiceModels, ...credentials.map((c) => c.provider));
-    return order.find((id) => credentials.some((c) => speaksWith(c, id)));
-  }, [agentProvider, credentials, voiceModels]);
+    const order = voiceProviderIds(voiceModels, ...connected);
+    return order.find((id) => connected.includes(id));
+  }, [agentProvider, connected, voiceModels]);
   const providerLabel = provider ? voiceProviderLabel(provider) : undefined;
-  const credential = useMemo(
-    () => (provider ? credentials.find((c) => speaksWith(c, provider)) : undefined),
-    [credentials, provider],
+  // The provider's connection, connected or why not (voice.connections).
+  const connection = useMemo(
+    () => (provider ? connections.find((entry) => entry.provider === provider) : undefined),
+    [connections, provider],
   );
+  const providerConnected = connection?.connected === true;
 
   const [voiceEnabled, setVoiceEnabled] = useState(true);
 
   // Fast voice runs a call on OpenAI Realtime (the runtime's realtime mode is
-  // OpenAI's alone for now), so it needs OpenAI connected for voice.
-  const openAiVoiceConnected = useMemo(() => credentials.some((c) => c.provider === "openai"), [credentials]);
+  // OpenAI's alone for now), so it needs OpenAI's connection able to serve voice.
+  const openAiVoiceConnected = connected.includes("openai");
   const [fastVoiceSaving, setFastVoiceSaving] = useState(false);
 
   // Load per-agent voice config
@@ -155,23 +153,20 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
 
   // Load the provider's voices
   const refreshVoices = useCallback(async () => {
-    if (!provider || !credential) {
+    if (!provider || !providerConnected) {
       setVoices([]);
       return;
     }
     setVoicesLoading(true);
     try {
-      const result = await api.listProviderVoices({
-        provider,
-        credentialId: credential.credentialId,
-      });
+      const result = await api.listProviderVoices({ provider });
       setVoices(result);
     } catch {
       setVoices([]);
     } finally {
       setVoicesLoading(false);
     }
-  }, [api, credential, provider]);
+  }, [api, provider, providerConnected]);
 
   useEffect(() => {
     void refreshVoices();
@@ -389,11 +384,17 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
         />
       </div>
 
-      {!credential ? (
+      {!providerConnected ? (
         <Notice>
           <NoticeText>
-            {providerLabel ? `No ${providerLabel} credential found.` : "No voice credential found."} Ask the assistant to
-            set up voice, or add a key on the Voice Harness page, to pick a voice.
+            {connection && "message" in connection
+              ? connection.message
+              : `${providerLabel ?? "No voice provider"} is not connected.`}{" "}
+            Connect it on the{" "}
+            <Link to="/admin/providers" className="font-medium text-primary hover:underline">
+              Providers page
+            </Link>{" "}
+            to pick a voice.
           </NoticeText>
         </Notice>
       ) : voices.length === 0 ? (

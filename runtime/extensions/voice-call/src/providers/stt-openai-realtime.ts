@@ -60,8 +60,8 @@ export function buildTranscriptionSessionUpdate(options: {
  * Configuration for OpenAI Realtime STT.
  */
 export interface RealtimeSTTConfig {
-  /** OpenAI API key */
-  apiKey: string;
+  /** The OpenAI key, read when a session connects: OpenAI's connection's (webhook.ts). */
+  apiKey: () => Promise<string>;
   /** Model to use. Default: the model catalogue's OpenAI live transcription model. */
   model?: string;
   /** Silence duration in ms before considering speech ended (default: 800) */
@@ -97,15 +97,12 @@ export interface RealtimeSTTSession {
  */
 export class OpenAIRealtimeSTTProvider {
   readonly name = "openai-realtime";
-  private apiKey: string;
+  private apiKey: () => Promise<string>;
   private model: string;
   private silenceDurationMs: number;
   private vadThreshold: number;
 
   constructor(config: RealtimeSTTConfig) {
-    if (!config.apiKey) {
-      throw new Error("OpenAI API key required for Realtime STT");
-    }
     this.apiKey = config.apiKey;
     // A configured model goes as the catalogue's current id for it; with none,
     // the catalogue's OpenAI live transcription default.
@@ -146,7 +143,7 @@ class OpenAIRealtimeSTTSession implements RealtimeSTTSession {
   private onSpeechStartCallback: (() => void) | null = null;
 
   constructor(
-    private readonly apiKey: string,
+    private readonly apiKey: () => Promise<string>,
     private readonly model: string,
     private readonly silenceDurationMs: number,
     private readonly vadThreshold: number,
@@ -159,9 +156,11 @@ class OpenAIRealtimeSTTSession implements RealtimeSTTSession {
   }
 
   private async doConnect(): Promise<void> {
+    // Read on each connect, so a reconnect uses the connection's key as it is now.
+    const apiKey = await this.apiKey();
     return new Promise((resolve, reject) => {
       this.ws = new WebSocket(OPENAI_REALTIME_TRANSCRIPTION_URL, {
-        headers: openAIRealtimeHeaders(this.apiKey),
+        headers: openAIRealtimeHeaders(apiKey),
       });
 
       this.ws.on("open", () => {

@@ -15,7 +15,6 @@ import type { VaultAuthorizationContext, VaultRef } from "../types.js";
 import {
   applyVaultProfilesToAuthStore,
   buildIntegrationEnvironmentVaultTargets,
-  buildProviderTtsVaultTargets,
   isVaultCutoverCredential,
 } from "./auth-profiles.js";
 import { importProviderEnvironmentMigration } from "./import.js";
@@ -219,10 +218,7 @@ describe("provider auth-profile vault cutover", () => {
       ]),
     );
     const config = { tools: { web: { search: { provider: "gemini" }, fetch: { firecrawl: {} } } } };
-    const paths = [
-      ...buildIntegrationEnvironmentVaultTargets({ config, candidates, refs }),
-      ...buildProviderTtsVaultTargets({ config, candidates, refs }),
-    ].map((target) => target.path);
+    const paths = buildIntegrationEnvironmentVaultTargets({ config, candidates, refs }).map((target) => target.path);
     expect(paths.filter((path) => path.startsWith("tools.web.") || path.includes(".webSearch."))).toEqual([]);
   });
 
@@ -245,52 +241,32 @@ describe("provider auth-profile vault cutover", () => {
     expect(Object.values(authStore.profiles).map((credential) => credential.provider)).toEqual(["openrouter"]);
   });
 
-  it("binds only observed TTS environment credentials", () => {
+  it("binds no environment key to a speech setting: voice runs on the provider's connection", () => {
+    // messages.tts and the telephony plugin's speech and Realtime keys were retired
+    // (one-provider-connection, phase 6); ELEVENLABS_API_KEY is no provider's key.
     const candidates = discoverProviderEnvironmentCandidates({
       env: {
         OPENAI_API_KEY: "openai-tts-key", // secret-scan-ok
         ELEVENLABS_API_KEY: "elevenlabs-tts-key", // secret-scan-ok
+        XI_API_KEY: "elevenlabs-old-key", // secret-scan-ok
       },
     }).candidates;
+    expect(candidates.flatMap((candidate) => candidate.providers)).not.toContain("elevenlabs");
     const refs = new Map<string, VaultRef>(
       candidates.map((candidate, index) => [
         candidate.sourceId,
         { source: "vault", provider: "player-one", id: `tts-item-${index}` },
       ]),
     );
-
-    expect(
-      buildProviderTtsVaultTargets({ candidates, refs })
-        .map((target) => target.path)
-        .toSorted(),
-    ).toEqual(["messages.tts.elevenlabs.apiKey", "messages.tts.openai.apiKey"]);
-    expect(buildProviderTtsVaultTargets({ candidates: [], refs })).toEqual([]);
-    expect(
-      buildProviderTtsVaultTargets({
-        config: {
-          plugins: {
-            entries: {
-              "voice-call": {
-                enabled: true,
-                config: {
-                  streaming: { enabled: true },
-                  tts: { enabled: true, provider: "elevenlabs" },
-                },
-              },
-            },
-          },
+    const config = {
+      plugins: {
+        entries: {
+          "voice-call": { enabled: true, config: { streaming: { enabled: true }, tts: { provider: "openai" } } },
         },
-        candidates,
-        refs,
-      })
-        .map((target) => target.path)
-        .toSorted(),
-    ).toEqual([
-      "messages.tts.elevenlabs.apiKey",
-      "messages.tts.openai.apiKey",
-      "plugins.entries.voice-call.config.streaming.openaiApiKey",
-      "plugins.entries.voice-call.config.tts.elevenlabs.apiKey",
-    ]);
+      },
+    };
+    const paths = buildIntegrationEnvironmentVaultTargets({ config, candidates, refs }).map((target) => target.path);
+    expect(paths.filter((path) => path.startsWith("messages.tts.") || path.includes("voice-call.config."))).toEqual([]);
   });
 
   it("binds active channel environment credentials without creating provider profiles", () => {

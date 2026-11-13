@@ -1,6 +1,5 @@
 import json
 import unittest
-from dataclasses import replace
 from unittest.mock import patch
 
 import voice_bot.providers as providers_module
@@ -10,6 +9,7 @@ from voice_bot.config import (
     ProviderConfig,
     RuntimeConfig,
     VoiceDefaults,
+    load_config,
 )
 from voice_bot.failures import (
     VoiceConfigurationError,
@@ -21,11 +21,7 @@ from voice_bot.failures import (
 from voice_bot.models import SessionDescriptor
 
 
-def make_config(
-    *,
-    stt_api_key: str | None = None,
-    tts_api_key: str | None = None,
-) -> AppConfig:
+def make_config() -> AppConfig:
     return AppConfig(
         runtime=RuntimeConfig(
             host="127.0.0.1",
@@ -53,9 +49,7 @@ def make_config(
             tts_instructions=None,
         ),
         providers=ProviderConfig(
-            stt_api_key=stt_api_key,  # secret-scan-ok: test fixture parameter
             stt_base_url=None,
-            tts_api_key=tts_api_key,  # secret-scan-ok: test fixture parameter
             tts_base_url=None,
         ),
     )
@@ -93,7 +87,7 @@ class VoiceConfigurationValidationTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.failure.code, "voice_provider_missing_credential")
         self.assertEqual(raised.exception.failure.provider, "elevenlabs")
-        self.assertIn("Voice settings", raised.exception.failure.guidance)
+        self.assertIn("Providers page", raised.exception.failure.guidance)
 
     def test_cross_provider_model_is_rejected(self):
         session = make_session(
@@ -152,20 +146,13 @@ class VoiceConfigurationValidationTests(unittest.TestCase):
 
         validate_voice_session_configuration(session, make_config())
 
-    def test_realtime_prefers_a_valid_session_key_over_untyped_env_fallbacks(self):
+    def test_realtime_runs_on_the_session_key_from_the_connection(self):
         session = make_session(
             realtime_mode=True,
             stt_api_key=None,
             tts_api_key="session-openai-key",  # secret-scan-ok: test fixture
         )
-        config = make_config(
-            stt_api_key="environment-key-for-another-provider",  # secret-scan-ok: test fixture
-            tts_api_key=None,
-        )
-        config = replace(
-            config,
-            defaults=replace(config.defaults, stt_provider="elevenlabs"),
-        )
+        config = make_config()
 
         with patch.object(
             providers_module,
@@ -176,17 +163,20 @@ class VoiceConfigurationValidationTests(unittest.TestCase):
 
         self.assertEqual(service.call_args.kwargs["api_key"], "session-openai-key")
 
-    def test_realtime_rejects_an_env_key_owned_by_another_provider(self):
+    def test_a_call_with_no_key_fails_and_no_environment_key_stands_in(self):
+        # VOICE_STT_API_KEY and VOICE_TTS_API_KEY were retired (one provider
+        # connection, phase 6): the key comes only with the call.
         session = make_session(
             realtime_mode=True,
             stt_api_key=None,
             tts_api_key=None,
         )
-        config = make_config(stt_api_key="environment-elevenlabs-key")  # secret-scan-ok: test fixture
-        config = replace(
-            config,
-            defaults=replace(config.defaults, stt_provider="elevenlabs"),
-        )
+        with patch.dict(
+            "os.environ",
+            {"VOICE_STT_API_KEY": "environment-key", "VOICE_TTS_API_KEY": "environment-key"},  # secret-scan-ok: test fixture
+        ):
+            config = load_config()
+        self.assertFalse(hasattr(config.providers, "stt_api_key"))
 
         with self.assertRaises(VoiceConfigurationError) as raised:
             validate_voice_session_configuration(session, config)
@@ -210,7 +200,7 @@ class VoiceFailureClassificationTests(unittest.TestCase):
         self.assertEqual(data["code"], "voice_provider_authentication_failed")
         self.assertEqual(data["provider"], "openai")
         self.assertTrue(data["terminal"])
-        self.assertIn("Voice settings", data["guidance"])
+        self.assertIn("Providers page", data["guidance"])
         self.assertNotIn(secret, payload)
         self.assertNotIn("invalid_api_key", payload)
 

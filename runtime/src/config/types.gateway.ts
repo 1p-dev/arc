@@ -57,9 +57,7 @@ export type TalkProviderConfig = {
   modelId?: string;
   /** Default provider output format (for example pcm_44100). */
   outputFormat?: string;
-  /** Provider API key (optional; provider-specific env fallback may apply). */
-  apiKey?: SecretInput;
-  /** Provider-specific extensions. */
+  /** Provider-specific extensions. Talk speaks on the provider's connection: no key or endpoint is read here. */
   [key: string]: unknown;
 };
 
@@ -88,7 +86,6 @@ export type TalkConfig = {
   voiceAliases?: Record<string, string>;
   modelId?: string;
   outputFormat?: string;
-  apiKey?: SecretInput;
 };
 
 export type TalkConfigResponse = TalkConfig & {

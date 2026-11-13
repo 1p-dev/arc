@@ -126,13 +126,6 @@ export type MediaUnderstandingProvider = {
   id: string;
   capabilities?: MediaUnderstandingCapability[];
   transcribeAudio?: (req: AudioTranscriptionRequest) => Promise<AudioTranscriptionResult>;
-  /**
-   * Its voice key (the voice credential store, Admin > Voice) transcribes when
-   * the provider has no account of its own, sent with the base URL stored
-   * beside the key, which `transcribeAudio` must take in that form
-   * (voice/transcription-key.ts).
-   */
-  transcribesOnVoiceKey?: true;
   describeVideo?: (req: VideoDescriptionRequest) => Promise<VideoDescriptionResult>;
   describeImage?: (req: ImageDescriptionRequest) => Promise<ImageDescriptionResult>;
   describeImages?: (req: ImagesDescriptionRequest) => Promise<ImagesDescriptionResult>;

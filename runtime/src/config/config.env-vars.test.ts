@@ -454,19 +454,19 @@ describe("config env vars", () => {
         await fs.writeFile(path.join(stateDir, ".env"), "TALK_API_KEY=from-dotenv\n", "utf-8"); // secret-scan-ok: inert fixture
 
         const config: PlayerOneConfig = {
-          talk: {
-            apiKey: "${TALK_API_KEY}",
+          cron: {
+            webhookToken: "${TALK_API_KEY}",
           },
         };
 
         loadDotEnv({ quiet: true });
         const first = resolveConfigEnvVars(config, process.env) as PlayerOneConfig;
-        expect(first.talk?.apiKey).toBe("from-dotenv");
+        expect(first.cron?.webhookToken).toBe("from-dotenv");
 
         delete process.env.TALK_API_KEY;
         loadDotEnv({ quiet: true });
         const second = resolveConfigEnvVars(config, process.env) as PlayerOneConfig;
-        expect(second.talk?.apiKey).toBe("from-dotenv");
+        expect(second.cron?.webhookToken).toBe("from-dotenv");
       });
     });
   });

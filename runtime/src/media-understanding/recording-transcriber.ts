@@ -7,7 +7,6 @@ import { resolveProviderConnectivity } from "../agents/routing/router.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import { curatedDefaultsFor } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { voiceKeyProviders } from "../voice/transcription-key.js";
 import { buildMediaUnderstandingRegistry, normalizeMediaProviderId } from "./provider-registry.js";
 import { RECORDING_TRANSCRIBER_REFUSAL } from "./recording-transcription-messages.js";
 import { resolveModelEntries } from "./resolve.js";
@@ -21,8 +20,8 @@ import type { MediaUnderstandingProvider } from "./types.js";
  * 1. The operator's choice: the first provider entry in the audio models
  *    (`tools.media.audio.models`, which Admin > Voice Models' Files list writes), with
  *    its model when it names one. The choice is honoured only while that
- *    provider holds a credential (an operator account, the platform's managed
- *    key, or a voice key it transcribes on); a choice that names a provider
+ *    provider holds a credential (an operator account the connection serves,
+ *    or the platform's managed key); a choice that names a provider
  *    with no key is skipped, so the chain goes on to the platform's
  *    transcriber. Before v0.3.259 the platform's Groq key sat in the store
  *    as a `groq` account, and the Files list wrote `groq` as the choice; the
@@ -36,9 +35,7 @@ import type { MediaUnderstandingProvider } from "./types.js";
  *    2026-09-26: the platform's transcriber is the default).
  * 3. The operator's connected providers, in the operator's own provider order
  *    (the Model Router's, as a bare model id is read), then in the order the
- *    providers are connected. A provider whose transcriber runs on its voice
- *    key (`transcribesOnVoiceKey`: ElevenLabs) is connected when it holds one
- *    (voice/transcription-key.ts).
+ *    providers are connected.
  * With none of them, the caller refuses with `RECORDING_TRANSCRIBER_REFUSAL`
  * (recording-transcription-messages.ts).
  *
@@ -62,8 +59,6 @@ export type RecordingTranscriberDeps = {
   managedProviders: () => string[];
   connectedProviders: (cfg: PlayerOneConfig) => string[];
   providerOrder: () => string[];
-  /** Providers holding a voice key. Absent: none. */
-  voiceKeyProviders?: () => string[];
 };
 
 /** The providers holding a key the platform supplies (Player One Provider, when present). */
@@ -95,7 +90,6 @@ const productionDeps: RecordingTranscriberDeps = {
       return [];
     }
   },
-  voiceKeyProviders: () => voiceKeyProviders(),
 };
 
 /** The providers that may transcribe a recording, in the order they are tried (see above). */
@@ -114,13 +108,7 @@ export function resolveRecordingTranscribers(
   };
 
   const managed = new Set(deps.managedProviders().map((id) => normalizeMediaProviderId(id)));
-  const voiceKeys = new Set((deps.voiceKeyProviders?.() ?? []).map((id) => normalizeMediaProviderId(id)));
-  const onVoiceKey = media
-    .filter((provider) => provider.transcribesOnVoiceKey && voiceKeys.has(normalizeMediaProviderId(provider.id)))
-    .map((provider) => normalizeMediaProviderId(provider.id));
-  const connected = [
-    ...new Set([...deps.connectedProviders(cfg).map((id) => normalizeMediaProviderId(id)), ...onVoiceKey]),
-  ];
+  const connected = [...new Set(deps.connectedProviders(cfg).map((id) => normalizeMediaProviderId(id)))];
   const holdsKey = (provider: string) => managed.has(provider) || connected.includes(provider);
 
   const chosen = resolveModelEntries({

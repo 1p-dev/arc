@@ -291,10 +291,10 @@ describe("gateway hot reload", () => {
     await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
   }
 
-  async function writeTalkApiKeyEnvRefConfig(refId = "TALK_API_KEY_REF") {
+  async function writeCronTokenEnvRefConfig(refId = "CRON_WEBHOOK_TOKEN_REF") {
     await writeConfigFile({
-      talk: {
-        apiKey: { source: "env", provider: "default", id: refId },
+      cron: {
+        webhookToken: { source: "env", provider: "default", id: refId },
       },
     });
   }
@@ -863,7 +863,7 @@ process.stdin.on("end", () => {
   });
 
   it("boots degraded when a non-integration credential is unresolved", async () => {
-    await writeTalkApiKeyEnvRefConfig("MISSING_REQUIRED_TALK_KEY");
+    await writeCronTokenEnvRefConfig("MISSING_REQUIRED_TALK_KEY");
     delete process.env.MISSING_REQUIRED_TALK_KEY;
     await withGatewayServer(async () => {
       expect(getStartupDegradedState()).toEqual(
@@ -983,10 +983,10 @@ process.stdin.on("end", () => {
         expect(onHotReload).toBeTypeOf("function");
         const sessionKey = resolveMainSessionKeyFromConfig();
         const plan = {
-          changedPaths: ["talk.apiKey"],
+          changedPaths: ["cron.webhookToken"],
           restartGateway: false,
           restartReasons: [],
-          hotReasons: ["talk.apiKey"],
+          hotReasons: ["cron.webhookToken"],
           reloadHooks: false,
           restartGmailWatcher: false,
           restartBrowserControl: false,
@@ -996,8 +996,8 @@ process.stdin.on("end", () => {
           noopPaths: [],
         };
         const nextConfig = {
-          talk: {
-            apiKey: { source: "env", provider: "default", id: "MISSING_RELOAD_TALK_KEY" },
+          cron: {
+            webhookToken: { source: "env", provider: "default", id: "MISSING_RELOAD_TALK_KEY" },
           },
         };
 
@@ -1088,7 +1088,7 @@ process.stdin.on("end", () => {
     const refId = "RUNTIME_LKG_TALK_API_KEY";
     const previousRefValue = process.env[refId];
     process.env[refId] = "talk-key-before-reload-failure"; // pragma: allowlist secret
-    await writeTalkApiKeyEnvRefConfig(refId);
+    await writeCronTokenEnvRefConfig(refId);
 
     const { server, ws } = await startServerWithClient();
     try {
@@ -1097,10 +1097,10 @@ process.stdin.on("end", () => {
         assignments?: Array<{ path: string; pathSegments: string[]; value: unknown }>;
       }>(ws, "secrets.resolve", {
         commandName: "runtime-lkg-test",
-        targetIds: ["talk.apiKey"],
+        targetIds: ["cron.webhookToken"],
       });
       expect(preResolve.ok).toBe(true);
-      expect(preResolve.payload?.assignments?.[0]?.path).toBe("talk.apiKey");
+      expect(preResolve.payload?.assignments?.[0]?.path).toBe("cron.webhookToken");
       expect(preResolve.payload?.assignments?.[0]?.value).toBe("talk-key-before-reload-failure");
 
       delete process.env[refId];
@@ -1115,14 +1115,14 @@ process.stdin.on("end", () => {
         assignments?: Array<{ path: string; pathSegments: string[]; value: unknown }>;
       }>(ws, "secrets.resolve", {
         commandName: "runtime-lkg-test",
-        targetIds: ["talk.apiKey"],
+        targetIds: ["cron.webhookToken"],
       });
       // The reload no longer preserves the last-known-good value: the ref is now
       // unresolved in the active snapshot and every consumer fails closed rather
       // than being served a stale secret.
       expect(postResolve.ok).toBe(false);
       expect(postResolve.error?.code).toBe("UNAVAILABLE");
-      expect(postResolve.error?.message ?? "").toContain("talk.apiKey is unresolved");
+      expect(postResolve.error?.message ?? "").toContain("cron.webhookToken is unresolved");
       expect(JSON.stringify(postResolve)).not.toContain("talk-key-before-reload-failure");
     } finally {
       if (previousRefValue === undefined) {

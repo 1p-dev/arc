@@ -1,5 +1,4 @@
 import type { PlayerOneConfig } from "../config/config.js";
-import { collectTtsApiKeyAssignments } from "./runtime-config-collectors-tts.js";
 import { evaluateGatewayAuthSurfaceStates } from "./runtime-gateway-auth-surfaces.js";
 import { collectSecretInputAssignment, type ResolverContext, type SecretDefaults } from "./runtime-shared.js";
 import { isRecord } from "./shared.js";
@@ -96,46 +95,6 @@ function collectSkillAssignments(params: {
   }
 }
 
-function collectTalkAssignments(params: {
-  config: PlayerOneConfig;
-  defaults: SecretDefaults | undefined;
-  context: ResolverContext;
-}): void {
-  const talk = params.config.talk as Record<string, unknown> | undefined;
-  if (!isRecord(talk)) {
-    return;
-  }
-  collectSecretInputAssignment({
-    value: talk.apiKey,
-    path: "talk.apiKey",
-    expected: "string",
-    defaults: params.defaults,
-    context: params.context,
-    apply: (value) => {
-      talk.apiKey = value;
-    },
-  });
-  const providers = talk.providers;
-  if (!isRecord(providers)) {
-    return;
-  }
-  for (const [providerId, providerConfig] of Object.entries(providers)) {
-    if (!isRecord(providerConfig)) {
-      continue;
-    }
-    collectSecretInputAssignment({
-      value: providerConfig.apiKey,
-      path: `talk.providers.${providerId}.apiKey`,
-      expected: "string",
-      defaults: params.defaults,
-      context: params.context,
-      apply: (value) => {
-        providerConfig.apiKey = value;
-      },
-    });
-  }
-}
-
 function collectGatewayAssignments(params: {
   config: PlayerOneConfig;
   defaults: SecretDefaults | undefined;
@@ -204,23 +163,6 @@ function collectGatewayAssignments(params: {
       },
     });
   }
-}
-
-function collectMessagesTtsAssignments(params: {
-  config: PlayerOneConfig;
-  defaults: SecretDefaults | undefined;
-  context: ResolverContext;
-}): void {
-  const messages = params.config.messages as Record<string, unknown> | undefined;
-  if (!isRecord(messages) || !isRecord(messages.tts)) {
-    return;
-  }
-  collectTtsApiKeyAssignments({
-    tts: messages.tts,
-    pathPrefix: "messages.tts",
-    defaults: params.defaults,
-    context: params.context,
-  });
 }
 
 function collectCronAssignments(params: {
@@ -373,18 +315,8 @@ function collectVoiceCallPluginAssignments(params: {
       parts: ["tunnel", "ngrokAuthToken"],
       active: isRecord(config.tunnel) && config.tunnel.provider === "ngrok",
     },
-    {
-      parts: ["streaming", "openaiApiKey"],
-      active: isRecord(config.streaming) && config.streaming.enabled === true,
-    },
-    {
-      parts: ["tts", "openai", "apiKey"],
-      active: isRecord(config.tts) && config.tts.enabled !== false && config.tts.provider === "openai",
-    },
-    {
-      parts: ["tts", "elevenlabs", "apiKey"],
-      active: isRecord(config.tts) && config.tts.enabled !== false && config.tts.provider === "elevenlabs",
-    },
+    // The Realtime transcription and speech keys were retired: they run on the
+    // provider's connection (one-provider-connection, phase 6).
   ];
   for (const spec of specs) {
     let parent: Record<string, unknown> | undefined = config;
@@ -436,10 +368,8 @@ export function collectCoreConfigAssignments(params: {
     });
   }
 
-  collectTalkAssignments(params);
   collectGatewayAssignments(params);
   collectSandboxSshAssignments(params);
-  collectMessagesTtsAssignments(params);
   collectCronAssignments(params);
   collectHooksAssignments(params);
   collectVoiceCallPluginAssignments(params);

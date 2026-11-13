@@ -24,14 +24,13 @@ const {
   getVoiceBotUrl,
   getVoiceSession,
   hasVoiceBotUrl,
-  listVoiceCredentials,
+  connectedVoiceProviders,
   recordVoiceCallEnded,
   recordVoiceCallStartFailed,
   primeVoiceCall,
   resolveRealtimeVoiceSession,
-  resolveVoiceCredentials,
+  resolveVoiceCallConnections,
   startVoiceSession,
-  validateVoiceCredential,
 } = vi.hoisted(() => ({
   resolveRealtimeVoiceSession: vi.fn(),
   armVoiceSessionPreparationLease: vi.fn(),
@@ -41,13 +40,12 @@ const {
   getVoiceBotUrl: vi.fn(),
   getVoiceSession: vi.fn(),
   hasVoiceBotUrl: vi.fn(),
-  listVoiceCredentials: vi.fn(),
+  connectedVoiceProviders: vi.fn(),
   recordVoiceCallEnded: vi.fn(),
   recordVoiceCallStartFailed: vi.fn(),
   primeVoiceCall: vi.fn(),
-  resolveVoiceCredentials: vi.fn(),
+  resolveVoiceCallConnections: vi.fn(),
   startVoiceSession: vi.fn(),
-  validateVoiceCredential: vi.fn(),
 }));
 
 vi.mock("../system-entry.js", () => ({ appendSystemEntry: vi.fn() }));
@@ -66,13 +64,14 @@ vi.mock("../../voice/sessions.js", () => ({
   recordVoiceCallStartFailed,
   startVoiceSession,
 }));
-vi.mock("../../voice/credentials.js", () => ({
-  listProviderVoices: vi.fn(),
-  listVoiceCredentials,
-  removeVoiceCredential: vi.fn(),
-  resolveVoiceCredentials,
-  validateVoiceCredential,
+vi.mock("../../voice/connection.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../voice/connection.js")>()),
+  connectedVoiceProviders,
+  resolveVoiceCallConnections,
+  resolveVoiceConnection: vi.fn(),
+  voiceConnectionStatuses: vi.fn(() => []),
 }));
+vi.mock("../../voice/provider-voices.js", () => ({ listProviderVoices: vi.fn() }));
 vi.mock("../../voice/config.js", () => ({
   getAgentVoiceConfig,
   setAgentVoiceConfig: vi.fn(),
@@ -80,7 +79,6 @@ vi.mock("../../voice/config.js", () => ({
   getVoiceBotPublicUrl,
   hasVoiceBotUrl,
 }));
-vi.mock("../../voice/setup-tool.js", () => ({ linkVoiceCredentialRef: vi.fn() }));
 vi.mock("../../voice/conversation-modes.js", () => ({
   getSpeakBackMode: vi.fn(),
   setSpeakBackMode: vi.fn(),
@@ -157,13 +155,12 @@ describe("voice.* as core handlers", () => {
     endVoiceSession.mockReset();
     recordVoiceCallStartFailed.mockReset().mockResolvedValue(undefined);
     hasVoiceBotUrl.mockReset().mockReturnValue(true);
-    listVoiceCredentials.mockReset().mockReturnValue([]);
+    connectedVoiceProviders.mockReset().mockReturnValue([]);
     recordVoiceCallEnded.mockReset();
     primeVoiceCall.mockReset().mockResolvedValue({ runId: "voice-prime-run" });
     armVoiceSessionPreparationLease.mockReset();
-    resolveVoiceCredentials.mockReset().mockReturnValue({});
+    resolveVoiceCallConnections.mockReset().mockResolvedValue({});
     startVoiceSession.mockReset().mockReturnValue(session);
-    validateVoiceCredential.mockReset().mockResolvedValue(undefined);
     resolveRealtimeVoiceSession.mockReset().mockResolvedValue(undefined);
   });
 
@@ -177,7 +174,7 @@ describe("voice.* as core handlers", () => {
       sttProvider: "elevenlabs",
       sttModel: realCatalogue.kindDefault("transcription", "elevenlabs", "realtime-transcription").id,
     });
-    listVoiceCredentials.mockReturnValue([{ credentialId: "voice:openai:default", provider: "openai" }]);
+    connectedVoiceProviders.mockReturnValue(["openai"]);
     const realtimeModel = realCatalogue.kindDefault("realtime", "openai", "realtime-voice").id;
     resolveRealtimeVoiceSession.mockResolvedValue({
       model: realtimeModel,
@@ -197,8 +194,8 @@ describe("voice.* as core handlers", () => {
     expect(resolveRealtimeVoiceSession).toHaveBeenCalledWith(
       expect.objectContaining({ agentId: "main", sessionKey: session.sessionKey }),
     );
-    // Both directions are OpenAI and use the OpenAI key, whatever the request named.
-    expect(resolveVoiceCredentials).toHaveBeenCalledWith(
+    // Both directions are OpenAI and run on the OpenAI connection, whatever the request named.
+    expect(resolveVoiceCallConnections).toHaveBeenCalledWith(
       expect.objectContaining({
         sttProvider: "openai",
         ttsProvider: "openai",
@@ -257,11 +254,9 @@ describe("voice.* as core handlers", () => {
 
   it("never returns resolved provider keys to the browser RPC", async () => {
     getVoiceSession.mockReturnValueOnce(undefined);
-    resolveVoiceCredentials.mockReturnValueOnce({
-      sttCredentialId: "voice:openai:default",
-      sttApiKey: "stt-provider-secret", // secret-scan-ok
-      ttsCredentialId: "voice:openai:default",
-      ttsApiKey: "tts-provider-secret", // secret-scan-ok
+    resolveVoiceCallConnections.mockResolvedValueOnce({
+      stt: { provider: "elevenlabs", profileId: "elevenlabs:default", apiKey: "stt-provider-secret" }, // secret-scan-ok
+      tts: { provider: "elevenlabs", profileId: "elevenlabs:default", apiKey: "tts-provider-secret" }, // secret-scan-ok
     });
     const api = makeApi();
 
@@ -271,6 +266,43 @@ describe("voice.* as core handlers", () => {
     expect(serialized).not.toContain("stt-provider-secret");
     expect(serialized).not.toContain("tts-provider-secret");
     expect(response?.payload).not.toHaveProperty("runtime");
+  });
+
+  it("records the account each direction's connection chose as the call's credential ids, for the voice-bot", async () => {
+    // The voice-bot reads sttCredentialId and ttsCredentialId and asks for the keys over
+    // the tunnel; they are the connection's account ids now, never a voice key store's.
+    getVoiceSession.mockReturnValueOnce(undefined);
+    resolveVoiceCallConnections.mockResolvedValueOnce({
+      stt: { provider: "elevenlabs", profileId: "elevenlabs:work", apiKey: "stt-key" }, // secret-scan-ok
+      tts: { provider: "elevenlabs", profileId: "elevenlabs:work", apiKey: "tts-key" }, // secret-scan-ok
+    });
+    await makeApi().callStart();
+    expect(startVoiceSession).toHaveBeenCalledWith(
+      expect.objectContaining({ sttCredentialId: "elevenlabs:work", ttsCredentialId: "elevenlabs:work" }),
+    );
+  });
+
+  it("answers voice.connections with each voice provider's connection, never a key", async () => {
+    const { voiceConnectionStatuses } = await import("../../voice/connection.js");
+    vi.mocked(voiceConnectionStatuses).mockReturnValueOnce([
+      { provider: "elevenlabs", connected: true },
+      { provider: "openai", connected: false, reason: "needs-api-key", message: "OpenAI is connected by a sign-in." },
+    ]);
+    await expect(invoke("voice.connections", {})).resolves.toEqual({
+      ok: true,
+      payload: {
+        providers: [
+          { provider: "elevenlabs", connected: true },
+          {
+            provider: "openai",
+            connected: false,
+            reason: "needs-api-key",
+            message: "OpenAI is connected by a sign-in.",
+          },
+        ],
+      },
+      error: undefined,
+    });
   });
 
   // #903: the runtime starts the call on the voice-bot (voice.bot.start), so
@@ -307,6 +339,25 @@ describe("voice.* as core handlers", () => {
 
     expect(primeVoiceCall).not.toHaveBeenCalled();
     expect(armVoiceSessionPreparationLease).not.toHaveBeenCalled();
+  });
+
+  it("keeps a reconnect on the account its call started on, unless the call moved provider", async () => {
+    getVoiceSession.mockReturnValue({
+      ...session,
+      sttCredentialId: "elevenlabs:work",
+      ttsCredentialId: "elevenlabs:work",
+    });
+
+    await expect(makeApi().callStart()).resolves.toMatchObject({ ok: true });
+    expect(resolveVoiceCallConnections).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sttCredentialId: "elevenlabs:work", ttsCredentialId: "elevenlabs:work" }),
+    );
+
+    // An ElevenLabs account names nothing on OpenAI: the seam chooses there.
+    await makeApi().callStart({ sttProvider: "openai", ttsProvider: "openai" });
+    expect(resolveVoiceCallConnections).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sttProvider: "openai", sttCredentialId: undefined, ttsCredentialId: undefined }),
+    );
   });
 
   it("ignores legacy per-call model overrides", async () => {
@@ -496,18 +547,17 @@ describe("voice.* as core handlers", () => {
     expect(startVoiceSession).not.toHaveBeenCalled();
   });
 
-  it("rejects a missing matching provider key before registering a call", async () => {
+  it("rejects a provider whose connection cannot serve before registering a call, naming the Providers page", async () => {
     getVoiceSession.mockReturnValue(undefined);
-    resolveVoiceCredentials.mockImplementation(() => {
-      throw new Error("No elevenlabs voice API key is connected for speech recognition.");
-    });
+    const { VoiceConnectionError } = await import("../../voice/connection.js");
+    resolveVoiceCallConnections.mockRejectedValue(new VoiceConnectionError("elevenlabs", "not-connected"));
     const api = makeApi();
 
     await expect(api.callStart()).resolves.toMatchObject({
       ok: false,
       error: {
         code: "voice_session_start_error",
-        message: expect.stringContaining("No elevenlabs voice API key"),
+        message: expect.stringContaining("Connect ElevenLabs on the Providers page"),
       },
     });
     expect(startVoiceSession).not.toHaveBeenCalled();

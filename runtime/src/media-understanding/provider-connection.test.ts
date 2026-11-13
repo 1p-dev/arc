@@ -98,6 +98,8 @@ describe("transcription on the provider's connection, with the real seam", () =>
       "OPENAI_API_KEYS",
       "OPENAI_API_KEY_1",
       "GROQ_API_KEY",
+      "ELEVENLABS_API_KEY",
+      "XI_API_KEY",
     ]) {
       savedEnv[name] = process.env[name];
     }
@@ -188,6 +190,31 @@ describe("transcription on the provider's connection, with the real seam", () =>
 
     expect(seen).toHaveLength(0);
     expect(result.decision.attachments[0]?.attempts[0]?.reason).toMatch(/openai:pinned this entry names cannot serve/);
+  });
+
+  it("transcribes on ElevenLabs' connection, at its host root, and on no key in the environment", async () => {
+    // The voice key store was retired (phase 6): ElevenLabs transcribes on its
+    // connection only, and ELEVENLABS_API_KEY or XI_API_KEY is never its key.
+    process.env.ELEVENLABS_API_KEY = ENVIRONMENT_KEY; // secret-scan-ok: inert fixture
+    process.env.XI_API_KEY = ENVIRONMENT_KEY; // secret-scan-ok: inert fixture
+    const elevenlabsConfig = {
+      tools: { media: { audio: { enabled: true, models: [{ provider: "elevenlabs" }] } } },
+    } as unknown as PlayerOneConfig;
+    const { provider, seen } = capturingOpenAi();
+
+    writeAuthStore({});
+    const skipped = await transcribe(provider, elevenlabsConfig, "elevenlabs");
+    expect(seen).toHaveLength(0);
+    expect(skipped.decision.attachments[0]?.attempts[0]?.reason).toMatch(
+      /^no-connection: ElevenLabs is not connected\. Connect ElevenLabs on the Providers page/,
+    );
+
+    writeAuthStore({ "elevenlabs:default": { type: "api_key", provider: "elevenlabs", key: CONNECTION_KEY } });
+    const result = await transcribe(provider, elevenlabsConfig, "elevenlabs");
+    expect(result.outputs[0]?.text).toBe("transcribed");
+    expect(seen[0]?.apiKey).toBe(CONNECTION_KEY);
+    expect(seen[0]?.baseUrl).toBe("https://api.elevenlabs.io");
+    expect(JSON.stringify(seen)).not.toContain(ENVIRONMENT_KEY);
   });
 
   it("never transcribes on GROQ_API_KEY, the platform's key, as an operator's Groq account", async () => {

@@ -2,15 +2,9 @@ import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { curatedAliasFor, curatedRowIdForSpelling, curatedRowsForProvider } from "../catalog/curated-models.js";
 import { DEFAULT_AGENT_MAX_CONCURRENT, DEFAULT_SUBAGENT_MAX_CONCURRENT } from "./agent-limits.js";
-import {
-  DEFAULT_TALK_PROVIDER,
-  normalizeTalkConfig,
-  resolveActiveTalkProviderConfig,
-  resolveTalkApiKey,
-} from "./talk.js";
+import { normalizeTalkConfig } from "./talk.js";
 import type { PlayerOneConfig } from "./types.js";
 import type { ModelDefinitionConfig } from "./types.models.js";
-import { hasConfiguredSecretInput } from "./types.secrets.js";
 
 type WarnState = { warned: boolean };
 
@@ -149,43 +143,6 @@ export function applySessionDefaults(cfg: PlayerOneConfig, options: SessionDefau
   }
 
   return next;
-}
-
-export function applyTalkApiKey(config: PlayerOneConfig): PlayerOneConfig {
-  const normalized = normalizeTalkConfig(config);
-  const resolved = resolveTalkApiKey();
-  if (!resolved) {
-    return normalized;
-  }
-
-  const talk = normalized.talk;
-  const active = resolveActiveTalkProviderConfig(talk);
-  if (active?.provider && active.provider !== DEFAULT_TALK_PROVIDER) {
-    return normalized;
-  }
-
-  const existingProviderApiKeyConfigured = hasConfiguredSecretInput(active?.config?.apiKey);
-  const existingLegacyApiKeyConfigured = hasConfiguredSecretInput(talk?.apiKey);
-  if (existingProviderApiKeyConfigured || existingLegacyApiKeyConfigured) {
-    return normalized;
-  }
-
-  const providerId = active?.provider ?? DEFAULT_TALK_PROVIDER;
-  const providers = { ...talk?.providers };
-  const providerConfig = { ...providers[providerId], apiKey: resolved };
-  providers[providerId] = providerConfig;
-
-  const nextTalk = {
-    ...talk,
-    apiKey: resolved,
-    provider: talk?.provider ?? providerId,
-    providers,
-  };
-
-  return {
-    ...normalized,
-    talk: nextTalk,
-  };
 }
 
 export function applyTalkConfigNormalization(config: PlayerOneConfig): PlayerOneConfig {

@@ -17,20 +17,33 @@ import { withServer } from "./test-with-server.js";
 
 installGatewayTestHooks({ scope: "suite" });
 
+// Talk speaks on the provider's connection, through the provider access seam,
+// and keeps no key of its own (one-provider-connection, phase 6).
+const access = vi.hoisted(() => ({
+  state: new Map<string, string>(),
+  fallback: "ok" as const,
+  calls: [] as Array<{ provider: string; preferredProfile?: string }>,
+}));
+vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
+  (await import("../test-utils/provider-access-fake.js")).fakeProviderAccessModule(
+    await importOriginal(),
+    access as unknown as import("../test-utils/provider-access-fake.js").FakeProviderAccess,
+  ),
+);
+
 type GatewaySocket = Parameters<Parameters<typeof withServer>[0]>[0];
-type SecretRef = { source?: string; provider?: string; id?: string };
 type TalkConfigPayload = {
   config?: {
     talk?: {
       provider?: string;
       providers?: {
-        elevenlabs?: { voiceId?: string; apiKey?: string | SecretRef };
+        elevenlabs?: { voiceId?: string; apiKey?: unknown };
       };
       resolved?: {
         provider?: string;
-        config?: { voiceId?: string; apiKey?: string | SecretRef };
+        config?: { voiceId?: string; apiKey?: unknown };
       };
-      apiKey?: string | SecretRef;
+      apiKey?: unknown;
       voiceId?: string;
       silenceTimeoutMs?: number;
     };
@@ -81,11 +94,7 @@ async function connectOperator(ws: GatewaySocket, scopes: string[]) {
   });
 }
 
-async function writeTalkConfig(config: {
-  apiKey?: string | { source: "env" | "file" | "exec"; provider: string; id: string };
-  voiceId?: string;
-  silenceTimeoutMs?: number;
-}) {
+async function writeTalkConfig(config: { voiceId?: string; silenceTimeoutMs?: number }) {
   const { writeConfigFile } = await import("../config/config.js");
   await writeConfigFile({ talk: config });
 }
@@ -102,7 +111,6 @@ function expectElevenLabsTalkConfig(
   talk: TalkConfig | undefined,
   expected: {
     voiceId?: string;
-    apiKey?: string | SecretRef;
     silenceTimeoutMs?: number;
   },
 ) {
@@ -112,11 +120,10 @@ function expectElevenLabsTalkConfig(
   expect(talk?.resolved?.config?.voiceId).toBe(expected.voiceId);
   expect(talk?.voiceId).toBe(expected.voiceId);
 
-  if ("apiKey" in expected) {
-    expect(talk?.providers?.elevenlabs?.apiKey).toEqual(expected.apiKey);
-    expect(talk?.resolved?.config?.apiKey).toEqual(expected.apiKey);
-    expect(talk?.apiKey).toEqual(expected.apiKey);
-  }
+  // Talk keeps no key: the provider's connection holds it.
+  expect(talk?.providers?.elevenlabs).not.toHaveProperty("apiKey");
+  expect(talk?.resolved?.config).not.toHaveProperty("apiKey");
+  expect(talk).not.toHaveProperty("apiKey");
   if ("silenceTimeoutMs" in expected) {
     expect(talk?.silenceTimeoutMs).toBe(expected.silenceTimeoutMs);
   }
@@ -128,7 +135,6 @@ describe("gateway talk.config", () => {
     await writeConfigFile({
       talk: {
         voiceId: "voice-123",
-        apiKey: "secret-key-abc", // pragma: allowlist secret
         silenceTimeoutMs: 1500,
       },
       session: {
@@ -145,7 +151,6 @@ describe("gateway talk.config", () => {
       expect(res.ok).toBe(true);
       expectElevenLabsTalkConfig(res.payload?.config?.talk, {
         voiceId: "voice-123",
-        apiKey: "__PLAYER_ONE_REDACTED__",
         silenceTimeoutMs: 1500,
       });
       expect(res.payload?.config?.session?.mainKey).toBe("main-test");
@@ -154,7 +159,7 @@ describe("gateway talk.config", () => {
   });
 
   it("rejects invalid talk.config params", async () => {
-    await writeTalkConfig({ apiKey: "secret-key-abc" }); // pragma: allowlist secret
+    await writeTalkConfig({ voiceId: "voice-123" });
 
     await withServer(async (ws) => {
       await connectOperator(ws, ["operator.read"]);
@@ -165,7 +170,7 @@ describe("gateway talk.config", () => {
   });
 
   it("requires operator.talk.secrets for includeSecrets", async () => {
-    await writeTalkConfig({ apiKey: "secret-key-abc" }); // pragma: allowlist secret
+    await writeTalkConfig({ voiceId: "voice-123" });
 
     await withServer(async (ws) => {
       await connectOperator(ws, ["operator.read"]);
@@ -178,27 +183,22 @@ describe("gateway talk.config", () => {
   it.each([
     ["operator.talk.secrets", ["operator.read", "operator.write", "operator.talk.secrets"]],
     ["operator.admin", ["operator.read", "operator.admin"]],
-  ] as const)("returns secrets for %s scope", async (_label, scopes) => {
-    await writeTalkConfig({ apiKey: "secret-key-abc" }); // pragma: allowlist secret
+  ] as const)(
+    "answers includeSecrets for %s scope with no key: Talk speaks on the provider's connection",
+    async (_label, scopes) => {
+      await writeTalkConfig({ voiceId: "voice-123" });
 
-    await withServer(async (ws) => {
-      await connectOperator(ws, [...scopes]);
-      const res = await fetchTalkConfig(ws, { includeSecrets: true });
-      expect(res.ok).toBe(true);
-      expectElevenLabsTalkConfig(res.payload?.config?.talk, {
-        apiKey: "secret-key-abc",
+      await withServer(async (ws) => {
+        await connectOperator(ws, [...scopes]);
+        const res = await fetchTalkConfig(ws, { includeSecrets: true });
+        expect(res.ok).toBe(true);
+        expectElevenLabsTalkConfig(res.payload?.config?.talk, { voiceId: "voice-123" });
       });
-    });
-  });
+    },
+  );
 
-  it("returns Talk SecretRef payloads that satisfy the protocol schema", async () => {
-    await writeTalkConfig({
-      apiKey: {
-        source: "env",
-        provider: "default",
-        id: "ELEVENLABS_API_KEY",
-      },
-    });
+  it("returns Talk payloads that satisfy the protocol schema, and never an environment key", async () => {
+    await writeTalkConfig({ voiceId: "voice-123" });
 
     await withEnvAsync({ ELEVENLABS_API_KEY: "env-elevenlabs-key" }, async () => {
       await withServer(async (ws) => {
@@ -206,12 +206,8 @@ describe("gateway talk.config", () => {
         const res = await fetchTalkConfig(ws, { includeSecrets: true });
         expect(res.ok).toBe(true);
         expect(validateTalkConfigResult(res.payload)).toBe(true);
-        const secretRef = {
-          source: "env",
-          provider: "default",
-          id: "ELEVENLABS_API_KEY",
-        } satisfies SecretRef;
-        expectElevenLabsTalkConfig(res.payload?.config?.talk, { apiKey: secretRef });
+        expectElevenLabsTalkConfig(res.payload?.config?.talk, { voiceId: "voice-123" });
+        expect(JSON.stringify(res.payload)).not.toContain("env-elevenlabs-key");
       });
     });
   });
@@ -247,7 +243,6 @@ describe("gateway talk.config", () => {
         provider: "openai",
         providers: {
           openai: {
-            apiKey: "openai-talk-key", // pragma: allowlist secret
             voiceId: "alloy",
             modelId: "gpt-4o-mini-tts",
           },
@@ -286,6 +281,10 @@ describe("gateway talk.config", () => {
       const requestInit = requestInits.find((init) => typeof init.body === "string");
       expect(requestInit).toBeDefined();
       const body = JSON.parse(requestInit?.body as string) as Record<string, unknown>;
+      // The OpenAI connection's key, never one of Talk's own.
+      expect((requestInit?.headers as Record<string, string> | undefined)?.Authorization).toBe(
+        "Bearer openai-connection-key",
+      );
       expect(body.model).toBe("tts-1");
       expect(body.voice).toBe("nova");
       expect(body.speed).toBe(1.25);
@@ -301,7 +300,6 @@ describe("gateway talk.config", () => {
         provider: "elevenlabs",
         providers: {
           elevenlabs: {
-            apiKey: "elevenlabs-talk-key", // pragma: allowlist secret
             voiceId: "voice-default",
             voiceAliases: {
               Clawd: "EXAVITQu4vr4xnSDxMaL",

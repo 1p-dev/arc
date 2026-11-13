@@ -80,9 +80,11 @@ class VoiceDefaults:
 
 @dataclass(frozen=True)
 class ProviderConfig:
-    stt_api_key: str | None
+    # The provider keys come only with each call, from the runtime, which takes
+    # them from the provider's connection (Settings, Providers): there is no
+    # VOICE_STT_API_KEY or VOICE_TTS_API_KEY to fall back to (one provider
+    # connection, phase 6). The endpoints stay for a test or local stand-in.
     stt_base_url: str | None
-    tts_api_key: str | None
     tts_base_url: str | None
 
 
@@ -126,9 +128,7 @@ def load_config() -> AppConfig:
     )
 
     providers = ProviderConfig(
-        stt_api_key=(os.getenv("VOICE_STT_API_KEY") or "").strip() or None,
         stt_base_url=(os.getenv("VOICE_STT_BASE_URL") or "").strip() or None,
-        tts_api_key=(os.getenv("VOICE_TTS_API_KEY") or "").strip() or None,
         tts_base_url=(os.getenv("VOICE_TTS_BASE_URL") or "").strip() or None,
     )
 
@@ -156,8 +156,6 @@ def build_config_summary(config: AppConfig) -> dict[str, object]:
         },
         "defaults": asdict(config.defaults),
         "providers": {
-            "has_stt_api_key": bool(config.providers.stt_api_key),
-            "has_tts_api_key": bool(config.providers.tts_api_key),
             "stt_base_url": config.providers.stt_base_url,
             "tts_base_url": config.providers.tts_base_url,
         },

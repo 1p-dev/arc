@@ -178,7 +178,5 @@ describe("xaiMediaUnderstandingProvider", () => {
   it("transcribes audio and describes nothing", () => {
     expect(xaiMediaUnderstandingProvider).toMatchObject({ id: "xai", capabilities: ["audio"] });
     expect(xaiMediaUnderstandingProvider.describeImage).toBeUndefined();
-    // xAI connects under Providers: no voice key stands in for its account.
-    expect(xaiMediaUnderstandingProvider.transcribesOnVoiceKey).toBeUndefined();
   });
 });

@@ -106,15 +106,6 @@ function buildConfigForPlayerOneTarget(entry: SecretRegistryEntry, envId: string
   if (entry.id === "plugins.entries.voice-call.config.tunnel.ngrokAuthToken") {
     setPathCreateStrict(config, [...voiceCallConfig, "tunnel", "provider"], "ngrok");
   }
-  if (entry.id === "plugins.entries.voice-call.config.streaming.openaiApiKey") {
-    setPathCreateStrict(config, [...voiceCallConfig, "streaming", "enabled"], true);
-  }
-  if (entry.id === "plugins.entries.voice-call.config.tts.openai.apiKey") {
-    setPathCreateStrict(config, [...voiceCallConfig, "tts", "provider"], "openai");
-  }
-  if (entry.id === "plugins.entries.voice-call.config.tts.elevenlabs.apiKey") {
-    setPathCreateStrict(config, [...voiceCallConfig, "tts", "provider"], "elevenlabs");
-  }
   return config;
 }
 

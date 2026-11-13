@@ -7,7 +7,6 @@ import {
   isSummarizationEnabled,
   isTtsEnabled,
   isTtsProviderConfigured,
-  resolveTtsApiKey,
   resolveTtsConfig,
   resolveTtsPrefsPath,
   setLastTtsAttempt,
@@ -15,6 +14,7 @@ import {
   setTtsEnabled,
   setTtsMaxLength,
   setTtsProvider,
+  speechProviderConnectionStatus,
   textToSpeech,
 } from "../../tts/tts.js";
 import type { ReplyPayload } from "../types.js";
@@ -56,8 +56,8 @@ function ttsUsage(): ReplyPayload {
       `• /tts audio <text> — Generate audio from text\n\n` +
       `**Providers:**\n` +
       `• microsoft — Microsoft Edge-backed speech (default fallback)\n` +
-      `• openai — High quality (requires API key)\n` +
-      `• elevenlabs — Premium voices (requires API key)\n\n` +
+      `• openai — High quality (speaks on the OpenAI connection, Settings > Providers)\n` +
+      `• elevenlabs — Premium voices (speaks on the ElevenLabs connection, Settings > Providers)\n\n` +
       `**Text Limit (default: 1500, max: 4096):**\n` +
       `When text exceeds the limit:\n` +
       `• Summary ON: AI summarizes, then generates audio\n` +
@@ -158,8 +158,8 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
   if (action === "provider") {
     const currentProvider = getTtsProvider(config, prefsPath);
     if (!args.trim()) {
-      const hasOpenAI = Boolean(resolveTtsApiKey(config, "openai"));
-      const hasElevenLabs = Boolean(resolveTtsApiKey(config, "elevenlabs"));
+      const hasOpenAI = isTtsProviderConfigured(config, "openai", params.cfg);
+      const hasElevenLabs = isTtsProviderConfigured(config, "elevenlabs", params.cfg);
       const hasMicrosoft = isTtsProviderConfigured(config, "microsoft", params.cfg);
       return {
         shouldContinue: false,
@@ -167,8 +167,8 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
           text:
             `🎙️ TTS provider\n` +
             `Primary: ${currentProvider}\n` +
-            `OpenAI key: ${hasOpenAI ? "✅" : "❌"}\n` +
-            `ElevenLabs key: ${hasElevenLabs ? "✅" : "❌"}\n` +
+            `OpenAI connected: ${hasOpenAI ? "✅" : "❌"}\n` +
+            `ElevenLabs connected: ${hasElevenLabs ? "✅" : "❌"}\n` +
             `Microsoft enabled: ${hasMicrosoft ? "✅" : "❌"}\n` +
             `Usage: /tts provider openai | elevenlabs | microsoft`,
         },
@@ -250,6 +250,8 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
     const enabled = isTtsEnabled(config, prefsPath);
     const provider = getTtsProvider(config, prefsPath);
     const hasKey = isTtsProviderConfigured(config, provider, params.cfg);
+    // A provider that speaks on a connection that cannot serve says why, with the way to the Providers page.
+    const connection = speechProviderConnectionStatus(provider, params.cfg);
     const maxLength = getTtsMaxLength(prefsPath);
     const summarize = isSummarizationEnabled(prefsPath);
     const last = getLastTtsAttempt();
@@ -257,6 +259,7 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
       "📊 TTS status",
       `State: ${enabled ? "✅ enabled" : "❌ disabled"}`,
       `Provider: ${provider} (${hasKey ? "✅ configured" : "❌ not configured"})`,
+      ...(connection && !connection.connected ? [connection.message] : []),
       `Text limit: ${maxLength} chars`,
       `Auto-summary: ${summarize ? "on" : "off"}`,
     ];

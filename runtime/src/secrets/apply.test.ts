@@ -778,8 +778,8 @@ describe("secrets apply", () => {
       fixture.configPath,
       `${JSON.stringify(
         {
-          talk: {
-            apiKey: "sk-talk-plaintext", // pragma: allowlist secret
+          cron: {
+            webhookToken: "sk-talk-plaintext", // pragma: allowlist secret // secret-scan-ok
           },
         },
         null,
@@ -795,9 +795,9 @@ describe("secrets apply", () => {
       generatedBy: "manual",
       targets: [
         {
-          type: "talk.apiKey",
-          path: "talk.apiKey",
-          pathSegments: ["talk", "apiKey"],
+          type: "cron.webhookToken",
+          path: "cron.webhookToken",
+          pathSegments: ["cron", "webhookToken"],
           ref: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
         },
       ],
@@ -812,9 +812,9 @@ describe("secrets apply", () => {
     expect(result.changed).toBe(true);
 
     const nextConfig = JSON.parse(await fs.readFile(fixture.configPath, "utf8")) as {
-      talk?: { apiKey?: unknown };
+      cron?: { webhookToken?: unknown };
     };
-    expect(nextConfig.talk?.apiKey).toEqual({
+    expect(nextConfig.cron?.webhookToken).toEqual({
       source: "env",
       provider: "default",
       id: "OPENAI_API_KEY",

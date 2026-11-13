@@ -85,11 +85,11 @@ def _settings_guidance(provider: str | None, action: str) -> str:
     if action == "connect":
         if provider is None:
             return (
-                "Open this agent's Voice settings, connect a valid speech-provider API key, "
+                "Connect a speech provider with an API key on the Providers page (Settings, Providers), "
                 "then start the call again."
             )
         return (
-            f"Open this agent's Voice settings, connect a valid {label} API key, "
+            f"Connect {label} with an API key on the Providers page (Settings, Providers), "
             "then start the call again."
         )
     if action == "billing":
@@ -362,15 +362,9 @@ def _configured_key(
     kind: str,
     provider: str,
 ) -> str | None:
-    session_key = getattr(session, f"{kind}_api_key", None)
-    if session_key:
-        return session_key
-    configured_provider = (
-        getattr(config.defaults, f"{kind}_provider", "") or ""
-    ).strip().lower()
-    if configured_provider != provider:
-        return None
-    return getattr(config.providers, f"{kind}_api_key", None)
+    # The key comes only with the call, from the provider's connection: there
+    # is no process-wide key to fall back to (one provider connection, phase 6).
+    return getattr(session, f"{kind}_api_key", None) or None
 
 
 def _validate_model_provider(kind: str, provider: str, model: str) -> None:

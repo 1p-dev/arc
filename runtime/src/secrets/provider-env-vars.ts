@@ -4,7 +4,6 @@ const CORE_PROVIDER_AUTH_ENV_VAR_CANDIDATES = {
   clawhub: ["PLAYER_ONE_CLAWHUB_TOKEN", "CLAWHUB_TOKEN", "CLAWHUB_AUTH_TOKEN"],
   chutes: ["CHUTES_OAUTH_TOKEN", "CHUTES_API_KEY"],
   voyage: ["VOYAGE_API_KEY"],
-  elevenlabs: ["ELEVENLABS_API_KEY", "XI_API_KEY"],
   cerebras: ["CEREBRAS_API_KEY"],
   litellm: ["LITELLM_API_KEY"],
 } as const;
@@ -34,12 +33,31 @@ const SEARCH_PROVIDER_SCRUB_ENV_VARS = ["BRAVE_API_KEY", "EXA_API_KEY", "TAVILY_
 const TRANSCRIPTION_PROVIDER_SCRUB_ENV_VARS = ["DEEPGRAM_API_KEY", "GROQ_API_KEY"] as const;
 
 /**
- * The providers that run on their connection only and so left the candidates
- * above (phases 4 and 5), whose rotation names (`GROQ_API_KEYS`,
- * `GROQ_API_KEY_1`, `PLAYER_ONE_LIVE_GROQ_KEY`) stay on the scrub lists as
- * they were while the providers were candidates: a scrub list only grows.
+ * The voice providers' environment keys, likewise (phase 6): ElevenLabs
+ * speaks, listens and transcribes on its provider's connection, and the
+ * speech settings, Talk and the telephony plugin read no environment key, so
+ * no provider lookup returns ELEVENLABS_API_KEY or its older spelling
+ * XI_API_KEY. A host may still carry one: both stay on the scrub lists, so a
+ * child process never inherits them.
  */
-const CONNECTION_ONLY_SCRUB_PROVIDERS = ["brave", "exa", "tavily", "firecrawl", "deepgram", "groq"] as const;
+const VOICE_PROVIDER_SCRUB_ENV_VARS = ["ELEVENLABS_API_KEY", "XI_API_KEY"] as const;
+
+/**
+ * The providers that run on their connection only and so left the candidates
+ * above (phases 4, 5 and 6), whose rotation names (`GROQ_API_KEYS`,
+ * `GROQ_API_KEY_1`, `PLAYER_ONE_LIVE_GROQ_KEY`, ElevenLabs' likewise) stay on
+ * the scrub lists as they were while the providers were candidates: a scrub
+ * list only grows.
+ */
+const CONNECTION_ONLY_SCRUB_PROVIDERS = [
+  "brave",
+  "exa",
+  "tavily",
+  "firecrawl",
+  "deepgram",
+  "groq",
+  "elevenlabs",
+] as const;
 
 /**
  * Provider auth env candidates used by generic auth resolution.
@@ -122,6 +140,7 @@ const KNOWN_SECRET_ENV_VARS = [
     ...Object.values(PROVIDER_ENV_VARS).flatMap((keys) => keys),
     ...SEARCH_PROVIDER_SCRUB_ENV_VARS,
     ...TRANSCRIPTION_PROVIDER_SCRUB_ENV_VARS,
+    ...VOICE_PROVIDER_SCRUB_ENV_VARS,
   ]),
 ];
 

@@ -1028,9 +1028,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 |---|---|---|---|---|
 | `voice.config.get` | `operator.write` |  | `gateway/server-methods/voice.ts` |  |
 | `voice.config.set` | `operator.write` |  | `gateway/server-methods/voice.ts` |  |
-| `voice.credential.list` | `operator.write` |  | `gateway/server-methods/voice.ts` |  |
-| `voice.credential.remove` | `operator.write` |  | `gateway/server-methods/voice.ts` |  |
-| `voice.credential.upsert` | `operator.write` |  | `gateway/server-methods/voice.ts` |  |
+| `voice.connections` | `operator.write` |  | `gateway/server-methods/voice.ts` | Each voice provider's connection: connected, or why not. |
 | `voice.event` | `operator.write` |  | `gateway/server-methods/voice.ts` |  |
 | `voice.provider.listVoices` | `operator.write` |  | `gateway/server-methods/voice.ts` |  |
 | `voice.session.end` | `operator.write` |  | `gateway/server-methods/voice.ts` |  |

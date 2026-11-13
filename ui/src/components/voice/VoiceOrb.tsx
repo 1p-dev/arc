@@ -21,7 +21,7 @@ import {
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { useGateway } from "@/gateway/hooks";
-import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
+import { useVoiceConnections } from "@/hooks/useVoiceConnections";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import {
   prepareVoiceSession,
@@ -312,26 +312,22 @@ function normaliseForm(form: {
   sttProvider: string;
   sttModel: string;
   sttLanguage: string;
-  sttCredentialId: string;
   ttsProvider: string;
   ttsModel: string;
   ttsVoiceId: string;
   ttsInstructions: string;
   ttsSpeed: number;
-  ttsCredentialId: string;
 }): VoiceStartRequest {
   return {
     agentId: form.agentId.trim(),
     sttProvider: form.sttProvider.trim(),
     sttModel: form.sttModel.trim(),
     sttLanguage: form.sttLanguage.trim(),
-    sttCredentialId: form.sttCredentialId?.trim() || undefined,
     ttsProvider: form.ttsProvider.trim(),
     ttsModel: form.ttsModel.trim(),
     ttsVoiceId: form.ttsVoiceId?.trim() || undefined,
     ttsInstructions: form.ttsInstructions?.trim() || undefined,
     ttsSpeed: form.ttsSpeed !== 1.0 ? form.ttsSpeed : undefined,
-    ttsCredentialId: form.ttsCredentialId?.trim() || undefined,
   };
 }
 
@@ -535,7 +531,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const applyPendingSessionSettings = chatModel?.applyPendingSessionSettings;
   const confirmPendingSessionSettings = chatModel?.confirmPendingSessionSettings;
   const voiceSendRef = useVoiceSendRef();
-  const { refresh: refreshCredentials, ready } = useVoiceCredentials();
+  const { refresh: refreshConnections, ready } = useVoiceConnections();
 
   const notifyDisconnected = useCallback(() => {
     if (disconnectNotifiedRef.current) return;
@@ -763,12 +759,10 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
             agentId: agentIdOverride,
             sttProvider: "",
             sttModel: "",
-            sttCredentialId: undefined,
             ttsProvider: "",
             ttsVoiceId: "",
             ttsModel: "",
             ttsInstructions: "",
-            ttsCredentialId: undefined,
           }
         : {}),
     };
@@ -1307,8 +1301,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         "The live voice call ended because the speech provider reported: " +
           JSON.stringify(visibleMessage) + ". " +
           "Explain the problem briefly and give the user the exact next step in chat. " +
-          "Use voice_setup(action: \"get_config\", agentId: " + JSON.stringify(targetAgentId) + ") to inspect the saved provider and voice. " +
-          "If the credential needs replacing, load the voice-setup skill and collect it with a secret field in a form card. " +
+          "Use voice_setup(action: \"get_config\", agentId: " + JSON.stringify(targetAgentId) + ") to inspect the saved provider and voice, and whether each provider's connection can serve. " +
+          "If the provider's key needs replacing, it is the provider's connection on the Providers page (Settings, Providers): load the voice-setup skill for how to get it connected. " +
           "Do not ask the user to paste an API key into ordinary chat.",
         "Voice call ended: " + visibleMessage,
       );
@@ -1345,20 +1339,20 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     setWords([]);
 
     try {
-      // Refresh credentials in case they were just saved via the voice_setup tool.
-      const freshCredentials = await refreshCredentials();
+      // Refresh the connections in case a provider was just connected on the Providers page.
+      const freshConnections = await refreshConnections();
       assertVoiceGeneration(callGenerationRef.current, generation);
 
-      // Missing credentials always block the call. Only the chat setup prompt
-      // is one-shot, so a second click cannot fall through into /start.
-      if (freshCredentials.length === 0) {
+      // No voice provider able to serve always blocks the call. Only the chat setup
+      // prompt is one-shot, so a second click cannot fall through into /start.
+      if (!freshConnections.some((connection) => connection.connected)) {
         if (!promptedCredentialsRef.current) {
           promptedCredentialsRef.current = true;
           voiceSendRef.current?.(
             "Set up voice calling",
-            "The user tapped the voice call button but no voice API keys are configured. " +
+            "The user tapped the voice call button but no voice provider is connected. " +
               "Load the voice-setup skill now with skills_load({ skill: \"voice-setup\" }) and follow it to walk them through setup. " +
-              "Let them choose OpenAI or ElevenLabs, and collect any API key only with a secret field in a form card.",
+              "Voice runs on the provider's connection: let them choose OpenAI or ElevenLabs and connect it on the Providers page, or with the providers tool.",
             "Set up voice calling",
           );
         }
@@ -1435,7 +1429,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     notifyDisconnected,
     onSessionCreated,
     ready,
-    refreshCredentials,
+    refreshConnections,
     sessionKey,
     setResponseActivity,
     stopReconnectSound,

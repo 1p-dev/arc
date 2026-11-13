@@ -59,7 +59,7 @@ function readProviderInternals(config: RealtimeSTTConfig): ProviderInternals {
 describe("OpenAIRealtimeSTTProvider constructor defaults", () => {
   it("uses vadThreshold: 0 when explicitly configured (max sensitivity)", () => {
     const provider = readProviderInternals({
-      apiKey: "sk-test", // pragma: allowlist secret
+      apiKey: async () => "sk-test", // pragma: allowlist secret
       vadThreshold: 0,
     });
     expect(provider.vadThreshold).toBe(0);
@@ -67,7 +67,7 @@ describe("OpenAIRealtimeSTTProvider constructor defaults", () => {
 
   it("uses silenceDurationMs: 0 when explicitly configured", () => {
     const provider = readProviderInternals({
-      apiKey: "sk-test", // pragma: allowlist secret
+      apiKey: async () => "sk-test", // pragma: allowlist secret
       silenceDurationMs: 0,
     });
     expect(provider.silenceDurationMs).toBe(0);
@@ -75,7 +75,7 @@ describe("OpenAIRealtimeSTTProvider constructor defaults", () => {
 
   it("falls back to defaults when values are undefined", () => {
     const provider = readProviderInternals({
-      apiKey: "sk-test", // pragma: allowlist secret
+      apiKey: async () => "sk-test", // pragma: allowlist secret
     });
     expect(provider.vadThreshold).toBe(0.5);
     expect(provider.silenceDurationMs).toBe(800);
@@ -91,10 +91,12 @@ describe("the GA Realtime transcription session (#818)", () => {
 
   async function openSession(config: Partial<RealtimeSTTConfig> = {}) {
     const session = new OpenAIRealtimeSTTProvider({
-      apiKey: "sk-test", // pragma: allowlist secret
+      apiKey: async () => "sk-test", // pragma: allowlist secret
       ...config,
     }).createSession();
     const connecting = session.connect();
+    // The key is read from the connection before the socket opens.
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
     const socket = sockets[0];
     socket.readyState = 1;
     socket.emit("open");
@@ -200,5 +202,23 @@ describe("the GA Realtime transcription session (#818)", () => {
     expect(
       buildTranscriptionSessionUpdate({ model: "m", vadThreshold: 0.5, silenceDurationMs: 800 }).session.audio.input,
     ).toMatchObject({ format: { type: "audio/pcmu" }, transcription: { model: "m" } });
+  });
+});
+
+describe("the key a Realtime transcription session runs on", () => {
+  afterEach(() => {
+    sockets.length = 0;
+  });
+
+  it("is read from the connection when the session connects, and opens no socket when it cannot serve", async () => {
+    // OpenAI's connection cannot serve: the session fails with the plain sentence
+    // and no socket is opened, so no key is ever sent to OpenAI's host.
+    const session = new OpenAIRealtimeSTTProvider({
+      apiKey: async () => {
+        throw new Error("OpenAI is not connected. Connect OpenAI on the Providers page (Settings, Providers).");
+      },
+    }).createSession();
+    await expect(session.connect()).rejects.toThrow(/Providers page/);
+    expect(sockets).toHaveLength(0);
   });
 });

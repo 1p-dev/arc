@@ -11328,55 +11328,6 @@
       "hasChildren": true
     },
     {
-      "path": "channels.discord.accounts.*.voice.tts.elevenlabs.apiKey",
-      "kind": "channel",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "channels",
-        "media",
-        "network",
-        "security"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "channels.discord.accounts.*.voice.tts.elevenlabs.apiKey.id",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.accounts.*.voice.tts.elevenlabs.apiKey.provider",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.accounts.*.voice.tts.elevenlabs.apiKey.source",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "channels.discord.accounts.*.voice.tts.elevenlabs.applyTextNormalization",
       "kind": "channel",
       "type": "string",
@@ -11386,16 +11337,6 @@
         "on",
         "off"
       ],
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.accounts.*.voice.tts.elevenlabs.baseUrl",
-      "kind": "channel",
-      "type": "string",
-      "required": false,
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -11744,65 +11685,6 @@
       "sensitive": false,
       "tags": [],
       "hasChildren": true
-    },
-    {
-      "path": "channels.discord.accounts.*.voice.tts.openai.apiKey",
-      "kind": "channel",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "channels",
-        "media",
-        "network",
-        "security"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "channels.discord.accounts.*.voice.tts.openai.apiKey.id",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.accounts.*.voice.tts.openai.apiKey.provider",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.accounts.*.voice.tts.openai.apiKey.source",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.accounts.*.voice.tts.openai.baseUrl",
-      "kind": "channel",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
     },
     {
       "path": "channels.discord.accounts.*.voice.tts.openai.instructions",
@@ -14462,55 +14344,6 @@
       "hasChildren": true
     },
     {
-      "path": "channels.discord.voice.tts.elevenlabs.apiKey",
-      "kind": "channel",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "channels",
-        "media",
-        "network",
-        "security"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "channels.discord.voice.tts.elevenlabs.apiKey.id",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.voice.tts.elevenlabs.apiKey.provider",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.voice.tts.elevenlabs.apiKey.source",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "channels.discord.voice.tts.elevenlabs.applyTextNormalization",
       "kind": "channel",
       "type": "string",
@@ -14520,16 +14353,6 @@
         "on",
         "off"
       ],
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.voice.tts.elevenlabs.baseUrl",
-      "kind": "channel",
-      "type": "string",
-      "required": false,
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -14878,65 +14701,6 @@
       "sensitive": false,
       "tags": [],
       "hasChildren": true
-    },
-    {
-      "path": "channels.discord.voice.tts.openai.apiKey",
-      "kind": "channel",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "channels",
-        "media",
-        "network",
-        "security"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "channels.discord.voice.tts.openai.apiKey.id",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.voice.tts.openai.apiKey.provider",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.voice.tts.openai.apiKey.source",
-      "kind": "channel",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "channels.discord.voice.tts.openai.baseUrl",
-      "kind": "channel",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
     },
     {
       "path": "channels.discord.voice.tts.openai.instructions",
@@ -44664,53 +44428,6 @@
       "hasChildren": true
     },
     {
-      "path": "messages.tts.elevenlabs.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "media",
-        "security"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "messages.tts.elevenlabs.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "messages.tts.elevenlabs.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "messages.tts.elevenlabs.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "messages.tts.elevenlabs.applyTextNormalization",
       "kind": "core",
       "type": "string",
@@ -44720,16 +44437,6 @@
         "on",
         "off"
       ],
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "messages.tts.elevenlabs.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
       "deprecated": false,
       "sensitive": false,
       "tags": [],
@@ -45078,63 +44785,6 @@
       "sensitive": false,
       "tags": [],
       "hasChildren": true
-    },
-    {
-      "path": "messages.tts.openai.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "media",
-        "security"
-      ],
-      "hasChildren": true
-    },
-    {
-      "path": "messages.tts.openai.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "messages.tts.openai.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "messages.tts.openai.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "messages.tts.openai.baseUrl",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
     },
     {
       "path": "messages.tts.openai.instructions",
@@ -56783,21 +56433,6 @@
       "hasChildren": false
     },
     {
-      "path": "plugins.entries.voice-call.config.streaming.openaiApiKey",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "advanced",
-        "auth",
-        "security"
-      ],
-      "label": "OpenAI Realtime API Key",
-      "hasChildren": false
-    },
-    {
       "path": "plugins.entries.voice-call.config.streaming.preStartTimeoutMs",
       "kind": "plugin",
       "type": "integer",
@@ -57163,22 +56798,6 @@
       "hasChildren": true
     },
     {
-      "path": "plugins.entries.voice-call.config.tts.elevenlabs.apiKey",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "advanced",
-        "auth",
-        "media",
-        "security"
-      ],
-      "label": "ElevenLabs API Key",
-      "hasChildren": false
-    },
-    {
       "path": "plugins.entries.voice-call.config.tts.elevenlabs.applyTextNormalization",
       "kind": "plugin",
       "type": "string",
@@ -57191,20 +56810,6 @@
       "deprecated": false,
       "sensitive": false,
       "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "plugins.entries.voice-call.config.tts.elevenlabs.baseUrl",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "advanced",
-        "media"
-      ],
-      "label": "ElevenLabs Base URL",
       "hasChildren": false
     },
     {
@@ -57449,32 +57054,6 @@
       "sensitive": false,
       "tags": [],
       "hasChildren": true
-    },
-    {
-      "path": "plugins.entries.voice-call.config.tts.openai.apiKey",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "advanced",
-        "auth",
-        "media",
-        "security"
-      ],
-      "label": "OpenAI API Key",
-      "hasChildren": false
-    },
-    {
-      "path": "plugins.entries.voice-call.config.tts.openai.baseUrl",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
     },
     {
       "path": "plugins.entries.voice-call.config.tts.openai.instructions",
@@ -61253,55 +60832,6 @@
       "hasChildren": true
     },
     {
-      "path": "talk.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "media",
-        "security"
-      ],
-      "label": "Talk API Key",
-      "help": "Use this legacy ElevenLabs API key for Talk mode only during migration, and keep secrets in env-backed storage. Prefer talk.providers.elevenlabs.apiKey (fallback: ELEVENLABS_API_KEY).",
-      "hasChildren": true
-    },
-    {
-      "path": "talk.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "talk.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "talk.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "talk.interruptOnSpeech",
       "kind": "core",
       "type": "boolean",
@@ -61386,55 +60916,6 @@
       "path": "talk.providers.*.*",
       "kind": "core",
       "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "talk.providers.*.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "media",
-        "security"
-      ],
-      "label": "Talk Provider API Key",
-      "help": "Provider API key for Talk mode.",
-      "hasChildren": true
-    },
-    {
-      "path": "talk.providers.*.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "talk.providers.*.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "talk.providers.*.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
       "deprecated": false,
       "sensitive": false,
       "tags": [],

@@ -57,7 +57,7 @@ function speechAnswer(usable = true) {
         ],
         default: "am-speech-fast",
         usable,
-        ...(usable ? {} : { reason: "no-key" }),
+        ...(usable ? {} : { reason: "needs-api-key" }),
       },
     ],
   };
@@ -115,7 +115,7 @@ describe("resolving a model default", () => {
     state.purposes.speech = speechAnswer(false);
     const refused = await resolveModelDefault({ setting: "speech", model: `${VOICE}/am-speech-fast` });
     expect(refused.ok).toBe(false);
-    expect(refused.ok ? "" : refused.reason).toContain("reads a key of its own");
+    expect(refused.ok ? "" : refused.reason).toContain("needs an API key added to the same provider");
   });
 
   it("refuses a model the provider does not offer for the job, a provider that does not do it, and a bad setting", async () => {
@@ -145,7 +145,7 @@ describe("resolving a model default", () => {
   });
 
   it("carries the kind of account the job would run on, for the approval card", async () => {
-    // A purpose list says it per provider; a key of the job's own (a voice key) is an API key.
+    // A purpose list says it per provider; voice runs on an API-key account of the provider's connection.
     const speech = speechAnswer();
     state.purposes = { ...state.purposes, speech: { providers: [{ ...speech.providers[0], accountKind: "api" }] } };
     const voice = await resolveModelDefault({ setting: "speech", model: `${VOICE}/am-speech-fast` });

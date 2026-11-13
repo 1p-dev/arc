@@ -301,19 +301,17 @@ def _resolve_language(code: str) -> Language:
 
 
 def _resolve_stt_api_key(session: SessionDescriptor, config: AppConfig) -> str:
+    # The key comes only with the call, from the provider's connection.
     if session.stt_api_key:
         return session.stt_api_key
-    if config.providers.stt_api_key:
-        return config.providers.stt_api_key
-    raise ValueError("Missing STT API key: session payload had no key and VOICE_STT_API_KEY is not set")
+    raise ValueError("Missing STT API key: the session carried no key from the provider's connection")
 
 
 def _resolve_tts_api_key(session: SessionDescriptor, config: AppConfig) -> str:
+    # The key comes only with the call, from the provider's connection.
     if session.tts_api_key:
         return session.tts_api_key
-    if config.providers.tts_api_key:
-        return config.providers.tts_api_key
-    raise ValueError("Missing TTS API key: session payload had no key and VOICE_TTS_API_KEY is not set")
+    raise ValueError("Missing TTS API key: the session carried no key from the provider's connection")
 
 
 def build_stt_service(session: SessionDescriptor, config: AppConfig):
@@ -435,27 +433,9 @@ def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> Ope
     """
     validate_voice_session_configuration(session, config)
 
-    # Realtime uses one OpenAI connection for both directions. Prefer either
-    # provider-validated per-session credential before process-wide fallbacks.
-    # The environment slots are not provider-typed, so choosing an env STT key
-    # ahead of a valid session TTS key can accidentally send an ElevenLabs key
-    # to OpenAI.
-    fallback_stt_key = (
-        config.providers.stt_api_key
-        if (config.defaults.stt_provider or "").strip().lower() == "openai"
-        else None
-    )
-    fallback_tts_key = (
-        config.providers.tts_api_key
-        if (config.defaults.tts_provider or "").strip().lower() == "openai"
-        else None
-    )
-    api_key = (
-        session.stt_api_key
-        or session.tts_api_key
-        or fallback_stt_key
-        or fallback_tts_key
-    )
+    # Realtime uses one OpenAI connection for both directions: either
+    # direction's key, both from the OpenAI connection, sent with the call.
+    api_key = session.stt_api_key or session.tts_api_key  # secret-scan-ok: the call's key passed on, no literal
 
     model = openai_realtime_model(session.realtime_model)
     voice = session.realtime_voice or session.tts_voice_id or "alloy"
