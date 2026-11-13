@@ -20,9 +20,10 @@ const WORK: KeptOutKey = { profileId: "anthropic:work", provider: "anthropic", s
 const OPENAI: KeptOutKey = { profileId: "openai:key", provider: "openai", subject: "OpenAI" };
 
 function deps(
-  over: Partial<RoutableKeysDeps> & { keys: KeptOutKey[]; record?: ReturnType<typeof parseRoutableKeysRecord> },
+  input: Partial<RoutableKeysDeps> & { keys: KeptOutKey[]; record?: RoutableKeysRecord },
 ) {
-  let record = over.record ?? EMPTY_ROUTABLE_KEYS_RECORD;
+  const { keys, record: seed, ...over } = input;
+  let record: RoutableKeysRecord = seed ?? EMPTY_ROUTABLE_KEYS_RECORD;
   const calls = {
     notify: vi.fn(async () => ({ requestId: "req-1" })),
     cancel: vi.fn(async () => undefined),
@@ -32,7 +33,7 @@ function deps(
     }),
   };
   const full: RoutableKeysDeps = {
-    keys: () => over.keys,
+    keys: () => keys,
     newToken: () => GRANT,
     now: () => 1_000_000,
     readRecord: async () => record,
