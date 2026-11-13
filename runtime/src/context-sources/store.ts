@@ -477,8 +477,7 @@ function keepDiscoveredCopy(
   identity: { endpointUrl: string | null; foldProjectId: string | null },
   found: DiscoveredRow,
 ): void {
-  const sameProject =
-    identity.endpointUrl === row.endpoint_url && identity.foldProjectId === row.fold_project_id;
+  const sameProject = identity.endpointUrl === row.endpoint_url && identity.foldProjectId === row.fold_project_id;
   if (row.id !== discoveredId || !sameProject) {
     return;
   }
