@@ -17,6 +17,7 @@ import { LEGACY_TRANSCRIPT_KEYS } from "./legacy-transcript-keys";
 import { isAbortNoticeText } from "./abort-notice";
 import { collapseInterruptionNotices, silenceUnreadableFailedFragments } from "./interrupted-turn-rows";
 import { drawsNothingForOperator } from "./system-entry-visibility";
+import { collapseCompactionSettingsNotices } from "./settings-notices";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
 import {
   CHAT_IMPORT_ENTRY_TYPE,
@@ -2746,9 +2747,13 @@ export function convertToThreadMessages(messages: RawChatMessage[], options: Con
   // Interruption notices that sit next to each other say one thing: keep the
   // latest. Done on the rows, before they fold, so a notice in a timeline and
   // one standing alone are treated alike.
-  const withoutRepeatedNotices = collapseInterruptionNotices(
-    merged,
-    (row, index) => !drawsNothingForOperator(row.system) && convertMessage(row, index) !== null,
+  const rendersRow = (row: RawChatMessage, index: number) =>
+    !drawsNothingForOperator(row.system) && convertMessage(row, index) !== null;
+  // The same for a session's compaction settings being changed again and again between two turns: the newest notice
+  // says what they are, shown alone (lib/settings-notices.ts).
+  const withoutRepeatedNotices = collapseCompactionSettingsNotices(
+    collapseInterruptionNotices(merged, rendersRow),
+    rendersRow,
   );
 
   // Fifth pass: keep rendered system markers out of assistant-ui's indexed
