@@ -1,6 +1,6 @@
 ---
 name: coding-router
-description: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness (Claude Code or Codex through acp-router) for the operator to choose. Anything bigger than a small script gets a git repository before a coder starts, named in its brief. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
+description: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness (Claude Code or Codex through acp-router) for the operator to choose, or, when they are away, chosen for them without a question. Anything bigger than a small script gets a git repository before a coder starts, named in its brief. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
 metadata:
   player-one:
     emoji: "🧰"
@@ -34,7 +34,7 @@ The platform's value is that everything lives in one place — your context, mem
 
 **Tier 2 — Advanced / complex.** Multi-file features, architecture or design decisions, large or risky refactors, anything open-ended or spanning subsystems.
 - Examples: "build auth across API, DB and UI", "refactor the routing subsystem", "design and implement a new feature end-to-end".
-- **Action:** **notify the user, then let them pick.** Ask with a card from the `one-tap` recipe with a short, plain-language message: this is advanced work, a specialised coding harness (Claude Code or Codex) will likely do it better than the in-platform loop, and here are the options. Wait for the choice — do not auto-launch.
+- **Action:** **notify the user, then let them pick.** Ask with a card from the `one-tap` recipe with a short, plain-language message: this is advanced work, a specialised coding harness (Claude Code or Codex) will likely do it better than the in-platform loop, and here are the options. Wait for the choice — do not auto-launch, unless they are away (below).
 
   Offer these options:
   - **Claude Code** → launch via `acp-router` (`agentId: "claude"`).
@@ -44,6 +44,8 @@ The platform's value is that everything lives in one place — your context, mem
   Where a chosen harness runs is a second choice: this machine, or a server the operator has added. Load `machines` before you launch one; it lists the machines, says how to take a seat, and has you ask, the first time, whether to run it here or set up a remote server together. A harness on a server runs through this installation's LLM endpoint with a key made for the seat (`machines-ssh`), which needs the operator's switch **Let agents make seat keys** on **Admin > API keys**; when it is off, ask the operator to turn it on rather than looking for another key.
 
   Frame it as a recommendation the user can override, not a refusal. Example wording: *"This is a sizeable, multi-part change. A dedicated coding tool like Claude Code or Codex will usually do this better than me working in chat — want me to hand it to one, or shall I take it on here?"*
+
+  **When the user has said they are away or offline** ("I'm going out", "I'll be offline all day"), do not ask: nobody is there to answer, so the work would wait for hours, and `work-router`'s job rule does not ask them either. Pick the default yourself: a harness already set up and verified on this instance (its setup skill's NOTES, or `oc_acpx_setup`), run on this machine; with none ready, stay inline, since installing one needs their sign-in. Say which you chose and why in a line they will see when they are back, and carry on.
 
 **Unsure which tier?** If a task looks bounded but you discover mid-way it's sprawling (more files, design calls, cross-cutting), stop and re-classify upward — surface the harness option then. Cheap to escalate, expensive to deliver a half-built mess from the wrong tool.
 
@@ -144,7 +146,7 @@ Prove the change by running it (compile / tests / launch the app) via `exec` or 
 
 ## Do not
 
-- **Silently grind a Tier 2 job through the general loop.** The user should hear the harness recommendation and choose.
+- **Silently grind a Tier 2 job through the general loop.** The user should hear the harness recommendation and choose, or, when they are away, hear which you chose and why.
 - **Force a harness on the user.** It's a recommendation; "stay inline" is a valid choice — honour it.
 - **Over-orchestrate a one-file fix.** Tier 1 stays inline; no harness, no ceremony.
 - **Send coding work to a general chat agent when a `coder` agent is available.** Choose the specialist deliberately.

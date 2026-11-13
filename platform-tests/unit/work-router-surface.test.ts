@@ -205,6 +205,32 @@ describe("work router surface", () => {
     expect(skill("skills/delegate")).not.toContain("is a job (work-router)");
   });
 
+  // Three lines the split left behind (v4.0.25): each still contradicted a ruling above.
+  it("leaves storing a credential out of vault-router, asks no away operator for a coding tool, and delegates to a specialist", () => {
+    const skill = (rel: string) => readFileSync(join(root, "runtime/assets", rel, "SKILL.md"), "utf8");
+    const descriptionOf = (text: string) => text.match(/^description: "(.*)"$/m)?.[1] ?? "";
+    const tagsOf = (text: string) => text.match(/^tags: \[(.*)\]$/m)?.[1] ?? "";
+
+    // The keyword matcher scores description and tags: a storing or saving word
+    // in vault-router ties it with connect-credentials-router on "save my key".
+    const vault = skill("skills/vault-router");
+    expect(descriptionOf(vault)).toContain("finding, using, granting, replacing or deleting");
+    expect(descriptionOf(vault)).toContain("A new credential to keep, or an account to connect, is `connect-credentials-router`.");
+    expect(`${descriptionOf(vault)} ${tagsOf(vault)}`).not.toMatch(/\b(stor|sav)(e|es|ed|ing)\b/i);
+
+    // Under the job rule nobody asks an operator who has said they are away.
+    const coding = skill("skills/coding-router");
+    expect(coding).toContain("**When the user has said they are away or offline**");
+    expect(coding).toContain("Pick the default yourself: a harness already set up and verified on this instance");
+    expect(coding).toContain("Say which you chose and why");
+
+    // A specialist agent gets DELEGATE (work-router's Step 0); a job keeps its rule.
+    const things = skill("skills/things-we-can-do");
+    expect(things).toContain("If the work belongs to a specialist agent, `delegate` to it rather than doing it inline");
+    expect(things).not.toContain("hand off via `job_create`");
+    expect(things).not.toContain("a **coordinator** started atomically by `job_create` |");
+  });
+
   it("is searchable again, and still never hinted or preloaded", () => {
     const builder = readFileSync(join(root, "runtime/scripts/build-skills-index.mjs"), "utf8");
     // The retired-name lists moved with the sync engine: the plugin file is

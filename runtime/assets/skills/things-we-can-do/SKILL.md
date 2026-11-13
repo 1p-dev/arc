@@ -70,7 +70,7 @@ Not every agent does every category. The wrong agent will struggle, take longer,
 | Job creation and caller-side lifecycle | **any trusted main, coordinator or worker**, following `work-router` |
 | Tasks, scoped skill work and secure credential capture/use/owner grants | **any trusted main, coordinator or worker**, following the relevant router and effective tool policy |
 | Platform administration -- agent / flow creation, channels, platform config, cross-workspace changes | **main** |
-| Coordinated multi-agent work | a **coordinator** started atomically by `job_create` |
+| Coordinated multi-agent work | **this chat**, leading helpers while the operator is here (`orchestrating-parallel-agents`); a job's **coordinator** (`job_create`) when it runs without them (`work-router`) |
 | Code, builds, refactors, tests | **coder** worker |
 | Writing, docs, articles, CVs | **writer** worker |
 | Visual design, UI, creative output | **designer** worker |
@@ -98,7 +98,7 @@ For each capability: example operator phrasings, then a few keywords to drop int
 - **Classify and route any work request** -- "do this", "build this", "fix this", anything ambiguous in scope.
   Keywords: *answer inline, do it yourself, schedule a task, create a job, run a flow*
 - **Coordinate multi-agent work** -- "this is too big for one agent", "split this across the team".
-  Keywords: *create a job, spawn a coordinator, multi-agent planning*
+  Keywords: *orchestrate helpers, create a job, spawn a coordinator, multi-agent planning*
 - **Schedule something to run on a clock** -- "every day at 9am", "weekly on Monday", "Mondays at 2pm and 4pm, Thursdays at 1pm" (one task).
   Keywords: *cron, scheduled trigger, periodic, times of day*
 - **Run something when an event happens** -- "every time X arrives", "when this changes".
@@ -290,7 +290,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 
 1. Read the catalogue. Match the operator's request to the closest capability.
 2. **Run `context_search` with a brief and the keywords.** The brief names the capability and every kind of thing you would use (a skill, a flow, a past chat, an agent to hand it to), so the ranker keeps them; the keywords, adapted to the operator's framing, drive what is found. It returns the live skills, flows, and sessions that implement that capability. Read what it returns before acting.
-3. **Pick the right agent.** If the work belongs to a specialist, hand off via `job_create` rather than doing it inline.
+3. **Pick the right agent.** If the work belongs to a specialist agent, `delegate` to it rather than doing it inline; a job is only for the cases `work-router`'s job rule covers.
 4. If nothing in the catalogue matches, run `context_search` with the operator's own words as the `query`, and your own brief. The catalogue is a starter list, not the full surface.
 
 ---
