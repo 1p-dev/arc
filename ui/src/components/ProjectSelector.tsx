@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   ChevronDown,
   Globe2,
@@ -94,6 +94,24 @@ const FOOTER_ROW =
  * after the avatar, in the row's 48px height.
  */
 const TITLE_SHELL = "min-w-0 flex-1 gap-[7px] rounded-[9px] py-1 pl-1 pr-2";
+
+/**
+ * Where an arrow key takes the highlight in a searched list: the next row in
+ * `step`'s direction that is a stop, from the highlighted row (from before
+ * the first row when none is). Undefined at either end.
+ */
+function nextSearchStop(
+  rows: ReadonlyArray<{ id: string; stop: boolean }>,
+  current: string,
+  step: 1 | -1,
+): string | undefined {
+  const from = rows.findIndex((row) => row.id === current);
+  if (from === -1 && step === -1) return undefined;
+  for (let index = from + step; index >= 0 && index < rows.length; index += step) {
+    if (rows[index].stop) return rows[index].id;
+  }
+  return undefined;
+}
 
 /**
  * The sidebar's project selector, in its title row where the wordmark was
@@ -265,6 +283,27 @@ export function ProjectSelector({
     setVisibleCount(PROJECT_INITIAL_ROWS);
   };
 
+  // While a search is on, the arrow keys step through what it found: All
+  // projects, then each row that matched. The ancestors a match keeps above it
+  // only say where it sits, so ArrowDown from the search lands on the first
+  // match, not on its top-level ancestor as cmdk's own step did.
+  const stepThroughMatches = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!query.trim() || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const rows = [
+      { id: ALL_PROJECTS_SCOPE_SENTINEL, stop: true },
+      ...visibleProjects.map((row) => ({ id: row.project.id, stop: !row.context })),
+    ];
+    const next = nextSearchStop(rows, highlightedProjectId, step);
+    if (next === undefined) return;
+    setHighlightedProjectId(next);
+    Array.from(listRef.current?.querySelectorAll<HTMLElement>("[cmdk-item]") ?? [])
+      .find((item) => item.getAttribute("data-value") === next)
+      ?.scrollIntoView?.({ block: "nearest" });
+  };
+
   // The picker's dividers stand 8px clear of the rows either side (operator, 2026-10-27).
   const hairline = inline ? INLINE_PICKER_HAIRLINE : PICKER_HAIRLINE;
   const projectPicker = (
@@ -274,6 +313,7 @@ export function ProjectSelector({
         shouldFilter={false}
         value={highlightedProjectId || NO_PROJECT_HIGHLIGHT}
         onValueChange={setHighlightedProjectId}
+        onKeyDown={stepThroughMatches}
         className={cn(
           "h-auto min-h-0 flex-1 rounded-none",
           inline && "bg-transparent text-sidebar-foreground outline-none",

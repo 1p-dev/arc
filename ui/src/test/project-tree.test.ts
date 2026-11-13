@@ -148,6 +148,24 @@ describe("filterProjectTreeRows", () => {
     expect(names(filterProjectTreeRows(rows, "", ["europe", "acme"]))).not.toContain("  Europe");
   });
 
+  it("marks the ancestors a search keeps only to say where a match sits", () => {
+    const flags = (filtered: ReturnType<typeof filterProjectTreeRows>) =>
+      filtered.map((row) => [row.project.id, row.context === true]);
+    expect(flags(filterProjectTreeRows(rows, "acme"))).toEqual([
+      ["g1", true],
+      ["europe", true],
+      ["acme", false],
+    ]);
+    // An ancestor that matches as well is a result of its own.
+    expect(flags(filterProjectTreeRows(rows, "o")).slice(0, 3)).toEqual([
+      ["g1", false],
+      ["europe", false],
+      ["acme", false],
+    ]);
+    // With no search every row stands for itself; an excluded parent is `excluded`, not context.
+    expect(filterProjectTreeRows(rows, "", ["europe"]).some((row) => row.context)).toBe(false);
+  });
+
   it("an excluded match neither shows nor keeps its ancestors", () => {
     expect(names(filterProjectTreeRows(rows, "acme", ["acme"]))).toEqual([]);
   });

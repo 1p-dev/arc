@@ -1218,4 +1218,84 @@ describe("ProjectSelector's project tree", () => {
       ).toEqual(["Northwind Holding", "Europe", "Acme Ltd"]),
     );
   });
+
+  // Seen on mai (2026-11-13): typing a nested project's name, then ArrowDown and Enter,
+  // chose the top-level ancestor the search keeps above it ("Testing"), not
+  // the project typed.
+  it("ArrowDown from a search lands on the first match, past the ancestors it keeps above it", async () => {
+    const many = Array.from({ length: 21 }, (_, index) => ({
+      ...project,
+      id: `filler-${index}`,
+      name: `Filler ${index}`,
+      parentId: null,
+    }));
+    const underBeta = { ...project, id: "acme-two", name: "Acme Two", parentId: "beta" };
+    state.value = {
+      ...state.value,
+      projects: [house, acme, beta, europe, g1, underBeta, ...many],
+      selectedProject: house,
+      selectedProjectId: house.id,
+      lastProjectId: house.id,
+    };
+    renderSelector();
+    fireEvent.click(getPickerTrigger("House move"));
+    const search = await screen.findByPlaceholderText("Search projects...");
+    fireEvent.change(search, { target: { value: "acme" } });
+
+    // The tree as the search leaves it: each match under the ancestors that say where it sits.
+    const acmeLtd = await screen.findByRole("option", { name: "Acme Ltd" });
+    expect(
+      screen
+        .getAllByRole("option")
+        .filter((option) => option.hasAttribute("data-project-tree-depth"))
+        .map((option) => option.textContent),
+    ).toEqual(["Northwind Holding", "Beta GmbH", "Acme Two", "Europe", "Acme Ltd"]);
+    const allProjects = screen.getByRole("option", { name: "All projects" });
+    const acmeTwo = screen.getByRole("option", { name: "Acme Two" });
+    // A search starts on All projects, as it always has.
+    await waitFor(() => expect(allProjects).toHaveAttribute("data-selected", "true"));
+
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(acmeTwo).toHaveAttribute("data-selected", "true");
+    expect(screen.getByRole("option", { name: "Northwind Holding" })).not.toHaveAttribute("data-selected", "true");
+
+    // On to the next match, past the ancestor between them (Europe), and back.
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(acmeLtd).toHaveAttribute("data-selected", "true");
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(acmeTwo).toHaveAttribute("data-selected", "true");
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(allProjects).toHaveAttribute("data-selected", "true");
+
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(state.value.setSelectedProjectId).toHaveBeenCalledWith("acme-two");
+    expect(state.value.setSelectedProjectId).toHaveBeenCalledTimes(1);
+  });
+
+  it("the ancestors a search keeps stay in the list and can still be chosen", async () => {
+    const many = Array.from({ length: 21 }, (_, index) => ({
+      ...project,
+      id: `filler-${index}`,
+      name: `Filler ${index}`,
+      parentId: null,
+    }));
+    state.value = {
+      ...state.value,
+      projects: [house, acme, beta, europe, g1, ...many],
+      selectedProject: house,
+      selectedProjectId: house.id,
+      lastProjectId: house.id,
+    };
+    renderSelector();
+    fireEvent.click(getPickerTrigger("House move"));
+    fireEvent.change(await screen.findByPlaceholderText("Search projects..."), {
+      target: { value: "acme" },
+    });
+
+    const ancestor = await screen.findByRole("option", { name: "Europe" });
+    expect(ancestor).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(ancestor);
+    expect(state.value.setSelectedProjectId).toHaveBeenCalledWith("europe");
+  });
 });
