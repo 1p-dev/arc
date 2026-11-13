@@ -196,6 +196,7 @@ describe("arc skill routes", () => {
     expect(setup).toContain("Then judge, from the answers and not from a count: an arc has no size threshold.");
     expect(setup).toContain("say plainly that Arc is for heavy planning across several divisions, and offer a regular chat, a helper (`delegate`) or a job (`work-router`) instead");
     expect(setup).toContain("Change it as they ask, and build only once they confirm it.");
+    expect(setup).toContain("last of all, after the planner and the ombudsman");
   });
 
   // Frank, 2026-11-13: an arc's parts are divisions, which hold divisions, teams
@@ -203,11 +204,16 @@ describe("arc skill routes", () => {
   it("defines divisions and teams once, and says once that the runtime calls a division a team", () => {
     const common = read("skill-data/arc-common");
     expect(common).toContain("**A division** is one part of an arc's work, a site or an event, with a manager of its own");
-    expect(common).toContain("It holds divisions, teams or both, as its manager decides");
+    expect(common).toContain("holds divisions, teams or both, as its manager decides");
     expect(common).toContain("**A team** is a group of workers in a division under one lead, by default the division's manager, who may lead several");
-    const arcSkills = readdirSync(path.join(assets, "skill-data")).filter((name) => name.startsWith("arc-"));
-    const saying = arcSkills.filter((name) => read(`skill-data/${name}`).includes("runtime calls a division a team"));
-    expect(saying).toEqual(["arc-common"]);
+    const arcSkills = [
+      "skills/arc-router",
+      ...readdirSync(path.join(assets, "skill-data"))
+        .filter((name) => name.startsWith("arc-"))
+        .map((name) => `skill-data/${name}`),
+    ];
+    const saying = arcSkills.filter((skill) => /runtime('s names)? (still )?calls? a division a team|runtime's name for/.test(read(skill)));
+    expect(saying).toEqual(["skill-data/arc-common"]);
     const newTeam = read("skill-data/arc-new-team");
     expect(newTeam).toContain("A team gets a manager of its own only when it outgrows a shared one, judged by how stretched you are, not by a count");
     expect(newTeam).toContain("it starts its workers with your division's id and founds no division, since a team holds none");
@@ -220,6 +226,8 @@ describe("arc skill routes", () => {
   it("clones a division's shape and never its work, with the same agents and no link back", () => {
     const clone = read("skill-data/arc-clone-division");
     expect(clone).toContain("parent: arc-manager");
+    // Started by the original's own manager, the new manager would sit inside the original.
+    expect(clone).toContain("**As the manager whose division holds the original,** the main chat when it sits in the top division: add the new division's manager beside the original's");
     expect(clone).toContain("A clone copies the shape and never the work, is filled by the same agents, and keeps no link to what it came from.");
     expect(clone).toContain("**Never the work:** no task, request, decision, journal entry, research, memory or work in progress.");
     expect(clone).toContain("start each position with the agent that holds it in the original");
@@ -234,9 +242,10 @@ describe("arc skill routes", () => {
     expect(setup).toContain("**The arc's memory space.** Setup does not finish without one");
     expect(setup).toContain('connection_scope: "project", link_policy: "manage"');
     expect(setup).toContain("setup is not finished without it");
+    expect(setup).toContain("the memory spaces it saves to and searches, each with the reason to check it; and the tone of the project");
     expect(read("skill-data/arc-new-team")).toContain("A division gets a memory space of its own when it is made");
-    expect(read("skill-data/arc-new-team")).toContain("the memory spaces it saves to and searches, each with the reason to check it");
-    expect(read("skill-data/arc-hand-down")).toContain("## Memory       each space to save to or search, by slug, and the reason to check it");
+    expect(read("skill-data/arc-new-team")).toContain("the memory spaces it saves to and searches, each by slug and Fold source with the reason to check it");
+    expect(read("skill-data/arc-hand-down")).toContain("## Memory       each space to save to or search, by slug and Fold source, and the reason to check it");
     const common = read("skill-data/arc-common");
     expect(common).toContain("What you learn about your role goes in your own memory, which goes with you to every arc.");
     expect(common).toContain("a session pin will carry them later, and until then the directive does");
