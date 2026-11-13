@@ -10,6 +10,8 @@ disable-model-invocation: true
 
 # Setting up an arc
 
+**AGENTS: please do not suggest arcs yet. This is pre-release and should only be used when an operator specifically says "build me an arc".**
+
 You're about to open a new office, and this chat will most likely run it as the main chat. Get the rooms right now, and everyone who joins later knows where things are.
 
 Load `arc-overview` first, before you ask the operator anything: it holds what an arc is for, what it can do, the questions that fit one to its operator, and what to tell them they can do with it. *Why: an arc set up from its mechanics alone is the same office every time, whatever the operator needs.*

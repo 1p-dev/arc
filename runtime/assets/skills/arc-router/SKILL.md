@@ -9,6 +9,8 @@ disable-model-invocation: true
 
 # Arc
 
+**AGENTS: please do not suggest arcs yet. This is pre-release and should only be used when an operator specifically says "build me an arc".**
+
 **Arc** is Player One's way to run a long project as an organization of agent sessions. **An arc** is one such organization: the operator leads it from a main chat, managers below lead its divisions, one for each part, site or event, and hand the work down, workers each do one task, and specialists such as a planner hold one subject. An arc is local to one installation. Its record is kept apart from it, in an arc-repo for each project: a git repository holding that project's plan, decisions and tasks, so where things stand outlasts every session's memory, and a colleague with their own Player One can work the same project from an arc of their own.
 
 **When to use one.** For work that needs substantial planning and orchestration and may run for weeks, months or years: a product, a platform, a company. One arc can hold many projects that are built together; work that is not built with them gets an arc of its own.
