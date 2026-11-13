@@ -31,11 +31,11 @@ let announced: string[][] = [];
 let stopListening: () => void = () => {};
 let ids = 0;
 
-const REGISTERED = ["main", "lead", "scout", "nova", "pip"];
+const REGISTERED = new Set(["main", "lead", "scout", "nova", "pip"]);
 
 function deps(): TeamWriteDeps {
   const facts: TeamAgentFacts = {
-    isRegistered: (agentId) => REGISTERED.includes(agentId),
+    isRegistered: (agentId) => REGISTERED.has(agentId),
     jailStatus: () => "not_jailed",
     profile: () => "worker",
   };
