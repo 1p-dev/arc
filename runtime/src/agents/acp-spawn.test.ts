@@ -567,7 +567,7 @@ describe("spawnAcpDirect", () => {
     expect(operator.status).toBe("accepted");
     expect(lineagePatch()).toMatchObject({ messageOrigin: "operator" });
 
-    // A turn whose run holds no origin starts it outside.
+    // A turn whose run holds no origin records none on it.
     hoisted.callGatewayMock.mockClear();
     const unknown = await spawnAcpDirect(
       { task: "Build it", agentId: "codex", mode: "session", thread: true },
@@ -578,7 +578,7 @@ describe("spawnAcpDirect", () => {
       },
     );
     expect(unknown.status).toBe("accepted");
-    expect(lineagePatch()).toMatchObject({ messageOrigin: "contact" });
+    expect(lineagePatch()?.messageOrigin).toBeUndefined();
   });
 
   it("spawns Matrix thread-bound ACP sessions from top-level room targets", async () => {

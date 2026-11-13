@@ -14,6 +14,7 @@ import { noteShareTouched } from "../../../sharing/presence.js";
 import { listShareDocuments } from "../../../sharing/store-documents.js";
 import { getShareRosterMember } from "../../../sharing/store-roster.js";
 import type { ShareAuthority } from "../../../sharing/types.js";
+import { readRunTurnOrigin } from "../../turn-origin.js";
 import { chainForSend, findChatShare, findMember, type ShareToolContext } from "./context.js";
 import { shareDone, shareDoneWithCards, shareRefused, shareServiceRefused } from "./results.js";
 import { shareWordsCard } from "./words-card.js";
@@ -103,6 +104,8 @@ export async function shareSend(ctx: ShareToolContext, sessionKey: string, args:
     text: args.text.trim(),
     recipients: result.recipients,
     memberOf: (participantId) => getShareRosterMember(share.localId, participantId),
+    // The sending turn's origin (`agents/turn-origin.ts`).
+    origin: (ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? ctx.runId)).origin,
   });
   return shareDoneWithCards(result, cards);
 }

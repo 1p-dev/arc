@@ -121,8 +121,8 @@ describe("a turn's origin", () => {
     expect(moreOutsideOrigin("cron", "hook")).toBe("cron");
   });
 
-  it("records a turn with no origin as outside for good", () => {
-    expect(originToRecord({ passedOn: true })).toBe("contact");
+  it("records nothing for a turn with no origin, and the origin of any other", () => {
+    expect(originToRecord({ passedOn: true })).toBeUndefined();
     expect(originToRecord({ origin: "operator", passedOn: false })).toBe("operator");
   });
 });

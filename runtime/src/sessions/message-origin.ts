@@ -198,10 +198,11 @@ export function moreOutsideOrigin(
 
 /**
  * Pure. The origin a session or job a turn starts records: the turn's, which
- * already carries its own session's and job's. A turn with no origin starts
- * work that is outside for good; the record holds that as a contact's, since
- * every rule treats the two alike and a record has no "unknown" to hold.
+ * already carries its own session's and job's. A turn with no origin records
+ * none: it is outside for its own turn only, and the work it starts is judged
+ * by the messages that start each of its turns (a message with no origin
+ * among them, outside too).
  */
-export function originToRecord(startingTurn: TurnOrigin): MessageOrigin {
-  return startingTurn.origin ?? "contact";
+export function originToRecord(startingTurn: TurnOrigin): MessageOrigin | undefined {
+  return startingTurn.origin;
 }

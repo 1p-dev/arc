@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import { callGateway } from "../../gateway/call.js";
+import { originStamp } from "../../sessions/message-origin.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { AGENT_LANE_NESTED } from "../lanes.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { extractAssistantText, stripToolMessages } from "./sessions-helpers.js";
 
 type GatewayCaller = typeof callGateway;
@@ -50,6 +52,8 @@ export async function runAgentStep(params: {
   sourceSessionKey?: string;
   sourceChannel?: string;
   sourceTool?: string;
+  /** The run sending the step: the step's message carries the origin it holds (`agents/turn-origin.ts`). */
+  sourceRunId?: string;
 }): Promise<string | undefined> {
   const stepIdem = crypto.randomUUID();
   const response = await agentStepDeps.callGateway<{ runId?: string }>({
@@ -67,6 +71,7 @@ export async function runAgentStep(params: {
         sourceSessionKey: params.sourceSessionKey,
         sourceChannel: params.sourceChannel,
         sourceTool: params.sourceTool ?? "sessions_send",
+        ...originStamp(readRunTurnOrigin(params.sourceRunId).origin),
       },
     },
     timeoutMs: 10_000,

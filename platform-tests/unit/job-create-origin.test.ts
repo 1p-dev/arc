@@ -90,8 +90,8 @@ describe("job_create and the origin of the turn that creates the job", () => {
     expect(job.origin).toBe("operator");
   });
 
-  it("records a job a turn with no origin creates as outside", async () => {
+  it("records no origin on a job a turn with no origin creates", async () => {
     const { job } = await createFrom({ sessionKey: "agent:main:whatsapp:group:123", runId: "run-nobody-holds" });
-    expect(job.origin).toBe("contact");
+    expect(job.origin).toBeUndefined();
   });
 });

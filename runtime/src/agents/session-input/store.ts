@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import {
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
@@ -180,6 +181,68 @@ export function dropQueuedSessionInputsForSession(
     [sessionKey, options.queuedBefore],
     options.now ?? Date.now(),
   );
+}
+
+const QUEUED_ORIGIN_STAMP_MARKER = "session_input_queued_origin_stamp_v1";
+
+/**
+ * Once per instance, for the rows an older build queued before messages
+ * carried an origin (`sessions/message-origin.ts`): each message from another
+ * session that carries none takes its source session's or job's origin
+ * (`sourceOrigin`). A row whose source shows none is left as it is, outside
+ * for its own turn. Rows queued after the first run of this build are never
+ * touched, so a message sent with no origin on purpose stays without one.
+ * Returns how many rows were stamped.
+ */
+export function stampQueuedSessionInputOrigins(
+  db: DatabaseSync,
+  sourceOrigin: (sourceSessionKey: string) => MessageOrigin | undefined,
+): number {
+  const marker = db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(QUEUED_ORIGIN_STAMP_MARKER);
+  if (marker) {
+    return 0;
+  }
+  const rows = db.prepare("SELECT delivery_id, payload_json FROM session_input_queue").all() as Array<{
+    delivery_id: string;
+    payload_json: string;
+  }>;
+  const update = db.prepare("UPDATE session_input_queue SET payload_json = ? WHERE delivery_id = ?");
+  let stamped = 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const row of rows) {
+      let payload: StoredSessionInputPayload;
+      try {
+        payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
+      } catch {
+        continue;
+      }
+      const input = payload.input;
+      if (input?.kind !== "user") {
+        continue;
+      }
+      const provenance = input.inputProvenance;
+      const source = provenance?.kind === "inter_session" ? provenance.sourceSessionKey?.trim() : undefined;
+      if (!provenance || !source || provenance.origin !== undefined) {
+        continue;
+      }
+      const origin = sourceOrigin(source);
+      if (!origin) {
+        continue;
+      }
+      const next = { ...payload, input: { ...input, inputProvenance: { ...provenance, origin } } };
+      update.run(JSON.stringify(next), row.delivery_id);
+      stamped += 1;
+    }
+    db.prepare("INSERT INTO player_one_meta (key, value) VALUES (?, ?)").run(
+      QUEUED_ORIGIN_STAMP_MARKER,
+      new Date().toISOString(),
+    );
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return stamped;
 }
 
 /** Delete the rows `select` names, in one transaction, each with a `dropped` receipt; a live lease is left. */

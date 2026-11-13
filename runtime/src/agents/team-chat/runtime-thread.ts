@@ -354,8 +354,8 @@ function buildRunContext(record: TeamChatRecord): TeamChatRunContext {
 async function createTeamChatSession(params: {
   oriented: OrientedThread;
   deps: TeamChatRuntimeDeps;
-  /** Where the turn that starts this chat came from: the chat keeps it for good. */
-  origin: MessageOrigin;
+  /** Where the turn that starts this chat came from: the chat keeps it for good; none when it has none. */
+  origin: MessageOrigin | undefined;
   /** The model and effort `action=start` named for this new session, already checked. */
   pin?: TeamChatSessionPin;
   /** Its own compaction settings, already checked; written as the agent's with its parentage. */

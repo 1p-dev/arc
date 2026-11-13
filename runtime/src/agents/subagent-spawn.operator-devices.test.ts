@@ -151,10 +151,10 @@ describe("spawnSubagentDirect and the origin of the turn that spawns", () => {
     expect(firstTask()?.inputProvenance).toMatchObject({ origin: "operator" });
   });
 
-  it("starts a helper a turn with no origin spawns outside, and its first task unstamped", async () => {
+  it("records nothing on a helper a turn with no origin spawns, and leaves its first task unstamped", async () => {
     const result = await spawnFrom({ sessionKey: "agent:main:main", runId: "run-nobody-holds" });
     expect(result.status, JSON.stringify(result)).toBe("accepted");
-    expect(lineagePatch()).toMatchObject({ messageOrigin: "contact" });
+    expect(lineagePatch()?.messageOrigin).toBeUndefined();
     expect(firstTask()?.inputProvenance).not.toHaveProperty("origin");
   });
 });

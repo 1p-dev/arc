@@ -21,6 +21,7 @@
  */
 
 import { SHARE_TOOL_NAME } from "../../../canon/permission-requests-share.js";
+import { type MessageOrigin, originStamp } from "../../../sessions/message-origin.js";
 import type { TeamChatMessageDescriptor } from "../../../sessions/team-chat.js";
 import type { ShareWordsOutcome } from "../../../sharing/files/words.js";
 import { shareMemberRemoteAuthor } from "../../../sharing/labels.js";
@@ -35,6 +36,8 @@ export function shareWordsCard(params: {
   recipients: readonly Pick<ShareWordsOutcome, "participantId" | "outcome">[];
   /** The roster this side holds, by participant id, for the recipient's label. */
   memberOf: (participantId: string) => ShareRosterMember | null;
+  /** The sending turn's origin, which the card's message carries (`sessions/message-origin.ts`). */
+  origin?: MessageOrigin;
 }): TeamChatMessageDescriptor[] {
   const reached = params.recipients.filter(
     (recipient) => recipient.outcome === "taken_up" || recipient.outcome === "waiting",
@@ -57,7 +60,12 @@ export function shareWordsCard(params: {
         direction: "outgoing",
         ...(only ? { remoteRecipient: shareMemberRemoteAuthor(params.shareId, only) } : {}),
       },
-      provenance: { kind: "inter_session", sourceSessionKey: params.sessionKey, sourceTool: SHARE_TOOL_NAME },
+      provenance: {
+        kind: "inter_session",
+        sourceSessionKey: params.sessionKey,
+        sourceTool: SHARE_TOOL_NAME,
+        ...originStamp(params.origin),
+      },
     },
   ];
 }

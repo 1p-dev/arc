@@ -1141,7 +1141,7 @@ describe("the origin a team-chat message carries", () => {
     expect(delivered(deliverSessionInput)?.input?.inputProvenance).toMatchObject({ origin: "contact" });
   });
 
-  it("records a chat a turn with no origin starts as outside", async () => {
+  it("records no origin on a chat a turn with no origin starts, and its first message carries none", async () => {
     const gateway = vi.fn(async (request: { method: string }) => {
       if (request.method === "sessions.create" || request.method === "sessions.patch") {
         return { ok: true };
@@ -1159,12 +1159,10 @@ describe("the origin a team-chat message carries", () => {
       { deliverSessionInput, inheritSessionProjectId: vi.fn(() => "default") },
     );
     await execute({ action: "start", agentId: "researcher", message: "Start it" });
-    expect(gateway).toHaveBeenCalledWith(
-      expect.objectContaining({
-        method: "sessions.patch",
-        params: expect.objectContaining({ messageOrigin: "contact" }),
-      }),
-    );
+    const lineage = gateway.mock.calls
+      .map(([request]) => request as { method: string; params?: Record<string, unknown> })
+      .find((request) => request.method === "sessions.patch" && typeof request.params?.spawnedBy === "string");
+    expect(lineage?.params?.messageOrigin).toBeUndefined();
     expect(delivered(deliverSessionInput)?.input?.inputProvenance).not.toHaveProperty("origin");
   });
 

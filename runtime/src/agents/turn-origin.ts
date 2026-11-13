@@ -238,6 +238,24 @@ export function reportOriginFor(params: { runId?: string; sessionKey?: string })
   return sessionOrigin === undefined ? run.origin : moreOutsideOrigin(run.origin, sessionOrigin);
 }
 
+/**
+ * The origin a session's own record gives a message it sent: the more outside
+ * of its row's and its job's. None for a session that records neither, and
+ * none when they will not read.
+ */
+export function readSourceSessionOrigin(sessionKey: string): MessageOrigin | undefined {
+  try {
+    const session = readSessionOrigin(sessionKey);
+    const job = isSubagentSessionKey(sessionKey) ? readJobOriginForSession(sessionKey) : undefined;
+    if (session === undefined || job === undefined) {
+      return session ?? job;
+    }
+    return moreOutsideOrigin(session, job);
+  } catch {
+    return undefined;
+  }
+}
+
 export function resetRunTurnOriginsForTest(): void {
   heldTurnOrigins.clear();
   endedTurnOrigins.clear();

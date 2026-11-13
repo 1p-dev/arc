@@ -6,6 +6,7 @@ import {
   dropQueuedSessionInputsForJob,
   dropQueuedSessionInputsForSession,
   hasQueuedSessionInput,
+  stampQueuedSessionInputOrigins,
 } from "./store.js";
 
 function createStore() {
@@ -23,6 +24,60 @@ afterEach(() => {
 });
 
 describe("session input queue store", () => {
+  it("stamps, once, the messages an older build queued with their source's origin, and nothing else", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    const from = (sourceSessionKey: string, origin?: "contact") => ({
+      kind: "inter_session" as const,
+      sourceSessionKey,
+      sourceTool: "teammate",
+      ...(origin ? { origin } : {}),
+    });
+    store.enqueue({
+      sessionKey: "agent:main:a",
+      idempotencyKey: "from-helper",
+      input: { kind: "user", text: "done", inputProvenance: from("agent:main:subagent:helper") },
+    });
+    store.enqueue({
+      sessionKey: "agent:main:b",
+      idempotencyKey: "from-root",
+      input: { kind: "user", text: "done", inputProvenance: from("agent:main:main") },
+    });
+    store.enqueue({
+      sessionKey: "agent:main:c",
+      idempotencyKey: "stamped",
+      input: { kind: "user", text: "done", inputProvenance: from("agent:main:subagent:helper", "contact") },
+    });
+    store.enqueue({
+      sessionKey: "agent:main:d",
+      idempotencyKey: "system",
+      input: { kind: "system", type: "tool-call-recovery", text: "Recover." },
+    });
+    const sources = new Map([["agent:main:subagent:helper", "operator" as const]]);
+    const inputOf = (sessionKey: string) => {
+      const row = db.prepare("SELECT payload_json FROM session_input_queue WHERE session_key = ?").get(sessionKey) as {
+        payload_json: string;
+      };
+      return (JSON.parse(row.payload_json) as { input: { inputProvenance?: { origin?: string } } }).input;
+    };
+
+    expect(stampQueuedSessionInputOrigins(db, (key) => sources.get(key))).toBe(1);
+    expect(inputOf("agent:main:a").inputProvenance?.origin).toBe("operator");
+    // A source that shows no origin leaves its message outside, for its own turn.
+    expect(inputOf("agent:main:b").inputProvenance).not.toHaveProperty("origin");
+    expect(inputOf("agent:main:c").inputProvenance?.origin).toBe("contact");
+    expect(inputOf("agent:main:d")).not.toHaveProperty("inputProvenance");
+
+    // Once: a message queued after the first pass is never stamped by it.
+    store.enqueue({
+      sessionKey: "agent:main:e",
+      idempotencyKey: "after",
+      input: { kind: "user", text: "later", inputProvenance: from("agent:main:subagent:helper") },
+    });
+    expect(stampQueuedSessionInputOrigins(db, (key) => sources.get(key))).toBe(0);
+    expect(inputOf("agent:main:e").inputProvenance).not.toHaveProperty("origin");
+  });
+
   it("reports pending work by exact session key for chat activity", () => {
     const { db, store } = createStore();
     openDatabases.push(db);
