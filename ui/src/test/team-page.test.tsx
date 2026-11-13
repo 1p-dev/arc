@@ -246,7 +246,9 @@ describe("the chart", () => {
     const reports = within(chart).getByRole("list", { name: "Reports to Lead Agent" });
     expect([...reports.querySelectorAll("[data-team-chart-node]")].map((el) => el.getAttribute("data-team-chart-node"))).toEqual(["helper", "gone"]);
     const panel = chart.closest<HTMLElement>("[data-team-chart-panel]")!;
-    expect(within(panel).getAllByRole("button").every((button) => button.hasAttribute("data-team-chart-node"))).toBe(true);
+    // Its one button that is not a member is Full page.
+    const others = within(panel).getAllByRole("button").filter((button) => !button.hasAttribute("data-team-chart-node"));
+    expect(others.map((button) => button.getAttribute("aria-label"))).toEqual(["Full page"]);
     expect(within(panel).queryByText(/Not in/)).not.toBeInTheDocument();
     // The panel carries no heading on screen; a screen reader still hears its name.
     expect(screen.getByRole("region", { name: "Reporting chart" })).toBe(panel);

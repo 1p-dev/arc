@@ -172,7 +172,7 @@ export function TeamMembers({
               />
             ))}
           </ul>
-          <TeamChart members={team.members} roster={roster} label={`${team.name} chart`} onOpen={openSheet} />
+          <TeamChart members={team.members} roster={roster} teamName={team.name} onOpen={openSheet} />
         </div>
       )}
       <MemberSheet

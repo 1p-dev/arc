@@ -63,7 +63,8 @@ const TEAM_TAB_DEFS: Record<TeamPageTab, SiteAssistDefinition> = {
       "Summary and notes for agents in markdown, written on Save; " +
       "Cancel writes nothing, and Remove from team asks first. When members' agents are not in the selected " +
       "project, a notice names them with one button that adds them all, and each such row has Add. The chart is " +
-      "read only and shows who reports to whom.",
+      "read only and shows who reports to whom; Full page at its top right opens it over the whole page, titled " +
+      "with the team's name, and its cross or Escape closes it.",
   }),
   projects: defineAssist({
     id: "team-projects",
