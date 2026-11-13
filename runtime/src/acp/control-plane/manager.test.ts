@@ -1463,12 +1463,7 @@ describe("AcpSessionManager", () => {
     expect(runtimeState.cancel).not.toHaveBeenCalled();
     expect(turnOrder).toEqual(["long task", "change of plan"]);
     // The first turn gives the session back before the second takes it, so their transcript writes never overlap.
-    expect(hooks).toEqual([
-      "start run-1",
-      "settled run-1 failed=false",
-      "start run-2",
-      "settled run-2 failed=false",
-    ]);
+    expect(hooks).toEqual(["start run-1", "settled run-1 failed=false", "start run-2", "settled run-2 failed=false"]);
     // The cancelled turn ends as a cancelled turn, not a failed one.
     expect(extractStatesFromUpserts()).not.toContain("error");
   });

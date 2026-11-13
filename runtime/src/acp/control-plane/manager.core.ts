@@ -797,240 +797,240 @@ export class AcpSessionManager {
 
   /** One turn, run while it holds the session's actor queue. */
   private async runTurnInActor(input: AcpRunTurnInput, sessionKey: string): Promise<void> {
-        const diskAdmission = checkDiskSafeguardAdmission({
-          config: input.cfg,
+    const diskAdmission = checkDiskSafeguardAdmission({
+      config: input.cfg,
+      sessionKey,
+    });
+    if (!diskAdmission.allowed) {
+      logVerbose(
+        `ACP turn blocked by disk safeguard: session=${sessionKey} agent=${diskAdmission.sessionAgentId} episode=${diskAdmission.status.episodeId ?? "unknown"}`,
+      );
+      return;
+    }
+    const turnStartedAt = Date.now();
+    const actorKey = normalizeActorKey(sessionKey);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const resolution = this.resolveSession({
+        cfg: input.cfg,
+        sessionKey,
+      });
+      const resolvedMeta = requireReadySessionMeta(resolution);
+      const operatorPackages = getOperatorExtensions().packages;
+      let carriesOperatorPrompt = false;
+      let runtime: AcpRuntime | undefined;
+      let handle: AcpRuntimeHandle | undefined;
+      let meta: SessionAcpMeta | undefined;
+      let activeTurn: ActiveTurnState | undefined;
+      let internalAbortController: AbortController | undefined;
+      let onCallerAbort: (() => void) | undefined;
+      let activeTurnStarted = false;
+      let sawTurnOutput = false;
+      let sawRuntimeEvent = false;
+      let retryFreshHandle = false;
+      let skipPostTurnCleanup = false;
+      try {
+        const ensured = await this.ensureRuntimeHandle({
+          cfg: input.cfg,
           sessionKey,
+          meta: resolvedMeta,
         });
-        if (!diskAdmission.allowed) {
-          logVerbose(
-            `ACP turn blocked by disk safeguard: session=${sessionKey} agent=${diskAdmission.sessionAgentId} episode=${diskAdmission.status.episodeId ?? "unknown"}`,
-          );
-          return;
+        runtime = ensured.runtime;
+        handle = ensured.handle;
+        meta = ensured.meta;
+        // A fresh harness session's first turn leads with the install's
+        // host rules; its own history carries them from then on. Read
+        // after the ensure, which marks a resume that fell back to another
+        // harness session.
+        carriesOperatorPrompt = meta.operatorPromptPending === true;
+        const { modelNotice, currentModel } = await this.applyRuntimeControls({
+          cfg: input.cfg,
+          sessionKey,
+          runtime,
+          handle,
+          meta,
+        });
+        if (currentModel && currentModel !== meta.currentModel) {
+          meta = { ...meta, currentModel };
+          await this.recordCurrentModel({ cfg: input.cfg, sessionKey, currentModel });
         }
-        const turnStartedAt = Date.now();
-        const actorKey = normalizeActorKey(sessionKey);
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          const resolution = this.resolveSession({
-            cfg: input.cfg,
-            sessionKey,
-          });
-          const resolvedMeta = requireReadySessionMeta(resolution);
-          const operatorPackages = getOperatorExtensions().packages;
-          let carriesOperatorPrompt = false;
-          let runtime: AcpRuntime | undefined;
-          let handle: AcpRuntimeHandle | undefined;
-          let meta: SessionAcpMeta | undefined;
-          let activeTurn: ActiveTurnState | undefined;
-          let internalAbortController: AbortController | undefined;
-          let onCallerAbort: (() => void) | undefined;
-          let activeTurnStarted = false;
-          let sawTurnOutput = false;
-          let sawRuntimeEvent = false;
-          let retryFreshHandle = false;
-          let skipPostTurnCleanup = false;
-          try {
-            const ensured = await this.ensureRuntimeHandle({
-              cfg: input.cfg,
-              sessionKey,
-              meta: resolvedMeta,
-            });
-            runtime = ensured.runtime;
-            handle = ensured.handle;
-            meta = ensured.meta;
-            // A fresh harness session's first turn leads with the install's
-            // host rules; its own history carries them from then on. Read
-            // after the ensure, which marks a resume that fell back to another
-            // harness session.
-            carriesOperatorPrompt = meta.operatorPromptPending === true;
-            const { modelNotice, currentModel } = await this.applyRuntimeControls({
-              cfg: input.cfg,
-              sessionKey,
-              runtime,
-              handle,
-              meta,
-            });
-            if (currentModel && currentModel !== meta.currentModel) {
-              meta = { ...meta, currentModel };
-              await this.recordCurrentModel({ cfg: input.cfg, sessionKey, currentModel });
-            }
 
-            await this.setSessionState({
-              cfg: input.cfg,
-              sessionKey,
-              state: "running",
-              clearLastError: true,
-            });
+        await this.setSessionState({
+          cfg: input.cfg,
+          sessionKey,
+          state: "running",
+          clearLastError: true,
+        });
 
-            internalAbortController = new AbortController();
-            onCallerAbort = () => {
-              internalAbortController?.abort();
-            };
-            if (input.signal?.aborted) {
-              internalAbortController.abort();
-            } else if (input.signal) {
-              input.signal.addEventListener("abort", onCallerAbort, { once: true });
-            }
+        internalAbortController = new AbortController();
+        onCallerAbort = () => {
+          internalAbortController?.abort();
+        };
+        if (input.signal?.aborted) {
+          internalAbortController.abort();
+        } else if (input.signal) {
+          input.signal.addEventListener("abort", onCallerAbort, { once: true });
+        }
 
-            activeTurn = {
-              runtime,
-              handle,
-              abortController: internalAbortController,
-            };
-            this.activeTurnBySession.set(actorKey, activeTurn);
-            activeTurnStarted = true;
+        activeTurn = {
+          runtime,
+          handle,
+          abortController: internalAbortController,
+        };
+        this.activeTurnBySession.set(actorKey, activeTurn);
+        activeTurnStarted = true;
 
-            let streamError: AcpRuntimeError | null = null;
-            const combinedSignal =
-              input.signal && typeof AbortSignal.any === "function"
-                ? AbortSignal.any([input.signal, internalAbortController.signal])
-                : internalAbortController.signal;
-            const eventGate = { open: true };
-            const turnPromise = (async () => {
-              // The turn's first status line names a model the harness does not
-              // offer, and the one it runs on instead (old tracker #852).
-              if (modelNotice && input.onEvent) {
-                await input.onEvent({ type: "status", text: modelNotice });
-              }
-              for await (const event of runtime.runTurn({
-                handle,
-                text: carriesOperatorPrompt ? prependHostRules(input.text, operatorPackages) : input.text,
-                attachments: input.attachments,
-                mode: input.mode,
-                requestId: input.requestId,
-                signal: combinedSignal,
-              })) {
-                // A runtime that never started the turn (aborted before its
-                // prompt was spawned) streams nothing at all.
-                sawRuntimeEvent = true;
-                if (!eventGate.open) {
-                  continue;
-                }
-                if (event.type === "error") {
-                  streamError = new AcpRuntimeError(
-                    normalizeAcpErrorCode(event.code),
-                    event.message?.trim() || "ACP turn failed before completion.",
-                  );
-                } else if (event.type === "text_delta" || event.type === "tool_call") {
-                  sawTurnOutput = true;
-                }
-                if (input.onEvent) {
-                  await input.onEvent(event);
-                }
-              }
-              if (eventGate.open && streamError) {
-                throw streamError;
-              }
-            })();
-            const turnTimeoutMs = this.resolveTurnTimeoutMs({
-              cfg: input.cfg,
-              meta,
-            });
-            const sessionMode = meta.mode;
-            await this.awaitTurnWithTimeout({
-              sessionKey,
-              turnPromise,
-              timeoutMs: turnTimeoutMs + ACP_TURN_TIMEOUT_GRACE_MS,
-              timeoutLabelMs: turnTimeoutMs,
-              onTimeout: async () => {
-                eventGate.open = false;
-                skipPostTurnCleanup = true;
-                if (!activeTurn) {
-                  return;
-                }
-                await this.cleanupTimedOutTurn({
-                  sessionKey,
-                  activeTurn,
-                  mode: sessionMode,
-                });
-              },
-            });
-            if (streamError) {
-              throw streamError;
-            }
-            this.recordTurnCompletion({
-              startedAt: turnStartedAt,
-            });
-            await this.setSessionState({
-              cfg: input.cfg,
-              sessionKey,
-              state: "idle",
-              clearLastError: true,
-              operatorPromptPending: operatorPromptPendingAfterTurn({
-                mode: resolvedMeta.mode,
-                carried: carriesOperatorPrompt,
-                delivered: sawRuntimeEvent,
-                packages: operatorPackages,
-              }),
-            });
-            return;
-          } catch (error) {
-            const acpError = toAcpRuntimeError({
-              error,
-              fallbackCode: activeTurnStarted ? "ACP_TURN_FAILED" : "ACP_SESSION_INIT_FAILED",
-              fallbackMessage: activeTurnStarted
-                ? "ACP turn failed before completion."
-                : "Could not initialize ACP session runtime.",
-            });
-            retryFreshHandle = this.shouldRetryTurnWithFreshHandle({
-              attempt,
-              sessionKey,
-              error: acpError,
-              sawTurnOutput,
-            });
-            if (retryFreshHandle) {
+        let streamError: AcpRuntimeError | null = null;
+        const combinedSignal =
+          input.signal && typeof AbortSignal.any === "function"
+            ? AbortSignal.any([input.signal, internalAbortController.signal])
+            : internalAbortController.signal;
+        const eventGate = { open: true };
+        const turnPromise = (async () => {
+          // The turn's first status line names a model the harness does not
+          // offer, and the one it runs on instead (old tracker #852).
+          if (modelNotice && input.onEvent) {
+            await input.onEvent({ type: "status", text: modelNotice });
+          }
+          for await (const event of runtime.runTurn({
+            handle,
+            text: carriesOperatorPrompt ? prependHostRules(input.text, operatorPackages) : input.text,
+            attachments: input.attachments,
+            mode: input.mode,
+            requestId: input.requestId,
+            signal: combinedSignal,
+          })) {
+            // A runtime that never started the turn (aborted before its
+            // prompt was spawned) streams nothing at all.
+            sawRuntimeEvent = true;
+            if (!eventGate.open) {
               continue;
             }
-            this.recordTurnCompletion({
-              startedAt: turnStartedAt,
-              errorCode: acpError.code,
-            });
-            await this.setSessionState({
-              cfg: input.cfg,
-              sessionKey,
-              state: "error",
-              lastError: acpError.message,
-              operatorPromptPending: operatorPromptPendingAfterTurn({
-                mode: resolvedMeta.mode,
-                carried: carriesOperatorPrompt,
-                delivered: sawTurnOutput,
-                packages: operatorPackages,
-              }),
-            });
-            throw acpError;
-          } finally {
-            if (input.signal && onCallerAbort) {
-              input.signal.removeEventListener("abort", onCallerAbort);
+            if (event.type === "error") {
+              streamError = new AcpRuntimeError(
+                normalizeAcpErrorCode(event.code),
+                event.message?.trim() || "ACP turn failed before completion.",
+              );
+            } else if (event.type === "text_delta" || event.type === "tool_call") {
+              sawTurnOutput = true;
             }
-            if (activeTurn && this.activeTurnBySession.get(actorKey) === activeTurn) {
-              this.activeTurnBySession.delete(actorKey);
-            }
-            if (!retryFreshHandle && !skipPostTurnCleanup && runtime && handle && meta && meta.mode !== "oneshot") {
-              ({ handle } = await this.reconcileRuntimeSessionIdentifiers({
-                cfg: input.cfg,
-                sessionKey,
-                runtime,
-                handle,
-                meta,
-                failOnStatusError: false,
-              }));
-            }
-            if (!retryFreshHandle && !skipPostTurnCleanup && runtime && handle && meta && meta.mode === "oneshot") {
-              try {
-                await runtime.close({
-                  handle,
-                  reason: "oneshot-complete",
-                });
-              } catch (error) {
-                logVerbose(`acp-manager: ACP oneshot close failed for ${sessionKey}: ${String(error)}`);
-              } finally {
-                this.clearCachedRuntimeState(sessionKey);
-              }
+            if (input.onEvent) {
+              await input.onEvent(event);
             }
           }
-          if (retryFreshHandle) {
-            continue;
+          if (eventGate.open && streamError) {
+            throw streamError;
+          }
+        })();
+        const turnTimeoutMs = this.resolveTurnTimeoutMs({
+          cfg: input.cfg,
+          meta,
+        });
+        const sessionMode = meta.mode;
+        await this.awaitTurnWithTimeout({
+          sessionKey,
+          turnPromise,
+          timeoutMs: turnTimeoutMs + ACP_TURN_TIMEOUT_GRACE_MS,
+          timeoutLabelMs: turnTimeoutMs,
+          onTimeout: async () => {
+            eventGate.open = false;
+            skipPostTurnCleanup = true;
+            if (!activeTurn) {
+              return;
+            }
+            await this.cleanupTimedOutTurn({
+              sessionKey,
+              activeTurn,
+              mode: sessionMode,
+            });
+          },
+        });
+        if (streamError) {
+          throw streamError;
+        }
+        this.recordTurnCompletion({
+          startedAt: turnStartedAt,
+        });
+        await this.setSessionState({
+          cfg: input.cfg,
+          sessionKey,
+          state: "idle",
+          clearLastError: true,
+          operatorPromptPending: operatorPromptPendingAfterTurn({
+            mode: resolvedMeta.mode,
+            carried: carriesOperatorPrompt,
+            delivered: sawRuntimeEvent,
+            packages: operatorPackages,
+          }),
+        });
+        return;
+      } catch (error) {
+        const acpError = toAcpRuntimeError({
+          error,
+          fallbackCode: activeTurnStarted ? "ACP_TURN_FAILED" : "ACP_SESSION_INIT_FAILED",
+          fallbackMessage: activeTurnStarted
+            ? "ACP turn failed before completion."
+            : "Could not initialize ACP session runtime.",
+        });
+        retryFreshHandle = this.shouldRetryTurnWithFreshHandle({
+          attempt,
+          sessionKey,
+          error: acpError,
+          sawTurnOutput,
+        });
+        if (retryFreshHandle) {
+          continue;
+        }
+        this.recordTurnCompletion({
+          startedAt: turnStartedAt,
+          errorCode: acpError.code,
+        });
+        await this.setSessionState({
+          cfg: input.cfg,
+          sessionKey,
+          state: "error",
+          lastError: acpError.message,
+          operatorPromptPending: operatorPromptPendingAfterTurn({
+            mode: resolvedMeta.mode,
+            carried: carriesOperatorPrompt,
+            delivered: sawTurnOutput,
+            packages: operatorPackages,
+          }),
+        });
+        throw acpError;
+      } finally {
+        if (input.signal && onCallerAbort) {
+          input.signal.removeEventListener("abort", onCallerAbort);
+        }
+        if (activeTurn && this.activeTurnBySession.get(actorKey) === activeTurn) {
+          this.activeTurnBySession.delete(actorKey);
+        }
+        if (!retryFreshHandle && !skipPostTurnCleanup && runtime && handle && meta && meta.mode !== "oneshot") {
+          ({ handle } = await this.reconcileRuntimeSessionIdentifiers({
+            cfg: input.cfg,
+            sessionKey,
+            runtime,
+            handle,
+            meta,
+            failOnStatusError: false,
+          }));
+        }
+        if (!retryFreshHandle && !skipPostTurnCleanup && runtime && handle && meta && meta.mode === "oneshot") {
+          try {
+            await runtime.close({
+              handle,
+              reason: "oneshot-complete",
+            });
+          } catch (error) {
+            logVerbose(`acp-manager: ACP oneshot close failed for ${sessionKey}: ${String(error)}`);
+          } finally {
+            this.clearCachedRuntimeState(sessionKey);
           }
         }
+      }
+      if (retryFreshHandle) {
+        continue;
+      }
+    }
   }
 
   private resolveTurnTimeoutMs(params: { cfg: PlayerOneConfig; meta: SessionAcpMeta }): number {
