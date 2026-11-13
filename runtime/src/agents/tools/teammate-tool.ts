@@ -5,7 +5,7 @@ import { createAgentChatRuntime } from "../team-chat/runtime.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
-import { compactionSettingsParameter } from "./compaction-settings-param.js";
+import { compactionSettingsParameter, normalizeCompactionArgument } from "./compaction-settings-param.js";
 
 const TeammateToolSchema = Type.Object({
   action: Type.Union([Type.Literal("start"), Type.Literal("send"), Type.Literal("wait")]),
@@ -168,6 +168,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     description:
       "Message another agent session: action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
+    // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields (compaction-settings-param.ts).
+    prepareArguments: normalizeCompactionArgument,
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;
       const action = input.action;

@@ -88,9 +88,26 @@ describe("teammate tool", () => {
     ).properties?.compaction;
 
     expect(compaction?.description).toMatch(/^start only\. /);
-    expect(Object.keys(compaction?.properties ?? {})).toEqual(["trigger", "summary", "idle"]);
-    expect(compaction?.properties?.idle?.description).toContain("just before the provider's prompt cache");
-    expect(compaction?.properties?.idle?.description).toContain("long-lived worker");
+    // The flat fields the compaction tool takes too: one shape for the three tools.
+    expect(Object.keys(compaction?.properties ?? {})).toEqual([
+      "trigger",
+      "triggerPercent",
+      "summaryTokens",
+      "summaryPercent",
+      "idleEnabled",
+      "idlePercent",
+    ]);
+    expect(compaction?.properties?.idleEnabled?.description).toContain("just before the provider's prompt cache");
+    expect(compaction?.properties?.idleEnabled?.description).toContain("long-lived worker");
+  });
+
+  it("reads a compaction argument in the nested shape onto the flat fields before the schema check", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const prepare = tool.prepareArguments as (args: unknown) => Record<string, unknown>;
+    expect(prepare({ action: "start", compaction: { idle: { enabled: true, percent: 30 } } })).toEqual({
+      action: "start",
+      compaction: { idleEnabled: true, idlePercent: 30 },
+    });
   });
 
   // A start with no agentId is placed (`team-chat/runtime.placement.test.ts`),

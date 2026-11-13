@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { validateToolArguments } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearConfigCache, writeConfigFile, type PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
@@ -10,6 +11,7 @@ import { applySessionsPatchToStore } from "../../gateway/sessions-patch.js";
 import { clearAgentRunContext, registerAgentRunContext } from "../../infra/agent-events.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { prepareCheckedToolArguments } from "./tool-arguments.js";
 
 /**
  * The `compaction` tool end to end on a real (tiny) store: an agent reads and
@@ -185,7 +187,7 @@ async function patchRefusal(compaction: unknown): Promise<string> {
 
 describe("its own session", () => {
   it("an agent changes its own session's trigger and reads it back", async () => {
-    const set = await call(MAIN, { action: "set", trigger: { percent: 50 } });
+    const set = await call(MAIN, { action: "set", triggerPercent: 50 });
 
     expect(set).toMatchObject({ status: "ok", action: "set", sessionKey: MAIN, stored: { trigger: { percent: 50 } } });
     expect(set.effective).toMatchObject({ trigger: { percent: 50 }, source: { trigger: "session" } });
@@ -205,7 +207,7 @@ describe("its own session", () => {
   });
 
   it("writes through sessions.patch as the agent's, and the session is told", async () => {
-    await call(MAIN, { action: "set", idle: { enabled: true, percent: 30 } });
+    await call(MAIN, { action: "set", idleEnabled: true, idlePercent: 30 });
 
     expect(patchCalls().map((request) => request.params)).toEqual([
       { key: MAIN, compaction: { idle: { enabled: true, percent: 30 } }, initiatedBy: "agent" },
@@ -214,8 +216,8 @@ describe("its own session", () => {
   });
 
   it("set keeps the fields it does not name, and clear puts the named ones, then all, back to the default", async () => {
-    await call(MAIN, { action: "set", trigger: "full", summary: { percent: 20 } });
-    await call(MAIN, { action: "set", idle: { enabled: true } });
+    await call(MAIN, { action: "set", trigger: "full", summaryPercent: 20 });
+    await call(MAIN, { action: "set", idleEnabled: true });
     expect(row(MAIN)?.compaction).toEqual({ trigger: "full", summary: { percent: 20 }, idle: { enabled: true } });
 
     const cleared = await call(MAIN, { action: "clear", fields: ["trigger"] });
@@ -231,7 +233,7 @@ describe("its own session", () => {
 
 describe("a session below it", () => {
   it("a manager changes the settings of a sub-agent it created, which is told", async () => {
-    const result = await call(MANAGER, { action: "set", target: WORKER, idle: { enabled: true } }, TIMER);
+    const result = await call(MANAGER, { action: "set", target: WORKER, idleEnabled: true }, TIMER);
 
     expect(result).toMatchObject({ status: "ok", sessionKey: WORKER, stored: { idle: { enabled: true } } });
     expect(row(WORKER)?.compaction).toEqual({ idle: { enabled: true } });
@@ -240,7 +242,7 @@ describe("a session below it", () => {
   });
 
   it("reaches further down: the main chat changes the worker its manager started", async () => {
-    const result = await call(MAIN, { action: "set", target: WORKER, trigger: { percent: 70 } });
+    const result = await call(MAIN, { action: "set", target: WORKER, triggerPercent: 70 });
 
     expect(result).toMatchObject({ status: "ok", sessionKey: WORKER });
     expect(row(WORKER)?.compaction).toEqual({ trigger: { percent: 70 } });
@@ -264,7 +266,7 @@ describe("whom it may not act on", () => {
     ["another root chat, from the top of a tree", MAIN, DM],
   ])("refuses %s and changes nothing", async (_case, caller, target) => {
     const before = row(target)?.compaction;
-    const result = await call(caller, { action: "set", target, trigger: { percent: 10 } }, TIMER);
+    const result = await call(caller, { action: "set", target, triggerPercent: 10 }, TIMER);
 
     expect(result).toMatchObject({ status: "forbidden", error: outside(target) });
     expect(patchCalls()).toEqual([]);
@@ -288,16 +290,16 @@ describe("whom it may not act on", () => {
   });
 
   it("a leaf sub-agent acts on its own session only", async () => {
-    const other = await call(WORKER, { action: "set", target: MANAGER, trigger: { percent: 99 } }, TIMER);
+    const other = await call(WORKER, { action: "set", target: MANAGER, triggerPercent: 99 }, TIMER);
     expect(other).toMatchObject({ status: "forbidden" });
     expect(row(MANAGER)).not.toHaveProperty("compaction");
 
-    const own = await call(WORKER, { action: "set", trigger: { percent: 60 } }, TIMER);
+    const own = await call(WORKER, { action: "set", triggerPercent: 60 }, TIMER);
     expect(own).toMatchObject({ status: "ok", sessionKey: WORKER });
   });
 
   it("refuses a coding-harness session below it, which compacts its own context", async () => {
-    const result = await call(MANAGER, { action: "set", target: HARNESS, idle: { enabled: true } }, TIMER);
+    const result = await call(MANAGER, { action: "set", target: HARNESS, idleEnabled: true }, TIMER);
 
     expect(result).toMatchObject({ status: "forbidden" });
     expect(result.error).toContain("coding-harness");
@@ -349,43 +351,121 @@ describe("which turns may use it", () => {
 });
 
 describe("the values", () => {
+  // Each flat field beside the stored shape sessions.patch is given for it.
   it.each([
-    ["a trigger below its range", { trigger: { percent: 0 } }],
-    ["a trigger above its range", { trigger: { percent: 101 } }],
-    ["a trigger that is neither form", { trigger: "half" }],
-    ["a summary of no tokens", { summary: { tokens: 0 } }],
-    ["a summary past half the window", { summary: { percent: 51 } }],
-    ["a summary in both forms", { summary: { tokens: 5_000, percent: 10 } }],
-    ["an idle percent below its range", { idle: { percent: 0 } }],
-    ["an idle switch that is not a boolean", { idle: { enabled: "yes" } }],
-  ])("refuses %s with the message the patch gives, and writes nothing", async (_case, fields) => {
+    ["a trigger below its range", { triggerPercent: 0 }, { trigger: { percent: 0 } }],
+    ["a trigger above its range", { triggerPercent: 101 }, { trigger: { percent: 101 } }],
+    ["a trigger that is neither form", { trigger: "half" }, { trigger: "half" }],
+    ["a summary of no tokens", { summaryTokens: 0 }, { summary: { tokens: 0 } }],
+    ["a summary past half the window", { summaryPercent: 51 }, { summary: { percent: 51 } }],
+    ["an idle percent below its range", { idlePercent: 0 }, { idle: { percent: 0 } }],
+    ["an idle switch that is not a boolean", { idleEnabled: "maybe" }, { idle: { enabled: "maybe" } }],
+  ])("refuses %s with the message the patch gives, and writes nothing", async (_case, fields, stored) => {
     const result = await call(MAIN, { action: "set", ...fields });
 
-    expect(result).toEqual({ status: "error", error: `${await patchRefusal(fields)}. Nothing was changed.` });
+    expect(result).toEqual({ status: "error", error: `${await patchRefusal(stored)}. Nothing was changed.` });
     expect(patchCalls()).toEqual([]);
     expect(row(MAIN)).not.toHaveProperty("compaction");
+  });
+
+  it.each([
+    ["the trigger", { trigger: "full", triggerPercent: 50 }],
+    ["the summary", { summaryTokens: 5_000, summaryPercent: 10 }],
+  ])("refuses %s given in both its forms", async (_case, fields) => {
+    const result = await call(MAIN, { action: "set", ...fields });
+
+    expect(result).toMatchObject({ status: "error", error: expect.stringContaining("not both") });
+    expect(patchCalls()).toEqual([]);
   });
 
   it("set needs a value, clear takes none, and each says so", async () => {
     expect(await call(MAIN, { action: "set" })).toMatchObject({ status: "error" });
     expect(await call(MAIN, { action: "set", fields: ["idle"] })).toMatchObject({ status: "error" });
     expect(await call(MAIN, { action: "clear", trigger: "full" })).toMatchObject({ status: "error" });
+    expect(await call(MAIN, { action: "clear", idleEnabled: true })).toMatchObject({ status: "error" });
     expect(await call(MAIN, { action: "clear", fields: ["window"] })).toMatchObject({ status: "error" });
+    expect(patchCalls()).toEqual([]);
+  });
+});
+
+/**
+ * The forms models really send, through the path a model's call takes: the
+ * runtime's argument check with the tool's own preparation
+ * (`prepareCheckedToolArguments`), then the runner's schema check
+ * (`validateToolArguments`), then the tool. Arc's live check (roll 35): with
+ * `trigger` untyped, Haiku and Sonnet sent `"{\"percent\": 50}"` and were
+ * refused five times between them.
+ */
+describe("the forms models send", () => {
+  async function callAsModel(args: Record<string, unknown>) {
+    const runId = `run-model-${runs.length}`;
+    runs.push(runId);
+    registerAgentRunContext(runId, { sessionKey: MAIN });
+    const tool = createCompactionTool({ sessionKey: MAIN, sandboxed: false, ...OPERATOR, runId, config: cfg });
+    const prepared = prepareCheckedToolArguments(tool, args) as Record<string, unknown>;
+    const validated = validateToolArguments(
+      { name: tool.name, description: tool.description, parameters: tool.parameters as never },
+      { type: "toolCall", id: "call", name: tool.name, arguments: prepared },
+    );
+    return (await tool.execute("call", validated)).details as Record<string, any>;
+  }
+
+  it.each([
+    [
+      "Arc's call, word for word: the trigger as JSON text",
+      { trigger: '{"percent": 50}' },
+      { trigger: { percent: 50 } },
+    ],
+    [
+      "the nested shape as objects",
+      { trigger: { percent: 60 }, summary: { tokens: 8_000 }, idle: { enabled: true, percent: 30 } },
+      { trigger: { percent: 60 }, summary: { tokens: 8_000 }, idle: { enabled: true, percent: 30 } },
+    ],
+    [
+      "the nested shape as JSON text",
+      { summary: '{"percent": 20}', idle: '{"enabled": true}' },
+      { summary: { percent: 20 }, idle: { enabled: true } },
+    ],
+    [
+      "numbers and a switch sent as text",
+      { triggerPercent: "50", summaryTokens: "8000", idleEnabled: "true", idlePercent: "30%" },
+      { trigger: { percent: 50 }, summary: { tokens: 8_000 }, idle: { enabled: true, percent: 30 } },
+    ],
+    [
+      "the typed fields",
+      { triggerPercent: 50, summaryTokens: 8_000, idleEnabled: true, idlePercent: 30 },
+      { trigger: { percent: 50 }, summary: { tokens: 8_000 }, idle: { enabled: true, percent: 30 } },
+    ],
+    ["the trigger when full", { trigger: "full" }, { trigger: "full" }],
+  ])("takes %s", async (_case, fields, stored) => {
+    const result = await callAsModel({ action: "set", ...fields });
+
+    expect(result).toMatchObject({ status: "ok", stored });
+    expect(row(MAIN)?.compaction).toEqual(stored);
+  });
+
+  it.each([
+    ["a trigger that is neither form", { trigger: "half" }, /trigger/],
+    ["a percent out of range", { triggerPercent: 500 }, /triggerPercent/],
+    ["a nested shape it cannot read", { summary: { size: 5 } }, /summary/],
+  ])("refuses %s before the tool runs, naming the field", async (_case, fields, named) => {
+    await expect(callAsModel({ action: "set", ...fields })).rejects.toThrow(named);
     expect(patchCalls()).toEqual([]);
   });
 });
 
 describe("the tool's place and size", () => {
   // Every session that loads the tool pays for this text on every call, so it stays short:
-  // 1,472 characters when it was written.
-  it("sends the model at most 1,600 characters of description, the tool's and its parameters' together", () => {
+  // 1,472 characters with three nested fields, and 1,737 with the six flat fields models fill
+  // correctly (Arc's live check, roll 35) and the pointer to its guide. The guide carries the rest.
+  it("sends the model at most 1,800 characters of description, the tool's and its parameters' together", () => {
     const tool = createCompactionTool({ sessionKey: MAIN });
     const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
     const total = Object.values(props).reduce(
       (sum, prop) => sum + (prop.description?.length ?? 0),
       tool.description.length,
     );
-    expect(total).toBeLessThanOrEqual(1600);
+    expect(total).toBeLessThanOrEqual(1800);
   });
 
   it("has a schema with no union anywhere, which some providers refuse", () => {

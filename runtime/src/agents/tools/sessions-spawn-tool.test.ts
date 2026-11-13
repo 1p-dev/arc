@@ -341,7 +341,7 @@ describe("sessions_spawn takes the new session's compaction settings", () => {
     await tool.execute("call-compaction", {
       task: "Watch the queue",
       taskType: "general",
-      compaction: { idle: { enabled: true }, trigger: { percent: 70 } },
+      compaction: { idleEnabled: true, triggerPercent: 70 },
     });
     expect(hoisted.spawnSubagentDirectMock).toHaveBeenCalledWith(
       expect.objectContaining({ compaction: { trigger: { percent: 70 }, idle: { enabled: true } } }),
@@ -375,10 +375,21 @@ describe("sessions_spawn takes the new session's compaction settings", () => {
 
   it("describes idle in the schema an agent reads", () => {
     const schema = createSessionsSpawnTool().parameters as {
-      properties?: { compaction?: { description?: string; properties?: { idle?: { description?: string } } } };
+      properties?: { compaction?: { description?: string; properties?: { idleEnabled?: { description?: string } } } };
     };
     expect(schema.properties?.compaction?.description).toContain("before its first turn");
-    expect(schema.properties?.compaction?.properties?.idle?.description).toContain("prompt cache");
+    expect(schema.properties?.compaction?.properties?.idleEnabled?.description).toContain("prompt cache");
+  });
+
+  // Arc's live check, roll 35: models send the nested shape, and sometimes as JSON text.
+  it("reads the nested shape a model sends, as JSON text too, onto the flat fields before the schema check", () => {
+    const tool = createSessionsSpawnTool({ agentSessionKey: "agent:main:main" });
+    const prepare = tool.prepareArguments as (args: unknown) => Record<string, unknown>;
+    expect(
+      prepare({ task: "Watch", compaction: '{"idle": {"enabled": true}, "trigger": "{\\"percent\\": 70}"}' }),
+    ).toEqual({ task: "Watch", compaction: { idleEnabled: true, triggerPercent: 70 } });
+    const flat = { task: "Watch", compaction: { idleEnabled: true } };
+    expect(prepare(flat)).toBe(flat);
   });
 });
 

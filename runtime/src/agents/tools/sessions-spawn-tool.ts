@@ -7,7 +7,11 @@ import type { SpawnedToolContext } from "../spawned-context.js";
 import { SUBAGENT_SPAWN_MODES, spawnSubagentDirect } from "../subagent-spawn.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringParam, ToolInputError } from "./common.js";
-import { compactionSettingsParameter, readCompactionSettingsParam } from "./compaction-settings-param.js";
+import {
+  compactionSettingsParameter,
+  normalizeCompactionArgument,
+  readCompactionSettingsParam,
+} from "./compaction-settings-param.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
 const SESSIONS_SPAWN_RUNTIMES = ["subagent", "acp"] as const;
@@ -137,6 +141,8 @@ export function createSessionsSpawnTool(
     description:
       'Start an ACP coding-harness session with runtime="acp". The runtime="subagent" path is deprecated compatibility: use teammate(action=start) for a new Player One agent chat and update durable notes, memory, prompts, or skills that name sessions_spawn.',
     parameters: SessionsSpawnToolSchema,
+    // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields (compaction-settings-param.ts).
+    prepareArguments: normalizeCompactionArgument,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
       const unsupportedParam = UNSUPPORTED_SESSIONS_SPAWN_PARAM_KEYS.find((key) => Object.hasOwn(params, key));
