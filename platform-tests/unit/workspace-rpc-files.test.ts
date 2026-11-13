@@ -646,6 +646,62 @@ describe("a save and a read never follow a symlink (sharing security review, fin
   });
 });
 
+describe("a listing and a search never name anything outside the root through a symlink", () => {
+  const refused = { error: "workspace_error", message: "Invalid workspace path." };
+
+  async function linkedTree(): Promise<{ id: string; localPath: string }> {
+    const ws = await makeWorkspace("Linked names");
+    mkdirSync(join(ws.localPath, "docs"), { recursive: true });
+    writeFileSync(join(ws.localPath, "docs", "inner-needle.md"), "needle\n");
+    writeFileSync(join(ws.localPath, "real-needle.md"), "needle\n");
+    const outside = join(directory, "outside");
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, "outer-needle.md"), "needle\n");
+    symlinkSync(outside, join(ws.localPath, "out"));
+    symlinkSync(join(outside, "outer-needle.md"), join(ws.localPath, "out-needle.md"));
+    symlinkSync(join(ws.localPath, "docs"), join(ws.localPath, "in"));
+    // A link back to the root and a link to its own parent: both would loop a naive walk.
+    symlinkSync(ws.localPath, join(ws.localPath, "loop"));
+    symlinkSync("..", join(ws.localPath, "docs", "up"));
+    return ws;
+  }
+
+  it("search from the root returns no name that comes from outside the root", async () => {
+    const ws = await linkedTree();
+    const found = await ok<{ hits: Array<{ path: string }> }>("workspace.files.search", { workspaceId: ws.id, query: "needle" });
+    const paths = found.hits.map((hit) => hit.path).sort();
+    expect(paths).toEqual(["docs/inner-needle.md", "real-needle.md"]);
+  });
+
+  it("search started at a link that points outside refuses, and one started at a link that stays inside lists its names and ends despite loops", async () => {
+    const ws = await linkedTree();
+    const [success, payload] = await call("workspace.files.search", { workspaceId: ws.id, query: "needle", path: "out" });
+    expect(success).toBe(false);
+    expect(payload).toEqual(refused);
+
+    for (const path of ["in", "loop"]) {
+      const found = await ok<{ hits: Array<{ path: string }> }>("workspace.files.search", { workspaceId: ws.id, query: "needle", path });
+      const paths = found.hits.map((hit) => hit.path);
+      expect(paths.length, path).toBeGreaterThan(0);
+      expect(paths.every((hit) => !hit.includes("outer-needle")), path).toBe(true);
+      expect(new Set(paths).size, path).toBe(paths.length);
+    }
+  });
+
+  it("the listing skips an entry whose link points outside, keeps one that stays inside, and refuses a path that links out", async () => {
+    const ws = await linkedTree();
+    const listed = await ok<{ entries: Array<{ name: string }> }>("workspace.files.list", { workspaceId: ws.id, path: "" });
+    const names = listed.entries.map((entry) => entry.name);
+    expect(names).not.toContain("out");
+    expect(names).not.toContain("out-needle.md");
+    expect(names).toEqual(expect.arrayContaining(["in", "docs", "real-needle.md"]));
+
+    const [success, payload] = await call("workspace.files.list", { workspaceId: ws.id, path: "out" });
+    expect(success).toBe(false);
+    expect(payload).toEqual(refused);
+  });
+});
+
 describe("a save and a read never go through a hard link (sharing security code review, FB-A1)", () => {
   // The symlink fix above walked the components for links only, then wrote
   // through the target's own path. A shell `ln engram/memory.md shared/<tag>/x.md`

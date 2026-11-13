@@ -951,7 +951,11 @@ export async function searchWorkspace(
       const entryAbs = path.join(dir, dirent.name);
       const entryRel = toPosixSeparators(path.relative(root, entryAbs));
 
-      if (options.enforcePhysicalContainment) {
+      // The walk never descends through a link (a dirent for one is neither a
+      // file nor a directory), and the start path was checked above, so only a
+      // link can name something outside the root. Checking just those keeps a
+      // large tree from paying two realpath calls per entry.
+      if (options.enforcePhysicalContainment && dirent.isSymbolicLink()) {
         try {
           await assertWorkspacePathPhysicallyContained(ref, entryRel);
         } catch {
