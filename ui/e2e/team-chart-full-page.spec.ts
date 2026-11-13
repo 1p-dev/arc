@@ -134,6 +134,11 @@ test.describe("on a phone", () => {
     await expect(sheet).toHaveCount(0);
     await expect(dialog).toBeVisible();
     await expect(node("bramble"), "focus is back on the member in the full page").toBeFocused();
+    // The keyboard put focus back, so the member's name popup shows; Escape closes that first, then the full page.
+    await expect(page.getByRole("tooltip")).toContainText("Bramble");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await expect(dialog).toBeVisible();
 
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
