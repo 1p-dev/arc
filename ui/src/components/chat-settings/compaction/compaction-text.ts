@@ -131,7 +131,10 @@ export function idleReasonText(idle: IdleInfo): string | null {
     case "off":
       return null;
     case "chat_kind":
-      return "Idle compaction is off by default for a helper chat, a scheduled task and other chats you do not type in yourself. Turn it on here if this one will sit unused for a long time.";
+      // The built-in default is decided from the chat's last turn, so a chat with none yet reads off whatever its kind.
+      return idle.hasLastRequest
+        ? "Idle compaction is off by default for a helper chat, a scheduled task and other chats you do not type in yourself. Turn it on here if this one will sit unused for a long time."
+        : "Idle compaction is off until this chat's first message. After that it is on by default for a chat you use directly, and off for a helper chat or a scheduled task.";
     case "cache_too_short":
       return idle.cacheLifetime.kind === "ms"
         ? `This route's cache lasts about ${formatDuration(idle.cacheLifetime.ms)}. Idle compaction needs at least ${formatDuration(idle.minimumCacheLifetimeMs)}, or it would compact a chat while you are still reading it.`
@@ -144,6 +147,10 @@ export function idleReasonText(idle: IdleInfo): string | null {
       return "The provider compacts this conversation on its own server.";
     case "memory_session":
       return "This chat belongs to Player One's memory system, which looks after its own context.";
+    case "native_mode":
+      return "This chat runs in a mode that manages its own context, so idle compaction does not run.";
+    case "history_limited":
+      return "This chat's channel shows only part of the conversation, so Player One does not compact it while it is idle.";
     default:
       return "Idle compaction does not apply to this chat right now.";
   }
@@ -152,7 +159,9 @@ export function idleReasonText(idle: IdleInfo): string | null {
 /** How long the route's cache lasts, beside the reason; null when it is not known or the reason already says it. */
 export function cacheLifetimeText(idle: IdleInfo): string | null {
   if (idle.cacheLifetime.kind !== "ms" || idle.why === "cache_too_short") return null;
+  // For these the cache is beside the point.
   if (idle.why === "server_compaction" || idle.why === "memory_session") return null;
+  if (idle.why === "native_mode" || idle.why === "history_limited") return null;
   return `This route's cache lasts about ${formatDuration(idle.cacheLifetime.ms)}.`;
 }
 
@@ -173,12 +182,15 @@ export function formatWhen(at: number | string, now: Date): string {
   ).format(date);
 }
 
-/** The next and last idle check, as the lines the idle setting ends with. Absent checks leave no line. */
+/**
+ * The next and last idle check, as the lines the idle setting ends with: "Next check at 14:52." and "Last check
+ * 14:12: compacted the chat." Each is left out when the runtime gives none, and the next one when idle is not at work.
+ */
 export function idleCheckLines(idle: IdleInfo, now: Date): string[] {
   const lines: string[] = [];
   if (idle.applies && idle.nextCheckAt !== null) {
     const when = formatWhen(idle.nextCheckAt, now);
-    if (when) lines.push(`Next check about ${when}.`);
+    if (when) lines.push(`Next check at ${when}.`);
   }
   if (idle.lastCheck) {
     const when = formatWhen(idle.lastCheck.at, now);

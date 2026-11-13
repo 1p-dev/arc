@@ -29,6 +29,8 @@ const IDLE_WHY: readonly IdleWhy[] = [
   "cache_too_short",
   "server_compaction",
   "memory_session",
+  "native_mode",
+  "history_limited",
 ];
 const SOURCES: readonly DefaultSource[] = ["config", "default"];
 
@@ -128,6 +130,7 @@ function readIdle(value: unknown): IdleInfo | null {
   const why: IdleWhy | null = idle.applies ? null : (IDLE_WHY.find((candidate) => candidate === idle.reason) ?? "other");
   const next = asRecord(idle.nextCheck);
   const last = asRecord(idle.lastCheck);
+  const lastRequest = asRecord(idle.lastRequest);
   const nextAt = count(next?.at);
   const lastAt = count(last?.at);
   return {
@@ -135,6 +138,7 @@ function readIdle(value: unknown): IdleInfo | null {
     why,
     cacheLifetime: readCacheLifetime(idle.cacheLifetime),
     minimumCacheLifetimeMs: count(idle.minimumCacheLifetimeMs) ?? 0,
+    hasLastRequest: count(lastRequest?.startedAt) !== undefined,
     nextCheckAt: nextAt ?? null,
     lastCheck:
       last && lastAt !== undefined && (last.outcome === "compacted" || last.outcome === "skipped")

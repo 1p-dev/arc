@@ -85,6 +85,7 @@ describe("the compaction answer", () => {
         why: null,
         cacheLifetime: { kind: "ms", ms: 3_600_000 },
         minimumCacheLifetimeMs: 1_800_000,
+        hasLastRequest: false,
         nextCheckAt: null,
         lastCheck: null,
       },
@@ -210,7 +211,17 @@ describe("the compaction answer", () => {
   });
 
   describe("the idle block", () => {
-    it.each(["server_compaction", "chat_kind", "off", "cache_none", "cache_unknown", "cache_too_short", "memory_session"] as const)(
+    it.each([
+      "server_compaction",
+      "chat_kind",
+      "off",
+      "cache_none",
+      "cache_unknown",
+      "cache_too_short",
+      "memory_session",
+      "native_mode",
+      "history_limited",
+    ] as const)(
       "reads the reason %s",
       (reason) => {
         expect(readCompactionAnswer(answer({ idle: { ...IDLE, applies: false, reason } }))?.idle.why).toBe(reason);
@@ -221,6 +232,27 @@ describe("the compaction answer", () => {
       expect(readCompactionAnswer(answer({ idle: { ...IDLE, applies: false, reason: "new_reason" } }))?.idle.why).toBe("other");
       expect(readCompactionAnswer(answer({ idle: { ...IDLE, applies: false } }))?.idle.why).toBe("other");
       expect(readCompactionAnswer(answer({ idle: { ...IDLE, reason: "off" } }))?.idle.why).toBeNull();
+    });
+
+    it("knows the chat has sent a request when the block gives its last one, and not when it does not", () => {
+      const lastRequest = { startedAt: 1_700_000_000_000, provider: "anthropic", model: "claude-sonnet-5-5", promptTokens: 60_000 };
+      expect(readCompactionAnswer(answer({ idle: { ...IDLE, lastRequest } }))?.idle.hasLastRequest).toBe(true);
+      expect(readCompactionAnswer(answer({ idle: IDLE }))?.idle.hasLastRequest).toBe(false);
+      expect(readCompactionAnswer(answer({ idle: { ...IDLE, lastRequest: {} } }))?.idle.hasLastRequest).toBe(false);
+    });
+
+    it("reads the next and the last check, and none of the last one's reason", () => {
+      const idle = readCompactionAnswer(
+        answer({
+          idle: {
+            ...IDLE,
+            nextCheck: { at: 1_700_000_100_000, lastRequestStartedAt: 1_700_000_000_000 },
+            lastCheck: { at: 1_699_999_000_000, outcome: "skipped", reason: "turn_under_way" },
+          },
+        }),
+      )?.idle;
+      expect(idle?.nextCheckAt).toBe(1_700_000_100_000);
+      expect(idle?.lastCheck).toEqual({ at: 1_699_999_000_000, outcome: "skipped" });
     });
 
     it("reads a cache that lasts a time, is not known, or is not there", () => {

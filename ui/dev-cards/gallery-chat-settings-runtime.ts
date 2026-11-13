@@ -12,12 +12,15 @@
  * - `idle`: idle cannot apply, the route's cache lasts five minutes.
  * - `unknown`: idle cannot apply, the route's cache lifetime is not known (the common case for a provider without a published one).
  * - `empty`: no past compactions yet.
+ * - `fresh`: a brand-new chat: idle is off by the built-in default until its first message, and the chat has no last request.
+ * - `limited`: idle cannot apply, the chat's channel shows only part of the history.
+ * - `native`: idle cannot apply, the chat runs in a mode that manages its own context.
  * - `turn`: a turn is running, so "Compact now" is answered `joined_turn` and the chat compacts at the turn's next step.
  */
 import type { GatewayClient } from "../src/gateway/client";
 import type { ResponseFrame } from "../src/gateway/types";
 
-export type Scenario = "default" | "clamped" | "idle" | "unknown" | "empty" | "turn";
+export type Scenario = "default" | "clamped" | "idle" | "unknown" | "empty" | "turn" | "fresh" | "limited" | "native";
 
 type Stored = {
   trigger?: "full" | { percent: number };
@@ -100,16 +103,42 @@ function onModel(stored: Stored) {
   };
 }
 
+/** What each setting is when the chat sets none: a brand-new chat has idle off, whatever kind of chat it will turn out to be. */
+function defaultsOf(scenario: Scenario) {
+  return scenario === "fresh" ? { ...DEFAULTS, idle: { enabled: false, percent: 40 } } : DEFAULTS;
+}
+
 function idleBlock(scenario: Scenario, stored: Stored) {
-  const enabled = stored.idle?.enabled ?? DEFAULTS.idle.enabled;
-  const tooShort = scenario === "idle";
-  const unknown = scenario === "unknown";
+  const enabled = stored.idle?.enabled ?? defaultsOf(scenario).idle.enabled;
+  const reason =
+    scenario === "idle"
+      ? "cache_too_short"
+      : scenario === "unknown"
+        ? "cache_unknown"
+        : scenario === "limited"
+          ? "history_limited"
+          : scenario === "native"
+            ? "native_mode"
+            : enabled
+              ? undefined
+              : stored.idle?.enabled === undefined
+                ? "chat_kind"
+                : "off";
+  const applies = reason === undefined;
+  // A chat that has sent a request: the idle timer's checks come with it. A brand-new chat has neither.
+  const startedAt = Date.now() - 20 * 60_000;
+  const hasLastRequest = scenario !== "fresh";
   return {
-    applies: enabled && !tooShort && !unknown,
-    ...(tooShort ? { reason: "cache_too_short" } : unknown ? { reason: "cache_unknown" } : enabled ? {} : { reason: "off" }),
-    cacheLifetime: unknown ? "unknown" : tooShort ? 5 * 60_000 : HOUR,
+    applies,
+    ...(reason ? { reason } : {}),
+    cacheLifetime: scenario === "unknown" ? "unknown" : scenario === "idle" ? 5 * 60_000 : HOUR,
     minimumCacheLifetimeMs: 30 * 60_000,
-    // No nextCheck and no lastCheck: the runtime sends neither until the idle timer is built (task 4.1).
+    ...(hasLastRequest
+      ? { lastRequest: { startedAt, provider: "anthropic", model: "claude-sonnet-5-5", promptTokens: 60_000 } } // secret-scan-ok -- token count
+      : {}),
+    // The idle timer's next and last check (tasks 4.1 and 4.2), for a chat it is armed for.
+    ...(applies && hasLastRequest ? { nextCheck: { at: startedAt + 54 * 60_000, lastRequestStartedAt: startedAt } } : {}),
+    ...(applies && hasLastRequest ? { lastCheck: { at: startedAt - 3 * HOUR, outcome: "compacted" } } : {}),
   };
 }
 
@@ -167,8 +196,8 @@ export function installCompactionRuntime(gateway: GatewayClient, sessionKey: str
           ok: true,
           key: sessionKey,
           ...(Object.keys(stored).length > 0 ? { stored } : {}),
-          defaults: DEFAULTS,
-          effective: { ...DEFAULTS, source: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" } },
+          defaults: defaultsOf(scenario),
+          effective: { ...defaultsOf(scenario), source: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" } },
           applies: true,
           onModel: onModel(stored),
           idle: idleBlock(scenario, stored),

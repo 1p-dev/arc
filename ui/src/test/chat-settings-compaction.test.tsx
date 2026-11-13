@@ -52,6 +52,7 @@ const IDLE_ON: IdleInfo = {
   why: null,
   cacheLifetime: { kind: "ms", ms: 3_600_000 },
   minimumCacheLifetimeMs: 1_800_000,
+  hasLastRequest: true,
   nextCheckAt: null,
   lastCheck: null,
 };
@@ -543,6 +544,8 @@ describe("the compaction tab's settings", () => {
       ["cache_none", "This route has no cache"],
       ["server_compaction", "The provider compacts this conversation on its own server."],
       ["memory_session", "This chat belongs to Player One's memory system"],
+      ["native_mode", "This chat runs in a mode that manages its own context, so idle compaction does not run."],
+      ["history_limited", "This chat's channel shows only part of the conversation"],
       ["other", "Idle compaction does not apply to this chat right now."],
     ] as const)("gives the reason %s in words, with the switch off and fixed", async (why, text) => {
       overrides = blocked(why, { cacheLifetime: { kind: "unknown" } });
@@ -575,6 +578,21 @@ describe("the compaction tab's settings", () => {
       await waitFor(() => expect(within(idle).queryByRole("note")).not.toBeInTheDocument());
     });
 
+    it("says a chat with no request yet gets idle after its first message, and still lets it be turned on", async () => {
+      overrides = {
+        defaults: { ...DEFAULTS, idle: { enabled: false, percent: 40 } },
+        ...blocked("chat_kind", { hasLastRequest: false, cacheLifetime: { kind: "unknown" } }),
+      };
+      await renderTab();
+
+      const idle = region("While idle");
+      expect(within(idle).getByRole("note")).toHaveTextContent(
+        "Idle compaction is off until this chat's first message. After that it is on by default for a chat you use directly",
+      );
+      expect(within(idle).getByRole("note")).not.toHaveTextContent("off by default for a helper chat");
+      expect(within(idle).getByRole("switch", { name: "Compact while idle" })).toBeEnabled();
+    });
+
     it("shows nothing about why when the setting itself is off", async () => {
       stored = { idle: { enabled: false } };
       overrides = blocked("off");
@@ -597,7 +615,7 @@ describe("the compaction tab's settings", () => {
       await renderTab();
 
       const idle = region("While idle");
-      expect(idle).toHaveTextContent(/Next check about \d/);
+      expect(idle).toHaveTextContent(/Next check at \d/);
       expect(idle).toHaveTextContent(/Last check .*: left the chat alone\./);
       cleanup();
 

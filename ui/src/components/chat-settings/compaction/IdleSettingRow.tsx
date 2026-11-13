@@ -19,10 +19,14 @@ import { WholeNumberField } from "./WholeNumberField";
 /**
  * Whether the chat compacts while idle, and past what share of the room. Where
  * it cannot apply (a route's cache too short, unknown or absent, a provider
- * that compacts on its own server) it is shown off, with the reason and the
- * cache's lifetime, and the switch cannot be turned on; the chat's own value is
- * left as it is. A chat kind that has it off by default, or a setting turned
- * off, is only off: the switch can be turned on.
+ * that compacts on its own server, a mode that manages its own context, a
+ * channel that shows only part of the conversation) it is shown off, with the
+ * reason and the cache's lifetime where that matters, and the switch cannot be
+ * turned on; the chat's own value is left as it is. A chat kind that has it off
+ * by default (a brand-new chat reads so until its first message), or a setting
+ * turned off, is only off: the switch can be turned on. Where idle is at work
+ * it ends with the next check's time and the last check's outcome, each only
+ * when the runtime gives one.
  */
 export function IdleSettingRow({
   read,

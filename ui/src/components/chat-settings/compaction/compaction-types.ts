@@ -93,6 +93,10 @@ export type IdleWhy =
   | "cache_too_short"
   | "server_compaction"
   | "memory_session"
+  /** The chat runs in a mode that manages its own context, which idle compaction does not run in. */
+  | "native_mode"
+  /** The chat's channel shows only part of the conversation, so compacting it would hide what the person can still see. */
+  | "history_limited"
   | "other";
 
 /** How long the route's cache keeps a request, in milliseconds, or that this is not known or there is none. */
@@ -105,8 +109,14 @@ export type IdleInfo = {
   cacheLifetime: CacheLifetime;
   /** The shortest cache lifetime idle compaction is worth it for. */
   minimumCacheLifetimeMs: number;
-  /** Absent until the idle timer exists. Epoch milliseconds. */
+  /**
+   * The chat has sent a request, so the runtime knows what kind of chat it is: the built-in default for idle is decided
+   * from the session's last turn, and a chat with none yet reads off until its first message.
+   */
+  hasLastRequest: boolean;
+  /** When the idle timer will next check the chat, in epoch milliseconds; absent when none is armed. */
   nextCheckAt: number | null;
+  /** The last idle check and what became of it; its reason is the runtime's log text and is not read. */
   lastCheck: { at: number; outcome: "compacted" | "skipped" } | null;
 };
 

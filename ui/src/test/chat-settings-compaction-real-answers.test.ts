@@ -90,6 +90,7 @@ describe("the adapter against the runtime's own answers", () => {
       why: "cache_too_short",
       cacheLifetime: { kind: "ms", ms: 300_000 },
       minimumCacheLifetimeMs: 1_800_000,
+      hasLastRequest: true,
       nextCheckAt: null,
       lastCheck: null,
     });
@@ -100,6 +101,8 @@ describe("the adapter against the runtime's own answers", () => {
   it("reads idle with no cache lifetime known, and idle turned off, and shows no next or last check for either", () => {
     const unknown = read("plain").idle;
     expect(unknown).toMatchObject({ applies: false, why: "cache_unknown", cacheLifetime: { kind: "unknown" } });
+    // This chat has sent no request yet, as the runtime's answer for it says by giving none.
+    expect(unknown.hasLastRequest).toBe(false);
     expect(idleReasonText(unknown)).toMatch(/does not know how long this route's cache lasts/);
     expect(idleCheckLines(unknown, new Date())).toEqual([]);
 
