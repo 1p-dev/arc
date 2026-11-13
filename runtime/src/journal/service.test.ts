@@ -29,6 +29,9 @@ describe("the journal service", () => {
       {
         sessionKey: ARC.worker1.sessionKey,
         raw: {
+          kind: "status",
+          scale: "task",
+          urgency: "routine",
           status: "completed",
           note: "done",
           sessionKey: ARC.stranger.sessionKey,
@@ -51,7 +54,7 @@ describe("the journal service", () => {
 
   it("a write for a session the store does not know is refused", async () => {
     const result = await appendJournalEntry(
-      { sessionKey: "agent:main:subagent:ghost", raw: { status: "active", note: "x" }, idemKey: null },
+      { sessionKey: "agent:main:subagent:ghost", raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" }, idemKey: null },
       arc(),
     );
     expect(result).toMatchObject({ ok: false, code: "unknown_session" });

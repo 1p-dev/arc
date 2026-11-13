@@ -19,12 +19,16 @@ describe("the journal store", () => {
         sessionKey: "agent:main:subagent:w1",
         managerKey: "agent:main:subagent:m1",
         rootKey: "agent:main:main",
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
         status: "active",
         taskId: "t-1",
         files: ["b/z.ts", "a/y.ts"],
         note: "working",
         role: null,
         teams: [],
+        arc: null,
       },
     ]);
     expect(page.next).toBeNull();

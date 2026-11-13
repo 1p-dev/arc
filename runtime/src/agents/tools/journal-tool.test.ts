@@ -33,7 +33,7 @@ describe("the journal tool", () => {
   it("writes an entry for the run's own session, and reads it back with times in ISO and empty fields left out", async () => {
     const { run } = setup();
     expect(
-      await run(ARC.worker1.sessionKey, { action: "write", status: "active", note: "Building the store" }),
+      await run(ARC.worker1.sessionKey, { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "Building the store" }),
     ).toEqual({
       written: true,
       id: 1,
@@ -50,6 +50,9 @@ describe("the journal tool", () => {
           role: "worker",
           teams: ["team-build"],
           manager: ARC.manager.sessionKey,
+          kind: "status",
+          scale: "task",
+          urgency: "routine",
           status: "active",
           note: "Building the store",
         },
@@ -61,7 +64,7 @@ describe("the journal tool", () => {
     "a write that names its own %s is refused by the argument check, by name",
     (forged) => {
       const { tool } = setup();
-      const params = { action: "write", status: "active", note: "x", [forged]: ARC.main.sessionKey };
+      const params = { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x", [forged]: ARC.main.sessionKey };
       expect(() => assertToolArguments(tool(ARC.worker1.sessionKey), params)).toThrow(new RegExp(forged));
     },
   );
@@ -69,7 +72,7 @@ describe("the journal tool", () => {
   it("a write that names who wrote it is refused: who filters a read, and the writer is this session", async () => {
     const { tool } = setup();
     await expect(
-      tool(ARC.worker1.sessionKey).execute("call-1", { action: "write", status: "active", note: "x", who: "main" }),
+      tool(ARC.worker1.sessionKey).execute("call-1", { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x", who: "main" }),
     ).rejects.toThrow(/^write does not take who/);
     await expect(
       tool(ARC.worker1.sessionKey).execute("call-1", { action: "read", note: "x", files: ["a.ts"] }),
@@ -81,6 +84,9 @@ describe("the journal tool", () => {
     await expect(
       tool(ARC.worker1.sessionKey).execute("call-1", {
         action: "write",
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
         status: "active",
         note: "x",
         team: "team-other",
@@ -93,6 +99,9 @@ describe("the journal tool", () => {
     const { tool, run } = setup();
     await tool(ARC.worker1.sessionKey).execute("call-x", {
       action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
       status: "completed",
       note: "done",
       sessionKey: ARC.stranger.sessionKey,
@@ -105,9 +114,13 @@ describe("the journal tool", () => {
     ]);
   });
 
+  const FIELDS = { kind: "status", scale: "task", urgency: "routine" } as const;
   it.each([
-    ["status", { action: "write", note: "x" }],
-    ["note", { action: "write", status: "active" }],
+    ["status", { action: "write", ...FIELDS, note: "x" }],
+    ["note", { action: "write", ...FIELDS, status: "active" }],
+    ["kind", { action: "write", scale: "task", urgency: "routine", status: "active", note: "x" }],
+    ["scale", { action: "write", kind: "status", urgency: "routine", status: "active", note: "x" }],
+    ["urgency", { action: "write", kind: "status", scale: "task", status: "active", note: "x" }],
   ])("a write without %s is refused with an error naming it", async (field, params) => {
     const { tool } = setup();
     const call = tool(ARC.worker1.sessionKey).execute("call-1", params);
@@ -118,13 +131,13 @@ describe("the journal tool", () => {
   });
 
   it.each<[string, Record<string, unknown>]>([
-    ["a status outside the five", { action: "write", status: "paused", note: "x" }],
-    ["an oversized note", { action: "write", status: "active", note: "x".repeat(JOURNAL_LIMITS.noteChars + 1) }],
+    ["a status outside the five", { action: "write", kind: "status", scale: "task", urgency: "routine", status: "paused", note: "x" }],
+    ["an oversized note", { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x".repeat(JOURNAL_LIMITS.noteChars + 1) }],
     [
       "a huge file list",
-      { action: "write", status: "active", note: "x", files: Array.from({ length: 500 }, (_, i) => `f${i}.ts`) },
+      { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x", files: Array.from({ length: 500 }, (_, i) => `f${i}.ts`) },
     ],
-    ["an oversized path", { action: "write", status: "active", note: "x", files: ["a/".repeat(400)] }],
+    ["an oversized path", { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x", files: ["a/".repeat(400)] }],
     ["a scope outside the three", { action: "read", scope: "everyone" }],
     ["a limit past the maximum", { action: "read", limit: JOURNAL_LIMITS.maxLimit + 1 }],
   ])("%s is refused before the tool runs", (_name, params) => {
@@ -137,6 +150,9 @@ describe("the journal tool", () => {
     await expect(
       tool(ARC.worker1.sessionKey).execute("call-1", {
         action: "write",
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
         status: "active",
         note: "x",
         files: ["ok.ts", "evil\u001b[2J.ts"],
@@ -146,7 +162,7 @@ describe("the journal tool", () => {
 
   it("a repeat of the same tool call writes once", async () => {
     const { tool, run } = setup();
-    const params = { action: "write", status: "active", note: "once" };
+    const params = { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "once" };
     await tool(ARC.worker1.sessionKey).execute("same-call", params);
     const again = await tool(ARC.worker1.sessionKey).execute("same-call", params);
     expect(JSON.parse((again as { content: Array<{ text: string }> }).content[0].text)).toMatchObject({
@@ -157,7 +173,7 @@ describe("the journal tool", () => {
 
   it("a read does not reach another tree unless it asks for everything", async () => {
     const { run } = setup();
-    await run(ARC.stranger.sessionKey, { action: "write", status: "blocked", note: "elsewhere" });
+    await run(ARC.stranger.sessionKey, { action: "write", kind: "status", scale: "task", urgency: "routine", status: "blocked", note: "elsewhere" });
     expect((await run(ARC.main.sessionKey, { action: "read", who: "stranger" })).entries).toEqual([]);
     expect((await run(ARC.main.sessionKey, { action: "read", scope: "tree", who: "stranger" })).entries).toEqual([]);
     expect((await run(ARC.main.sessionKey, { action: "read", scope: "all", who: "stranger" })).entries).toMatchObject([
@@ -170,6 +186,9 @@ describe("the journal tool", () => {
     for (let index = 0; index < 60; index += 1) {
       await run(ARC.worker1.sessionKey, {
         action: "write",
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
         status: "active",
         note: "x".repeat(JOURNAL_LIMITS.noteChars),
       });
@@ -183,6 +202,64 @@ describe("the journal tool", () => {
       cursor: read.next,
     });
     expect((read.entries as unknown[]).length + (rest.entries as unknown[]).length).toBeLessThanOrEqual(60);
+  });
+
+  it("writes an event at a scale and urgency, and reads at a resolution", async () => {
+    const { run } = setup();
+    await run(ARC.worker1.sessionKey, {
+      action: "write",
+      kind: "event",
+      scale: "milestone",
+      urgency: "major",
+      note: "Store migration handed to the reviewer",
+    });
+    await run(ARC.worker1.sessionKey, { action: "write", kind: "status", scale: "step", urgency: "routine", status: "active", note: "renaming" });
+    await run(ARC.worker2.sessionKey, { action: "write", kind: "status", scale: "goal", urgency: "notable", status: "active", note: "on track" });
+    const notes = async (params: Record<string, unknown>) =>
+      ((await run(ARC.manager.sessionKey, { action: "read", ...params })).entries as Array<{ note: string }>)
+        .map((entry) => entry.note)
+        .toSorted();
+    expect(await notes({})).toHaveLength(3);
+    expect(await notes({ kind: "event" })).toEqual(["Store migration handed to the reviewer"]);
+    expect(await notes({ minScale: "milestone" })).toEqual(["Store migration handed to the reviewer", "on track"]);
+    expect(await notes({ minUrgency: "major" })).toEqual(["Store migration handed to the reviewer"]);
+    expect(await notes({ minScale: "goal", minUrgency: "major" })).toEqual([]);
+    // An event's status is optional and reads active.
+    expect(await run(ARC.manager.sessionKey, { action: "read", kind: "event" })).toMatchObject({
+      entries: [{ kind: "event", scale: "milestone", urgency: "major", status: "active" }],
+    });
+  });
+
+  it("names the arc on an entry when it reads everything", async () => {
+    const { run } = setup();
+    await run(ARC.worker1.sessionKey, { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" });
+    expect(await run(ARC.main.sessionKey, { action: "read", scope: "all" })).toMatchObject({
+      entries: [{ arc: ARC.worker1.arc, root: ARC.worker1.rootKey }],
+    });
+    expect((await run(ARC.main.sessionKey, { action: "read", scope: "all", arc: "agent:other:main" })).entries).toEqual([]);
+  });
+
+  it.each([
+    ["scale", { action: "read", scale: "task" }],
+    ["urgency", { action: "read", urgency: "major" }],
+    ["minScale", { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x", minScale: "goal" }],
+    ["minUrgency", { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x", minUrgency: "major" }],
+    ["arc", { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x", arc: "agent:main:main" }],
+  ])("%s on the wrong action is refused, by name", async (field, params) => {
+    const { tool } = setup();
+    await expect(tool(ARC.worker1.sessionKey).execute("call-1", params)).rejects.toThrow(new RegExp(field));
+  });
+
+  it.each([
+    ["kind", { kind: "note" }],
+    ["scale", { scale: "epic" }],
+    ["urgency", { urgency: "urgent" }],
+    ["minScale", { action: "read", minScale: "epic" }],
+    ["minUrgency", { action: "read", minUrgency: "urgent" }],
+  ])("a %s outside its values is refused before the tool runs", (_field, overrides) => {
+    const { tool } = setup();
+    const params = { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x", ...overrides };
+    expect(() => assertToolArguments(tool(ARC.worker1.sessionKey), params)).toThrow(/invalid_argument/);
   });
 
   it("a run with no session cannot journal", async () => {

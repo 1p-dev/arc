@@ -160,6 +160,9 @@ describe("arc teams through the registered tools and the session store", () => {
     const workerKey = String(worker.sessionKey);
     await createJournalTool({ sessionKey: workerKey }).execute("call-w", {
       action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
       status: "active",
       note: "Building the form",
     });

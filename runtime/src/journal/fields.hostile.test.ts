@@ -12,7 +12,7 @@ import { parseJournalRead } from "./read-filters.js";
 const NOW = Date.parse("2026-11-10T12:00:00Z");
 const MARKER = "value-a-refusal-must-not-echo";
 
-const write = (overrides: Record<string, unknown>) => parseJournalWrite({ status: "active", note: "ok", ...overrides });
+const write = (overrides: Record<string, unknown>) => parseJournalWrite({ kind: "status", scale: "task", urgency: "routine", status: "active", note: "ok", ...overrides });
 const read = (raw: Record<string, unknown>) => parseJournalRead(raw, { nowMs: NOW, defaultScope: "branch" });
 
 describe("a journal write", () => {
@@ -57,6 +57,9 @@ describe("a journal write", () => {
     expect(parsed).toEqual({
       ok: true,
       value: {
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
         status: "active",
         note: "ok",
         taskId: null,
@@ -86,6 +89,10 @@ describe("a journal read", () => {
         sinceMs: null,
         untilMs: null,
         status: null,
+        kind: null,
+        minScale: null,
+        minUrgency: null,
+        arc: null,
         file: null,
         taskId: null,
         who: null,

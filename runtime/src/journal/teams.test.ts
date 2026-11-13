@@ -63,7 +63,7 @@ function arcDeps(): { deps: JournalServiceDeps; db: DatabaseSync } {
 async function writeFromEverySession(deps: JournalServiceDeps): Promise<void> {
   for (const sessionKey of Object.keys(ROWS)) {
     const written = await appendJournalEntry(
-      { sessionKey, raw: { status: "active", note: `from ${sessionKey}` }, idemKey: null },
+      { sessionKey, raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: `from ${sessionKey}` }, idemKey: null },
       deps,
     );
     expect(written.ok).toBe(true);
@@ -79,12 +79,12 @@ describe("a journal entry's teams and role", () => {
     await appendJournalEntry(
       {
         sessionKey: API_W,
-        raw: { status: "active", note: "building", team: "team-x", role: "manager" },
+        raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: "building", team: "team-x", role: "manager" },
         idemKey: null,
       },
       deps,
     );
-    await appendJournalEntry({ sessionKey: UI, raw: { status: "waiting", note: "on api" }, idemKey: null }, deps);
+    await appendJournalEntry({ sessionKey: UI, raw: { kind: "status", scale: "task", urgency: "routine", status: "waiting", note: "on api" }, idemKey: null }, deps);
     const read = queryJournal({ readerSessionKey: null, raw: {}, maxBytes: 64_000 }, deps);
 
     expect(read.ok && read.page.entries.map(({ sessionKey, role, teams }) => ({ sessionKey, role, teams }))).toEqual([
@@ -127,7 +127,7 @@ describe("a journal entry's teams and role", () => {
     const deps = arcServiceDeps(memoryJournal().store);
     for (const who of [ARC.main, ARC.manager, ARC.worker1, ARC.stranger]) {
       await appendJournalEntry(
-        { sessionKey: who.sessionKey, raw: { status: "active", note: "x" }, idemKey: null },
+        { sessionKey: who.sessionKey, raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" }, idemKey: null },
         deps,
       );
     }

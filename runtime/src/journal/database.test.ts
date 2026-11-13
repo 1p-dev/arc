@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db/journal-schema.js";
 import { JOURNAL_DB_FILENAME } from "../player-one-db/journal-store-path.js";
@@ -12,6 +13,7 @@ import { getJournalDb, openJournalDb, runJournalDbWrite, setJournalDbPathForTest
  */
 
 const JOURNAL_INDEXES = [
+  "idx_journal_entries_arc",
   "idx_journal_entries_at",
   "idx_journal_entries_idem",
   "idx_journal_entries_root",
@@ -72,6 +74,34 @@ describe("journal.db", () => {
       expect(again.prepare("SELECT COUNT(*) AS n FROM journal_entries").get()).toEqual({ n: 1 });
     } finally {
       again.close();
+    }
+  });
+
+  it("a version 2 file is upgraded in place: its entries read as status, task and routine, outside any arc", () => {
+    const file = path.join(directory, JOURNAL_DB_FILENAME);
+    const old = new DatabaseSync(file);
+    old.exec(`
+      CREATE TABLE journal_entries (
+        id INTEGER PRIMARY KEY, at INTEGER NOT NULL, who TEXT NOT NULL, session_key TEXT NOT NULL,
+        manager_key TEXT, root_key TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('active', 'waiting', 'blocked', 'completed', 'failed')),
+        task_id TEXT, note TEXT NOT NULL, idem_key TEXT, role TEXT, teams TEXT
+      );
+      INSERT INTO journal_entries (at, who, session_key, root_key, status, note)
+        VALUES (1, 'w', 'agent:main:a', 'agent:main:a', 'active', 'before');
+      PRAGMA user_version = 2;
+    `);
+    old.close();
+    const db = openJournalDb(file);
+    try {
+      expect(db.prepare("SELECT kind, scale, urgency, arc FROM journal_entries").all()).toEqual([
+        { kind: "status", scale: "task", urgency: "routine", arc: null },
+      ]);
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: JOURNAL_DB_SCHEMA_VERSION });
+      // The new columns hold their values: the table refuses another.
+      expect(() => db.exec("UPDATE journal_entries SET scale = 'epic'")).toThrow(/CHECK constraint failed/);
+    } finally {
+      db.close();
     }
   });
 
