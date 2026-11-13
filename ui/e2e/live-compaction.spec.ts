@@ -366,8 +366,12 @@ test.describe("the chat during a compaction", () => {
       expectCalmThread(all, { from: 0, to: Number.POSITIVE_INFINITY });
       expect(all.filter((frame) => frame.strands > 0), "no cube swarm").toHaveLength(0);
       expect(all.filter((frame) => frame.progressLine), "no progress line").toHaveLength(0);
-      // The Stop is the disabled "Compacting" one while it compacts, and gone when it is over.
-      expect(drawn.filter((frame) => !frame.pill).every((frame) => frame.stopDisabled), "Stop reads Compacting while it compacts").toBe(true);
+      // The Stop is the disabled "Compacting" one while it compacts, and gone when it is over. It goes when the end is
+      // heard, a moment before the entries are read and the card is the result, so it is held to the call's end only.
+      const landed = at(log, "durable entries land");
+      const compacting = drawn.filter((frame) => !frame.pill && frame.t < landed);
+      expect(compacting.length).toBeGreaterThan(0);
+      expect(compacting.every((frame) => frame.stopDisabled), "Stop reads Compacting while it compacts").toBe(true);
       expect(all[all.length - 1].stopDisabled, "no disabled Compacting Stop once it is over").toBe(false);
       if (mid === "named" || mid === "open") {
         // The card is the entries' own from its first frame (named by the activity, or drawn from the entries already
