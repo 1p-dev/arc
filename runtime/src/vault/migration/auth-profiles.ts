@@ -427,7 +427,6 @@ export async function cutoverProviderEnvironmentMigration(
     targets,
     options: {
       scrubEnv: true,
-      scrubAuthProfilesForProviderTargets: false,
       scrubLegacyAuthJson: false,
     },
   };

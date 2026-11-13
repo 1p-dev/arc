@@ -201,7 +201,6 @@ describe("secrets configure plan helpers", () => {
     expect(plan.providerUpserts).toBeDefined();
     expect(plan.options).toEqual({
       scrubEnv: true,
-      scrubAuthProfilesForProviderTargets: true,
       scrubLegacyAuthJson: true,
     });
   });

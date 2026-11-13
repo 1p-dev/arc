@@ -647,11 +647,10 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
           : model,
       )
     : [...existingModels, nextModel];
-  // An older config's inline key is dropped: the endpoint's key is its
-  // connection's account, written by the caller (`customEndpointKey` below).
-  // An Azure endpoint takes it in its own `api-key` header, which every call
-  // fills from the connection (agents/endpoint-key-header.ts), never the config.
-  const { apiKey: _retiredApiKey, ...existingProviderRest } = existingProvider ?? {}; // secret-scan-ok: variable, not a literal
+  // The endpoint's key is its connection's account, written by the caller
+  // (`customEndpointKey` below), never the config's. An Azure endpoint takes it
+  // in its own `api-key` header, which every call fills from the connection
+  // (agents/endpoint-key-header.ts).
   const normalizedApiKey = normalizeOptionalProviderApiKey(params.apiKey); // secret-scan-ok: variable, not a literal
 
   const providerApi = isAzureOpenAi ? ("openai-responses" as const) : resolveProviderApi(params.compatibility);
@@ -664,7 +663,7 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
       providers: {
         ...providers,
         [providerId]: {
-          ...existingProviderRest,
+          ...existingProvider,
           baseUrl: resolvedBaseUrl,
           api: providerApi,
           models: mergedModels.length > 0 ? mergedModels : [nextModel],

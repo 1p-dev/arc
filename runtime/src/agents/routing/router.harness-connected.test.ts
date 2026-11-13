@@ -34,7 +34,7 @@ function primeHarnessCatalog() {
 
 /** A connected provider elsewhere, so the filter is ON rather than failing open. */
 const CFG = {
-  models: { providers: { anthropic: { apiKey: "sk-test" } } },
+  auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } },
 } as unknown as PlayerOneConfig;
 
 describe("connected-provider filter and the test harness", () => {

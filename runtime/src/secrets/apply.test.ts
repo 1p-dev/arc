@@ -50,13 +50,14 @@ async function writeJsonFile(filePath: string, value: unknown): Promise<void> {
   await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }
 
-// A provider's inline apiKey is retired (its key is its connection's), so the
-// sample secret-bearing provider setting is a header.
+// A provider's inline apiKey is retired (its key is its connection's), and so
+// is a header named for a credential (retired-provider-keys.ts), so the sample
+// secret-bearing provider setting is a behaviour header.
 function createOpenAiProviderConfig(header: unknown = "sk-openai-plaintext") {
   return {
     baseUrl: "https://api.openai.com/v1",
     api: "openai-completions",
-    headers: { "x-api-key": header },
+    headers: { "x-tenant-route": header },
     models: [{ id: "gpt-5", name: "gpt-5" }],
   };
 }
@@ -151,7 +152,7 @@ function createOpenAiProviderHeaderTarget(params?: {
 }): SecretsApplyPlan["targets"][number] {
   return {
     type: "models.providers.headers",
-    path: params?.path ?? "models.providers.openai.headers.x-api-key",
+    path: params?.path ?? "models.providers.openai.headers.x-tenant-route",
     ...(params?.pathSegments ? { pathSegments: params.pathSegments } : {}),
     providerId: params?.providerId ?? "openai",
     ref: params?.ref ?? OPENAI_API_KEY_ENV_REF,
@@ -171,7 +172,6 @@ function createOpenAiProfileKeyTarget(): SecretsApplyPlan["targets"][number] {
 function createOneWayScrubOptions(): NonNullable<SecretsApplyPlan["options"]> {
   return {
     scrubEnv: true,
-    scrubAuthProfilesForProviderTargets: true,
     scrubLegacyAuthJson: true,
   };
 }
@@ -211,7 +211,7 @@ describe("secrets apply", () => {
     const nextConfig = JSON.parse(await fs.readFile(fixture.configPath, "utf8")) as {
       models: { providers: { openai: { headers: Record<string, unknown> } } };
     };
-    expect(nextConfig.models.providers.openai.headers["x-api-key"]).toEqual(OPENAI_API_KEY_ENV_REF);
+    expect(nextConfig.models.providers.openai.headers["x-tenant-route"]).toEqual(OPENAI_API_KEY_ENV_REF);
 
     // The provider-target auth-profile scrub only ever served the retired
     // models.providers.*.apiKey target: a header target keeps the connection.
@@ -351,7 +351,6 @@ describe("secrets apply", () => {
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -383,7 +382,6 @@ describe("secrets apply", () => {
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -405,7 +403,6 @@ describe("secrets apply", () => {
       },
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -432,7 +429,6 @@ describe("secrets apply", () => {
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     };
@@ -470,7 +466,6 @@ describe("secrets apply", () => {
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     };
@@ -511,7 +506,6 @@ describe("secrets apply", () => {
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -547,7 +541,6 @@ describe("secrets apply", () => {
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -628,7 +621,6 @@ describe("secrets apply", () => {
       targets: [],
       options: {
         scrubEnv: true,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -676,7 +668,6 @@ describe("secrets apply", () => {
       targets: [],
       options: {
         scrubEnv: true,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -711,14 +702,13 @@ describe("secrets apply", () => {
     const plan = createPlan({
       targets: [
         createOpenAiProviderHeaderTarget({
-          path: "models.providers.openai.dev.headers.x-api-key",
-          pathSegments: ["models", "providers", "openai.dev", "headers", "x-api-key"],
+          path: "models.providers.openai.dev.headers.x-tenant-route",
+          pathSegments: ["models", "providers", "openai.dev", "headers", "x-tenant-route"],
           providerId: "openai.dev",
         }),
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -728,7 +718,7 @@ describe("secrets apply", () => {
         providers?: Record<string, { headers?: Record<string, unknown> }>;
       };
     }>(fixture, plan);
-    expect(nextConfig.models?.providers?.["openai.dev"]?.headers?.["x-api-key"]).toEqual(OPENAI_API_KEY_ENV_REF);
+    expect(nextConfig.models?.providers?.["openai.dev"]?.headers?.["x-tenant-route"]).toEqual(OPENAI_API_KEY_ENV_REF);
     expect(nextConfig.models?.providers?.openai).toBeUndefined();
   });
 
@@ -751,7 +741,7 @@ describe("secrets apply", () => {
 
     const plan = createPlan({
       targets: [
-        createOpenAiProviderHeaderTarget({ pathSegments: ["models", "providers", "openai", "headers", "x-api-key"] }),
+        createOpenAiProviderHeaderTarget({ pathSegments: ["models", "providers", "openai", "headers", "x-tenant-route"] }),
         {
           type: "skills.entries.apiKey",
           path: "skills.entries.qa-secret-test.apiKey",
@@ -766,7 +756,7 @@ describe("secrets apply", () => {
       models: { providers: { openai: { headers: Record<string, unknown> } } };
       skills: { entries: { "qa-secret-test": { apiKey: unknown } } };
     }>(fixture, plan);
-    expect(nextConfig.models.providers.openai.headers["x-api-key"]).toEqual(OPENAI_API_KEY_ENV_REF);
+    expect(nextConfig.models.providers.openai.headers["x-tenant-route"]).toEqual(OPENAI_API_KEY_ENV_REF);
     expect(nextConfig.skills.entries["qa-secret-test"].apiKey).toEqual(OPENAI_API_KEY_ENV_REF);
 
     const rawConfig = await fs.readFile(fixture.configPath, "utf8");
@@ -804,7 +794,6 @@ describe("secrets apply", () => {
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     };
@@ -829,7 +818,7 @@ describe("secrets apply", () => {
           openai: {
             ...createOpenAiProviderConfig(),
             headers: {
-              "x-api-key": "sk-header-plaintext",
+              "x-tenant-route": "sk-header-plaintext",
             },
           },
         },
@@ -839,12 +828,11 @@ describe("secrets apply", () => {
     const plan = createPlan({
       targets: [
         createOpenAiProviderHeaderTarget({
-          pathSegments: ["models", "providers", "openai", "headers", "x-api-key"],
+          pathSegments: ["models", "providers", "openai", "headers", "x-tenant-route"],
         }),
       ],
       options: {
         scrubEnv: false,
-        scrubAuthProfilesForProviderTargets: false,
         scrubLegacyAuthJson: false,
       },
     });
@@ -858,7 +846,7 @@ describe("secrets apply", () => {
         };
       };
     }>(fixture, plan);
-    expect(nextConfig.models?.providers?.openai?.headers?.["x-api-key"]).toEqual(OPENAI_API_KEY_ENV_REF);
+    expect(nextConfig.models?.providers?.openai?.headers?.["x-tenant-route"]).toEqual(OPENAI_API_KEY_ENV_REF);
   });
 
   it("refuses memory search's retired key as a target, so no plan can write it back", async () => {

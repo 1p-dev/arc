@@ -1,4 +1,5 @@
 import type { PlayerOneConfig } from "../config/config.js";
+import type { ModelProviderConfig, ModelsJsonProviderConfig } from "../config/types.models.js";
 import { coerceSecretRef, resolveSecretInputRef } from "../config/types.secrets.js";
 import { buildAmazonBedrockProvider, buildAnthropicVertexProvider } from "../plugin-sdk/provider-catalog.js";
 import { isRecord } from "../utils.js";
@@ -41,7 +42,9 @@ export { resolveOllamaApiBase } from "./models-config.providers.discovery.js";
 export { normalizeGoogleModelId, normalizeXaiModelId };
 
 type ModelsConfig = NonNullable<PlayerOneConfig["models"]>;
-export type ProviderConfig = NonNullable<ModelsConfig["providers"]>[string];
+/** A provider as models.json carries it, registration marker included. */
+export type ProviderConfig = ModelsJsonProviderConfig;
+type ProviderConfigs = Record<string, ProviderConfig>;
 type SecretDefaults = {
   env?: string;
   file?: string;
@@ -239,11 +242,11 @@ function normalizeGoogleProvider(provider: ProviderConfig): ProviderConfig {
 
 function normalizeSourceProviderLookup(
   providers: ModelsConfig["providers"] | undefined,
-): Record<string, ProviderConfig> {
+): Record<string, ModelProviderConfig> {
   if (!providers) {
     return {};
   }
-  const out: Record<string, ProviderConfig> = {};
+  const out: Record<string, ModelProviderConfig> = {};
   for (const [key, provider] of Object.entries(providers)) {
     const normalizedKey = key.trim();
     if (!normalizedKey || !isRecord(provider)) {
@@ -254,24 +257,8 @@ function normalizeSourceProviderLookup(
   return out;
 }
 
-function resolveSourceManagedApiKeyMarker(params: {
-  sourceProvider: ProviderConfig | undefined;
-  sourceSecretDefaults: SecretDefaults | undefined;
-}): string | undefined {
-  const sourceApiKeyRef = resolveSecretInputRef({
-    value: params.sourceProvider?.apiKey,
-    defaults: params.sourceSecretDefaults,
-  }).ref;
-  if (!sourceApiKeyRef || !sourceApiKeyRef.id.trim()) {
-    return undefined;
-  }
-  return sourceApiKeyRef.source === "env"
-    ? sourceApiKeyRef.id.trim()
-    : resolveNonEnvSecretRefApiKeyMarker(sourceApiKeyRef.source);
-}
-
 function resolveSourceManagedHeaderMarkers(params: {
-  sourceProvider: ProviderConfig | undefined;
+  sourceProvider: ModelProviderConfig | undefined;
   sourceSecretDefaults: SecretDefaults | undefined;
 }): Record<string, string> {
   const sourceHeaders = isRecord(params.sourceProvider?.headers)
@@ -298,11 +285,11 @@ function resolveSourceManagedHeaderMarkers(params: {
 }
 
 export function enforceSourceManagedProviderSecrets(params: {
-  providers: ModelsConfig["providers"];
+  providers: ProviderConfigs | undefined;
   sourceProviders: ModelsConfig["providers"] | undefined;
   sourceSecretDefaults?: SecretDefaults;
   secretRefManagedProviders?: Set<string>;
-}): ModelsConfig["providers"] {
+}): ProviderConfigs | undefined {
   const { providers } = params;
   if (!providers) {
     return providers;
@@ -323,21 +310,6 @@ export function enforceSourceManagedProviderSecrets(params: {
     }
     let nextProvider = provider;
     let providerMutated = false;
-
-    const sourceApiKeyMarker = resolveSourceManagedApiKeyMarker({
-      sourceProvider,
-      sourceSecretDefaults: params.sourceSecretDefaults,
-    });
-    if (sourceApiKeyMarker) {
-      params.secretRefManagedProviders?.add(providerKey.trim());
-      if (nextProvider.apiKey !== sourceApiKeyMarker) {
-        providerMutated = true;
-        nextProvider = {
-          ...nextProvider,
-          apiKey: sourceApiKeyMarker,
-        };
-      }
-    }
 
     const sourceHeaderMarkers = resolveSourceManagedHeaderMarkers({
       sourceProvider,
@@ -380,14 +352,14 @@ export function enforceSourceManagedProviderSecrets(params: {
 }
 
 export function normalizeProviders(params: {
-  providers: ModelsConfig["providers"];
+  providers: ProviderConfigs | undefined;
   agentDir: string;
   env?: NodeJS.ProcessEnv;
   secretDefaults?: SecretDefaults;
   sourceProviders?: ModelsConfig["providers"];
   sourceSecretDefaults?: SecretDefaults;
   secretRefManagedProviders?: Set<string>;
-}): ModelsConfig["providers"] {
+}): ProviderConfigs | undefined {
   const { providers } = params;
   if (!providers) {
     return providers;
@@ -638,7 +610,7 @@ async function resolvePluginImplicitProviders(
   return Object.keys(discovered).length > 0 ? discovered : undefined;
 }
 
-export async function resolveImplicitProviders(params: ImplicitProviderParams): Promise<ModelsConfig["providers"]> {
+export async function resolveImplicitProviders(params: ImplicitProviderParams): Promise<ProviderConfigs | undefined> {
   const providers: Record<string, ProviderConfig> = {};
   const env = params.env ?? process.env;
   const authStore = ensureAuthProfileStore(params.agentDir, {

@@ -18,7 +18,6 @@ export type SecretTargetRegistryEntry = {
   providerIdPathSegmentIndex?: number;
   accountIdPathSegmentIndex?: number;
   authProfileType?: AuthProfileType;
-  trackProviderShadowing?: boolean;
 };
 
 export type ResolvedPlanTarget = {

@@ -21,6 +21,7 @@ import type { ReplyPayload } from "../auto-reply/types.js";
 import type { ChannelId, ChannelPlugin, ChannelStructuredComponents } from "../channels/plugins/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.js";
+import type { ModelsJsonProviderConfig } from "../config/types.models.js";
 import type { GatewayRequestHandler } from "../gateway/server-methods/types.js";
 import type { InternalHookHandler } from "../hooks/internal-hooks.js";
 import type { HookEntry } from "../hooks/types.js";
@@ -288,9 +289,10 @@ export type ProviderCatalogContext = {
   };
 };
 
+/** Catalog entries go to models.json, which carries a provider's registration marker. */
 export type ProviderCatalogResult =
-  | { provider: ModelProviderConfig }
-  | { providers: Record<string, ModelProviderConfig> }
+  | { provider: ModelsJsonProviderConfig }
+  | { providers: Record<string, ModelsJsonProviderConfig> }
   | null
   | undefined;
 

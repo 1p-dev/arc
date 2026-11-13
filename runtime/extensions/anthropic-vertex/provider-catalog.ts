@@ -1,4 +1,4 @@
-import type { ModelProviderConfig } from "player-one/plugin-sdk/provider-models";
+import type { ModelsJsonProviderConfig } from "player-one/plugin-sdk/provider-models";
 import {
   curatedModelDefinitionsForProvider,
   resolveAnthropicVertexRegion,
@@ -10,7 +10,7 @@ const GCP_VERTEX_CREDENTIALS_MARKER = "gcp-vertex-credentials";
 // The models are the catalogue's anthropic-vertex rows
 // (catalog/models/anthropic-vertex.jsonc), read when the provider is built,
 // never at import, so a refreshed catalogue reaches the next build.
-export function buildAnthropicVertexProvider(params?: { env?: NodeJS.ProcessEnv }): ModelProviderConfig {
+export function buildAnthropicVertexProvider(params?: { env?: NodeJS.ProcessEnv }): ModelsJsonProviderConfig {
   const region = resolveAnthropicVertexRegion(params?.env);
   const baseUrl =
     region.toLowerCase() === "global"

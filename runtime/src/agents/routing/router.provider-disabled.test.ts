@@ -82,7 +82,8 @@ describe("an operator-disabled provider is disabled by every connection signal",
     // waves through every provider outside the keyless-curated three, so before
     // the fix this alone counted as "connected".
     const cfg = {
-      models: { providers: { kimi: {}, anthropic: { apiKey: "sk-test" } } },
+      models: { providers: { kimi: {} } },
+      auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } },
     } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });
@@ -102,8 +103,12 @@ describe("an operator-disabled provider is disabled by every connection signal",
 
     // No config row for zai at all -- the auth profile is the only other signal.
     const cfg = {
-      models: { providers: { anthropic: { apiKey: "sk-test" } } },
-      auth: { profiles: { "zai:default": { provider: "zai" } } },
+      auth: {
+        profiles: {
+          "anthropic:default": { provider: "anthropic", mode: "api_key" },
+          "zai:default": { provider: "zai" },
+        },
+      },
     } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });
@@ -121,8 +126,12 @@ describe("an operator-disabled provider is disabled by every connection signal",
     writeRoutingTable({ default: { models: [KIMI, ANTHROPIC] } });
 
     const cfg = {
-      models: { providers: { anthropic: { apiKey: "sk-test" } } },
-      auth: { profiles: { "kimi-code:default": { provider: "kimi-code" } } },
+      auth: {
+        profiles: {
+          "anthropic:default": { provider: "anthropic", mode: "api_key" },
+          "kimi-code:default": { provider: "kimi-code" },
+        },
+      },
     } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });
@@ -136,7 +145,8 @@ describe("an operator-disabled provider is disabled by every connection signal",
     writeRoutingTable({ default: { models: [KIMI, ANTHROPIC] } });
 
     const cfg = {
-      models: { providers: { kimi: {}, anthropic: { apiKey: "sk-test" } } },
+      models: { providers: { kimi: {} } },
+      auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } },
     } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });
@@ -154,7 +164,7 @@ describe("an operator-disabled provider is disabled by every connection signal",
     writeRoutingTable({ default: { models: [ZAI, ANTHROPIC] } });
 
     const cfg = {
-      models: { providers: { zai: { apiKey: "sk-test" } } },
+      models: { providers: { zai: {} } },
     } as unknown as PlayerOneConfig;
 
     const route = resolveRoute({ cfg, context: {} });

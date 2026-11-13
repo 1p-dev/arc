@@ -93,20 +93,25 @@ export type ModelDefinitionConfig = {
 
 export type ModelProviderConfig = {
   baseUrl: string;
-  /**
-   * In the generated `models.json` only: the registration marker pi's model
-   * registry needs for a provider with models (an environment variable's name
-   * or a non-secret marker, filled from the provider's connection). Retired in
-   * `1p.json`, where the schema refuses it and the boot removes it
-   * (retired-provider-keys.ts): a provider's key is its connection's.
-   */
-  apiKey?: SecretInput;
   auth?: ModelProviderAuthMode;
   api?: ModelApi;
   injectNumCtxForOpenAICompat?: boolean;
   headers?: Record<string, SecretInput>;
   authHeader?: boolean;
   models: ModelDefinitionConfig[];
+};
+
+/**
+ * A provider as the generated `models.json` carries it: the config's entry and
+ * the registration marker pi's model registry needs on a provider with models
+ * (a non-secret marker or the connection's own value, filled from the
+ * provider's connection; agents/models-config.providers.ts). The config's own
+ * type has none: `models.providers.<id>.apiKey` is retired, refused by the
+ * schema and removed on load (retired-provider-keys.ts), since a provider's
+ * key is its connection's.
+ */
+export type ModelsJsonProviderConfig = ModelProviderConfig & {
+  apiKey?: SecretInput;
 };
 
 export type BedrockDiscoveryConfig = {

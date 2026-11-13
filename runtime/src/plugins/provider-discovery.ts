@@ -1,6 +1,6 @@
 import { normalizeProviderId } from "../agents/model-selection.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import type { ModelProviderConfig } from "../config/types.js";
+import type { ModelsJsonProviderConfig } from "../config/types.models.js";
 import { resolvePluginProviders } from "./providers.runtime.js";
 import type { ProviderDiscoveryOrder, ProviderPlugin } from "./types.js";
 
@@ -53,8 +53,12 @@ export function groupPluginDiscoveryProvidersByOrder(
 
 export function normalizePluginDiscoveryResult(params: {
   provider: ProviderPlugin;
-  result: { provider: ModelProviderConfig } | { providers: Record<string, ModelProviderConfig> } | null | undefined;
-}): Record<string, ModelProviderConfig> {
+  result:
+    | { provider: ModelsJsonProviderConfig }
+    | { providers: Record<string, ModelsJsonProviderConfig> }
+    | null
+    | undefined;
+}): Record<string, ModelsJsonProviderConfig> {
   const result = params.result;
   if (!result) {
     return {};
@@ -64,7 +68,7 @@ export function normalizePluginDiscoveryResult(params: {
     return { [normalizeProviderId(params.provider.id)]: result.provider };
   }
 
-  const normalized: Record<string, ModelProviderConfig> = {};
+  const normalized: Record<string, ModelsJsonProviderConfig> = {};
   for (const [key, value] of Object.entries(result.providers)) {
     const normalizedKey = normalizeProviderId(key);
     if (!normalizedKey || !value) {

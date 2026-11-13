@@ -207,7 +207,6 @@ export async function cutoverPlayerOneConfigMigration(
     targets,
     options: {
       scrubEnv: false,
-      scrubAuthProfilesForProviderTargets: false,
       scrubLegacyAuthJson: false,
     },
   };

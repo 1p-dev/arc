@@ -234,7 +234,6 @@ export function buildSecretsConfigurePlan(params: {
     ...(params.providerChanges.deletes.length > 0 ? { providerDeletes: params.providerChanges.deletes } : {}),
     options: {
       scrubEnv: true,
-      scrubAuthProfilesForProviderTargets: true,
       scrubLegacyAuthJson: true,
     },
   };

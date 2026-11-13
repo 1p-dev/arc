@@ -857,24 +857,14 @@ const IMPLICIT_DEFAULT_PREFERRED_PROVIDERS = ["anthropic", "openai-codex"] as co
 const KEYLESS_CURATED_PROVIDER_IDS = new Set(["anthropic", "openai", "openai-codex"]);
 const IMPLICIT_DEFAULT_CHAIN_CAP = 3;
 
-function isConnectedConfigProvider(providerId: string, entry: unknown): boolean {
-  if (!KEYLESS_CURATED_PROVIDER_IDS.has(providerId)) {
-    return true;
-  }
-  if (!entry || typeof entry !== "object") {
-    return false;
-  }
-  const provider = entry as {
-    apiKey?: unknown;
-    apiKeyRef?: unknown;
-    secretRef?: unknown;
-  };
-  return (
-    (typeof provider.apiKey === "string" && provider.apiKey.trim().length > 0) ||
-    (provider.apiKey !== null && typeof provider.apiKey === "object") ||
-    Boolean(provider.apiKeyRef) ||
-    Boolean(provider.secretRef)
-  );
+/**
+ * A config row is a connection of its own unless it is one of the keyless
+ * catalogue rows above, which runs only through an account for its provider
+ * (an auth profile, counted below). A key on the row never counts: it is
+ * retired and removed on load (config/retired-provider-keys.ts).
+ */
+function isConnectedConfigProvider(providerId: string): boolean {
+  return !KEYLESS_CURATED_PROVIDER_IDS.has(providerId);
 }
 
 /**
@@ -950,7 +940,7 @@ export function resolveProviderConnectivity(cfg: PlayerOneConfig): {
   const ids = [
     ...(isTestHarnessProviderEnabled() ? [TEST_HARNESS_PROVIDER_ID] : []),
     ...Object.entries(cfg.models?.providers ?? {})
-      .filter(([id, entry]) => isConnectedConfigProvider(id, entry) && notDisabled(id))
+      .filter(([id]) => isConnectedConfigProvider(id) && notDisabled(id))
       .map(([id]) => id),
     ...storeProviders.filter((provider) => provider.enabled).map((provider) => provider.id),
     ...Object.values(cfg.auth?.profiles ?? {})

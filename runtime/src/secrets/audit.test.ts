@@ -154,12 +154,10 @@ describe("secrets audit", () => {
     await fs.rm(fixture.rootDir, { recursive: true, force: true });
   });
 
-  it("reports plaintext + shadowing findings", async () => {
+  it("reports plaintext findings", async () => {
     const report = await runSecretsAudit({ env: fixture.env });
     expect(report.status).toBe("findings");
     expect(report.summary.plaintextCount).toBeGreaterThan(0);
-    expect(report.summary.shadowedRefCount).toBeGreaterThan(0);
-    expect(hasFinding(report, (entry) => entry.code === "REF_SHADOWED")).toBe(true);
     expect(hasFinding(report, (entry) => entry.code === "PLAINTEXT_FOUND")).toBe(true);
   });
 

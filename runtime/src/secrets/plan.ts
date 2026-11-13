@@ -55,7 +55,6 @@ export type SecretsApplyPlan = {
   targets: SecretsPlanTarget[];
   options?: {
     scrubEnv?: boolean;
-    scrubAuthProfilesForProviderTargets?: boolean;
     scrubLegacyAuthJson?: boolean;
   };
 };
@@ -189,7 +188,6 @@ export function normalizeSecretsPlanOptions(
 ): Required<NonNullable<SecretsApplyPlan["options"]>> {
   return {
     scrubEnv: options?.scrubEnv ?? true,
-    scrubAuthProfilesForProviderTargets: options?.scrubAuthProfilesForProviderTargets ?? true,
     scrubLegacyAuthJson: options?.scrubLegacyAuthJson ?? true,
   };
 }

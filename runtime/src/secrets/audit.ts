@@ -2,7 +2,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isNonSecretApiKeyMarker, isSecretRefHeaderValueMarker } from "../agents/model-auth-markers.js";
-import { normalizeProviderId } from "../agents/model-selection.js";
 import { resolveStateDir, type PlayerOneConfig } from "../config/config.js";
 import { coerceSecretRef } from "../config/types.secrets.js";
 import { resolveSecretInputRef, type SecretRef } from "../config/types.secrets.js";
@@ -31,7 +30,7 @@ import {
 } from "./storage-scan.js";
 import { discoverConfigSecretTargets } from "./target-registry.js";
 
-export type SecretsAuditCode = "PLAINTEXT_FOUND" | "REF_UNRESOLVED" | "REF_SHADOWED" | "LEGACY_RESIDUE";
+export type SecretsAuditCode = "PLAINTEXT_FOUND" | "REF_UNRESOLVED" | "LEGACY_RESIDUE";
 
 export type SecretsAuditSeverity = "info" | "warn" | "error"; // pragma: allowlist secret
 
@@ -59,7 +58,6 @@ export type SecretsAuditReport = {
   summary: {
     plaintextCount: number;
     unresolvedRefCount: number;
-    shadowedRefCount: number;
     legacyResidueCount: number;
   };
   findings: SecretsAuditFinding[];
@@ -73,11 +71,6 @@ type RefAssignment = {
   provider?: string;
 };
 
-type ProviderAuthState = {
-  hasUsableStaticOrOAuth: boolean;
-  modes: Set<"api_key" | "token" | "oauth">;
-};
-
 type SecretDefaults = {
   env?: string;
   file?: string;
@@ -87,8 +80,6 @@ type SecretDefaults = {
 type AuditCollector = {
   findings: SecretsAuditFinding[];
   refAssignments: RefAssignment[];
-  configProviderRefPaths: Map<string, string[]>;
-  authProviderState: Map<string, ProviderAuthState>;
   filesScanned: Set<string>;
 };
 
@@ -129,34 +120,6 @@ function isLikelySensitiveModelProviderHeaderName(value: string): boolean {
 
 function addFinding(collector: AuditCollector, finding: SecretsAuditFinding): void {
   collector.findings.push(finding);
-}
-
-function collectProviderRefPath(collector: AuditCollector, providerId: string, configPath: string): void {
-  const key = normalizeProviderId(providerId);
-  const existing = collector.configProviderRefPaths.get(key);
-  if (existing) {
-    existing.push(configPath);
-    return;
-  }
-  collector.configProviderRefPaths.set(key, [configPath]);
-}
-
-function trackAuthProviderState(
-  collector: AuditCollector,
-  provider: string,
-  mode: "api_key" | "token" | "oauth",
-): void {
-  const key = normalizeProviderId(provider);
-  const existing = collector.authProviderState.get(key);
-  if (existing) {
-    existing.hasUsableStaticOrOAuth = true;
-    existing.modes.add(mode);
-    return;
-  }
-  collector.authProviderState.set(key, {
-    hasUsableStaticOrOAuth: true,
-    modes: new Set([mode]),
-  });
 }
 
 function collectEnvPlaintext(params: { envPath: string; collector: AuditCollector }): void {
@@ -213,9 +176,6 @@ function collectConfigSecrets(params: {
         expected: target.entry.expectedResolvedValue,
         provider: target.providerId,
       });
-      if (target.entry.trackProviderShadowing && target.providerId) {
-        collectProviderRefPath(params.collector, target.providerId, target.path);
-      }
       continue;
     }
 
@@ -279,7 +239,6 @@ function collectAuthStoreSecrets(params: {
           expected: "string",
           provider: entry.provider,
         });
-        trackAuthProviderState(params.collector, entry.provider, entry.kind);
       }
       if (isNonEmptyString(entry.value)) {
         addFinding(params.collector, {
@@ -294,7 +253,6 @@ function collectAuthStoreSecrets(params: {
           provider: entry.provider,
           profileId: entry.profileId,
         });
-        trackAuthProviderState(params.collector, entry.provider, entry.kind);
       }
       continue;
     }
@@ -308,7 +266,6 @@ function collectAuthStoreSecrets(params: {
         provider: entry.provider,
         profileId: entry.profileId,
       });
-      trackAuthProviderState(params.collector, entry.provider, "oauth");
     }
   }
 }
@@ -584,31 +541,10 @@ async function collectUnresolvedRefFindings(params: {
   };
 }
 
-function collectShadowingFindings(collector: AuditCollector): void {
-  for (const [provider, paths] of collector.configProviderRefPaths.entries()) {
-    const authState = collector.authProviderState.get(provider);
-    if (!authState?.hasUsableStaticOrOAuth) {
-      continue;
-    }
-    const modeText = [...authState.modes].join("/");
-    for (const configPath of paths) {
-      addFinding(collector, {
-        code: "REF_SHADOWED",
-        severity: "warn",
-        file: "1p.json",
-        jsonPath: configPath,
-        message: `Auth profile credentials (${modeText}) take precedence for provider "${provider}", so this config ref may never be used.`,
-        provider,
-      });
-    }
-  }
-}
-
 function summarizeFindings(findings: SecretsAuditFinding[]): SecretsAuditReport["summary"] {
   return {
     plaintextCount: findings.filter((entry) => entry.code === "PLAINTEXT_FOUND").length,
     unresolvedRefCount: findings.filter((entry) => entry.code === "REF_UNRESOLVED").length,
-    shadowedRefCount: findings.filter((entry) => entry.code === "REF_SHADOWED").length,
     legacyResidueCount: findings.filter((entry) => entry.code === "LEGACY_RESIDUE").length,
   };
 }
@@ -629,8 +565,6 @@ export async function runSecretsAudit(
   const collector: AuditCollector = {
     findings: [],
     refAssignments: [],
-    configProviderRefPaths: new Map(),
-    authProviderState: new Map(),
     filesScanned: new Set([configPath]),
   };
 
@@ -673,7 +607,6 @@ export async function runSecretsAudit(
       skippedExecRefs: unresolvedRefResult.skippedExecRefs,
       resolvabilityComplete: unresolvedRefResult.skippedExecRefs === 0,
     };
-    collectShadowingFindings(collector);
   } else {
     addFinding(collector, {
       code: "REF_UNRESOLVED",
