@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   purposes: {} as Record<string, unknown>,
   catalog: [] as Record<string, unknown>[],
   imageGenerationModel: undefined as string | undefined,
+  /** What `image_generate`'s own check answers per provider; absent means no image adapter. */
+  imageAccess: {} as Record<string, { ok: true } | { ok: false; reason: "needs-api-key" | "not-connected" }>,
 }));
 
 const loopbackRequest = vi.fn(async (method: string): Promise<unknown> => {
@@ -41,6 +43,10 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
       defaults: state.imageGenerationModel ? { imageGenerationModel: state.imageGenerationModel } : {},
     },
   }),
+}));
+
+vi.mock("./models-kinds.runtime.js", () => ({
+  imageGenerationAccessFor: () => (provider: string) => state.imageAccess[provider],
 }));
 
 useFixtureCatalogue();
@@ -74,6 +80,7 @@ const fullRows = (result: ToolResult) => (groups(result)[0]?.models ?? []) as Re
 beforeEach(() => {
   loopbackRequest.mockClear();
   state.imageGenerationModel = undefined;
+  state.imageAccess = {};
   state.catalog = [];
   state.purposes = {
     speech: {
@@ -212,6 +219,26 @@ describe("models list by kind", () => {
     expect(group).toMatchObject({ provider: IMAGE.provider, usable: false, default: IMAGE.id });
     expect(group?.current).toEqual({ saved: IMAGE.id, row: IMAGE.id, status: "current" });
     expect(group?.models[0]).toMatchObject({ id: IMAGE.id, current: true });
+  });
+
+  // xAI on mai: a SuperGrok sign-in made chat's `connected` flag true, so the
+  // list said xAI could generate images while image_generate refused it.
+  it("says a provider can generate images only when image_generate's own check would let it", async () => {
+    state.catalog = [
+      { id: IMAGE.id, name: IMAGE.row.name, provider: IMAGE.provider, capabilities: { image: "native" }, connected: true },
+    ];
+    const imageGroup = async () => groups(await run({ kind: "image-generation", format: "full" }))[0];
+    state.imageAccess = { [IMAGE.provider]: { ok: false, reason: "needs-api-key" } };
+    expect(await imageGroup()).toMatchObject({ provider: IMAGE.provider, usable: false, reason: "needs-api-key" });
+
+    state.imageAccess = { [IMAGE.provider]: { ok: true } };
+    const usable = await imageGroup();
+    expect(usable).toMatchObject({ usable: true });
+    expect(usable).not.toHaveProperty("reason");
+
+    // No image adapter for the provider: the row's own flag stands.
+    state.imageAccess = {};
+    expect(await imageGroup()).toMatchObject({ usable: true });
   });
 
   it("says when the setting holds what the list cannot show, and which web-search provider is in effect", async () => {

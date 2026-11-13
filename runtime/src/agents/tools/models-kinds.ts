@@ -8,9 +8,12 @@
  * default per provider, whether this installation can use each provider (and
  * why not) and the instance's current choice as the runtime will resolve it.
  * So the tool and the pages cannot disagree, and no rule is restated here.
- * Image generation is not a purpose there; its list is built the way the
- * Image Models page builds it, from `models.list` rows that generate images,
- * with the catalogue's image-generation chain naming each provider's default.
+ * Image generation is not a purpose there; its list is built from
+ * `models.list` rows that generate images, with the catalogue's
+ * image-generation chain naming each provider's default, and whether each
+ * provider is usable is the check `image_generate` makes (the provider access
+ * seam for an adapter on its connection), not the row's `connected` flag,
+ * which is chat's and counts a sign-in.
  *
  * What this module adds from the catalogue in hand: each row's price, its
  * grades where it is a chat row, its announced retirement date, and the voice
@@ -45,6 +48,7 @@ import type {
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
 import { accountKindServed } from "../model-billing.js";
+import type { ImageGenerationAccessOf } from "./models-kinds.runtime.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import {
   compactGradeTokens,
@@ -315,7 +319,10 @@ function savedRef(value: unknown): string | undefined {
 }
 
 /** The image-generation list, built as the Image Models page builds it. */
-export function imageGenerationAnswer(catalog: readonly ListedModel[]): PurposeAnswer {
+export function imageGenerationAnswer(
+  catalog: readonly ListedModel[],
+  accessOf: ImageGenerationAccessOf = () => undefined,
+): PurposeAnswer {
   const defaults = new Map(
     curatedImageGenerationChain().map((ref) => [ref.slice(0, ref.indexOf("/")), ref.slice(ref.indexOf("/") + 1)]),
   );
@@ -332,12 +339,14 @@ export function imageGenerationAnswer(catalog: readonly ListedModel[]): PurposeA
     if (!group) {
       const fallback = defaults.get(model.provider);
       const accountKind = accountKindServed(model.provider);
+      // A provider with no image adapter keeps the row's flag: image_generate cannot call it either way.
+      const access = accessOf(model.provider) ?? (model.connected === true ? { ok: true as const } : undefined);
       group = {
         provider: model.provider,
         rows: [],
         ...(fallback ? { default: fallback } : {}),
-        usable: model.connected === true,
-        ...(model.connected === true ? {} : { reason: "not-connected" as const }),
+        usable: access?.ok === true,
+        ...(access?.ok === true ? {} : { reason: access?.reason ?? ("not-connected" as const) }),
         ...(accountKind ? { accountKind } : {}),
       };
       groups.set(model.provider, group);
@@ -364,6 +373,25 @@ export function imageGenerationAnswer(catalog: readonly ListedModel[]): PurposeA
     return { ...group, current };
   });
   return { providers };
+}
+
+let modelsKindsRuntime: Promise<typeof import("./models-kinds.runtime.js")> | undefined;
+
+/** The image-generation check, or none (each row's flag then stands) when the image adapters cannot be read. */
+async function loadImageGenerationAccess(): Promise<ImageGenerationAccessOf> {
+  try {
+    modelsKindsRuntime ??= import("./models-kinds.runtime.js");
+    const access = (await modelsKindsRuntime).imageGenerationAccessFor(loadConfig());
+    return (provider) => {
+      try {
+        return access(provider);
+      } catch {
+        return undefined;
+      }
+    };
+  } catch {
+    return () => undefined;
+  }
 }
 
 // ── The list ────────────────────────────────────────────────────────────────
@@ -407,7 +435,7 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
 
   const answer: PurposeAnswer | undefined =
     kind === "image-generation"
-      ? imageGenerationAnswer(await fetchCatalog())
+      ? imageGenerationAnswer(await fetchCatalog(), await loadImageGenerationAccess())
       : (await withLoopbackGateway((client) => client.request<ModelPurposesPayload>("models.purposes", {})))
           ?.purposes?.[kind];
   if (!answer) {
