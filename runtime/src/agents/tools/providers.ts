@@ -705,8 +705,8 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
               place,
               note:
                 place === "not_routable"
-                    ? "Player One will no longer pick this account by itself or fail over to it. It still serves when chosen on purpose (a /model pin, an account named in a chat). It applies from the next turn."
-                    : "Back to the default: an API key beside a subscription that serves the same kind is not routable, any other account is.",
+                  ? "Player One will no longer pick this account by itself or fail over to it. It still serves when chosen on purpose (a /model pin, an account named in a chat). It applies from the next turn."
+                  : "Back to the default: an API key beside a subscription that serves the same kind is not routable, any other account is.",
             });
           }
           case "disconnect": {
