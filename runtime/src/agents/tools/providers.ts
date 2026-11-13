@@ -1,8 +1,10 @@
 /**
  * Provider metadata and connection controls over the same runtime RPCs used by
  * Settings. Secret material never enters this agent-facing tool. Connect and
- * authenticated discovery accept only a native VaultRef produced by direct
- * browser capture, and the runtime resolves it inside the provider boundary.
+ * authenticated discovery accept only a native VaultRef to an active,
+ * permanent API-key or secret item in the Vault (a secret field's capture, or
+ * an item already there that `oc_vault search` finds), and the runtime
+ * resolves it inside the provider boundary.
  */
 
 import { ACCOUNT_KIND_LABELS, accountKindOf } from "../../canon/account-kind.js";
@@ -59,7 +61,7 @@ function parseCredentialRef(raw: unknown): { ref: VaultRef } | { error: string }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return {
       error:
-        "credentialRef must be the native VaultRef object returned by secure browser capture. Raw keys and legacy vault: tokens are rejected.",
+        "credentialRef must be a native VaultRef object ({source:'vault', provider:'player-one', id}) to an API-key item in the Vault: a secret field's capture, or the `ref` oc_vault search returns. Raw keys and legacy vault: tokens are rejected.",
     };
   }
   const candidate = raw as Record<string, unknown>;
@@ -250,9 +252,9 @@ async function connectDecisionsEndpoint(
 export function createProvidersTool() {
   return {
     name: "providers",
-    label: "Connect AI providers (discover models + link a captured credential)",
+    label: "Connect AI providers (discover models + link a Vault key)",
     description:
-      "Connect an AI provider using a permanent native credentialRef returned by secure browser capture. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. DECISION MODELS: a decisions server for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default, the rest its fallbacks in order); `judgementApi` names the wire it speaks (OpenAI's Decisions API, POST {base}/decisions, unless given), and `rank` where it stands among the built-in fallback decision models (left out: ahead of them all). The decide tool then uses it, after any built-in decision model provider's leading model. It never takes chat. action=connect: link an existing captured credential. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
+      "Connect an AI provider by a native credentialRef: any active, permanent API-key item in the Vault, whether captured with a secret field or already there (oc_vault search returns its `ref`); linking reads no value. An existing key goes only to its provider's own endpoints; a custom endpoint takes a key captured for it. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. DECISION MODELS: a decisions server for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default, the rest its fallbacks in order); `judgementApi` names the wire it speaks (OpenAI's Decisions API, POST {base}/decisions, unless given), and `rank` where it stands among the built-in fallback decision models (left out: ahead of them all). The decide tool then uses it, after any built-in decision model provider's leading model. It never takes chat. action=connect: link a Vault key by its ref. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
@@ -264,7 +266,7 @@ export function createProvidersTool() {
         provider: {
           type: "string",
           description:
-            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Links the captured credential to that brand; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead). set_order/disconnect: the id of the provider to act on (any id from action=list, custom ids included). clear_cooldown: the bare provider id, which lifts EVERY account of that provider -- to lift one account, pass profileId instead.",
+            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Links the Vault key to that brand; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead). set_order/disconnect: the id of the provider to act on (any id from action=list, custom ids included). clear_cooldown: the bare provider id, which lifts EVERY account of that provider -- to lift one account, pass profileId instead.",
         },
         profileId: {
           type: "string",
@@ -280,7 +282,7 @@ export function createProvidersTool() {
         label: {
           type: "string",
           description:
-            "connect (optional): account label for this captured credential (e.g. 'work'). A DISTINCT label adds a SECOND account for the same provider; the default is 'default'.",
+            "connect (optional): account label for this key (e.g. 'work'). A DISTINCT label adds a SECOND account for the same provider; the default is 'default'.",
         },
         region: {
           type: "string",
@@ -300,7 +302,7 @@ export function createProvidersTool() {
         credentialRef: {
           ...NativeVaultRefSchema,
           description:
-            "discover (optional) / connect (required): permanent native VaultRef returned by direct secure browser capture. Raw strings and legacy vault: tokens are invalid.",
+            "discover (optional) / connect (required): native VaultRef of an active, permanent API-key item in the Vault: a secret field's capture, or the `ref` oc_vault search returns for a key already there. Raw strings and legacy vault: tokens are invalid.",
         },
         projectId: {
           type: "string",
@@ -344,7 +346,7 @@ export function createProvidersTool() {
       if (rejectsRawCredentialInput(params)) {
         return err(
           "raw_credential_rejected",
-          "Raw keys and legacy vault: tokens are not accepted. Use credentialRef from secure browser capture.",
+          "Raw keys and legacy vault: tokens are not accepted. Use credentialRef: the Vault item's native ref (a secret field's capture, or oc_vault search).",
         );
       }
       const parsedCredentialRef =
@@ -393,7 +395,7 @@ export function createProvidersTool() {
             });
             return ok({
               providers,
-              note: "Connectable provider types. For a known one, use provider=<id> with a permanent credentialRef from secure browser capture. Add a second account with a different label. connectableByAgent:false means it needs browser sign-in in Settings -> Providers.",
+              note: "Connectable provider types. For a known one, use provider=<id> with the credentialRef of an API-key item in the Vault (a secret field's capture, or oc_vault search). Add a second account with a different label. connectableByAgent:false means it needs browser sign-in in Settings -> Providers.",
             });
           }
           case "discover": {
@@ -430,7 +432,7 @@ export function createProvidersTool() {
               return err(
                 disc?.authRequired ? "auth_required" : "no_models",
                 disc?.authRequired
-                  ? "The endpoint is reachable but rejected the captured credential (401/403). Check it in Vault."
+                  ? "The endpoint is reachable but rejected the key (401/403). Check it in Vault."
                   : (disc?.error ?? "No models found at this endpoint. Check the base URL."),
               );
             }
@@ -451,7 +453,7 @@ export function createProvidersTool() {
             if (!parsedCredentialRef) {
               return err(
                 "invalid_credential_ref",
-                "connect needs a permanent native credentialRef from secure browser capture.",
+                "connect needs credentialRef: the native ref of an API-key item in the Vault (a secret field's capture, or oc_vault search).",
               );
             }
             const label = typeof params.label === "string" ? params.label.trim() : "";
@@ -507,7 +509,7 @@ export function createProvidersTool() {
               return ok({
                 provider: knownId,
                 profile: res?.profileId ?? `${knownId}:${label || "default"}`,
-                note: "Connected (caches flushed, so its models appear in the pickers right away). Models come from the curated catalogue. Link another captured credential with a different label to add a second account.",
+                note: "Connected (caches flushed, so its models appear in the pickers right away). Models come from the curated catalogue. Link another Vault key with a different label to add a second account.",
               });
             }
 
@@ -664,7 +666,7 @@ export function createProvidersTool() {
             }
             return ok({
               id: targetId,
-              note: "Removed: the provider row and auth-profile bindings are deleted, so it drops off the provider list and model picker. Independently captured Vault items are retained, with this provider's use grant removed. To use one again, link a permanent native ref supplied by secure capture or the operator UI.",
+              note: "Removed: the provider row and auth-profile bindings are deleted, so it drops off the provider list and model picker. Independently captured Vault items are retained, with this provider's use grant removed. To use one again, link it by its native ref (oc_vault search finds it).",
             });
           }
           case "cooldowns": {

@@ -91,7 +91,7 @@ function findingLine(finding: ReaddFinding): string {
 export function readdPrompt(findings: readonly ReaddFinding[]): string {
   return [
     "Providers are now set up in one place, on the Providers page: one connection for each provider serves every kind of model it offers, and no feature keeps a key, an endpoint or a provider list of its own.",
-    `The boot check found features that lost their provider in that change. Load the \`${PROVIDER_READD_SKILL}\` skill with skills_load, then walk me through re-adding what they need.`,
+    `The boot check found features that lost their provider in that change. Load the \`${PROVIDER_READD_SKILL}\` skill with skills_load, then re-add them yourself where you can, and ask me only for what you can't.`,
     "",
     "Found:",
     ...findings.map(findingLine),
