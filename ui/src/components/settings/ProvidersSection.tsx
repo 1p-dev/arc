@@ -1853,13 +1853,18 @@ export function ProvidersSection({
                         trigger's panel, so a grouped list of linked accounts
                         doesn't repeat 4-5 icon buttons per row. */}
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {/* Fixed width, empty or not: at most one of the three
+                      {/* A reserved width, empty or not: at most one of the three
                           chips below ever shows, and without a reserved slot
                           for "none of them" the week bar after it would sit
                           hard against the menu on a quiet row and further out
                           on a row with a chip -- the same drift the bar's own
-                          fixed label column already fixes on the other side. */}
-                      <span className="flex items-center sm:w-[7.5rem] sm:shrink-0">
+                          fixed label column already fixes on the other side.
+                          A floor, not a cap, and the chip never wraps: a fixed
+                          7.5rem broke "Cooling 2h 44m" onto two lines that
+                          spilled out of its 28px chip. This strip sits at the
+                          row's right end, so a wider chip grows the slot to its
+                          left and the bar and the menu stay where they are. */}
+                      <span className="flex items-center whitespace-nowrap sm:min-w-[7.5rem] sm:shrink-0">
                       {/* Operator ruling: while the WHOLE provider is off, the
                           per-account Off tags come down -- the group states it
                           once, at the level the operator acted on, instead of

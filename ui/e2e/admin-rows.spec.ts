@@ -1,9 +1,11 @@
 /**
- * Admin rows a live check found uneven (2026-11-13), measured in a real browser.
+ * Two admin rows a live check found uneven (2026-11-13), measured in a real browser.
  *
  * - Embedding Models: the two Test buttons of a row stay level whatever the result line under one of them does. Each
  *   card and its footer were one flex column, so a result line under one button made that cell taller, the grid row
  *   grew, and the neighbouring card stretched and pushed its own button 24px down.
+ * - Providers: a Cooling pill stays on one line, as tall as the pills beside it, and the week bars stay in one
+ *   column. Its slot was a fixed 7.5rem, which broke "Cooling 2h 44m" onto two lines spilling out of the 28px pill.
  *
  * Gateway-agnostic: the page is the admin rows gallery (ui/dev-cards/gallery-admin-rows.tsx). With TEAMS_SHOTS_DIR
  * set, each surface is shot there, named by TEAMS_SHOTS_TAG. From ui/:
@@ -68,4 +70,35 @@ test.describe("Embedding Models", () => {
       expect(errors).toEqual([]);
     });
   }
+});
+
+test.describe("Providers", () => {
+  test("each Cooling pill is one line, as tall as the pills beside it, with the week bars in one column", async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto(`${GALLERY}?page=providers`);
+    // The pills name what they are in their title: "Rate-limited (rate-limit); routing is skipping this account...".
+    const pills = page.locator('span[title^="Rate-limited"]');
+    await expect(pills).toHaveCount(3, { timeout: 15_000 });
+    await expect(pills.filter({ hasText: "Cooling 3d" })).toHaveCount(1);
+    const bars = page.getByRole("meter");
+    await expect(bars).toHaveCount(4);
+    await shoot(page.locator("[data-gallery-page]"), "providers-cooling-pills");
+
+    const pillBoxes = await Promise.all((await pills.all()).map(box));
+    const labelBoxes = await Promise.all((await pills.all()).map((pill) => box(pill.locator("span"))));
+    const shortest = Math.min(...labelBoxes.map((label) => label.height));
+    for (const [index, pill] of pillBoxes.entries()) {
+      const text = await pills.nth(index).innerText();
+      expect(pill.height, `"${text}" is as tall as the other pills`).toBe(pillBoxes[0].height);
+      expect(labelBoxes[index].height, `"${text}" is on one line`).toBe(shortest);
+      expect(labelBoxes[index].y, `"${text}" stays inside its pill`).toBeGreaterThanOrEqual(pill.y);
+      expect(labelBoxes[index].y + labelBoxes[index].height, `"${text}" stays inside its pill`).toBeLessThanOrEqual(pill.y + pill.height);
+      // Clear of its row's week bar.
+      const bar = await box(pills.nth(index).locator("xpath=../..").getByRole("meter"));
+      expect(pill.x + pill.width, `"${text}" stands clear of the week bar`).toBeLessThanOrEqual(bar.x - 4);
+    }
+    const barBoxes = await Promise.all((await bars.all()).map(box));
+    for (const bar of barBoxes) expect(bar.x, "the week bars stand in one column").toBe(barBoxes[0].x);
+    expect(errors).toEqual([]);
+  });
 });
