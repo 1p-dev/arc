@@ -57,7 +57,9 @@ What the model reads is shaped from the transcript by fixed rules, the same live
 
 ## Delivering input to a running turn
 
-Anything that is not a person typing goes through `api.runtime.sessionInput.deliver`, in `runtime/src/agents/session-input/`: cron callbacks, job completions, teammate wake-ups and voice. The caller supplies a session key, a required idempotency key and either a user entry or a typed system entry.
+Anything that is not a person typing goes through `api.runtime.sessionInput.deliver`, in `runtime/src/agents/session-input/`: cron callbacks, job completions and teammate wake-ups. The caller supplies a session key, a required idempotency key and either a user entry or a typed system entry.
+
+A live call's spoken turns do not come this way. Each one travels from the voice service through the tunnel to the runtime's `/v1/chat/completions` and waits in the session lane like any other turn, and the call's end marker is appended in that lane too. A caller who speaks during a reply does not steer it: the rule is interrupt to cancel, so the barge-in stops the run and the caller's words start a turn of their own ([Voice](../subsystems/voice.md#interruption)).
 
 The queue is FIFO by SQLite insertion order within each canonical session key, one item in flight per chat, at most two chats advancing at once. A claim holds a renewable 30-second lease, so a restart reclaims an abandoned item once it expires. Delivery is attempted three times; a terminal failure appends a `session-input-failed` notice and discards the item, so poison input cannot block the chat behind it.
 

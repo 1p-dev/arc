@@ -1068,10 +1068,12 @@ export async function handleOpenAiHttpRequest(
   const deps = createDefaultDeps();
 
   // The caller going away is the only stop this surface has: a voice caller
-  // barging in, a phone provider cutting a turn short, an indexer timing out.
-  // Each closes the connection, and until #523 the run finished regardless --
-  // tool calls, model spend and the session lane all held for a reply nobody
-  // would receive. Abort it the way the agent RPC does
+  // barging in (the voice tunnel aborts its local fetch on the voice-bot's
+  // `cancel`, voice/tunnel-requests.ts), a phone provider cutting a turn
+  // short, an indexer timing out. Each closes the connection, and until #523
+  // the run finished regardless -- tool calls, model spend and the session
+  // lane all held for a reply nobody would receive. Abort it the way the
+  // agent RPC does
   // (dispatchAgentRunFromGateway): one controller, its signal on the ingress
   // options, aborted with a structured reason the runner persists.
   //

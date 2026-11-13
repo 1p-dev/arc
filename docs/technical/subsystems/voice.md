@@ -53,6 +53,10 @@ The rule is interrupt to cancel. Real speech from the caller always wins, and no
 
 Turn admission softens the edges rather than blocking them: a weak single word during a reply is dropped, while multi-word speech and the urgent words `cancel`, `enough`, `no`, `pause`, `quiet`, `stop` and `wait` cut through at once.
 
+The interruption stops the run on the runtime as well as the model call in the voice service. When the service abandons a streaming model request before its end, it sends one `{"type": "cancel", "id": <correlation id>}` down the tunnel (`services/voice-bot/src/voice_bot/tunnel/connection.py`). The runtime aborts that request's local fetch (`runtime/src/voice/tunnel-requests.ts`), which closes its connection to the runtime's own endpoint, and the endpoint's disconnect handler aborts the run with the reason `connection_lost`: the same stop a phone provider's barge-in or any dropped HTTP caller gets. The transcript keeps the caller's words and whatever the run produced, marked aborted, so the next turn's model sees both halves of a sentence a pause split in two. Without the cancel, the run carried on unheard and the caller's next turn waited behind it in the session lane (75 seconds on mai on 2026-11-13). Ending a call mid-reply abandons the request in the same way, and every request in flight is aborted when the tunnel closes. A runtime older than the cancel ignores it and finishes the run.
+
+While a turn waits for its first text, the service plays a hold sound after five seconds. The hold sound stops the moment the reply's first text arrives, however long the wait was, and on an interruption, an error or the end of the response.
+
 ### Spoken text and control tags
 
 Only text inside a `[[e:say]]` block is spoken; anything outside it is shown on screen and stays silent. The rules the model follows are the `channel-voice` skill, force-loaded from the live call registry for the call's duration.
