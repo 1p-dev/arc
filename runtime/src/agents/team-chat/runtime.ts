@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
 import { callGateway } from "../../gateway/call.js";
@@ -18,9 +17,11 @@ import { noticeOriginForSession } from "../../sessions/session-origin.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import {
+  nextTeamChatWakeChain,
   normalizeTeamChatCausalChain,
   TEAM_CHAT_MAX_CAUSAL_HOPS,
   TEAM_CHAT_SYNC_WAIT_MAX_SECONDS,
+  teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
@@ -115,14 +116,6 @@ function gatewaySessionInput(): ReturnType<typeof createPluginRuntime>["sessionI
   return cachedGatewaySessionInput;
 }
 let agentProjectScopeResolver = resolveAgentProjectScope;
-
-/** The chain a waking send carries: the same chain, one hop further. */
-function nextWakeChain(current: TeamChatCausalChain | undefined): TeamChatCausalChain {
-  return {
-    id: current?.id ?? crypto.randomUUID(),
-    hop: (current?.hop ?? 0) + 1,
-  };
-}
 
 function hopsRemaining(chain: TeamChatCausalChain): number {
   return Math.max(0, TEAM_CHAT_MAX_CAUSAL_HOPS - chain.hop);
@@ -225,7 +218,7 @@ export function createAgentChatRuntime(
       : senderRunId
         ? narrowStatedOrigin(statedSenderOrigin, heldSenderOrigin)
         : statedSenderOrigin;
-    if ((action === "start" || action === "send") && parentChain && parentChain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS) {
+    if ((action === "start" || action === "send") && teamChatHopLimitReached(parentChain)) {
       return jsonResult({
         status: "error",
         code: "team_chat_causal_hop_limit",
@@ -538,7 +531,7 @@ export function createAgentChatRuntime(
         }
       }
     }
-    const chain = nextWakeChain(parentChain);
+    const chain = nextTeamChatWakeChain(parentChain);
     const started = await startTeamChatExchange({
       // What the new chat is called and what it is for, in the starter's own
       // words. Only `start` creates a session, so only `start` carries them;

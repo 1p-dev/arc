@@ -218,6 +218,19 @@ export function normalizeTeamChatCausalChain(value: unknown): TeamChatCausalChai
   return { id, hop };
 }
 
+/** The chain a waking send carries: the same chain, one hop further, or a new one. */
+export function nextTeamChatWakeChain(current: TeamChatCausalChain | undefined): TeamChatCausalChain {
+  return {
+    id: current?.id ?? globalThis.crypto.randomUUID(),
+    hop: (current?.hop ?? 0) + 1,
+  };
+}
+
+/** True when a waking send on this chain would pass the loop limit. */
+export function teamChatHopLimitReached(chain: TeamChatCausalChain | undefined): boolean {
+  return chain !== undefined && chain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS;
+}
+
 export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;

@@ -79,7 +79,8 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
-  it("reads a reply to a teammate's message as the harness's answer to that message, naming its thread", () => {
+  it("hands the answer to a teammate's message to the reply hook, and writes no entry for it", () => {
+    const deliverReply = vi.fn(async (_text: string) => undefined);
     const relay = startAcpSpawnParentStreamRelay({
       runId: "team-run-1",
       parentSessionKey: "agent:main:main",
@@ -87,7 +88,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
       agentId: "claude",
       emitStartNotice: false,
       streamProgress: false,
-      replyToThreadId: "thread-1",
+      deliverReply,
       deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
 
@@ -98,14 +99,35 @@ describe("startAcpSpawnParentStreamRelay", () => {
       data: { phase: "end", startedAt: 1_000, endedAt: 2_000 },
     });
 
-    expect(collectedTexts()).toEqual(["claude's reply to your team chat message:\n\nThe branch is rebased."]);
-    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sessionKey: "agent:main:main",
-        input: expect.objectContaining({ data: expect.objectContaining({ event: "complete", threadId: "thread-1" }) }),
-      }),
-    );
+    expect(deliverReply).toHaveBeenCalledWith("The branch is rebased.");
+    expect(collectedTexts()).toEqual([]);
     relay.dispose();
+  });
+
+  it("keeps a failed turn and a turn with no answer as entries when it answers a teammate", () => {
+    const deliverReply = vi.fn(async (_text: string) => undefined);
+    const start = (runId: string) =>
+      startAcpSpawnParentStreamRelay({
+        runId,
+        parentSessionKey: "agent:main:main",
+        childSessionKey: "agent:claude:acp:child-1",
+        agentId: "claude",
+        emitStartNotice: false,
+        streamProgress: false,
+        deliverReply,
+        deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+      });
+    start("team-run-2");
+    start("team-run-3");
+
+    emitAgentEvent({ runId: "team-run-2", stream: "lifecycle", data: { phase: "end" } });
+    emitAgentEvent({ runId: "team-run-3", stream: "lifecycle", data: { phase: "error", error: "boom" } });
+
+    expect(deliverReply).not.toHaveBeenCalled();
+    expect(collectedTexts()).toEqual([
+      "claude finished your team chat message without a written reply.",
+      "claude run failed: boom",
+    ]);
   });
 
   it("ignores turns with other runIds in the same child session (human-driven turns stay out of the parent)", () => {

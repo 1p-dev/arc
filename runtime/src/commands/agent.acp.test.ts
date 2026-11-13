@@ -23,6 +23,14 @@ const deliverSystemSessionInputMock = vi.hoisted(() =>
 );
 vi.mock("../agents/session-input/system-delivery.js", () => ({
   deliverSystemSessionInput: deliverSystemSessionInputMock,
+  deliverGatewaySessionInput: vi.fn(),
+}));
+// The answer to a teammate's message is a team-chat message from the harness
+// session (agents/team-chat/harness-reply.test.ts); here only that it is handed
+// the turn's final text.
+const deliverHarnessTeamChatReplyMock = vi.hoisted(() => vi.fn(async (_params: unknown) => ({ status: "delivered" })));
+vi.mock("../agents/team-chat/harness-reply.js", () => ({
+  deliverHarnessTeamChatReply: deliverHarnessTeamChatReplyMock,
 }));
 
 const loadConfigSpy = vi.spyOn(configModule, "loadConfig");
@@ -609,7 +617,7 @@ describe("agentCommand ACP runtime routing", () => {
           call[0] as { sessionKey: string; input: { type: string; text: string; data?: { threadId?: string } } },
       );
 
-    it("gets the turn's final reply back in the sender's chat", async () => {
+    it("gets the turn's final reply back in the sender's chat, as a team-chat message", async () => {
       await withAcpSessionEnv(async () => {
         const runTurn = createRunTurnFromTextDeltas(["Rebased ", "and pushed."]);
         mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
@@ -622,14 +630,14 @@ describe("agentCommand ACP runtime routing", () => {
           },
           runtime,
         );
-        expect(deliveries()).toHaveLength(1);
-        expect(deliveries()[0]).toMatchObject({
-          sessionKey: "agent:main:main",
-          input: {
-            type: "acp-progress",
-            text: "codex's reply to your team chat message:\n\nRebased and pushed.",
-            data: { threadId: "thread-acp" },
-          },
+        expect(deliveries()).toEqual([]);
+        expect(deliverHarnessTeamChatReplyMock).toHaveBeenCalledTimes(1);
+        expect(deliverHarnessTeamChatReplyMock.mock.calls[0]?.[0]).toMatchObject({
+          incoming: { threadId: "thread-acp", fromSessionKey: "agent:main:main" },
+          harnessSessionKey: "agent:codex:acp:test",
+          harnessAgentId: "codex",
+          runId: "acp-team-run",
+          text: "Rebased and pushed.",
         });
       });
     });
@@ -653,6 +661,7 @@ describe("agentCommand ACP runtime routing", () => {
           runtime,
         );
         expect(deliveries()).toEqual([]);
+        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
       });
     });
 
@@ -676,6 +685,7 @@ describe("agentCommand ACP runtime routing", () => {
           ),
         ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
         expect(deliveries()).toEqual([]);
+        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
       });
     });
 
@@ -693,6 +703,7 @@ describe("agentCommand ACP runtime routing", () => {
           runtime,
         );
         expect(deliveries()).toEqual([]);
+        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
       });
     });
 
@@ -737,6 +748,7 @@ describe("agentCommand ACP runtime routing", () => {
           runtime,
         );
         expect(deliveries()).toEqual([]);
+        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
       });
     });
   });
