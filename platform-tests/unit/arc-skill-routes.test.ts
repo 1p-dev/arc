@@ -320,8 +320,9 @@ describe("arc skill routes", () => {
   it("routes a long project to Arc only when the operator says build me an arc", () => {
     const work = read("skills/work-router");
     expect(work).toContain("only for an operator who says 'build me an arc'");
-    expect(work).toContain("The operator says \"build me an arc\" -> **ARC**. Load `arc-router`. Arc is pre-release: only those words lead here.");
-    expect(work).toContain("Any other long project, however big, gets a job or helpers (JOB, ORCHESTRATE), and you do not mention Arc");
+    expect(work).toMatch(/\*\*ARC\*\*: the operator says "build me an arc" → `arc-router`/);
+    expect(work).toContain("Arc is pre-release: only those words lead here");
+    expect(work).toContain("any other long project, however big, gets a job or helpers (JOB, ORCHESTRATE), and you do not mention Arc");
   });
 
   it("sends the interview's questions on their own, with the layout in a later message", () => {

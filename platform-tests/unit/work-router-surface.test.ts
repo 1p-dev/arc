@@ -47,7 +47,8 @@ describe("work router surface", () => {
     expect(router).toContain('"Research competitor pricing and write a report" → `work-router` for a job decision');
     expect(router).toContain('"Make onboarding repeatable and auditable"');
     expect(nano).not.toContain("execution-shape gate");
-    expect(router).toContain('"I\'d like to make a daily routine to scan my emails" | CRON');
+    // The daily email routine the gate sends here is a scheduled task (CRON).
+    expect(router).toMatch(/\*\*CRON\*\*[^\n]*a daily scan of the inbox[^\n]*`cron-scheduling`/);
     expect(schedule).toContain("load `work-router` first");
     expect(schedule).toContain("scheduled-task-versus-flow decision");
   });
@@ -117,7 +118,9 @@ describe("work router surface", () => {
     const router = skill("skills/work-router");
     const jobCreate = skill("skill-data/job-create");
 
-    expect(Buffer.byteLength(router)).toBeLessThan(20_000);
+    // 43 KB before the split; about 10.6 KB once it held only the routing
+    // (Frank, 2026-11-13: "it's meant to find out where to delegate work tasks to").
+    expect(Buffer.byteLength(router)).toBeLessThan(11_700);
     for (const next of [
       "`coding-router`",
       "`cron-scheduling`",
@@ -129,10 +132,11 @@ describe("work router surface", () => {
     ]) {
       expect(router, next).toContain(next);
     }
-    // The decision test keeps its deciding lines word for word.
-    expect(router).toContain("take the first branch that applies");
-    expect(router).toContain("the operator is HERE -- or they asked you to orchestrate, coordinate, lead it or \"get a few agents on this\"");
-    expect(router).toContain("or it runs more often than every 15 minutes or loops -> **FLOW**: `flow-select`");
+    // One ordered walk, one line per mode: when to pick it, then the skill.
+    expect(router).toContain("Take the first that applies");
+    expect(router).toMatch(/\*\*ORCHESTRATE\*\*:[^\n]*the operator is HERE[^\n]*asked you to orchestrate[^\n]*`orchestrating-parallel-agents`/);
+    expect(router).toMatch(/\*\*FLOW\*\*:[^\n]*more often than every 15 minutes[^\n]*`flow-select`/);
+    expect(router).toMatch(/\*\*JOB\*\*:[^\n]*WITHOUT them[^\n]*`job-create`/);
 
     // A job's how-to: one home, a child of the router, and the guide that
     // comes with job_create when the tool is loaded by name.
@@ -161,7 +165,7 @@ describe("work router surface", () => {
     const router = skill("skills/work-router");
 
     // One rule for asking before a job; the lines that contradicted it are gone.
-    expect(router).toContain("Create it without asking when the operator asked for a job, or said they will be away or offline");
+    expect(router).toContain("create the job without asking when the operator asked for a job, or said they will be away or offline; otherwise ask once");
     expect(router).toContain("Moving inline or orchestrated work to a job mid-task follows the same rule");
     expect(router).not.toContain("unambiguously big and clearly belongs in the background");
     expect(router).not.toContain("(INLINE -> JOB, CRON -> FLOW) without asking");
@@ -173,13 +177,16 @@ describe("work router surface", () => {
       expect(skill(home), home).toContain("`work-router` draws");
     }
     // Recurring work that needs several agents each run: a flow whose step runs a job.
-    expect(router).toContain("a FLOW whose step runs a job with `**RUN JOB:**` (`flowdown`)");
+    expect(router).toContain("a FLOW whose step runs a job (`**RUN JOB:**`, `flowdown`)");
     // Leaving mid-orchestration moves the work to a job without a question.
     expect(skill("skills/orchestrating-parallel-agents")).toContain(
       "When they say they are leaving or going offline, move the work to a job without asking",
     );
     // Storing a credential has one route, from the map and from META alike.
-    expect(router).toContain("storing or connecting a credential `connect-credentials-router`");
+    expect(router).toContain("`connect-credentials-router` (storing a credential; using one is `vault-router`)");
+    // The do-not on credentials lives with the skill that stores them.
+    expect(skill("skills/connect-credentials-router")).toContain("Never write a credential into a skill, agent prompt, command or flow body");
+    expect(router).not.toContain("Bake a credential");
     expect(skill("skills/common-router")).toContain("store an API key / secret → `connect-credentials-router`");
     // job-create yields to an explicit request; delegate leaves the choice to the router.
     expect(skill("skill-data/job-create")).toContain("a job is the wrong mechanism unless they asked for a job");

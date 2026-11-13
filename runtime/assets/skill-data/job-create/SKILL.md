@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 # Starting a job
 
-A job hands the work to a coordinator: a different agent, in a session of its own, that plans it, runs it through workers and reports back to this chat. `work-router` decides that the work is a job; this skill is how to start one. If the operator is here steering the work, or asked you to orchestrate it, a job is the wrong mechanism unless they asked for a job: you lead it from this chat (`orchestrating-parallel-agents`). Whether to ask before creating one is the job rule in `work-router`'s Step 3. A specialist workflow brings its own job contract, and that contract wins: a Flowdown compile follows `flowdown-compile`.
+A job hands the work to a coordinator: a different agent, in a session of its own, that plans it, runs it through workers and reports back to this chat. `work-router` decides that the work is a job; this skill is how to start one. If the operator is here steering the work, or asked you to orchestrate it, a job is the wrong mechanism unless they asked for a job: you lead it from this chat (`orchestrating-parallel-agents`). Whether to ask before creating one is the job rule in `work-router`. A specialist workflow brings its own job contract, and that contract wins: a Flowdown compile follows `flowdown-compile`.
 
 If an intentionally restricted tool policy withholds the job tools, explain that restriction and direct the operator to main. Do not work around the policy. (Moved from the base prompt (nano-jobs) on 2026-11-11.)
 
