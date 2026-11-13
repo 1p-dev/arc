@@ -1,5 +1,5 @@
 import { Suspense, useState } from "react";
-import type { ControllerRenderProps } from "react-hook-form";
+import type { ControllerRenderProps, FieldPath, FieldValues } from "react-hook-form";
 
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { FormControl, FormDescription, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -30,14 +30,20 @@ const BOX = "min-h-[138px] w-full rounded-xl border border-input bg-background p
  * it, and kept off the page. The text box stops at the runtime's limit; the runtime's refusal shows under the field.
  * Drawn inside a `FormField`, whose `field` it takes.
  */
-export function AgentNotesField({ field, placeholder }: { field: ControllerRenderProps; placeholder: string }) {
+export function AgentNotesField<Fields extends FieldValues, Name extends FieldPath<Fields>>({
+  field,
+  placeholder,
+}: {
+  field: ControllerRenderProps<Fields, Name>;
+  placeholder: string;
+}) {
   const [view, setView] = useState<NotesView>("markdown");
   const text = typeof field.value === "string" ? field.value : "";
   return (
     <FormItem>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <FormLabel>Notes for agents (markdown)</FormLabel>
-        <SegmentedFilter label="Show the notes as" value={view} onChange={setView} options={VIEWS} />
+        <SegmentedFilter<NotesView> label="Show the notes as" value={view} onChange={setView} options={VIEWS} />
       </div>
       <FormDescription className="text-xs">Read by agents choosing who does the work.</FormDescription>
       {view === "markdown" ? (
@@ -48,7 +54,8 @@ export function AgentNotesField({ field, placeholder }: { field: ControllerRende
         <div data-agent-notes-preview className={BOX}>
           {text.trim() ? (
             <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading the preview…</p>}>
-              <MarkdownPreview value={text} className="prose prose-sm max-w-none dark:prose-invert focus:outline-none" />
+              {/* Indented a little, so a list's bullets stay inside the box. */}
+              <MarkdownPreview value={text} className="prose prose-sm max-w-none pl-3 dark:prose-invert focus:outline-none" />
             </Suspense>
           ) : (
             <p className="text-sm text-muted-foreground">Nothing to preview yet.</p>
