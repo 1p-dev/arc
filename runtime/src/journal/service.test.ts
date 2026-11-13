@@ -7,7 +7,7 @@ function arc(): JournalServiceDeps {
 }
 
 async function write(deps: JournalServiceDeps, sessionKey: string, raw: Record<string, unknown>) {
-  const result = await appendJournalEntry({ sessionKey, raw: { status: "active", ...raw }, idemKey: null }, deps);
+  const result = await appendJournalEntry({ sessionKey, raw: { kind: "status", scale: "task", urgency: "routine", status: "active", ...raw }, idemKey: null }, deps);
   if (!result.ok) {
     throw new Error(result.message);
   }
@@ -63,7 +63,7 @@ describe("the journal service", () => {
   it("a write missing a required field is refused by name before anything is read or written", async () => {
     const deps = arc();
     const result = await appendJournalEntry(
-      { sessionKey: ARC.worker1.sessionKey, raw: { note: "x" }, idemKey: null },
+      { sessionKey: ARC.worker1.sessionKey, raw: { kind: "status", scale: "task", urgency: "routine", note: "x" }, idemKey: null },
       deps,
     );
     expect(result).toMatchObject({ ok: false, code: "invalid_field", field: "status" });
