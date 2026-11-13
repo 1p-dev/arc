@@ -174,7 +174,7 @@ test.describe("on a desktop", () => {
   test("puts Compact now at the top as the tab's action, and lays the past compactions out as one list", async ({ page }) => {
     const dialog = await openModal(page);
     const compact = await box(dialog.getByRole("button", { name: "Compact now" }));
-    const settings = await box(dialog.getByRole("heading", { name: "Settings" }));
+    const settings = await box(dialog.getByRole("heading", { name: "Settings", exact: true }));
     expect(compact.y + compact.height, "Compact now stands above the settings").toBeLessThan(settings.y);
     near(compact.height, 32, "Compact now's height");
     const rows = await box(dialog.locator("[data-compaction-settings-rows]"));
