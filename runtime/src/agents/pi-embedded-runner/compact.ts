@@ -2030,14 +2030,17 @@ export async function compactEmbeddedPiSessionDirect(
         // idle session.
         markSessionCompacting(params.sessionKey, false, Date.now(), compactionOperationId);
         // The chat's end, for an episode this compaction announced and closed
-        // with no terminal entry (one whose entries could not be written). A
-        // request's episode is its request's to close, and one the attempt's
-        // call signal opened ends at the run's own edges.
-        closeCompactionActivity({
-          sessionKey: params.sessionKey,
-          episodeId: compactionOperationId,
-          outcome: { completed: false, reason: "ended_without_outcome" },
-        });
+        // with no terminal entry (one whose entries could not be written). An
+        // episode the caller named is the caller's to close: a request's ends
+        // with its request, and one the attempt's call signal opened at the
+        // run's own edges, with the outcome.
+        if (!params.operationId?.trim()) {
+          closeCompactionActivity({
+            sessionKey: params.sessionKey,
+            episodeId: compactionOperationId,
+            outcome: { completed: false, reason: "ended_without_outcome" },
+          });
+        }
         await flushPendingToolResultsAfterIdle({
           agent: session?.agent,
           sessionManager,

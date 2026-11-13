@@ -15,7 +15,7 @@ vi.mock("../../compaction-status.js", async (importOriginal) => ({
     emitted.push(signal),
 }));
 
-const { closeCompactionCallSignalIfOpen, compactionCallSignalId, openCompactionCallSignal } =
+const { closeCompactionCallSignalIfOpen, openCompactionCallSignal, readCompactionCallSignalEpisodeId } =
   await import("./compaction-call-signal.js");
 
 const SESSION = "agent:main:chat:signal";
@@ -28,7 +28,9 @@ afterEach(() => {
 describe("the attempt's compaction call signal", () => {
   it("shows the compaction from the call's start, and ends it once when no compaction followed", () => {
     openCompactionCallSignal({ sessionKey: SESSION, runId: "run-1" });
-    expect(readCompactingEpisodeId(SESSION)).toBe(compactionCallSignalId("run-1"));
+    const episodeId = readCompactionCallSignalEpisodeId({ sessionKey: SESSION, runId: "run-1" });
+    expect(episodeId).toMatch(/^run-1:cache-call-/);
+    expect(readCompactingEpisodeId(SESSION)).toBe(episodeId);
 
     expect(closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-1", aborted: false })).toBe(true);
     expect(closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-1", aborted: false })).toBe(false);
@@ -39,12 +41,33 @@ describe("the attempt's compaction call signal", () => {
     ]);
   });
 
-  it("leaves the end to the compaction that follows the call", () => {
+  it("opens a new episode for each call, so two compactions of one run are two episodes", () => {
     openCompactionCallSignal({ sessionKey: SESSION, runId: "run-1" });
-    // The compaction's own episode takes the session over and ends it.
-    recordCompactionEdge({ operationId: "run-1:diag-1", state: "running", sessionKey: SESSION, signalRunId: "run-1" });
+    const first = readCompactionCallSignalEpisodeId({ sessionKey: SESSION, runId: "run-1" });
+    closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-1", aborted: false });
+    openCompactionCallSignal({ sessionKey: SESSION, runId: "run-1" });
+    const second = readCompactionCallSignalEpisodeId({ sessionKey: SESSION, runId: "run-1" });
+
+    expect(second).toMatch(/^run-1:cache-call-/);
+    expect(second).not.toBe(first);
+  });
+
+  it("names the episode only to the run whose call opened it", () => {
+    openCompactionCallSignal({ sessionKey: SESSION, runId: "run-1" });
+
+    expect(readCompactionCallSignalEpisodeId({ sessionKey: SESSION, runId: "run-2" })).toBeUndefined();
+    expect(readCompactionCallSignalEpisodeId({ sessionKey: "agent:main:chat:other", runId: "run-1" })).toBeUndefined();
+    expect(closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-2", aborted: false })).toBe(false);
+  });
+
+  it("leaves the end to the compaction that follows the call, which writes under the call's episode", () => {
+    openCompactionCallSignal({ sessionKey: SESSION, runId: "run-1" });
+    // As run.ts and the compactor under it do (run.ts, readCompactionCallSignalEpisodeId).
+    const episodeId = readCompactionCallSignalEpisodeId({ sessionKey: SESSION, runId: "run-1" }) ?? "run-1:diag-1";
+    recordCompactionEdge({ operationId: episodeId, state: "running", sessionKey: SESSION, signalRunId: "run-1" });
+    expect(readCompactingEpisodeId(SESSION)).toBe(episodeId);
     recordCompactionEdge({
-      operationId: "run-1:diag-1",
+      operationId: episodeId,
       state: "completed",
       sessionKey: SESSION,
       signalRunId: "run-1",
@@ -62,6 +85,7 @@ describe("the attempt's compaction call signal", () => {
     openCompactionCallSignal({ sessionKey: SESSION, runId: "run-1" });
 
     expect(readCompactingEpisodeId(SESSION)).toBe("episode-requested");
+    expect(readCompactionCallSignalEpisodeId({ sessionKey: SESSION, runId: "run-1" })).toBeUndefined();
     expect(closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-1", aborted: true })).toBe(false);
     expect(emitted).toEqual([{ runId: "run-1", phase: "start", sessionKey: SESSION }]);
   });

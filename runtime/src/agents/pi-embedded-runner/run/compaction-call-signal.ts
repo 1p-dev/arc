@@ -1,4 +1,5 @@
 import { readCompactingEpisodeId } from "../../../gateway/session-activity.js";
+import { generateSecureToken } from "../../../infra/secure-random.js";
 import { compactionBroadcastKey } from "../../compaction-activity.js";
 import { recordCompactionEdge } from "../../compaction-service.js";
 import { emitCompactionActivity } from "../../compaction-status.js";
@@ -14,9 +15,32 @@ import { emitCompactionActivity } from "../../compaction-status.js";
 // that follows the call ends the signal with its own edges. A turn that never
 // reaches one (an abort, a model switch, a compaction that returns before it
 // starts) leaves it open, and run.ts closes it.
+//
+// The episode the call opens is the compaction's own: run.ts and the compactor
+// under it write every entry under its id (`readCompactionCallSignalEpisodeId`),
+// so the chat's `chat.compaction.start` and the durable entries name one
+// episode. The id is new per call, so two compactions in one run are two
+// episodes.
 
-export function compactionCallSignalId(runId: string): string {
-  return `${runId}:cache-call`;
+function callSignalIdPrefix(runId: string): string {
+  return `${runId}:cache-call-`;
+}
+
+/** A new episode id for one compaction call of the run. */
+export function mintCompactionCallSignalId(runId: string): string {
+  return `${callSignalIdPrefix(runId)}${Date.now().toString(36)}-${generateSecureToken(4)}`;
+}
+
+/**
+ * The episode this run's compaction call opened, while the session is still
+ * compacting under it: the id the run's compaction, and the compactor under
+ * it, write their entries under. Undefined when the call opened none (no call
+ * was made, or a request had latched the session's episode first).
+ */
+export function readCompactionCallSignalEpisodeId(params: { sessionKey?: string; runId: string }): string | undefined {
+  const key = params.sessionKey?.trim();
+  const holder = key ? readCompactingEpisodeId(key) : undefined;
+  return holder?.startsWith(callSignalIdPrefix(params.runId)) ? holder : undefined;
 }
 
 /**
@@ -32,7 +56,7 @@ export function openCompactionCallSignal(params: { sessionKey?: string; runId: s
     return;
   }
   recordCompactionEdge({
-    operationId: compactionCallSignalId(params.runId),
+    operationId: mintCompactionCallSignalId(params.runId),
     state: "running",
     ...(key ? { sessionKey: key } : {}),
     runId: params.runId,
@@ -50,8 +74,8 @@ export function closeCompactionCallSignalIfOpen(params: {
   aborted: boolean;
 }): boolean {
   const key = params.sessionKey?.trim();
-  const operationId = compactionCallSignalId(params.runId);
-  if (!key || readCompactingEpisodeId(key) !== operationId) {
+  const operationId = readCompactionCallSignalEpisodeId({ sessionKey: key, runId: params.runId });
+  if (!key || operationId === undefined) {
     return false;
   }
   recordCompactionEdge({

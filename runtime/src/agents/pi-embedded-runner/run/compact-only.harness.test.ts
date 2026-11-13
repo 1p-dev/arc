@@ -48,6 +48,8 @@ const { getDefaultConfig, writePromptConfig } = await import("../../prompt-confi
 const { LEAN_TOOL_KERNEL } = await import("../../tools/policy/lean-tool-kernel.js");
 const { PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER } = await import("../../compaction-prompt.js");
 const { readSystemEntryType } = await import("../../../sessions/system-entry-reader.js");
+const { subscribeDomainEvents } = await import("../../../infra/domain-events/bus.js");
+const { readCompactionStatusEdge } = await import("../../compaction-status.js");
 
 const AGENT_ID = "dev";
 const MODEL = "chat-128k";
@@ -108,6 +110,8 @@ describe("a run that only compacts", () => {
   let linesBefore: TranscriptLine[];
   let linesAfter: TranscriptLine[];
   let outcome: Awaited<ReturnType<typeof requestSessionCompaction>>;
+  /** The chat's start and end of the compaction, as its clients hear them. */
+  const announced: Array<{ type: string; episodeId: unknown }> = [];
   const secondTurnDelivery = deliverySpies();
 
   beforeAll(async () => {
@@ -169,10 +173,19 @@ describe("a run that only compacts", () => {
     }
 
     const requestsBefore = sentBodies().length;
-    outcome = await requestSessionCompaction(
-      { sessionKey: SESSION_KEY, sessionId: SESSION_ID, source: "user" },
-      liveSessionCompactionDeps({}),
-    );
+    const stopListening = subscribeDomainEvents((event) => {
+      if (event.type === "chat.compaction.start" || event.type === "chat.compaction.end") {
+        announced.push({ type: event.type, episodeId: (event.payload as { episodeId?: unknown }).episodeId });
+      }
+    });
+    try {
+      outcome = await requestSessionCompaction(
+        { sessionKey: SESSION_KEY, sessionId: SESSION_ID, source: "user" },
+        liveSessionCompactionDeps({}),
+      );
+    } finally {
+      stopListening();
+    }
     const compactionRequests = sentBodies().slice(requestsBefore);
     expect(compactionRequests).toHaveLength(1);
     compactionRequest = compactionRequests[0]!;
@@ -238,6 +251,21 @@ describe("a run that only compacts", () => {
       expect(readSystemEntryType(line.message)).toBe("compaction");
     }
     expect(added.filter((line) => line.type !== "message" && line.type !== "compaction")).toEqual([]);
+  });
+
+  it("is one episode: the id the chat's start names is its end's and every entry's", () => {
+    expect(outcome).toMatchObject({ status: "compacted" });
+    const episodeId = "episodeId" in outcome ? outcome.episodeId : undefined;
+    expect(announced).toEqual([
+      { type: "chat.compaction.start", episodeId },
+      { type: "chat.compaction.end", episodeId },
+    ]);
+    const operationIds = linesAfter.slice(linesBefore.length).flatMap((line) => {
+      const edge = readCompactionStatusEdge(line.message);
+      return edge ? [edge.operationId] : [];
+    });
+    expect(operationIds.length).toBeGreaterThan(0);
+    expect(new Set(operationIds)).toEqual(new Set([episodeId]));
   });
 
   it("sends nothing to any channel: no delivery callback of the turn it repeats fires", () => {

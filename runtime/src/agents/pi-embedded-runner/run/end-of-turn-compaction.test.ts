@@ -1,10 +1,21 @@
-import { describe, expect, it, vi } from "vitest";
-import type { SessionCompactionDeps, SessionCompactionRequest } from "../../compaction-request.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readCompactingEpisodeId, resetCompactingSessionsForTest } from "../../../gateway/session-activity.js";
+import { subscribeDomainEvents } from "../../../infra/domain-events/bus.js";
+import { resetCompactionActivityForTest } from "../../compaction-activity.js";
+import {
+  requestSessionCompaction,
+  type SessionCompactionDeps,
+  type SessionCompactionRequest,
+} from "../../compaction-request.js";
+import { latchCompactionRequest, releaseCompactionRequest } from "../../compaction-service.js";
+import type { CompactOnlyOutcome } from "./compact-only.js";
+import { openCompactionCallSignal } from "./compaction-call-signal.js";
 import {
   queueEndOfTurnCompaction,
   type EndOfTurnCompactionDeps,
   type EndOfTurnCompactionParams,
 } from "./end-of-turn-compaction.js";
+import type { SessionLastTurn } from "./session-last-turn.js";
 
 // The trigger crossed on a turn's last reply: a run that only compacts, asked
 // of the compaction service as the turn's run ends
@@ -136,5 +147,84 @@ describe("queueEndOfTurnCompaction", () => {
     deps.request.mockRejectedValueOnce(new Error("lane withdrawn"));
 
     await expect(queueEndOfTurnCompaction(params, deps)).resolves.toBeUndefined();
+  });
+});
+
+describe("a compaction queued after the turn is one episode, under one id", () => {
+  // The chat names the compaction's card by the id its chat.compaction.start
+  // carries. The run that only compacts, and the separate compactor after it,
+  // are handed that id and write every entry under it (the run's own call
+  // joins the latched episode: run/compaction-call-signal.ts).
+  const lastTurn = {
+    sessionId: "session-1",
+    sessionKey: params.sessionKey,
+    agentId: "main",
+    sessionFile: "/state/session-1.jsonl",
+    workspaceDir: "/workspace",
+    agentDir: "/state/agent",
+    provider: "anthropic",
+    model: "claude-test",
+  } satisfies SessionLastTurn;
+
+  let announced: Array<{ type: string; episodeId: unknown }> = [];
+  let stop: () => void = () => undefined;
+  /** What the run that only compacts was handed, and the episode the session was compacting under once its call started. */
+  let compactOnly: Array<{ episodeId: string; latched: string | undefined }> = [];
+
+  beforeEach(() => {
+    resetCompactingSessionsForTest();
+    resetCompactionActivityForTest();
+    announced = [];
+    compactOnly = [];
+    stop = subscribeDomainEvents((event) => {
+      if (event.type === "chat.compaction.start" || event.type === "chat.compaction.end") {
+        announced.push({ type: event.type, episodeId: (event.payload as { episodeId?: unknown }).episodeId });
+      }
+    });
+  });
+
+  afterEach(() => stop());
+
+  /** The live service and latch, with a run that only compacts which makes its call as an attempt does. */
+  function liveDeps(outcome: CompactOnlyOutcome) {
+    const deps = {
+      request: requestSessionCompaction,
+      sessionDeps: (own: Pick<SessionCompactionDeps, "fallback" | "onCompacted">): SessionCompactionDeps => ({
+        ...liveSide,
+        readLastTurn: () => lastTurn,
+        latchRequest: (sessionKey, origin) => latchCompactionRequest({ sessionKey, origin }),
+        releaseRequest: releaseCompactionRequest,
+        runCompactOnly: async ({ episodeId }) => {
+          openCompactionCallSignal({ sessionKey: params.sessionKey, runId: `compact-${episodeId}` });
+          compactOnly.push({ episodeId, latched: readCompactingEpisodeId(params.sessionKey) });
+          return outcome;
+        },
+        ...own,
+      }),
+      compact: vi.fn(async (_compactor: { operationId?: string }) => ({ ok: true, compacted: true })),
+      countCompaction: vi.fn(async () => undefined),
+    } satisfies EndOfTurnCompactionDeps;
+    return deps;
+  }
+
+  it("names the run that only compacts by the id its start carries", async () => {
+    await queueEndOfTurnCompaction(params, liveDeps({ compacted: true }));
+
+    const [start] = announced;
+    expect(start?.type).toBe("chat.compaction.start");
+    expect(announced).toEqual([start, { type: "chat.compaction.end", episodeId: start?.episodeId }]);
+    expect(compactOnly).toEqual([{ episodeId: start?.episodeId, latched: start?.episodeId }]);
+  });
+
+  it("hands the separate compactor the same id when the run made no compaction", async () => {
+    const deps = liveDeps({ compacted: false, reason: "call_not_made" });
+
+    await queueEndOfTurnCompaction(params, deps);
+
+    const [start] = announced;
+    expect(announced).toEqual([start, { type: "chat.compaction.end", episodeId: start?.episodeId }]);
+    expect(compactOnly.map((run) => run.episodeId)).toEqual([start?.episodeId]);
+    expect(deps.compact).toHaveBeenCalledOnce();
+    expect(deps.compact.mock.calls[0]?.[0].operationId).toBe(start?.episodeId);
   });
 });

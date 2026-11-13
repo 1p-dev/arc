@@ -47,6 +47,13 @@ export interface SessionActivity {
    */
   compacting: boolean;
   /**
+   * The episode compacting the session, while `compacting` and it has one:
+   * the id `chat.compaction.start` named and its `chat.compaction.end` will
+   * name, and the `operationId` of its status entries. A page that opens or
+   * reloads mid-compaction names its card by it.
+   */
+  compactionEpisodeId?: string;
+  /**
    * The running turn has made no progress for the stuck threshold (#778):
    * `noticeAt` is when the heartbeat said so, `lastProgressAt` the last event
    * the run produced. Carried alongside `state`, like `compacting`, and only on
@@ -337,6 +344,10 @@ function baseActivity(
 
 export function resolveSessionActivity(params: ResolveSessionActivityParams): SessionActivity {
   const compacting = params.compacting ?? isSessionCompacting(params.sessionKey);
+  // The episode's id beside the flag, so a page that opens mid-compaction can
+  // name the card the episode's end will close.
+  const compactionEpisodeId = compacting ? readCompactingEpisodeId(params.sessionKey, params.now) : undefined;
+  const compaction = { compacting, ...(compactionEpisodeId ? { compactionEpisodeId } : {}) };
   const activeRunId = asString(params.activeRunId);
   const queuedRunPending = params.queuedRunPending === true;
   const autoContinuationPending = params.autoContinuationPending ?? null;
@@ -347,7 +358,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "running",
       active: true,
-      compacting,
+      ...compaction,
       ...(params.stuck ? { stuck: params.stuck } : {}),
       awaitingUser: false,
       source: "active_run",
@@ -361,7 +372,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "queued",
       active: true,
-      compacting,
+      ...compaction,
       awaitingUser: false,
       source: "queue",
       queuedRunPending: true,
@@ -381,7 +392,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "queued",
       active: true,
-      compacting,
+      ...compaction,
       awaitingUser: false,
       source: "queue",
       queuedRunPending: true,
@@ -394,7 +405,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "tool_continuation",
       active: true,
-      compacting,
+      ...compaction,
       awaitingUser: false,
       source: "auto_continuation",
       autoContinuationPending,
@@ -407,7 +418,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "waiting_for_user",
       active: false,
-      compacting,
+      ...compaction,
       awaitingUser: true,
       source: "user_prompt",
       prompt,
@@ -420,7 +431,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "failed",
       active: false,
-      compacting,
+      ...compaction,
       awaitingUser: false,
       source: "session_status",
     };
@@ -430,7 +441,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "stopped",
       active: false,
-      compacting,
+      ...compaction,
       awaitingUser: false,
       source: "session_status",
     };
@@ -440,7 +451,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
     ...base,
     state: "idle",
     active: false,
-    compacting,
+    ...compaction,
     awaitingUser: false,
     source: "idle",
   };

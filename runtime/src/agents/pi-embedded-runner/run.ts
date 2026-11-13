@@ -121,7 +121,7 @@ import { resolveModelAsync } from "./model.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
 import { storeCompactOnlyCheckpoint } from "./run/compact-only-store.js";
 import { decideCompactOnlyRoute, type CompactOnlyOutcome } from "./run/compact-only.js";
-import { closeCompactionCallSignalIfOpen } from "./run/compaction-call-signal.js";
+import { closeCompactionCallSignalIfOpen, readCompactionCallSignalEpisodeId } from "./run/compaction-call-signal.js";
 import { isEndOfTurnTrigger } from "./run/compaction-trigger.js";
 import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
@@ -2068,7 +2068,12 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     // notified even on overflow-recovery compactions.
                     const overflowEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
                     const overflowHookRunner = overflowEngineOwnsCompaction ? hookRunner : null;
-                    const overflowCompactionOperationId = `${params.runId}:${overflowDiagId}`;
+                    // The episode the attempt's compaction call opened, when it made
+                    // one: this compaction is that call's, and one id names it to the
+                    // chat and on every entry (run/compaction-call-signal.ts).
+                    const overflowCompactionOperationId =
+                      readCompactionCallSignalEpisodeId({ sessionKey: params.sessionKey, runId: params.runId }) ??
+                      `${params.runId}:${overflowDiagId}`;
                     let durableOverflowCompactionStarted = false;
                     // Named on the live push, so the listeners do not walk the
                     // session index to find the session from the file path.
@@ -2141,6 +2146,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                           ownerNumbers: params.ownerNumbers,
                         }),
                         runId: params.runId,
+                        operationId: overflowCompactionOperationId,
                         trigger: "overflow",
                         ...(observedOverflowTokens !== undefined ? { currentTokenCount: observedOverflowTokens } : {}),
                         diagId: overflowDiagId,
@@ -2682,6 +2688,13 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   // seam or, crossed on the last reply, as the turn ends.
                   const forcedCompaction = request.cause === "output_allowance_exhausted" || askedFor;
                   const localCompactionDiagId = createCompactionDiagId();
+                  // The episode the attempt's compaction call opened, when it made
+                  // one: this compaction is that call's, so the run's edges and the
+                  // compactor under it write under the id the chat was told
+                  // (run/compaction-call-signal.ts).
+                  const localCompactionOperationId =
+                    readCompactionCallSignalEpisodeId({ sessionKey: params.sessionKey, runId: params.runId }) ??
+                    `${params.runId}:${localCompactionDiagId}`;
                   const localRuntimeContext = {
                     ...buildEmbeddedCompactionRuntimeContext({
                       sessionKey: params.sessionKey,
@@ -2709,6 +2722,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     }),
                     runId: params.runId,
                     diagId: localCompactionDiagId,
+                    operationId: localCompactionOperationId,
                     trigger: "local_player_one",
                     mechanism: request.mechanism,
                     // Recorded on the episode's `requested` entry (compaction-status.ts):
@@ -2737,7 +2751,6 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       `observedContext=${request.measuredPromptTokens ?? "provider_output_floor"}`,
                   );
                   const localEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
-                  const localCompactionOperationId = `${params.runId}:${localCompactionDiagId}`;
                   let durableLocalCompactionStarted = false;
                   // Named on the live push, so the listeners do not walk the
                   // session index to find the session from the file path.

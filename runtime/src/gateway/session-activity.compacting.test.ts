@@ -75,6 +75,25 @@ describe("in-flight compaction registry", () => {
     expect(running.compacting).toBe(true);
   });
 
+  it("names the episode in flight beside the flag, whatever the state, so a page opened mid-compaction can name its card", () => {
+    markSessionCompacting(KEY, true, Date.now(), "run-1:cache-call-abc");
+    for (const activity of [
+      resolveSessionActivity({ sessionKey: KEY }),
+      resolveSessionActivity({ sessionKey: KEY, activeRunId: "run-1" }),
+      resolveSessionActivity({ sessionKey: KEY, queuedRunPending: true }),
+      resolveSessionActivity({ sessionKey: KEY, status: "done" }),
+    ]) {
+      expect(activity).toMatchObject({ compacting: true, compactionEpisodeId: "run-1:cache-call-abc" });
+    }
+
+    markSessionCompacting(KEY, false, Date.now(), "run-1:cache-call-abc");
+    expect(resolveSessionActivity({ sessionKey: KEY })).not.toHaveProperty("compactionEpisodeId");
+    // An episode marked without an id is compacting with nothing to name.
+    markSessionCompacting(KEY, true);
+    expect(resolveSessionActivity({ sessionKey: KEY })).not.toHaveProperty("compactionEpisodeId");
+    expect(resolveSessionActivity({ sessionKey: KEY, compacting: false })).not.toHaveProperty("compactionEpisodeId");
+  });
+
   it("reports compacting false for an untouched session", () => {
     expect(resolveSessionActivity({ sessionKey: "agent:main:aa:other" }).compacting).toBe(false);
   });

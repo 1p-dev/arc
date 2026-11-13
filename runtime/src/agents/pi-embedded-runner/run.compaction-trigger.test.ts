@@ -1,6 +1,7 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DomainEvent } from "../../infra/domain-events/types.js";
 import type { PlayerOneCompactionRequest } from "../compaction-scheduler.js";
-import { makeAttemptResult, makeCompactionSuccess } from "./run.overflow-compaction.fixture.js";
+import { makeAttemptResult, makeCompactionSuccess, makeOverflowError } from "./run.overflow-compaction.fixture.js";
 import {
   loadRunOverflowCompactionHarness,
   mockedCompactDirect,
@@ -8,6 +9,7 @@ import {
   mockedRunEmbeddedAttempt,
   overflowBaseRunParams as baseParams,
 } from "./run.overflow-compaction.harness.js";
+import type { EmbeddedRunAttemptResult } from "./run/types.js";
 
 // The session's trigger at a measured percentage
 // (private-repo/1p/plans/session-compaction-strategies/sections/03-the-trigger.md#where-it-compacts):
@@ -268,5 +270,121 @@ describe("a compaction asked of a running turn is never lost", () => {
       expect.objectContaining({ runtimeContext: expect.objectContaining({ requestSource: "user" }) }),
     );
     expect(queueEndOfTurnCompaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("a compaction in a turn is one episode, under one id", () => {
+  // The chat names a compaction's card by the episode id its
+  // chat.compaction.start carries, and the transcript's status entries by
+  // their operationId. When the attempt's compaction call opened the episode
+  // (run/compaction-call-signal.ts), the run's own edges and the compactor
+  // under it write under the call's id, so the chat draws one card.
+  const askedRequest = (cause: "user_requested" | "agent_requested"): PlayerOneCompactionRequest => ({
+    ...triggerRequest,
+    cause,
+  });
+
+  let callSignal: typeof import("./run/compaction-call-signal.js");
+  let sessionActivity: typeof import("../../gateway/session-activity.js");
+  let resetAnnounced: () => void;
+  let subscribe: typeof import("../../infra/domain-events/bus.js").subscribeDomainEvents;
+  let announced: DomainEvent[] = [];
+  let stop: () => void = () => undefined;
+  /** For each compaction the run made: the id it was handed, and the episode the session was compacting under. */
+  let compactor: Array<{ operationId: unknown; latched: string | undefined }> = [];
+
+  beforeAll(async () => {
+    ({ runEmbeddedPiAgent } = await loadRunOverflowCompactionHarness());
+    // The run's own copies, loaded after the harness reset the module registry.
+    callSignal = await import("./run/compaction-call-signal.js");
+    sessionActivity = await import("../../gateway/session-activity.js");
+    resetAnnounced = (await import("../compaction-activity.js")).resetCompactionActivityForTest;
+    subscribe = (await import("../../infra/domain-events/bus.js")).subscribeDomainEvents;
+  });
+
+  beforeEach(() => {
+    mockedRunEmbeddedAttempt.mockReset();
+    mockedCompactDirect.mockReset();
+    mockedContextEngine.info.ownsCompaction = false;
+    queueEndOfTurnCompaction.mockClear();
+    sessionActivity.resetCompactingSessionsForTest();
+    resetAnnounced();
+    announced = [];
+    compactor = [];
+    stop = subscribe((event) => {
+      if (event.type === "chat.compaction.start" || event.type === "chat.compaction.end") {
+        announced.push(event);
+      }
+    });
+    mockedCompactDirect.mockImplementation(async (params) => {
+      compactor.push({
+        operationId: (params as { runtimeContext?: { operationId?: unknown } }).runtimeContext?.operationId,
+        latched: sessionActivity.readCompactingEpisodeId(baseParams.sessionKey),
+      });
+      return makeCompactionSuccess({ summary: checkpoint.summary });
+    });
+  });
+
+  afterEach(() => stop());
+
+  /** An attempt that makes the compaction call, as attempt.ts does, then returns. */
+  function callingAttempt(result: Partial<EmbeddedRunAttemptResult>) {
+    return async (params: unknown) => {
+      const { sessionKey, runId } = params as { sessionKey?: string; runId: string };
+      callSignal.openCompactionCallSignal({ sessionKey, runId });
+      return makeAttemptResult(result);
+    };
+  }
+
+  function episodeIds(type: "chat.compaction.start" | "chat.compaction.end"): unknown[] {
+    return announced
+      .filter((event) => event.type === type)
+      .map((event) => (event.payload as { episodeId?: unknown }).episodeId);
+  }
+
+  /** One start and one end, under the id the compactor was handed and the session was compacting under. */
+  function expectOneEpisode(): string {
+    const [episodeId] = episodeIds("chat.compaction.start");
+    expect(episodeIds("chat.compaction.start")).toEqual([episodeId]);
+    expect(episodeIds("chat.compaction.end")).toEqual([episodeId]);
+    expect(compactor).toEqual([{ operationId: episodeId, latched: episodeId }]);
+    return String(episodeId);
+  }
+
+  it.each([
+    [
+      "the session's trigger, mid-turn",
+      {
+        assistantTexts: [],
+        playerOneCompactionRequest: triggerRequest,
+        playerOneCompactionPaused: true,
+        compactionCacheCallCheckpoint: checkpoint,
+      },
+    ],
+    [
+      "a Compact now that joined the turn",
+      { playerOneCompactionRequest: askedRequest("user_requested"), compactionCacheCallCheckpoint: checkpoint },
+    ],
+    [
+      "the agent's request",
+      { playerOneCompactionRequest: askedRequest("agent_requested"), compactionCacheCallCheckpoint: checkpoint },
+    ],
+    ["an overflow after the call", { promptError: makeOverflowError(), compactionCacheCallCheckpoint: checkpoint }],
+  ] as const)("at its seam for %s, the call's id names the start and every entry", async (_path, result) => {
+    mockedRunEmbeddedAttempt
+      .mockImplementationOnce(callingAttempt(result as Partial<EmbeddedRunAttemptResult>))
+      .mockResolvedValueOnce(makeAttemptResult({ assistantTexts: ["Carried on."] }));
+
+    await runEmbeddedPiAgent(baseParams);
+
+    expect(expectOneEpisode()).toMatch(/^run-1:cache-call-/);
+  });
+
+  it("with no call made, the run's own id names the start and every entry", async () => {
+    queuePausedThenFinished();
+
+    await runEmbeddedPiAgent(baseParams);
+
+    expect(expectOneEpisode()).toMatch(/^run-1:/);
   });
 });
