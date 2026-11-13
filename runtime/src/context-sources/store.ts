@@ -765,6 +765,24 @@ export function countFoldSourceProjectLinks(sourceId: string): number {
  * description and config discovery gave it.
  */
 export function demoteManualFoldSource(sourceIdValue: string): boolean {
+  return releaseManualFoldSource(sourceIdValue, "demote");
+}
+
+/** The ids discovery gives the rows it writes (`syncSources`). */
+const DISCOVERED_ID_PREFIX = "fold:";
+
+/**
+ * Delete a source somebody added or made their own. A row discovery found
+ * goes back to discovery, as `demoteManualFoldSource` leaves it. A row nobody
+ * discovered is removed: kept, it would go on holding the project's identity,
+ * and the identity index would refuse the discovered row once the endpoint
+ * lists that project.
+ */
+export function deleteManualFoldSource(sourceIdValue: string): boolean {
+  return releaseManualFoldSource(sourceIdValue, "delete");
+}
+
+function releaseManualFoldSource(sourceIdValue: string, mode: "demote" | "delete"): boolean {
   const sourceId = sourceIdValue.trim();
   if (!sourceId) {
     throw new Error("fold_source_id_required");
@@ -781,7 +799,9 @@ export function demoteManualFoldSource(sourceIdValue: string): boolean {
       throw new Error("fold_source_in_use");
     }
     const discovered = readDiscoveredRow(rowToFoldSource(row).config);
-    if (discovered) {
+    if (mode === "delete" && !discovered && !sourceId.startsWith(DISCOVERED_ID_PREFIX)) {
+      db.prepare("DELETE FROM fold_sources WHERE id = ?").run(sourceId);
+    } else if (discovered) {
       db.prepare(
         `UPDATE fold_sources
             SET is_manual = 0, name = ?, description = ?, config_json = ?, updated_at = ?
@@ -805,11 +825,6 @@ export function demoteManualFoldSource(sourceIdValue: string): boolean {
     db.exec("ROLLBACK");
     throw error;
   }
-}
-
-/** Manual-registry delete is a safe demotion; raw catalogue deletion is internal. */
-export function deleteManualFoldSource(sourceId: string): boolean {
-  return demoteManualFoldSource(sourceId);
 }
 
 export function deleteFoldSource(id: string): void {

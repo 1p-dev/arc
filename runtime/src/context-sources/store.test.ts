@@ -232,14 +232,25 @@ describe("1p.db Fold-source store", () => {
       config: discoveredConfig,
     });
 
-    // A source nobody discovered keeps its own name: there is nothing to restore.
+    // A source nobody discovered has nothing to go back to, so it goes, and its
+    // project's identity is free for discovery to write when the endpoint lists it.
     const opaque = createManualFoldSource({
       name: "Added by hand",
       endpointUrl: "https://other-fold.example.test",
       foldProjectId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
     });
     expect(deleteManualFoldSource(opaque.id)).toBe(true);
-    expect(getFoldSource(opaque.id)).toMatchObject({ name: "Added by hand", isManual: false });
+    expect(getFoldSource(opaque.id)).toBeNull();
+    upsertFoldSource({
+      id: "fold:found-later",
+      name: "Found later",
+      config: {
+        slug: "found-later",
+        projectId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        url: "https://other-fold.example.test",
+      },
+    });
+    expect(getFoldSource("fold:found-later")).toMatchObject({ name: "Found later", isManual: false });
   });
 
   describe("discovery's sync and the rows somebody made their own", () => {

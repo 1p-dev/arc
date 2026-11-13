@@ -31,6 +31,7 @@ import {
 import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
 import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   listInheritedKnowledge,
@@ -65,6 +66,8 @@ import {
   type ProjectFoldSource,
   upsertFoldSource,
 } from "./store.js";
+
+const log = createSubsystemLogger("context-sources");
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1089,26 +1092,36 @@ async function readEndpointProjects(
       if (!options.upsert) {
         continue;
       }
-      upsertSource({
-        id: `fold:${p.slug}`,
-        type: "fold",
-        name: p.name,
-        description: p.description ?? null,
-        config: {
-          slug: p.slug,
-          projectId: p.id,
-          provider: p.provider,
-          rootPath: p.root_path,
-          // Named fields only: nothing else Fold answers with is stored, so a
-          // credential in its answer could never land here.
-          ...(p.remote_owner ? { remoteOwner: p.remote_owner } : {}),
-          ...(p.remote_repo ? { remoteRepo: p.remote_repo } : {}),
-          ...(p.remote_branch ? { remoteBranch: p.remote_branch } : {}),
-          url: endpoint.url,
-          tokenVar: endpoint.tokenVar,
-        },
-      });
-      synced++;
+      try {
+        upsertSource({
+          id: `fold:${p.slug}`,
+          type: "fold",
+          name: p.name,
+          description: p.description ?? null,
+          config: {
+            slug: p.slug,
+            projectId: p.id,
+            provider: p.provider,
+            rootPath: p.root_path,
+            // Named fields only: nothing else Fold answers with is stored, so a
+            // credential in its answer could never land here.
+            ...(p.remote_owner ? { remoteOwner: p.remote_owner } : {}),
+            ...(p.remote_repo ? { remoteRepo: p.remote_repo } : {}),
+            ...(p.remote_branch ? { remoteBranch: p.remote_branch } : {}),
+            url: endpoint.url,
+            tokenVar: endpoint.tokenVar,
+          },
+        });
+        synced++;
+      } catch (error) {
+        // One project that cannot be written (another row already holds its
+        // identity, as after a slug change) is skipped. The endpoint did
+        // answer, and the project stays in the reading, so the rest of the
+        // list is still written and no row is judged on half a reading.
+        log.warn(
+          `sync skipped Fold project ${p.slug || p.id} on ${endpointKey}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
     return { synced, reading: { endpointKey, answered: true, projectIds, projectSlugs } };
   } catch (error) {

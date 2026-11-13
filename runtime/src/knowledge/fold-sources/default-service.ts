@@ -143,8 +143,14 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     },
 
     async deleteManualSource(id) {
-      const { deleteManualFoldSource } = await import("../../context-sources/store.js");
+      const { deleteManualFoldSource, getFoldSource } = await import("../../context-sources/store.js");
       deleteManualFoldSource(id);
+      if (!getFoldSource(id)) {
+        // A source nobody discovered is removed outright, and a pass-on or
+        // inherited-access setting goes with the source it was for.
+        const { deleteKnowledgeSettingsForItem } = await import("../../projects/knowledge-settings.js");
+        deleteKnowledgeSettingsForItem("source", id);
+      }
     },
 
     async isResourceDerivedSource(sourceId) {
