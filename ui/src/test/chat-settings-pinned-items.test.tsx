@@ -1,11 +1,12 @@
 /** @vitest-environment jsdom */
 
-// The chat settings modal's Pinned items tab (private-repo/1p/plans/session-compaction-strategies/sections/
-// 08-the-session-modal.md; the pins plan, private-repo/1p/plans/compaction/sections/12-pins.md): the chat's pinned
-// files and texts in the order the model reads them, with each one's size and the total, then its skills and tools;
-// adding a file (picked from the workspace or typed) or a text, and removing any item, through the gateway's
-// `pins.*` methods; a read-only chat sees the list and changes nothing. The words and the answers' parsing have
-// their own file (chat-settings-pinned-words.test.ts).
+// The chat settings modal's Pinned items section (private-repo/1p/plans/session-compaction-strategies/sections/
+// 08-the-session-modal.md; the pins plan, private-repo/1p/plans/compaction/sections/12-pins.md), two pages (Frank,
+// 2026-11-13: "pinned is split into what's pinned, and adding new pins"): Pinned, the chat's pinned files and texts in
+// the order the model reads them, with each one's size and the total, then its skills and tools, each removable; and
+// Add, a file (picked from the workspace or typed) or a text, through the gateway's `pins.*` methods. A read-only chat
+// sees the list and changes nothing, and has no Add. The words and the answers' parsing have their own file
+// (chat-settings-pinned-words.test.ts).
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,8 +16,9 @@ const KEY = "agent:main:thread-1";
 const fake = vi.hoisted(() => ({ gateway: { status: "connected", request: vi.fn() } }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => fake.gateway }));
 
-import PinnedItemsTab from "@/components/chat-settings/pinned/PinnedItemsTab";
-import { CHAT_SETTINGS_TABS } from "@/components/chat-settings/tabs";
+import AddPinnedItemPage from "@/components/chat-settings/pinned/AddPinnedItemPage";
+import PinnedItemsPage from "@/components/chat-settings/pinned/PinnedItemsPage";
+import { CHAT_SETTINGS_AREAS } from "@/components/chat-settings/tabs";
 
 type Row = { id: string; kind: string; value: string; bytes?: number; pinnedBy: unknown; pinnedAt: string | null; unreadable?: string };
 
@@ -78,9 +80,17 @@ afterEach(() => {
   cleanup();
 });
 
+/** Pinned items › Pinned: the list. */
 async function renderTab(readOnly = false) {
-  const view = render(<PinnedItemsTab sessionKey={KEY} readOnly={readOnly} />);
+  const view = render(<PinnedItemsPage sessionKey={KEY} readOnly={readOnly} />);
   await screen.findByRole("heading", { name: "Files and texts" });
+  return view;
+}
+
+/** Pinned items › Add. */
+async function renderAdd() {
+  const view = render(<AddPinnedItemPage sessionKey={KEY} readOnly={false} />);
+  await screen.findByRole("heading", { name: "Add an item" });
   return view;
 }
 
@@ -88,20 +98,35 @@ const section = (name: string) => screen.getByRole("heading", { name }).closest(
 const rowValues = (name: string) =>
   Array.from(section(name).querySelectorAll<HTMLElement>("[data-pinned-item]")).map((row) => row.dataset.pinnedItem);
 
-describe("the tab's place in the modal", () => {
-  it("is the entry after Compaction, labelled Pinned items and never the bare word that pins a chat to the sidebar", () => {
-    const tab = CHAT_SETTINGS_TABS.find((entry) => entry.id === "pinned-items");
-    expect(tab?.label).toBe("Pinned items");
-    expect(CHAT_SETTINGS_TABS.map((entry) => entry.id)).toEqual(["compaction", "pinned-items"]);
-    expect(tab?.appliesTo({ sessionKey: KEY, readOnly: true })).toBe(true);
+describe("the section's place in the modal", () => {
+  it("is This chat's section after Compaction, titled Pinned items, with Pinned and Add, and never the bare word that pins a chat to the sidebar", () => {
+    const thisChat = CHAT_SETTINGS_AREAS.find((area) => area.id === "chat");
+    expect(thisChat?.sections.map((entry) => entry.id)).toEqual(["compaction", "pinned"]);
+    const pinned = thisChat?.sections.find((entry) => entry.id === "pinned");
+    expect(pinned?.label).toBe("Pinned items");
+    expect(pinned?.pages.map((page) => [page.id, page.label])).toEqual([["items", "Pinned"], ["add", "Add"]]);
+    // A link from when it was a tab still opens it.
+    expect(pinned?.formerIds).toEqual(["pinned-items"]);
+    // A read-only chat lists and changes nothing: it has no Add.
+    expect(pinned?.pages.map((page) => page.appliesTo({ sessionKey: KEY, readOnly: true }))).toEqual([true, false]);
   });
 
-  it("says nowhere on the tab the bare word Pin or Pins", async () => {
-    await renderTab();
-    const words = document.body.textContent ?? "";
-    expect(words).not.toMatch(/\bpins?\b/i);
-    const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent ?? "");
-    for (const name of names) expect(name).not.toMatch(/\bpins?\b/i);
+  it("says nowhere on either page the bare word Pin or Pins", async () => {
+    for (const [Page, heading] of [
+      [PinnedItemsPage, "Files and texts"],
+      [AddPinnedItemPage, "Add an item"],
+    ] as const) {
+      const view = render(<Page sessionKey={KEY} readOnly={false} />);
+      // The page once its list is in: the intro, the total and the page's own heading.
+      await screen.findByRole("heading", { name: heading });
+      expect(screen.getByText("Pinned items reach the model at the start of the chat and again after every compaction.")).toBeInTheDocument();
+      expect(document.querySelector("[data-pinned-total]")).not.toBeNull();
+      const words = document.body.textContent ?? "";
+      expect(words).not.toMatch(/\bpins?\b/i);
+      const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent ?? "");
+      for (const name of names) expect(name).not.toMatch(/\bpins?\b/i);
+      view.unmount();
+    }
   });
 });
 
@@ -142,28 +167,44 @@ describe("the list", () => {
   it("says when nothing is pinned, and leaves out the skills and tools when there are none", async () => {
     rows = [];
     await renderTab();
-    expect(screen.getByText(/Nothing is pinned to this chat yet\. Add a file or a text below/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing is pinned to this chat yet\. Add a file or a text under Add/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Skills and tools" })).toBeNull();
     expect(document.querySelector("[data-pinned-total]")?.textContent).toBe("Total 0 B of 150 KB");
   });
 
-  it("a read-only chat shows the same list, with no way to add or remove", async () => {
+  it("a read-only chat shows the same list, with no way to remove", async () => {
     await renderTab(true);
     expect(rowValues("Files and texts")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Add an item" })).toBeNull();
   });
 
+  it("shows a file added on the Add page when it is opened again, last of the files and texts", async () => {
+    await renderAdd();
+    fireEvent.change(screen.getByRole("combobox", { name: "File path" }), { target: { value: "docs/glossary.md" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add file" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "pins.add")).toBe(true));
+    cleanup();
+
+    // Pages share no state: the list reads the chat's items again as it opens.
+    await renderTab();
+    expect(rowValues("Files and texts").at(-1)).toBe("file:new5");
+  });
+
   it("a chat the runtime holds no record of yet says it must start first", async () => {
     listAnswer = () => ({ ok: false, code: "unknown_session", message: "No session has that key." });
-    render(<PinnedItemsTab sessionKey={KEY} readOnly={false} />);
+    render(<PinnedItemsPage sessionKey={KEY} readOnly={false} />);
     expect(await screen.findByText("Nothing can be pinned to this chat until it has started. Send it a message first.")).toBeInTheDocument();
+    cleanup();
+    render(<AddPinnedItemPage sessionKey={KEY} readOnly={false} />);
+    expect(await screen.findByText("Nothing can be pinned to this chat until it has started. Send it a message first.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Add an item" })).toBeNull();
   });
 
   it("a read that fails says so and tries again on request", async () => {
     let failing = true;
     listAnswer = () => (failing ? "not an answer" : { ok: true, ...state(), ...place });
-    render(<PinnedItemsTab sessionKey={KEY} readOnly={false} />);
+    render(<PinnedItemsPage sessionKey={KEY} readOnly={false} />);
     expect(await screen.findByText("The pinned items could not be loaded")).toBeInTheDocument();
     failing = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -173,7 +214,7 @@ describe("the list", () => {
 
 describe("adding", () => {
   it("offers the workspace's files by name, relative to the chat's folder, and adds the one taken", async () => {
-    await renderTab();
+    await renderAdd();
     const field = screen.getByRole("combobox", { name: "File path" });
     fireEvent.focus(field);
     fireEvent.change(field, { target: { value: "notes/sty" } });
@@ -194,23 +235,20 @@ describe("adding", () => {
     expect(calls.some((call) => call.method === "pins.add")).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Add file" }));
-    await waitFor(() => expect(rowValues("Files and texts")).toHaveLength(4));
-    expect(calls.find((call) => call.method === "pins.add")?.params).toEqual({
+    await waitFor(() => expect(calls.find((call) => call.method === "pins.add")?.params).toEqual({
       sessionKey: KEY,
       kind: "file",
       value: "notes/style-guide.md",
-    });
-    // The new file is last of the files and texts: the order the model reads them.
-    expect(rowValues("Files and texts").at(-1)).toBe("file:new5");
-    expect(document.querySelector("[data-pinned-status]")?.textContent).toBe(
+    }));
+    await waitFor(() => expect(document.querySelector("[data-pinned-status]")?.textContent).toBe(
       "Added. The agent gets it in full at its next turn, and again after every compaction.",
-    );
+    ));
     expect(field).toHaveValue("");
     expect(document.querySelector("[data-pinned-total]")?.textContent).toBe("Total 15.5 KB of 150 KB");
   });
 
   it("Enter with no file taken adds the path as typed", async () => {
-    await renderTab();
+    await renderAdd();
     const field = screen.getByRole("combobox", { name: "File path" });
     fireEvent.change(field, { target: { value: "docs/glossary.md" } });
     fireEvent.keyDown(field, { key: "Enter" });
@@ -219,17 +257,17 @@ describe("adding", () => {
 
   it("a refusal is said under the field in the runtime's words, and what was typed stays", async () => {
     addAnswer = () => ({ ok: false, code: "refused", message: '"../secret.md" has an empty, "." or ".." segment.' });
-    await renderTab();
+    await renderAdd();
     const field = screen.getByRole("combobox", { name: "File path" });
     fireEvent.change(field, { target: { value: "../secret.md" } });
     fireEvent.click(screen.getByRole("button", { name: "Add file" }));
     expect(await screen.findByRole("alert")).toHaveTextContent('"../secret.md" has an empty, "." or ".." segment.');
     expect(field).toHaveValue("../secret.md");
-    expect(rowValues("Files and texts")).toHaveLength(3);
+    expect(document.querySelector("[data-pinned-total]")?.textContent).toBe("Total 9.5 KB of 150 KB");
   });
 
   it("adds a text, and past 64 KB says so in its own words, not the runtime's words for an agent", async () => {
-    await renderTab();
+    await renderAdd();
     expect(document.querySelector("[data-pinned-warning]")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Text" }));
     const box = screen.getByRole("textbox", { name: "Text" });
@@ -240,8 +278,11 @@ describe("adding", () => {
       return { ok: true, note: "", warning: "Reorganize them if you can: pin one short index file.", ...state() };
     };
     fireEvent.click(screen.getByRole("button", { name: "Add text" }));
-    await waitFor(() => expect(rowValues("Files and texts")).toContain("text:new"));
-    expect(calls.find((call) => call.method === "pins.add")?.params).toEqual({ sessionKey: KEY, kind: "text", value: "Keep the kiln log in metric." });
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "pins.add")?.params).toEqual({ sessionKey: KEY, kind: "text", value: "Keep the kiln log in metric." }),
+    );
+    // The note that the items are heavy shows where the add was made, as on the list.
+    await waitFor(() => expect(document.querySelector("[data-pinned-warning]")).not.toBeNull());
     const warning = document.querySelector("[data-pinned-warning]");
     expect(warning).toHaveTextContent(
       "These come to 69.8 KB, past 64 KB. All of it is given to the model again after every compaction, so it takes that much room in every context window. Shorten, merge or remove some if you can.",
@@ -253,7 +294,7 @@ describe("adding", () => {
 
   it("a text longer than one may be is caught before it is sent", async () => {
     place = { ...place, limits: { ...LIMITS, textBytes: 2048 } };
-    await renderTab();
+    await renderAdd();
     fireEvent.click(screen.getByRole("radio", { name: "Text" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "é".repeat(1100) } });
     expect(document.querySelector("[data-pinned-hint]")).toHaveTextContent("A text is at most 2 KB. For anything longer, add a file.");
@@ -264,7 +305,7 @@ describe("adding", () => {
 
   it("says when the item was already there", async () => {
     addAnswer = () => ({ ok: true, alreadyPinned: true, note: "", ...state() });
-    await renderTab();
+    await renderAdd();
     fireEvent.change(screen.getByRole("combobox", { name: "File path" }), { target: { value: "notes/brief.md" } });
     fireEvent.click(screen.getByRole("button", { name: "Add file" }));
     await waitFor(() => expect(document.querySelector("[data-pinned-status]")?.textContent).toBe("That file is already in the list."));
@@ -272,7 +313,7 @@ describe("adding", () => {
 
   it("a chat in a sandbox says why no file can be added, and opens on Text", async () => {
     place = { limits: place.limits, filesRefused: "Files cannot be pinned to a session that runs in a sandbox." };
-    await renderTab();
+    await renderAdd();
     expect(screen.getByRole("radio", { name: "Text" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("radio", { name: "File" }));
     expect(screen.getByText("Files cannot be pinned to a session that runs in a sandbox.")).toBeInTheDocument();
@@ -281,7 +322,7 @@ describe("adding", () => {
 
   it("a chat nothing can reach says why and offers no form", async () => {
     place = { limits: place.limits, refused: "Files and texts cannot be pinned to a coding-harness session." };
-    await renderTab();
+    await renderAdd();
     const add = section("Add an item");
     expect(within(add).getByText("Files and texts cannot be pinned to a coding-harness session.")).toBeInTheDocument();
     expect(within(add).queryByRole("button")).toBeNull();
@@ -290,7 +331,7 @@ describe("adding", () => {
   it("a chat holding as many files, texts and skills as it may says so, and its Add does nothing", async () => {
     // Four counted here (the tool never counts), against a limit of four.
     place = { ...place, limits: { ...LIMITS, pins: 4 } };
-    await renderTab();
+    await renderAdd();
     expect(document.querySelector("[data-pinned-hint]")).toHaveTextContent(
       "This chat holds the most it can: 4 files, texts and skills together. Remove one to add another.",
     );
@@ -301,7 +342,7 @@ describe("adding", () => {
   });
 
   it("Escape closes the list of files and keeps what was typed", async () => {
-    await renderTab();
+    await renderAdd();
     const field = screen.getByRole("combobox", { name: "File path" });
     fireEvent.focus(field);
     fireEvent.change(field, { target: { value: "notes/sty" } });
@@ -318,7 +359,7 @@ describe("adding", () => {
 
   it("with no workspace folder to search, the field takes a typed path and asks nothing", async () => {
     place = { limits: place.limits };
-    await renderTab();
+    await renderAdd();
     const field = screen.getByRole("combobox", { name: "File path" });
     fireEvent.focus(field);
     fireEvent.change(field, { target: { value: "notes" } });
@@ -363,14 +404,15 @@ describe("removing", () => {
     expect(calls.filter((call) => call.method === "pins.list")).toHaveLength(2);
   });
 
-  it("removing the last file or text puts the keyboard on the field that adds one", async () => {
+  it("removing the last file or text puts the keyboard on the line that says the list is empty", async () => {
     rows = rows.filter((row) => row.id === "file:aaaa0001");
     await renderTab();
     const button = screen.getByRole("button", { name: "Remove arc/DIRECTIVE.md" });
     button.focus();
     fireEvent.click(button);
     await waitFor(() => expect(rowValues("Files and texts")).toEqual([]));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "File path" })));
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector("[data-pinned-empty]")));
+    expect(document.activeElement).toHaveTextContent(/Nothing is pinned to this chat yet/);
   });
 
   it("a remove that fails says why and leaves the list as it was", async () => {

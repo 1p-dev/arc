@@ -9,8 +9,8 @@
 // `joined` name an episode (a `joined` one can name none, an empty string), `joined_turn` names none and the start
 // that follows carries an id `chat.compact` never gave, and a chat with no transcript is answered `no_session`
 // with no events at all. Every event names its chat as the entity and as `sessionKey`. The button and its line
-// stand at the top of the tab, as its action, and the tab owns the list a compaction that ends reads again, so these
-// render the whole tab.
+// stand at the top of Compaction › History, as its action, and the page owns the list a compaction that ends reads
+// again, so these render the whole page.
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +31,7 @@ vi.mock("@/gateway/useOrchestrationEvents", () => ({
   },
 }));
 
-import CompactionTab from "@/components/chat-settings/compaction/CompactionTab";
+import CompactionHistoryPage from "@/components/chat-settings/compaction/CompactionHistoryPage";
 
 function report(n: number): Record<string, unknown> {
   return {
@@ -90,7 +90,7 @@ afterEach(() => {
 });
 
 async function renderSection(readOnly = false) {
-  const view = render(<CompactionTab sessionKey={KEY} readOnly={readOnly} />);
+  const view = render(<CompactionHistoryPage sessionKey={KEY} readOnly={readOnly} />);
   await screen.findByRole("heading", { name: /Past compactions/ });
   return view;
 }
@@ -543,7 +543,7 @@ describe("when the end is missed or a row is late", () => {
     });
 
   it("checks the chat's own state and ends the compaction when it says none is under way", async () => {
-    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
+    render(<CompactionHistoryPage sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();
@@ -563,7 +563,7 @@ describe("when the end is missed or a row is late", () => {
   });
 
   it("does not finish a press on a quiet reading that comes just before its end, which then says how it ended", async () => {
-    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
+    render(<CompactionHistoryPage sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();
@@ -580,7 +580,7 @@ describe("when the end is missed or a row is late", () => {
   });
 
   it("starts counting quiet readings again when the chat is seen compacting between them", async () => {
-    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
+    render(<CompactionHistoryPage sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();
@@ -598,7 +598,7 @@ describe("when the end is missed or a row is late", () => {
 
   it("keeps a compaction that waits for a turn until the turn is over", async () => {
     answer = { ok: true, key: KEY, status: "joined_turn" };
-    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
+    render(<CompactionHistoryPage sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();
@@ -618,7 +618,7 @@ describe("when the end is missed or a row is late", () => {
 
   it("waits through a gap after the turn for the queued run, and shows it from its start", async () => {
     answer = { ok: true, key: KEY, status: "joined_turn" };
-    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
+    render(<CompactionHistoryPage sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();
@@ -641,7 +641,7 @@ describe("when the end is missed or a row is late", () => {
   });
 
   it("reads the list again a moment after a compaction ends, since its row can lag", async () => {
-    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
+    render(<CompactionHistoryPage sessionKey={KEY} readOnly={false} />);
     await settle();
     expect(reads()).toBe(1);
 
@@ -658,7 +658,7 @@ describe("when the end is missed or a row is late", () => {
   });
 
   it("stops checking once the tab is gone", async () => {
-    const view = render(<CompactionTab sessionKey={KEY} readOnly={false} />);
+    const view = render(<CompactionHistoryPage sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();

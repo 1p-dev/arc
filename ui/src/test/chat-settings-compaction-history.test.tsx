@@ -1,9 +1,9 @@
 /** @vitest-environment jsdom */
 
-// The compaction tab's list of past compactions (private-repo/1p/plans/session-compaction-strategies/
-// sections/08-the-session-modal.md): the chat's finished compactions, read from the same report list the
-// chat's own compaction result reads, rendered in the whole tab, which owns the list's data. "Compact now" has
-// its own test file (chat-settings-compact-now.test.tsx).
+// Compaction › History (private-repo/1p/plans/session-compaction-strategies/sections/08-the-session-modal.md;
+// Frank, 2026-11-13: "compaction -> settings and history"): the chat's finished compactions, read from the same
+// report list the chat's own compaction result reads, on a page of their own, which owns the list's data. "Compact
+// now" has its own test file (chat-settings-compact-now.test.tsx).
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,9 +26,10 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 }));
 
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
-import CompactionTab from "@/components/chat-settings/compaction/CompactionTab";
+import CompactionHistoryPage from "@/components/chat-settings/compaction/CompactionHistoryPage";
+import CompactionSettingsPage from "@/components/chat-settings/compaction/CompactionSettingsPage";
 
-// What `sessions.compaction.get` answers, for the test that renders the whole tab.
+// What `sessions.compaction.get` answers, for the test that renders the Settings page.
 const SETTINGS_ANSWER = {
   ok: true,
   key: "agent:main:thread-1",
@@ -75,7 +76,7 @@ afterEach(() => {
 });
 
 async function renderSection(readOnly = false) {
-  const view = render(<CompactionTab sessionKey={KEY} readOnly={readOnly} />);
+  const view = render(<CompactionHistoryPage sessionKey={KEY} readOnly={readOnly} />);
   await screen.findByRole("heading", { name: /Past compactions/ });
   return view;
 }
@@ -84,23 +85,40 @@ const rowsShown = () => Array.from(document.querySelectorAll<HTMLElement>("[data
 /** The count beside the list's heading. */
 const countShown = () => document.querySelector("[data-past-compactions-count]")?.textContent;
 
-describe("the compaction tab", () => {
-  it("holds the settings and the past compactions, and gives both whether the chat is read-only", async () => {
-    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
-
+describe("the compaction pages", () => {
+  it("puts the settings on Settings and the past compactions with Compact now on History, each reading only its own data", async () => {
+    render(<CompactionSettingsPage sessionKey={KEY} readOnly={false} />);
     expect(await screen.findByRole("heading", { name: "When to compact" })).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: /Past compactions/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Compact now" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Compact at this percentage" })).toBeEnabled();
-    expect(fake.gateway.request).toHaveBeenCalledWith("sessions.compaction.get", { key: KEY });
+    expect(screen.queryByRole("heading", { name: /Past compactions/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Compact now/ })).not.toBeInTheDocument();
+    expect(calls).toContain("sessions.compaction.get");
+    expect(calls).not.toContain("chat.reports.list");
+    cleanup();
+    calls = [];
+
+    render(<CompactionHistoryPage sessionKey={KEY} readOnly={false} />);
+    expect(await screen.findByRole("heading", { name: /Past compactions/ })).toBeInTheDocument();
+    await waitFor(() => expect(rowsShown()).toHaveLength(3));
+    expect(screen.getByRole("button", { name: "Compact now" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "When to compact" })).not.toBeInTheDocument();
     expect(fake.gateway.request).toHaveBeenCalledWith("chat.reports.list", { sessionKey: KEY });
+    expect(calls).not.toContain("sessions.compaction.get");
+    // Compact now stands over the list, as the page's action.
+    const compact = screen.getByRole("button", { name: "Compact now" });
+    const list = screen.getByRole("heading", { name: /Past compactions/ });
+    expect(compact.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("gives a read-only chat both pages to read, with no Compact now", async () => {
+    render(<CompactionSettingsPage sessionKey={KEY} readOnly />);
+    expect(await screen.findByRole("heading", { name: "When to compact" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Compact at this percentage" })).toBeDisabled();
     cleanup();
 
-    render(<CompactionTab sessionKey={KEY} readOnly />);
-    expect(await screen.findByRole("heading", { name: "When to compact" })).toBeInTheDocument();
+    render(<CompactionHistoryPage sessionKey={KEY} readOnly />);
     await waitFor(() => expect(rowsShown()).toHaveLength(3));
     expect(screen.queryByRole("button", { name: /Compact now/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Compact at this percentage" })).toBeDisabled();
   });
 });
 
@@ -261,7 +279,7 @@ describe("the list of past compactions", () => {
       if (method === "sessions.compaction.get") return { ok: true, payload: SETTINGS_ANSWER };
       return method === "chat.reports.list" ? { ok: false, error: { code: "x", message: "no" } } : { ok: true, payload: {} };
     });
-    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
+    render(<CompactionHistoryPage sessionKey={KEY} readOnly={false} />);
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The past compactions could not be loaded");
@@ -281,7 +299,7 @@ describe("the list of past compactions", () => {
         ? new Promise(() => {})
         : Promise.resolve({ ok: true, payload: method === "sessions.compaction.get" ? SETTINGS_ANSWER : {} }),
     );
-    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
+    render(<CompactionHistoryPage sessionKey={KEY} readOnly={false} />);
     expect(await screen.findByText("Loading past compactions…")).toBeInTheDocument();
   });
 });

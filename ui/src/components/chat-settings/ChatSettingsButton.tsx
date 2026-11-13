@@ -7,15 +7,15 @@ import { useChatSettingsRoute } from "./useChatSettingsRoute";
 
 /**
  * The gear that opens the "Chat settings" modal. It is self-contained: it owns
- * the modal and reads which tabs apply and which is open from the chat's
+ * the modal and reads which pages apply and which is open from the chat's
  * address, so it can stand in any bar (today the chat's top-left pill, later
  * the strip beside the composer) without a change; the bar only lends it the
  * look of its buttons. The actions menu's item and the information panel's link
  * open the same modal through the same address (`ChatSettingsMenuItem`,
  * `ChatSettingsLink`).
  *
- * It shows in a read-only chat too: the tabs are given `readOnly` and show what
- * they hold without changing it. With no tab that applies there is no gear.
+ * It shows in a read-only chat too: the pages are given `readOnly` and show what
+ * they hold without changing it. With no page that applies there is no gear.
  */
 export function ChatSettingsButton({
   sessionKey,
@@ -57,10 +57,11 @@ export function ChatSettingsButton({
       </Button>
       <ChatSettingsDialog
         chat={{ sessionKey, readOnly }}
-        tabs={route.tabs}
+        areas={route.areas}
+        opensOn={route.opensOn}
         open={route.isOpen}
-        activeTabId={route.activeTabId}
-        onSelectTab={route.selectTab}
+        activePage={route.activePage}
+        onSelectPage={route.selectPage}
         onClose={route.close}
       />
     </>

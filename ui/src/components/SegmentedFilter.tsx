@@ -28,6 +28,7 @@ export function SegmentedFilter<Value extends string>({
   disabled,
   itemClassName,
   onCard = false,
+  fill = false,
 }: {
   value: Value;
   onChange: (value: Value) => void;
@@ -41,6 +42,8 @@ export function SegmentedFilter<Value extends string>({
   itemClassName?: string;
   /** The control stands on a card, not the page: in dark its track recedes and its chip lifts (`segmented-track.ts`). */
   onCard?: boolean;
+  /** The control spans its container, its segments sharing the width alike (a choice heading a column). */
+  fill?: boolean;
 }) {
   return (
     <ToggleGroup
@@ -52,10 +55,10 @@ export function SegmentedFilter<Value extends string>({
       }}
       aria-label={label}
       aria-describedby={describedBy}
-      className={cn(SEGMENTED_TRACK_CLASS, onCard && SEGMENTED_TRACK_ON_CARD_CLASS)}
+      className={cn(SEGMENTED_TRACK_CLASS, onCard && SEGMENTED_TRACK_ON_CARD_CLASS, fill && "flex w-full")}
     >
       {options.map((option) => (
-        <ToggleGroupItem key={option.value} value={option.value} className={cn(SEGMENTED_ITEM_CLASS, onCard && SEGMENTED_ITEM_ON_CARD_CLASS, itemClassName)}>
+        <ToggleGroupItem key={option.value} value={option.value} className={cn(SEGMENTED_ITEM_CLASS, onCard && SEGMENTED_ITEM_ON_CARD_CLASS, fill && "min-w-0 flex-1", itemClassName)}>
           {option.label}
           {option.count !== undefined ? (
             // The margin is the gap on screen (a flex row drops a lone space); the space is for the

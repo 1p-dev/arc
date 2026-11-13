@@ -23,15 +23,12 @@ export function PinnedItemRow({
   sessionKey,
   readOnly,
   busy,
-  isNew,
   onRemove,
 }: {
   item: PinnedItem;
   sessionKey: string;
   readOnly: boolean;
   busy: boolean;
-  /** The item was just added here: it fades in, and only it (ui-design, animate only what is new). */
-  isNew: boolean;
   onRemove: (item: PinnedItem) => void;
 }) {
   const Icon = KIND_ICON[item.kind];
@@ -41,10 +38,7 @@ export function PinnedItemRow({
     <li
       data-pinned-item={item.id}
       data-pinned-kind={item.kind}
-      className={cn(
-        "flex min-w-0 items-start gap-3 px-5 py-3",
-        isNew && "animate-in fade-in-0 zoom-in-95 duration-200 motion-reduce:animate-none",
-      )}
+      className="flex min-w-0 items-start gap-3 px-5 py-3"
     >
       <Icon aria-label={KIND_LABEL[item.kind]} role="img" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">

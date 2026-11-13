@@ -34,13 +34,29 @@ export const FRAME_PHONE =
   "motion-reduce:data-[state=closed]:animate-none motion-reduce:data-[state=open]:animate-none";
 
 /** The rail: the sidebar's tone, its title row's type, its rows. */
-export const RAIL = "flex w-56 shrink-0 flex-col gap-5 bg-sidebar px-3 pb-4 pt-6";
+export const RAIL = "flex w-56 shrink-0 flex-col gap-5 overflow-y-auto bg-sidebar px-3 pb-4 pt-6";
+
+/**
+ * A section's title in the rail: the sidebar chat list's headings (12px medium in the muted tone, on the rows' 9px
+ * inset, 10px above and 4px below; `SIDEBAR_GROUP_HEADER` and `SIDEBAR_GROUP_HEADING` in
+ * sidebar/recent-chats/list-classes.ts) without their hover, since a title here is not a control.
+ */
+export const RAIL_SECTION_TITLE =
+  "px-[9px] pb-1 pt-2.5 text-xs font-medium leading-4 tracking-[0.01em] text-muted-foreground";
 
 /** The phone's header: the title row, then the strip. */
 export const PHONE_HEADER = "shrink-0 bg-background pt-4";
 
-/** The phone's strip of tabs: the house's underline strip (nested tabs), its ring inside each tab, which it clips. */
-export const PHONE_STRIP = "mt-3 px-4";
+/**
+ * The phone's tabs: one row per section, its title in a column at the left as the row's label and its pages as the
+ * house's underline tabs beside it, every row in view (no strip that hides pages off its edge), one hairline under
+ * them all. Each tab's ring is drawn inside it, which a row would clip.
+ */
+export const PHONE_SECTIONS = "mt-2 border-b border-border px-4";
+export const PHONE_SECTION_ROW_TITLED = "grid grid-cols-[6.5rem_minmax(0,1fr)] items-end gap-x-3";
+export const PHONE_SECTION_ROW = "grid grid-cols-1";
+export const PHONE_SECTION_TITLE = "truncate py-3 text-xs font-medium leading-5 text-muted-foreground";
+export const PHONE_STRIP = "w-auto border-b-0";
 /** A strip tab is 44px tall, the phone's touch target (12px above and below its 20px line). */
 export const PHONE_STRIP_TAB =
   "pt-3 focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0";

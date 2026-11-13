@@ -22,7 +22,7 @@ import { WorkingAnimationHover } from "./WorkingAnimationHover";
  * edge never cuts a cube. The swarm opens out as the run goes: one school as
  * it starts, one more with each step the reply takes, up to four. Hovering it
  * on a desktop offers a switch to turn it off in this browser
- * (WorkingAnimationHover); Admin > User turns it back on.
+ * (WorkingAnimationHover); Chat settings › All chats › Display turns it back on.
  */
 
 /** Desktop: the axis's depth into the composer card, as a share of the card's height. */
@@ -104,7 +104,7 @@ function useCardBox(bandRef: RefObject<HTMLDivElement | null>, enabled: boolean)
 export function ThreadRibbonBand({ active, placement }: { active: boolean; placement: RibbonBandPlacement }) {
   const aboveComposer = placement === "above-composer";
   const bandRef = useRef<HTMLDivElement>(null);
-  // The person can turn the animation off in this browser (the pop-up below, or Admin > User).
+  // The person can turn the animation off in this browser (the pop-up below, or Chat settings › All chats).
   const [animationOn] = useWorkingAnimationOn();
   const playing = active && animationOn;
   const steps = useCurrentReplySteps();

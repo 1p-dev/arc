@@ -26,7 +26,8 @@ export function CompactionSettings({ sessionKey, readOnly }: { sessionKey: strin
     <section aria-labelledby={headingId} aria-busy={saving || status === "loading"} className="space-y-3">
       <SubsectionHeader
         headingId={headingId}
-        title="Settings"
+        // Not "Settings": the pane's title (Compaction › Settings) says that, and a page never repeats its name.
+        title="How this chat compacts"
         description={
           <>
             When this chat shortens its older conversation to make room.

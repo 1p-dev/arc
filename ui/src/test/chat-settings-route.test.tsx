@@ -1,33 +1,42 @@
 /** @vitest-environment jsdom */
 
 // How the "Chat settings" modal is reached and where it lives: the gear owns it, and the chat's address
-// (`?settings=<tab id>`) says whether it is open and on which tab, so a link opens it on a tab, Back
-// closes it and a reload keeps it. The tab list is replaced by placeholders (the real list holds the
-// compaction tab).
+// (`?settings=<section>/<page>`, or `?settings=<section>` for its first page) says whether it is open and on which
+// page, so a link opens it on a page, Back closes it and a reload keeps it. The list of sections is replaced by
+// placeholders (the real list holds Compaction and Pinned items).
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatSettingsTab } from "@/components/chat-settings/contract";
+import type { ChatSettingsArea, ChatSettingsPage, ChatSettingsSection } from "@/components/chat-settings/contract";
 import { ChatSettingsButton } from "@/components/chat-settings/ChatSettingsButton";
 
 const SESSION_KEY = "agent:main:thread-1";
 const CHAT_PATH = "/chat/agent/main/thread-1";
 
-const lists = vi.hoisted(() => ({ tabs: [] as ChatSettingsTab[] }));
+// The list's This chat area holds the placeholder sections; All chats holds one page, so the area choice is there.
+const lists = vi.hoisted(() => ({ sections: [] as ChatSettingsSection[], all: [] as ChatSettingsSection[] }));
 vi.mock("@/components/chat-settings/tabs", () => ({
-  get CHAT_SETTINGS_TABS() {
-    return lists.tabs;
+  get CHAT_SETTINGS_AREAS(): ChatSettingsArea[] {
+    return [
+      { id: "all", label: "All chats", description: "These apply to every chat.", sections: lists.all },
+      { id: "chat", label: "This chat", description: "These apply to this chat only.", sections: lists.sections },
+    ];
   },
+  CHAT_SETTINGS_OPENS_ON: "chat",
 }));
 
-function tab(id: string, label: string, appliesTo: ChatSettingsTab["appliesTo"] = () => true): ChatSettingsTab {
+function page(id: string, label: string, appliesTo: ChatSettingsPage["appliesTo"] = () => true): ChatSettingsPage {
   return {
     id,
     label,
     component: ({ readOnly }) => <p>{label} body{readOnly ? " (read only)" : ""}</p>,
     appliesTo,
   };
+}
+
+function section(id: string, label: string, pages: ChatSettingsPage[], formerIds?: string[]): ChatSettingsSection {
+  return { id, label, pages, formerIds };
 }
 
 function Where() {
@@ -55,9 +64,15 @@ function renderGear(
 }
 
 const address = () => screen.getByLabelText("Address").textContent;
+/** The page the address names, as the person would read it (`alpha/two`). */
+const settingsIn = () => new URLSearchParams((address() ?? "").split("?")[1] ?? "").get("settings");
 
 beforeEach(() => {
-  lists.tabs = [tab("alpha", "Alpha"), tab("beta", "Beta")];
+  lists.all = [section("all", "All chats", [page("display", "Display"), page("messages", "Messages")])];
+  lists.sections = [
+    section("alpha", "Alpha", [page("one", "One"), page("two", "Two")], ["old-alpha"]),
+    section("beta", "Beta", [page("solo", "Solo")]),
+  ];
 });
 
 afterEach(() => {
@@ -75,61 +90,104 @@ describe("the gear", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("opens the modal on the first tab and puts the tab in the address", async () => {
+  it("opens the modal on the first page of the first section and puts it in the address", async () => {
     renderGear();
     fireEvent.click(screen.getByRole("button", { name: "Chat settings" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
-    expect(within(dialog).getByRole("tabpanel", { name: "Alpha" })).toHaveTextContent("Alpha body");
-    expect(address()).toBe(`${CHAT_PATH}?settings=alpha`);
+    expect(within(dialog).getByRole("tabpanel", { name: "One" })).toHaveTextContent("One body");
+    // Written as the docs give it and a person types it: the slash a slash, not %2F.
+    expect(address()).toBe(`${CHAT_PATH}?settings=alpha/one`);
     // Behind a modal the page is out of the accessibility tree, so the gear is found as hidden.
     expect(screen.getByRole("button", { name: "Chat settings", hidden: true })).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("is not drawn when no tab applies to the chat, and a tab that does not apply is left out", async () => {
-    lists.tabs = [tab("alpha", "Alpha", () => false), tab("beta", "Beta")];
-    renderGear([`${CHAT_PATH}?settings=alpha`]);
+  it("asks each page about this chat: a page that does not apply is left out, and so is a section left with none", async () => {
+    lists.sections = [
+      section("alpha", "Alpha", [page("one", "One", () => false), page("two", "Two", () => false)]),
+      section("beta", "Beta", [page("solo", "Solo")]),
+    ];
+    renderGear([`${CHAT_PATH}?settings=alpha/one`]);
 
-    // The inapplicable tab in the address opens the first one that applies.
+    // The section in the address shows nothing for this chat, so the first that does opens.
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getAllByRole("tab").map((entry) => entry.textContent)).toEqual(["Beta"]);
-    expect(within(dialog).getByRole("tabpanel", { name: "Beta" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("tabpanel", { name: "Beta" })).toHaveTextContent("Solo body");
     cleanup();
 
-    lists.tabs = [tab("alpha", "Alpha", () => false)];
+    lists.all = [];
+    lists.sections = [section("alpha", "Alpha", [page("one", "One", () => false)])];
     renderGear([`${CHAT_PATH}?settings=alpha`]);
     expect(screen.queryByRole("button", { name: "Chat settings" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("asks each tab about this chat, so a tab can leave a read-only chat out", async () => {
-    lists.tabs = [tab("alpha", "Alpha", (chat) => !chat.readOnly), tab("beta", "Beta")];
+  it("gives a page whether the chat is read-only, so a read-only chat can leave a page out", async () => {
+    lists.sections = [section("alpha", "Alpha", [page("one", "One"), page("two", "Two", (chat) => !chat.readOnly)])];
     renderGear([CHAT_PATH], { readOnly: true });
     fireEvent.click(screen.getByRole("button", { name: "Chat settings" }));
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getAllByRole("tab").map((entry) => entry.textContent)).toEqual(["Beta"]);
-    expect(within(dialog).getByRole("tabpanel", { name: "Beta" })).toHaveTextContent("Beta body (read only)");
+    // One page left: the section stands as one item, named by the section, with no title over it.
+    expect(within(dialog).getAllByRole("tab").map((entry) => entry.textContent)).toEqual(["Alpha"]);
+    expect(within(dialog).getByRole("tabpanel", { name: "Alpha" })).toHaveTextContent("One body (read only)");
   });
 });
 
 describe("the address", () => {
-  it("opens the modal on the tab a link names", async () => {
-    renderGear([`${CHAT_PATH}?settings=beta`]);
+  it("opens the modal on the page a link names", async () => {
+    renderGear([`${CHAT_PATH}?settings=alpha/two`]);
 
     const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
-    expect(within(dialog).getByRole("tabpanel", { name: "Beta" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("tab", { name: "Beta" })).toHaveAttribute("aria-selected", "true");
+    expect(within(dialog).getByRole("tabpanel", { name: "Two" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("tab", { name: "Two" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("opens the first tab for a bare or unknown value, without rewriting the address", async () => {
+  it("opens a section's first page for its bare id, and its former id, as links from before the pages do", async () => {
+    renderGear([`${CHAT_PATH}?settings=alpha`]);
+    expect(await screen.findByRole("tabpanel", { name: "One" })).toBeInTheDocument();
+    cleanup();
+
+    renderGear([`${CHAT_PATH}?settings=old-alpha`]);
+    expect(await screen.findByRole("tabpanel", { name: "One" })).toBeInTheDocument();
+    cleanup();
+
+    renderGear([`${CHAT_PATH}?settings=beta`]);
+    expect(await screen.findByRole("tabpanel", { name: "Beta" })).toHaveTextContent("Solo body");
+  });
+
+  it("opens the first page for a bare or unknown value, and a section's first for a page it does not hold, without rewriting the address", async () => {
     renderGear([`${CHAT_PATH}?settings=`]);
-    expect(await screen.findByRole("tabpanel", { name: "Alpha" })).toBeInTheDocument();
+    expect(await screen.findByRole("tabpanel", { name: "One" })).toBeInTheDocument();
     expect(address()).toBe(`${CHAT_PATH}?settings=`);
     cleanup();
 
-    renderGear([`${CHAT_PATH}?settings=no-such-tab`]);
-    expect(await screen.findByRole("tabpanel", { name: "Alpha" })).toBeInTheDocument();
+    renderGear([`${CHAT_PATH}?settings=no-such-section`]);
+    expect(await screen.findByRole("tabpanel", { name: "One" })).toBeInTheDocument();
+    cleanup();
+
+    renderGear([`${CHAT_PATH}?settings=beta/no-such-page`]);
+    expect(await screen.findByRole("tabpanel", { name: "Beta" })).toHaveTextContent("Solo body");
+  });
+
+  it("opens an All chats page by its address, and This chat when the address names no section", async () => {
+    renderGear([`${CHAT_PATH}?settings=all/messages`]);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("tabpanel", { name: "Messages" })).toHaveTextContent("Messages body");
+    expect(within(dialog).getByRole("radio", { name: "All chats" })).toHaveAttribute("aria-checked", "true");
+    cleanup();
+
+    renderGear([`${CHAT_PATH}?settings=all`]);
+    expect(await screen.findByRole("tabpanel", { name: "Display" })).toBeInTheDocument();
+  });
+
+  it("goes to the area's first page when the area is chosen, and says so in the address", async () => {
+    renderGear([`${CHAT_PATH}?settings=alpha/two`]);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "All chats" }));
+    expect(await within(dialog).findByRole("tabpanel", { name: "Display" })).toBeInTheDocument();
+    expect(settingsIn()).toBe("all/display");
   });
 
   it("stays shut with no settings in the address", () => {
@@ -137,14 +195,18 @@ describe("the address", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("puts the tab it moves to in the address, and keeps the rest of the query", async () => {
+  it("puts the page it moves to in the address, across sections, and keeps the rest of the query", async () => {
     renderGear([`${CHAT_PATH}?presentation=compact&settings=alpha`]);
-    const beta = await screen.findByRole("tab", { name: "Beta" });
+    const two = await screen.findByRole("tab", { name: "Two" });
 
-    fireEvent.mouseDown(beta, { button: 0 });
+    fireEvent.mouseDown(two, { button: 0 });
+    expect(await screen.findByRole("tabpanel", { name: "Two" })).toBeInTheDocument();
+    expect(settingsIn()).toBe("alpha/two");
+    expect(new URLSearchParams(address()?.split("?")[1]).get("presentation")).toBe("compact");
 
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Beta" }), { button: 0 });
     expect(await screen.findByRole("tabpanel", { name: "Beta" })).toBeInTheDocument();
-    expect(address()).toBe(`${CHAT_PATH}?presentation=compact&settings=beta`);
+    expect(settingsIn()).toBe("beta/solo");
   });
 
   it("closes when the settings leave the address, as Back does", async () => {
@@ -162,7 +224,7 @@ describe("the address", () => {
     renderGear(["/dashboard", CHAT_PATH]);
     fireEvent.click(screen.getByRole("button", { name: "Chat settings" }));
     const dialog = await screen.findByRole("dialog");
-    // A tab change replaces the entry, so one close still steps back to the chat.
+    // A page change replaces the entry, so one close still steps back to the chat.
     fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "Beta" }), { button: 0 });
     await screen.findByRole("tabpanel", { name: "Beta" });
 
@@ -177,7 +239,7 @@ describe("the address", () => {
   });
 
   it("closes a modal that a link opened by dropping the settings from the address", async () => {
-    renderGear([`${CHAT_PATH}?presentation=compact&settings=beta`]);
+    renderGear([`${CHAT_PATH}?presentation=compact&settings=beta/solo`]);
     const dialog = await screen.findByRole("dialog");
 
     fireEvent.keyDown(dialog, { key: "Escape" });

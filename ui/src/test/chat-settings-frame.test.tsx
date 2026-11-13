@@ -1,17 +1,24 @@
 /** @vitest-environment jsdom */
 
 // The frame of the "Chat settings" modal (private-repo/1p/plans/session-compaction-strategies/
-// sections/08-the-session-modal.md): the dialog, the tabs drawn from a list, and the contract a tab is given.
-// On a desktop the tabs run down a rail and the open tab's name heads its pane; on a phone the frame is a
-// sheet with the tabs in a strip under its title (frame-layout.ts). The tabs here are placeholders; no real
-// tab is needed to prove the frame. Sizes and boxes are measured in a browser (e2e/chat-settings-layout.spec.ts).
+// sections/08-the-session-modal.md): the dialog, its side menu of sections drawn from a list, each a title over its
+// pages (Frank, 2026-11-13: "make the side menu not clickable (they're just titles) with sub pages/tabs under them"),
+// and the contract a page is given. On a desktop the menu runs down a rail and the open page's place heads its pane;
+// on a phone the frame is a sheet with a row of tabs per section under its title (frame-layout.ts). The pages here
+// are placeholders; no real page is needed to prove the frame. Sizes and boxes are measured in a browser
+// (e2e/chat-settings-layout.spec.ts); the address's rules have their own file (chat-settings-address.test.ts).
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { lazy, useState, type ComponentType } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatSettingsDialog } from "@/components/chat-settings/ChatSettingsDialog";
 import { rememberChatSettingsOpener } from "@/components/chat-settings/chat-settings-opener";
-import type { ChatSettingsTab, ChatSettingsTabProps } from "@/components/chat-settings/contract";
+import type {
+  ChatSettingsArea,
+  ChatSettingsPage,
+  ChatSettingsPageProps,
+  ChatSettingsSection,
+} from "@/components/chat-settings/contract";
 
 const CHAT = { sessionKey: "agent:main:thread-1", readOnly: false };
 
@@ -27,10 +34,10 @@ vi.mock("@/hooks/use-surface", () => ({
   }),
 }));
 
-function placeholderTab({ label }: { label: string }): ComponentType<ChatSettingsTabProps> {
-  return function PlaceholderTab(props: ChatSettingsTabProps) {
+function placeholder(label: string): ComponentType<ChatSettingsPageProps> {
+  return function PlaceholderPage(props: ChatSettingsPageProps) {
     seen.props.push(props);
-    // State of the tab's own, so a test can see whether the tab was mounted again.
+    // State of the page's own, so a test can see whether the page was mounted again.
     const [presses, setPresses] = useState(0);
     return (
       <div>
@@ -44,37 +51,60 @@ function placeholderTab({ label }: { label: string }): ComponentType<ChatSetting
   };
 }
 
-function entry(id: string, label: string, over: Partial<ChatSettingsTab> = {}): ChatSettingsTab {
-  return { id, label, component: placeholderTab({ label }), appliesTo: () => true, ...over };
+function page(id: string, label: string, over: Partial<ChatSettingsPage> = {}): ChatSettingsPage {
+  return { id, label, component: placeholder(label), appliesTo: () => true, ...over };
 }
 
-const ALPHA = entry("alpha", "Alpha");
-const BETA = entry("beta", "Beta");
-const GAMMA = entry("gamma-ray", "Gamma ray");
+// Two sections of two pages each, as Compaction and Pinned items are, and one of a single page.
+const ALPHA: ChatSettingsSection = { id: "alpha", label: "Alpha", pages: [page("one", "One"), page("two", "Two")] };
+const BETA: ChatSettingsSection = { id: "beta", label: "Beta", pages: [page("three", "Three"), page("four", "Four")] };
+const GAMMA: ChatSettingsSection = { id: "gamma-ray", label: "Gamma ray", pages: [page("only", "Only")] };
+
+/** An area holding the sections: This chat, as the modal's own is. */
+const thisChat = (sections: readonly ChatSettingsSection[]): ChatSettingsArea => ({
+  id: "chat",
+  label: "This chat",
+  description: "These apply to this chat only.",
+  sections,
+});
+// All chats, as the modal's own is: one section, its pages directly under the area.
+const ALL: ChatSettingsArea = {
+  id: "all",
+  label: "All chats",
+  description: "These apply to every chat.",
+  sections: [{ id: "all", label: "All chats", pages: [page("display", "Display"), page("messages", "Messages")] }],
+};
 
 function Harness({
-  tabs,
-  initial = "alpha",
+  sections,
+  areas,
+  initial = "alpha/one",
   chat = CHAT,
   onClose = () => {},
 }: {
-  tabs: readonly ChatSettingsTab[];
+  sections?: readonly ChatSettingsSection[];
+  /** In place of `sections`: the areas themselves. */
+  areas?: readonly ChatSettingsArea[];
   initial?: string;
   chat?: { sessionKey: string; readOnly: boolean };
   onClose?: () => void;
 }) {
   const [active, setActive] = useState(initial);
+  const shown = areas ?? (sections && sections.length > 0 ? [thisChat(sections)] : []);
   return (
     <ChatSettingsDialog
       chat={chat}
-      tabs={tabs}
+      areas={shown}
+      opensOn="chat"
       open
-      activeTabId={active}
-      onSelectTab={setActive}
+      activePage={active}
+      onSelectPage={setActive}
       onClose={onClose}
     />
   );
 }
+
+const tabNames = (within_: HTMLElement) => within(within_).getAllByRole("tab").map((tab) => tab.textContent);
 
 afterEach(() => {
   cleanup();
@@ -84,34 +114,50 @@ afterEach(() => {
 });
 
 describe("the chat settings frame", () => {
-  it("is a dialog named Chat settings, with a labelled strip of tabs and the open tab's panel named by its tab", async () => {
-    render(<Harness tabs={[ALPHA, BETA]} />);
+  it("is a dialog named Chat settings, whose menu is a title per section over its pages, the pages the only items", async () => {
+    render(<Harness sections={[ALPHA, BETA]} />);
 
     const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
     expect(dialog).toHaveAccessibleDescription("These apply to this chat only.");
-    const strip = within(dialog).getByRole("tablist", { name: "Chat settings sections" });
-    const tabs = within(strip).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Alpha", "Beta"]);
-    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-    expect(tabs[1]).toHaveAttribute("aria-selected", "false");
-    // The panel is named by its tab, so a screen reader announces "Alpha, tab panel".
-    expect(within(dialog).getByRole("tabpanel", { name: "Alpha" })).toHaveTextContent("Alpha body");
-    expect(within(dialog).queryByText("Beta body")).not.toBeInTheDocument();
+    // Each section's title is a heading; its pages are a tab list named by it.
+    const alpha = within(dialog).getByRole("tablist", { name: "Alpha" });
+    const beta = within(dialog).getByRole("tablist", { name: "Beta" });
+    expect(tabNames(alpha)).toEqual(["One", "Two"]);
+    expect(tabNames(beta)).toEqual(["Three", "Four"]);
+    expect(within(dialog).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Chat settings", "Alpha", "Beta"]);
+    // A title is not a control: nothing to press but the pages.
+    for (const title of within(dialog).getAllByRole("heading")) expect(title.closest("button")).toBeNull();
+    expect(within(alpha).getByRole("tab", { name: "One" })).toHaveAttribute("aria-selected", "true");
+    expect(within(alpha).getByRole("tab", { name: "Two" })).toHaveAttribute("aria-selected", "false");
+    // The panel is named by its page, so a screen reader announces "One, tab panel".
+    expect(within(dialog).getByRole("tabpanel", { name: "One" })).toHaveTextContent("One body");
+    expect(within(dialog).queryByText("Two body")).not.toBeInTheDocument();
   });
 
-  it("marks itself for the site assistant with the tab on screen, so the assistant knows where the person is", async () => {
-    render(<Harness tabs={[ALPHA, BETA]} />);
+  it("draws a section of one page as one item named by the section, with no title over it", async () => {
+    render(<Harness sections={[ALPHA, GAMMA]} />);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("tablist", { name: "Gamma ray" })).toBeInTheDocument();
+    expect(tabNames(within(dialog).getByRole("tablist", { name: "Gamma ray" }))).toEqual(["Gamma ray"]);
+    expect(within(dialog).queryByRole("heading", { name: "Gamma ray" })).not.toBeInTheDocument();
+
+    fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "Gamma ray" }), { button: 0 });
+    expect(await within(dialog).findByRole("tabpanel", { name: "Gamma ray" })).toHaveTextContent("Only body");
+  });
+
+  it("marks itself for the site assistant with the page on screen, so the assistant knows where the person is", async () => {
+    render(<Harness sections={[ALPHA, GAMMA]} />);
     const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
-    expect(dialog).toHaveAttribute("data-assist-surface", "Chat settings › Alpha");
+    expect(dialog).toHaveAttribute("data-assist-surface", "Chat settings › This chat › Alpha › One");
 
-    fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "Beta" }), { button: 0 });
+    fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "Gamma ray" }), { button: 0 });
 
-    await waitFor(() => expect(dialog).toHaveAttribute("data-assist-surface", "Chat settings › Beta"));
+    await waitFor(() => expect(dialog).toHaveAttribute("data-assist-surface", "Chat settings › This chat › Gamma ray"));
   });
 
-  it("gives the open tab the chat's session key and whether it is read-only, and nothing else", async () => {
-    render(<Harness tabs={[ALPHA]} chat={{ sessionKey: "agent:scout:thread-9", readOnly: true }} />);
-    await screen.findByText("Alpha body");
+  it("gives the open page the chat's session key and whether it is read-only, and nothing else", async () => {
+    render(<Harness sections={[ALPHA]} chat={{ sessionKey: "agent:scout:thread-9", readOnly: true }} />);
+    await screen.findByText("One body");
 
     expect(seen.props.length).toBeGreaterThan(0);
     for (const props of seen.props) {
@@ -119,50 +165,75 @@ describe("the chat settings frame", () => {
     }
   });
 
-  it("shows a tab added to the list with no change to the frame", async () => {
-    const { rerender } = render(<Harness tabs={[ALPHA]} />);
-    await screen.findByRole("tab", { name: "Alpha" });
-    expect(screen.queryByRole("tab", { name: "Gamma ray" })).not.toBeInTheDocument();
+  it("shows a page added to a section, and a section added to the list, with no change to the frame", async () => {
+    const { rerender } = render(<Harness sections={[ALPHA]} />);
+    await screen.findByRole("tab", { name: "One" });
+    expect(screen.queryByRole("tab", { name: "Five" })).not.toBeInTheDocument();
 
-    rerender(<Harness tabs={[ALPHA, GAMMA]} />);
-    const added = await screen.findByRole("tab", { name: "Gamma ray" });
+    rerender(<Harness sections={[{ ...ALPHA, pages: [...ALPHA.pages, page("five", "Five")] }, BETA]} />);
+    const added = await screen.findByRole("tab", { name: "Five" });
+    expect(screen.getByRole("tablist", { name: "Beta" })).toBeInTheDocument();
     fireEvent.mouseDown(added, { button: 0 });
 
-    expect(await screen.findByText("Gamma ray body")).toBeInTheDocument();
-    expect(screen.getByRole("tabpanel", { name: "Gamma ray" })).toBeInTheDocument();
+    expect(await screen.findByText("Five body")).toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: "Five" })).toBeInTheDocument();
   });
 
-  it("opens the tab it is told to, and the first tab when that one is not in the list", async () => {
-    const { unmount } = render(<Harness tabs={[ALPHA, BETA]} initial="beta" />);
-    expect(await screen.findByRole("tabpanel", { name: "Beta" })).toBeInTheDocument();
+  it("opens the page it is told to, and the nearest one for an address it does not hold", async () => {
+    const { unmount } = render(<Harness sections={[ALPHA, BETA]} initial="beta/four" />);
+    expect(await screen.findByRole("tabpanel", { name: "Four" })).toBeInTheDocument();
     unmount();
 
-    render(<Harness tabs={[ALPHA, BETA]} initial="not-a-tab" />);
-    expect(await screen.findByRole("tabpanel", { name: "Alpha" })).toBeInTheDocument();
+    // A section's bare id opens its first page; an unknown section, the first page of the first section.
+    const second = render(<Harness sections={[ALPHA, BETA]} initial="beta" />);
+    expect(await screen.findByRole("tabpanel", { name: "Three" })).toBeInTheDocument();
+    second.unmount();
+    render(<Harness sections={[ALPHA, BETA]} initial="not-a-section" />);
+    expect(await screen.findByRole("tabpanel", { name: "One" })).toBeInTheDocument();
   });
 
-  it("moves down the rail with the arrow keys, Home and End, and opens the tab it lands on", async () => {
-    render(<Harness tabs={[ALPHA, BETA, GAMMA]} />);
-    const alpha = await screen.findByRole("tab", { name: "Alpha" });
-    expect(screen.getByRole("tablist")).toHaveAttribute("aria-orientation", "vertical");
-    alpha.focus();
+  it("moves through every page of every section with the arrow keys, Home and End, opening the page it lands on", async () => {
+    render(<Harness sections={[ALPHA, BETA]} />);
+    const one = await screen.findByRole("tab", { name: "One" });
+    expect(screen.getByRole("tablist", { name: "Alpha" })).toHaveAttribute("aria-orientation", "vertical");
+    one.focus();
 
-    fireEvent.keyDown(alpha, { key: "ArrowDown" });
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Beta" })).toHaveFocus());
-    expect(await screen.findByRole("tabpanel", { name: "Beta" })).toBeInTheDocument();
+    fireEvent.keyDown(one, { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Two" })).toHaveFocus());
+    expect(await screen.findByRole("tabpanel", { name: "Two" })).toBeInTheDocument();
 
-    fireEvent.keyDown(screen.getByRole("tab", { name: "Beta" }), { key: "End" });
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Gamma ray" })).toHaveFocus());
-    expect(await screen.findByRole("tabpanel", { name: "Gamma ray" })).toBeInTheDocument();
+    // From the last page of one section to the first of the next: the titles are passed over.
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Two" }), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Three" })).toHaveFocus());
+    expect(await screen.findByRole("tabpanel", { name: "Three" })).toBeInTheDocument();
 
-    fireEvent.keyDown(screen.getByRole("tab", { name: "Gamma ray" }), { key: "Home" });
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Alpha" })).toHaveFocus());
-    expect(await screen.findByRole("tabpanel", { name: "Alpha" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Three" }), { key: "ArrowUp" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Two" })).toHaveFocus());
+
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Two" }), { key: "End" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Four" })).toHaveFocus());
+    expect(await screen.findByRole("tabpanel", { name: "Four" })).toBeInTheDocument();
+
+    // The ends wrap round.
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Four" }), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "One" })).toHaveFocus());
+
+    fireEvent.keyDown(screen.getByRole("tab", { name: "One" }), { key: "Home" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "One" })).toHaveFocus());
+    expect(await screen.findByRole("tabpanel", { name: "One" })).toBeInTheDocument();
+  });
+
+  it("is one tab stop: only the open page takes Tab, so Tab never opens another section's page", async () => {
+    render(<Harness sections={[ALPHA, BETA]} initial="alpha/two" />);
+    const dialog = await screen.findByRole("dialog");
+    const stops = within(dialog).getAllByRole("tab").filter((tab) => tab.tabIndex === 0);
+    expect(stops.map((tab) => tab.textContent)).toEqual(["Two"]);
+    for (const list of within(dialog).getAllByRole("tablist")) expect(list.tabIndex).toBe(-1);
   });
 
   it("closes on Escape", async () => {
     const onClose = vi.fn();
-    render(<Harness tabs={[ALPHA]} onClose={onClose} />);
+    render(<Harness sections={[ALPHA]} onClose={onClose} />);
     const dialog = await screen.findByRole("dialog");
 
     fireEvent.keyDown(dialog, { key: "Escape" });
@@ -172,7 +243,7 @@ describe("the chat settings frame", () => {
 
   it("closes from its close button", async () => {
     const onClose = vi.fn();
-    render(<Harness tabs={[ALPHA]} onClose={onClose} />);
+    render(<Harness sections={[ALPHA]} onClose={onClose} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Close" }));
 
@@ -181,37 +252,37 @@ describe("the chat settings frame", () => {
 
   // Radix's focus scope loops Tab at the dialog's last control. Shift+Tab and the focus guards need a
   // real keyboard, which the browser pass covers and jsdom cannot.
-  it("traps focus: Tab from the last control goes back to the tabs, not out of the dialog", async () => {
-    render(<Harness tabs={[ALPHA]} />);
+  it("traps focus: Tab from the last control goes back to the menu, not out of the dialog", async () => {
+    render(<Harness sections={[ALPHA]} />);
     const dialog = await screen.findByRole("dialog");
-    const last = within(dialog).getByRole("button", { name: "Alpha control" });
+    const last = within(dialog).getByRole("button", { name: "One control" });
     last.focus();
 
     fireEvent.keyDown(last, { key: "Tab" });
 
-    expect(within(dialog).getByRole("tab", { name: "Alpha" })).toHaveFocus();
+    expect(within(dialog).getByRole("tab", { name: "One" })).toHaveFocus();
   });
 
   // Left to Radix, focus lands on the tab panel, which the page's focus ring then outlines whole.
-  it("puts focus on the open tab when it opens", async () => {
-    const { unmount } = render(<Harness tabs={[ALPHA, BETA]} />);
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Alpha" })).toHaveFocus());
+  it("puts focus on the open page's item when it opens", async () => {
+    const { unmount } = render(<Harness sections={[ALPHA, BETA]} />);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "One" })).toHaveFocus());
     unmount();
 
-    render(<Harness tabs={[ALPHA, BETA]} initial="beta" />);
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Beta" })).toHaveFocus());
+    render(<Harness sections={[ALPHA, BETA]} initial="beta/four" />);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Four" })).toHaveFocus());
   });
 
   // One ring, the site's own keyboard ring (the global :focus-visible outline, at its tested contrast), drawn
-  // inside the tab as the sidebar's rows draw it: the strip on a phone scrolls sideways and would cut a ring
-  // standing outside, and a heavy dark ring round the only tab read as a box. The primitive's ring is turned off.
+  // inside the item as the sidebar's rows draw it: a row on a phone scrolls sideways and would cut a ring standing
+  // outside, and a heavy dark ring round the only item read as a box. The primitive's ring is turned off.
   it.each([
     ["the rail", true],
-    ["the phone's strip", false],
-  ])("draws one focus ring on a tab of %s, the site's own, inside it", async (_where, desktop) => {
+    ["a phone's row", false],
+  ])("draws one focus ring on a page of %s, the site's own, inside it", async (_where, desktop) => {
     surface.desktop = desktop;
-    render(<Harness tabs={[ALPHA]} />);
-    const tab = await screen.findByRole("tab", { name: "Alpha" });
+    render(<Harness sections={[ALPHA]} />);
+    const tab = await screen.findByRole("tab", { name: "One" });
     const classes = tab.className.split(/\s+/);
     expect(classes).toContain("focus-visible:outline-offset-[-2px]");
     expect(classes).toContain("focus-visible:ring-0");
@@ -236,10 +307,11 @@ describe("the chat settings frame", () => {
           </button>
           <ChatSettingsDialog
             chat={CHAT}
-            tabs={[ALPHA]}
+            areas={[thisChat([ALPHA])]}
+            opensOn="chat"
             open={open}
-            activeTabId="alpha"
-            onSelectTab={() => {}}
+            activePage="alpha/one"
+            onSelectPage={() => {}}
             onClose={() => setOpen(false)}
           />
         </>
@@ -256,78 +328,126 @@ describe("the chat settings frame", () => {
     await waitFor(() => expect(opener).toHaveFocus());
   });
 
-  it("waits for a lazy tab and says so while it loads", async () => {
-    let release: (tab: ComponentType<ChatSettingsTabProps>) => void = () => {};
+  it("waits for a lazy page and says so while it loads", async () => {
+    let release: (page: ComponentType<ChatSettingsPageProps>) => void = () => {};
     const Slow = lazy(
-      () => new Promise<{ default: ComponentType<ChatSettingsTabProps> }>((resolve) => {
+      () => new Promise<{ default: ComponentType<ChatSettingsPageProps> }>((resolve) => {
         release = (component) => resolve({ default: component });
       }),
     );
-    render(<Harness tabs={[entry("slow", "Slow tab", { component: Slow })]} initial="slow" />);
+    const slow: ChatSettingsSection = { id: "slow", label: "Slow", pages: [page("page", "Slow page", { component: Slow })] };
+    render(<Harness sections={[slow]} initial="slow" />);
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Loading slow tab…");
+    expect(await screen.findByRole("status")).toHaveTextContent("Loading…");
 
-    release(placeholderTab({ label: "Slow" }));
+    release(placeholder("Slow"));
     expect(await screen.findByText("Slow body")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  it("is a large dialog on a desktop: the tabs down a rail beside the pane, and the open tab's name over its pane", async () => {
-    render(<Harness tabs={[ALPHA, BETA]} />);
+  it("draws nothing when no section is in the list", () => {
+    render(<Harness sections={[]} initial="alpha" />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("is a large dialog on a desktop: the menu down a rail beside the pane, and the open page's place over its pane", async () => {
+    render(<Harness sections={[ALPHA, GAMMA]} />);
     const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
     expect(dialog).toHaveAttribute("data-chat-settings-layout", "rail");
     const rail = dialog.querySelector("[data-chat-settings-nav]");
     const pane = dialog.querySelector("[data-chat-settings-pane]");
-    expect(rail).toContainElement(within(dialog).getByRole("tablist"));
+    expect(rail).toContainElement(within(dialog).getByRole("tablist", { name: "Alpha" }));
     expect(rail).toContainElement(within(dialog).getByRole("heading", { name: "Chat settings" }));
     expect(pane).toContainElement(within(dialog).getByRole("tabpanel"));
-    // The pane's title is the open tab's name, and its close stands beside it, before the tab's own controls. The
-    // title is for the eye: assistive technology hears the name as the tab and the panel's, so it is no heading.
+    // The pane's title is the section, then the page, and its close stands beside it, before the page's controls.
+    // The title is for the eye: assistive technology hears it as the tab list, the tab and the panel's name.
     const title = () => pane?.querySelector("[data-chat-settings-pane-title]");
-    expect(title()).toHaveTextContent("Alpha");
+    expect(title()).toHaveTextContent("AlphaOne");
     expect(title()).toHaveAttribute("aria-hidden", "true");
-    expect(within(dialog).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Chat settings"]);
     const close = within(dialog).getByRole("button", { name: "Close" });
     expect(pane).toContainElement(close);
     expect(within(dialog).getAllByRole("button", { name: "Close" })).toHaveLength(1);
 
-    fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "Beta" }), { button: 0 });
-    await waitFor(() => expect(title()).toHaveTextContent("Beta"));
+    fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "Gamma ray" }), { button: 0 });
+    // A section of one page is titled by its name alone.
+    await waitFor(() => expect(title()).toHaveTextContent(/^Gamma ray$/));
   });
 
-  it("is a sheet on a phone: the title and close in a row, the tabs in a strip under them, no title over the pane", async () => {
+  it("is a sheet on a phone: the title and close in a row, then a row of tabs per section labelled by its title", async () => {
     surface.desktop = false;
-    render(<Harness tabs={[ALPHA, BETA]} />);
+    render(<Harness sections={[ALPHA, BETA, GAMMA]} />);
     const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
     expect(dialog).toHaveAttribute("data-chat-settings-layout", "sheet");
-    const strip = within(dialog).getByRole("tablist", { name: "Chat settings sections" });
-    expect(strip).toHaveAttribute("aria-orientation", "horizontal");
+    const alpha = within(dialog).getByRole("tablist", { name: "Alpha" });
+    expect(alpha).toHaveAttribute("aria-orientation", "horizontal");
     const close = within(dialog).getByRole("button", { name: "Close" });
-    // The close comes before the strip, so the keyboard meets it with the title.
-    expect(close.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The close comes before the rows, so the keyboard meets it with the title.
+    expect(close.compareDocumentPosition(alpha) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(dialog.querySelector("[data-chat-settings-pane-title]")).toBeNull();
+    // Each section is a row: its title, then its tabs; a section of one page has no title.
+    const rows = Array.from(dialog.querySelectorAll<HTMLElement>("[data-chat-settings-section]"));
+    expect(rows.map((row) => row.querySelector("h3")?.textContent ?? null)).toEqual(["Alpha", "Beta", null]);
 
-    const alpha = within(strip).getByRole("tab", { name: "Alpha" });
-    alpha.focus();
-    fireEvent.keyDown(alpha, { key: "ArrowRight" });
-    await waitFor(() => expect(within(strip).getByRole("tab", { name: "Beta" })).toHaveFocus());
-    expect(await screen.findByRole("tabpanel", { name: "Beta" })).toBeInTheDocument();
+    // Left and right run through every page of every row.
+    const two = within(alpha).getByRole("tab", { name: "Two" });
+    two.focus();
+    fireEvent.keyDown(two, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Three" })).toHaveFocus());
+    expect(await screen.findByRole("tabpanel", { name: "Three" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Three" }), { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Two" })).toHaveFocus());
+    // The rows stand one under another, so down and up go on to the next page and back too.
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Two" }), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Three" })).toHaveFocus());
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Three" }), { key: "ArrowUp" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Two" })).toHaveFocus());
   });
 
-  it("keeps the open tab mounted when the window crosses between a desktop and a phone", async () => {
-    const { rerender } = render(<Harness tabs={[ALPHA]} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Alpha control" }));
+  it("offers its two areas at the top of the menu, All chats and This chat, and opens an area's first page when it is chosen", async () => {
+    render(<Harness areas={[ALL, thisChat([ALPHA, BETA])]} initial="beta/four" />);
+    const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
+    const areas = within(dialog).getByRole("group", { name: "Settings for" });
+    expect(within(areas).getAllByRole("radio").map((choice) => choice.textContent)).toEqual(["All chats", "This chat"]);
+    expect(within(areas).getByRole("radio", { name: "This chat" })).toHaveAttribute("aria-checked", "true");
+    expect(dialog).toHaveAccessibleDescription("These apply to this chat only.");
+    // Only the open area's pages are in the menu.
+    expect(within(dialog).queryByRole("tab", { name: "Display" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(areas).getByRole("radio", { name: "All chats" }));
+
+    expect(await within(dialog).findByRole("tabpanel", { name: "Display" })).toHaveTextContent("Display body");
+    expect(dialog).toHaveAccessibleDescription("These apply to every chat.");
+    expect(dialog).toHaveAttribute("data-assist-surface", "Chat settings › All chats › Display");
+    // An area of one section has its pages directly under the area: no section title.
+    expect(tabNames(within(dialog).getByRole("tablist", { name: "All chats" }))).toEqual(["Display", "Messages"]);
+    expect(within(dialog).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Chat settings"]);
+    // Over the pane, the page alone: the area's name is already the choice over the menu.
+    expect(dialog.querySelector("[data-chat-settings-pane-title]")).toHaveTextContent(/^Display$/);
+
+    fireEvent.click(within(areas).getByRole("radio", { name: "This chat" }));
+    expect(await within(dialog).findByRole("tabpanel", { name: "One" })).toBeInTheDocument();
+  });
+
+  it("opens on This chat for an address that names no section, though All chats comes first", async () => {
+    render(<Harness areas={[ALL, thisChat([ALPHA])]} initial="" />);
+    expect(await screen.findByRole("tabpanel", { name: "One" })).toBeInTheDocument();
+  });
+
+  it("shows no choice of area when only one is shown", async () => {
+    render(<Harness sections={[ALPHA]} />);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("group", { name: "Settings for" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the open page mounted when the window crosses between a desktop and a phone", async () => {
+    const { rerender } = render(<Harness sections={[ALPHA]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "One control" }));
     expect(document.querySelector("[data-presses]")).toHaveTextContent("1");
 
     surface.desktop = false;
-    rerender(<Harness tabs={[ALPHA]} />);
+    rerender(<Harness sections={[ALPHA]} />);
 
     expect(await screen.findByRole("dialog")).toHaveAttribute("data-chat-settings-layout", "sheet");
     expect(document.querySelector("[data-presses]")).toHaveTextContent("1");
-  });
-
-  it("draws nothing when no tab is in the list", () => {
-    render(<Harness tabs={[]} initial="alpha" />);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

@@ -17,7 +17,6 @@ export function PinnedItemsSection({
   sessionKey,
   readOnly,
   busy,
-  newIds,
   listRef,
   onRemove,
   children,
@@ -29,7 +28,6 @@ export function PinnedItemsSection({
   sessionKey: string;
   readOnly: boolean;
   busy: boolean;
-  newIds: ReadonlySet<string>;
   listRef?: Ref<HTMLUListElement>;
   onRemove: (item: PinnedItem) => void;
   /** What follows the rows inside the section, with no gap of its own: the status of the last change. */
@@ -53,14 +51,16 @@ export function PinnedItemsSection({
               sessionKey={sessionKey}
               readOnly={readOnly}
               busy={busy}
-              isNew={newIds.has(item.id)}
               onRemove={onRemove}
             />
           ))}
         </ul>
       ) : empty ? (
         <div className={cn("mt-3", SECTION_LIST_CLASS)}>
-          <p className="px-5 py-3 text-sm text-muted-foreground">{empty}</p>
+          {/* Focus comes here when the last row is removed (the page), so the keyboard is not dropped. */}
+          <p data-pinned-empty tabIndex={-1} className="px-5 py-3 text-sm text-muted-foreground focus-visible:outline-offset-[-2px]">
+            {empty}
+          </p>
         </div>
       ) : null}
       {children}

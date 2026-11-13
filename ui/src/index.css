@@ -2876,3 +2876,69 @@ html[data-presentation="sidebar"] {
   app-region: no-drag;
   cursor: pointer;
 }
+
+/* ---------------------------------------------------------------------------
+ * The chat's text size (lib/chat-text-size.ts; Chat settings › All chats ›
+ * Display): Small, Default or Large, the operator's one choice for every chat.
+ * The document root carries it as data-chat-text, and nothing at all for the
+ * default, so the default is the thread exactly as it was.
+ *
+ * It sizes a message's own text and nothing else: an agent's reply and the
+ * operator's words, each marked by SmartText (data-chat-text-part, "reply" or
+ * "operator"), with the spoken lines quoted in a reply (its 15px literal), and
+ * the text typed in the chat input. The typography plugin sizes inside a prose
+ * container in em, so paragraphs, lists, quotes, tables and code blocks follow.
+ * Small takes the type scale's 14px step for a reply and Large 18px, between the
+ * scale's 16 and its 20px page headings; the operator's 15px moves with them, to
+ * 13 and 17. Unmarked, nothing moves: names, times, footers, a reply's steps and
+ * reasoning, every card (a teammate's message, a system event, a todo list, the
+ * compaction card, ui-cards), the input's frame and buttons and the controls
+ * beside it. The modal's sample carries the "reply" mark too.
+ *
+ * Not in the Sidekick panel, whose chat wears the panel's own smaller sizes
+ * (the [data-sidekick-chat] rules above).
+ * ------------------------------------------------------------------------- */
+:root[data-chat-text="small"] {
+  --chat-text-reply: 0.875rem;
+  --chat-text-operator: 13px;
+}
+:root[data-chat-text="large"] {
+  --chat-text-reply: 1.125rem;
+  --chat-text-operator: 17px;
+}
+
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part="reply"] .prose {
+  font-size: var(--chat-text-reply);
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part="reply"] .text-\[15px\],
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part="operator"] .prose {
+  font-size: var(--chat-text-operator);
+}
+
+/* The headings and inline code the thread pins in rem on the prose container
+   (prose-h1:text-xl, prose-h2:text-lg, prose-h3:text-base, prose-code:text-sm)
+   restated as the same ratios of the body, so they move with it. At 16px they
+   are the sizes the rem gave. */
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part] .prose :where(h1, h2, h3, h4, h5, h6):not(:where(.not-prose, .not-prose *)) {
+  line-height: 1.35;
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part] .prose :where(h1):not(:where(.not-prose, .not-prose *)) {
+  font-size: 1.25em;
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part] .prose :where(h2):not(:where(.not-prose, .not-prose *)) {
+  font-size: 1.125em;
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part] .prose :where(h3, h4, h5, h6):not(:where(.not-prose, .not-prose *)) {
+  font-size: 1em;
+}
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-chat-text-part] .prose :where(code):not(:where(pre code, .not-prose, .not-prose *)) {
+  font-size: 0.875em;
+}
+
+/* The chat input: its text, with a leading that moves with it (text-base pins
+   24px), so a line of Large text is not cramped and Small sits as low as it
+   did. Its frame, buttons and the controls beside it keep their sizes. */
+:root[data-chat-text]:not([data-presentation="sidebar"]) [data-thread-composer-area] textarea {
+  font-size: var(--chat-text-reply);
+  line-height: 1.5;
+}

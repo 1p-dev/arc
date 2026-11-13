@@ -567,7 +567,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // so a faulty card throws inside its own render, where the boundary sees it.
   const renderSegment = (seg: (typeof visibleSegments)[number]) => {
     if (seg.kind === "text") {
-      return <SmartText text={seg.text} />;
+      return <SmartText text={seg.text} textPart="reply" />;
     }
     if (seg.kind === "divider") {
       return <hr className="my-3 border-0 border-t border-border/60" />;

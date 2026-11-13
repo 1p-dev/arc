@@ -65,10 +65,18 @@ import {
   OperatorText,
   isSystemOriginatedMessage,
   operatorTextComponents,
+  ReplyText,
   smartTextComponents,
 } from "./smart-text";
 import { VoiceTranscriptionReveal } from "./VoiceTranscriptionReveal";
 import { shouldSuppressTaskEvent, useJobAttentionState } from "@/hooks/useJobAttentionState";
+
+/** A local source's words, read as a reply: the chat's text size sizes them. Stable, so no inline arrows. */
+const replyTextComponents = {
+  Text: ReplyText,
+  Image: UserImagePart,
+  File: UserFilePart,
+};
 
 /**
  * A message a local source wrote that is not a person (`lib/localSources`):
@@ -85,7 +93,7 @@ function LocalSourceMessage({ source, createdAt }: { source: UiLocalSource; crea
         <span>{label}</span>
       </div>
       <div className="text-foreground py-1 text-base max-w-full">
-        <MessagePrimitive.Content components={smartTextComponents} />
+        <MessagePrimitive.Content components={replyTextComponents} />
       </div>
       <span className="flex items-center gap-1.5 mt-1">
         <span className="text-[11px] text-muted-foreground">

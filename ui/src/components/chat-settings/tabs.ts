@@ -1,13 +1,32 @@
-import { COMPACTION_TAB } from "./compaction/compaction-tab";
-import type { ChatSettingsTab } from "./contract";
-import { PINNED_ITEMS_TAB } from "./pinned/pinned-items-tab";
+import { ALL_CHATS_SECTION } from "./all-chats/all-chats-section";
+import { COMPACTION_SECTION } from "./compaction/compaction-section";
+import type { ChatSettingsArea } from "./contract";
+import { PINNED_ITEMS_SECTION } from "./pinned/pinned-section";
 
 /**
- * The tabs of the chat settings modal, in the order the rail (the strip on a
- * phone) shows them. A tab is added by one entry here: its id, its label, its
- * component (a lazy one, through `lazyWithRetry`, keeps its code out of the
- * chat page) and `appliesTo` (see `contract.ts`). The frame
- * (`ChatSettingsDialog`) reads this list and nothing else about its tabs, and
- * draws each tab's label as the title over its pane.
+ * The areas of the chat settings modal, in the order the choice at the top of its side menu shows them, each with
+ * its sections, each section a title over its pages (see `contract.ts`). A page is added by one entry in its
+ * section's `pages`: its id, its label, its component (a lazy one, through `lazyWithRetry`, keeps its code out of
+ * the chat page) and `appliesTo`; a section by one entry in its area's `sections`. The frame (`ChatSettingsDialog`)
+ * and the address (`useChatSettingsRoute`) read this list and nothing else about the pages.
+ *
+ * All chats is the operator's own settings for every chat, there whoever can write in the chat; This chat is the
+ * chat the modal was opened from, and what it shows is each page's `appliesTo`.
  */
-export const CHAT_SETTINGS_TABS: readonly ChatSettingsTab[] = [COMPACTION_TAB, PINNED_ITEMS_TAB];
+export const CHAT_SETTINGS_AREAS: readonly ChatSettingsArea[] = [
+  {
+    id: "all",
+    label: "All chats",
+    description: "These apply to every chat.",
+    sections: [ALL_CHATS_SECTION],
+  },
+  {
+    id: "chat",
+    label: "This chat",
+    description: "These apply to this chat only.",
+    sections: [COMPACTION_SECTION, PINNED_ITEMS_SECTION],
+  },
+];
+
+/** The area the gear, the menu item and the information panel's link open the modal on: This chat. */
+export const CHAT_SETTINGS_OPENS_ON = "chat";

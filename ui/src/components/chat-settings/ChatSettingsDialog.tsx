@@ -1,23 +1,17 @@
 import { Suspense, useEffect, useRef } from "react";
-import { Loader2, X } from "lucide-react";
+import { ChevronRight, Loader2, X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { useSurface } from "@/hooks/use-surface";
 import { cn } from "@/lib/utils";
+import { SegmentedFilter } from "@/components/SegmentedFilter";
+import { firstPageOf, pagePlace, resolvePage } from "./chat-settings-address";
 import { takeChatSettingsOpener } from "./chat-settings-opener";
-import type { ChatSettingsChat, ChatSettingsTab } from "./contract";
-import {
-  BODY_DESKTOP,
-  BODY_PHONE,
-  FRAME_DESKTOP,
-  FRAME_PHONE,
-  PHONE_HEADER,
-  PHONE_STRIP,
-  PHONE_STRIP_TAB,
-  RAIL,
-} from "./frame-layout";
+import { ChatSettingsNav } from "./ChatSettingsNav";
+import type { ChatSettingsArea, ChatSettingsChat } from "./contract";
+import { BODY_DESKTOP, BODY_PHONE, FRAME_DESKTOP, FRAME_PHONE, PHONE_HEADER, RAIL } from "./frame-layout";
 
 /** The frame's close: the band's 32px round button, with the floating row's touch reach on a touch screen. */
 function CloseButton() {
@@ -32,34 +26,39 @@ function CloseButton() {
 }
 
 /**
- * The frame of the chat settings modal: the dialog, its title, the tabs and the open tab's body. It knows nothing
- * about any tab but what the contract says (`contract.ts`): it draws one tab per entry of the list it is given,
- * mounts the open entry's component with the chat's session key and whether the chat is read-only, and nothing
- * else. The list, and which tab is open, come from the caller (`ChatSettingsButton` reads them from the list in
- * `tabs.ts` and the address).
+ * The frame of the chat settings modal: the dialog, its title, the choice of area at the top of its side menu (All
+ * chats or This chat), the area's sections and their pages (`ChatSettingsNav`), and the open page's body. It knows
+ * nothing about any page but what the contract says (`contract.ts`): it draws one item per page of the open area's
+ * sections, mounts the open page's component with the chat's session key and whether the chat is read-only, and
+ * nothing else. The areas, and which page is open, come from the caller (`ChatSettingsButton` reads them from the list
+ * in `tabs.ts` and the address). Choosing an area opens its first page.
  *
- * On a desktop it is a large dialog with the tabs down a rail on its left and the open tab's title over its pane;
- * on a phone, a sheet with the tabs in a strip under its title (`frame-layout.ts`). Both are one tree, so a window
- * that crosses the breakpoint keeps the open tab's state.
+ * On a desktop it is a large dialog with the menu down a rail on its left and the open page's place over its pane
+ * (its section, then the page); on a phone, a sheet with a row of tabs per section under its title
+ * (`frame-layout.ts`). Both are one tree, so a window that crosses the breakpoint keeps the open page's state.
  *
- * Radix gives the dialog its focus trap, Escape and the title and description that name it, and the tabs their
- * roles, labels and arrow keys (up and down on the rail, left and right on the strip). Focus goes to the open tab
- * as the modal opens and back to the control that opened it as it closes.
+ * Radix gives the dialog its focus trap, Escape and the title and description that name it, and the pages their
+ * tab roles; the menu gives the keyboard one list across the sections. Focus goes to the open page's item as the
+ * modal opens and back to the control that opened it as it closes.
  */
 export function ChatSettingsDialog({
   chat,
-  tabs,
+  areas,
+  opensOn,
   open,
-  activeTabId,
-  onSelectTab,
+  activePage,
+  onSelectPage,
   onClose,
 }: {
   chat: ChatSettingsChat;
-  /** The tabs that apply to this chat. */
-  tabs: readonly ChatSettingsTab[];
+  /** The areas this chat is shown, each with the sections and pages that apply to it. */
+  areas: readonly ChatSettingsArea[];
+  /** The area an address that names no section opens (This chat). */
+  opensOn: string;
   open: boolean;
-  activeTabId: string | null;
-  onSelectTab: (tabId: string) => void;
+  /** The open page's address (`<section>/<page>`); one that names no page opens the nearest (`resolvePage`). */
+  activePage: string | null;
+  onSelectPage: (address: string) => void;
   onClose: () => void;
 }) {
   const wide = useSurface().desktop;
@@ -71,9 +70,14 @@ export function ChatSettingsDialog({
   }, [open]);
   const activeTriggerRef = useRef<HTMLButtonElement>(null);
 
-  const active = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  const active = resolvePage(areas, activePage, opensOn);
   if (!active) return null;
-  const ActiveTab = active.component;
+  const ActivePage = active.page.component;
+  // The page's place in words: its section, then the page, or the section alone when it shows one page.
+  const place = pagePlace(active.area, active.section, active.page);
+  const titled = place.length > 1;
+  // For the site assistant, the area as well, once.
+  const where = place[0] === active.area.label ? place : [active.area.label, ...place];
 
   return (
     <Dialog
@@ -86,11 +90,12 @@ export function ChatSettingsDialog({
         showCloseButton={false}
         data-chat-settings-dialog
         data-chat-settings-layout={wide ? "rail" : "sheet"}
-        // The site assistant's location marker for a new modal (building-page-assistant), naming the tab on screen.
-        data-assist-surface={`Chat settings › ${active.label}`}
+        // The site assistant's location marker for a new modal (building-page-assistant), naming the page on screen.
+        data-assist-surface={["Chat settings", ...where].join(" › ")}
+        data-chat-settings-area={active.area.id}
         className={wide ? FRAME_DESKTOP : FRAME_PHONE}
-        // Focus goes to the open tab. Left to Radix it lands on the tab panel (the tabs are not yet a tab stop when
-        // the dialog mounts), which draws the page's focus ring round the whole panel.
+        // Focus goes to the open page's item. Left to Radix it lands on the tab panel, the first tab stop when the
+        // dialog mounts, which draws the page's focus ring round the whole panel.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           activeTriggerRef.current?.focus();
@@ -104,8 +109,8 @@ export function ChatSettingsDialog({
         }}
       >
         <Tabs
-          value={active.id}
-          onValueChange={onSelectTab}
+          value={active.address}
+          onValueChange={onSelectPage}
           orientation={wide ? "vertical" : "horizontal"}
           className={cn("flex min-h-0 min-w-0 flex-1", wide ? "flex-row" : "flex-col")}
         >
@@ -117,56 +122,68 @@ export function ChatSettingsDialog({
                   Chat settings
                 </DialogTitle>
                 <DialogDescription className="mt-0.5 text-xs leading-4 text-muted-foreground">
-                  These apply to this chat only.
+                  {active.area.description}
                 </DialogDescription>
               </div>
               {wide ? null : <CloseButton />}
             </div>
-            <TabsList
-              variant={wide ? "rail" : "underline"}
-              aria-label="Chat settings sections"
-              className={wide ? undefined : PHONE_STRIP}
-            >
-              {tabs.map((tab) => (
-                <TabsTrigger
-                  key={tab.id}
-                  ref={tab.id === active.id ? activeTriggerRef : undefined}
-                  value={tab.id}
-                  variant={wide ? "rail" : "underline"}
-                  className={wide ? undefined : PHONE_STRIP_TAB}
-                >
-                  <span className="truncate">{tab.label}</span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
+            {areas.length > 1 ? (
+              // The two areas, the house's segmented control spanning the menu: choosing one opens its first page.
+              <div data-chat-settings-areas className={wide ? undefined : "mt-3 px-4"}>
+                <SegmentedFilter
+                  label="Settings for"
+                  value={active.area.id}
+                  options={areas.map((area) => ({ value: area.id, label: area.label }))}
+                  fill
+                  onChange={(areaId) => {
+                    const area = areas.find((entry) => entry.id === areaId);
+                    const address = area ? firstPageOf(area) : null;
+                    if (address) onSelectPage(address);
+                  }}
+                />
+              </div>
+            ) : null}
+            <ChatSettingsNav
+              area={active.area}
+              activeAddress={active.address}
+              wide={wide}
+              activeTriggerRef={activeTriggerRef}
+            />
           </div>
           <div data-chat-settings-pane className="flex min-h-0 min-w-0 flex-1 flex-col">
             {wide ? (
               <div className="flex shrink-0 items-center justify-between gap-4 pl-8 pr-6 pt-5">
-                {/* The open tab's name over its pane, as a page's title over a page; on a phone the strip under the
-                    title says it. Hidden from assistive technology, which already hears it as the tab and the
-                    panel's name, so the headings run Chat settings (h2) then the tab's own sections (h3). */}
+                {/* The open page's place over its pane, as a page's title over a page (the section, then the page); on a
+                    phone the rows under the title say it. Hidden from assistive technology, which already hears it
+                    as the section's tab list, the tab and the panel's name, so the headings run Chat settings (h2),
+                    then the menu's titles and the page's own groups (h3). */}
                 <p
                   aria-hidden="true"
                   data-chat-settings-pane-title
-                  className="min-w-0 truncate text-xl font-semibold leading-8 text-foreground"
+                  className="flex min-w-0 items-center gap-1.5 text-xl font-semibold leading-8 text-foreground"
                 >
-                  {active.label}
+                  {titled ? (
+                    <>
+                      <span className="shrink-0 text-muted-foreground">{place[0]}</span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2} />
+                    </>
+                  ) : null}
+                  <span className="truncate">{place[place.length - 1]}</span>
                 </p>
                 <CloseButton />
               </div>
             ) : null}
-            <TabsContent value={active.id} className={wide ? BODY_DESKTOP : BODY_PHONE}>
+            <TabsContent value={active.address} className={wide ? BODY_DESKTOP : BODY_PHONE}>
               <Suspense
                 fallback={
                   <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
-                    Loading {active.label.toLowerCase()}…
+                    Loading…
                   </p>
                 }
               >
-                {/* Keyed on the chat: a tab's own state never carries from one chat to another. */}
-                <ActiveTab key={chat.sessionKey} sessionKey={chat.sessionKey} readOnly={chat.readOnly} />
+                {/* Keyed on the chat and the page: a page's own state never carries to another chat or page. */}
+                <ActivePage key={`${chat.sessionKey} ${active.address}`} sessionKey={chat.sessionKey} readOnly={chat.readOnly} />
               </Suspense>
             </TabsContent>
           </div>

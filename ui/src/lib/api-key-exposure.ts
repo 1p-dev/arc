@@ -74,7 +74,11 @@ export function detectPotentialApiKey(text: string): PotentialApiKeyShape | null
   return null;
 }
 
+/** The choice for this page when storage refuses it (a private window, blocked site data). */
+let disabledInMemory: boolean | null = null;
+
 export function readApiKeyWarningDisabled(): boolean {
+  if (disabledInMemory !== null) return disabledInMemory;
   if (typeof window === "undefined") return false;
   try {
     return window.localStorage.getItem(API_KEY_WARNING_DISABLED_STORAGE_KEY) === "1";
@@ -83,7 +87,13 @@ export function readApiKeyWarningDisabled(): boolean {
   }
 }
 
+/**
+ * Turns the warning off ("Don't warn me again" on the warning) or back on (Chat settings › All chats › Messages),
+ * in this browser. The send reads it afresh every time (`useApiKeyExposureWarning`), so a change from either place
+ * holds at once.
+ */
 export function writeApiKeyWarningDisabled(disabled: boolean): void {
+  disabledInMemory = disabled;
   if (typeof window === "undefined") return;
   try {
     if (disabled) {
@@ -93,5 +103,8 @@ export function writeApiKeyWarningDisabled(disabled: boolean): void {
     }
   } catch {
     // The in-memory setting still applies when browser storage is unavailable.
+    return;
   }
+  // Stored: the store is the one answer, so another tab's change is not hidden by this one's memory.
+  disabledInMemory = null;
 }

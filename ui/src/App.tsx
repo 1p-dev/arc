@@ -40,6 +40,7 @@ import { TrashActionProvider } from "./contexts/TrashActionContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
+import { ChatTextSizeSync } from "./components/ChatTextSizeSync";
 import { SiteAssistProvider, SiteAssistRouteSync } from "./site-assist/SiteAssistContext";
 import SiteAssistButton from "./site-assist/SiteAssistButton";
 import { SiteAssistMobileTabs } from "@/site-assist/SiteAssistMobileTabs";
@@ -354,6 +355,8 @@ const App = () => (
       <GatewayProvider>
         <SiteSettingsProvider>
         <OperatorIdentityProvider>
+        {/* The chat's text size, the operator's for every chat, kept the server's (lib/chat-text-size.ts). */}
+        <ChatTextSizeSync />
         {/* This browser's timezone, a hint for agents, once per connection. */}
         <BrowserTimezoneHint />
         <BrowserLanguageHint />

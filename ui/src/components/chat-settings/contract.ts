@@ -1,39 +1,72 @@
 import type { ComponentType } from "react";
 
 /**
- * What the chat settings frame gives a tab, and the only thing it gives: the
- * chat's session key and whether the person can write in it. A tab loads and
- * saves its own data, and tabs share no state, so neither can break another
+ * What the chat settings frame gives a page, and the only thing it gives: the
+ * chat's session key and whether the person can write in it. A page loads and
+ * saves its own data, and pages share no state, so none can break another
  * (private-repo/1p/plans/session-compaction-strategies/sections/08-the-session-modal.md).
  */
-export type ChatSettingsTabProps = {
+export type ChatSettingsPageProps = {
   sessionKey: string;
-  /** The chat is a transcript the person cannot write in: a tab shows its data and changes none of it. */
+  /** The chat is a transcript the person cannot write in: a page shows its data and changes none of it. */
   readOnly: boolean;
 };
 
-/** What `appliesTo` is asked about: the same two facts a tab is given. */
-export type ChatSettingsChat = ChatSettingsTabProps;
+/** What `appliesTo` is asked about: the same two facts a page is given. */
+export type ChatSettingsChat = ChatSettingsPageProps;
 
-/**
- * One tab of the chat settings modal. Adding a tab is adding one entry to the
- * list in `tabs.ts`; the frame is not edited.
- */
-export type ChatSettingsTab = {
+/** One page of the modal: what the pane shows when its item in the side menu is chosen. */
+export type ChatSettingsPage = {
   /**
-   * The tab's place in the address (`?settings=<id>`): lower-case words joined
-   * by hyphens, never changed once a link may exist, and unique in the list.
+   * The page's place in its section's address (`?settings=<section>/<page>`): lower-case words joined by hyphens,
+   * never changed once a link may exist, and unique in its section.
    */
   id: string;
-  /** The tab's name, a short noun that never uses the bare word "Pin" (which means pinning a chat to the sidebar). */
+  /** The page's item in the side menu, a short word under its section's title ("Settings", "History"). */
   label: string;
   /**
-   * What the tab shows. A lazy component (`lazyWithRetry`, never plain `React.lazy`) keeps its code out of the chat
-   * page until the tab opens; the frame waits for it. The frame draws the title over it (the label), so the tab starts
-   * with its own content and does not repeat the label as its first heading; its sections are `h3`s
+   * What the page shows. A lazy component (`lazyWithRetry`, never plain `React.lazy`) keeps its code out of the chat
+   * page until the page opens; the frame waits for it. The frame titles the pane (the section, then the page), so a
+   * page starts with its own content and does not repeat its name as its first heading; its groups are `h3`s
    * (`SubsectionHeader`), under the dialog's title.
    */
-  component: ComponentType<ChatSettingsTabProps>;
-  /** Whether the tab has anything to show for this chat; a tab that does not apply is left out of the strip. */
+  component: ComponentType<ChatSettingsPageProps>;
+  /** Whether the page has anything to show for this chat; a page that does not apply is left out of the menu. */
   appliesTo: (chat: ChatSettingsChat) => boolean;
+};
+
+/**
+ * One section of the modal's side menu: a title the person cannot click, with its pages listed under it as the
+ * items they choose (Frank, 2026-11-13: "make the side menu not clickable (they're just titles) with sub pages/tabs
+ * under them"). Adding a page is adding one entry to a section's `pages`, and adding a section one entry to its
+ * area's `sections` in `tabs.ts`; the frame is not edited.
+ *
+ * A section whose pages all do not apply is left out. A section showing one page is one item, named by the
+ * section's label, with no title over it (so a read-only chat's Pinned items, which has only its list, reads
+ * "Pinned items" and not "Pinned" under a title of the same name). Section ids are unique across the areas.
+ */
+export type ChatSettingsSection = {
+  /** The section's place in the address (`?settings=<section>` opens its first page). Rules as for a page's id. */
+  id: string;
+  /** The section's title, a short noun that never uses the bare word "Pin" (which means pinning a chat to the sidebar). */
+  label: string;
+  /** Its pages, in the order the menu lists them; the first that applies is the one the section opens on. */
+  pages: readonly ChatSettingsPage[];
+  /** Ids the section was addressed by before, so a link already sent still opens it (`?settings=pinned-items`). */
+  formerIds?: readonly string[];
+};
+
+/**
+ * One of the modal's two areas, chosen at the top of its side menu (Frank, 2026-11-13: "two sections, all chats, this
+ * chat"): All chats, the settings for every chat, and This chat, the ones for the chat it was opened from. An area
+ * holds sections; an area of one section has its pages directly under it, with no section title.
+ */
+export type ChatSettingsArea = {
+  /** The area's own id (never in the address, which names a section). */
+  id: string;
+  /** Its name in the menu's choice of area. */
+  label: string;
+  /** The line under the dialog's title while the area is open: what its settings apply to. */
+  description: string;
+  sections: readonly ChatSettingsSection[];
 };

@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
+import { applyChatTextSizeMirror } from "./lib/chat-text-size";
 import { markInstalledApp } from "./lib/installed-app";
 import { migrateLegacyBrowserStorage } from "./lib/legacy-browser-storage";
 import { AppCrashScreen } from "./components/AppCrashScreen";
@@ -9,6 +10,8 @@ import "./index.css";
 
 // Before the first render: the installed app's fixed shell (index.css, #873).
 markInstalledApp();
+// And the chat's text size this browser last saw, so a chat never paints at the default first (lib/chat-text-size.ts).
+applyChatTextSizeMirror();
 // And drafts and the outbox an older build stored under its own names, moved
 // before anything lists them (lib/legacy-browser-storage.ts).
 migrateLegacyBrowserStorage();

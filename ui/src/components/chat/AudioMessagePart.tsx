@@ -26,7 +26,12 @@
 import { forwardRef, memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight, Loader2, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { readAudioPlaybackRate, rememberAudioPlaybackRate } from "@/lib/audio-playback-rate";
+import {
+  AUDIO_PLAYBACK_RATES,
+  readAudioPlaybackRate,
+  rememberAudioPlaybackRate,
+  subscribeAudioPlaybackRate,
+} from "@/lib/audio-playback-rate";
 import { bumpRender, isRenderDebugEnabled } from "@/lib/render-debug";
 import { cn } from "@/lib/utils";
 
@@ -36,7 +41,7 @@ import { cn } from "@/lib/utils";
 const audioElementCache = new Map<string, HTMLAudioElement>();
 const AUDIO_OUTPUT_PRIME_SECONDS = 0.25;
 const AUDIO_CONTEXT_SUSPEND_DELAY_MS = 1_000;
-const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+const PLAYBACK_RATES = AUDIO_PLAYBACK_RATES;
 
 function formatPlaybackRate(rate: number): string {
   return `${rate}×`;
@@ -178,6 +183,9 @@ function setPlaybackRateForAllAudio(rate: number): void {
     applyingPlaybackRate = false;
   }
 }
+
+// A speed chosen in Chat settings › All chats › Messages reaches the clips already loaded.
+subscribeAudioPlaybackRate(setPlaybackRateForAllAudio);
 
 /** Attach the cached audio element to the given container span. Returns
  *  a cleanup function that detaches but does NOT destroy the element. */

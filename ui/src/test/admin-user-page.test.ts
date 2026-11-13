@@ -32,6 +32,12 @@ describe("Admin > User", () => {
     expect(branding).toContain("<OperatorCardLink />");
   });
 
+  // The working animation's switch moved to Chat settings › All chats › Display on 2026-11-13, with the other
+  // settings for every chat (chat-settings-all-chats.test.tsx); one home, so none is left here.
+  it("no longer holds the working animation's switch", () => {
+    expect(user).not.toContain("WorkingAnimation");
+  });
+
   // The old path is in the platform skills and in links agents have already
   // written into live transcripts, so it has to keep landing somewhere.
   it("redirects the old tab path rather than 404ing", () => {

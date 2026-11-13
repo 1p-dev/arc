@@ -36,18 +36,16 @@ export function useApiKeyExposureWarning(): ApiKeyExposureWarningController {
     writeApiKeyWarningDisabled(disabled);
   }, []);
 
+  // Read afresh on every send, not from this hook's state: the warning is turned back on from Chat settings, away
+  // from the composer that holds this hook.
   const requestSend = useCallback((text: string, send: () => void) => {
-    if (
-      warningDisabled ||
-      readApiKeyWarningDisabled() ||
-      detectPotentialApiKey(text) === null
-    ) {
+    if (readApiKeyWarningDisabled() || detectPotentialApiKey(text) === null) {
       send();
       return;
     }
     pendingSendRef.current = send;
     setOpen(true);
-  }, [warningDisabled]);
+  }, []);
 
   return {
     open,

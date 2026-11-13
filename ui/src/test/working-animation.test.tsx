@@ -9,7 +9,7 @@ import {
   WORKING_ANIMATION_HOVER_CLOSE_MS,
   WORKING_ANIMATION_HOVER_OPEN_MS,
 } from "@/components/assistant-ui/thread/WorkingAnimationHover";
-import { WorkingAnimationSection } from "@/components/settings/WorkingAnimationSection";
+import AllChatsDisplayPage from "@/components/chat-settings/all-chats/AllChatsDisplayPage";
 import {
   WORKING_ANIMATION_STORAGE_KEY,
   readWorkingAnimationOn,
@@ -20,6 +20,10 @@ vi.mock("@/components/animations/cube-swarm/CubeSwarm", () => ({
   default: ({ active }: { active: boolean }) => <div data-testid="swarm" data-active={String(active)} />,
 }));
 vi.mock("@/components/assistant-ui/thread/useCurrentReplySteps", () => ({ useCurrentReplySteps: () => 0 }));
+// The All chats page writes the text size through the gateway; nothing here needs it to answer.
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => ({ status: "connected", request: vi.fn(async () => ({ ok: true, payload: {} })), on: () => () => {} }),
+}));
 
 const rect = (left: number, top: number, width: number, height: number) =>
   ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
@@ -206,10 +210,11 @@ describe("the pop-up over the animation", () => {
   });
 });
 
-describe("Admin > User", () => {
+// Its switch was on Admin > User until 2026-11-13, and is in Chat settings with the other settings for every chat.
+describe("Chat settings › All chats › Display", () => {
   it("shows the setting and turns it back on", () => {
     setWorkingAnimationOn(false);
-    render(<WorkingAnimationSection />);
+    render(<AllChatsDisplayPage sessionKey="agent:main:thread-1" readOnly={false} />);
     const sw = screen.getByTestId("working-animation-switch");
     expect(sw).not.toBeChecked();
     fireEvent.click(sw);

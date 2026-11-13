@@ -80,10 +80,14 @@ const state = vi.hoisted(() => ({
   }>,
 }));
 
+// Each placeholder tab is a section of one page ("main"), in the one area the modal opens on.
 vi.mock("@/components/chat-settings/tabs", () => ({
-  get CHAT_SETTINGS_TABS() {
-    return state.settingsTabs;
+  get CHAT_SETTINGS_AREAS() {
+    if (state.settingsTabs.length === 0) return [];
+    const sections = state.settingsTabs.map((tab) => ({ id: tab.id, label: tab.label, pages: [{ ...tab, id: "main" }] }));
+    return [{ id: "chat", label: "This chat", description: "", sections }];
   },
+  CHAT_SETTINGS_OPENS_ON: "chat",
 }));
 
 vi.mock("@/contexts/SessionContext", () => ({
@@ -1084,7 +1088,7 @@ describe("Chat settings", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
     expect(within(dialog).getByRole("tabpanel", { name: "Alpha" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Address").textContent).toBe("/chat/agent/researcher/thread-1?settings=alpha");
+    expect(screen.getByLabelText("Address").textContent).toBe("/chat/agent/researcher/thread-1?settings=alpha/main");
   });
 
   it("opens the modal from an item of the actions menu, which closes, and gives focus back to the dots", async () => {
@@ -1115,7 +1119,7 @@ describe("Chat settings", () => {
     await screen.findByRole("heading", { name: "Roadmap review" });
 
     const link = screen.getByRole("link", { name: "Chat settings" });
-    expect(link).toHaveAttribute("href", "/chat/agent/researcher/thread-1?settings=alpha");
+    expect(link).toHaveAttribute("href", "/chat/agent/researcher/thread-1?settings=alpha/main");
     fireEvent.click(link);
 
     const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
@@ -1137,7 +1141,7 @@ describe("Chat settings", () => {
 
     expect(screen.getByRole("link", { name: "Chat settings" })).toHaveAttribute(
       "href",
-      "/chat/agent/researcher/thread-1?presentation=compact&settings=alpha",
+      "/chat/agent/researcher/thread-1?presentation=compact&settings=alpha/main",
     );
   });
 
@@ -1246,7 +1250,7 @@ describe("where there is no room for the strip", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Chat settings…" }));
     const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
     expect(within(dialog).getByRole("tabpanel", { name: "Alpha" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Address").textContent).toBe("/chat/agent/researcher/thread-1?settings=alpha");
+    expect(screen.getByLabelText("Address").textContent).toBe("/chat/agent/researcher/thread-1?settings=alpha/main");
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole("button", { name: "Chat actions" })).toHaveFocus());
