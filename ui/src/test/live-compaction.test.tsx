@@ -411,7 +411,7 @@ describe("the hook", () => {
 
   describe("when the entries carry another id than the announcement", () => {
     // The runtime announces an episode under one id and may write its entries under another (a seam compaction's start is
-    // the run's `:cache-call`, its entries the diagnostic's own), until the runtime gives the two one id. A chat compacts
+    // the run's `:cache-call`, its entries the diagnostic's own), as a runtime before commit 9e3c3dfc61 did. A chat compacts
     // once at a time, so an entry that ends a compaction and was written after the record began is its end.
     const earlier = [
       { role: "user", content: "hello", messageId: "u1", transcriptSeqs: [1] } as RawChatMessage,

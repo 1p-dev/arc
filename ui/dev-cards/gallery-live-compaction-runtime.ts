@@ -19,11 +19,11 @@
  * running turn is `joined_turn`: the turn's own seam makes the call, a compacting frame (carrying the session key)
  * goes out, the entries land mid-reply, and the reply goes on.
  *
- * The runtime as it will be gives an episode one id: the start announces it, the entries carry it, and the chat's
- * activity says which episode is in flight (`compactionEpisodeId`) while it is. That is the default here. Three options
- * play what it is not yet, or what a tab can meet:
- * - `idsDiffer`: the start announces the run's `:cache-call` id and the entries carry the diagnostic's own, as the
- *   runtime does until it gives the two one id (the UI must still draw one card).
+ * The runtime gives an episode one id (runtime commit 9e3c3dfc61): the start announces it, the entries carry it, and the
+ * chat's activity says which episode is in flight (`compactionEpisodeId`) while it is. That is the default here. Three
+ * options play what an older runtime did, or what a tab can meet:
+ * - `idsDiffer`: the start announces the run's `:cache-call` id and the entries carry the diagnostic's own, as a runtime
+ *   before that commit does (the UI must still draw one card).
  * - `mid`: the page opens in the middle of a compaction no run is in. `named`: the activity names the episode.
  *   `unnamed`: it does not (an older runtime). `open`: it does not, and the entries `requested` and `running` are
  *   already written.
@@ -195,10 +195,12 @@ export function installLiveCompactionRuntime(
 
   /** The id the start announces and the id the entries carry: one, as the runtime will give it, unless `idsDiffer`. */
   type Ids = { announced: string; durable: string };
-  const idsOf = (n: number, prefix = "cmp-live"): Ids =>
-    options.idsDiffer
-      ? { announced: `run-${n}:cache-call`, durable: `run-${n}:local-${n}` }
-      : { announced: `${prefix}-${n}`, durable: `${prefix}-${n}` };
+  const idsOf = (n: number, runId?: string): Ids => {
+    if (options.idsDiffer) return { announced: `run-${n}:cache-call`, durable: `run-${n}:local-${n}` };
+    // Inside a turn each compaction call opens its own episode, `<runId>:cache-call-<time>-<token>`.
+    const id = runId ? `${runId}:cache-call-${1_700_000_000_000 + n}-k7p2` : `cmp-live-${n}`;
+    return { announced: id, durable: id };
+  };
   /** What the chat's activity says of the compaction in flight: the episode, once the runtime says which. */
   const inFlight = (ids: Ids, over: Record<string, unknown> = {}) => ({
     compacting: true,
@@ -333,7 +335,7 @@ export function installLiveCompactionRuntime(
       window.setTimeout(() => {
         // The seam: the turn's compaction, a frame that carries the session key, and the announced start.
         note("seam");
-        const ids = idsOf(++episode, "cmp-seam");
+        const ids = idsOf(++episode, runId);
         activity = busy(inFlight(ids, { activeRunId: runId }));
         emit("agent", { sessionKey, runId, stream: "compaction", data: { phase: "start" } });
         pushEvent("chat.compaction.start", { episodeId: ids.announced, requestSource: "user" });

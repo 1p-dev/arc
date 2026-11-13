@@ -107,13 +107,10 @@ describe("the copy against the runtime's rule", () => {
     }
   });
 
-  it("lists nothing the runtime does not, once the runtime names its phrases", () => {
-    // A runtime that predates the rule's phrases (runtime commit 2d971a9290, "every skip is marked needless or not") has two
-    // reasons and no phrase list, and the UI's copy is then wider than it, which is the above and no more. From that commit
-    // on the two are equal, and this holds them so.
-    if (phrasesBlock === undefined) return;
+  it("lists nothing the runtime does not: the two lists are equal", () => {
+    expect(phrasesBlock, "the runtime's NEEDLESS_SKIP_PHRASES is no longer a list of strings in compaction-status.ts").toBeDefined();
     expect([...NEEDLESS_SKIP_REASONS].sort()).toEqual(quoted(reasonsBlock ?? "").sort());
-    expect([...NEEDLESS_SKIP_PHRASES].sort()).toEqual(quoted(phrasesBlock).sort());
+    expect([...NEEDLESS_SKIP_PHRASES].sort()).toEqual(quoted(phrasesBlock ?? "").sort());
   });
 
   it("still calls a skip with no reason needless, as the runtime's rule does", () => {

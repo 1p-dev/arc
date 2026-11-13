@@ -345,8 +345,8 @@ test.describe("the chat during a compaction", () => {
       page,
     }) => {
       // Compact now, idle and end-of-turn compactions run with the chat inactive, so no run ever ends in the tab that
-      // loads during one. `named`: the chat's activity says which episode (the runtime as it will be). `unnamed`: it does
-      // not (an older runtime). `open`: it does not, and the entries requested and running are already in the history.
+      // loads during one. `named`: the chat's activity says which episode (the runtime today). `unnamed`: it does
+      // not (a runtime before 9e3c3dfc61). `open`: it does not, and the entries requested and running are already in the history.
       await open(page, { mid, callMs: "9000" });
       await record(page);
       await page.waitForSelector("[data-compaction-episode]", { timeout: 5_000 });

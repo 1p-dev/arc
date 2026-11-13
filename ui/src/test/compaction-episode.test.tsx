@@ -455,7 +455,7 @@ describe("the live compaction in the converter", () => {
 
   it("draws one card, the entries', when they hold an open compaction under another id than the record's", () => {
     // The runtime announced the episode as the run's `:cache-call` and wrote its entries under the diagnostic's own id,
-    // until the runtime gives the two one id. A chat compacts once at a time: an open compaction in the transcript is the
+    // as a runtime before commit 9e3c3dfc61 did. A chat compacts once at a time: an open compaction in the transcript is the
     // record's compaction, so it is drawn once, from the entries.
     const rows = [
       ...convo("lv8"),

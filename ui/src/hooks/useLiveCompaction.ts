@@ -324,7 +324,7 @@ export function useLiveCompaction(params: {
   const baseline = baselineRef.current;
 
   // The compaction entries written since the record began that end a compaction. The entries of one compaction are
-  // under the id the runtime announced for it once the runtime lane gives them one; until then they may carry another
+  // under the id the runtime announced for it, since runtime commit 9e3c3dfc61; before that they could carry another
   // (the announcement's `:cache-call` id against the entries' own), and a chat compacts once at a time, so a
   // compaction that ended after the record began is its end. Read in the render, not after it, so the card is never
   // drawn for a render beside the entries that replace it.
