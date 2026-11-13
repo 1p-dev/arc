@@ -92,6 +92,56 @@ describe("picking a template that announces with no channel", () => {
   });
 });
 
+describe("the channel field's label", () => {
+  const saved = (delivery: CronJob["delivery"]): CronJob => ({
+    id: "job-2",
+    name: "Morning briefing",
+    enabled: true,
+    createdAtMs: 1,
+    updatedAtMs: 1,
+    schedule: { kind: "cron", expr: "0 7 * * *" },
+    sessionTarget: "isolated",
+    wakeMode: "now",
+    payload: { kind: "agentTurn", message: "Brief me" },
+    delivery,
+    state: {},
+  });
+  const renderSaved = (delivery: CronJob["delivery"]) =>
+    render(
+      <TooltipProvider>
+        <CronJobForm open onClose={vi.fn()} onSubmit={vi.fn()} editingJob={saved(delivery)} agents={[]} runtimeTimezone="Europe/Malta" />
+      </TooltipProvider>,
+    );
+
+  it("reads \"Channel\", not \"(optional)\", for an announce, which is refused without one; the recipient stays optional", async () => {
+    renderNewJob();
+    pick(/Morning briefing/);
+    await waitFor(() => expect(channelField()).toHaveFocus());
+
+    expect(screen.getByLabelText("Channel")).toBe(channelField());
+    expect(screen.queryByText("Channel (optional)")).not.toBeInTheDocument();
+    // The recipient is the one field of the two that really is optional.
+    expect(screen.getByLabelText("To (optional)")).toBeInTheDocument();
+  });
+
+  it("reads the same for a saved announce, with or without a channel", () => {
+    renderSaved({ mode: "announce", channel: "telegram" });
+    expect(screen.getByLabelText("Channel")).toHaveValue("telegram");
+    expect(screen.queryByText("Channel (optional)")).not.toBeInTheDocument();
+  });
+
+  it("is on no other delivery: a webhook asks for its URL and a job with no delivery shows no channel", () => {
+    // The channel field is part of Announce alone, so there is no mode in which a channel is optional to label as such.
+    renderSaved({ mode: "webhook", to: "https://example.test/hook" });
+    expect(screen.getByLabelText("Webhook URL")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Channel/)).not.toBeInTheDocument();
+    cleanup();
+
+    renderSaved(undefined);
+    expect(screen.queryByLabelText(/Channel/)).not.toBeInTheDocument();
+  });
+});
+
 describe("a template or a job that is not asking for a channel", () => {
   it.each([/Periodic health check/, /One-shot reminder/])("shows no channel field, prompt or focus for %s", async (label) => {
     renderNewJob();

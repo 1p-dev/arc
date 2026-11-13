@@ -728,7 +728,8 @@ export default function CronJobForm({
 
                 {form.deliveryMode === "announce" && (
                   <div className="space-y-2">
-                    <Label htmlFor="delivery-channel">Channel (optional)</Label>
+                    {/* Not "(optional)": saving an announce with no channel is refused. The recipient below stays optional. */}
+                    <Label htmlFor="delivery-channel">Channel</Label>
                     <Input
                       id="delivery-channel"
                       ref={channelRef}
