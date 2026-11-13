@@ -41,7 +41,7 @@ describe("the adapter against the runtime's own answers", () => {
     expect(plain.defaults).toEqual({
       trigger: { percent: 95 },
       summary: { tokens: 10_000 },
-      idle: { enabled: true, percent: 40 },
+      idle: { enabled: true, percent: 60 },
       sources: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
     });
     expect(plain.applies).toBe(true);
@@ -53,7 +53,7 @@ describe("the adapter against the runtime's own answers", () => {
       baseMeasured: true,
       trigger: { tokens: 96_500, clamp: null, impossible: false },
       summary: { tokens: 4_096, clamp: { reason: "model_output_limit", requestedTokens: 10_000, outputLimitTokens: 8_192 } },
-      idleThresholdTokens: 58_000,
+      idleThresholdTokens: 72_000,
     });
     expect(triggerFigure(plain.effective!, plain.defaults.trigger)).toBe(
       "Compacts at about 97,000 of 100,000 tokens on small-model.",
@@ -94,7 +94,7 @@ describe("the adapter against the runtime's own answers", () => {
       nextCheckAt: null,
       lastCheck: null,
     });
-    expect(idleReasonText(idle)).toMatch(/^This route's cache lasts about 5 minutes\. Idle compaction needs at least 30 minutes/);
+    expect(idleReasonText(idle)).toMatch(/^Not available for this model\. Its cache lasts about 5 minutes, but idle compaction needs at least 30 minutes/);
     expect(cacheLifetimeText(idle)).toBeNull();
   });
 
@@ -103,7 +103,7 @@ describe("the adapter against the runtime's own answers", () => {
     expect(unknown).toMatchObject({ applies: false, why: "cache_unknown", cacheLifetime: { kind: "unknown" } });
     // This chat has sent no request yet, as the runtime's answer for it says by giving none.
     expect(unknown.hasLastRequest).toBe(false);
-    expect(idleReasonText(unknown)).toMatch(/does not know how long this route's cache lasts/);
+    expect(idleReasonText(unknown)).toMatch(/we don't know how long the cache lasts for this one/);
     expect(idleCheckLines(unknown, new Date())).toEqual([]);
 
     const off = read("idleOff");

@@ -34,8 +34,8 @@ const SETTINGS_ANSWER = {
   ok: true,
   key: "agent:main:thread-1",
   applies: true,
-  defaults: { trigger: { percent: 95 }, summary: { tokens: 10_000 }, idle: { enabled: true, percent: 40 } },
-  effective: { trigger: { percent: 95 }, summary: { tokens: 10_000 }, idle: { enabled: true, percent: 40 } },
+  defaults: { trigger: { percent: 95 }, summary: { tokens: 10_000 }, idle: { enabled: true, percent: 60 } },
+  effective: { trigger: { percent: 95 }, summary: { tokens: 10_000 }, idle: { enabled: true, percent: 60 } },
   idle: { applies: true, cacheLifetime: 3_600_000, minimumCacheLifetimeMs: 1_800_000 },
 };
 

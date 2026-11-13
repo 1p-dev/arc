@@ -34,7 +34,7 @@ vi.mock("@/components/chat-settings/compaction/compaction-read", () => ({
 const DEFAULTS: CompactionDefaults = {
   trigger: { percent: 95 },
   summary: { tokens: 10_000 },
-  idle: { enabled: true, percent: 40 },
+  idle: { enabled: true, percent: 60 },
 };
 
 const EFFECTIVE: CompactionEffective = {
@@ -118,9 +118,9 @@ describe("the compaction tab's settings", () => {
     expect(within(summary).getByRole("textbox", { name: "Summary size in tokens" })).toHaveValue("10,000");
 
     const idle = region("While idle");
-    expect(idle).toHaveTextContent("Default: On, past 40%. This chat uses it.");
+    expect(idle).toHaveTextContent("Default: On, past 60%. This chat uses it.");
     expect(idle).toHaveTextContent("Compacts a conversation that has passed about 92,000 tokens.");
-    expect(idle).toHaveTextContent("This route's cache lasts about 1 hour.");
+    expect(idle).toHaveTextContent("This model's cache lasts about 1 hour.");
     expect(within(idle).getByRole("switch", { name: "Compact while idle" })).toBeChecked();
     expect(within(idle).queryByRole("note")).not.toBeInTheDocument();
     expect(sent()).toHaveLength(0);
@@ -145,7 +145,7 @@ describe("the compaction tab's settings", () => {
 
     expect(region("When to compact")).toHaveTextContent("Default: 80%, set for this instance");
     expect(region("Summary size")).toHaveTextContent("Default: 10,000 tokens. This chat uses it.");
-    expect(region("While idle")).toHaveTextContent("Default: On, past 40%, set for this instance");
+    expect(region("While idle")).toHaveTextContent("Default: On, past 60%, set for this instance");
   });
 
   it("shows the chat's own values over the defaults, with a way back to each default", async () => {
@@ -186,7 +186,7 @@ describe("the compaction tab's settings", () => {
     expect(trigger).toHaveTextContent("Default: 95%");
     expect(trigger).not.toHaveTextContent("Compacts at about");
     expect(trigger).not.toHaveTextContent("base prompt is");
-    expect(region("While idle")).toHaveTextContent("Player One does not know how long this route's cache lasts");
+    expect(region("While idle")).toHaveTextContent("we don't know how long the cache lasts for this one");
   });
 
   describe("saving", () => {
@@ -290,9 +290,9 @@ describe("the compaction tab's settings", () => {
         expect(field).toBeEnabled();
         return field;
       });
-      fireEvent.change(box, { target: { value: "60" } });
+      fireEvent.change(box, { target: { value: "70" } });
       fireEvent.blur(box);
-      await waitFor(() => expect(patches.at(-1)).toEqual({ idle: { percent: 60 } }));
+      await waitFor(() => expect(patches.at(-1)).toEqual({ idle: { percent: 70 } }));
 
       fireEvent.click(await within(idle).findByRole("button", { name: "Use default" }));
       await waitFor(() => expect(patches.at(-1)).toEqual({ idle: null }));
@@ -532,7 +532,7 @@ describe("the compaction tab's settings", () => {
       expect(toggle).toBeDisabled();
       expect(within(idle).getByRole("textbox", { name: "Idle compaction percentage" })).toBeDisabled();
       expect(within(idle).getByRole("note")).toHaveTextContent(
-        "This route's cache lasts about 5 minutes. Idle compaction needs at least 30 minutes",
+        "Its cache lasts about 5 minutes, but idle compaction needs at least 30 minutes",
       );
       expect(within(idle).getByRole("note")).toHaveAttribute("data-setting-note", "info");
       // The chat's own value is left as it is.
@@ -540,13 +540,13 @@ describe("the compaction tab's settings", () => {
     });
 
     it.each([
-      ["cache_unknown", "Player One does not know how long this route's cache lasts"],
-      ["cache_none", "This route has no cache"],
-      ["server_compaction", "The provider compacts this conversation on its own server."],
-      ["memory_session", "This chat belongs to Player One's memory system"],
-      ["native_mode", "This chat runs in a mode that manages its own context, so idle compaction does not run."],
-      ["history_limited", "This chat's channel shows only part of the conversation"],
-      ["other", "Idle compaction does not apply to this chat right now."],
+      ["cache_unknown", "we don't know how long the cache lasts for this one"],
+      ["cache_none", "Not available for this model. It has no cache"],
+      ["server_compaction", "Not needed here. The provider compacts this conversation on its own server."],
+      ["memory_session", "Not used here. This chat belongs to Player One's memory system"],
+      ["native_mode", "Not used here. This chat runs in a mode that looks after its own context."],
+      ["history_limited", "Not used here. This chat's channel shows only part of the conversation"],
+      ["other", "Idle compaction is not available for this chat right now."],
     ] as const)("gives the reason %s in words, with the switch off and fixed", async (why, text) => {
       overrides = blocked(why, { cacheLifetime: { kind: "unknown" } });
       await renderTab();
@@ -559,13 +559,13 @@ describe("the compaction tab's settings", () => {
 
     it("says a helper chat has idle off by default, and lets it be turned on", async () => {
       overrides = {
-        defaults: { ...DEFAULTS, idle: { enabled: false, percent: 40 } },
+        defaults: { ...DEFAULTS, idle: { enabled: false, percent: 60 } },
         ...blocked("chat_kind", { cacheLifetime: { kind: "ms", ms: 3_600_000 } }),
       };
       await renderTab();
 
       const idle = region("While idle");
-      expect(within(idle).getByRole("note")).toHaveTextContent("Idle compaction is off by default for a helper chat");
+      expect(within(idle).getByRole("note")).toHaveTextContent("Idle compaction is off by default for chats you don't type in yourself");
       expect(idle).toHaveTextContent("Default: Off");
       const toggle = within(idle).getByRole("switch", { name: "Compact while idle" });
       expect(toggle).not.toBeChecked();
@@ -580,16 +580,16 @@ describe("the compaction tab's settings", () => {
 
     it("says a chat with no request yet gets idle after its first message, and still lets it be turned on", async () => {
       overrides = {
-        defaults: { ...DEFAULTS, idle: { enabled: false, percent: 40 } },
+        defaults: { ...DEFAULTS, idle: { enabled: false, percent: 60 } },
         ...blocked("chat_kind", { hasLastRequest: false, cacheLifetime: { kind: "unknown" } }),
       };
       await renderTab();
 
       const idle = region("While idle");
       expect(within(idle).getByRole("note")).toHaveTextContent(
-        "Idle compaction is off until this chat's first message. After that it is on by default for a chat you use directly",
+        "Idle compaction is off until this chat's first message. After that it is on for chats you use directly",
       );
-      expect(within(idle).getByRole("note")).not.toHaveTextContent("off by default for a helper chat");
+      expect(within(idle).getByRole("note")).not.toHaveTextContent("off by default for chats you don't type in yourself");
       expect(within(idle).getByRole("switch", { name: "Compact while idle" })).toBeEnabled();
     });
 

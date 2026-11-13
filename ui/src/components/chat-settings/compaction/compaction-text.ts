@@ -124,7 +124,14 @@ export function idleIsBlocked(idle: IdleInfo): boolean {
   return !idle.applies && idle.why !== "off" && idle.why !== "chat_kind";
 }
 
-/** Why idle compaction is not at work, in words; null when the switch already says it (the setting is off). */
+/**
+ * Why idle compaction is not at work, in words; null when the switch already says it (the setting is off).
+ *
+ * Plain and short, and what a person can do where there is something to do. A reason about the model opens "Not available
+ * for this model."; one about the chat opens "Not used here." (or says it is not needed). The meaning of each is the
+ * runtime's (`compaction-idle.ts`, `compaction-settings-read.ts`): idle compaction runs just before the model's cache would
+ * run out, so it needs a cache whose lifetime is known and at least `minimumCacheLifetimeMs`.
+ */
 export function idleReasonText(idle: IdleInfo): string | null {
   if (idle.applies) return null;
   switch (idle.why) {
@@ -133,26 +140,26 @@ export function idleReasonText(idle: IdleInfo): string | null {
     case "chat_kind":
       // The built-in default is decided from the chat's last turn, so a chat with none yet reads off whatever its kind.
       return idle.hasLastRequest
-        ? "Idle compaction is off by default for a helper chat, a scheduled task and other chats you do not type in yourself. Turn it on here if this one will sit unused for a long time."
-        : "Idle compaction is off until this chat's first message. After that it is on by default for a chat you use directly, and off for a helper chat or a scheduled task.";
+        ? "Idle compaction is off by default for chats you don't type in yourself, such as helper chats and scheduled tasks. Turn it on if this one will sit unused for a long time."
+        : "Idle compaction is off until this chat's first message. After that it is on for chats you use directly, and off for helper chats and scheduled tasks.";
     case "cache_too_short":
       return idle.cacheLifetime.kind === "ms"
-        ? `This route's cache lasts about ${formatDuration(idle.cacheLifetime.ms)}. Idle compaction needs at least ${formatDuration(idle.minimumCacheLifetimeMs)}, or it would compact a chat while you are still reading it.`
-        : "This route's cache is too short for idle compaction to save anything.";
+        ? `Not available for this model. Its cache lasts about ${formatDuration(idle.cacheLifetime.ms)}, but idle compaction needs at least ${formatDuration(idle.minimumCacheLifetimeMs)}, or it would compact a chat you are still reading.`
+        : "Not available for this model. Its cache is too short for idle compaction to save anything.";
     case "cache_unknown":
-      return "Player One does not know how long this route's cache lasts, so it cannot time an idle compaction.";
+      return `Not available for this model. Idle compaction runs just before the model's cache runs out, and we don't know how long the cache lasts for this one. It works with models whose cache lasts at least ${formatDuration(idle.minimumCacheLifetimeMs)}.`;
     case "cache_none":
-      return "This route has no cache, so idle compaction would save nothing.";
+      return "Not available for this model. It has no cache, so idle compaction would save nothing.";
     case "server_compaction":
-      return "The provider compacts this conversation on its own server.";
+      return "Not needed here. The provider compacts this conversation on its own server.";
     case "memory_session":
-      return "This chat belongs to Player One's memory system, which looks after its own context.";
+      return "Not used here. This chat belongs to Player One's memory system, which looks after its own context.";
     case "native_mode":
-      return "This chat runs in a mode that manages its own context, so idle compaction does not run.";
+      return "Not used here. This chat runs in a mode that looks after its own context.";
     case "history_limited":
-      return "This chat's channel shows only part of the conversation, so Player One does not compact it while it is idle.";
+      return "Not used here. This chat's channel shows only part of the conversation, so compacting it while idle would hide what you can still see.";
     default:
-      return "Idle compaction does not apply to this chat right now.";
+      return "Idle compaction is not available for this chat right now.";
   }
 }
 
@@ -162,7 +169,7 @@ export function cacheLifetimeText(idle: IdleInfo): string | null {
   // For these the cache is beside the point.
   if (idle.why === "server_compaction" || idle.why === "memory_session") return null;
   if (idle.why === "native_mode" || idle.why === "history_limited") return null;
-  return `This route's cache lasts about ${formatDuration(idle.cacheLifetime.ms)}.`;
+  return `This model's cache lasts about ${formatDuration(idle.cacheLifetime.ms)}.`;
 }
 
 export function idleFigure(thresholdTokens: number): string {

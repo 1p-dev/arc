@@ -42,7 +42,7 @@ const HOUR = 3_600_000;
 const DEFAULTS = {
   trigger: { percent: 95 },
   summary: { tokens: 10_000 },
-  idle: { enabled: true, percent: 40 },
+  idle: { enabled: true, percent: 60 },
   source: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
 };
 
@@ -105,7 +105,7 @@ function onModel(stored: Stored) {
 
 /** What each setting is when the chat sets none: a brand-new chat has idle off, whatever kind of chat it will turn out to be. */
 function defaultsOf(scenario: Scenario) {
-  return scenario === "fresh" ? { ...DEFAULTS, idle: { enabled: false, percent: 40 } } : DEFAULTS;
+  return scenario === "fresh" ? { ...DEFAULTS, idle: { enabled: false, percent: 60 } } : DEFAULTS;
 }
 
 function idleBlock(scenario: Scenario, stored: Stored) {

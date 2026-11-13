@@ -72,15 +72,15 @@ describe("the setting names", () => {
     expect(describeTrigger({ percent: 80 })).toBe("80%");
     expect(describeSummary({ tokens: 10_000 })).toBe("10,000 tokens");
     expect(describeSummary({ percent: 20 })).toBe("20% of the window");
-    expect(describeIdle({ enabled: true, percent: 40 })).toBe("On, past 40%");
-    expect(describeIdle({ enabled: false, percent: 40 })).toBe("Off");
+    expect(describeIdle({ enabled: true, percent: 60 })).toBe("On, past 60%");
+    expect(describeIdle({ enabled: false, percent: 60 })).toBe("Off");
   });
 
   it("says a default is the instance's own only when any of its sources is the configuration", () => {
     expect(defaultWithSource("95%")).toBe("95%");
     expect(defaultWithSource("95%", "default")).toBe("95%");
     expect(defaultWithSource("95%", "config")).toBe("95%, set for this instance");
-    expect(defaultWithSource("On, past 40%", "default", "config")).toBe("On, past 40%, set for this instance");
+    expect(defaultWithSource("On, past 60%", "default", "config")).toBe("On, past 60%, set for this instance");
   });
 });
 
@@ -194,46 +194,77 @@ describe("idle compaction's reason and cache", () => {
   it("says nothing of a setting that is only off, and explains a kind's default", () => {
     expect(idleReasonText(IDLE)).toBeNull();
     expect(idleReasonText(off("off"))).toBeNull();
-    expect(idleReasonText(off("chat_kind"))).toMatch(/^Idle compaction is off by default for a helper chat/);
+    expect(idleReasonText(off("chat_kind"))).toMatch(/^Idle compaction is off by default for chats you don't type in yourself, such as helper chats/);
   });
 
   it("says a chat with no request yet has idle off until its first message, not that it is plainly off", () => {
     const fresh = idleReasonText(off("chat_kind", { hasLastRequest: false }));
     expect(fresh).toBe(
-      "Idle compaction is off until this chat's first message. After that it is on by default for a chat you use directly, and off for a helper chat or a scheduled task.",
+      "Idle compaction is off until this chat's first message. After that it is on for chats you use directly, and off for helper chats and scheduled tasks.",
     );
     // Only for the built-in default: a reason that is not the chat's kind says what it says.
     expect(idleReasonText(off("cache_none", { hasLastRequest: false }))).toBe(
-      "This route has no cache, so idle compaction would save nothing.",
+      "Not available for this model. It has no cache, so idle compaction would save nothing.",
     );
   });
 
   it("gives the cache's length and the shortest worth it when the cache is too short", () => {
     expect(idleReasonText(off("cache_too_short", { cacheLifetime: { kind: "ms", ms: 300_000 } }))).toBe(
-      "This route's cache lasts about 5 minutes. Idle compaction needs at least 30 minutes, or it would compact a chat while you are still reading it.",
+      "Not available for this model. Its cache lasts about 5 minutes, but idle compaction needs at least 30 minutes, or it would compact a chat you are still reading.",
     );
     expect(idleReasonText(off("cache_too_short", { cacheLifetime: { kind: "unknown" } }))).toBe(
-      "This route's cache is too short for idle compaction to save anything.",
+      "Not available for this model. Its cache is too short for idle compaction to save anything.",
     );
   });
 
   it("gives each other reason in words", () => {
-    expect(idleReasonText(off("cache_unknown"))).toMatch(/does not know how long this route's cache lasts/);
-    expect(idleReasonText(off("cache_none"))).toBe("This route has no cache, so idle compaction would save nothing.");
-    expect(idleReasonText(off("server_compaction"))).toBe("The provider compacts this conversation on its own server.");
-    expect(idleReasonText(off("memory_session"))).toMatch(/memory system/);
+    expect(idleReasonText(off("cache_unknown"))).toBe(
+      "Not available for this model. Idle compaction runs just before the model's cache runs out, and we don't know how long the cache lasts for this one. It works with models whose cache lasts at least 30 minutes.",
+    );
+    expect(idleReasonText(off("cache_none"))).toBe(
+      "Not available for this model. It has no cache, so idle compaction would save nothing.",
+    );
+    expect(idleReasonText(off("server_compaction"))).toBe(
+      "Not needed here. The provider compacts this conversation on its own server.",
+    );
+    expect(idleReasonText(off("memory_session"))).toBe(
+      "Not used here. This chat belongs to Player One's memory system, which looks after its own context.",
+    );
     expect(idleReasonText(off("native_mode"))).toBe(
-      "This chat runs in a mode that manages its own context, so idle compaction does not run.",
+      "Not used here. This chat runs in a mode that looks after its own context.",
     );
     expect(idleReasonText(off("history_limited"))).toBe(
-      "This chat's channel shows only part of the conversation, so Player One does not compact it while it is idle.",
+      "Not used here. This chat's channel shows only part of the conversation, so compacting it while idle would hide what you can still see.",
     );
-    expect(idleReasonText(off("other"))).toBe("Idle compaction does not apply to this chat right now.");
+    expect(idleReasonText(off("other"))).toBe("Idle compaction is not available for this chat right now.");
+  });
+
+  it("says the shortest cache idle compaction works with from the runtime's figure, not one of its own", () => {
+    expect(idleReasonText(off("cache_unknown", { minimumCacheLifetimeMs: 3_600_000 }))).toMatch(
+      /works with models whose cache lasts at least 1 hour\.$/,
+    );
+    expect(
+      idleReasonText(off("cache_too_short", { cacheLifetime: { kind: "ms", ms: 300_000 }, minimumCacheLifetimeMs: 3_600_000 })),
+    ).toMatch(/needs at least 1 hour,/);
+  });
+
+  it("opens each reason about the model, or about the chat, so a person can tell which to change", () => {
+    for (const why of ["cache_none", "cache_unknown", "cache_too_short"] as const) {
+      expect(idleReasonText(off(why)), why).toMatch(/^Not available for this model\./);
+    }
+    for (const why of ["memory_session", "native_mode", "history_limited"] as const) {
+      expect(idleReasonText(off(why)), why).toMatch(/^Not used here\./);
+    }
+    expect(idleReasonText(off("server_compaction"))).toMatch(/^Not needed here\./);
+    // Nothing in them is the runtime's own jargon.
+    for (const why of ["cache_none", "cache_unknown", "cache_too_short", "chat_kind", "memory_session", "native_mode", "history_limited"] as const) {
+      expect(idleReasonText(off(why)), why).not.toMatch(/\broute\b/i);
+    }
   });
 
   it("says how long the cache lasts beside the reason, unless the reason already says it or there is none to say", () => {
-    expect(cacheLifetimeText(IDLE)).toBe("This route's cache lasts about 1 hour.");
-    expect(cacheLifetimeText(off("off"))).toBe("This route's cache lasts about 1 hour.");
+    expect(cacheLifetimeText(IDLE)).toBe("This model's cache lasts about 1 hour.");
+    expect(cacheLifetimeText(off("off"))).toBe("This model's cache lasts about 1 hour.");
     expect(cacheLifetimeText(off("cache_too_short"))).toBeNull();
     expect(cacheLifetimeText(off("server_compaction"))).toBeNull();
     expect(cacheLifetimeText(off("memory_session"))).toBeNull();

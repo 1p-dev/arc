@@ -10,7 +10,7 @@ import { readCompaction } from "@/components/chat-settings/compaction/compaction
 const EFFECTIVE = {
   trigger: { percent: 95 },
   summary: { tokens: 10_000 },
-  idle: { enabled: true, percent: 40 },
+  idle: { enabled: true, percent: 60 },
   source: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
 };
 
@@ -66,7 +66,7 @@ describe("the compaction answer", () => {
       defaults: {
         trigger: { percent: 95 },
         summary: { tokens: 10_000 },
-        idle: { enabled: true, percent: 40 },
+        idle: { enabled: true, percent: 60 },
         sources: { trigger: "config", summary: "default", idleEnabled: "default", idlePercent: "config" },
       },
       applies: true,
@@ -296,7 +296,7 @@ describe("the compaction answer", () => {
       ["no defaults", answer({ defaults: undefined })],
       ["defaults with a value out of range", answer({ defaults: { ...EFFECTIVE, trigger: { percent: 500 } } })],
       ["defaults with no idle", answer({ defaults: { ...EFFECTIVE, idle: undefined } })],
-      ["defaults whose idle percentage is not a number", answer({ defaults: { ...EFFECTIVE, idle: { enabled: true, percent: "40" } } })],
+      ["defaults whose idle percentage is not a number", answer({ defaults: { ...EFFECTIVE, idle: { enabled: true, percent: "60" } } })],
       ["no idle block", answer({ idle: undefined })],
       ["no applies", answer({ applies: undefined })],
     ])("is refused for %s", (_label, payload) => {
