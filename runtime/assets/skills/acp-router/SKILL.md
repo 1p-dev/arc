@@ -66,7 +66,7 @@ Required behavior:
 8. Do not ask user to run slash commands or CLI when this path works directly.
 9. ACP progress and completion return to the exact parent chat through durable typed session input. Do not use Sentry, a generic wake, or a copied session key to resume the parent.
 
-**Follow-on work goes to the warm session first** (`coding-router` says when): send it to the idle or finished harness session's key with `teammate_send`, as to any session. That turn runs in its linked child chat and is not relayed back to you as a spawn's first task is, so read the result there with `oc_sessions_history` when it finishes. Never send new work into one still running: queue it.
+**Follow-on work goes to the warm session first** (`coding-router` says when): send it to the idle or finished harness session's key with `teammate_send`, as to any session. That turn runs in its linked child chat, and its final reply comes back to you in your own chat as the harness's reply to your message, the way a spawn's first task is relayed, so you need not poll. Read the whole chat, with its steps, with `oc_sessions_history` on the session's key. A message sent while the harness is still working cancels that turn and runs yours next, and the cancelled turn's reply never comes back: send new work to a running session only when you mean to replace what it is doing, and otherwise wait for its reply.
 
 Example:
 

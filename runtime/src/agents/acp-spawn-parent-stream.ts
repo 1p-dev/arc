@@ -98,6 +98,10 @@ export function startAcpSpawnParentStreamRelay(params: {
    * failure to the parent. This is the completion-only mode every ACP spawn
    * with a parent gets; full streaming remains opt-in. */
   streamProgress?: boolean;
+  /** Set when the run answers a teammate's team-chat message to a harness
+   * session (acp-teammate-reply.ts) rather than a spawn's task: the completion
+   * then reads as the harness's reply to that message and names its thread. */
+  replyToThreadId?: string;
   deps?: {
     deliverSystemSessionInput?: typeof deliverSystemSessionInput;
   };
@@ -229,6 +233,7 @@ export function startAcpSpawnParentStreamRelay(params: {
           runId,
           childSessionKey: params.childSessionKey,
           agentId: params.agentId,
+          ...(params.replyToThreadId ? { threadId: params.replyToThreadId } : {}),
         },
       },
     })
@@ -409,9 +414,14 @@ export function startAcpSpawnParentStreamRelay(params: {
       // Deliver the harness's answer itself, newlines intact — the parent has
       // no other way to receive it (an external harness cannot call our tools).
       const answer = finalText.trim();
-      const completionText = answer
-        ? `${headline}\n\nFinal message from ${relayLabel}:\n\n${answer}${finalTextTruncated ? "\n\n…(final message truncated)" : ""}`
-        : headline;
+      const truncatedNote = finalTextTruncated ? "\n\n…(final message truncated)" : "";
+      const completionText = params.replyToThreadId
+        ? answer
+          ? `${relayLabel}'s reply to your team chat message:\n\n${answer}${truncatedNote}`
+          : `${relayLabel} finished your team chat message without a written reply.`
+        : answer
+          ? `${headline}\n\nFinal message from ${relayLabel}:\n\n${answer}${truncatedNote}`
+          : headline;
       emit(completionText, `${contextPrefix}:done`, "complete");
       dispose();
       return;

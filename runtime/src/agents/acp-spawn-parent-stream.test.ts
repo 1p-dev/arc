@@ -79,6 +79,31 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
+  it("reads a reply to a teammate's message as the harness's answer to that message, naming its thread", () => {
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "team-run-1",
+      parentSessionKey: "agent:main:main",
+      childSessionKey: "agent:claude:acp:child-1",
+      agentId: "claude",
+      emitStartNotice: false,
+      streamProgress: false,
+      replyToThreadId: "thread-1",
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+    });
+
+    emitAgentEvent({ runId: "team-run-1", stream: "assistant", data: { delta: "The branch is rebased." } });
+    emitAgentEvent({ runId: "team-run-1", stream: "lifecycle", data: { phase: "end", startedAt: 1_000, endedAt: 2_000 } });
+
+    expect(collectedTexts()).toEqual(["claude's reply to your team chat message:\n\nThe branch is rebased."]);
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:main",
+        input: expect.objectContaining({ data: expect.objectContaining({ event: "complete", threadId: "thread-1" }) }),
+      }),
+    );
+    relay.dispose();
+  });
+
   it("ignores turns with other runIds in the same child session (human-driven turns stay out of the parent)", () => {
     // Direct typing into the child chat starts its own run on the SAME child
     // session. The spawn relay is scoped to the spawn task's runId, so a

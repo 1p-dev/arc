@@ -1476,6 +1476,11 @@ async function agentCommandInternalAdmitted(
         userText: opts.message ?? body,
       });
       let stopReason: string | undefined;
+      // A teammate's message to this harness is answered to its sender: the
+      // harness cannot call `teammate(send)`, so the run's final reply is
+      // relayed back (acp-teammate-reply.ts). Loaded here because the relay
+      // reaches the session-input runtime, which no other turn needs.
+      let teammateReply: { dispose: () => void } | undefined;
       try {
         const dispatchPolicyError = resolveAcpDispatchPolicyError(cfg);
         if (dispatchPolicyError) {
@@ -1499,6 +1504,15 @@ async function agentCommandInternalAdmitted(
           forceReplyTimestamp: isNewSession,
           timeZone: operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey }),
         });
+        if (opts.teamChat) {
+          const { startAcpTeammateReplyRelay } = await import("../agents/acp-teammate-reply.js");
+          teammateReply = startAcpTeammateReplyRelay({
+            runId,
+            sessionKey,
+            agentId: acpAgent,
+            teamChat: opts.teamChat,
+          });
+        }
         await acpManager.runTurn({
           cfg,
           sessionKey,
@@ -1519,7 +1533,15 @@ async function agentCommandInternalAdmitted(
             }),
         });
         sessionEntry = turnTranscript.sessionEntry;
+        // A cancelled turn (a new message superseded it, or Stop) is not an
+        // answer: its sender hears from the turn that replaced it.
+        if (stopReason === "cancelled" || opts.abortSignal?.aborted === true) {
+          teammateReply?.dispose();
+        }
       } catch (error) {
+        if (opts.abortSignal?.aborted === true) {
+          teammateReply?.dispose();
+        }
         const acpError = toAcpRuntimeError({
           error,
           fallbackCode: "ACP_TURN_FAILED",
