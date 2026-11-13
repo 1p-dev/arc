@@ -71,12 +71,6 @@ const SessionsSpawnToolSchema = Type.Object({
   label: Type.Optional(Type.String()),
   runtime: optionalStringEnum(SESSIONS_SPAWN_RUNTIMES),
   agentId: Type.Optional(Type.String()),
-  sessionKey: Type.Optional(
-    Type.String({
-      description:
-        "Override the child session key. Must be agent:<agentId>:subagent:<suffix>. Used by job orchestration to embed the job ID.",
-    }),
-  ),
   resumeSessionId: Type.Optional(
     Type.String({
       description:
@@ -146,6 +140,13 @@ export function createSessionsSpawnTool(
           `sessions_spawn does not support "${unsupportedParam}". Use teammate for agent messaging or message for external channel delivery.`,
         );
       }
+      // The child's key is always a new one, made by the spawn: a key from the
+      // model could name a session that already exists.
+      if (Object.hasOwn(params, "sessionKey")) {
+        throw new ToolInputError(
+          'sessions_spawn does not take "sessionKey": the new session\'s key is made for it and returned as childSessionKey. Remove sessionKey.',
+        );
+      }
       const task = readStringParam(params, "task", { required: true });
       const title = readStringParam(params, "title");
       const description = readStringParam(params, "description");
@@ -155,7 +156,6 @@ export function createSessionsSpawnTool(
         "DEPRECATED: runtime=subagent uses the legacy sessions_spawn path. Use teammate(action=start) and update any durable notes, memory, prompts, or skills that named sessions_spawn.";
       const legacyResult = (result: Record<string, unknown>) => jsonResult({ ...result, deprecationWarning });
       const requestedAgentId = readStringParam(params, "agentId");
-      const customSessionKey = readStringParam(params, "sessionKey");
       const resumeSessionId = readStringParam(params, "resumeSessionId");
       const modelOverride = readStringParam(params, "model");
       // taskType is the required, agent-facing classification; the capability
@@ -257,7 +257,6 @@ export function createSessionsSpawnTool(
           title,
           description,
           agentId: requestedAgentId,
-          sessionKey: customSessionKey,
           model: modelOverride,
           routeRole,
           thinking: thinkingOverrideRaw,

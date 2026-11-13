@@ -96,6 +96,7 @@ import {
   validateSessionsResolveParams,
   validateSessionsSendParams,
 } from "../protocol/index.js";
+import { sessionExistsRefusal } from "../session-create-only.js";
 import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "../session-generation-identity.js";
 import {
   archiveSessionTranscriptsForSession,
@@ -1350,10 +1351,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       sessionKeys: target.storeKeys,
       mutate: async (store) => {
         if (p.failIfExists === true && store[target.canonicalKey]) {
-          return {
-            ok: false as const,
-            error: errorShape(ErrorCodes.INVALID_REQUEST, `session already exists: ${target.canonicalKey}`),
-          };
+          return { ok: false as const, error: sessionExistsRefusal(target.canonicalKey) };
         }
         // Parentage goes THROUGH the applier, not merged in after it. Merging
         // it afterwards is what left a team chat's row with `parentSessionKey`

@@ -193,6 +193,13 @@ export const CompactionSettingsPatchSchema = Type.Object(
 export const SessionsPatchParamsSchema = Type.Object(
   {
     key: NonEmptyString,
+    /**
+     * Create only: the patch is refused when the key already has a row,
+     * checked by the applier under the store lock. A spawn sends it on the
+     * patch that makes its child, so a key that names an existing session
+     * never patches, adopts or later deletes that session.
+     */
+    failIfExists: Type.Optional(Type.Boolean()),
     label: Type.Optional(Type.Union([SessionLabelString, Type.Null()])),
     /**
      * One sentence saying what this chat is for, from the agent that spawned

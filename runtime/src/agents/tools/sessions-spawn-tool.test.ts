@@ -381,3 +381,28 @@ describe("sessions_spawn takes the new session's compaction settings", () => {
     expect(schema.properties?.compaction?.properties?.idle?.description).toContain("prompt cache");
   });
 });
+
+// The new session's key is always made by the spawn: a key from the model
+// could name a session that already exists (subagent-spawn.existing-key.test.ts).
+describe("sessions_spawn never takes the child's key from the model", () => {
+  beforeEach(() => {
+    hoisted.spawnSubagentDirectMock.mockReset().mockResolvedValue({ status: "accepted" });
+  });
+
+  it("offers no sessionKey in the schema an agent reads", () => {
+    const schema = createSessionsSpawnTool().parameters as { properties?: Record<string, unknown> };
+    expect(schema.properties).not.toHaveProperty("sessionKey");
+  });
+
+  it("refuses a sessionKey and spawns nothing", async () => {
+    const tool = createSessionsSpawnTool({ agentSessionKey: "agent:main:main" });
+    await expect(
+      tool.execute("call-session-key", {
+        task: "Take over the other worker",
+        taskType: "general",
+        sessionKey: "agent:main:subagent:someone-else",
+      }),
+    ).rejects.toThrow('does not take "sessionKey"');
+    expect(hoisted.spawnSubagentDirectMock).not.toHaveBeenCalled();
+  });
+});

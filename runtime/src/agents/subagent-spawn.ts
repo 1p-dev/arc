@@ -7,6 +7,7 @@ import { loadConfig } from "../config/config.js";
 import { mergeSessionEntry, updateSessionStoreKeys } from "../config/sessions.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
+import { isSessionExistsRefusal } from "../gateway/session-create-only.js";
 import { loadSessionEntry, pruneLegacyStoreKeys, resolveGatewaySessionStoreTarget } from "../gateway/session-utils.js";
 import { checkGovernor, getResourceGovernorStatus } from "../infra/resource-governor.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -73,9 +74,13 @@ export type SpawnSubagentParams = {
   /** One sentence saying what the child chat is for, from the spawner. */
   description?: string;
   agentId?: string;
-  /** Override the child session key instead of generating a random one.
-   *  Must follow the canonical format: agent:<agentId>:subagent:<suffix>.
-   *  G1 patch — allows job orchestration to embed the job ID in the key. */
+  /**
+   * The child's session key, in place of a random one, for job orchestration,
+   * which embeds the job and run ids in it. Runtime callers only: no tool lets
+   * a model name it. Must be agent:<agentId>:subagent:<suffix> and must not
+   * have a row yet: a key that names an existing session is refused, and that
+   * session is left as it was.
+   */
   sessionKey?: string;
   model?: string;
   /**
@@ -595,9 +600,10 @@ export async function spawnSubagentDirect(
       };
     }
   }
-  // G1 patch: allow callers to specify a deterministic session key (e.g.
-  // job-<id>-<runId>), but never let the key select a different principal or
-  // runtime kind than the target that passed registration/Project admission.
+  // A runtime caller may name a deterministic session key (e.g.
+  // job-<id>-<runId>), but the key never selects a different principal or
+  // runtime kind than the target that passed registration/Project admission,
+  // and never names a session that already exists.
   const requestedChildSessionKey = params.sessionKey?.trim();
   if (requestedChildSessionKey) {
     const parsed = parseAgentSessionKey(requestedChildSessionKey);
@@ -611,6 +617,15 @@ export async function spawnSubagentDirect(
       return {
         status: "error",
         error: `sessionKey must be a canonical subagent key for agent "${targetAgentId}".`,
+      };
+    }
+    // Refused before anything is sent, so a row already under the key is
+    // never patched and never reaches a cleanup. The first patch's create-only
+    // check covers a row made between here and there.
+    if (loadSessionEntry(requestedChildSessionKey).entry) {
+      return {
+        status: "error",
+        error: `session already exists: ${requestedChildSessionKey}. A spawn makes a new session; name a key that has none.`,
       };
     }
   }
@@ -713,7 +728,11 @@ export async function spawnSubagentDirect(
   }
   const thinkingOverride = spawnChoice.effort;
 
-  const patchChildSession = async (patch: Record<string, unknown>): Promise<string | undefined> => {
+  // `sessionExists` marks the create-only refusal: the key already had a
+  // row, so it is not this call's to clean up.
+  const patchChildSession = async (
+    patch: Record<string, unknown>,
+  ): Promise<{ error: string; sessionExists: boolean } | undefined> => {
     try {
       const payload = await callGateway<{ modelRefused?: { message?: string; candidate?: string } } | undefined>({
         method: "sessions.patch",
@@ -727,20 +746,31 @@ export async function spawnSubagentDirect(
       // way a thrown patch does.
       const refused = payload?.modelRefused;
       if (refused) {
-        return refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim();
+        return {
+          error: refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim(),
+          sessionExists: false,
+        };
       }
       return undefined;
     } catch (err) {
       const message = err instanceof Error ? err.message : typeof err === "string" ? err : "error";
       // `sessions.patch` refuses an unresolvable model with its own wording;
       // say it the way every other surface says it.
-      return typeof patch.model === "string" && /^(invalid model|model not allowed)/.test(message)
-        ? modelRefusalFromResolverError(message, patch.model).message
-        : message;
+      return {
+        error:
+          typeof patch.model === "string" && /^(invalid model|model not allowed)/.test(message)
+            ? modelRefusalFromResolverError(message, patch.model).message
+            : message,
+        sessionExists: isSessionExistsRefusal(err),
+      };
     }
   };
 
   const initialChildSessionPatch: Record<string, unknown> = {
+    // This patch makes the child's row, and only a row that does not exist
+    // yet: a key that already has one is refused under the store lock, before
+    // anything is written. Every cleanup below deletes a row this call made.
+    failIfExists: true,
     spawnDepth: childDepth,
     // Rides the patch that creates the row, so a description never needs a
     // round trip of its own and is unwound with the row if the patch fails.
@@ -780,16 +810,18 @@ export async function spawnSubagentDirect(
   const initialPatchError = await patchChildSession(initialChildSessionPatch);
   if (initialPatchError) {
     // Take the half-made row with us, exactly as the persist branch below
-    // does. The patch is not all-or-nothing: `sessions.patch` applies the
-    // spawn-depth, role and control-scope fields while the model arm refuses,
-    // so a refused pin left behind a session row carrying those three and
-    // nothing else -- no model, no transcript, no index entry, one per refusal
-    // for ever (probe int-11 on host.example.com, 2026-09-09). The two branches ended one
-    // apart with only this cleanup between them.
-    await deleteHalfMadeChildSession(childSessionKey);
+    // does: a refused pin is applied without its model, which left a row
+    // carrying the spawn-depth, role and control-scope fields and nothing
+    // else, one per refusal for ever (probe int-11 on host.example.com, 2026-09-09).
+    //
+    // Never when the key already had a row: that row is another session's,
+    // and deleting it would stop that session's run and remove it.
+    if (!initialPatchError.sessionExists) {
+      await deleteHalfMadeChildSession(childSessionKey);
+    }
     return {
       status: "error",
-      error: initialPatchError,
+      error: initialPatchError.error,
       childSessionKey,
     };
   }
@@ -820,7 +852,7 @@ export async function spawnSubagentDirect(
       await deleteHalfMadeChildSession(childSessionKey);
       return {
         status: "error",
-        error: compactionPatchError,
+        error: compactionPatchError.error,
         childSessionKey,
       };
     }
@@ -970,7 +1002,7 @@ export async function spawnSubagentDirect(
     });
     return {
       status: "error",
-      error: spawnLineagePatchError,
+      error: spawnLineagePatchError.error,
       childSessionKey,
     };
   }

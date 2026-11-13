@@ -48,6 +48,7 @@ import type { SessionLineage } from "../sessions/session-lineage.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { spawnChatDescription } from "../sessions/spawn-chat-identity.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
+import { sessionExistsRefusal } from "./session-create-only.js";
 
 function invalid(message: string): { ok: false; error: ErrorShape } {
   return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, message) };
@@ -164,6 +165,12 @@ export async function applySessionsPatchToStore(params: {
     : undefined;
 
   const existing = store[storeKey];
+  // Create only. Checked here, inside the caller's store lock, so two patches
+  // racing for one key cannot both create it, and a key naming a session that
+  // already exists leaves that session exactly as it was.
+  if (patch.failIfExists === true && existing) {
+    return { ok: false, error: sessionExistsRefusal(storeKey) };
+  }
   const next: SessionEntry = existing
     ? {
         ...existing,
