@@ -10,12 +10,13 @@
  * `res` "close" while unfinished) aborts the run with `connection_lost`. That
  * handler stays the surface's one abort path: nothing here touches a run.
  *
- * Three things stop a request:
- * - a `cancel` from the voice-bot, sent when the caller abandons the reply
- *   (a barge-in, or the call ending mid-reply);
- * - the tunnel's socket closing, and
- * - the tunnel being destroyed: nobody can hear those replies any more, and
- *   the voice-bot has already failed every request it sent on that socket.
+ * One thing stops a request: a `cancel` from the voice-bot, which it sends
+ * only when the caller interrupts the reply (a barge-in). A hang-up, the
+ * voice-bot's pipeline stopping, the tunnel's socket closing and the tunnel
+ * being destroyed stop nothing: the run finishes unheard, so what the caller
+ * asked for just before hanging up still gets done (operator, 2026-11-13). Its
+ * chunks have nowhere to go: they are dropped here while no socket is open, and
+ * by the voice-bot, which knows no such id, once one is open again.
  *
  * An unknown or already settled id is ignored. An aborted request is the
  * expected outcome, not a failure: the proxy sends nothing more for it and
@@ -47,15 +48,5 @@ export class TunnelRequestsInFlight {
     this.requests.delete(id);
     controller.abort(new Error(reason));
     return true;
-  }
-
-  /** Abort every request in flight; returns how many there were. */
-  abortAll(reason: string): number {
-    const controllers = [...this.requests.values()];
-    this.requests.clear();
-    for (const controller of controllers) {
-      controller.abort(new Error(reason));
-    }
-    return controllers.length;
   }
 }

@@ -734,33 +734,23 @@ describe("LLM proxying", () => {
       expect(logger.warn).not.toHaveBeenCalled();
     });
 
-    it("aborts every request in flight when the tunnel's socket closes", async () => {
+    it("lets every request in flight finish when the tunnel's socket closes or the tunnel is destroyed", async () => {
+      // Only an interruption stops the run (operator, 2026-11-13): a caller
+      // who asks for an email and hangs up at once still gets it sent.
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const { fetchMock, signals } = stubHangingFetch();
-      const { socket } = connected();
+      const { client, socket } = connected();
       sendModelRequest(socket, "llm-a");
       sendModelRequest(socket, "llm-b", false);
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
 
       socket.readyState = 3;
       socket.emit("close", 1006, Buffer.from("gone"));
-      await settle();
-
-      expect(signals.get("llm-a")?.aborted).toBe(true);
-      expect(signals.get("llm-b")?.aborted).toBe(true);
-      expect(logger.error).not.toHaveBeenCalled();
-    });
-
-    it("aborts every request in flight when the tunnel is destroyed", async () => {
-      const { fetchMock, signals } = stubHangingFetch();
-      const { client, socket } = connected();
-      sendModelRequest(socket, "llm-a");
-      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-
       client.disconnect();
       await settle();
 
-      expect(signals.get("llm-a")?.aborted).toBe(true);
+      expect(signals.get("llm-a")?.aborted).toBe(false);
+      expect(signals.get("llm-b")?.aborted).toBe(false);
       expect(logger.error).not.toHaveBeenCalled();
     });
 
@@ -785,8 +775,8 @@ describe("LLM proxying", () => {
       client.disconnect();
       await settle();
 
-      // The finished request left the in-flight set, so neither the cancel nor
-      // the teardown reached its signal.
+      // The finished request left the in-flight set, so the cancel did not
+      // reach its signal.
       expect(signals[0]?.aborted).toBe(false);
       expect(socket.sent).toEqual([]);
       expect(logger.error).not.toHaveBeenCalled();

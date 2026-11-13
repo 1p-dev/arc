@@ -11,7 +11,7 @@ import { ROUTING_SURFACE_HEADER, pickWireHeaders } from "../canon/wire-headers.j
  * requests are proxied to this runtime's own OpenAI-compatible endpoint and
  * streamed back, and `control.*` requests start, acknowledge, end and configure
  * calls through the same registry the `voice.*` RPCs use. A `cancel` stops one
- * model request when the caller abandons its reply (`tunnel-requests.ts`).
+ * model request when the caller interrupts its reply (`tunnel-requests.ts`).
  */
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { setAgentVoiceConfig } from "./config.js";
@@ -127,7 +127,6 @@ export class VoiceTunnelClient {
       this.authenticated = false;
       this.capabilities.clear();
       this.ws = null;
-      this.abortRequestsInFlight("voice tunnel closed");
       this.scheduleReconnect();
     });
 
@@ -148,7 +147,6 @@ export class VoiceTunnelClient {
       this.ws.close(1000, "shutdown");
       this.ws = null;
     }
-    this.abortRequestsInFlight("voice tunnel destroyed");
   }
 
   getGatewayId(): string {
@@ -284,20 +282,13 @@ export class VoiceTunnelClient {
     }
 
     if (msg.type === "cancel") {
-      // The caller abandoned the reply. An unknown or finished id is ignored.
+      // The caller interrupted the reply. An unknown or finished id is ignored.
       if (typeof msg.id === "string" && this.requestsInFlight.cancel(msg.id, "cancelled by the voice-bot")) {
         this.logger.info(`[voice-tunnel] request ${msg.id} cancelled by the voice-bot`);
       }
       return;
     }
     // Any other type is ignored, which is how an older runtime treats `cancel`.
-  }
-
-  private abortRequestsInFlight(reason: string): void {
-    const aborted = this.requestsInFlight.abortAll(reason);
-    if (aborted > 0) {
-      this.logger.info(`[voice-tunnel] ${reason}: aborted ${aborted} request(s) in flight`);
-    }
   }
 
   private async handleRequest(msg: TunnelRequest): Promise<void> {
@@ -341,9 +332,9 @@ export class VoiceTunnelClient {
     // the "voice" surface (latency-sensitive chains, post-call revert).
     headers[ROUTING_SURFACE_HEADER] = "voice";
 
-    // Aborted by a cancel or by the tunnel going away (tunnel-requests.ts).
-    // That is the expected end of a reply nobody hears: nothing more is sent
-    // for the request and no error is logged.
+    // Aborted by the voice-bot's cancel (tunnel-requests.ts). That is the
+    // expected end of a reply the caller interrupted: nothing more is sent for
+    // the request and no error is logged.
     const request = this.requestsInFlight.begin(correlationId);
     const aborted = () => request.signal.aborted;
     try {

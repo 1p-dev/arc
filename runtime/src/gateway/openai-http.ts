@@ -1069,8 +1069,9 @@ export async function handleOpenAiHttpRequest(
 
   // The caller going away is the only stop this surface has: a voice caller
   // barging in (the voice tunnel aborts its local fetch on the voice-bot's
-  // `cancel`, voice/tunnel-requests.ts), a phone provider cutting a turn
-  // short, an indexer timing out. Each closes the connection, and until #523
+  // `cancel`, voice/tunnel-requests.ts; a hang-up or a lost tunnel sends none,
+  // and the run finishes), a phone provider cutting a turn short, an indexer
+  // timing out. Each closes the connection, and until #523
   // the run finished regardless -- tool calls, model spend and the session
   // lane all held for a reply nobody would receive. Abort it the way the
   // agent RPC does
