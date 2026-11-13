@@ -238,7 +238,10 @@ describe("trashing a chat tree with a child that has no catalogue row", () => {
   it("moves the chats that exist when the caller leaves the child with no row out", () => {
     const result = trashChatMoveTreeResult(
       ROOT_KEY,
-      [{ key: ROOT_KEY, sessionId: "sid-root" }, { key: CHILD_KEY, sessionId: "sid-child" }],
+      [
+        { key: ROOT_KEY, sessionId: "sid-root" },
+        { key: CHILD_KEY, sessionId: "sid-child" },
+      ],
       () => ghostTree(),
     );
     expect(result.items.map((item) => item.sessionKey).toSorted()).toEqual([CHILD_KEY, ROOT_KEY].toSorted());
@@ -255,7 +258,9 @@ describe("trashing a chat tree with a child that has no catalogue row", () => {
   });
 
   it("still refuses when the runtime store holds the child with no row", () => {
-    sessionStoreMocks.get.mockImplementation((_path, key) => (key === GHOST_KEY ? { sessionId: "sid-ghost" } : undefined));
+    sessionStoreMocks.get.mockImplementation((_path, key) =>
+      key === GHOST_KEY ? { sessionId: "sid-ghost" } : undefined,
+    );
     expect(() =>
       trashChatMoveTreeResult(
         ROOT_KEY,
