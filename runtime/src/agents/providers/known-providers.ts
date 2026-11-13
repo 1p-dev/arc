@@ -90,7 +90,8 @@ export interface KnownProviderCard {
    */
   logo?: string;
   /**
-   * Regional endpoints, for a provider whose keys are bound to a region. The
+   * Regional endpoints, for a provider whose keys are bound to a region or
+   * whose data stays in the region it is sent to. The
    * card then asks which one, and the chosen `baseUrl` is what connects. One of
    * them is the entry's own `baseUrl`, which the card chooses by default.
    * Left out, the card asks nothing and the entry's `baseUrl` connects.
@@ -807,6 +808,17 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // platform's own key for Player One Provider (vault/platform-credential-env.ts),
   // never an operator's Groq account. The key links are the catalogue files'
   // `links.keys`.
+  //
+  // Deepgram's card asks for the region its audio is processed in: the global
+  // endpoint (the default) or one of its regional ones, which keep the audio in
+  // that region and take the same keys from the same console
+  // (https://developers.deepgram.com/reference/regional-endpoints, read
+  // 2026-11-13: "replace api.deepgram.com with the regional hostname. No new
+  // credentials are needed"; each host answered `/v1/models` that day). The
+  // chosen endpoint is the connection's, so voice-note transcription goes there
+  // (media-understanding/provider-connection.ts). The transcriber treats these
+  // hosts as Deepgram's own (extensions/deepgram/audio.ts
+  // `DEEPGRAM_AUDIO_BASE_URLS`, pinned to this list by known-providers.test.ts).
   deepgram: {
     id: "deepgram",
     displayName: "Deepgram",
@@ -825,6 +837,12 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
       },
       docsUrl: "https://developers.deepgram.com/docs/models-languages-overview",
       logo: "deepgram.svg",
+      endpoints: [
+        { label: "Global", baseUrl: "https://api.deepgram.com/v1" },
+        { label: "EU", baseUrl: "https://api.eu.deepgram.com/v1" },
+        { label: "Australia", baseUrl: "https://api.au.deepgram.com/v1" },
+        { label: "India", baseUrl: "https://api.in.deepgram.com/v1" },
+      ],
     },
   },
   groq: {

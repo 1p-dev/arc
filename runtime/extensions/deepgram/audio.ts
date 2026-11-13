@@ -9,6 +9,19 @@ import {
 } from "player-one/plugin-sdk/media-understanding";
 
 export const DEFAULT_DEEPGRAM_AUDIO_BASE_URL = "https://api.deepgram.com/v1";
+/**
+ * Deepgram's own endpoints: the global one and its regional ones, which the
+ * Providers card offers (the core's known-providers.ts, pinned to this list by
+ * its test). A connection on any of them reaches Deepgram's public API, so it
+ * gets no private-network allowance; only an endpoint of the operator's own
+ * (a proxy on their network) does.
+ */
+export const DEEPGRAM_AUDIO_BASE_URLS: readonly string[] = [
+  DEFAULT_DEEPGRAM_AUDIO_BASE_URL,
+  "https://api.eu.deepgram.com/v1",
+  "https://api.au.deepgram.com/v1",
+  "https://api.in.deepgram.com/v1",
+];
 /** The configured model, else the model catalogue's Deepgram transcription default, read when a request runs. */
 function resolveModel(model?: string): string {
   const resolved = model?.trim() || curatedDefaultFor("deepgram", "transcription");
@@ -33,7 +46,7 @@ type DeepgramTranscriptResponse = {
 export async function transcribeDeepgramAudio(params: AudioTranscriptionRequest): Promise<AudioTranscriptionResult> {
   const fetchFn = params.fetchFn ?? fetch;
   const baseUrl = normalizeBaseUrl(params.baseUrl, DEFAULT_DEEPGRAM_AUDIO_BASE_URL);
-  const allowPrivate = allowsPrivateNetwork(baseUrl, DEFAULT_DEEPGRAM_AUDIO_BASE_URL);
+  const allowPrivate = DEEPGRAM_AUDIO_BASE_URLS.every((own) => allowsPrivateNetwork(baseUrl, own));
   const model = resolveModel(params.model);
 
   const url = new URL(`${baseUrl}/listen`);

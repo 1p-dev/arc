@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEEPGRAM_AUDIO_BASE_URLS } from "../../../extensions/deepgram/audio.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { curatedDefaultFor, curatedDefaultsFor } from "../../catalog/curated-models.js";
 import { ELEVENLABS_DEFAULT_BASE_URL } from "../../voice/elevenlabs-api.js";
@@ -143,6 +144,40 @@ describe("Amazon Bedrock's regions", () => {
       expect("error" in resolveKnownProviderRegion("amazon-bedrock", hostile), hostile).toBe(true);
     }
     expect("error" in resolveKnownProviderRegion("anthropic", "us-east-1")).toBe(true);
+  });
+});
+
+describe("Deepgram's regions", () => {
+  // Deepgram's regional endpoints keep the audio in that region and take the
+  // same keys (developers.deepgram.com/reference/regional-endpoints), so an EU
+  // account chooses EU on the card and its voice notes are transcribed there.
+  it("offers the global endpoint (the default), EU, Australia and India, all on one key console", () => {
+    const deepgram = KNOWN_PROVIDERS.deepgram;
+    expect(deepgram.baseUrl).toBe("https://api.deepgram.com/v1");
+    expect(deepgram.card?.endpoints).toEqual([
+      { label: "Global", baseUrl: "https://api.deepgram.com/v1" },
+      { label: "EU", baseUrl: "https://api.eu.deepgram.com/v1" },
+      { label: "Australia", baseUrl: "https://api.au.deepgram.com/v1" },
+      { label: "India", baseUrl: "https://api.in.deepgram.com/v1" },
+    ]);
+    // One console for every region, so no region names a key page of its own.
+    expect(deepgram.card?.endpoints?.some((endpoint) => endpoint.keysUrl)).toBe(false);
+  });
+
+  it("is the list of hosts the transcriber treats as Deepgram's own", () => {
+    expect(KNOWN_PROVIDERS.deepgram.card?.endpoints?.map((endpoint) => endpoint.baseUrl)).toEqual(
+      DEEPGRAM_AUDIO_BASE_URLS,
+    );
+  });
+
+  it("resolves a region an agent names only to one of the card's own endpoints", () => {
+    expect(resolveKnownProviderRegion("deepgram", "EU")).toEqual({ baseUrl: "https://api.eu.deepgram.com/v1" });
+    expect(resolveKnownProviderRegion("deepgram", "https://api.eu.deepgram.com/v1/")).toEqual({
+      baseUrl: "https://api.eu.deepgram.com/v1",
+    });
+    for (const hostile of ["europe", "https://api.eu.deepgram.com.evil.example/v1", "deepgram", ""]) {
+      expect("error" in resolveKnownProviderRegion("deepgram", hostile), hostile).toBe(true);
+    }
   });
 });
 
