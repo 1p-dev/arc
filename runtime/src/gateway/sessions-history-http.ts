@@ -2,6 +2,7 @@ import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { listAgentIds } from "../agents/agent-scope.js";
+import { isInternalPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { loadConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { toAgentStoreSessionKey } from "../routing/session-key.js";
@@ -297,6 +298,15 @@ function isCurrentGenerationTrashed(sessionKey: string, sessionId: string): bool
   }
 }
 
+/**
+ * Left out of search, and removed from it on the next sync: a trashed
+ * generation, and any chat that is Player One's own passthrough
+ * infrastructure (Fold's file summaries and the like), which nobody had.
+ */
+function isExcludedFromSearch(sessionKey: string, sessionId: string): boolean {
+  return isInternalPassthroughSessionKey(sessionKey) || isCurrentGenerationTrashed(sessionKey, sessionId);
+}
+
 function buildSessionCatalogRows(candidates: readonly SessionCatalogCandidate[]): unknown[] {
   const storedHeaders = new Map(
     getIndexHeadersBySessionIds(candidates.map((candidate) => candidate.sessionId)).map((header) => [
@@ -350,7 +360,7 @@ function readExactSessionCatalog(sessionKey: string): { sessions: unknown[] } {
     sessionId,
     updatedAt: entry.updatedAt ?? 0,
     title: typeof entry.title === "string" && entry.title.trim() ? entry.title.trim() : null,
-    excluded: isCurrentGenerationTrashed(target.canonicalKey, sessionId),
+    excluded: isExcludedFromSearch(target.canonicalKey, sessionId),
     storePath: target.storePath,
     agentId: target.agentId,
     ...(entry.sessionFile ? { sessionFile: entry.sessionFile } : {}),
@@ -417,7 +427,7 @@ function readSessionCatalog(
         sessionId,
         updatedAt: row.entry.updatedAt ?? 0,
         title: typeof row.entry.title === "string" && row.entry.title.trim() ? row.entry.title.trim() : null,
-        excluded: isCurrentGenerationTrashed(sessionKey, sessionId),
+        excluded: isExcludedFromSearch(sessionKey, sessionId),
         storePath,
         agentId,
         ...(row.entry.sessionFile ? { sessionFile: row.entry.sessionFile } : {}),

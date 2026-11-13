@@ -99,3 +99,13 @@ export function isOperatorPassthroughSessionKey(sessionKey: string): boolean {
     parts[3] !== ""
   );
 }
+
+/**
+ * A passthrough session that is Player One's own infrastructure, not a chat
+ * anyone had: Fold's file summaries (`openai`), the auto-titler, provider
+ * probes, the file summariser, the flow runtime. Every passthrough session
+ * that is not the operator's. Such a chat is never indexed for search.
+ */
+export function isInternalPassthroughSessionKey(sessionKey: string): boolean {
+  return sessionKey.startsWith(`agent:${PASSTHROUGH_AGENT_ID}:`) && !isOperatorPassthroughSessionKey(sessionKey);
+}

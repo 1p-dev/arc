@@ -515,6 +515,31 @@ describe("session history HTTP endpoints", () => {
     }
   });
 
+  test("marks Player One's own passthrough chats excluded from search, and the operator's own not", async () => {
+    const { storePath } = await seedSession({ text: "catalogued" });
+    // Fold's "summarise this file" traffic, and a chat the operator started.
+    const foldKey = "agent:passthrough:openai:9f2b6c1e-0000-4000-8000-000000000001";
+    const operatorKey = "agent:passthrough:aa:614f32bc-40aa-48d3-8e45-c5082352b5d0";
+    await SessionStore.upsert(storePath, foldKey, { sessionId: "sess-fold-summary", updatedAt: 1 });
+    await SessionStore.upsert(storePath, operatorKey, { sessionId: "sess-operator-passthrough", updatedAt: 1 });
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const exact = async (sessionKey: string) => {
+        const response = await fetch(
+          `http://127.0.0.1:${harness.port}/sessions/catalog?sessionKey=${encodeURIComponent(sessionKey)}`,
+          { headers: apiKeyHeader("history.read") },
+        );
+        expect(response.status).toBe(200);
+        return ((await response.json()) as { sessions: Array<Record<string, unknown>> }).sessions;
+      };
+      expect(await exact(foldKey)).toEqual([expect.objectContaining({ sessionKey: foldKey, excluded: true })]);
+      expect(await exact(operatorKey)).toEqual([expect.objectContaining({ sessionKey: operatorKey, excluded: false })]);
+    } finally {
+      await harness.close();
+    }
+  });
+
   test("returns an empty exact catalog envelope for a missing session", async () => {
     await createSessionStoreFile();
     const harness = await createGatewaySuiteHarness();
