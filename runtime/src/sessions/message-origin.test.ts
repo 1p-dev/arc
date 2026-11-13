@@ -93,6 +93,19 @@ describe("a turn's origin", () => {
     ).toEqual({ origin: "contact", passedOn: false });
   });
 
+  it("gives the runtime's own entry with no stamp the session's last turn's origin, and a scheduled one none", () => {
+    expect(
+      resolveTurnOrigin(turn({ systemEntry: true, lastTurnOrigin: "contact", sessionOrigin: "operator" })),
+    ).toEqual({ origin: "contact", passedOn: false });
+    expect(resolveTurnOrigin(turn({ systemEntry: true, scheduledEntry: true, lastTurnOrigin: "operator" }))).toEqual({
+      passedOn: true,
+    });
+    expect(resolveTurnOrigin(turn({ systemEntry: true, messageOrigin: "hook", lastTurnOrigin: "operator" }))).toEqual({
+      origin: "hook",
+      passedOn: false,
+    });
+  });
+
   it("is outside when the session or job record cannot be read", () => {
     expect(resolveTurnOrigin(turn({ unreadable: true, messageOrigin: "operator", entry: OPERATOR_DOOR }))).toEqual({
       passedOn: true,

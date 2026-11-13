@@ -423,11 +423,15 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   });
   // Where this turn came from, read once and held for the run
   // (agents/turn-origin.ts). The message that starts it carries its own
-  // origin from here on, persisted with it, unless it already had one.
+  // origin from here on, persisted with it, unless it already had one. A turn
+  // with no provenance keeps it as its run's `messageOrigin`, so the session's
+  // last turn records it for the runtime's own entries that continue it.
   const turnOrigin = readTurnOrigin(input);
   const params: RunEmbeddedPiAgentParams = input.inputProvenance
     ? { ...input, inputProvenance: stampInputProvenanceOrigin(input.inputProvenance, turnOrigin.messageOrigin) }
-    : input;
+    : turnOrigin.messageOrigin && !input.messageOrigin
+      ? { ...input, messageOrigin: turnOrigin.messageOrigin }
+      : input;
   // What shaped this turn's request, for a run that only compacts to repeat
   // (run/session-last-turn.ts).
   recordSessionLastTurn(params);

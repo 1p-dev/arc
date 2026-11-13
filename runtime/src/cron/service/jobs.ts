@@ -806,6 +806,8 @@ function mergeCronPayload(existing: CronPayload, patch: CronPayloadPatch): CronP
       systemMessage: typeof patch.systemMessage === "string" ? patch.systemMessage : existing.systemMessage,
       uiMessage: typeof patch.uiMessage === "string" ? patch.uiMessage : existing.uiMessage,
       maxRuns: typeof patch.maxRuns === "number" ? patch.maxRuns : existing.maxRuns,
+      // The origin of the turn that set it stays: an update never changes it.
+      ...(existing.origin ? { origin: existing.origin } : {}),
     };
   }
 

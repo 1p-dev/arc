@@ -257,6 +257,8 @@ export function createPlayerOneTools(
           agentAccountId: options?.agentAccountId,
           agentTo: options?.agentTo,
           agentThreadId: options?.agentThreadId,
+          // The turn setting a timer, whose origin the callback carries.
+          operatorDeviceTurn: options?.operatorDeviceTurn ?? { runId: options?.runId },
         });
   const chatFoldersTool =
     requesterAgentId === FALLBACK_AGENT_ID || isEngramAgentId(requesterAgentId)
@@ -393,6 +395,7 @@ export function createPlayerOneTools(
       turnProvider: options?.agentChannel,
       turnSenderId: options?.requesterSenderId ?? undefined,
       turnAccountId: options?.agentAccountId,
+      operatorDeviceTurn,
     }),
     ...(timerTool ? [timerTool] : []),
     createWebhookTool({

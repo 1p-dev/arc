@@ -59,16 +59,34 @@ export function noticeOriginForSession(sessionKey: string | undefined): MessageO
   }
 }
 
-/** The origin a session's row records, or undefined for a session with none. */
-export function readSessionOrigin(sessionKey: string): MessageOrigin | undefined {
+function readSessionRow(sessionKey: string): Record<string, unknown> | undefined {
   const parsed = parseAgentSessionKey(sessionKey);
   if (!parsed?.agentId) {
     return undefined;
   }
   const cfg = loadConfig();
   const storePath = resolveStorePath(cfg.session?.store, { agentId: parsed.agentId });
-  const entry = resolveSessionEntryByKey(storePath, sessionKey)?.entry as
-    | { messageOrigin?: unknown; operatorDeviceDenial?: unknown }
+  return resolveSessionEntryByKey(storePath, sessionKey)?.entry as Record<string, unknown> | undefined;
+}
+
+/** The origin a session's row records, or undefined for a session with none. */
+export function readSessionOrigin(sessionKey: string): MessageOrigin | undefined {
+  return originOfSessionRow(sessionKey, readSessionRow(sessionKey));
+}
+
+/** Pure. The origin of the last turn a row records (its `lastTurn`, for its current transcript), if any. */
+export function lastTurnOriginOfSessionRow(entry: Record<string, unknown> | undefined): MessageOrigin | undefined {
+  const stored = entry?.lastTurn as
+    | { sessionId?: unknown; turn?: { inputProvenance?: { origin?: unknown }; messageOrigin?: unknown } }
     | undefined;
-  return originOfSessionRow(sessionKey, entry);
+  if (!stored || stored.sessionId !== entry?.sessionId) {
+    return undefined;
+  }
+  const origin = stored.turn?.inputProvenance?.origin ?? stored.turn?.messageOrigin;
+  return isMessageOrigin(origin) ? origin : undefined;
+}
+
+/** The origin of the last turn a session's row records, or undefined. */
+export function readSessionLastTurnOrigin(sessionKey: string): MessageOrigin | undefined {
+  return lastTurnOriginOfSessionRow(readSessionRow(sessionKey));
 }

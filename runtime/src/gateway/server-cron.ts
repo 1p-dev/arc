@@ -311,7 +311,7 @@ export function buildGatewayCronService(params: {
         deps: { ...params.deps, runtime: defaultRuntime },
       });
     },
-    deliverSessionInput: async ({ sessionKey, idempotencyKey, systemMessage, data, route }) => {
+    deliverSessionInput: async ({ sessionKey, idempotencyKey, systemMessage, data, route, origin }) => {
       try {
         const receipt = await sessionInputRuntime.deliver({
           sessionKey,
@@ -321,6 +321,8 @@ export function buildGatewayCronService(params: {
             type: "timer-callback",
             text: `${TIMER_CALLBACK_SAFETY_PREAMBLE}\n\n${systemMessage}`,
             data,
+            // The origin of the turn that set the timer, which this turn carries.
+            ...(origin ? { origin } : {}),
           },
           // The route the timer was set from: a report asked for on Telegram
           // is answered on Telegram, the way an exec-approval follow-up

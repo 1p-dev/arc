@@ -1,6 +1,7 @@
 import type { FailoverReason } from "../agents/pi-embedded-helpers.js";
 import type { ChannelId } from "../channels/plugins/types.js";
 import type { HookExternalContentSource } from "../security/external-content.js";
+import type { MessageOrigin } from "../sessions/message-origin.js";
 import type { CronTimesSchedule } from "./times.js";
 import type { CronJobBase } from "./types-shared.js";
 
@@ -157,6 +158,12 @@ export type CronSessionInputPayload = {
   /** Total number of callbacks this job may inject, including the first. */
   maxRuns: number;
   route?: CronSessionInputRoute;
+  /**
+   * The origin of the turn that set the callback (`sessions/message-origin.ts`),
+   * stamped by the runtime's own tools and never changed by an update. Each
+   * callback's turn carries it; a callback with none is outside.
+   */
+  origin?: MessageOrigin;
 };
 
 export type CronPayload = { kind: "systemEvent"; text: string } | CronAgentTurnPayload | CronSessionInputPayload;
@@ -164,7 +171,7 @@ export type CronPayload = { kind: "systemEvent"; text: string } | CronAgentTurnP
 export type CronPayloadPatch =
   | { kind: "systemEvent"; text?: string }
   | CronAgentTurnPayloadPatch
-  | ({ kind: "sessionInput" } & Partial<Omit<CronSessionInputPayload, "kind">>);
+  | ({ kind: "sessionInput" } & Partial<Omit<CronSessionInputPayload, "kind" | "origin">>);
 
 /**
  * Whether a scheduled run resolves elevation at all.

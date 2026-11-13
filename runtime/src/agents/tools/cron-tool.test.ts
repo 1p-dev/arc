@@ -126,6 +126,26 @@ describe("cron tool", () => {
     callGatewayMock.mockResolvedValue({ ok: true });
   });
 
+  it("stamps a callback it sets with the origin of the turn setting it, whatever the job names", async () => {
+    const callback = (origin?: string) => ({
+      name: "check",
+      schedule: { at: new Date(123).toISOString() },
+      sessionTarget: "session:agent:main:main",
+      payload: { kind: "sessionInput", systemMessage: "check", uiMessage: "Checking", maxRuns: 1, origin },
+    });
+    const stated = createCronTool({
+      agentSessionKey: "agent:main:main",
+      operatorDeviceTurn: { sessionKey: "agent:main:main", origin: { origin: "hook", passedOn: false } },
+    });
+    await stated.execute("call-origin", { action: "add", job: callback("operator") });
+    expect((readGatewayCall(0).params as { payload?: { origin?: string } }).payload?.origin).toBe("hook");
+
+    callGatewayMock.mockClear();
+    const unstamped = createCronTool({ agentSessionKey: "agent:main:main" });
+    await unstamped.execute("call-no-origin", { action: "add", job: callback("operator") });
+    expect((readGatewayCall(0).params as { payload?: object }).payload).not.toHaveProperty("origin");
+  });
+
   it("marks cron as owner-only", async () => {
     const tool = createCronTool();
     expect(tool.ownerOnly).toBe(true);

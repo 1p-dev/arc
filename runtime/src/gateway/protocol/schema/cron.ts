@@ -1,5 +1,6 @@
 import { Type, type TSchema } from "@sinclair/typebox";
 import { CRON_TIME_OF_DAY_PATTERN, CRON_TIMES_MAX, CRON_TIMES_RULES_MAX, CRON_WEEKDAYS } from "../../../cron/times.js";
+import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
 import { NonEmptyString } from "./primitives.js";
 
 function cronAgentTurnPayloadSchema(params: { message: TSchema; clearable?: boolean }) {
@@ -208,6 +209,9 @@ export const CronPayloadSchema = Type.Union([
       uiMessage: NonEmptyString,
       maxRuns: Type.Integer({ minimum: 1, maximum: 10 }),
       route: Type.Optional(CronSessionInputRouteSchema),
+      // The origin of the turn that set the callback; only the runtime's own
+      // connection may state it (`server-methods/cron.ts`).
+      origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
     },
     { additionalProperties: false },
   ),

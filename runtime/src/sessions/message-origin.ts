@@ -121,6 +121,13 @@ export type TurnOriginFacts = {
   fromAnotherSession: boolean;
   /** The runtime's own entry in this session: a timer, a notice, a continuation. */
   systemEntry: boolean;
+  /**
+   * A system entry an earlier turn scheduled to fire later (a timer's
+   * callback), which carries that turn's origin. One without it is outside.
+   */
+  scheduledEntry?: boolean;
+  /** The origin of the session's last turn, for a system entry that carries none. */
+  lastTurnOrigin?: MessageOrigin;
   entry: MessageEntryFacts;
 };
 
@@ -137,8 +144,10 @@ export type TurnOrigin = { origin?: MessageOrigin; passedOn: boolean };
  * The session's and the job's outside origin come first: work started by an
  * outside turn stays that turn's. Then the message's own stamp, set where it
  * entered. A message from another session without one is outside. The
- * runtime's own entry is the session's. Anything else is a message entering
- * here, judged by its door.
+ * runtime's own entry with no stamp continues the session's last turn and
+ * takes its origin; a callback scheduled with no stamp is outside, and an
+ * entry in a session with no recorded turn is the session's, by its door.
+ * Anything else is a message entering here, judged by its door.
  */
 export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
   if (facts.unreadable) {
@@ -156,7 +165,10 @@ export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
     return { passedOn: true };
   }
   if (facts.systemEntry) {
-    return { origin: facts.sessionOrigin ?? systemEntryOrigin(facts.entry), passedOn: false };
+    if (facts.scheduledEntry) {
+      return { passedOn: true };
+    }
+    return { origin: facts.lastTurnOrigin ?? facts.sessionOrigin ?? systemEntryOrigin(facts.entry), passedOn: false };
   }
   return { origin: resolveEntryOrigin(facts.entry), passedOn: false };
 }

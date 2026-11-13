@@ -554,6 +554,12 @@ export function createGatewaySessionInputDeliveryService(params: {
           idempotencyKey: runDispatchId,
           clientMessageId: item.idempotencyKey,
           ...(input.kind === "user" && input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+          // A system entry an earlier turn scheduled carries that turn's
+          // origin (`sessions/message-origin.ts`), on the provenance the
+          // runtime's own entries have.
+          ...(input.kind === "system" && input.origin
+            ? { inputProvenance: { kind: "internal_system" as const, sourceTool: input.type, origin: input.origin } }
+            : {}),
           ...(input.kind === "user" && input.sessionOverrides ? { sessionOverrides: input.sessionOverrides } : {}),
           ...(input.kind === "user" && input.extraSystemPrompt ? { extraSystemPrompt: input.extraSystemPrompt } : {}),
           ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),

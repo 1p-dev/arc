@@ -11,8 +11,10 @@ import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import { isRecord, truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { type AnyAgentTool, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions, type GatewayCallOptions } from "./gateway.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./sessions-helpers.js";
 
 // NOTE: We use Type.Object({}, { additionalProperties: true }) for job/patch
@@ -164,6 +166,8 @@ type CronToolOptions = {
   turnProvider?: string;
   turnSenderId?: string;
   turnAccountId?: string;
+  /** The turn using the tool: a callback it sets carries this turn's origin (`agents/turn-origin.ts`). */
+  operatorDeviceTurn?: OperatorDeviceTurn;
 };
 
 type GatewayToolCaller = typeof callGatewayTool;
@@ -581,6 +585,16 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
                 payload.text = `${baseText}${REMINDER_CONTEXT_MARKER}${contextLines.join("\n")}`;
               }
             }
+          }
+          // A callback's turn carries the origin of the turn setting it, as a
+          // timer's does (`agents/turn-origin.ts`); an origin the job names is
+          // replaced by that one, or dropped when the turn has none.
+          if (isRecord(job) && isRecord(job.payload) && job.payload.kind === "sessionInput") {
+            const { origin: _named, ...payload } = job.payload;
+            const settingOrigin = (
+              opts?.operatorDeviceTurn?.origin ?? readRunTurnOrigin(opts?.operatorDeviceTurn?.runId ?? undefined)
+            ).origin;
+            job.payload = settingOrigin ? { ...payload, origin: settingOrigin } : payload;
           }
           const created = await callGateway("cron.add", gatewayOpts, job);
           const createdId = readNonEmptyString(created?.id);

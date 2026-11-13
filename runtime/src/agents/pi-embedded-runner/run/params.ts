@@ -242,9 +242,10 @@ export type RunEmbeddedPiAgentParams = {
   extraSystemPrompt?: string;
   inputProvenance?: InputProvenance;
   /**
-   * Where the message that starts this turn came from, for a door whose
-   * message has no provenance to carry it (a webhook's run). A message with
-   * provenance carries its origin there (`sessions/message-origin.ts`).
+   * Where the message that starts this turn came from, for a turn whose
+   * message has no provenance to carry it: a webhook's or a scheduled job's
+   * run, and any other the run itself records it on from the origin it reads.
+   * A message with provenance carries its origin there (`sessions/message-origin.ts`).
    */
   messageOrigin?: MessageOrigin;
   teamChat?: TeamChatRunContext;

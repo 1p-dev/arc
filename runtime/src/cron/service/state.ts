@@ -1,5 +1,6 @@
 import type { CronConfig } from "../../config/types.cron.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { CronOwnerNotice } from "../owner-notice.js";
 import type {
   CronDeliveryStatus,
@@ -95,6 +96,8 @@ export type CronServiceDeps = {
     data: Record<string, unknown>;
     /** The channel route the callback was set from; the reply goes there too. */
     route?: CronSessionInputRoute;
+    /** The origin of the turn that set the callback, which the callback's turn carries. */
+    origin?: MessageOrigin;
   }) => Promise<"accepted" | "dropped">;
   runIsolatedAgentJob: (params: { job: CronJob; message: string; abortSignal?: AbortSignal }) => Promise<
     {

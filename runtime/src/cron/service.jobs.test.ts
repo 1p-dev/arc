@@ -46,6 +46,17 @@ describe("applyJobPatch", () => {
     });
   };
 
+  it("keeps the origin of the turn that set a callback through an update of its text", () => {
+    const job = createIsolatedAgentTurnJob("job-callback", undefined, {
+      sessionTarget: "session:agent:main:main",
+      payload: { kind: "sessionInput", systemMessage: "check", uiMessage: "Checking", maxRuns: 2, origin: "hook" },
+    });
+
+    applyJobPatch(job, { payload: { kind: "sessionInput", systemMessage: "check again" } });
+
+    expect(job.payload).toMatchObject({ kind: "sessionInput", systemMessage: "check again", origin: "hook" });
+  });
+
   it("clears delivery when switching to main session", () => {
     const job = createIsolatedAgentTurnJob("job-1", {
       mode: "announce",

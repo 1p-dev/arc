@@ -255,3 +255,49 @@ describe("the run the stamped job produces", () => {
     expect(elevation.decision).not.toContain("no owner identity");
   });
 });
+
+/**
+ * A callback's turn carries the origin of the turn that set it
+ * (`sessions/message-origin.ts`), and the runtime's own tools state it. No
+ * other connection may: an origin it could write would be one it chose.
+ */
+describe("cron.add and the origin a callback carries", () => {
+  const callbackParams = (origin?: string) =>
+    addParams({
+      sessionTarget: `session:${DASHBOARD_SESSION_KEY}`,
+      payload: {
+        kind: "sessionInput",
+        systemMessage: "Check the leads.",
+        uiMessage: "Checking the leads",
+        maxRuns: 1,
+        ...(origin ? { origin } : {}),
+      },
+    });
+
+  it("keeps the origin the runtime's own connection states", async () => {
+    const respond = await callAdd(callbackParams("hook"), runtimeBackendClient());
+
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect((storedCreate().payload as { origin?: string }).origin).toBe("hook");
+  });
+
+  it("refuses an origin from any other connection, and creates nothing", async () => {
+    for (const client of [chatUiClient(), backendClient()]) {
+      addMock.mockClear();
+      const respond = await callAdd(callbackParams("operator"), client);
+
+      expect(respond.mock.calls[0]?.[0]).toBe(false);
+      expect(String((respond.mock.calls[0]?.[2] as { message?: string })?.message)).toContain(
+        "payload.origin is stated by the runtime",
+      );
+      expect(addMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("accepts a callback with no origin from any connection", async () => {
+    const respond = await callAdd(callbackParams(), chatUiClient());
+
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect(storedCreate().payload).not.toHaveProperty("origin");
+  });
+});

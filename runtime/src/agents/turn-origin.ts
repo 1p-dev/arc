@@ -2,9 +2,10 @@ import { readJobOriginForSession } from "../jobs/store/job-origin.js";
 import { type InputProvenance, readHttpApiSourceChannel } from "../sessions/input-provenance.js";
 import { type MessageOrigin, resolveTurnOrigin, type TurnOrigin } from "../sessions/message-origin.js";
 import { isSubagentSessionKey } from "../sessions/session-key-utils.js";
-import { readSessionOrigin } from "../sessions/session-origin.js";
+import { readSessionLastTurnOrigin, readSessionOrigin } from "../sessions/session-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
+import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
 
 /**
  * A turn's origin (`sessions/message-origin.ts`), read once when its run
@@ -57,6 +58,14 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   const systemEntry =
     provenance?.kind === "internal_system" ||
     (!provenance && (run.inputSystemEntry !== undefined || (run.inputSystemEntries?.length ?? 0) > 0));
+  const stamped = provenance?.origin ?? run.messageOrigin;
+  // A system entry with no stamp: a callback an earlier turn scheduled is
+  // outside; any other continues the session's last turn.
+  const scheduledEntry = systemEntry && stamped === undefined && isScheduledEntry(run);
+  const lastTurnOrigin =
+    systemEntry && stamped === undefined && !scheduledEntry && sessionKey && !unreadable
+      ? readLastTurnOrigin(sessionKey)
+      : undefined;
   const entry = {
     provenanceKind: provenance?.kind,
     httpApi: Boolean(readHttpApiSourceChannel(provenance)),
@@ -66,7 +75,6 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     telephonyTurn: run.telephonyTurn,
     externalChannel: isExternalMessagingChannel(run.messageChannel ?? run.messageProvider),
   };
-  const stamped = provenance?.origin ?? run.messageOrigin;
   const turn = resolveTurnOrigin({
     sessionOrigin,
     jobOrigin,
@@ -74,16 +82,54 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     messageOrigin: stamped,
     fromAnotherSession,
     systemEntry,
+    scheduledEntry,
+    lastTurnOrigin,
     entry,
   });
   // The message's own origin: its stamp, else, for a message entering here,
-  // what its door says. A message from another session without one has none.
+  // what its door says, and for the runtime's own entry what it continues. A
+  // message from another session without one has none, and neither has a
+  // scheduled callback without one.
   const messageOrigin =
     stamped ??
-    (fromAnotherSession
+    (fromAnotherSession || unreadable
       ? undefined
-      : resolveTurnOrigin({ messageOrigin: undefined, fromAnotherSession, systemEntry, entry }).origin);
+      : resolveTurnOrigin({
+          sessionOrigin: sessionOrigin === "operator" ? sessionOrigin : undefined,
+          messageOrigin: undefined,
+          fromAnotherSession,
+          systemEntry,
+          scheduledEntry,
+          lastTurnOrigin,
+          entry,
+        }).origin);
   return { ...turn, ...(messageOrigin ? { messageOrigin } : {}) };
+}
+
+/** A timer's callback: the one system entry an earlier turn schedules to fire later. */
+function isScheduledEntry(run: TurnOriginRun): boolean {
+  const entries = [run.inputSystemEntry, ...(run.inputSystemEntries ?? [])];
+  return entries.some(
+    (entry) => typeof entry === "object" && entry !== null && (entry as { type?: unknown }).type === "timer-callback",
+  );
+}
+
+/**
+ * The origin of the session's last turn: the one this process last ran,
+ * else the one its row records. A row that will not read gives none, since
+ * the session's own record was read just before.
+ */
+function readLastTurnOrigin(sessionKey: string): MessageOrigin | undefined {
+  const last = readSessionLastTurn([sessionKey]);
+  const inMemory = last ? (last.inputProvenance?.origin ?? last.messageOrigin) : undefined;
+  if (inMemory) {
+    return inMemory;
+  }
+  try {
+    return readSessionLastTurnOrigin(sessionKey);
+  } catch {
+    return undefined;
+  }
 }
 
 type HeldTurnOrigin = { origin: TurnOrigin; holds: number };

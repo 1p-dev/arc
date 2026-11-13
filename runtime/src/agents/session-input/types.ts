@@ -1,5 +1,6 @@
 import type { SessionOverrides } from "../../gateway/protocol/schema/agent.js";
 import { isHostedOwnerInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { InputSystemEntry, SystemEntryType, SystemSeverity } from "../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
@@ -42,6 +43,12 @@ export type SessionSystemInput = {
   kind: "system";
   type: SystemEntryType;
   text: string;
+  /**
+   * The origin of the turn this entry continues, for one an earlier turn
+   * scheduled (a timer's callback): the turn it starts carries it
+   * (`sessions/message-origin.ts`).
+   */
+  origin?: MessageOrigin;
   severity?: SystemSeverity;
   rollupKey?: string;
   modelContextLimit?: number;

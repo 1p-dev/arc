@@ -314,6 +314,23 @@ export const cronHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // The origin a callback's turn carries is stated by the runtime's own
+    // tools, from the turn that set it; no other connection may state one.
+    if (
+      jobCreate.payload.kind === "sessionInput" &&
+      jobCreate.payload.origin !== undefined &&
+      !clientMayVouchForCronCreatedBy(client)
+    ) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "invalid cron.add params: payload.origin is stated by the runtime; omit it.",
+        ),
+      );
+      return;
+    }
     const timestampValidation = validateScheduleTimestamp(jobCreate.schedule);
     if (!timestampValidation.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, timestampValidation.message));

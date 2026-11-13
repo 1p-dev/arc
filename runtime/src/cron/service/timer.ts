@@ -1369,6 +1369,7 @@ export async function executeJobCore(
       systemMessage: job.payload.systemMessage,
       uiMessage: job.payload.uiMessage,
       ...(job.payload.route ? { route: job.payload.route } : {}),
+      ...(job.payload.origin ? { origin: job.payload.origin } : {}),
       data: {
         source: "timer",
         timerId: job.id,
