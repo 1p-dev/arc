@@ -830,8 +830,11 @@ describe("the effort area in the four shapes (B55)", () => {
       // Above the track, in the heading row, still measured along the track's axis.
       fireEvent.click(head, { clientX: 130 });
       expect(ctx().selectEffort).toHaveBeenLastCalledWith("low");
-      fireEvent.click(area, { clientX: 260 });
+      fireEvent.click(area, { clientX: 220 });
       expect(ctx().selectEffort).toHaveBeenLastCalledWith("medium");
+      // Past the halfway point to the next stop it is that stop (250 is the middle).
+      fireEvent.click(area, { clientX: 260 });
+      expect(ctx().selectEffort).toHaveBeenLastCalledWith("high");
       fireEvent.click(area, { clientX: 351 });
       expect(ctx().selectEffort).toHaveBeenLastCalledWith("xhigh");
       // Past either end it is the end stop, and a click beyond the track's edge is not off the bar.
