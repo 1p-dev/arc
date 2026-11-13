@@ -220,6 +220,16 @@ describe("an ACP harness turn in its transcript", () => {
     const textOnly = harnessTurn();
     textOnly.feed(text("Done."));
     expect(textOnly.turn.hasOutput()).toBe(true);
+
+    // A deliberate silence (the whole reply is NO_REPLY) is not a blank turn.
+    const silent = harnessTurn();
+    silent.feed(text("NO_"), text("REPLY"));
+    expect(silent.turn.hasOutput()).toBe(true);
+
+    // A reply cut off inside the token is.
+    const cutOff = harnessTurn();
+    cutOff.feed(text("NO_RE"));
+    expect(cutOff.turn.hasOutput()).toBe(false);
   });
 
   it("names a harness tool as a transcript identifier, from its kind", () => {

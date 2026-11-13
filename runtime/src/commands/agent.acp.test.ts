@@ -911,7 +911,9 @@ describe("agentCommand ACP runtime routing", () => {
         allowedAgents: ["kimi"],
       });
 
-      const runTurn = vi.fn(async (_params: unknown) => {});
+      // The harness replies: a turn that says nothing now fails, and this test
+      // is about the policy letting the turn run, not about a blank turn.
+      const runTurn = createRunTurnFromTextDeltas(["pong"]);
       mockAcpManager({
         runTurn: (params: unknown) => runTurn(params),
         resolveSession: ({ sessionKey }) => resolveReadySession(sessionKey, "kimi"),

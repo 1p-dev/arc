@@ -272,10 +272,11 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     /**
      * Whether the turn left anything to read: thinking, text or a step. A turn
      * that ends with none, and was not stopped on purpose, is a failure the
-     * chat must say so (the harness died or said nothing), not a blank.
+     * chat must say so (the harness died or said nothing), not a blank. A reply
+     * that is the silent token (NO_REPLY) is a deliberate silence, not a blank.
      */
     hasOutput(): boolean {
-      return wroteOutput || wholeTurn.finalizeRaw().trim().length > 0;
+      return wroteOutput || wholeTurn.finalizeRaw().trim().length > 0 || wholeTurn.heldSilentReply();
     },
     /** The turn's reply: its whole visible text. */
     finalText(): string {

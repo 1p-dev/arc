@@ -107,5 +107,9 @@ export function createAcpVisibleTextAccumulator() {
     finalizeRaw(): string {
       return visibleText;
     },
+    /** The turn's whole reply was the silent token: held back, a deliberate silence. */
+    heldSilentReply(): boolean {
+      return !visibleText && isSilentReplyText(pendingSilentPrefix.trim(), SILENT_REPLY_TOKEN);
+    },
   };
 }
