@@ -69,6 +69,11 @@ async function runPatch(params: {
   });
 }
 
+/** The main session's row: an agent's patch changes a session that exists. */
+function liveMainSession(): Record<string, SessionEntry> {
+  return { [MAIN_SESSION_KEY]: { sessionId: "s-main", updatedAt: 1 } };
+}
+
 function expectPatchOk(result: Awaited<ReturnType<typeof applySessionsPatchToStore>>): SessionEntry {
   expect(result.ok).toBe(true);
   if (!result.ok) {
@@ -845,6 +850,7 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
     ];
     const refused = await runPatch({
       patch: { key: MAIN_SESSION_KEY, model: "nobody/ghost-1", initiatedBy: "agent" },
+      store: liveMainSession(),
       loadGatewayModelCatalog: catalogue,
     });
     const entry = expectPatchOk(refused);
@@ -860,6 +866,7 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
     // The control: the connected provider's row still pins.
     const pinned = await runPatch({
       patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-opus-4-8", initiatedBy: "agent" },
+      store: liveMainSession(),
       loadGatewayModelCatalog: catalogue,
     });
     expect(expectPatchOk(pinned).modelOverride).toBe("claude-opus-4-8");
@@ -876,6 +883,7 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
   test("refuses an agent's pin on a model the catalogue does not carry, by name", async () => {
     const result = await runPatch({
       patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-imaginary-9", initiatedBy: "agent" },
+      store: liveMainSession(),
       loadGatewayModelCatalog: CATALOG,
     });
     const entry = expectPatchOk(result);
@@ -907,6 +915,7 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
   test("admits an agent's pin on a model the catalogue does carry", async () => {
     const result = await runPatch({
       patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-opus-4-8", initiatedBy: "agent" },
+      store: liveMainSession(),
       loadGatewayModelCatalog: CATALOG,
     });
     const entry = expectPatchOk(result);
@@ -919,6 +928,7 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
   test("fails OPEN on an empty catalogue rather than refusing every agent pin", async () => {
     const result = await runPatch({
       patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-imaginary-9", initiatedBy: "agent" },
+      store: liveMainSession(),
       loadGatewayModelCatalog: async () => [],
     });
     const entry = expectPatchOk(result);

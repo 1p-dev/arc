@@ -171,6 +171,12 @@ export async function applySessionsPatchToStore(params: {
   if (patch.failIfExists === true && existing) {
     return { ok: false, error: sessionExistsRefusal(storeKey) };
   }
+  // An agent's write changes a session that exists: naming a key never makes
+  // one. The one exception is the create-only patch a spawn makes its child
+  // with, which makes exactly the row it names.
+  if (patch.initiatedBy === "agent" && !existing && patch.failIfExists !== true) {
+    return invalid(`session not found: ${storeKey}`);
+  }
   const next: SessionEntry = existing
     ? {
         ...existing,
