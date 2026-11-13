@@ -15,6 +15,15 @@ Sources, all in the worktree given:
   runtime/src/gateway/role-policy.ts                the role gate
   runtime/src/gateway/player-one-registrations/registration-order.json
                                                      the platform registrations
+  scripts/docs/rpc-methods-notes.json                hand-written text the code
+                                                     comments do not carry: some
+                                                     descriptions, a note under
+                                                     a family, the events table
+
+Run it as `python3 scripts/docs/generate-rpc-methods.py <worktree>`. With
+`--check` it writes nothing and exits 1 when the page lists a different set of
+methods from the one the code registers, so a method added or removed without
+regenerating the page is caught.
 
 The script refuses to write the page if any of its cross-checks fail, so a
 parse that has drifted from the code cannot produce a plausible-looking page.
@@ -128,7 +137,10 @@ def string_list(source: str, pattern: str) -> list[str]:
     match = re.search(pattern, source, re.S)
     if not match:
         raise SystemExit(f"parse failed: {pattern}")
-    return re.findall(r'"([^"]+)"', match.group(1))
+    # A comment between entries may quote a phrase; it is not a method name.
+    body = re.sub(r"(?m)^\s*//.*$", "", match.group(1))
+    body = re.sub(r"(?m),\s*//.*$", ",", body)
+    return re.findall(r'"([^"]+)"', body)
 
 
 # --------------------------------------------------------------------------
@@ -224,45 +236,85 @@ REGISTRATION_CALLS = [
     re.compile(r'handlers\.set\(\s*"([^"]+)"'),
     # Mutation pairs registered from a tuple list, e.g. project.skills.copy.
     re.compile(r'\[\s*"([A-Za-z][\w.\-]*\.[\w.\-]+)"\s*,\s*\w'),
+    # A handler map keyed by a dotted string, wherever it is nested: the a2a
+    # and permission-request groups are written this way.
+    re.compile(r'(?m)^\s*"([A-Za-z][\w]*(?:\.[\w\-]+)+)"\s*:'),
 ]
 
+METHOD_NAME = re.compile(r"[A-Za-z][\w]*(?:\.[\w\-]+)+")
 
-def scan_registration_sites(root: str) -> dict[str, list[tuple[str, str]]]:
-    """method -> [(source path, description)] for every registration call."""
-    found: dict[str, list[tuple[str, str]]] = {}
+# `register(NAME,` and `registerGatewayMethod(api, NAME,` where NAME is a constant.
+REGISTRATION_BY_NAME = re.compile(
+    r"(?:registerGatewayMethod\(\s*(?:api,\s*)?|registerRuntimeMethod\(\s*api,\s*|\bregister\(\s*)"
+    r"([A-Z][A-Z0-9_]*(?:\.[A-Za-z_]\w*)?)\s*,"
+)
+
+# A handler map keyed `[NAME]:` or `[GROUP.member]:`, `M` being a local alias.
+COMPUTED_KEY = re.compile(r"\[\s*([A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)?)\s*\]\s*:")
+
+
+def source_files(root: str):
     base = os.path.join(root, "runtime", "src")
     for directory, _dirs, files in os.walk(base):
         if "node_modules" in directory:
             continue
         for name in sorted(files):
-            if not name.endswith(".ts") or ".test." in name:
-                continue
-            path = os.path.join(directory, name)
-            source = read(path)
-            rel = os.path.relpath(path, os.path.join(root, "runtime", "src"))
-            for pattern in REGISTRATION_CALLS:
-                for match in pattern.finditer(source):
-                    entry = (rel, clean_description(comment_above(source, match.start())))
-                    found.setdefault(match.group(1), []).append(entry)
-            # A handlers object may key its methods by a constant declared in the
-            # same file, `[INSTANCE_OVERVIEW_METHOD]: async (...)`, which none of
-            # the literal patterns above can see. Resolve those constants first,
-            # then read the computed keys through them.
-            consts = {
-                name: value
-                for name, value in re.findall(
-                    r'const\s+([A-Z][A-Z0-9_]*)\s*=\s*"([A-Za-z][\w.\-]*\.[\w.\-]+)"',
-                    source,
-                )
-            }
-            if consts:
-                for match in re.finditer(r"\[\s*([A-Z][A-Z0-9_]*)\s*\]\s*:", source):
-                    method = consts.get(match.group(1))
-                    if not method:
-                        continue
-                    entry = (rel, clean_description(comment_above(source, match.start())))
-                    found.setdefault(method, []).append(entry)
+            if name.endswith(".ts") and ".test." not in name:
+                yield os.path.join(directory, name), os.path.relpath(os.path.join(directory, name), base)
+
+
+def method_constants(root: str) -> dict[str, str]:
+    """Name -> method for `const NAME = "a.b"` and `const GROUP = { key: "a.b" }`.
+
+    A handler map is often keyed through a constant declared in another file
+    (`SHARES_RPC_METHODS.create`), so the constants are read across the tree.
+    """
+    found: dict[str, str] = {}
+    for path, _rel in source_files(root):
+        source = read(path)
+        for name, value in re.findall(r'const\s+([A-Z][A-Z0-9_]*)\s*=\s*"(' + METHOD_NAME.pattern + r')"', source):
+            found[name] = value
+        for match in re.finditer(r"const\s+([A-Z][A-Z0-9_]*)\s*=\s*\{", source):
+            body, _ = object_literal(source, match.end() - 1)
+            for key, value in re.findall(r'([A-Za-z_]\w*)\s*:\s*"(' + METHOD_NAME.pattern + r')"', body):
+                found[f"{match.group(1)}.{key}"] = value
     return found
+
+
+def scan_registration_sites(root: str) -> dict[str, list[tuple[str, str]]]:
+    """method -> [(source path, description)] for every registration call."""
+    found: dict[str, list[tuple[str, str]]] = {}
+    constants = method_constants(root)
+    for path, rel in source_files(root):
+        source = read(path)
+        # A local alias, `const M = SHARES_RPC_METHODS;`, stands for the group.
+        aliases = dict(re.findall(r"const\s+([A-Za-z_]\w*)\s*=\s*([A-Z][A-Z0-9_]*)\s*;", source))
+
+        def resolve(reference: str) -> str | None:
+            head, _, tail = reference.partition(".")
+            head = aliases.get(head, head)
+            return constants.get(f"{head}.{tail}" if tail else head)
+
+        def add(method: str | None, index: int) -> None:
+            if method:
+                entry = (rel, clean_description(comment_above(source, index)))
+                found.setdefault(method, []).append(entry)
+
+        for pattern in REGISTRATION_CALLS:
+            for match in pattern.finditer(source):
+                add(match.group(1), match.start())
+        for pattern in (REGISTRATION_BY_NAME, COMPUTED_KEY):
+            for match in pattern.finditer(source):
+                add(resolve(match.group(1)), match.start())
+    return found
+
+
+def preferred(entries: list[tuple[str, str]]) -> tuple[str, str]:
+    """The site that most likely owns the handler: the gateway's, then any."""
+    for entry in entries:
+        if entry[0].startswith("gateway/"):
+            return entry
+    return entries[0]
 
 
 def collect(root: str) -> dict:
@@ -317,6 +369,9 @@ def collect(root: str) -> dict:
             description[key] = clean_description(comment_above(literal, offset))
 
     sites = scan_registration_sites(root)
+    notes_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rpc-methods-notes.json")
+    with open(notes_path, encoding="utf8") as handle:
+        notes = json.load(handle)
 
     advertised = string_list(list_test_ts, r"const ADVERTISED = \[(.*?)\] as const;")
     ws_layer = string_list(list_test_ts, r"const WS_LAYER_EXTRA_HANDLERS = \[(.*?)\] as const;")
@@ -329,7 +384,7 @@ def collect(root: str) -> dict:
     for method, entries in sites.items():
         if method in origin or method not in real:
             continue
-        rel, text = entries[0]
+        rel, text = preferred(entries)
         origin[method] = rel
         description[method] = text
     for method in ws_layer:
@@ -363,9 +418,16 @@ def collect(root: str) -> dict:
         if method not in sites:
             problems.append(f"platform registration {method} has no registration call")
             continue
-        rel, text = sites[method][0]
+        rel, text = preferred(sites[method])
         origin[method] = rel
         description[method] = text
+
+    # Hand-written descriptions win over what a comment yields.
+    for method, text in notes["descriptions"].items():
+        if method in origin:
+            description[method] = text
+        else:
+            problems.append(f"rpc-methods-notes.json describes {method}, which is not a registered method")
 
     # Scopes.
     scope_names = {
@@ -383,6 +445,7 @@ def collect(root: str) -> dict:
             scope_of[method] = label
     node_methods = string_list(scopes_ts, r"const NODE_ROLE_METHODS = new Set\(\[(.*?)\n\]\);")
     admin_prefixes = string_list(scopes_ts, r"const ADMIN_METHOD_PREFIXES = \[(.*?)\] as const;")
+    dual_role = string_list(scopes_ts, r"const DUAL_ROLE_METHODS = new Set\(\[(.*?)\]\);")
     exempt = re.findall(r'if \(method === "([^"]+)"\) \{\s*\n\s*return null;', methods_ts)
 
     control_plane = string_list(
@@ -416,6 +479,8 @@ def collect(root: str) -> dict:
         "description": description,
         "scope_of": scope_of,
         "node_methods": node_methods,
+        "dual_role": dual_role,
+        "notes": notes,
         "admin_prefixes": admin_prefixes,
         "exempt": exempt,
         "control_plane": control_plane,
@@ -534,7 +599,14 @@ def render(data: dict, commit: str) -> str:
         + ", which mean `operator.admin`. An explicit entry wins over a prefix, which is how `config.get` and `config.schema.lookup` stay reads inside an admin-gated family."
     )
     add(
-        "5. A method with neither is treated as `operator.write` when it is called, and as nothing at all when a credential is being minted, which is default-deny. Only a plugin method can be in that position today."
+        "5. A method with neither is treated as `operator.write` when it is called, and as nothing at all when a credential is being minted, which is default-deny. "
+        + (
+            "A plugin method is usually in that position; the "
+            + ", ".join(f"`{family}.*`" for family in sorted({m.split(".")[0] for m in data["unclassified"]}))
+            + " methods are the core exception today."
+            if data["unclassified"]
+            else "Only a plugin method can be in that position today."
+        )
     )
     add("")
     add(
@@ -565,7 +637,7 @@ def render(data: dict, commit: str) -> str:
     add(
         "| Scope | The operator scope required. `operator.admin` satisfies any of them, and `operator.write` satisfies a read requirement. |"
     )
-    add("| Role | Blank means the operator role. `node only` means the method answers a node connection and no other. |")
+    add("| Role | Blank means the operator role. `node only` means the method answers a node connection and no other. `operator + node` means both roles may call it, the shared set in `gateway/method-scopes.ts`, which is deliberately tiny. |")
     ws_files = sorted({data["origin"][m] for m in data["ws_layer"] if m in data["origin"]})
     add(
         "| Registered by | The file that registers the method, relative to `runtime/src/`. Most paths under `gateway/server-methods/` are core handler groups; "
@@ -592,12 +664,17 @@ def render(data: dict, commit: str) -> str:
             if method in withheld:
                 name += " (withheld)"
             role = "node only" if method in data["node_methods"] else ""
+            if method in data["dual_role"]:
+                role = "operator + node"
             source = data["origin"].get(method, "")
             source_cell = f"`{source}`" if source else ""
             add(
                 f"| {name} | {scope_cell(method, data)} | {role} | {source_cell} | {data['description'].get(method, '')} |"
             )
         add("")
+        for paragraph in data["notes"]["after_family"].get(family, []):
+            add(paragraph)
+            add("")
 
     order = data["registration_order"]
     add("## What else the platform registration contributes")
@@ -618,6 +695,19 @@ def render(data: dict, commit: str) -> str:
     add("The tools it registers are listed on [Tools and toolsets](tools.md).")
     add("")
 
+    events = data["notes"]["events"]
+    add("## Events the methods raise")
+    add("")
+    add(events["intro"])
+    add("")
+    add("| Event | Raised after | Carries |")
+    add("|---|---|---|")
+    for row in events["rows"]:
+        add(row)
+    add("")
+    add(events["footer"])
+    add("")
+
     add("## Related")
     add("")
     add("- [Runtime overview](../runtime/README.md)")
@@ -630,11 +720,39 @@ def render(data: dict, commit: str) -> str:
     return "\n".join(lines)
 
 
+PAGE_RELATIVE = os.path.join("docs", "technical", "reference", "rpc-methods.md")
+ROW = re.compile(r"^\| `([^`]+)`(?: \(withheld\))? \|(?:[^|\n]*\|){4}", re.M)
+
+
+def check(data: dict, page: str) -> int:
+    """Compare the page's method rows with the methods the code registers."""
+    listed = set(ROW.findall(page))
+    registered = set(data["methods"])
+    for method in sorted(registered - listed):
+        print(f"MISSING from the page: {method}", file=sys.stderr)
+    for method in sorted(listed - registered):
+        print(f"STALE on the page, not registered: {method}", file=sys.stderr)
+    claimed = re.search(r"answers (\d+) of them", page)
+    if not claimed or int(claimed.group(1)) != len(registered):
+        print(
+            f"the page says {claimed.group(1) if claimed else 'no count'}, the code registers {len(registered)}",
+            file=sys.stderr,
+        )
+        return 1
+    if listed != registered:
+        print("regenerate it: python3 scripts/docs/generate-rpc-methods.py <worktree>", file=sys.stderr)
+        return 1
+    print(f"ok: the page lists all {len(registered)} registered methods", file=sys.stderr)
+    return 0
+
+
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("usage: generate-rpc-methods.py <worktree-root>", file=sys.stderr)
+    args = [a for a in sys.argv[1:] if a != "--check"]
+    checking = len(args) != len(sys.argv) - 1
+    if len(args) != 1:
+        print("usage: generate-rpc-methods.py [--check] <worktree-root>", file=sys.stderr)
         return 2
-    root = os.path.abspath(sys.argv[1])
+    root = os.path.abspath(args[0])
     data = collect(root)
 
     for problem in data["problems"]:
@@ -642,8 +760,14 @@ def main() -> int:
     if data["missing_origin"]:
         print(f"PROBLEM no registration site for {data['missing_origin']}", file=sys.stderr)
     if data["problems"] or data["missing_origin"]:
-        print("refusing to write the page", file=sys.stderr)
+        print("refusing to write the page" if not checking else "cannot check: the parse failed", file=sys.stderr)
         return 1
+
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    out = os.path.join(repo, PAGE_RELATIVE)
+    if checking:
+        with open(out, encoding="utf8") as handle:
+            return check(data, handle.read())
 
     try:
         commit = subprocess.run(
@@ -655,8 +779,6 @@ def main() -> int:
     except Exception:
         commit = "unknown"
 
-    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    out = os.path.join(repo, ".local", "docs", "player_one", "technical", "reference", "rpc-methods.md")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf8", newline="\n") as handle:
         handle.write(render(data, commit))
