@@ -6,6 +6,7 @@ import { normalizeProviderId } from "../agents/model-selection.js";
 import { describeConnectionUnavailable } from "../agents/providers/provider-access-message.js";
 import {
   type ProviderAccessDeps,
+  type ProviderAccessReason,
   productionProviderAccessDeps,
   providerAccessDepsForStore,
   providerAccessStatus,
@@ -38,27 +39,42 @@ function accessDeps(authStore: AuthProfileStore | undefined): ProviderAccessDeps
   return authStore ? providerAccessDepsForStore(authStore) : productionProviderAccessDeps;
 }
 
-/**
- * Whether an image adapter can be called now. One that runs on its provider's
- * connection (the default, types.ts `ImageGenerationAuth`) asks the provider
- * access seam, which reads the connection and nothing else, so a provider with
- * only an environment key or an inline config key is not connected (plan
- * one-provider-connection, phase 5). A sign-in adapter (ChatGPT's Codex
- * images) and the keyless test harness keep chat's own account check.
- */
-export function isImageGenerationProviderConnected(params: {
+type ImageGenerationAccessParams = {
   provider: ImageGenerationProvider;
   cfg?: PlayerOneConfig;
   agentDir?: string;
   authStore?: AuthProfileStore;
-}): boolean {
+};
+
+/**
+ * Whether an image adapter can be called now, and why not. One that runs on
+ * its provider's connection (the default, types.ts `ImageGenerationAuth`) asks
+ * the provider access seam, which reads the connection and nothing else, so a
+ * provider with only an environment key or an inline config key is not
+ * connected (plan one-provider-connection, phase 5), and the reason is the
+ * seam's. A sign-in adapter (ChatGPT's Codex images) and the keyless test
+ * harness keep chat's own account check, and with no account are
+ * `not-connected`. The re-add check names the reason
+ * (image-generation/default-access.ts).
+ */
+export function imageGenerationProviderAccess(
+  params: ImageGenerationAccessParams,
+): { ok: true } | { ok: false; reason: ProviderAccessReason } {
   if ((params.provider.auth ?? "connection") === "connection") {
-    return providerAccessStatus(
+    const status = providerAccessStatus(
       { provider: params.provider.id, cfg: params.cfg, agentDir: params.agentDir },
       accessDeps(params.authStore),
-    ).ok;
+    );
+    return status.ok ? { ok: true } : { ok: false, reason: status.reason };
   }
-  return hasStaticProviderAuth({ provider: params.provider.id, cfg: params.cfg, agentDir: params.agentDir });
+  return hasStaticProviderAuth({ provider: params.provider.id, cfg: params.cfg, agentDir: params.agentDir })
+    ? { ok: true }
+    : { ok: false, reason: "not-connected" };
+}
+
+/** Whether an image adapter can be called now (`imageGenerationProviderAccess`). */
+export function isImageGenerationProviderConnected(params: ImageGenerationAccessParams): boolean {
+  return imageGenerationProviderAccess(params).ok;
 }
 
 /**

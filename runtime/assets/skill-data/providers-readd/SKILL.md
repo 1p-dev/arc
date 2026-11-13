@@ -41,6 +41,12 @@ What a reason means, and what fixes it:
 - `switched-off`: the operator switched the provider off on the Providers page. That is their choice: say so, and leave it to them.
 - `unavailable`: connected, but no account can serve right now (cooling down or failing). Check the account on the Providers page (`heal-models-providers`) rather than connecting it again.
 
+What still works meanwhile, so you can say so:
+
+- `transcription`: a voice note skips a saved choice that cannot serve and goes to Player One Provider, then to the connected providers that transcribe, moving on while a provider's account turns it away (not connected, key refused, model not on its plan or in its region, out of credit). A bad recording, a timeout or a provider outage stops it there, and the note is refused.
+- `image-generation: saved choice <provider>`: the default image model (`agents.defaults.imageGenerationModel`'s primary, Admin > Image Models, Generation; its fallbacks are not checked) is on a provider that cannot serve images. `image_generate` with no model tries it, names why it failed, and runs on another connected provider. The default stays as the operator set it: connect its provider (an API key for `needs-api-key`), or ask whether they want another default on Image Models, and never change it without their say.
+- `image-description: saved choice <provider>, reason not-connected`: the model that describes images (`agents.defaults.imageModel`, Admin > Image Models, Vision) is on a provider with no account at all. It runs on a chat model, so a sign-in serves it too. Meanwhile the chat model's own provider describes images.
+
 ## The retired settings
 
 - `memorySearch.remote.apiKey`: memory search's own key. The provider's connection gives it now. A key the operator stored for it is still in their Vault, so they can paste the same key into the provider's card.

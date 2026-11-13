@@ -1,9 +1,12 @@
+import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import {
   cancelOperatorRequestByDedupeKey,
   getOperatorRequest,
   type NotifyOpenChatParams,
   notifyOpenChat,
 } from "../channels/operator/registry.js";
+import { loadConfig } from "../config/config.js";
+import { imageGenerationDefaultAccess } from "../image-generation/default-access.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { retiredVoiceKeyStoreProviders } from "../voice/retired-key-store.js";
@@ -13,6 +16,8 @@ import {
   EMPTY_READD_RECORD,
   type ReaddFinding,
   type RetiredSetting,
+  type SavedDefault,
+  savedDefaultFindings,
 } from "./provider-readd-check.js";
 import { type ReaddRecordStore, readdRecordStore } from "./provider-readd-record.js";
 import { modelPurposesPayload } from "./server-methods/model-purposes.js";
@@ -42,6 +47,8 @@ export type ProviderReaddDeps = ReaddRecordStore & {
   purposes: () => ReturnType<typeof modelPurposesPayload>;
   /** The voice providers the retired voice key store held a key for (names only). Absent: none. */
   voiceKeyStoreProviders?: () => string[];
+  /** The saved defaults `models.purposes` does not answer (image generation's). Absent: none. */
+  savedDefaults?: () => SavedDefault[];
   isPending: (requestId: string) => boolean;
   notify: (params: NotifyOpenChatParams) => Promise<{ requestId: string }>;
   cancel: (dedupeKey: string, reason: string) => Promise<void>;
@@ -54,6 +61,16 @@ function productionDeps(): ProviderReaddDeps {
     ...readdRecordStore(),
     purposes: () => modelPurposesPayload(),
     voiceKeyStoreProviders: () => retiredVoiceKeyStoreProviders(),
+    savedDefaults: () => {
+      try {
+        const image = imageGenerationDefaultAccess({ cfg: loadConfig(), agentDir: resolvePlayerOneCodingAgentDir() });
+        return image ? [{ purpose: "image-generation", provider: image.provider, reason: image.reason }] : [];
+      } catch (err) {
+        // The other findings still go to the bell without this one.
+        log.warn(`evt=provider_readd_default_unreadable purpose=image-generation error=${formatErrorMessage(err)}`);
+        return [];
+      }
+    },
     isPending: (requestId) => getOperatorRequest(requestId)?.status === "pending",
     notify: (params) => notifyOpenChat(params),
     cancel: async (dedupeKey, reason) => {
@@ -97,7 +114,10 @@ export async function runProviderReaddCheck(
     const decision = decideProviderReadd({
       record,
       noticePending,
-      choices: choiceFindings(deps.purposes(), deps.voiceKeyStoreProviders?.() ?? []),
+      choices: [
+        ...choiceFindings(deps.purposes(), deps.voiceKeyStoreProviders?.() ?? []),
+        ...savedDefaultFindings(deps.savedDefaults?.() ?? []),
+      ],
       retiredNow: params.retiredAtLoad,
     });
     if (decision.action === "clear") {

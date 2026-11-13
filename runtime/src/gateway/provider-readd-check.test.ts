@@ -3,6 +3,7 @@ import {
   decideProviderReadd,
   EMPTY_READD_RECORD,
   findingKey,
+  savedDefaultFindings,
   type ReaddDecision,
   type ReaddFinding,
   type ReaddInputs,
@@ -133,6 +134,42 @@ describe("the re-add decision", () => {
   });
 });
 
+describe("the saved defaults models.purposes does not list", () => {
+  // mai after phase 5 (roll 32, 2026-11-13): the default image model was
+  // xai/grok-imagine-image-2.0 and xAI connected only by a SuperGrok sign-in,
+  // and the bell listed transcription and web search but not images.
+  it("name the default image model whose provider cannot serve until it is connected", () => {
+    expect(
+      savedDefaultFindings([
+        { purpose: "image-generation", provider: "xai", reason: "needs-api-key" },
+        { purpose: "image-generation", provider: "fal", reason: "not-connected" },
+      ]),
+    ).toEqual([
+      { kind: "choice", purpose: "image-generation", provider: "xai", reason: "needs-api-key" },
+      { kind: "choice", purpose: "image-generation", provider: "fal", reason: "not-connected" },
+    ]);
+  });
+
+  it("leave out a default that serves, one switched off, and one cooling down", () => {
+    expect(
+      savedDefaultFindings([
+        { purpose: "image-generation", provider: "google" },
+        { purpose: "image-generation", provider: "openai", reason: "switched-off" },
+        { purpose: "image-generation", provider: "fal", reason: "unavailable" },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("is announced after an earlier notice that did not list it, with everything still missing", () => {
+    const first = boot({ choices: [VOYAGE] });
+    const image = savedDefaultFindings([{ purpose: "image-generation", provider: "xai", reason: "needs-api-key" }]);
+    expect(image.map(findingKey)).toEqual(["choice:image-generation:xai:needs-api-key"]);
+    expect(
+      decideProviderReadd(inputs({ record: first.record, noticePending: true, choices: [VOYAGE, ...image] })),
+    ).toMatchObject({ action: "announce", findings: [VOYAGE, ...image] });
+  });
+});
+
 function provider(over: Partial<PurposeProvider>): PurposeProvider {
   return { provider: "openai", rows: [], usable: true, ...over };
 }
@@ -215,6 +252,25 @@ describe("the saved choices that lost their provider", () => {
         }),
       ),
     ).toEqual([]);
+  });
+
+  // Every purpose default that cannot run is named (operator, 2026-11-13). Image
+  // description runs on chat's dispatch, so its `not-connected` is a provider with
+  // no account at all.
+  it("include a saved image description model on a provider with no account", () => {
+    const found = savedChoiceFindings(
+      payload({
+        "image-description": {
+          providers: [
+            provider({ provider: "openrouter", usable: false, reason: "not-connected", current: saved }),
+            provider({ provider: "google", usable: false, reason: "not-connected" }),
+          ],
+        },
+      }),
+    );
+    expect(found).toEqual([
+      { kind: "choice", purpose: "image-description", provider: "openrouter", reason: "not-connected" },
+    ]);
   });
 
   // Phase 5: transcription takes its key from the connection, so a saved pick on a

@@ -5,8 +5,10 @@ import { normalizeProviderId } from "../agents/model-selection.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
 import { resolveProviderConnectivity } from "../agents/routing/router.js";
 import { readRoutingTable } from "../agents/routing/store.js";
+import { isPersistentProviderAuthReason, ROTATE_WORTHY_REASONS } from "../canon/reason-policy.js";
 import { curatedDefaultsFor } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { isMediaUnderstandingSkipError } from "./errors.js";
 import { buildMediaUnderstandingRegistry, normalizeMediaProviderId } from "./provider-registry.js";
 import { RECORDING_TRANSCRIBER_REFUSAL } from "./recording-transcription-messages.js";
 import { resolveModelEntries } from "./resolve.js";
@@ -40,8 +42,15 @@ import type { MediaUnderstandingProvider } from "./types.js";
  * (recording-transcription-messages.ts).
  *
  * The chain is walked by `transcribeWithRecordingChain`: the next provider is
- * tried only when one fails on billing or quota (an exhausted account), never
- * for another failure, which the operator should see rather than have hidden.
+ * tried when one cannot serve on its account (`accountFailureReason`): its
+ * connection cannot serve, its key is refused, its plan, project or region
+ * does not carry the model, or it is out of billing or quota. Another
+ * provider's account may well serve, so one provider's account never blocks
+ * the rest (operator, 2026-11-13: on mai Player One Provider's platform key
+ * answered 401 and the connected OpenAI and ElevenLabs were never tried). Any
+ * other failure (the audio itself, a timeout, an outage, an unreadable answer)
+ * is thrown as it came, and so is the last provider's, so a chain of one fails
+ * with its own plain reason.
  * Every provider in the chain gets the same language hint.
  *
  * Steps 2 and 3 take only a provider that has the model catalogue's
@@ -151,16 +160,35 @@ export function resolveRecordingTranscriber(
   return resolveRecordingTranscribers(cfg, deps)[0];
 }
 
-/** Does this failure mean the account is exhausted (billing or quota), so the next provider may try? */
-export function isExhaustedAccountFailure(error: unknown): boolean {
+/**
+ * Why this failure is the provider's account's, so the next provider may try,
+ * or undefined when it is the operator's to see. The connection's reason when
+ * the provider access seam said it cannot serve (provider-connection.ts);
+ * else the failure's canon reason when that reason is about this provider's
+ * account: one the canon rotates off an account for (a refused key, a plan
+ * without the model, billing, quota) or skips the provider for (no account
+ * can serve), or a model this provider does not serve. Each provider in the
+ * chain transcribes with its own model, so a project without access to it
+ * (OpenAI's 403 `model_not_found`) or a region gate (xAI's) is this
+ * provider's, and the next one's model may serve. Never the clip's own fault
+ * (`tooSmall`, a file too large, a 400), a timeout, an outage or an answer
+ * nobody could read.
+ */
+export function accountFailureReason(error: unknown): string | undefined {
+  if (isMediaUnderstandingSkipError(error)) {
+    return error.reason === "no-connection" ? (error.connectionReason ?? error.reason) : undefined;
+  }
   const reason = resolveFailoverReasonFromError(error);
-  return reason === "billing" || reason === "rate_limit";
+  return reason &&
+    (ROTATE_WORTHY_REASONS.has(reason) || isPersistentProviderAuthReason(reason) || reason === "model_not_found")
+    ? reason
+    : undefined;
 }
 
 /**
  * Transcribe through the chain: the first provider, then the next only when
- * the one before failed on billing or quota. Any other failure, and the last
- * provider's failure, is thrown as it came.
+ * the one before failed on its account (`accountFailureReason`). Any other
+ * failure, and the last provider's failure, is thrown as it came.
  */
 export async function transcribeWithRecordingChain<T>(
   chain: readonly RecordingTranscriber[],
@@ -176,10 +204,12 @@ export async function transcribeWithRecordingChain<T>(
       return await attempt(transcriber);
     } catch (error) {
       const next = chain[index + 1];
-      if (!next || !isExhaustedAccountFailure(error)) {
+      const reason = next ? accountFailureReason(error) : undefined;
+      if (!next || !reason) {
         throw error;
       }
-      log?.warn?.(`audio: ${transcriber.provider} cannot transcribe (billing or quota); trying ${next.provider}`);
+      // Metadata only: the providers and the reason's value, never the audio, a transcript or the provider's message.
+      log?.warn?.(`audio: ${transcriber.provider} cannot transcribe (${reason}); trying ${next.provider}`);
     }
   }
 }

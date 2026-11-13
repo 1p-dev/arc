@@ -194,6 +194,37 @@ describe("the re-add notice in the bell", () => {
     expect(bell()).toHaveLength(1);
   });
 
+  it("names the default image model on a provider that cannot serve, raising the notice again for it (mai, roll 32)", async () => {
+    // Boot one, as roll 32 left mai: the bell named what models.purposes answers, not the image default.
+    const state = { embedding: VOYAGE_LOST };
+    await runProviderReaddCheck({ retiredAtLoad: [] }, deps(state));
+    expect(promptOf(pending()[0])).not.toContain("image-generation");
+    // Boot two, with the image default read: the notice gives way to one that lists both.
+    await runProviderReaddCheck(
+      { retiredAtLoad: [] },
+      {
+        ...deps(state),
+        savedDefaults: () => [{ purpose: "image-generation", provider: "xai", reason: "needs-api-key" }],
+      },
+    );
+    expect(pending()).toHaveLength(1);
+    const prompt = promptOf(pending()[0]);
+    expect(prompt).toContain("- image-generation: saved choice xai, reason needs-api-key");
+    expect(prompt).toContain("- embedding: saved choice voyage, reason not-connected");
+    expect(bell().find((row) => row.status === "cancelled")?.cancelReason).toBe("superseded");
+  });
+
+  it("says nothing of a default image model whose provider serves", async () => {
+    await runProviderReaddCheck(
+      { retiredAtLoad: [] },
+      {
+        ...deps({ embedding: VOYAGE_BACK }),
+        savedDefaults: () => [{ purpose: "image-generation", provider: "google" }],
+      },
+    );
+    expect(bell()).toEqual([]);
+  });
+
   it("raises nothing and writes nothing on an instance with nothing lost", async () => {
     await runProviderReaddCheck({ retiredAtLoad: [] }, deps({ embedding: VOYAGE_BACK }));
     expect(bell()).toEqual([]);

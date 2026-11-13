@@ -14,7 +14,7 @@ import { realCatalogue } from "../../test/helpers/models.js";
 import { resolveFailoverReasonFromError } from "../agents/failover-error.js";
 import { withFetchPreconnect } from "../test-utils/fetch-mock.js";
 import { createRequestCaptureJsonFetch, installPinnedHostnameTestHooks } from "./audio.test-helpers.js";
-import { isExhaustedAccountFailure } from "./recording-transcriber.js";
+import { accountFailureReason } from "./recording-transcriber.js";
 import type { AudioTranscriptionRequest } from "./types.js";
 
 installPinnedHostnameTestHooks();
@@ -145,11 +145,11 @@ describe("transcribeXaiAudio: the answer", () => {
 });
 
 describe("transcribeXaiAudio: failures, as the recording chain reads them", () => {
-  it("a refused key is an auth failure, which is shown rather than passed on", async () => {
+  it("a refused key is an auth failure, so the next provider may try", async () => {
     const error = await failureOf(401, JSON.stringify({ error: "Incorrect API key provided" }));
     expect(String(error)).toContain("HTTP 401");
     expect(resolveFailoverReasonFromError(error)).toMatch(/^auth/);
-    expect(isExhaustedAccountFailure(error)).toBe(false);
+    expect(accountFailureReason(error)).toMatch(/^auth/);
   });
 
   it("an account out of credits, or rate limited, lets the next provider try", async () => {
@@ -159,18 +159,18 @@ describe("transcribeXaiAudio: failures, as the recording chain reads them", () =
       JSON.stringify({ error: "You have run out of credits or need a Grok subscription." }),
     );
     expect(resolveFailoverReasonFromError(credits)).toBe("billing");
-    expect(isExhaustedAccountFailure(credits)).toBe(true);
+    expect(accountFailureReason(credits)).toBe("billing");
 
     const limited = await failureOf(429, JSON.stringify({ error: "Too many requests" }));
     expect(resolveFailoverReasonFromError(limited)).toBe("rate_limit");
-    expect(isExhaustedAccountFailure(limited)).toBe(true);
+    expect(accountFailureReason(limited)).toBe("rate_limit");
   });
 
-  it("a file over xAI's limit is its own failure, not an exhausted account", async () => {
+  it("a file over xAI's limit is its own failure, not the account's", async () => {
     const error = await failureOf(413, JSON.stringify({ error: "File exceeds 500 MB" }));
     expect(String(error)).toContain("HTTP 413");
     expect(String(error)).toContain("File exceeds 500 MB");
-    expect(isExhaustedAccountFailure(error)).toBe(false);
+    expect(accountFailureReason(error)).toBeUndefined();
   });
 });
 

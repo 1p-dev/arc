@@ -10,9 +10,10 @@ import type { ModelPurpose, ModelPurposesPayload, PurposeUnusableReason } from "
  *
  * - A **saved choice** whose provider cannot serve: a purpose in
  *   `models.purposes` whose chosen provider is `not-connected`, or connected
- *   only by a sign-in where the part needs an API key (`needs-api-key`). A
- *   provider the operator switched off is their choice, and one cooling down
- *   heals itself, so neither is a loss.
+ *   only by a sign-in where the part needs an API key (`needs-api-key`), and
+ *   the same for a default that list does not answer (image generation's,
+ *   `SavedDefault`). A provider the operator switched off is their choice, and
+ *   one cooling down heals itself, so neither is a loss.
  * - A **retired setting** the config carried: found at the load whose
  *   migration removed it from `1p.json`, or for as long as an agent's file
  *   still holds it. The boot adds it to the record before anything can remove
@@ -26,14 +27,19 @@ import type { ModelPurpose, ModelPurposesPayload, PurposeUnusableReason } from "
  */
 
 /**
- * The purposes whose part takes its provider only from the connection, so a
- * saved choice on a provider that is not connected is a feature that lost it.
+ * The purposes whose saved choice cannot run while its provider is not
+ * connected, so a saved choice on such a provider is a feature that lost it.
  * Embeddings and decision models are on the provider access seam (phase 1);
  * each later phase adds the purposes it moves onto the connection.
  */
 export const READD_PURPOSES = [
   "embedding",
   "judgement",
+  // Image description runs on a chat model through chat's dispatch, so a
+  // sign-in serves it and `models.purposes` answers `not-connected` only for a
+  // provider with no account at all: a default that cannot run either
+  // (operator, 2026-11-13: the bell names every purpose default that cannot).
+  "image-description",
   // Phase 5: transcription of voice notes and audio files takes its key from
   // the connection (media-understanding/provider-connection.ts), and Google's
   // audio description with it.
@@ -64,7 +70,7 @@ const LOST_REASONS: ReadonlySet<PurposeUnusableReason> = new Set(["not-connected
 export type RetiredSetting = { purpose: ReaddFeature; setting: string };
 
 export type ReaddFinding =
-  | { kind: "choice"; purpose: ModelPurpose; provider: string; reason: PurposeUnusableReason }
+  | { kind: "choice"; purpose: ReaddFeature; provider: string; reason: PurposeUnusableReason }
   | ({ kind: "retired" } & RetiredSetting);
 
 /** What the state directory remembers between boots. */
@@ -130,6 +136,22 @@ export function voiceKeyStoreFindings(
   return payload.purposes.speech.providers.flatMap((entry): ReaddFinding[] =>
     storeProviders.includes(entry.provider) && !entry.usable && entry.reason && LOST_REASONS.has(entry.reason)
       ? [{ kind: "choice", purpose: "speech", provider: entry.provider, reason: entry.reason }]
+      : [],
+  );
+}
+
+/**
+ * A saved default `models.purposes` does not answer, as its own reader found
+ * it: image generation's default model (`agents.defaults.imageGenerationModel`,
+ * image-generation/default-access.ts). `reason` is absent while it can serve.
+ */
+export type SavedDefault = { purpose: ReaddFeature; provider: string; reason?: PurposeUnusableReason };
+
+/** The saved defaults outside `models.purposes` whose provider cannot serve until it is connected. */
+export function savedDefaultFindings(defaults: readonly SavedDefault[]): ReaddFinding[] {
+  return defaults.flatMap((saved): ReaddFinding[] =>
+    saved.reason && LOST_REASONS.has(saved.reason)
+      ? [{ kind: "choice", purpose: saved.purpose, provider: saved.provider, reason: saved.reason }]
       : [],
   );
 }

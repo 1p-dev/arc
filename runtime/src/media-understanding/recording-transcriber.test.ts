@@ -6,9 +6,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue } from "../../test/helpers/models.js";
+import { FailoverError } from "../agents/failover-error.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { MediaUnderstandingSkipError } from "./errors.js";
 import {
-  isExhaustedAccountFailure,
+  accountFailureReason,
   RECORDING_TRANSCRIBER_REFUSAL,
   type RecordingTranscriber,
   type RecordingTranscriberDeps,
@@ -165,7 +167,7 @@ describe("resolveRecordingTranscribers: the order a recording is tried in", () =
   });
 });
 
-describe("transcribeWithRecordingChain: the next provider only on billing or quota", () => {
+describe("transcribeWithRecordingChain: the next provider when one cannot serve on its account", () => {
   const chain: RecordingTranscriber[] = [
     { provider: "player-one-voice" },
     { provider: "openai" },
@@ -193,19 +195,125 @@ describe("transcribeWithRecordingChain: the next provider only on billing or quo
     });
     expect(seen.map((entry) => entry.provider)).toEqual(["player-one-voice", "openai", "groq"]);
     expect(warn).toHaveBeenCalledTimes(2);
-    // Metadata only in the log: providers, never the audio or a transcript.
-    expect(warn.mock.calls[0]?.[0]).toMatch(/player-one-voice cannot transcribe \(billing or quota\); trying openai/);
+    // Metadata only in the log: providers and the reason's value, never the audio, a transcript or the provider's words.
+    expect(warn.mock.calls[0]?.[0]).toBe("audio: player-one-voice cannot transcribe (rate_limit); trying openai");
+    expect(warn.mock.calls[1]?.[0]).toBe("audio: openai cannot transcribe (billing); trying groq");
+  });
+
+  it("moves on when the platform's key is refused (401), to the operator's connected provider (mai, 2026-11-13)", async () => {
+    // The refusal mai's Player One Provider key got from Groq, word for word. Before, an auth
+    // failure ended the chain, and the connected OpenAI and ElevenLabs were never tried.
+    const attempt = vi.fn(async (transcriber: RecordingTranscriber) => {
+      if (transcriber.provider === "player-one-voice") {
+        throw new Error(
+          'Audio transcription failed (HTTP 401): {"error":{"message":"Invalid API Key","type":"invalid_request_error","code":"invalid_api_key"}}',
+        );
+      }
+      return { text: "ok", provider: transcriber.provider };
+    });
+    const warn = vi.fn();
+    await expect(transcribeWithRecordingChain(chain, attempt, { warn })).resolves.toEqual({
+      text: "ok",
+      provider: "openai",
+    });
+    expect(attempt).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[0]?.[0]).toMatch(
+      /^audio: player-one-voice cannot transcribe \(auth(_permanent)?\); trying openai$/,
+    );
+  });
+
+  it("moves on when a provider's key is refused for good (403)", async () => {
+    const attempt = vi.fn(async (transcriber: RecordingTranscriber) => {
+      if (transcriber.provider === "player-one-voice") {
+        throw new Error("Audio transcription failed (HTTP 403): Forbidden");
+      }
+      return { text: "ok", provider: transcriber.provider };
+    });
+    await expect(transcribeWithRecordingChain(chain, attempt)).resolves.toMatchObject({ provider: "openai" });
+  });
+
+  it("moves on when a provider's connection cannot serve: not connected, or a sign-in where a key is needed", async () => {
+    // The seam's answer at the call (provider-connection.ts): the provider was in the chain, and its
+    // connection went (or was only ever a sign-in) by the time the clip reached it.
+    for (const reason of ["not-connected", "needs-api-key", "unavailable", "switched-off"] as const) {
+      const attempt = vi.fn(async (transcriber: RecordingTranscriber) => {
+        if (transcriber.provider === "player-one-voice") {
+          throw new MediaUnderstandingSkipError("no-connection", "player-one-voice cannot serve now.", reason);
+        }
+        return { text: "ok", provider: transcriber.provider };
+      });
+      const warn = vi.fn();
+      await expect(transcribeWithRecordingChain(chain, attempt, { warn })).resolves.toMatchObject({
+        provider: "openai",
+      });
+      expect(warn.mock.calls[0]?.[0]).toBe(`audio: player-one-voice cannot transcribe (${reason}); trying openai`);
+    }
+  });
+
+  it("moves on when a provider does not serve its model to this account: a project without access, a region gate", async () => {
+    // Each provider transcribes with its own catalogue model, so the next one's may serve.
+    for (const refusal of [
+      'Audio transcription failed (HTTP 403): {"error":{"message":"Project `proj_fixture` does not have access to model `whisper-1`","type":"invalid_request_error","code":"model_not_found"}}',
+      'Audio transcription failed (HTTP 404): {"error":{"message":"The model `whisper-large-v3-turbo` does not exist or you do not have access to it.","code":"model_not_found"}}',
+    ]) {
+      const attempt = vi.fn(async (transcriber: RecordingTranscriber) => {
+        if (transcriber.provider === "player-one-voice") {
+          throw new Error(refusal);
+        }
+        return { text: "ok", provider: transcriber.provider };
+      });
+      const warn = vi.fn();
+      await expect(transcribeWithRecordingChain(chain, attempt, { warn })).resolves.toMatchObject({
+        provider: "openai",
+      });
+      expect(warn.mock.calls[0]?.[0]).toBe(
+        "audio: player-one-voice cannot transcribe (model_not_found); trying openai",
+      );
+    }
   });
 
   it("stops at any other failure, which the operator should see", async () => {
-    const attempt = vi.fn(async () => {
-      throw new Error("Audio transcription failed (HTTP 400): the file is not audio");
-    });
-    await expect(transcribeWithRecordingChain(chain, attempt)).rejects.toThrow(/HTTP 400/);
-    expect(attempt).toHaveBeenCalledTimes(1);
+    const timedOut = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    for (const failure of [
+      new Error("Audio transcription failed (HTTP 400): the file is not audio"),
+      new Error("Audio transcription failed (HTTP 413): File exceeds 25 MB"),
+      new Error("Audio transcription failed (HTTP 502): Bad Gateway"),
+      new Error("Audio transcription failed (HTTP 503): Service Unavailable"),
+      new Error("Audio transcription response missing text"),
+      timedOut,
+      new MediaUnderstandingSkipError("tooSmall", "Audio attachment 1 is too small (10 bytes, minimum 1024)"),
+      new MediaUnderstandingSkipError("maxBytes", "Audio attachment 1 exceeds 26214400 bytes"),
+      new MediaUnderstandingSkipError("timeout", "Audio attachment 1 timed out"),
+    ]) {
+      const attempt = vi.fn(async () => {
+        throw failure;
+      });
+      await expect(transcribeWithRecordingChain(chain, attempt)).rejects.toBe(failure);
+      expect(attempt).toHaveBeenCalledTimes(1);
+    }
   });
 
-  it("throws the last provider's failure when every one is exhausted", async () => {
+  it("a single provider, with nothing behind it, fails with its own plain reason and nothing else is tried", async () => {
+    // The pinned case: one provider in the chain (only it holds a key). Its refusal reaches the
+    // operator as it came, never the empty chain's refusal and never another provider's answer.
+    const refused = new Error("Audio transcription failed (HTTP 401): Invalid API Key");
+    const notConnected = new MediaUnderstandingSkipError(
+      "no-connection",
+      "OpenAI is connected only by a sign-in, and this needs an API key. Add one on the Providers page (Settings, Providers).",
+      "needs-api-key",
+    );
+    for (const failure of [refused, notConnected]) {
+      const attempt = vi.fn(async () => {
+        throw failure;
+      });
+      const warn = vi.fn();
+      await expect(transcribeWithRecordingChain([{ provider: "openai" }], attempt, { warn })).rejects.toBe(failure);
+      expect(attempt).toHaveBeenCalledTimes(1);
+      expect(warn).not.toHaveBeenCalled();
+    }
+  });
+
+  it("throws the last provider's failure when every one fails on its account", async () => {
     const attempt = vi.fn(async (transcriber: RecordingTranscriber) => {
       throw new Error(`Audio transcription failed (HTTP 429): rate limit reached for ${transcriber.provider}`);
     });
@@ -217,9 +325,59 @@ describe("transcribeWithRecordingChain: the next provider only on billing or quo
     await expect(transcribeWithRecordingChain([], vi.fn())).rejects.toThrow(RECORDING_TRANSCRIBER_REFUSAL);
   });
 
-  it("reads billing and quota as exhausted, and nothing else", () => {
-    expect(isExhaustedAccountFailure(new Error("Audio transcription failed (HTTP 402): payment required"))).toBe(true);
-    expect(isExhaustedAccountFailure(new Error("Audio transcription failed (HTTP 429): Too Many Requests"))).toBe(true);
-    expect(isExhaustedAccountFailure(new Error("Audio transcription failed (HTTP 400): bad audio"))).toBe(false);
+  it("reads a refused key, billing, quota, a model not served and a connection that cannot serve as the account's, and nothing else", () => {
+    expect(accountFailureReason(new Error("Audio transcription failed (HTTP 402): payment required"))).toBe("billing");
+    expect(accountFailureReason(new Error("Audio transcription failed (HTTP 429): Too Many Requests"))).toBe(
+      "rate_limit",
+    );
+    expect(accountFailureReason(new Error("Audio transcription failed (HTTP 401): Invalid API Key"))).toMatch(/^auth/);
+    for (const reason of ["model_unavailable_on_account", "no_usable_account", "auth_permanent"] as const) {
+      expect(accountFailureReason(new FailoverError("account", { reason }))).toBe(reason);
+    }
+    expect(accountFailureReason(new MediaUnderstandingSkipError("no-connection", "x", "not-connected"))).toBe(
+      "not-connected",
+    );
+    expect(accountFailureReason(new FailoverError("not served here", { reason: "model_not_found" }))).toBe(
+      "model_not_found",
+    );
+    // Not the account's: the clip, a timeout, an overloaded provider, an unreadable answer.
+    expect(accountFailureReason(new Error("Audio transcription failed (HTTP 400): bad audio"))).toBeUndefined();
+    expect(accountFailureReason(new MediaUnderstandingSkipError("tooSmall", "too small"))).toBeUndefined();
+    for (const reason of ["timeout", "overloaded", "format", "unknown"] as const) {
+      expect(accountFailureReason(new FailoverError("not the account", { reason }))).toBeUndefined();
+    }
+  });
+});
+
+describe("the chain on mai after phase 5 (2026-11-13): xAI chosen but only a sign-in, the platform key refused", () => {
+  it("transcribes on the operator's connected provider", async () => {
+    // The saved choice is xAI, connected only by a SuperGrok sign-in, so not connected for
+    // transcription; SECOND stands in for Player One Provider (the platform's key, which Groq
+    // refused) and FIRST for the operator's connected OpenAI.
+    const cfg = {
+      tools: { media: { audio: { models: [{ provider: "xai", model: "grok-voice-transcribe-2.0" }] } } },
+    } as PlayerOneConfig;
+    const chain = resolveRecordingTranscribers(
+      cfg,
+      deps({
+        mediaProviders: () => [transcriber("xai"), transcriber(FIRST), transcriber(SECOND)],
+        managedProviders: () => [SECOND],
+        connectedProviders: () => [FIRST],
+      }),
+    );
+    // The sign-in-only choice is left out; the platform leads, the connected provider follows.
+    expect(chain).toEqual([{ provider: SECOND }, { provider: FIRST }]);
+    const attempt = vi.fn(async (entry: RecordingTranscriber) => {
+      if (entry.provider === SECOND) {
+        throw new Error(
+          'Audio transcription failed (HTTP 401): {"error":{"message":"Invalid API Key","type":"invalid_request_error","code":"invalid_api_key"}}',
+        );
+      }
+      return { text: "The harness check passed.", provider: entry.provider };
+    });
+    await expect(transcribeWithRecordingChain(chain, attempt)).resolves.toEqual({
+      text: "The harness check passed.",
+      provider: FIRST,
+    });
   });
 });
