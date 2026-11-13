@@ -19,7 +19,7 @@ const INVENTED = "made-up-by-an-agent-0123"; // secret-scan-ok -- a fixture gran
 const WORK: KeptOutKey = { profileId: "anthropic:work", provider: "anthropic", subject: "Anthropic (work)" };
 const OPENAI: KeptOutKey = { profileId: "openai:key", provider: "openai", subject: "OpenAI" };
 
-function deps(input: Partial<RoutableKeysDeps> & { keys: KeptOutKey[]; record?: RoutableKeysRecord }) {
+function deps(input: Omit<Partial<RoutableKeysDeps>, "keys"> & { keys: KeptOutKey[]; record?: RoutableKeysRecord }) {
   const { keys, record: seed, ...over } = input;
   let record: RoutableKeysRecord = seed ?? EMPTY_ROUTABLE_KEYS_RECORD;
   const calls = {
