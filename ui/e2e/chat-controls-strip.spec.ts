@@ -1,12 +1,16 @@
 /**
- * The chat's controls beside the input on a desktop, measured in a real browser (Frank, 2026-11-13: "move this to a
- * vertical strip on the right of the chat input", "outside the chat input on the right of it";
- * private-repo/1p/tasks/chat-controls-strip-beside-the-input.md). With the sidebar pinned and hidden: one column
- * just outside the input's right edge, its foot on the input's foot, information, the Chat settings gear, Share and
- * the actions menu as four 32px buttons; the information panel and the menu open above their buttons and to the left,
- * inside the window; nothing of the chat's stands at the conversation's top left, where the "Live call" badge keeps
- * its place during a call. Under 875px of thread (a 1024px window with the sidebar pinned) the controls fold into one
- * ⋮ above the input's right corner, which holds every control and covers nothing at the thread's end.
+ * The chat's controls on a desktop, measured in a real browser (Frank, 2026-11-13: "lets move the info and the 3 dots
+ * back to the top left bar, and leave this new control just for share and settings.. when share is on the share
+ * button should be red (like alerts)"; private-repo/1p/tasks/chat-controls-strip-beside-the-input.md).
+ *
+ * - The top-left bar: information and the actions ⋮ as 26px circles on one floating pill, 10px down, 16px in while the
+ *   sidebar is pinned and right of the sidebar icon while it is hidden; their panel and menu drop down from them. The
+ *   "Live call" badge leads the pill during a call.
+ * - The strip: Share above the Chat settings gear, two 32px buttons in one column just outside the input's right edge,
+ *   its foot on the input's foot, inside the input's height. While the chat shares, Share is the alerts' red.
+ * - Under 875px of thread (a 1024px window with the sidebar pinned) there is no strip: "Share…" and "Chat settings…"
+ *   lead the ⋮'s menu, and the ⋮ wears a red mark while the chat shares. An open Chat settings modal stays open as the
+ *   width crosses the line.
  *
  * Gateway-agnostic: the page is the shell gallery's chat (ui/dev-cards/gallery-shell.tsx, `?page=chat`), the real
  * Sidebar, Thread, composer and ChatHeaderControls over a fake gateway, served by the dev server Playwright points at.
@@ -22,7 +26,8 @@ const GALLERY = "/dev-cards/gallery-shell.html";
 /** chat-controls-placement.ts: CHAT_STRIP_MIN_THREAD_PX. */
 const STRIP_MIN_THREAD_PX = 875;
 const BUTTON_PX = 32;
-const STRIP_ORDER = ["Chat information", "Chat settings", "Share", "Chat actions"];
+const BAR_BUTTON_PX = 26;
+const STRIP_ORDER = ["Share", "Chat settings"];
 
 type Box = { x: number; y: number; width: number; height: number };
 const right = (b: Box) => b.x + b.width;
@@ -46,24 +51,54 @@ async function openChat(page: Page, { width, height = 900, state = "pinned", que
   await page.waitForTimeout(900);
 }
 
-const controls = (page: Page) => page.getByTestId("chat-header-controls");
+const bar = (page: Page) => page.getByTestId("chat-header-controls");
+const strip = (page: Page) => page.locator("[data-chat-controls-strip]");
 const input = (page: Page) => page.locator(".composer-root").first();
+const dots = (page: Page) => bar(page).getByRole("button", { name: "Chat actions" });
+const labelsOf = (locator: Locator) => locator.getByRole("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
 /** The page column's left edge: the sidebar's right while it is pinned, the window's while it is hidden. */
 const columnLeft = (page: Page) => page.evaluate(() => document.querySelector("[data-shell-page-column]")!.getBoundingClientRect().left);
+/** The alerts' red as this page paints it: what an element wearing the bell's `bg-destructive` gets. */
+const alertRed = (page: Page) => page.evaluate(() => {
+  const probe = document.createElement("span");
+  probe.className = "bg-destructive";
+  document.body.appendChild(probe);
+  const colour = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return colour;
+});
+const fill = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
 
 for (const state of ["pinned", "hidden"] as const) {
   test.describe(`sidebar ${state}, 1440 wide`, () => {
-    test("the strip stands just outside the input's right edge, its foot on the input's foot, four 32px buttons", async ({ page }) => {
+    test("the top-left bar holds information and the ⋮, 10px down, as they stood before the strip", async ({ page }) => {
       await openChat(page, { width: 1440, state });
-      await expect(controls(page)).toHaveAttribute("data-chat-controls", "strip");
-      const strip = await boxOf(controls(page));
-      const field = await boxOf(input(page));
-      expect(strip.x - right(field), "8px out from the input's right edge").toBeCloseTo(8, 0);
-      expect(bottom(strip), "its foot on the input's foot").toBeCloseTo(bottom(field), 0);
-      expect(right(strip), "12px or more clear of the window's edge").toBeLessThanOrEqual(1440 - 12 + 0.5);
+      await expect(bar(page)).toHaveAttribute("data-chat-controls", "strip");
+      expect(await labelsOf(bar(page))).toEqual(["Chat information", "Chat actions"]);
+      const b = await boxOf(bar(page));
+      const left = await columnLeft(page);
+      expect(b.y, "10px down").toBeCloseTo(10, 0);
+      expect(b.height, "the floating row's 32px").toBeCloseTo(BUTTON_PX, 0);
+      expect(b.x - left, "16px in while pinned, 50px right of the sidebar icon while hidden").toBeCloseTo(state === "pinned" ? 16 : 50, 0);
+      for (const name of ["Chat information", "Chat actions"]) {
+        const button = await boxOf(bar(page).getByRole("button", { name }));
+        expect(button.width, `${name}: 26px`).toBeCloseTo(BAR_BUTTON_PX, 0);
+        expect(button.height, `${name}: 26px`).toBeCloseTo(BAR_BUTTON_PX, 0);
+      }
+    });
 
-      const buttons = controls(page).getByRole("button");
-      expect(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")))).toEqual(STRIP_ORDER);
+    test("the strip stands just outside the input's right edge, its foot on the input's foot: Share above the gear", async ({ page }) => {
+      await openChat(page, { width: 1440, state });
+      await expect(strip(page)).toBeVisible();
+      const s = await boxOf(strip(page));
+      const field = await boxOf(input(page));
+      expect(s.x - right(field), "8px out from the input's right edge").toBeCloseTo(8, 0);
+      expect(bottom(s), "its foot on the input's foot").toBeCloseTo(bottom(field), 0);
+      expect(s.y, "inside the input's height: it no longer rises above the input").toBeGreaterThanOrEqual(field.y - 0.5);
+      expect(right(s), "12px or more clear of the window's edge").toBeLessThanOrEqual(1440 - 12 + 0.5);
+
+      expect(await labelsOf(strip(page))).toEqual(STRIP_ORDER);
+      const buttons = strip(page).getByRole("button");
       const boxes = await Promise.all(STRIP_ORDER.map((_, i) => boxOf(buttons.nth(i))));
       for (const [i, b] of boxes.entries()) {
         expect(b.width, `${STRIP_ORDER[i]}: 32px wide`).toBeCloseTo(BUTTON_PX, 0);
@@ -71,72 +106,67 @@ for (const state of ["pinned", "hidden"] as const) {
         expect(b.x, `${STRIP_ORDER[i]}: in one column`).toBeCloseTo(boxes[0].x, 0);
         if (i > 0) expect(b.y, `${STRIP_ORDER[i]}: stacked under ${STRIP_ORDER[i - 1]}`).toBeCloseTo(bottom(boxes[i - 1]), 0);
       }
-      test.info().annotations.push({ type: "heights", description: `strip ${strip.height}px, input ${field.height}px` });
+      expect(s.height, "two buttons tall").toBeCloseTo(2 * BUTTON_PX, 0);
+      test.info().annotations.push({ type: "heights", description: `strip ${s.height}px, input ${field.height}px` });
     });
 
-    test("the information panel and the menu open above their buttons and to the left, inside the window", async ({ page }) => {
+    test("the information panel and the menu drop down from their buttons, inside the window", async ({ page }) => {
       await openChat(page, { width: 1440, state });
-      const info = controls(page).getByRole("button", { name: "Chat information" });
+      const info = bar(page).getByRole("button", { name: "Chat information" });
       await info.click();
       const panel = page.getByRole("dialog", { name: "Chat information" });
       await expect(panel).toBeVisible();
       await page.waitForTimeout(250);
       const p = await boxOf(panel);
       const i = await boxOf(info);
-      expect(bottom(p), "above the information button").toBeLessThanOrEqual(i.y + 0.5);
-      expect(p.x, "running to the left of it").toBeLessThan(i.x);
-      expect(right(p), "its right edge past the button's").toBeGreaterThanOrEqual(right(i) - 0.5);
-      expect(p.y).toBeGreaterThanOrEqual(0);
-      expect(right(p), "8px inside the window").toBeLessThanOrEqual(1440 - 8 + 0.5);
+      expect(p.y, "below the information button").toBeGreaterThanOrEqual(bottom(i) - 0.5);
+      expect(p.x, "from its left edge").toBeLessThanOrEqual(i.x + 0.5);
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(bottom(p), "inside the window").toBeLessThanOrEqual(900 + 0.5);
       await page.keyboard.press("Escape");
       await expect(panel).toBeHidden();
 
-      const dots = controls(page).getByRole("button", { name: "Chat actions" });
-      await dots.click();
+      await dots(page).click();
       const menu = page.getByRole("menu");
       await expect(menu).toBeVisible();
       await page.waitForTimeout(250);
       const m = await boxOf(menu);
-      const d = await boxOf(dots);
-      expect(bottom(m), "above the ⋮").toBeLessThanOrEqual(d.y + 0.5);
-      expect(m.x, "running to the left of it").toBeLessThan(d.x);
-      expect(m.y).toBeGreaterThanOrEqual(0);
-      expect(right(m), "8px inside the window").toBeLessThanOrEqual(1440 - 8 + 0.5);
-      await expect(menu.getByRole("menuitem").first()).toHaveText("Files");
+      const d = await boxOf(dots(page));
+      expect(m.y, "below the ⋮").toBeGreaterThanOrEqual(bottom(d) - 0.5);
+      expect(bottom(m), "inside the window").toBeLessThanOrEqual(900 + 0.5);
+      const items = await menu.getByRole("menuitem").evaluateAll((all) => all.map((item) => (item.textContent ?? "").trim()));
+      // Files first, as before; Share is the strip's, and Chat settings… keeps its place after the moves.
+      expect(items[0]).toBe("Files");
+      expect(items).not.toContain("Share…");
+      expect(items.indexOf("Chat settings…")).toBeGreaterThan(items.indexOf("Move to project…"));
       await page.keyboard.press("Escape");
-    });
-
-    test("nothing of the chat's stands at the conversation's top left", async ({ page }) => {
-      await openChat(page, { width: 1440, state });
-      const left = await columnLeft(page);
-      const found = await page.evaluate((x) => {
-        const corner = document.querySelector("[data-thread-top-left]");
-        const atTopLeft = [70, 120, 160].map((dx) => document.elementFromPoint(x + dx, 26)?.closest("button, [data-testid=chat-header-controls]") ?? null);
-        return { cornerKids: corner ? corner.childElementCount : 0, atTopLeft: atTopLeft.filter(Boolean).length };
-      }, left);
-      expect(found.cornerKids, "the top-left slot is empty outside a call").toBe(0);
-      expect(found.atTopLeft, "no button where the bar stood").toBe(0);
-      const strip = await boxOf(controls(page));
-      expect(strip.y, "the controls stand down by the input").toBeGreaterThan(900 / 2);
-    });
-
-    test("the Live call badge keeps the top left during a call, and is not in the strip", async ({ page }) => {
-      await openChat(page, { width: 1440, state, query: "&call=1" });
-      const badge = page.locator("[data-chat-live-call-corner]");
-      await expect(badge).toBeVisible();
-      const b = await boxOf(badge);
-      const left = await columnLeft(page);
-      expect(b.y, "10px down, as the bar stood").toBeCloseTo(10, 0);
-      expect(b.x - left, "16px in while pinned, 50px right of the sidebar icon while hidden").toBeCloseTo(state === "pinned" ? 16 : 50, 0);
-      expect(b.height).toBeCloseTo(BUTTON_PX, 0);
-      await expect(controls(page).locator("[data-live-call-badge]")).toHaveCount(0);
     });
   });
 }
 
-// The strip rises about 40px above the input, just outside the 795px column: past the 720px reading column, but where
-// the person's outboard avatar stands. At rest at the thread's end, with the person's own message last, nothing of the
-// transcript lies under it.
+test("Share is the alerts' red while the chat shares, and wears the waiting count", async ({ page }) => {
+  await openChat(page, { width: 1440, query: "&shared=1&requests=2" });
+  const share = strip(page).getByRole("button", { name: /^Sharing is on/ });
+  await expect(share).toBeVisible();
+  await expect(share).toHaveAccessibleName("Sharing is on, 1 member, 2 requests waiting");
+  const red = await alertRed(page);
+  expect(await fill(share), "the bell's red").toBe(red);
+  const badge = share.locator("[data-share-pill-badge]");
+  await expect(badge).toHaveText("2");
+  expect(await fill(badge)).toBe(red);
+  // The ⋮ wears no mark: Share is in view.
+  await expect(dots(page).locator("[data-share-menu-mark], [data-share-pill-badge]")).toHaveCount(0);
+});
+
+test("Share is plain while the chat does not share", async ({ page }) => {
+  await openChat(page, { width: 1440 });
+  const share = strip(page).getByRole("button", { name: "Share" });
+  await expect(share).toBeVisible();
+  expect(await fill(share)).not.toBe(await alertRed(page));
+});
+
+// The strip stands outside the 795px column, past the 720px reading column, beside the input only: at rest at the
+// thread's end, with the person's own message last, nothing of the transcript lies under it.
 test("nothing in the transcript lies under the strip at rest, with the person's message last", async ({ page }) => {
   await openChat(page, { width: 1440 });
   const field = page.locator(".composer-root textarea").first();
@@ -144,14 +174,14 @@ test("nothing in the transcript lies under the strip at rest, with the person's 
   await field.press("Enter");
   await expect(page.getByText("See you on Wednesday.")).toBeVisible();
   await page.waitForTimeout(900);
-  const strip = await boxOf(controls(page));
-  const under = await page.evaluate((s) => {
+  const s = await boxOf(strip(page));
+  const under = await page.evaluate((box) => {
     const region = document.querySelector("[data-chat-transcript-region]");
     const scroller = [...(region?.querySelectorAll<HTMLElement>("*") ?? [])].find((el) => /(auto|scroll)/.test(getComputedStyle(el).overflowY));
     if (!scroller) throw new Error("no thread viewport");
     const view = scroller.getBoundingClientRect();
     const meets = (r: DOMRect) =>
-      r.width > 0.5 && r.height > 0.5 && r.right > s.x + 0.5 && r.left < s.x + s.width - 0.5 && r.bottom > s.y + 0.5 && r.top < s.y + s.height - 0.5
+      r.width > 0.5 && r.height > 0.5 && r.right > box.x + 0.5 && r.left < box.x + box.width - 0.5 && r.bottom > box.y + 0.5 && r.top < box.y + box.height - 0.5
       && r.bottom > view.top && r.top < view.bottom;
     const found: string[] = [];
     for (const el of scroller.querySelectorAll<HTMLElement>("*")) {
@@ -161,89 +191,116 @@ test("nothing in the transcript lies under the strip at rest, with the person's 
       if (meets(el.getBoundingClientRect())) found.push(`${el.tagName.toLowerCase()} ${(el.textContent ?? "").trim().slice(0, 30)}`);
     }
     return found;
-  }, strip);
+  }, s);
   expect(under, "transcript under the strip").toEqual([]);
 });
 
 test("the gear opens Chat settings, and a ?settings= address opens it too", async ({ page }) => {
   await openChat(page, { width: 1440 });
-  await controls(page).getByRole("button", { name: "Chat settings" }).click();
+  await strip(page).getByRole("button", { name: "Chat settings" }).click();
   await expect(page.getByRole("dialog", { name: "Chat settings" })).toBeVisible();
   await page.keyboard.press("Escape");
   await openChat(page, { width: 1440, query: "&settings=compaction" });
   await expect(page.getByRole("dialog", { name: "Chat settings" })).toBeVisible();
 });
 
-test("a read-only chat's strip holds information and the gear, beside its note", async ({ page }) => {
+test("a read-only chat has information at the top left and the gear alone beside its note", async ({ page }) => {
   await openChat(page, { width: 1440, query: "&readonly=1" });
-  await expect(controls(page)).toHaveAttribute("data-chat-controls", "strip");
-  expect(await controls(page).getByRole("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")))).toEqual([
-    "Chat information",
-    "Chat settings",
-  ]);
+  expect(await labelsOf(bar(page))).toEqual(["Chat information"]);
+  expect(await labelsOf(strip(page))).toEqual(["Chat settings"]);
   const note = await boxOf(page.getByRole("note"));
-  const strip = await boxOf(controls(page));
+  const s = await boxOf(strip(page));
   // The note's line is centred in the composer's column, 12px up from its foot (pb-3).
-  expect(bottom(strip), "its foot on the note's line").toBeCloseTo(bottom(note) - 12, 0);
+  expect(bottom(s), "its foot on the note's line").toBeCloseTo(bottom(note) - 12, 0);
 });
 
-test.describe("folded on a 1024px window with the sidebar pinned (752px of thread)", () => {
-  test("one ⋮ above the input's right corner, over the send button, holding every control", async ({ page }) => {
-    await openChat(page, { width: 1024, height: 768 });
-    await expect(controls(page)).toHaveAttribute("data-chat-controls", "fold");
-    const visible = controls(page).getByRole("button", { name: "Chat actions" });
-    const d = await boxOf(visible);
-    const field = await boxOf(input(page));
-    const area = await boxOf(page.locator("[data-thread-composer-area]"));
-    expect(d.width).toBeCloseTo(BUTTON_PX, 0);
-    expect(d.height).toBeCloseTo(BUTTON_PX, 0);
-    expect(right(d), "12px in from the input's right edge").toBeCloseTo(right(field) - 12, 0);
-    expect(bottom(d), "8px above the composer area, where the pills stand").toBeCloseTo(area.y - 8, 0);
+test("the Live call badge leads the top-left pill during a call, and is not in the strip", async ({ page }) => {
+  await openChat(page, { width: 1440, query: "&call=1" });
+  const badge = bar(page).locator("[data-live-call-badge]");
+  await expect(badge).toBeVisible();
+  expect(await bar(page).evaluate((el) => el.firstElementChild?.hasAttribute("data-live-call-badge"))).toBe(true);
+  expect((await boxOf(bar(page))).y, "10px down").toBeCloseTo(10, 0);
+  await expect(strip(page).locator("[data-live-call-badge]")).toHaveCount(0);
+});
 
-    await visible.click();
+test.describe("a 1024px window with the sidebar pinned (752px of thread)", () => {
+  test("no strip: Share… and Chat settings… lead the ⋮'s menu, and each closes back onto the ⋮", async ({ page }) => {
+    await openChat(page, { width: 1024, height: 768 });
+    await expect(bar(page)).toHaveAttribute("data-chat-controls", "menu");
+    await expect(strip(page)).toBeHidden();
+    expect(await labelsOf(bar(page))).toEqual(["Chat information", "Chat actions"]);
+
+    await dots(page).click();
     const menu = page.getByRole("menu");
     await expect(menu).toBeVisible();
     await page.waitForTimeout(250);
     const items = await menu.getByRole("menuitem").evaluateAll((all) => all.map((item) => (item.textContent ?? "").trim()));
-    expect(items.slice(0, 5)).toEqual(["Chat information", "Chat settings…", "Share…", "Files", "Rename"]);
+    expect(items.slice(0, 4)).toEqual(["Share…", "Chat settings…", "Files", "Rename"]);
+    expect(items.filter((item) => item === "Chat settings…")).toHaveLength(1);
     const m = await boxOf(menu);
-    expect(bottom(m), "above the ⋮").toBeLessThanOrEqual(d.y + 0.5);
-    expect(right(m), "8px inside the window").toBeLessThanOrEqual(1024 - 8 + 0.5);
-    expect(m.y).toBeGreaterThanOrEqual(0);
+    const d = await boxOf(dots(page));
+    expect(m.y, "below the ⋮").toBeGreaterThanOrEqual(bottom(d) - 0.5);
+    expect(right(m), "inside the window").toBeLessThanOrEqual(1024 + 0.5);
 
-    await menu.getByRole("menuitem", { name: "Chat information" }).click();
-    const panel = page.getByRole("dialog", { name: "Chat information" });
-    await expect(panel).toBeVisible();
-    await page.waitForTimeout(250);
-    const p = await boxOf(panel);
-    expect(bottom(p), "the panel opens above the ⋮").toBeLessThanOrEqual(d.y + 0.5);
-    expect(right(p)).toBeLessThanOrEqual(1024 - 8 + 0.5);
-    await page.keyboard.press("Escape");
-    await expect(visible).toBeFocused();
+    for (const [item, dialog] of [["Share…", "Share"], ["Chat settings…", "Chat settings"]] as const) {
+      if (!(await page.getByRole("menu").isVisible())) await dots(page).click();
+      await page.getByRole("menuitem", { name: item }).click();
+      await expect(page.getByRole("dialog", { name: dialog })).toBeVisible();
+      await page.waitForTimeout(400);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: dialog })).toBeHidden();
+      await expect(dots(page), `focus back on the ⋮ after ${dialog}`).toBeFocused();
+      await page.waitForTimeout(400);
+    }
   });
 
-  test("covers nothing at the thread's end", async ({ page }) => {
-    await openChat(page, { width: 1024, height: 768 });
-    const d = await boxOf(controls(page).getByRole("button", { name: "Chat actions" }));
-    const lastBottom = await page.evaluate(() => {
-      const rows = document.querySelectorAll<HTMLElement>("[data-message-id]");
-      return rows[rows.length - 1].getBoundingClientRect().bottom;
-    });
-    expect(lastBottom, "the last message ends above the ⋮").toBeLessThanOrEqual(d.y + 0.5);
+  test("the ⋮ wears a red dot while the chat shares, and the waiting count when requests wait", async ({ page }) => {
+    await openChat(page, { width: 1024, height: 768, query: "&shared=1" });
+    const red = await alertRed(page);
+    const mark = dots(page).locator("[data-share-menu-mark]");
+    await expect(mark).toBeVisible();
+    expect(await fill(mark)).toBe(red);
+    await expect(dots(page)).toHaveAccessibleDescription("Sharing is on");
+
+    await openChat(page, { width: 1024, height: 768, query: "&shared=1&requests=3" });
+    const badge = dots(page).locator("[data-share-pill-badge]");
+    await expect(badge).toHaveText("3");
+    expect(await fill(badge)).toBe(red);
+    await dots(page).click();
+    await expect(page.getByRole("menuitem", { name: "Share…, sharing is on, 1 member, 3 requests waiting" })).toBeVisible();
   });
 });
 
-test("the line is at 875px of thread: the strip from it, folded under it", async ({ page }) => {
+test("the line is at 875px of thread: the strip from it, Share and the gear in the ⋮ under it", async ({ page }) => {
   for (const width of [STRIP_MIN_THREAD_PX, STRIP_MIN_THREAD_PX - 1]) {
     await openChat(page, { width, height: 800, state: "hidden" });
     const area = await boxOf(page.locator("[data-thread-composer-area]"));
     // With the sidebar hidden the thread spans the window, so the window's width is the thread's.
     expect(area.width, "the thread spans the window").toBeCloseTo(width, 0);
-    const expected = area.width >= STRIP_MIN_THREAD_PX ? "strip" : "fold";
-    await expect(controls(page), `${area.width}px of thread`).toHaveAttribute("data-chat-controls", expected);
+    const expected = area.width >= STRIP_MIN_THREAD_PX ? "strip" : "menu";
+    await expect(bar(page), `${area.width}px of thread`).toHaveAttribute("data-chat-controls", expected);
     if (expected === "strip") {
-      const strip = await boxOf(controls(page));
-      expect(right(strip), "12px clear of the thread's edge at the line").toBeLessThanOrEqual(right(area) - 12 + 0.5);
+      await expect(strip(page)).toBeVisible();
+      const s = await boxOf(strip(page));
+      expect(right(s), "12px clear of the thread's edge at the line").toBeLessThanOrEqual(right(area) - 12 + 0.5);
+    } else {
+      await expect(strip(page)).toBeHidden();
     }
   }
+});
+
+// The gear owns the modal; the strip keeps one place in the tree at every width, so the modal survives the line.
+test("an open Chat settings modal stays open as the window crosses the line and back", async ({ page }) => {
+  await openChat(page, { width: 1440, state: "hidden" });
+  await strip(page).getByRole("button", { name: "Chat settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Chat settings" });
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.waitForTimeout(400);
+  await expect(bar(page)).toHaveAttribute("data-chat-controls", "menu");
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(400);
+  await expect(bar(page)).toHaveAttribute("data-chat-controls", "strip");
+  await expect(dialog).toBeVisible();
 });

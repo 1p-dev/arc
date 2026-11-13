@@ -1,5 +1,8 @@
 /** @vitest-environment jsdom */
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { useMemo, useState, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -148,8 +151,10 @@ vi.mock("@/monitors/hooks", () => ({
 }));
 
 import { ChatHeaderControls } from "@/components/assistant-ui/thread/ChatHeaderControls";
-import { ChatControlsDock } from "@/components/assistant-ui/thread/ChatControlsDock";
-import { ChatLiveCallCorner } from "@/components/assistant-ui/thread/ChatLiveCallCorner";
+import {
+  ChatControlsDockContext,
+  type ChatControlsPlacement,
+} from "@/components/assistant-ui/thread/chat-controls-placement";
 import { NowContext } from "@/components/assistant-ui/thread/contexts";
 import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
 import { LIVE_CALL_BADGE_LABEL } from "@/components/chat/LiveCallBadge";
@@ -157,6 +162,32 @@ import { publishTelephonyCalls, resetTelephonyCallStoreForTests } from "@/lib/te
 import type { TelephonyCallRecord } from "@/lib/telephony-calls";
 import { resetSharesStoreForTest } from "@/components/sharing/shares-store";
 import { shareRow } from "./helpers/sharing-fixtures";
+
+const src = path.resolve(__dirname, "..");
+const read = (rel: string) => readFileSync(path.join(src, rel), "utf8");
+
+/** Thread's dock, as ChatControlsDock gives it: where Share and the gear stand, and the strip's target. */
+function Docked({ placement, children }: { placement: ChatControlsPlacement; children: ReactNode }) {
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  const value = useMemo(() => ({ placement, target }), [placement, target]);
+  return (
+    <ChatControlsDockContext.Provider value={value}>
+      {children}
+      <div data-testid="dock-target" ref={setTarget} />
+    </ChatControlsDockContext.Provider>
+  );
+}
+
+/** The top-left pill: the Live call badge, information and the actions ⋮. */
+const pill = () => screen.getByTestId("chat-header-controls");
+/** The strip beside the input: Share above the gear. */
+function strip(): HTMLElement {
+  const el = screen.getByTestId("dock-target").querySelector<HTMLElement>("[data-chat-controls-strip]");
+  if (!el) throw new Error("no strip");
+  return el;
+}
+const labels = (container: HTMLElement) =>
+  within(container).queryAllByRole("button").map((button) => button.getAttribute("aria-label"));
 
 function LocationProbe() {
   const location = useLocation();
@@ -176,7 +207,7 @@ function renderControls({
   onOpenPreview,
   sessionKey = SESSION_KEY,
   flat = false,
-  folded = false,
+  placement = "strip",
 }: {
   withLocation?: boolean;
   withAddress?: boolean;
@@ -185,8 +216,9 @@ function renderControls({
   onOpenPreview?: () => void;
   sessionKey?: string;
   flat?: boolean;
-  /** As Thread docks them where there is no room beside the input: one ⋮. */
-  folded?: boolean;
+  /** Where Thread's dock puts Share and the gear: the strip beside the input, the ⋮'s menu, or no dock (outside a
+   *  Thread). */
+  placement?: ChatControlsPlacement | "none";
 } = {}) {
   const controls = (
     <ChatHeaderControls
@@ -202,9 +234,7 @@ function renderControls({
       future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
     >
       <NowContext.Provider value={NOW}>
-        {folded ? (
-          <ChatControlsDock placement="fold" columnClass="" readOnly={readOnly}>{controls}</ChatControlsDock>
-        ) : controls}
+        {placement === "none" ? controls : <Docked placement={placement}>{controls}</Docked>}
         {withLocation && <LocationProbe />}
         {withAddress && <AddressProbe />}
       </NowContext.Provider>
@@ -308,6 +338,9 @@ describe("ChatHeaderControls", () => {
 
     const controls = screen.getByTestId("chat-header-controls");
     expect(within(controls).getAllByRole("button")).toHaveLength(1);
+    // No Share, and no gear while no tab applies: the strip is not drawn.
+    expect(strip()).toHaveClass("hidden");
+    expect(labels(strip())).toEqual([]);
     expect(within(controls).getByRole("button", { name: "Chat information" })).toBeInTheDocument();
     expect(within(controls).queryByRole("button", { name: "Chat actions" })).not.toBeInTheDocument();
 
@@ -316,7 +349,7 @@ describe("ChatHeaderControls", () => {
     expect(screen.queryByRole("button", { name: "Rename chat" })).not.toBeInTheDocument();
   });
 
-  it("renders the strip's controls (information, Share, actions) and shows the chat information", async () => {
+  it("renders the top-left controls (information, actions) and shows the chat information", async () => {
     state.group.members = [
       {
         key: "agent:writer:child-1",
@@ -331,7 +364,7 @@ describe("ChatHeaderControls", () => {
     await waitForSessionMeta();
 
     const controls = screen.getByTestId("chat-header-controls");
-    expect(within(controls).getAllByRole("button")).toHaveLength(3);
+    expect(within(controls).getAllByRole("button")).toHaveLength(2);
     const information = within(controls).getByRole("button", { name: "Chat information" });
     const actions = within(controls).getByRole("button", { name: "Chat actions" });
     expect(information).toHaveClass("rounded-full");
@@ -376,82 +409,73 @@ describe("ChatHeaderControls", () => {
   });
 
   // Operator, 2026-11-13: "lets remove the files icon from the top left bar".
-  it("has no Files button among the controls, only information, Share and actions", async () => {
+  it("has no Files button in the bar, only information and actions", async () => {
     renderControls({ onOpenPreview: vi.fn() });
     await waitForSessionMeta();
 
     const controls = screen.getByTestId("chat-header-controls");
     expect(within(controls).queryByRole("button", { name: "Open files" })).not.toBeInTheDocument();
     expect(within(controls).queryByTitle("Files")).not.toBeInTheDocument();
-    expect(
-      within(controls).getAllByRole("button").map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Chat information", "Share", "Chat actions"]);
+    expect(labels(controls)).toEqual(["Chat information", "Chat actions"]);
   });
 
-  // Frank, 2026-11-13: a vertical strip on the right of the chat input, four
-  // buttons of one size (dev-skills/ui-design: buttons in one row share one
-  // size). One column on the floating row's surface (B34), the shell's 32px
-  // round icon buttons touching, the corner's 16px glyphs at its 1.75 stroke,
-  // opaque, no frost.
-  it("stands as one column on the floating row's surface, its buttons all the shell's 32px round button", async () => {
+  // Frank, 2026-11-13: "lets move the info and the 3 dots back to the top left bar". private-repo/1p/plans/ui-shell/
+  // B34: the chat's floating controls share the floating row's one surface with the search pill and the corner, as the
+  // mock's .chat-controls: an h-8 pill 4px in at the sides, 26px round buttons 4px apart, the corner's 16px glyphs at
+  // its 1.75 stroke, opaque, no frost.
+  it("floats as the mock's .chat-controls pill on the floating row's surface", async () => {
     renderControls({ onOpenPreview: vi.fn() });
     await waitForSessionMeta();
 
     const controls = screen.getByTestId("chat-header-controls");
     expect(controls).toHaveAttribute("data-chat-controls", "strip");
-    expect(controls).toHaveAttribute("role", "group");
-    expect(controls).toHaveAccessibleName("Chat controls");
-    for (const cls of ["shell-float", "pointer-events-auto", "flex", "flex-col", "w-8", "h-auto"]) {
+    for (const cls of ["shell-float", "pointer-events-auto", "flex", "items-center", "gap-1", "px-1"]) {
       expect(controls, cls).toHaveClass(cls);
     }
-    // ClearType (ruling 4): no translucent fill, no blur, no border ring; no gap, so the column is the buttons.
-    expect(controls.className).not.toMatch(/backdrop|bg-background\/|\bborder\b|rounded-xl|shadow-sm|\bp[xy]?-|\bgap-/);
+    // ClearType (ruling 4): no translucent fill, no blur, no border ring.
+    expect(controls.className).not.toMatch(/backdrop|bg-background\/|\bborder\b|rounded-xl|shadow-sm|\bp-1\b/);
 
     const buttons = within(controls).getAllByRole("button");
-    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-      "Chat information",
-      "Share",
-      "Chat actions",
-    ]);
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Chat information", "Chat actions"]);
     for (const button of buttons) {
       for (const cls of [
-        "relative", "h-8", "w-8", "rounded-full",
+        "relative", "h-[26px]", "w-[26px]", "rounded-full",
         "text-muted-foreground", "hover:bg-accent", "hover:text-foreground", "data-[state=open]:bg-accent",
       ]) {
         expect(button, cls).toHaveClass(cls);
       }
-      expect(button).not.toHaveClass("h-[26px]");
+      // The regular squircle edges, like every other button (operator, 2026-10-16).
+      expect(button).not.toHaveClass("[corner-shape:round]");
       expect(button).not.toHaveClass("h-9");
       const glyph = button.querySelector("svg");
       expect(glyph).toHaveClass("h-4", "w-4");
       expect(glyph).toHaveAttribute("stroke-width", "1.75");
-      // A finger's reach of 44px wide on a touch screen and none up or down,
-      // since the buttons touch: a neighbour never takes another's press.
+      // A finger's reach of about 44px tall on a touch screen, and only half
+      // the 4px gap sideways, so neighbours never take each other's presses.
       const reach = button.querySelector("[data-shell-touch-reach]");
       expect(reach).toHaveAttribute("aria-hidden", "true");
-      for (const cls of ["-left-1.5", "-right-1.5", "top-0", "bottom-0", "[@media(pointer:coarse)]:block"]) {
+      for (const cls of ["-top-[9px]", "-bottom-[9px]", "-left-0.5", "-right-0.5", "[@media(pointer:coarse)]:block"]) {
         expect(reach, cls).toHaveClass(cls);
       }
     }
   });
 
-  // Frank, 2026-11-13: the information panel and the menu open upwards and to
-  // the left, since nothing is below the input.
-  it("opens the information panel and the menu above their buttons, running to the left", async () => {
+  // Back at the top, the information panel and the menu drop down from their buttons again, from their left edge.
+  it("opens the information panel and the menu below their buttons, from their left edge", async () => {
     renderControls();
     await waitForSessionMeta();
 
     fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
     const panel = await screen.findByRole("dialog", { name: "Chat information" });
-    expect(panel).toHaveAttribute("data-side", "top");
-    expect(panel).toHaveAttribute("data-align", "end");
+    expect(panel).toHaveAttribute("data-side", "bottom");
+    expect(panel).toHaveAttribute("data-align", "start");
     fireEvent.keyDown(panel, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat information" })).not.toBeInTheDocument());
 
     await openActions();
     const menu = screen.getByRole("menu");
-    expect(menu).toHaveAttribute("data-side", "top");
-    expect(menu).toHaveAttribute("data-align", "end");
+    expect(menu).toHaveAttribute("data-side", "bottom");
+    expect(menu).toHaveAttribute("data-align", "start");
   });
 
   it("keeps the Sidekick bar's own sizes and order when flat", async () => {
@@ -460,10 +484,9 @@ describe("ChatHeaderControls", () => {
 
     const controls = screen.getByTestId("chat-header-controls");
     expect(controls.className).toBe("pointer-events-auto flex items-center");
-    // The bar is not the strip: Share stays first there, as it was.
-    expect(
-      within(controls).getAllByRole("button").map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Share", "Chat information", "Chat actions"]);
+    // The bar holds every control, Share first, as it was; nothing goes to a strip.
+    expect(labels(controls)).toEqual(["Share", "Chat information", "Chat actions"]);
+    expect(screen.getByTestId("dock-target")).toBeEmptyDOMElement();
     for (const button of within(controls).getAllByRole("button")) {
       expect(button).toHaveClass("h-9", "w-9", "md:h-8", "md:w-8");
       expect(button.querySelector("[data-shell-touch-reach]")).toBeNull();
@@ -794,10 +817,9 @@ describe("ChatHeaderControls", () => {
 });
 
 // Frank, 2026-11-13: "dont move the live call buttons". The badge keeps the
-// conversation's top left (ChatLiveCallCorner, Thread's top-left slot) when the
-// controls move to the strip beside the input; the Sidekick bar keeps it first
-// in its row.
-describe("the live telephone call badge", () => {
+// conversation's top left, first in the controls' pill as it always stood, and
+// the Sidekick bar keeps it first in its row.
+describe("ChatHeaderControls live telephone call badge", () => {
   const LIVE: TelephonyCallRecord = { callId: "call-1", direction: "inbound", provider: "vapi", ended: false };
 
   // Unmount before the reset notifies, so no subscriber updates outside act.
@@ -806,44 +828,36 @@ describe("the live telephone call badge", () => {
     resetTelephonyCallStoreForTests();
   });
 
-  function renderCorner(sessionKey = SESSION_KEY) {
-    return render(<ChatLiveCallCorner sessionKey={sessionKey} />);
-  }
-
-  it("shows the pulsing badge with its label at the top left while a telephone call is live on this chat", () => {
+  it("leads the top-left pill with the pulsing badge and its label while a telephone call is live on this chat", async () => {
     publishTelephonyCalls(SESSION_KEY, { calls: new Map([[LIVE.callId, LIVE]]), live: LIVE });
-    const { container } = renderCorner();
-    const corner = container.querySelector("[data-chat-live-call-corner]");
-    // On the floating row's surface of its own, the badge as it stood in the old bar.
-    expect(corner).toHaveClass("shell-float", "pointer-events-auto", "flex", "items-center", "px-1");
-    const badge = corner?.querySelector("[data-live-call-badge]");
+    renderControls();
+    await waitForSessionMeta();
+    const badge = pill().querySelector("[data-live-call-badge]");
     expect(badge).not.toBeNull();
+    expect(pill().firstElementChild).toBe(badge);
     expect(badge).toHaveClass("pl-2", "pr-1.5");
     expect(badge).toHaveTextContent("Live call");
     expect(badge).toHaveTextContent(LIVE_CALL_BADGE_LABEL.toLowerCase());
     expect(badge?.querySelector(".live-call-pulse")).not.toBeNull();
+    expect(strip().querySelector("[data-live-call-badge]")).toBeNull();
   });
 
-  it("draws nothing once the call has ended, or for a call on another chat", () => {
+  it("shows no badge once the call has ended, or for a call on another chat", async () => {
     publishTelephonyCalls(SESSION_KEY, {
       calls: new Map([[LIVE.callId, { ...LIVE, ended: true }]]),
       live: null,
     });
     publishTelephonyCalls("agent:researcher:other", { calls: new Map([[LIVE.callId, LIVE]]), live: LIVE });
-    const { container } = renderCorner();
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it("is not in the strip beside the input, and leads the Sidekick bar's row", async () => {
-    publishTelephonyCalls(SESSION_KEY, { calls: new Map([[LIVE.callId, LIVE]]), live: LIVE });
     renderControls();
     await waitForSessionMeta();
     expect(document.querySelector("[data-live-call-badge]")).toBeNull();
-    cleanup();
+  });
+
+  it("leads the Sidekick bar's row too", async () => {
+    publishTelephonyCalls(SESSION_KEY, { calls: new Map([[LIVE.callId, LIVE]]), live: LIVE });
     renderControls({ flat: true });
     await waitForSessionMeta();
-    const bar = screen.getByTestId("chat-header-controls");
-    expect(bar.firstElementChild).toHaveAttribute("data-live-call-badge");
+    expect(pill().firstElementChild).toHaveAttribute("data-live-call-badge");
   });
 });
 
@@ -864,10 +878,10 @@ describe("Share", () => {
   });
 
   function openShareFromPill() {
-    fireEvent.click(within(screen.getByTestId("chat-header-controls")).getByRole("button", { name: "Share" }));
+    fireEvent.click(within(strip()).getByRole("button", { name: "Share" }));
   }
 
-  it("the pill's Share button opens the share dialog, which says the chat stays private", async () => {
+  it("the strip's Share button opens the share dialog, which says the chat stays private", async () => {
     renderControls();
     await waitForSessionMeta();
     openShareFromPill();
@@ -875,8 +889,8 @@ describe("Share", () => {
     expect(dialog).toHaveTextContent("This chat stays private. Only the files you turn on are shared.");
   });
 
-  // The pill's Share button is the one way in: the actions menu carries no
-  // Share… of its own, nor the old Invite to this chat, in any chat.
+  // Where the strip stands its Share button is the one way in: the actions menu
+  // carries no Share… of its own, nor the old Invite to this chat, in any chat.
   it.each([
     ["a hosted chat", HOSTED_KEY],
     ["an ordinary chat", SESSION_KEY],
@@ -888,16 +902,19 @@ describe("Share", () => {
     expect(screen.queryByRole("menuitem", { name: "Invite to this chat" })).not.toBeInTheDocument();
   });
 
-  it("the Share button is always on the pill, the phone's box-and-arrow glyph, plain until the chat shares", async () => {
+  it("the Share button is always in the strip, the phone's box-and-arrow glyph, plain until the chat shares", async () => {
     answerShares([shareRow({ sessionKey: SESSION_KEY, state: "ended" })]);
     renderControls();
     await waitForSessionMeta();
     await waitFor(() => expect(state.gateway.request.mock.calls.some(([m]) => m === "shares.list")).toBe(true));
-    const controls = screen.getByTestId("chat-header-controls");
-    expect(within(controls).getAllByRole("button")).toHaveLength(3);
-    const share = within(controls).getByRole("button", { name: "Share" });
+    expect(within(pill()).queryByRole("button", { name: "Share" })).toBeNull();
+    expect(labels(strip())).toEqual(["Share"]);
+    const share = within(strip()).getByRole("button", { name: "Share" });
     expect(share).toHaveAttribute("data-share-pill");
     expect(share).not.toHaveAttribute("data-share-pill-sharing");
+    expect(share).toHaveAttribute("title", "Share");
+    expect(share).not.toHaveClass("bg-destructive");
+    expect(share).toHaveClass("text-muted-foreground");
     expect(share.querySelector("svg")).toHaveClass("lucide-share");
     expect(share.querySelector("svg")).not.toHaveClass("lucide-share-2");
     expect(share.querySelector("[data-share-pill-badge]")).toBeNull();
@@ -905,16 +922,42 @@ describe("Share", () => {
     expect(await screen.findByRole("dialog", { name: "Share" })).toBeInTheDocument();
   });
 
-  it("the icon wears the waiting count, caps it at 99+, and names members and requests", async () => {
-    answerShares([shareRow({ sessionKey: SESSION_KEY, pendingRequests: 150 })]);
+  // Frank, 2026-11-13: "when share is on the share button should be red (like alerts)". The alerts' red is the bell's:
+  // its count of what needs attention wears --destructive with its white digits (OperatorInbox).
+  it("turns the alerts' red while the chat shares, solid with the white glyph, and its name says sharing is on", async () => {
+    answerShares([shareRow({ sessionKey: SESSION_KEY })]);
     renderControls();
-    const pill = await waitFor(() => {
-      const found = document.querySelector<HTMLElement>("[data-share-pill]");
+    const share = await waitFor(() => {
+      const found = strip().querySelector<HTMLElement>("[data-share-pill][data-share-pill-sharing]");
       expect(found).not.toBeNull();
       return found as HTMLElement;
     });
-    expect(pill.querySelector("[data-share-pill-badge]")?.textContent).toBe("99+");
-    expect(pill.getAttribute("aria-label")).toBe("Sharing, 1 member, 99+ requests waiting");
+    expect(share).toHaveClass("bg-destructive", "text-destructive-foreground", "hover:bg-destructive/90", "hover:text-destructive-foreground");
+    // The strip's muted tone and hover give way to it; the size stays the strip's.
+    expect(share).not.toHaveClass("text-muted-foreground");
+    expect(share).not.toHaveClass("hover:bg-accent");
+    expect(share).toHaveClass("h-8", "w-8", "rounded-full");
+    expect(share.querySelector("svg")).not.toHaveClass("text-[hsl(var(--share))]");
+    expect(share).toHaveAccessibleName("Sharing is on, 1 member");
+    expect(share).toHaveAttribute("title", "Sharing is on");
+    expect(read("components/OperatorInbox.tsx")).toContain('"bg-destructive text-destructive-foreground"');
+    // No count without requests, and no mark on the ⋮, since Share is in view.
+    expect(share.querySelector("[data-share-pill-badge]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Chat actions" }).querySelector("[data-share-menu-mark], [data-share-pill-badge]")).toBeNull();
+  });
+
+  it("the icon wears the waiting count in the bell's red, ringed off the red button, caps it at 99+, and names members and requests", async () => {
+    answerShares([shareRow({ sessionKey: SESSION_KEY, pendingRequests: 150 })]);
+    renderControls();
+    const share = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-share-pill]");
+      expect(found?.querySelector("[data-share-pill-badge]")).not.toBeNull();
+      return found as HTMLElement;
+    });
+    const badge = share.querySelector("[data-share-pill-badge]");
+    expect(badge?.textContent).toBe("99+");
+    expect(badge).toHaveClass("bg-destructive", "text-destructive-foreground", "h-4", "min-w-4", "text-[10px]", "ring-2", "ring-card");
+    expect(share.getAttribute("aria-label")).toBe("Sharing is on, 1 member, 99+ requests waiting");
   });
 
   it.each([
@@ -955,7 +998,7 @@ describe("Chat settings", () => {
     await waitForSessionMeta();
 
     const controls = screen.getByTestId("chat-header-controls");
-    expect(within(controls).queryByRole("button", { name: "Chat settings" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Chat settings" })).not.toBeInTheDocument();
     fireEvent.click(within(controls).getByRole("button", { name: "Chat information" }));
     await screen.findByRole("heading", { name: "Roadmap review" });
     expect(screen.queryByRole("link", { name: "Chat settings" })).not.toBeInTheDocument();
@@ -963,33 +1006,51 @@ describe("Chat settings", () => {
     expect(screen.queryByRole("menuitem", { name: "Chat settings…" })).not.toBeInTheDocument();
   });
 
-  // Frank, 2026-11-13: information, the gear, Share, then the actions menu, four buttons of one size.
-  it("puts the gear second in the strip, after information and before Share and the actions menu, with the strip's own look", async () => {
+  // Frank, 2026-11-13: "leave this new control just for share and settings". One column beside the input, Share
+  // above the gear, two buttons of one size (dev-skills/ui-design: buttons in one row share one size) on the floating
+  // row's surface (B34), the shell's 32px round icon buttons touching, the corner's 16px glyphs at its 1.75 stroke.
+  it("stands Share above the gear in the strip beside the input, one column of the shell's 32px round buttons", async () => {
     withTabs();
     renderControls();
     await waitForSessionMeta();
 
-    const controls = screen.getByTestId("chat-header-controls");
-    const buttons = within(controls).getAllByRole("button");
-    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-      "Chat information",
-      "Chat settings",
-      "Share",
-      "Chat actions",
-    ]);
+    // Not in the top-left pill.
+    expect(labels(pill())).toEqual(["Chat information", "Chat actions"]);
+    const column = strip();
+    expect(column).toHaveAttribute("role", "group");
+    expect(column).toHaveAccessibleName("Share and chat settings");
+    for (const cls of ["shell-float", "pointer-events-auto", "flex", "flex-col", "w-8", "h-auto"]) {
+      expect(column, cls).toHaveClass(cls);
+    }
+    expect(column).not.toHaveClass("hidden");
+    // ClearType (ruling 4): no translucent fill, no blur, no border ring; no gap, so the column is the buttons.
+    expect(column.className).not.toMatch(/backdrop|bg-background\/|\bborder\b|rounded-xl|shadow-sm|\bp[xy]?-|\bgap-/);
+
+    const buttons = within(column).getAllByRole("button");
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Share", "Chat settings"]);
     const gear = buttons[1];
     expect(gear).toHaveAttribute("title", "Chat settings");
-    expect(gear.querySelector("svg")).toHaveClass("lucide-settings", "h-4", "w-4");
-    expect(gear.querySelector("svg")).toHaveAttribute("stroke-width", "1.75");
-    // One size for all four: 32px, and no other size of their own.
+    expect(gear.querySelector("svg")).toHaveClass("lucide-settings");
     for (const button of buttons) {
+      // One size for both: 32px, and no other size of their own.
       const sizes = button.className.split(/\s+/).filter((name) => /^(h|w|size)-/.test(name));
       expect(sizes.sort(), button.getAttribute("aria-label") ?? "").toEqual(["h-8", "w-8"]);
+      for (const cls of [
+        "relative", "rounded-full", "text-muted-foreground", "hover:bg-accent", "hover:text-foreground",
+      ]) {
+        expect(button, cls).toHaveClass(cls);
+      }
+      const glyph = button.querySelector("svg");
+      expect(glyph).toHaveClass("h-4", "w-4");
+      expect(glyph).toHaveAttribute("stroke-width", "1.75");
+      // A finger's reach of 44px wide on a touch screen and none up or down,
+      // since the buttons touch: a neighbour never takes another's press.
+      const reach = button.querySelector("[data-shell-touch-reach]");
+      expect(reach).toHaveAttribute("aria-hidden", "true");
+      for (const cls of ["-left-1.5", "-right-1.5", "top-0", "bottom-0", "[@media(pointer:coarse)]:block"]) {
+        expect(reach, cls).toHaveClass(cls);
+      }
     }
-    for (const cls of ["relative", "h-8", "w-8", "rounded-full", "text-muted-foreground", "hover:bg-accent"]) {
-      expect(gear, cls).toHaveClass(cls);
-    }
-    expect(gear.querySelector("[data-shell-touch-reach]")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("keeps the Sidekick bar's own sizes for the gear when flat", async () => {
@@ -1076,85 +1137,78 @@ describe("Chat settings", () => {
     expect(within(dialog).getByRole("tabpanel", { name: "Beta" })).toHaveTextContent("Beta body");
   });
 
-  it("is on a read-only transcript too: the gear and the panel's link, and no actions menu to carry an item", async () => {
+  it("is on a read-only transcript too: the gear alone in the strip beside its note, the panel's link, and no actions menu", async () => {
     withTabs();
     renderControls({ readOnly: true });
     await waitForSessionMeta();
 
     const controls = screen.getByTestId("chat-header-controls");
-    expect(within(controls).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
-      "Chat information",
-      "Chat settings",
-    ]);
+    expect(labels(controls)).toEqual(["Chat information"]);
+    expect(labels(strip())).toEqual(["Chat settings"]);
+    expect(strip()).not.toHaveClass("hidden");
     fireEvent.click(within(controls).getByRole("button", { name: "Chat information" }));
     await screen.findByRole("heading", { name: "Roadmap review" });
     expect(screen.getByRole("link", { name: "Chat settings" })).toBeInTheDocument();
   });
 });
 
-// Where there is no room beside the input (a phone, the chat beside tabs, a
-// narrow window) the controls fold into one ⋮ above the input's right corner,
-// and every control stays reachable from it (Frank, 2026-11-13).
-describe("folded into one ⋮", () => {
+// Where there is no room beside the input (a phone, the chat beside tabs, a narrow window) Share and the gear are the
+// top-left ⋮'s first items, and the ⋮ wears Share's red mark while the chat shares (Frank, 2026-11-13).
+describe("where there is no room for the strip", () => {
   function withTabs() {
     state.settingsTabs = [
       { id: "alpha", label: "Alpha", component: () => <p>Alpha body</p>, appliesTo: () => true },
     ];
   }
 
-  async function openFoldedMenu() {
+  function answerShares(rows: Array<Record<string, unknown>>) {
+    const base = state.gateway.request.getMockImplementation();
+    state.gateway.request.mockImplementation(async (method: string, params?: unknown) => {
+      if (method === "shares.list") return { ok: true, payload: { ok: true, shares: rows } };
+      if (method === "shares.requests.list") return { ok: true, payload: { ok: true, requests: [] } };
+      return base ? base(method, params) : { ok: true, payload: {} };
+    });
+  }
+
+  afterEach(() => {
+    cleanup();
+    resetSharesStoreForTest();
+  });
+
+  async function menuItems() {
     await openActions();
     return screen.getAllByRole("menuitem").map((item) => item.textContent);
   }
 
-  it("draws one ⋮ on the floating row's surface, with a finger's reach to the sides and down, never up", async () => {
-    renderControls({ folded: true, onOpenPreview: vi.fn() });
+  it("keeps information and the ⋮ in the top-left pill, as they are everywhere, and draws no strip", async () => {
+    withTabs();
+    renderControls({ placement: "menu", onOpenPreview: vi.fn() });
     await waitForSessionMeta();
 
-    const controls = screen.getByTestId("chat-header-controls");
-    expect(controls).toHaveAttribute("data-chat-controls", "fold");
-    const buttons = within(controls).getAllByRole("button");
-    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Chat actions"]);
-    expect(buttons[0]).toHaveClass("shell-float", "h-8", "w-8", "text-muted-foreground", "hover:bg-accent");
-    expect(buttons[0].querySelector("svg")).toHaveClass("lucide-ellipsis-vertical");
-    // Up is where the last reply's footer and its actions trigger stand at the thread's end.
-    const reach = buttons[0].querySelector("[data-shell-touch-reach]");
-    for (const cls of ["-left-1.5", "-right-1.5", "top-0", "-bottom-2", "[@media(pointer:coarse)]:block"]) {
-      expect(reach, cls).toHaveClass(cls);
-    }
+    expect(pill()).toHaveAttribute("data-chat-controls", "menu");
+    expect(labels(pill())).toEqual(["Chat information", "Chat actions"]);
+    for (const button of within(pill()).getAllByRole("button")) expect(button).toHaveClass("h-[26px]", "w-[26px]");
+    // The strip is not drawn, and Share is not in it.
+    expect(strip()).toHaveClass("hidden");
+    expect(within(strip()).queryByRole("button", { name: "Share" })).toBeNull();
   });
 
-  it("leads its menu with information, Chat settings and Share, in the strip's order, then Files and the rest", async () => {
+  it("leads the ⋮'s menu with Share… and Chat settings…, in the strip's order, then Files and the rest", async () => {
     withTabs();
-    renderControls({ folded: true, onOpenPreview: vi.fn() });
+    renderControls({ placement: "menu", onOpenPreview: vi.fn() });
     await waitForSessionMeta();
 
-    const items = await openFoldedMenu();
-    expect(items.slice(0, 5)).toEqual(["Chat information", "Chat settings…", "Share…", "Files", "Rename"]);
+    const items = await menuItems();
+    expect(items.slice(0, 4)).toEqual(["Share…", "Chat settings…", "Files", "Rename"]);
     expect(items).toEqual(expect.arrayContaining(["Fork", "Pin", "Hide from sidebar", "Move to folder…", "Move to project…"]));
     // The settings item once, at the top, not again after the moves.
     expect(items.filter((item) => item === "Chat settings…")).toHaveLength(1);
-  });
-
-  it("opens the information panel on the ⋮ from its item, and gives focus back to the ⋮ when it closes", async () => {
-    renderControls({ folded: true });
-    await waitForSessionMeta();
-    await openActions();
-
-    fireEvent.click(screen.getByRole("menuitem", { name: "Chat information" }));
-    const panel = await screen.findByRole("dialog", { name: "Chat information" });
-    expect(within(panel).getByRole("heading", { name: "Roadmap review" })).toBeInTheDocument();
-    expect(panel).toHaveAttribute("data-side", "top");
-    expect(panel).toHaveAttribute("data-align", "end");
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-
-    fireEvent.keyDown(panel, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat information" })).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Chat actions" })).toHaveFocus());
+    // The menu still drops down from the ⋮.
+    expect(screen.getByRole("menu")).toHaveAttribute("data-side", "bottom");
   });
 
   it("opens the share dialog from Share…, and gives focus back to the ⋮ when it closes", async () => {
-    renderControls({ folded: true });
+    renderControls({ placement: "menu" });
     await waitForSessionMeta();
     await openActions();
 
@@ -1166,34 +1220,9 @@ describe("folded into one ⋮", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Chat actions" })).toHaveFocus());
   });
 
-  // Tapping the composer to type while the panel is open closes it; focus must
-  // stay where the person put it, not jump back to the ⋮.
-  it("leaves focus where the person went when they close the information panel by going elsewhere", async () => {
-    renderControls({ folded: true });
-    await waitForSessionMeta();
-    const elsewhere = document.createElement("textarea");
-    elsewhere.setAttribute("aria-label", "Elsewhere");
-    document.body.appendChild(elsewhere);
-    try {
-      await openActions();
-      fireEvent.click(screen.getByRole("menuitem", { name: "Chat information" }));
-      await screen.findByRole("dialog", { name: "Chat information" });
-      await act(async () => {
-        fireEvent.pointerDown(elsewhere, { button: 0, ctrlKey: false });
-        elsewhere.focus();
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      });
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat information" })).not.toBeInTheDocument());
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(elsewhere).toHaveFocus();
-    } finally {
-      elsewhere.remove();
-    }
-  });
-
   it("keeps the gear's modal mounted, so its item, the panel's link and a ?settings= address all open it", async () => {
     withTabs();
-    renderControls({ folded: true, withAddress: true });
+    renderControls({ placement: "menu", withAddress: true });
     await waitForSessionMeta();
 
     // The gear is not drawn, but it is there to own the modal.
@@ -1206,51 +1235,92 @@ describe("folded into one ⋮", () => {
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole("button", { name: "Chat actions" })).toHaveFocus());
+
+    fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Chat settings" }));
+    expect(await screen.findByRole("dialog", { name: "Chat settings" })).toBeInTheDocument();
   });
 
-  it("opens the modal on the tab an address names, folded too", async () => {
+  it("opens the modal on the tab an address names here too", async () => {
     withTabs();
-    renderControls({ folded: true, entry: "/chat/agent/researcher/thread-1?settings=alpha" });
+    renderControls({ placement: "menu", entry: "/chat/agent/researcher/thread-1?settings=alpha" });
 
     const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
     expect(within(dialog).getByRole("tabpanel", { name: "Alpha" })).toHaveTextContent("Alpha body");
   });
 
-  it("holds only information and Chat settings in a read-only chat, as the strip shows only those", async () => {
+  // Outside a Thread (no dock at all) there is no strip either: the same menu, and the gear kept in the pill, unseen.
+  it("puts Share and the gear in the ⋮ outside a Thread, the gear mounted unseen in the pill", async () => {
     withTabs();
-    const onOpenPreview = vi.fn();
-    renderControls({ folded: true, readOnly: true, onOpenPreview });
+    renderControls({ placement: "none" });
     await waitForSessionMeta();
 
-    expect(await openFoldedMenu()).toEqual(["Chat information", "Chat settings…"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Chat information" }));
+    expect(pill()).toHaveAttribute("data-chat-controls", "menu");
+    expect(pill().querySelector("[data-chat-settings-button]")).toHaveClass("hidden");
+    expect(document.querySelector("[data-chat-controls-strip]")).toBeNull();
+    expect((await menuItems()).slice(0, 2)).toEqual(["Share…", "Chat settings…"]);
+  });
+
+  it("holds only Chat settings… in a read-only chat's ⋮, and has no ⋮ there when no tab applies", async () => {
+    withTabs();
+    const onOpenPreview = vi.fn();
+    renderControls({ placement: "menu", readOnly: true, onOpenPreview });
+    await waitForSessionMeta();
+
+    expect(labels(pill())).toEqual(["Chat information", "Chat actions"]);
+    expect(await menuItems()).toEqual(["Chat settings…"]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    // The files are still a row of the information panel; no rename in a read-only chat.
+    fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
     await screen.findByRole("dialog", { name: "Chat information" });
-    // No rename in a read-only chat; the files are a row of the panel, as in the strip.
     expect(screen.queryByRole("button", { name: "Rename chat" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Files" }));
     expect(onOpenPreview).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    state.settingsTabs = [];
+    renderControls({ placement: "menu", readOnly: true });
+    await waitForSessionMeta();
+    expect(labels(pill())).toEqual(["Chat information"]);
   });
 
-  it("wears the count of share requests waiting, and its Share… says the members and the requests", async () => {
-    const base = state.gateway.request.getMockImplementation();
-    state.gateway.request.mockImplementation(async (method: string, params?: unknown) => {
-      if (method === "shares.list") {
-        return { ok: true, payload: { ok: true, shares: [shareRow({ sessionKey: SESSION_KEY, pendingRequests: 2 })] } };
-      }
-      if (method === "shares.requests.list") return { ok: true, payload: { ok: true, requests: [] } };
-      return base ? base(method, params) : { ok: true, payload: {} };
-    });
-    try {
-      renderControls({ folded: true });
-      const trigger = await screen.findByRole("button", { name: "Chat actions" });
-      await waitFor(() => expect(trigger.querySelector("[data-share-pill-badge]")?.textContent).toBe("2"));
-      // The ⋮ keeps its name and says the requests as its description.
-      expect(trigger).toHaveAccessibleDescription("2 share requests waiting");
-      await openActions();
-      const item = screen.getByRole("menuitem", { name: "Share…, sharing, 1 member, 2 requests waiting" });
-      expect(item).toHaveTextContent("Share…2");
-    } finally {
-      resetSharesStoreForTest();
-    }
+  it("puts no mark on the ⋮ while the chat does not share", async () => {
+    answerShares([shareRow({ sessionKey: SESSION_KEY, state: "ended" })]);
+    renderControls({ placement: "menu" });
+    await waitForSessionMeta();
+    await waitFor(() => expect(state.gateway.request.mock.calls.some(([m]) => m === "shares.list")).toBe(true));
+    const trigger = screen.getByRole("button", { name: "Chat actions" });
+    expect(trigger.querySelector("[data-share-menu-mark], [data-share-pill-badge]")).toBeNull();
+    expect(trigger).toHaveAccessibleDescription("");
+  });
+
+  it("wears a red dot on the ⋮ while the chat shares, says so, and draws Share… in the alerts' red", async () => {
+    answerShares([shareRow({ sessionKey: SESSION_KEY })]);
+    renderControls({ placement: "menu" });
+    const trigger = await screen.findByRole("button", { name: "Chat actions" });
+    await waitFor(() => expect(trigger.querySelector("[data-share-menu-mark]")).not.toBeNull());
+    const mark = trigger.querySelector("[data-share-menu-mark]");
+    expect(mark).toHaveAttribute("aria-hidden");
+    expect(mark).toHaveClass("absolute", "right-0", "top-0", "h-2", "w-2", "rounded-full", "bg-destructive");
+    // The ⋮ keeps its name and says that the chat shares as its description.
+    expect(trigger).toHaveAccessibleName("Chat actions");
+    expect(trigger).toHaveAccessibleDescription("Sharing is on");
+    await openActions();
+    const item = screen.getByRole("menuitem", { name: "Share…, sharing is on, 1 member" });
+    expect(item.querySelector("svg")).toHaveClass("text-destructive");
+  });
+
+  it("wears the count of share requests waiting on the ⋮ instead, and its Share… says the members and the requests", async () => {
+    answerShares([shareRow({ sessionKey: SESSION_KEY, pendingRequests: 2 })]);
+    renderControls({ placement: "menu" });
+    const trigger = await screen.findByRole("button", { name: "Chat actions" });
+    await waitFor(() => expect(trigger.querySelector("[data-share-pill-badge]")?.textContent).toBe("2"));
+    expect(trigger.querySelector("[data-share-pill-badge]")).toHaveClass("bg-destructive", "text-destructive-foreground");
+    expect(trigger.querySelector("[data-share-menu-mark]")).toBeNull();
+    expect(trigger).toHaveAccessibleDescription("Sharing is on, 2 share requests waiting");
+    await openActions();
+    const item = screen.getByRole("menuitem", { name: "Share…, sharing is on, 1 member, 2 requests waiting" });
+    expect(item).toHaveTextContent("Share…2");
   });
 });

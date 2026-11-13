@@ -77,11 +77,10 @@ vi.mock("@/gateway/store", async () => {
   const react = await vi.importActual<typeof import("react")>("react");
   return { GatewayContext: react.createContext(mocks.gateway) };
 });
-// Thread is replaced by its `chatControls` slot (and its top-left corner): that
-// slot IS the chat's controls, so the real ChatHeaderControls still renders and
-// the operator's click is real.
+// Thread is replaced by its `topLeft` slot: that slot IS the chat header, so
+// the real ChatHeaderControls still renders and the operator's click is real.
 vi.mock("@/components/assistant-ui/thread", () => ({
-  default: ({ topLeft, chatControls }: { topLeft?: ReactNode; chatControls?: ReactNode }) => <div>{topLeft}{chatControls}</div>,
+  default: ({ topLeft }: { topLeft?: ReactNode }) => <div>{topLeft}</div>,
 }));
 vi.mock("@/components/chat/AgentSlider", () => ({ AgentSlider: () => null }));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({

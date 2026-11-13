@@ -421,19 +421,16 @@ describe("the floating row's one surface (B34)", () => {
     expect(css).toMatch(/\.shell-float::before \{[^}]*inset: 10px;[^}]*background-color: inherit;/);
   });
 
-  it("is worn by the search pill, the corner's pill, the chat controls' strip and the Live call corner, and by nothing else's copy", () => {
+  it("is worn by the search pill, the corner's pill, the chat controls' pill and their strip, and by nothing else's copy", () => {
     for (const [name, classes] of [["search pill", SHELL_PILL_CLASS], ["corner pill", CORNER_PILL_CLASS]] as const) {
       expect(tokens(classes), name).toContain("shell-float");
       for (const cls of OWNED) expect(tokens(classes), `${name}: ${cls}`).not.toContain(cls);
     }
-    // The strip beside the input: the surface as a column one 32px button wide (Frank, 2026-11-13).
-    expect(read("components/assistant-ui/thread/ChatHeaderControls.tsx")).toContain(
-      '"shell-float pointer-events-auto flex h-auto w-8 flex-col"',
-    );
-    // The "Live call" badge, alone at the conversation's top left as it stood in the old bar.
-    expect(read("components/assistant-ui/thread/ChatLiveCallCorner.tsx")).toContain(
-      '"shell-float pointer-events-auto flex items-center px-1"',
-    );
+    // The chat's top-left pill (the Live call badge, information, the ⋮), and the strip of Share and the gear beside
+    // the input: the surface as a column one 32px button wide (Frank, 2026-11-13).
+    const controls = read("components/assistant-ui/thread/ChatHeaderControls.tsx");
+    expect(controls).toContain('"shell-float pointer-events-auto flex items-center gap-1 px-1"');
+    expect(controls).toContain('"shell-float pointer-events-auto flex h-auto w-8 flex-col"');
     // The search pill's round fallback and the corner's round items: the same surface as 32px circles.
     expect(read("components/shell/ShellSearch.tsx")).toContain('"shell-float pointer-events-auto flex w-8 shrink-0');
     for (const file of [
@@ -448,7 +445,7 @@ describe("the floating row's one surface (B34)", () => {
     expect(read("components/notes/NotesButton.tsx")).toContain('"shell-float group flex w-8 items-center justify-center');
   });
 
-  it("puts all three 10px down: the chat's top-left corner 16px in (50px with the sidebar hidden), the pill centred, the corner 12px in", () => {
+  it("puts all three 10px down: the chat controls 16px in (50px with the sidebar hidden), the pill centred, the corner 12px in", () => {
     const layout = read("components/Layout.tsx");
     expect(layout).toMatch(/<div className="absolute inset-x-0 top-2\.5">\s*<ShellSearch model=\{shellSearch\} \/>/);
     expect(layout).toContain('? "absolute right-3 top-0 translate-y-2.5 ');

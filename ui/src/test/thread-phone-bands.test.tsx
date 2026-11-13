@@ -2,9 +2,7 @@
 // The chat thread's clear bands on a phone (private-repo/1p/plans/ui-cards/decisions/2026-oct/01-scope-and-standard.md 97, lane shell-phone). The layout itself is
 // measured in a browser by ui/e2e/mobile-thread-bands.spec.ts; these pin the structure that layout rests on, fast:
 //
-// - the real Thread, given top-left corner content (in a chat, the "Live call" badge during a call, ChatLiveCallCorner;
-//   the chat's own controls stand beside the input since 2026-11-13, chat-controls-dock.test.tsx): on a phone inside
-//   the shell it stands in the floating lane's slot
+// - the real Thread, given corner controls: on a phone inside the shell they stand in the floating lane's slot
 //   (private-repo/1p/plans/ui-shell/ B48), so the thread draws no band of its own and they stay while the composer's field has
 //   focus; outside the shell (no lane: the Bootstrap gate) they sit in a band of their own in flow above the
 //   transcript (so the viewport starts under them), the band steps aside while the composer's field has focus and
