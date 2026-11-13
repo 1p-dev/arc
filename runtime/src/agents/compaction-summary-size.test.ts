@@ -52,6 +52,36 @@ describe("resolveCompactionSummarySize", () => {
     expect(size.requestedTokens).toBe(20_000);
   });
 
+  it("never asks for reply room past half the window where the output limit is not known", () => {
+    // A million-token summary on a 200,000-token window: the call could never fit and would always decline.
+    expect(resolveCompactionSummarySize({ summary: { tokens: 1_000_000 }, contextWindowTokens: 200_000 })).toEqual({
+      targetTokens: 90_000,
+      replyRoomTokens: 100_000,
+      requestedTokens: 1_000_000,
+      cappedByOutputLimit: false,
+    });
+    // A window smaller than the thinking room keeps half its share for the summary.
+    expect(resolveCompactionSummarySize({ summary: { tokens: 10_000 }, contextWindowTokens: 8_000 })).toMatchObject({
+      targetTokens: 2_000,
+      replyRoomTokens: 4_000,
+    });
+  });
+
+  it("holds to half the window when the output limit is larger than that", () => {
+    const size = resolveCompactionSummarySize({
+      summary: { tokens: 80_000 },
+      contextWindowTokens: 100_000,
+      maxOutputTokens: 128_000,
+    });
+
+    expect(size).toEqual({
+      targetTokens: 40_000,
+      replyRoomTokens: 50_000,
+      requestedTokens: 80_000,
+      cappedByOutputLimit: false,
+    });
+  });
+
   it("leaves the size as set where the model's output limit is not known", () => {
     expect(resolveCompactionSummarySize({ summary: { tokens: 40_000 }, contextWindowTokens: 200_000 })).toEqual({
       targetTokens: 40_000,

@@ -10,6 +10,16 @@ import type { CompactionSummarySetting } from "../config/compaction-settings.js"
 /** Room for the thinking a model does before it writes the summary: as much again as the default summary asks for. */
 export const SUMMARY_THINKING_ROOM_TOKENS = 10_000; // secret-scan-ok -- token count
 
+/**
+ * The most of the window the reply room may take: half. The call that makes
+ * the summary sends the base prompt and the history it replaces in the rest,
+ * so a room larger than the window leaves the call no space at all and it
+ * declines every time, and a room past half leaves less history to summarise
+ * than the summary it asks for. Half holds for a model whose output limit is
+ * not known as much as for one whose limit is larger than the window allows.
+ */
+export const SUMMARY_REPLY_ROOM_WINDOW_SHARE = 0.5;
+
 export type CompactionSummarySize = {
   /** The size the compaction instruction asks for: a target, never a limit. */
   targetTokens: number;
@@ -37,17 +47,17 @@ export function resolveCompactionSummarySize(params: {
       ? params.summary.tokens
       : Math.max(1, Math.floor((Math.max(0, params.contextWindowTokens) * params.summary.percent) / 100));
   const outputLimit = positiveInteger(params.maxOutputTokens);
-  if (outputLimit === undefined) {
-    return {
-      targetTokens: requestedTokens, // secret-scan-ok -- token count
-      replyRoomTokens: requestedTokens + SUMMARY_THINKING_ROOM_TOKENS, // secret-scan-ok -- token count
-      requestedTokens,
-      cappedByOutputLimit: false,
-    };
-  }
-  const replyRoomTokens = Math.min(requestedTokens + SUMMARY_THINKING_ROOM_TOKENS, outputLimit); // secret-scan-ok -- token count
-  // A model whose whole reply is smaller than the thinking room keeps half of it for the summary.
-  const thinkingTokens = Math.min(SUMMARY_THINKING_ROOM_TOKENS, Math.floor(outputLimit / 2)); // secret-scan-ok -- token count
+  const windowRoom = Math.max(2, Math.floor(Math.max(0, params.contextWindowTokens) * SUMMARY_REPLY_ROOM_WINDOW_SHARE));
+  const byOutputLimit = outputLimit !== undefined && outputLimit <= windowRoom;
+  const roomLimit = byOutputLimit ? outputLimit : windowRoom;
+  const replyRoomTokens = Math.min(requestedTokens + SUMMARY_THINKING_ROOM_TOKENS, roomLimit); // secret-scan-ok -- token count
+  // A reply smaller than the thinking room keeps half of it for the summary.
+  const thinkingTokens = Math.min(SUMMARY_THINKING_ROOM_TOKENS, Math.floor(roomLimit / 2)); // secret-scan-ok -- token count
   const targetTokens = Math.max(1, Math.min(requestedTokens, replyRoomTokens - thinkingTokens));
-  return { targetTokens, replyRoomTokens, requestedTokens, cappedByOutputLimit: targetTokens < requestedTokens };
+  return {
+    targetTokens,
+    replyRoomTokens,
+    requestedTokens,
+    cappedByOutputLimit: byOutputLimit && targetTokens < requestedTokens,
+  };
 }
