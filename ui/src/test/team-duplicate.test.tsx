@@ -80,9 +80,11 @@ function team(id: string, name: string, projectIds = ["project-a"]): Team {
 
 const where = () => screen.getByTestId("location");
 
+/** Opens a menu by its button. The button is found before `act`: inside it nothing commits, so it never appears. */
 async function openMenu(button: string) {
+  const trigger = await screen.findByRole("button", { name: button });
   await act(async () => {
-    fireEvent.keyDown(await screen.findByRole("button", { name: button }), { key: "Enter" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
     await Promise.resolve();
   });
   return within(await screen.findByRole("menu"));
