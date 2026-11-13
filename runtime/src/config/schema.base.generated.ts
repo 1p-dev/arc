@@ -13798,12 +13798,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "models.bedrockDiscovery.enabled": {
       label: "Amazon Bedrock Enabled",
-      help: "true lists Amazon Bedrock on the host's own AWS credentials even when the environment names none: an EC2 instance role, or a default profile read from ~/.aws. false turns Bedrock on host credentials off, AWS_BEARER_TOKEN_BEDROCK included; a Bedrock API key connected under Providers keeps working. Unset, Bedrock is listed when the environment carries an AWS credential (a Bedrock API key, a key pair, AWS_PROFILE, or container or web-identity credentials).",
+      help: "true lists Amazon Bedrock on the host's own AWS credentials even when the environment names none: an EC2 instance role, or a default profile read from ~/.aws. false turns Bedrock on host credentials off; a Bedrock API key connected under Providers keeps working. Unset, Bedrock is listed when the environment carries an AWS credential (a key pair, AWS_PROFILE, or container or web-identity credentials). A Bedrock API key in AWS_BEARER_TOKEN_BEDROCK is not one: no Bedrock request reads it, and Providers imports it as a connection.",
       tags: ["models"],
     },
     "models.bedrockDiscovery.region": {
       label: "Amazon Bedrock Region",
-      help: "The AWS region Amazon Bedrock lists its models for with the host's own credentials, and sends every request to, whether AWS_BEARER_TOKEN_BEDROCK or SigV4 (a key pair, a profile, a role). It comes ahead of AWS_REGION, AWS_DEFAULT_REGION and the region of the profile AWS_PROFILE names; us-east-1 when none is set. Outside us-east-1, us-east-2 and us-west-2 only the rows priced the same everywhere are listed, and in GovCloud or China none. A connected Bedrock API key uses the region it was connected in instead.",
+      help: "The AWS region Amazon Bedrock lists its models for with the host's own credentials, and sends every request to on SigV4 (a key pair, a profile, a role). It comes ahead of AWS_REGION, AWS_DEFAULT_REGION and the region of the profile AWS_PROFILE names; us-east-1 when none is set. Outside us-east-1, us-east-2 and us-west-2 only the rows priced the same everywhere are listed, and in GovCloud or China none. A connected Bedrock API key uses the region it was connected in instead.",
       tags: ["models"],
     },
     "models.bedrockDiscovery.providerFilter": {

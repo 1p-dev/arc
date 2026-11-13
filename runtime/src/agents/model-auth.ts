@@ -210,8 +210,9 @@ function resolveAwsSdkAuthInfo(): { mode: "aws-sdk"; source: string } {
  * (aws-credentials.ts), when no profile answered first. Not a blanket yes: a
  * host with no credential and no opt-in has no Bedrock auth. Player One reads
  * none of them: pi-ai's Bedrock adapter takes them from the AWS SDK's chain
- * in `aws-sdk` mode, `AWS_BEARER_TOKEN_BEDROCK` included, so
- * `models.bedrockDiscovery.enabled: false` turns that token off with the rest.
+ * in `aws-sdk` mode. `AWS_BEARER_TOKEN_BEDROCK` is not among them (operator,
+ * 2026-11-13: a key in the environment is only imported), and no Bedrock
+ * request carries it.
  */
 function hasBedrockHostAuth(provider: string, cfg: PlayerOneConfig | undefined): boolean {
   return normalizeProviderId(provider) === "amazon-bedrock" && bedrockHostCredentialsEnabled(cfg);

@@ -68,14 +68,54 @@ describe("the environment keys whose provider is not connected", () => {
     ).toEqual([]);
   });
 
-  it("names an API key whose name merely contains TOKEN, and never Bedrock's host credential", () => {
+  it("names an API key whose name merely contains TOKEN", () => {
     expect(
       envKeysWithoutConnection({
-        present: new Set(["XIAOMI_TOKEN_PLAN_API_KEY", "AWS_BEARER_TOKEN_BEDROCK"]),
+        present: new Set(["XIAOMI_TOKEN_PLAN_API_KEY"]),
         candidates: CANDIDATES,
         connected: () => false,
       }),
     ).toEqual([{ purpose: "chat", setting: "env.XIAOMI_TOKEN_PLAN_API_KEY" }]);
+  });
+
+  it("names Bedrock's API key, which no Bedrock request reads any more, unless Bedrock is served", () => {
+    // Operator, 2026-11-13: AWS_BEARER_TOKEN_BEDROCK does not work through the AWS chain.
+    const present = new Set(["AWS_BEARER_TOKEN_BEDROCK"]);
+    expect(envKeysWithoutConnection({ present, candidates: CANDIDATES, connected: () => false })).toEqual([
+      { purpose: "chat", setting: "env.AWS_BEARER_TOKEN_BEDROCK" },
+    ]);
+    // A connected Bedrock key, or the host's other AWS credentials, serve Bedrock: nothing was lost.
+    expect(
+      envKeysWithoutConnection({ present, candidates: CANDIDATES, connected: (id) => id === "amazon-bedrock" }),
+    ).toEqual([]);
+  });
+
+  it("names the variable an auth profile only referenced, whatever its name, until its provider is connected", () => {
+    // Operator, 2026-11-13: a profile whose key only points at the environment
+    // is not a connection. The store drops it on load; the notice names its
+    // variable, present or not, even one the import does not list.
+    const referenced = [
+      { provider: "openai", name: "MY_OPENAI_KEY" },
+      { provider: "github-copilot", name: "MY_COPILOT_TOKEN" },
+      { provider: "voyage", name: "VOYAGE_API_KEY" },
+      { provider: "google", name: "GOOGLE_API_KEY" },
+      { provider: "ollama", name: "OLLAMA_API_KEY" },
+    ];
+    expect(
+      envKeysWithoutConnection({ present: new Set(), candidates: CANDIDATES, referenced, connected: () => false }),
+    ).toEqual([
+      { purpose: "chat", setting: "env.MY_OPENAI_KEY" },
+      { purpose: "chat", setting: "env.MY_COPILOT_TOKEN" },
+      { purpose: "embedding", setting: "env.VOYAGE_API_KEY" },
+    ]);
+    expect(
+      envKeysWithoutConnection({
+        present: new Set(["VOYAGE_API_KEY"]),
+        candidates: CANDIDATES,
+        referenced,
+        connected: (id) => id !== "voyage",
+      }),
+    ).toEqual([{ purpose: "embedding", setting: "env.VOYAGE_API_KEY" }]);
   });
 
   it("names a key two providers share once", () => {

@@ -10,6 +10,7 @@ import {
 } from "./amazon-bedrock-region.js";
 import { hasAnthropicVertexAvailableAuth } from "./anthropic-vertex-provider.js";
 import { ensureAuthProfileStore, listProfilesForProvider } from "./auth-profiles.js";
+import { environmentReferenceOf } from "./auth-profiles/credential-state.js";
 import { bedrockHostCredentialsEnabled } from "./aws-credentials.js";
 import { normalizeGoogleModelId, normalizeXaiModelId } from "./model-id-normalization.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
@@ -145,7 +146,7 @@ function normalizeHeaderValues(params: {
 
 type ProfileApiKeyResolution = {
   apiKey: string;
-  source: "plaintext" | "env-ref" | "non-env-ref";
+  source: "plaintext" | "non-env-ref";
   /** Optional secret value that may be used for provider discovery only. */
   discoveryApiKey?: string;
 };
@@ -158,24 +159,20 @@ function toDiscoveryApiKey(value: string | undefined): string | undefined {
   return trimmed;
 }
 
+/**
+ * The models.json marker for an account's key. A profile whose key only
+ * points at an environment variable is not a connection (operator,
+ * 2026-11-13; the store drops it on load), so it gives none.
+ */
 function resolveApiKeyFromCredential(
   cred: ReturnType<typeof ensureAuthProfileStore>["profiles"][string] | undefined,
-  env: NodeJS.ProcessEnv = process.env,
 ): ProfileApiKeyResolution | undefined {
-  if (!cred) {
+  if (!cred || environmentReferenceOf(cred)) {
     return undefined;
   }
   if (cred.type === "api_key") {
     const keyRef = coerceSecretRef(cred.keyRef);
     if (keyRef && keyRef.id.trim()) {
-      if (keyRef.source === "env") {
-        const envVar = keyRef.id.trim();
-        return {
-          apiKey: envVar,
-          source: "env-ref",
-          discoveryApiKey: toDiscoveryApiKey(env[envVar]),
-        };
-      }
       return {
         apiKey: resolveNonEnvSecretRefApiKeyMarker(keyRef.source),
         source: "non-env-ref",
@@ -193,14 +190,6 @@ function resolveApiKeyFromCredential(
   if (cred.type === "token") {
     const tokenRef = coerceSecretRef(cred.tokenRef);
     if (tokenRef && tokenRef.id.trim()) {
-      if (tokenRef.source === "env") {
-        const envVar = tokenRef.id.trim();
-        return {
-          apiKey: envVar,
-          source: "env-ref",
-          discoveryApiKey: toDiscoveryApiKey(env[envVar]),
-        };
-      }
       return {
         apiKey: resolveNonEnvSecretRefApiKeyMarker(tokenRef.source),
         source: "non-env-ref",
@@ -220,11 +209,10 @@ function resolveApiKeyFromCredential(
 function resolveApiKeyFromProfiles(params: {
   provider: string;
   store: ReturnType<typeof ensureAuthProfileStore>;
-  env?: NodeJS.ProcessEnv;
 }): ProfileApiKeyResolution | undefined {
   const ids = listProfilesForProvider(params.store, params.provider);
   for (const id of ids) {
-    const resolved = resolveApiKeyFromCredential(params.store.profiles[id], params.env);
+    const resolved = resolveApiKeyFromCredential(params.store.profiles[id]);
     if (resolved) {
       return resolved;
     }
@@ -437,7 +425,6 @@ export function normalizeProviders(params: {
     const profileApiKey = resolveApiKeyFromProfiles({
       provider: normalizedKey,
       store: authStore,
-      env,
     });
 
     if (configuredApiKeyRef && configuredApiKeyRef.id.trim()) {
@@ -660,7 +647,7 @@ export async function resolveImplicitProviders(params: ImplicitProviderParams): 
   const resolveProviderApiKey: ProviderApiKeyResolver = (
     provider: string,
   ): { apiKey: string | undefined; discoveryApiKey?: string } => {
-    const fromProfiles = resolveApiKeyFromProfiles({ provider, store: authStore, env });
+    const fromProfiles = resolveApiKeyFromProfiles({ provider, store: authStore });
     if (fromProfiles) {
       return {
         apiKey: fromProfiles.apiKey, // secret-scan-ok
@@ -696,7 +683,7 @@ export async function resolveImplicitProviders(params: ImplicitProviderParams): 
         };
         continue;
       }
-      const resolved = resolveApiKeyFromCredential(cred, env);
+      const resolved = resolveApiKeyFromCredential(cred);
       if (!resolved) {
         continue;
       }

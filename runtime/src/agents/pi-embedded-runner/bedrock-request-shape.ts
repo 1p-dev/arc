@@ -67,7 +67,7 @@ import {
   BedrockEndpointRefusedError,
   bedrockRegionFromBaseUrl,
 } from "../amazon-bedrock-region.js";
-import { AWS_BEARER_TOKEN_ENV, AWS_BEDROCK_SKIP_AUTH_ENV } from "../aws-credentials.js";
+import { AWS_BEDROCK_SKIP_AUTH_ENV } from "../aws-credentials.js";
 import { awsProfileBedrockEndpoint } from "../aws-shared-config.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { AMBIENT_AUTH_MARKER, streamSimple } from "../pi-api-registry.js";
@@ -461,9 +461,9 @@ export { BedrockEndpointRefusedError };
 
 /**
  * A provider switch exactly as pi-ai reads it (getProviderEnvValue): the
- * call's scoped value, else the process's, untrimmed. The skip-auth and key
- * checks below must agree with pi-ai to the character, or a value such as
- * `"1 "` would read as skip-auth here and as a key to send there.
+ * call's scoped value, else the process's, untrimmed. The skip-auth check
+ * below must agree with pi-ai to the character, or a value such as `"1 "`
+ * would read as skip-auth here and not there.
  */
 const piEnvValue = (env: Record<string, string> | undefined, name: string): string | undefined =>
   env?.[name] || process.env[name] || undefined;
@@ -474,9 +474,10 @@ const piEnvValue = (env: Record<string, string> | undefined, name: string): stri
  *   - A standard Bedrock runtime endpoint pins the request to its region
  *     through the scoped `env.AWS_REGION`: the rows were listed and priced for
  *     that region, and pi-ai otherwise lets the host's `AWS_REGION` win.
- *   - A Bedrock API key (the call's `apiKey`, or AWS_BEARER_TOKEN_BEDROCK,
- *     which pi-ai reads when no key is given) travels as a bearer token, so it
- *     goes only to a standard Bedrock runtime endpoint, and never while
+ *   - A Bedrock API key (the call's `apiKey`, the connection's; pi-ai is
+ *     patched never to take AWS_BEARER_TOKEN_BEDROCK from the environment,
+ *     aws-credentials.ts) travels as a bearer token, so it goes only to a
+ *     standard Bedrock runtime endpoint, and never while
  *     AWS_ENDPOINT_URL_BEDROCK_RUNTIME or AWS_ENDPOINT_URL would send the SDK
  *     elsewhere, or while the active AWS profile names an endpoint of its own
  *     (aws-shared-config.ts). Any other endpoint (one written into meta or
@@ -495,7 +496,7 @@ export function bedrockCallOptions<T extends { env?: Record<string, string>; api
     delete next.apiKey;
   }
   const skipAuth = piEnvValue(next.env, AWS_BEDROCK_SKIP_AUTH_ENV) === "1";
-  const bearer = !skipAuth && Boolean(next.bearerToken || next.apiKey || piEnvValue(next.env, AWS_BEARER_TOKEN_ENV));
+  const bearer = !skipAuth && Boolean(next.bearerToken || next.apiKey);
   const region = bedrockRegionFromBaseUrl(model.baseUrl);
   if (bearer) {
     if (!region) {

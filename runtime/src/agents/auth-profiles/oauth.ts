@@ -1,6 +1,6 @@
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
-import { coerceSecretRef } from "../../config/types.secrets.js";
+import { coerceSecretRef, type SecretRef } from "../../config/types.secrets.js";
 import { type Deadline, deadlineSignal } from "../../infra/timeout.js";
 import { formatProviderAuthProfileApiKeyWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveSecretRefString, type SecretRefResolveCache } from "../../secrets/resolve.js";
@@ -891,43 +891,47 @@ async function resolveProfileSecretString(params: {
     consumer: integrationId,
     purpose: "provider authentication",
   });
-  let resolvedValue = params.value?.trim();
-  if (resolvedValue) {
-    const inlineRef = coerceSecretRef(resolvedValue, params.refDefaults);
-    if (inlineRef) {
-      try {
-        resolvedValue = await resolveSecretRefString(inlineRef, {
-          config: params.configForRefResolution,
-          env: process.env,
-          cache: params.cache,
-          vaultResolver,
-        });
-      } catch (err) {
-        log.debug(params.inlineFailureMessage, {
-          profileId: params.profileId,
-          provider: params.provider,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
+  const resolveRef = async (ref: SecretRef, failureMessage: string): Promise<string | undefined> => {
+    // A reference to the environment is not a connection (operator,
+    // 2026-11-13): a key in the environment is only ever imported, so dispatch
+    // never reads one through a profile. The store drops such a profile on
+    // load (credential-state.ts environmentReferenceOf); this holds for one
+    // handed in from anywhere else.
+    if (ref.source === "env") {
+      log.debug("auth profile secret is an environment reference, which is not a connection", {
+        profileId: params.profileId,
+        provider: params.provider,
+      });
+      return undefined;
     }
-  }
-
-  const explicitRef = coerceSecretRef(params.valueRef, params.refDefaults);
-  if (!resolvedValue && explicitRef) {
     try {
-      resolvedValue = await resolveSecretRefString(explicitRef, {
+      return await resolveSecretRefString(ref, {
         config: params.configForRefResolution,
         env: process.env,
         cache: params.cache,
         vaultResolver,
       });
     } catch (err) {
-      log.debug(params.refFailureMessage, {
+      log.debug(failureMessage, {
         profileId: params.profileId,
         provider: params.provider,
         error: err instanceof Error ? err.message : String(err),
       });
+      return undefined;
     }
+  };
+
+  let resolvedValue = params.value?.trim();
+  if (resolvedValue) {
+    const inlineRef = coerceSecretRef(resolvedValue, params.refDefaults);
+    if (inlineRef) {
+      resolvedValue = await resolveRef(inlineRef, params.inlineFailureMessage);
+    }
+  }
+
+  const explicitRef = coerceSecretRef(params.valueRef, params.refDefaults);
+  if (!resolvedValue && explicitRef) {
+    resolvedValue = await resolveRef(explicitRef, params.refFailureMessage);
   }
 
   return resolvedValue;

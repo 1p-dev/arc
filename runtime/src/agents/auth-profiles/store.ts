@@ -12,13 +12,14 @@ import {
   EXTERNAL_CLI_SYNC_TTL_MS,
   log,
 } from "./constants.js";
+import { environmentReferenceOf } from "./credential-state.js";
 import { syncExternalCliCredentials } from "./external-cli-sync.js";
 import { reconcileAuthProfileStoreReferences } from "./integrity.js";
 import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
 import type { AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
 
 type LegacyAuthStore = Record<string, AuthProfileCredential>;
-type CredentialRejectReason = "non_object" | "invalid_type" | "missing_provider";
+type CredentialRejectReason = "non_object" | "invalid_type" | "missing_provider" | "environment_reference";
 type RejectedCredentialEntry = { key: string; reason: CredentialRejectReason };
 export type AuthProfileStoreLoadMode = "default" | "canonical-no-external-sync";
 type LoadAuthProfileStoreOptions = {
@@ -315,6 +316,14 @@ function parseCredentialEntry(
   if (typeof provider !== "string" || provider.trim().length === 0) {
     return { ok: false, reason: "missing_provider" };
   }
+  // A profile whose key only points at an environment variable is not a
+  // connection (operator, 2026-11-13): it is removed on load, so nothing
+  // counts or resolves it, and the next save leaves it out of the file. The
+  // boot names its variable in the re-add notice first
+  // (gateway/provider-readd-env-keys.ts).
+  if (environmentReferenceOf(typed)) {
+    return { ok: false, reason: "environment_reference" };
+  }
   return {
     ok: true,
     credential: {
@@ -591,6 +600,38 @@ export function readAuthStoreFileStrict(authPath: string): AuthStoreFileRead {
       message: err instanceof Error ? err.message : "invalid JSON",
     };
   }
+}
+
+/**
+ * The profiles a raw store file holds whose key only references an environment
+ * variable, which every load drops (parseCredentialEntry): each by provider and
+ * variable, names only, never a value.
+ */
+export function environmentReferenceProfilesIn(raw: unknown): Array<{ provider: string; name: string }> {
+  const record = normalizeLegacyAuthProfileStore(raw) as { profiles?: unknown } | null | undefined;
+  const profiles = record && typeof record === "object" ? record.profiles : undefined;
+  if (!profiles || typeof profiles !== "object") {
+    return [];
+  }
+  return Object.values(profiles as Record<string, unknown>).flatMap((value) => {
+    if (!value || typeof value !== "object") {
+      return [];
+    }
+    const entry = normalizeRawCredentialEntry(value as Record<string, unknown>);
+    const name = environmentReferenceOf(entry);
+    const provider = typeof entry.provider === "string" ? entry.provider.trim() : "";
+    return name && provider ? [{ provider, name }] : [];
+  });
+}
+
+/**
+ * The environment-reference profiles the main store's file still holds: the
+ * boot reads them before anything saves the store, which leaves them out
+ * (gateway/provider-readd-env-keys.ts).
+ */
+export function readEnvironmentReferenceProfiles(): Array<{ provider: string; name: string }> {
+  const read = readAuthStoreFileStrict(resolveAuthStorePath());
+  return read.kind === "ok" ? environmentReferenceProfilesIn(read.raw) : [];
 }
 
 type CanonicalStoreState =

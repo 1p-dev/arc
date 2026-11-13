@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { listKnownProviderAuthEnvVarNames } from "../../secrets/provider-env-vars.js";
+import { environmentReferenceOf, evaluateStoredCredentialEligibility } from "../auth-profiles/credential-state.js";
+import { detectAwsCredentialSource } from "../aws-credentials.js";
 
 /**
  * Providers are providers (operator, 2026-11-12; plan one-provider-connection):
@@ -27,6 +29,11 @@ import { listKnownProviderAuthEnvVarNames } from "../../secrets/provider-env-var
  * the rule. Voice's paths and the image and media adapters, guarded on their
  * own since phases 5 and 6, keep their narrower checks here. Comments may name
  * anything.
+ *
+ * Two roads to the same environment key are closed too (operator,
+ * 2026-11-13): an auth profile whose key only references an environment
+ * variable is not a connection, and Bedrock's API key in the environment
+ * (`AWS_BEARER_TOKEN_BEDROCK`) is no host credential and no request carries it.
  */
 
 const RUNTIME_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -169,8 +176,8 @@ const IMPORT_PATHS = new Map<string, string>([
   ["src/agents/live-test-keys.ts", "the live tests' keys, read by the live tests only"],
   ["src/agents/auth-profiles/migrate-from-env.ts", "the one-click import itself"],
   ["src/plugin-sdk/provider-env-vars.ts", "the SDK's export of the names, for import and scrubbing"],
-  ["src/plugins/provider-auth-helpers.ts", "a connect flow's default reference to the environment's name, for import"],
-  ["src/plugins/provider-auth-ref.ts", "a connect flow's default reference to the environment's name, for import"],
+  ["src/plugins/provider-auth-helpers.ts", "the CLI's ref mode, which imports the key the provider's variable holds"],
+  ["src/plugins/provider-auth-ref.ts", "the CLI's ref prompt's default variable, whose key is then imported"],
   ["src/secrets/configure.ts", "the secrets setup's suggested names, for import"],
   ["src/vault/migration/provider-env.ts", "the Vault's migration, which imports the environment's keys"],
 ]);
@@ -355,6 +362,42 @@ describe("provider keys", () => {
     expect(MEDIA_READERS.filter(({ pattern }) => pattern.test(planted)).map(({ name }) => name)).toEqual([
       "the environment, by a name it computes or a key's name",
     ]);
+  });
+
+  it("writes no auth profile whose key only references the environment, which is no connection", () => {
+    const envReferenceWrite = {
+      name: "an auth profile's key written as a reference to the environment",
+      pattern: /\b(?:keyRef|tokenRef)\s*:\s*\{[^}]*\bsource\s*:\s*["'`]env["'`]/,
+    };
+    expect(findReaders(files, [envReferenceWrite], () => false)).toEqual([]);
+    expect(
+      envReferenceWrite.pattern.test(codeOf('const p = { keyRef: { source: "env", provider: "default", id: "X" } };')),
+    ).toBe(true);
+    // A profile that holds one, present and unused: not eligible, so nothing counts it.
+    const profile = {
+      type: "api_key" as const,
+      provider: "openai",
+      keyRef: { source: "env" as const, provider: "default", id: "OPENAI_API_KEY" },
+    };
+    expect(environmentReferenceOf(profile)).toBe("OPENAI_API_KEY");
+    expect(evaluateStoredCredentialEligibility({ credential: profile }).eligible).toBe(false);
+  });
+
+  it("leaves Bedrock's API key in the environment to the import: no host credential, and no request reads it", () => {
+    // Read by name it is a provider key read from the environment (above).
+    expect(PROVIDER_KEY_NAMES).toContain("AWS_BEARER_TOKEN_BEDROCK");
+    // Its constant names it only where it is declared, among the variables test harnesses clear.
+    const byConstant = { name: "Bedrock's API key, by its constant", pattern: /\bAWS_BEARER_TOKEN_ENV\b/ };
+    expect(findReaders(files, [byConstant], (file) => file === "src/agents/aws-credentials.ts")).toEqual([]);
+    // Present and unused: it is no host credential.
+    expect(detectAwsCredentialSource({ AWS_BEARER_TOKEN_BEDROCK: "fixture-bedrock-env-key" })).toBeUndefined(); // secret-scan-ok: fake fixture
+    // pi-ai's Bedrock adapter, and the AWS SDK under it, would read it on their
+    // own: the patch drops the adapter's read and has the SDK sign with SigV4
+    // when the call carries no key.
+    const patchPath = "patches/@earendil-works__pi-ai@0.82.0.patch"; // pii-ok: scoped package path
+    const patch = fs.readFileSync(path.join(RUNTIME_ROOT, patchPath), "utf8");
+    expect(patch).toMatch(/^-\s*getProviderEnvValue\("AWS_BEARER_TOKEN_BEDROCK", options\.env\) \|\|$/m);
+    expect(patch).toMatch(/^\+\s*config\.authSchemePreference = \["sigv4"\];$/m);
   });
 
   it("leaves the voice-bot no provider key in its environment", () => {

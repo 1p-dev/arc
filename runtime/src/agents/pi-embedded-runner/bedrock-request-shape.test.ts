@@ -564,13 +564,16 @@ describe("bedrockCallOptions", () => {
     expect(process.env.AWS_REGION).toBe(before);
   });
 
-  it("pins the environment's Bedrock API key too, which pi-ai would send when the call names none", () => {
-    expect(
-      bedrockCallOptions({ baseUrl: US_WEST_2 }, { env: { AWS_BEARER_TOKEN_BEDROCK: KEY, AWS_REGION: "eu-west-1" } })
-        ?.env?.AWS_REGION,
-    ).toBe("us-west-2");
+  it("takes a Bedrock API key in the environment for no key at all, since no request carries it", () => {
+    // Operator, 2026-11-13: AWS_BEARER_TOKEN_BEDROCK does not work through the
+    // AWS chain, and the pi-ai patch keeps it out of the request. A call that
+    // names no key is a SigV4 one, so an endpoint of the host's choosing is
+    // not refused for it and no key is added.
+    const vpce = "https://vpce-1.bedrock-runtime.us-east-1.vpce.amazonaws.com";
+    expect(bedrockCallOptions({ baseUrl: vpce }, { env: { AWS_BEARER_TOKEN_BEDROCK: KEY } })?.apiKey).toBeUndefined();
     vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", KEY);
-    expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS)?.env?.AWS_REGION).toBe("us-west-2");
+    expect(bedrockCallOptions({ baseUrl: vpce }, NO_OPTIONS)?.apiKey).toBeUndefined();
+    expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS)?.env).toEqual({ AWS_REGION: "us-west-2" });
   });
 
   it("pins a SigV4 request to the endpoint's region too, the region its rows were listed and priced for", () => {
@@ -593,11 +596,11 @@ describe("bedrockCallOptions", () => {
       expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, { apiKey: KEY }), name).toThrow(
         BedrockEndpointRefusedError,
       );
+      // SigV4 on a redirected endpoint is the host's own choice, and carries no
+      // key: the environment's Bedrock API key is not one (no request carries it).
       vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", KEY);
-      expect(() => bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS), name).toThrow(name);
-      vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "");
-      // SigV4 on a redirected endpoint is the host's own choice, and carries no key.
       expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS)?.env, name).toEqual({ AWS_REGION: "us-west-2" });
+      vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "");
       vi.stubEnv(name, "");
     }
   });
@@ -711,10 +714,6 @@ describe("bedrockCallOptions", () => {
       expect(() => bedrockCallOptions({ baseUrl }, { apiKey: KEY }), String(baseUrl)).toThrow(
         BedrockEndpointRefusedError,
       );
-      expect(
-        () => bedrockCallOptions({ baseUrl }, { env: { AWS_BEARER_TOKEN_BEDROCK: KEY } }),
-        String(baseUrl),
-      ).toThrow(BedrockEndpointRefusedError);
     }
   });
 

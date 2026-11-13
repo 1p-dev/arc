@@ -231,7 +231,9 @@ export function loadAuthStore(agentDir: string): AuthProfileStore {
 
 /** Well-known LLM provider env vars the runtime recognises. Covers every legacy
  *  env-path built-in (anthropic, openai, openrouter, google[GEMINI+GOOGLE], xai)
- *  so each can surface a one-click MIGRATE to the modern store. */
+ *  so each can surface a one-click MIGRATE to the modern store, and Bedrock's
+ *  API key, which no Bedrock request reads from the environment either
+ *  (operator, 2026-11-13; agents/aws-credentials.ts). */
 const LLM_ENV_VARS = [
   "ANTHROPIC_API_KEY",
   "OPENAI_API_KEY",
@@ -239,6 +241,7 @@ const LLM_ENV_VARS = [
   "GEMINI_API_KEY",
   "GOOGLE_API_KEY",
   "XAI_API_KEY",
+  "AWS_BEARER_TOKEN_BEDROCK",
 ];
 
 export type ProviderInfo = {
@@ -363,6 +366,7 @@ const ENV_VAR_PROVIDER: Record<string, string> = {
   GEMINI_API_KEY: "gemini",
   GOOGLE_API_KEY: "google",
   XAI_API_KEY: "xai",
+  AWS_BEARER_TOKEN_BEDROCK: "amazon-bedrock",
 };
 
 /** Map env var name to the CANONICAL provider id used by dispatch + the

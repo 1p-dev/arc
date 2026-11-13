@@ -43,6 +43,9 @@ export async function applyNonInteractiveAuthChoice(params: {
     return null;
   }
   const apiKeyStorageOptions = requestedSecretInputMode ? { secretInputMode: requestedSecretInputMode } : undefined;
+  // In ref mode the key comes from an environment variable, named here so the
+  // setter imports that variable's key into the Vault (provider-auth-helpers.ts):
+  // a reference to the environment is not stored (operator, 2026-11-13).
   const toStoredSecretInput = (resolved: ResolvedNonInteractiveApiKey): SecretInput | null => {
     const storePlaintextSecret = requestedSecretInputMode !== "ref"; // pragma: allowlist secret
     if (storePlaintextSecret) {
@@ -54,7 +57,7 @@ export async function applyNonInteractiveAuthChoice(params: {
     if (!resolved.envVarName) {
       runtime.error(
         [
-          `Unable to determine which environment variable to store as a ref for provider "${authChoice}".`,
+          `Unable to determine which environment variable to import the key from for provider "${authChoice}".`,
           "Set an explicit provider env var and retry, or use --secret-input-mode plaintext.",
         ].join("\n"),
       );
@@ -80,32 +83,9 @@ export async function applyNonInteractiveAuthChoice(params: {
     email?: string;
     metadata?: Record<string, string>;
   }): ApiKeyCredential | null => {
-    const storeSecretRef = requestedSecretInputMode === "ref" && params.resolved.source === "env"; // pragma: allowlist secret
-    if (storeSecretRef) {
-      if (!params.resolved.envVarName) {
-        runtime.error(
-          [
-            `--secret-input-mode ref requires an explicit environment variable for provider "${params.provider}".`,
-            "Set the provider API key env var and retry, or use --secret-input-mode plaintext.",
-          ].join("\n"),
-        );
-        runtime.exit(1);
-        return null;
-      }
-      return {
-        type: "api_key",
-        provider: params.provider,
-        keyRef: {
-          source: "env",
-          provider: resolveDefaultSecretProviderAlias(baseConfig, "env", {
-            preferFirstProviderForSource: true,
-          }),
-          id: params.resolved.envVarName,
-        },
-        ...(params.email ? { email: params.email } : {}),
-        ...(params.metadata ? { metadata: params.metadata } : {}),
-      };
-    }
+    // In ref mode the key came from the environment (resolveNonInteractiveApiKey),
+    // and it is stored itself, in the Vault: a profile that only references the
+    // environment is not a provider connection (operator, 2026-11-13).
     return {
       type: "api_key",
       provider: params.provider,
