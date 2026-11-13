@@ -532,6 +532,11 @@ export const TOOLS_ANY_ACTIVE = [
   // search, never force-loaded; also in the `arc` toolset. NOT in SUPPORT_TOOLS or
   // SANDBOX_BUILTINS, and refused in-tool to a sandboxed or remote-peer turn.
   "pins",
+  // A session's compaction settings (private-repo/1p/plans/session-compaction-strategies/
+  // sections/07-agents.md): any active agent reads and changes its own, or a session's below it.
+  // Loadable and found by search, never force-loaded or hinted. NOT in SUPPORT_TOOLS or
+  // SANDBOX_BUILTINS, and refused in-tool to a sandboxed, remote-peer or outside turn, as pins is.
+  "compaction",
   // The installation's locks (private-repo/1p/plans/arc/sections/06-approvals-secrets-and-locks.md):
   // loadable by every active agent through the `arc` toolset, never force-loaded or hinted. The
   // holder is the run's own session; break is refused in-tool to a turn without the operator's

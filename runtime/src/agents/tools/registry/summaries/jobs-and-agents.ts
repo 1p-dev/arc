@@ -136,6 +136,8 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
 
   // ── Every session ─────────────────────────────────────────────────────
   pins: "Pins files, texts, skills and tools to this session or one below it so they stay through every compaction, and lists or removes them with who pinned each and when.",
+  compaction:
+    "Reads and changes when this session or one below it compacts, how large its summary is and whether it compacts while idle, with what the settings come to in tokens and why idle does or does not apply.",
 
   // ── Sandboxed agents and their owner ──────────────────────────────────
   suggestion_record:

@@ -21,6 +21,7 @@ import { createAvatarBrowseTool } from "../../agents/tools/avatar-browse-tool.js
 import { createAvatarSetTool } from "../../agents/tools/avatar-set-tool.js";
 import { createChatInfoTool } from "../../agents/tools/chat-info.js";
 import { createCliMirrorTool } from "../../agents/tools/cli-mirror.js";
+import { createCompactionTool } from "../../agents/tools/compaction-tool.js";
 import { createDebugJobTraceTool } from "../../agents/tools/debug-job-trace.js";
 import { createDebugSessionListTool } from "../../agents/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "../../agents/tools/debug-session-read.js";
@@ -334,6 +335,19 @@ export function installCoreAgentTools(): void {
   // active agent pins to itself. The run's facts decide whether this turn may (pins-tool.ts).
   api.registerTool((ctx) =>
     createPinsTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      runId: ctx.runId,
+      senderIsOwner: ctx.senderIsOwner,
+      ownerAuthoritySource: ctx.ownerAuthoritySource,
+      config: ctx.config,
+    }),
+  );
+  // A session's compaction settings (private-repo/1p/plans/session-compaction-strategies/
+  // sections/07-agents.md): any active agent reads and changes its own, or a session's below it.
+  // The run's facts decide whether this turn may, as for pins (compaction-tool.ts).
+  api.registerTool((ctx) =>
+    createCompactionTool({
       sessionKey: ctx.sessionKey,
       sandboxed: ctx.sandboxed,
       runId: ctx.runId,

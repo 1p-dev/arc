@@ -228,6 +228,9 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * v21 → v22 (2026-11-12): `machines` added to `TOOLS_ANY_ACTIVE`
  *   (private-repo/1p/plans/machines/PLAN.md). Loadable only, through the `machines` toolset;
  *   the re-resolve lets an existing agent load it.
+ * v22 → v23 (2026-11-13): `compaction` added to `TOOLS_ANY_ACTIVE`
+ *   (private-repo/1p/plans/session-compaction-strategies/sections/07-agents.md). Loadable only,
+ *   by name or search; the re-resolve lets an existing agent load it.
  */
 /**
  * Exported so a test pins the CONTRACT (the migration stamps the current
@@ -235,7 +238,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * carried the number as a literal, and the bump to 14 broke eighteen
  * assertions that were only ever restating the constant.
  */
-export const TOOL_CONFIG_VERSION = 22;
+export const TOOL_CONFIG_VERSION = 23;
 
 /**
  * A name a migration is allowed to take out of a stored override, mapped to

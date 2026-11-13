@@ -137,7 +137,9 @@ compaction.timeoutSeconds (default 900)
 compaction.truncateAfterCompaction       -- deprecated compatibility key; ignored
 ```
 
-`trigger`, `summary` and `idle` here are the defaults for every session. A single session's own values are not config: they live on the session and change through `sessions.patch { compaction: { ... } }`, where a field set to `null` goes back to this default. They are checked for type and range only, and a combination that cannot work is clamped, not refused. `triggerTokens` and `checkpointOutputAllowanceTokens` no longer exist: a stored copy is removed on load, the second moving to `summary.tokens`.
+`trigger`, `summary` and `idle` here are the defaults for every session. A single session's own values are not config: they live on the session, where the operator changes them in the chat's settings and an agent with the `compaction` tool, for its own session or one below it (both write `sessions.patch { compaction: { ... } }`, where a field set to `null` goes back to this default). They are checked for type and range only, and a combination that cannot work is clamped, not refused. `triggerTokens` and `checkpointOutputAllowanceTokens` no longer exist: a stored copy is removed on load, the second moving to `summary.tokens`.
+
+Change a session's own values only for a reason, since they decide what it costs: turn idle on for a long-lived worker that waits between tasks, so its next task starts from a small context; raise the trigger for a session that needs its whole window to the end; keep the defaults otherwise.
 
 ### Human delay
 

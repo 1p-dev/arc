@@ -1,17 +1,15 @@
 import { Type } from "@sinclair/typebox";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
-import { getAgentRunContext } from "../../infra/agent-events.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MAX_PINS } from "../../sessions/pinned-files.js";
 import { PIN_KINDS, type PinKind } from "../../sessions/session-pins.js";
 import { addPin, listPins, type PinContext, removePin } from "../pins/pins-service.js";
 import { readPinTargetEntry } from "../pins/pins-store.js";
-import { isTurnFromInside, readTurnProvenance } from "../pins/turn-from-inside.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
-import { resolveSubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "./common.js";
+import { readInsideTurnRefusal } from "./inside-turn.js";
 
 /**
  * `pins`: what stays with a session (operator, 2026-11-10). Deferred: loadable
@@ -73,15 +71,8 @@ const FROM_OUTSIDE =
 
 /** Why this turn may not pin, or undefined when it may. */
 function turnRefusal(caller: PinsToolContext): { reason: string; error: string } | undefined {
-  const { sessionKey, sandboxed, runId, senderIsOwner } = caller;
-  if (resolveSubagentReach({ sessionKey, sandboxed, runId, senderIsOwner }) !== "descendants") {
-    return { reason: "reach", error: NOT_AVAILABLE };
-  }
-  const run = runId ? getAgentRunContext(runId) : undefined;
-  if (!isTurnFromInside({ ...caller, provenance: run ? readTurnProvenance(run) : undefined })) {
-    return { reason: "outside", error: FROM_OUTSIDE };
-  }
-  return undefined;
+  const reason = readInsideTurnRefusal(caller);
+  return reason ? { reason, error: reason === "reach" ? NOT_AVAILABLE : FROM_OUTSIDE } : undefined;
 }
 
 async function act(params: Record<string, unknown>, ctx: PinContext): Promise<Record<string, unknown>> {
