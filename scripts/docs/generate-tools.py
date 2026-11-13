@@ -190,12 +190,12 @@ def expand(name: str, tables: dict[str, list[tuple[str, str]]]) -> list[str]:
 
 
 def parse_registry_mirror(root: Path) -> list[dict[str, str]]:
-    """OPENCLAW_BUILTIN in registry/catalog.ts: the built-in mirror."""
+    """PLAYER_ONE_BUILTIN in registry/catalog.ts: the built-in mirror."""
     path = root / "runtime/src/agents/tools/registry/catalog.ts"
     src = strip_comments(path.read_text(encoding="utf-8"))
-    m = re.search(r"const OPENCLAW_BUILTIN[^=]*=\s*\[", src)
+    m = re.search(r"const PLAYER_ONE_BUILTIN[^=]*=\s*\[", src)
     if not m:
-        raise SystemExit("catalog.ts: OPENCLAW_BUILTIN not found")
+        raise SystemExit("catalog.ts: PLAYER_ONE_BUILTIN not found")
     body, _ = balanced(src, m.end() - 1, "[", "]")
     entries: list[dict[str, str]] = []
     for om in re.finditer(r"\{", body):
@@ -204,11 +204,14 @@ def parse_registry_mirror(root: Path) -> list[dict[str, str]]:
         except ValueError:
             continue
         nm = re.search(r'name:\s*"([^"]+)"', obj)
+        name = nm.group(1) if nm else None
+        if name is None and re.search(r"name:\s*TEAMMATE_SEND_TOOL_NAME\b", obj):
+            name = "teammate_send"  # imported constant (policy/teammate-tools.ts)
         dm = re.search(r"description:\s*", obj)
-        if not nm or not dm:
+        if not name or not dm:
             continue
         desc, _ = read_string_expr(obj, dm.end())
-        entries.append({"name": nm.group(1), "description": desc})
+        entries.append({"name": name, "description": desc})
     # Objects nested inside an entry would double-count; the mirror is flat, so
     # a duplicate name is a parse error rather than data.
     names = [e["name"] for e in entries]
@@ -284,8 +287,11 @@ def parse_toolsets(root: Path, tables: dict) -> list[dict]:
         desc, _ = read_string_expr(obj, dm.end())
         tools_body, _ = balanced(obj, tm.end() - 1, "[", "]")
         tools: list[str] = []
-        for e in re.finditer(r'"([^"]*)"|\.\.\.([A-Z][A-Z0-9_]*)', tools_body):
-            if e.group(1) is not None:
+        for e in re.finditer(r'"([^"]*)"|\.\.\.([A-Z][A-Z0-9_]*)|\b(TEAMMATE_SEND_TOOL_NAME)\b', tools_body):
+            if e.group(3):
+                if "teammate_send" not in tools:
+                    tools.append("teammate_send")  # imported constant (policy/teammate-tools.ts)
+            elif e.group(1) is not None:
                 if e.group(1) not in tools:
                     tools.append(e.group(1))
             else:

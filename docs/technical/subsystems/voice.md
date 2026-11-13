@@ -65,6 +65,12 @@ Only text inside a `[[e:say]]` block is spoken; anything outside it is shown on 
 
 Two square-bracket tags are consumed by the service before speech: `[speed: X.X]` changes and persists the speaking rate, `[hangup]` arms an intentional hang-up. Other bracket controls belong to the speech provider and pass through untouched. The thread strips all of them for display.
 
+On a long wait the `channel-voice` skill has the agent narrate: through a long stretch of tool work it speaks a short say block with real progress about every ten to fifteen seconds ("I'm looking through your inbox", "I've found the invoice"), never filler such as "please wait" and never the same line twice, and a very long job is named as such once, with where it has got to. The same rule serves a telephone call, which says where the job has got to and not only that it is still going. The words stay plain and the tools unnamed unless the caller works in a technical field. The `[[e:say]]` and `[e:say]` spellings are both read, and a tag inside inline code or a fenced block is text about the tag and is not spoken (all three readers of a say tag, the voice service, the runtime and the chat preview, agree).
+
+### What the voice service logs
+
+No call content reaches a log. The voice service's own lines record lengths and whether a say block opened, never the caller's words or the reply (`services/voice-bot/tests/test_bot_log_privacy.py` pins it). Pipecat's own debug lines print the caller's transcript, each reply chunk, the prompt context and the interrupted text, so its logging is set up separately (`voice_bot/pipecat_logging.py`): its sinks start at INFO, or at the configured level when that is higher, so `VOICE_BOT_LOG_LEVEL=debug` lowers only the service's own lines. The few Pipecat lines at INFO and above that print a frame or a transport message are cut at the first `text: ` or `message: ` label, and tracebacks carry no variable values. Nothing stores caller or reply text, logs included.
+
 Connection cues spoken when the socket opens are queued with `append_to_context=False`, so they never reach the agent context or the transcript.
 
 ## The network path

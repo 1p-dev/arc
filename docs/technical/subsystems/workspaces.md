@@ -28,6 +28,8 @@ Where a write lands is decided separately. `resolveSessionProjectWorkspace` in `
 
 Some paths are read-only to agents through the tools. `getWorkspaceProtection` protects `AGENTS.md`, `ROLE.md`, `USER.md`, `SENTRY.md`, `HEARTBEAT.md`, `MEMORY.md`, `ENGRAM.md`, `AUDIO.md` and the `engram` directory recursively on an agent workspace, and protects the `jobs` entry itself but not its children on the default workspace. Containment is checked against resolved real paths, because a path can stay lexically inside a workspace while a symlink resolves outside it.
 
+The same containment holds for everything that reads or changes a workspace path, not only the agent tools. A link that stays inside the workspace is followed as before. A link that points outside it is refused wherever the path would pass through it, and its target is never named, listed, searched, summarised, downloaded or copied: the Files listing and search, the folder summary and download, the job workspace methods, the workspace file tools and a copy's source. The folder operations (delete, move, rename, copy's destination, a move between workspaces, make a folder) and the job upload resolve both ends against the workspace's real root as well. Removing or moving a link itself is unchanged, since that acts on the link and not on its target.
+
 ## The tools
 
 The agent surface is grouped into three toolsets in `runtime/src/agents/tools/registry/toolsets.ts`.
