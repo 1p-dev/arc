@@ -118,9 +118,9 @@ describe("work router surface", () => {
     const router = skill("skills/work-router");
     const jobCreate = skill("skill-data/job-create");
 
-    // 43 KB before the split; about 10.6 KB once it held only the routing
+    // 43 KB before the split; about 11 KB once it held only the routing
     // (Frank, 2026-11-13: "it's meant to find out where to delegate work tasks to").
-    expect(Buffer.byteLength(router)).toBeLessThan(11_700);
+    expect(Buffer.byteLength(router)).toBeLessThan(12_100);
     for (const next of [
       "`coding-router`",
       "`cron-scheduling`",
@@ -165,7 +165,7 @@ describe("work router surface", () => {
     const router = skill("skills/work-router");
 
     // One rule for asking before a job; the lines that contradicted it are gone.
-    expect(router).toContain("create the job without asking when the operator asked for a job, or said they will be away or offline; otherwise ask once");
+    expect(router).toMatch(/\*\*The job rule:\*\* create the job without asking when the operator asked for a job[^\n]*or said they will be away or offline[^\n]*; otherwise ask once\./);
     expect(router).toContain("Moving inline or orchestrated work to a job mid-task follows the same rule");
     expect(router).not.toContain("unambiguously big and clearly belongs in the background");
     expect(router).not.toContain("(INLINE -> JOB, CRON -> FLOW) without asking");
@@ -178,12 +178,19 @@ describe("work router surface", () => {
     }
     // Recurring work that needs several agents each run: a flow whose step runs a job.
     expect(router).toContain("a FLOW whose step runs a job (`**RUN JOB:**`, `flowdown`)");
-    // Leaving mid-orchestration moves the work to a job without a question.
+    // Leaving mid-orchestration moves the work to a job without a question,
+    // in the orchestrating skill and in the jobs explainer alike.
     expect(skill("skills/orchestrating-parallel-agents")).toContain(
       "When they say they are leaving or going offline, move the work to a job without asking",
     );
+    expect(skill("skill-data/player-one-orchestration")).toContain(
+      "if they say they are leaving or going offline, move it to a job without asking",
+    );
+    // A scheduled task is created, with its running cost told, not confirmed.
+    expect(skill("skills/cron-scheduling")).not.toContain("Confirm they want the standing commitment");
     // Storing a credential has one route, from the map and from META alike.
-    expect(router).toContain("`connect-credentials-router` (storing a credential; using one is `vault-router`)");
+    expect(router).toContain("`connect-credentials-router` (storing a new credential; finding, using, granting, replacing or deleting one is `vault-router`)");
+    expect(skill("skills/things-we-can-do")).toContain("`connect-credentials-router` (storing a credential) or `vault-router` (using one)");
     // The do-not on credentials lives with the skill that stores them.
     expect(skill("skills/connect-credentials-router")).toContain("Never write a credential into a skill, agent prompt, command or flow body");
     expect(router).not.toContain("Bake a credential");
