@@ -77,7 +77,7 @@ describe("a subscription at its limit with an API key beside it", () => {
     );
     expect(failure?.presentation.reason).toBe("rate_limit");
     const message = failure?.presentation.message ?? "";
-    expect(message).toContain("Anthropic (work)");
+    expect(message).toContain("Claude (work)");
     expect(message).toContain("kept out of automatic use");
     expect(message).toContain(`/model anthropic/claude-opus-5@${KEY}`);
     expect(message).toContain("routable under Settings");
@@ -170,7 +170,7 @@ describe("the key a limit card names", () => {
   it("finds an eligible key that is kept out and is not cooling", () => {
     const keys = resolveKeysThatCouldServe({ store: store(), attempts: [attempt] });
     expect(keys.map((key) => key.profileId)).toEqual([KEY]);
-    expect(keys[0]?.subject).toBe("Anthropic (work)");
+    expect(keys[0]?.subject).toBe("Claude (work)");
   });
 
   it("names no key that is cooling, switched off, or already routable", () => {
