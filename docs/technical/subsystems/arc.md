@@ -17,7 +17,7 @@ An arc's parts are divisions, one for each part of the work, a site or an event,
 | `arc-planner` | The planner's speciality, on top of `arc-worker` |
 | `arc-ombudsman` | The ombudsman's speciality, on top of `arc-worker`: concerns from any session, its register, routing and follow-up, and the operator for what is serious |
 | `arc-overview`, `arc-setup` | What an arc can do and how to fit one to its operator; setting a new one up from the main chat: the interview first, a chat or a job offered for one piece of work, a layout of divisions the operator confirms before anything is built, the arc's memory space, an agent for each role and a model plan |
-| `arc-new-team`, `arc-clone-division`, `arc-hand-down` | Founding a division, its teams and its memory space, and adding to it; cloning a division, filled by the same agents; handing a task down, with the memory spaces its worker uses and its model and effort set from the model plan, and taking back what comes up |
+| `arc-new-team`, `arc-clone-division`, `arc-hand-down` | Founding a division, its teams and its memory space, and adding to it; cloning a division, filled by the same agents; handing a task down, with the memory spaces its worker uses, its model taken from the model plan and its effort chosen for the work, and taking back what comes up |
 | `arc-repository` | The arc's own folder against a project's arc-repo, and the rule that nothing local goes in an arc-repo |
 | `arc-coding` | Directing coders: one of Player One's agents on the coding profile, or a harness, each in a worktree of its own |
 | `arc-stopping`, `arc-recovery`, `arc-close-team` | The gentle stop and the halt; deadlines, proof of life, replacement and waking; closing a division, or a team in it, when its work is done |

@@ -45,6 +45,16 @@ const config = {
 } as PlayerOneConfig;
 
 describe("teammate tool", () => {
+  // Arc's hand-down skill tells a manager to name `model` and `effort`, or `auto`, in the start
+  // call (platform-tests/unit/arc-skill-routes.test.ts pins the wording): a rename fails here.
+  it("takes the start call's model, effort and auto", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const properties = (tool.parameters as { properties?: Record<string, unknown> }).properties;
+    for (const parameter of ["model", "effort", "auto"]) {
+      expect(properties).toHaveProperty(parameter);
+    }
+  });
+
   it("exposes start, send, pin and the wait that is only for an agent on a connected instance", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const schema = tool.parameters as {

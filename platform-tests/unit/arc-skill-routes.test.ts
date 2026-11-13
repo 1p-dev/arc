@@ -276,19 +276,17 @@ describe("arc skill routes", () => {
     expect(read("skill-data/arc-overview")).toContain("The arc's model plan, which managers follow whenever they start an agent.");
   });
 
-  it("has a manager set a started agent's model and effort from the plan, or by decide or a plan of its own, in the start call", () => {
+  it("has a manager take a started agent's model from the plan and choose its effort, with decide or a plan of its own where the plan is silent", () => {
     const handDown = read("skill-data/arc-hand-down");
-    expect(handDown).toContain("**Set its model and effort on purpose, from the model plan** in `managers.md`");
+    expect(handDown).toContain("**Set its model and effort on purpose.** The model plan in `managers.md`");
+    expect(handDown).toContain("take the model from it, and choose the effort for the work");
     // `teammate` tells a session to leave both to routing unless its instructions name them.
-    expect(handDown).toContain("in an arc the plan is that instruction: name `model` and `effort` in the start call");
-    expect(handDown).toContain("`auto` instead where the plan says so");
-    expect(handDown).toContain("Where the plan does not settle one, choose with `decide` or make a plan of your own, a few lines in your note on which work gets which model and effort, and follow it");
+    expect(handDown).toContain("in an arc the plan is that instruction, so name `model` and `effort` in the start call");
+    expect(handDown).toContain("`auto` takes both, and needs a decision model connected, so a plan names Auto only then");
+    expect(handDown).toContain("Where the plan does not settle the model, ask `decide` or make a plan of your own");
+    expect(handDown).toContain("with no decision model connected `decide` returns a config error, so choose by your own reasoning and say why in the note");
+    // The parameters it names are the ones a `teammate` start takes (runtime/src/agents/tools/teammate-tool.test.ts).
     expect(handDown).toContain("its `model` and `effort`, set on purpose (below)");
-    // The parameters the skill names are the ones a `teammate` start takes.
-    const teammate = readFileSync(path.resolve(import.meta.dirname, "../../runtime/src/agents/tools/teammate-tool.ts"), "utf8");
-    for (const parameter of ["model", "effort", "auto"]) {
-      expect(teammate).toMatch(new RegExp(`\\n\\s+${parameter}: Type\\.Optional\\(`));
-    }
   });
 
   it("keeps one small Starting an agent checklist, with the model and effort one of its lines, that adding a manager points to instead of repeating", () => {
@@ -300,15 +298,17 @@ describe("arc skill routes", () => {
     const ticks = handDown.slice(start, end).split("\n").filter((line) => line.startsWith("- [ ] "));
     expect(ticks.length).toBeGreaterThanOrEqual(5);
     expect(ticks.length).toBeLessThanOrEqual(7);
-    expect(ticks).toContain("- [ ] Its model and effort set on purpose: from the model plan in `managers.md`, else `decide` or a plan of your own, recorded; applied in the start call");
+    expect(ticks).toContain("- [ ] Its model from the model plan in `managers.md` and its effort chosen for the work; where the plan does not settle the model, `decide` or a plan of your own, recorded; all in the start call");
     expect(handDown).not.toContain("Starting a worker\n");
     const newTeam = read("skill-data/arc-new-team");
     expect(newTeam).toContain('- [ ] "Starting an agent" in `arc-hand-down` done for it');
-    expect(newTeam).toContain("Its model and effort come from the model plan in `managers.md` and are set in the start call (`arc-hand-down`).");
+    expect(newTeam).toContain("Its model comes from the model plan in `managers.md` and its effort is chosen for the work, both set in the start call (`arc-hand-down`).");
     // One rule on the model, not two that disagree.
     expect(newTeam).not.toContain("Leave the model to routing");
-    expect(newTeam).toContain("a manager stays on the stronger model the plan allows");
-    expect(read("skill-data/arc-clone-division")).toContain("its model and effort set from the model plan (`arc-hand-down`)");
+    expect(newTeam).toContain("a manager takes the strongest model the plan names");
+    // A specialist that starts helpers reads the plan too.
+    expect(newTeam).toContain("`managers.md` (a specialist: `workers.md`, and `managers.md` too when it starts helpers, for the model plan)");
+    expect(read("skill-data/arc-clone-division")).toContain("its model and effort set as `arc-hand-down` says");
   });
 
   // Test arc of 2026-11-13 on the dev host (ombudsman, interview, divisions,
