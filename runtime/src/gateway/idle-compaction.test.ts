@@ -279,7 +279,8 @@ describe("after a gateway restart", () => {
     );
     await expect(timer.rearmAll()).resolves.toEqual({ scanned: 2, armed: 1, due: 0, cold: 0 });
     expect(timer.checks(CHAT)).toEqual({});
-    await advanceTo(restartedAt + 60 * MINUTE_MS);
+    // The warm chat's own check, 54 minutes after its request a minute before the restart.
+    await advanceTo(restartedAt + 53 * MINUTE_MS);
     expect(compact).toHaveBeenCalledTimes(1);
     expect(compact.mock.calls[0]?.[0].sessionKey).toBe("warm");
   });
