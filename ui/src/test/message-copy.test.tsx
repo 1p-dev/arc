@@ -83,6 +83,22 @@ describe("stripSayTags", () => {
     expect(stripSayTags("```\n[[e:say]]x[[/e:say]]\n```")).toBe("```\n[[e:say]]x[[/e:say]]\n```");
   });
 
+  it("leaves a tag inside a tilde fence as written, and reads a shorter run of tildes as text", () => {
+    const fenced = "~~~\n[[e:say]]x[[/e:say]]\n~~~";
+    expect(stripSayTags(fenced)).toBe(fenced);
+    expect(stripSayTags("~~~~\n~~~ [e:say]x[/e:say]\n~~~~\n[e:say]ok[/e:say]")).toBe("~~~~\n~~~ [e:say]x[/e:say]\n~~~~\nok");
+    expect(stripSayTags("~~ [e:say]Hi[/e:say] ~~")).toBe("~~ Hi ~~");
+  });
+
+  it("drops a tag cut off at the very end, never one in code", () => {
+    expect(stripSayTags("[e:say]Hi [[/e:say]")).toBe("Hi ");
+    expect(stripSayTags("[e:say]Hi [")).toBe("Hi ");
+    expect(stripSayTags("[e:say]One.[/e:say] then [e:sa")).toBe("One. then ");
+    expect(stripSayTags("Chat only. [[e:say]")).toBe("Chat only. ");
+    expect(stripSayTags("Chat only. [")).toBe("Chat only. [");
+    expect(stripSayTags("Write `[e:sa")).toBe("Write `[e:sa");
+  });
+
   it("takes a backtick inside a say block as speech, and an unclosed block to the end", () => {
     expect(stripSayTags("[e:say]it`s dry[/e:say] ok")).toBe("it`s dry ok");
     expect(stripSayTags("before [e:say]spoken to the end")).toBe("before spoken to the end");

@@ -1,5 +1,5 @@
 {
-  "_about": "One table for the three say-tag readers: SayFilterProcessor (services/voice-bot), parseSayBlocks (ui/src/components/assistant-ui/thread/parsing.ts) and the telephony filter (runtime/src/voice/telephony/spoken-stream.ts). Each case is a reply as streamed chunks; `spoken` is what is voiced, `sawSay` whether a block opened. Every reader must agree, and must agree at every split of the joined text into two chunks.",
+  "_about": "One table for the say-tag readers: SayFilterProcessor (services/voice-bot), the telephony filter (runtime/src/voice/telephony/spoken-stream.ts) and, in the chat UI (ui/src/components/assistant-ui/thread/parsing.ts), parseSayBlocks and stripSayTags. Each case is a reply as streamed chunks; `spoken` is what is voiced, `sawSay` whether a block opened. Every reader must agree, and must agree at every split of the joined text into two chunks and into single characters. `shown` (optional, the chat UI only) is the text parseSayBlocks keeps, say blocks and the words around them together; a tag cut off at the very end of a reply is dropped from it, as it is never spoken.",
   "cases": [
     { "name": "double", "chunks": ["[[e:say]]Hello there.[[/e:say]] On screen."], "spoken": "Hello there.", "sawSay": true },
     { "name": "single", "chunks": ["[e:say]Hello there.[/e:say]\n\nOn screen."], "spoken": "Hello there.", "sawSay": true },
@@ -22,6 +22,21 @@
     { "name": "a double-backtick span holds a single backtick", "chunks": ["``a ` [[e:say]] b`` then [e:say]ok[/e:say]"], "spoken": "ok", "sawSay": true },
     { "name": "an inline span ends at the line end", "chunks": ["it`s odd\n[e:say]Hi[/e:say]"], "spoken": "Hi", "sawSay": true },
     { "name": "backticks inside a block are speech", "chunks": ["[e:say]Use the `tick` word[/e:say]"], "spoken": "Use the `tick` word", "sawSay": true },
-    { "name": "a real unclosed open after a code span speaks to the end", "chunks": ["`x` [e:say]Hello", " there"], "spoken": "Hello there", "sawSay": true }
+    { "name": "a real unclosed open after a code span speaks to the end", "chunks": ["`x` [e:say]Hello", " there"], "spoken": "Hello there", "sawSay": true },
+    { "name": "a tag in a tilde fence is literal", "chunks": ["Example:\n~~~\n[[e:say]]Hello[[/e:say]]\n~~~\nDone."], "spoken": "", "sawSay": false },
+    { "name": "a real block after a tilde fence", "chunks": ["~~~md\n[e:say]x[/e:say]\n~~~\n[[e:say]]Real.[[/e:say]]"], "spoken": "Real.", "sawSay": true },
+    { "name": "a longer tilde fence holds a shorter run", "chunks": ["~~~~\n~~~ [e:say]x[/e:say]\n~~~~\n[e:say]ok[/e:say]"], "spoken": "ok", "sawSay": true },
+    { "name": "backticks inside a tilde fence are text", "chunks": ["~~~\n```\n[e:say]x[/e:say]\n~~~\n[e:say]y[/e:say]"], "spoken": "y", "sawSay": true },
+    { "name": "a tilde fence that never closes holds the rest", "chunks": ["~~~\n[e:say]x[/e:say] and more"], "spoken": "", "sawSay": false },
+    { "name": "two tildes are not a fence", "chunks": ["~~ [e:say]Hi[/e:say] ~~"], "spoken": "Hi", "sawSay": true },
+    { "name": "tildes inside a block are speech", "chunks": ["[e:say]a ~~~ b[/e:say]"], "spoken": "a ~~~ b", "sawSay": true },
+    { "name": "a tilde fence split across chunks", "chunks": ["Note ~", "~", "~\n[e:say]x[/e:say]\n~", "~~\n[e:say]ok[/e:say]"], "spoken": "ok", "sawSay": true },
+    { "name": "a close tag cut off at the end of a block", "chunks": ["[e:say]Hi [[/e:say]"], "spoken": "Hi ", "sawSay": true, "shown": "Hi " },
+    { "name": "a double close one bracket short", "chunks": ["[[e:say]]Hi [[/e:say]"], "spoken": "Hi ", "sawSay": true, "shown": "Hi " },
+    { "name": "a single close cut off at the end", "chunks": ["[e:say]Hi [/e:sa"], "spoken": "Hi ", "sawSay": true, "shown": "Hi " },
+    { "name": "a lone bracket at the end of a block", "chunks": ["[e:say]Hi [", "["], "spoken": "Hi ", "sawSay": true, "shown": "Hi " },
+    { "name": "an open tag cut off after a block", "chunks": ["[e:say]One.[/e:say] then [e:sa"], "spoken": "One.", "sawSay": true, "shown": "One. then " },
+    { "name": "an open tag cut off, no block before", "chunks": ["Chat only. [e:sa"], "spoken": "", "sawSay": false, "shown": "Chat only. " },
+    { "name": "a double open one bracket short opens no block", "chunks": ["Chat only. [[e:say]"], "spoken": "", "sawSay": false, "shown": "Chat only. " }
   ]
 }

@@ -147,6 +147,8 @@ const ROWS: Row[] = [
   ["spoken reply, mixed spellings", "[e:say]The forecast is dry.[[/e:say]] Done.", "The forecast is dry. Done."],
   ["spoken reply after some prose", "Checking now. [e:say]All clear.[/e:say]", "Checking now. All clear."],
   ["spoken reply, a backtick inside the block", "[e:say]it`s dry[/e:say] and clear", "it`s dry and clear"],
+  ["a say tag cut off at the end of a spoken reply", "[e:say]All clear.[/e:say] and [e:sa", "All clear. and"],
+  ["a close tag cut off at the end of a spoken block", "[[e:say]]All clear. [[/e:say]", "All clear."],
   ["a real say block after a code span", "Use `[e:say]` for speech. [e:say]Hello.[/e:say]", "Use `[e:say]` for speech. Hello."],
   ["interrupted reply", "Here is the plan [Response interrupted by user]", "Here is the plan"],
   [
@@ -262,6 +264,7 @@ describe("chatPreview", () => {
       "Wrap it as `[[e:say]]hi[[/e:say]]`.",
       "Example:\n```\n[e:say]hi[/e:say]\n```",
       "Example:\n```\n[[e:say]]hi[[/e:say]]\n```",
+      "Example:\n~~~\n[e:say]hi[/e:say]\n~~~",
     ]) {
       expect(chatPreviewText(raw)).toBe(raw);
     }

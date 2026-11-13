@@ -9,9 +9,13 @@
  * UI (parsing.ts) and the voice-bot read the same two spellings, and the same
  * code rule: a tag inside inline code or a fenced block is text about the tag.
  * Outside a say block, a run of N backticks opens a code span that the next run
- * of exactly N closes (an inline span, N < 3, also ends at the line end); the
- * span's text is chat-only, `[hangup]` and `[speed:X]` in it included. Inside a
- * say block backticks are plain speech. Everything outside a say block is
+ * of exactly N closes (an inline span, N < 3, also ends at the line end), and a
+ * run of three or more tildes opens a fence that the next run of exactly as many
+ * tildes closes (a shorter run of tildes is plain text); the span's text is
+ * chat-only, `[hangup]` and `[speed:X]` in it included. Inside a say block
+ * backticks and tildes are plain speech. A tag cut off at the very end of the
+ * reply (`Hi [[/e:say]`, `[e:sa`) is dropped, neither spoken nor shown, as the
+ * voice-bot and the chat drop it. Everything outside a say block is
  * chat-only: it stays in the transcript (the runner stores the whole reply)
  * and never reaches the provider. A reply with no say block speaks nothing.
  * An unclosed block closes at the end of the reply. `[hangup]` anywhere ends
@@ -75,21 +79,37 @@ export type SpokenStreamFilter = {
   readonly state: SpokenStreamState;
 };
 
-/** The end of the run of backticks that starts at `from`. */
-function tickRunEnd(text: string, from: number): number {
+/** The end of the run of the character `text[from]` that starts at `from`. */
+function runEnd(text: string, from: number): number {
   let end = from;
-  while (text[end] === "`") {
+  while (text[end] === text[from]) {
     end++;
   }
   return end;
 }
 
-/** The next `[` at or after `from`, or outside a say block also the next backtick; -1 when there is none. */
+/**
+ * The next `[` at or after `from`, or outside a say block also the next code
+ * fence run; -1 when there is none. A backtick run of any length is a stop; a
+ * tilde run is one from three (`~~` is plain text), or when it touches the end
+ * of the text, where the next chunk may grow it.
+ */
 function nextStop(text: string, from: number, inside: boolean): number {
-  for (let i = from; i < text.length; i++) {
-    if (text[i] === "[" || (!inside && text[i] === "`")) {
+  let i = from;
+  while (i < text.length) {
+    const char = text[i];
+    if (char === "[") {
       return i;
     }
+    if (!inside && (char === "`" || char === "~")) {
+      const end = runEnd(text, i);
+      if (char === "`" || end - i >= 3 || end === text.length) {
+        return i;
+      }
+      i = end;
+      continue;
+    }
+    i++;
   }
   return -1;
 }
@@ -118,24 +138,26 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
   let pending = "";
   /** Whether the open block has spoken anything yet; a block that spoke nothing gets no flush token. */
   let blockSpoke = false;
-  /** The backtick count of the code span we are in outside a say block, else 0. */
-  let codeTicks = 0;
+  /** The run of backticks or tildes that opened the code span we are in outside a say block, else "". */
+  let codeRun = "";
 
-  /** Where the code span ends: the index to resume at, and whether to hold the rest (a backtick run touching the buffer's end may still grow). */
+  /** Where the code span ends: the index to resume at, and whether to hold the rest (a fence run touching the buffer's end may still grow). */
   const scanCode = (buffer: string, from: number, flush: boolean): { next: number; hold: boolean } => {
+    const char = codeRun[0];
+    const inline = char === "`" && codeRun.length < 3;
     let i = from;
     while (i < buffer.length) {
-      if (buffer[i] === "\n" && codeTicks < 3) {
-        codeTicks = 0;
+      if (buffer[i] === "\n" && inline) {
+        codeRun = "";
         return { next: i + 1, hold: false };
       }
-      if (buffer[i] === "`") {
-        const end = tickRunEnd(buffer, i);
+      if (buffer[i] === char) {
+        const end = runEnd(buffer, i);
         if (end === buffer.length && !flush) {
           return { next: i, hold: true };
         }
-        if (end - i === codeTicks) {
-          codeTicks = 0;
+        if (end - i === codeRun.length) {
+          codeRun = "";
           return { next: end, hold: false };
         }
         i = end;
@@ -176,7 +198,7 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
       blockSpoke = true;
     };
     while (cursor < buffer.length) {
-      if (!inside && codeTicks > 0) {
+      if (!inside && codeRun) {
         const code = scanCode(buffer, cursor, flush);
         state.chatOnlyChars += code.next - cursor;
         cursor = code.next;
@@ -196,13 +218,16 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
         cursor = buffer.length;
         break;
       }
-      if (buffer[open] === "`") {
-        const end = tickRunEnd(buffer, open);
+      if (buffer[open] !== "[") {
+        const end = runEnd(buffer, open);
         if (end === buffer.length && !flush) {
           // The run may still grow: hold it.
           return { wire, spoken, rest: buffer.slice(open) };
         }
-        codeTicks = end - open;
+        // A run of one or two tildes is plain text; anything else opens a code span.
+        if (buffer[open] === "`" || end - open >= 3) {
+          codeRun = buffer.slice(open, end);
+        }
         state.chatOnlyChars += end - open;
         cursor = end;
         continue;
@@ -231,6 +256,11 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
       if (!flush && isMarkerPrefix(candidate, [...markers, HANGUP_TAG])) {
         // Might be a marker or tag cut by the chunk boundary: hold it.
         return { wire, spoken, rest: candidate };
+      }
+      if (flush && markers.some((m) => m.length > candidate.length && m.startsWith(candidate))) {
+        // A say tag cut off at the very end of the reply: dropped, neither spoken nor kept.
+        cursor = buffer.length;
+        break;
       }
       // An ordinary bracket: it belongs to whichever side we are on.
       if (inside) {

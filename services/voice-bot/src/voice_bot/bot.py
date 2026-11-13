@@ -1419,7 +1419,13 @@ class SpeedCommandProcessor(FrameProcessor):
 # A say tag inside inline code or a fenced block is text about the tag, not a
 # tag: outside a say block, a run of N backticks opens a code span that the next
 # run of exactly N backticks closes (an inline span, N < 3, also ends at the line
-# end). Inside a say block backticks are plain speech.
+# end), and a run of three or more tildes opens a fence that the next run of
+# exactly as many tildes closes (a shorter run of tildes is plain text). Inside
+# a say block backticks and tildes are plain speech.
+#
+# A tag cut off at the very end of a reply ("Hi [[/e:say]", "[e:sa") is dropped:
+# the filter holds a partial tag until the next frame, and the reply's end
+# discards what it still holds, so it is neither spoken nor shown.
 _SAY_OPENS = ("[[e:say]]", "[e:say]")
 _SAY_CLOSES = ("[[/e:say]]", "[/e:say]")
 
@@ -1448,6 +1454,27 @@ def _held_partial_len(buf: str, markers: tuple[str, ...]) -> int:
                 best = k
                 break
     return best
+
+
+def _fence_run(buf: str, start: int) -> tuple[int, int] | None:
+    """The first code-fence run at or after `start` as (index, end), or None.
+
+    A run of backticks of any length opens a code span; a run of tildes opens
+    one only from three (`~~` is not a fence). A run touching the buffer's end
+    is returned whatever its length, because the next frame may grow it."""
+    i = start
+    while i < len(buf):
+        char = buf[i]
+        if char in "`~":
+            end = i
+            while end < len(buf) and buf[end] == char:
+                end += 1
+            if char == "`" or end - i >= 3 or end == len(buf):
+                return i, end
+            i = end
+            continue
+        i += 1
+    return None
 
 
 def _find_marker(buf: str, markers: tuple[str, ...]) -> tuple[int, int] | None:
@@ -1508,7 +1535,7 @@ class SayFilterProcessor(FrameProcessor):
         self._dropped = False  # diagnostic: a non-speech chunk was dropped
         self._emitted_spoken = False
         self._saw_say = False  # this reply opened a say block
-        self._code = 0         # backtick count of the code span we are in, else 0
+        self._code = ""        # the backtick or tilde run that opened the code span we are in, else ""
 
     def _reset(self) -> None:
         self._inside = False
@@ -1518,7 +1545,7 @@ class SayFilterProcessor(FrameProcessor):
         self._dropped = False
         self._emitted_spoken = False
         self._saw_say = False
-        self._code = 0
+        self._code = ""
 
     async def _emit_spoken(self, direction: FrameDirection, flush_tail: bool) -> None:
         """Stream the spoken buffer to TTS as AggregatedTextFrames, fast.
@@ -1576,21 +1603,23 @@ class SayFilterProcessor(FrameProcessor):
         more to read, False when it needs the next frame (a backtick run that
         touches its end may still grow, so it is held)."""
         buf = self._buf
+        char = self._code[0]
+        inline = char == "`" and len(self._code) < 3
         i = 0
         while i < len(buf):
-            if buf[i] == "\n" and self._code < 3:
-                self._code = 0
+            if buf[i] == "\n" and inline:
+                self._code = ""
                 self._buf = buf[i + 1:]
                 return True
-            if buf[i] == "`":
+            if buf[i] == char:
                 end = i
-                while end < len(buf) and buf[end] == "`":
+                while end < len(buf) and buf[end] == char:
                     end += 1
                 if end == len(buf):
                     self._buf = buf[i:]
                     return False
-                if end - i == self._code:
-                    self._code = 0
+                if end - i == len(self._code):
+                    self._code = ""
                     self._buf = buf[end:]
                     return True
                 i = end
@@ -1610,22 +1639,20 @@ class SayFilterProcessor(FrameProcessor):
                         continue
                     break
                 found = _find_marker(self._buf, _SAY_OPENS)
-                tick = self._buf.find("`")
-                if found and (tick < 0 or found[0] < tick):
+                fence = _fence_run(self._buf, 0)
+                if found and (fence is None or found[0] < fence[0]):
                     idx, size = found
                     self._buf = self._buf[idx + size:]
                     self._inside = True
                     self._saw_say = True
                     continue
-                if tick >= 0:
-                    end = tick
-                    while end < len(self._buf) and self._buf[end] == "`":
-                        end += 1
+                if fence:
+                    tick, end = fence
                     if end == len(self._buf):
                         # The run may still grow: hold it.
                         self._buf = self._buf[tick:]
                         break
-                    self._code = end - tick
+                    self._code = self._buf[tick:end]
                     self._buf = self._buf[end:]
                     continue
                 # No full open marker: outside text is never spoken. Keep only a

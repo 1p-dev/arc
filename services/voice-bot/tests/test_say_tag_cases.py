@@ -44,6 +44,11 @@ class SayTagCasesTest(unittest.TestCase):
                 with self.subTest(case["name"], cut=cut):
                     self.assertEqual(feed([joined[:cut], joined[cut:]]), (case["spoken"], case["sawSay"]))
 
+    def test_every_case_one_character_at_a_time(self) -> None:
+        for case in CASES:
+            with self.subTest(case["name"]):
+                self.assertEqual(feed(list("".join(case["chunks"]))), (case["spoken"], case["sawSay"]))
+
 
 class SilentReplyLogTest(unittest.IsolatedAsyncioTestCase):
     async def _reply(self, text: str) -> list[str]:

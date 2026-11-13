@@ -306,33 +306,53 @@ export function hasSayTag(text: string): boolean {
  * The text without its say tags, in either spelling; the words between them stay.
  * A tag inside inline code or a fenced block is text about the tag and stays as
  * written, the rule {@link parseSayBlocks} reads by; inside a say block a close
- * is a close wherever it sits, as there.
+ * is a close wherever it sits, as there. A tag cut off at the very end is
+ * dropped, as the voice-bot and the telephony filter drop it.
  */
 export function stripSayTags(text: string): string {
   let out = "";
   let from = 0;
   for (;;) {
     const tag = findOutsideCode(text, SAY_TAGS, from);
-    if (!tag) return out + text.slice(from);
+    if (!tag) return out + trimUnfinishedTag(text, from);
     out += text.slice(from, tag.index);
     from = tag.index + tag.length;
     if (!SAY_OPENS.some((open) => text.startsWith(open, tag.index))) continue;
     const close = findSayMarker(text, SAY_CLOSES, from);
-    if (!close) return out + text.slice(from);
+    if (!close) return out + trimUnfinishedClose(text.slice(from));
     out += text.slice(from, close.index);
     from = close.index + close.length;
   }
 }
 
-/** Where a code span that opened with `ticks` backticks ends, looking from `from`: at the next run of exactly that many, and for an inline span (fewer than three) at the line end too. */
-function endOfCodeSpan(text: string, from: number, ticks: number): number {
+/** The end of the run of the character at `from`. */
+function runEnd(text: string, from: number): number {
+  let end = from;
+  while (text[end] === text[from]) end++;
+  return end;
+}
+
+/**
+ * The code run that starts at `i`: any run of backticks opens a code span, a run
+ * of tildes opens a fence from three (a shorter one is plain text, as `~~` is
+ * strikethrough), the same rule the voice-bot and the telephony filter read.
+ */
+function codeRunAt(text: string, i: number): { char: string; length: number; end: number } | null {
+  const char = text[i];
+  if (char !== "`" && char !== "~") return null;
+  const end = runEnd(text, i);
+  return char === "`" || end - i >= 3 ? { char, length: end - i, end } : null;
+}
+
+/** Where a code span that opened with a run of `length` of `char` ends, looking from `from`: at the next run of exactly that many, and for an inline backtick span (fewer than three) at the line end too. */
+function endOfCodeSpan(text: string, from: number, char: string, length: number): number {
+  const inline = char === "`" && length < 3;
   let i = from;
   while (i < text.length) {
-    if (text[i] === "\n" && ticks < 3) return i + 1;
-    if (text[i] === "`") {
-      let end = i;
-      while (text[end] === "`") end++;
-      if (end - i === ticks) return end;
+    if (text[i] === "\n" && inline) return i + 1;
+    if (text[i] === char) {
+      const end = runEnd(text, i);
+      if (end - i === length) return end;
       i = end;
       continue;
     }
@@ -341,23 +361,42 @@ function endOfCodeSpan(text: string, from: number, ticks: number): number {
   return text.length;
 }
 
+/** A single-spelling tag that ends the text right behind a `[` may be the tail of a double one that was cut off: not a tag, as the voice-bot reads it. */
+function isTailOfCutDouble(text: string, index: number, marker: string): boolean {
+  return (marker === "[e:say]" || marker === "[/e:say]") && index > 0 && text[index - 1] === "[" && index + marker.length === text.length;
+}
+
 /** The first of `markers` at or after `from` that is not inside inline code or a fenced block: such a tag is text about the tag, as the voice-bot and the telephony filter read it. */
 function findOutsideCode(text: string, markers: readonly string[], from: number): { index: number; length: number } | null {
   let i = from;
   while (i < text.length) {
-    if (text[i] === "`") {
-      let end = i;
-      while (text[end] === "`") end++;
-      i = endOfCodeSpan(text, end, end - i);
+    const run = codeRunAt(text, i);
+    if (run) {
+      i = endOfCodeSpan(text, run.end, run.char, run.length);
       continue;
     }
     if (text[i] === "[") {
       const marker = markers.find((candidate) => text.startsWith(candidate, i));
-      if (marker) return { index: i, length: marker.length };
+      if (marker && !isTailOfCutDouble(text, i, marker)) return { index: i, length: marker.length };
     }
     i++;
   }
   return null;
+}
+
+/** Whether `upTo` lies outside every code span or fence that starts at or after `from`. */
+function isOutsideCode(text: string, from: number, upTo: number): boolean {
+  let i = from;
+  while (i < upTo) {
+    const run = codeRunAt(text, i);
+    if (run) {
+      i = endOfCodeSpan(text, run.end, run.char, run.length);
+      if (i > upTo) return false;
+      continue;
+    }
+    i++;
+  }
+  return true;
 }
 
 /** The first say open at or after `from` that is not inside code. */
@@ -369,10 +408,40 @@ function findSayOpen(text: string, from: number): { index: number; length: numbe
 function findSayMarker(text: string, markers: readonly string[], from: number): { index: number; length: number } | null {
   let best: { index: number; length: number } | null = null;
   for (const marker of markers) {
-    const index = text.indexOf(marker, from);
+    let index = text.indexOf(marker, from);
+    // Only the last occurrence can end the text, and then nothing follows it.
+    if (index !== -1 && isTailOfCutDouble(text, index, marker)) index = -1;
     if (index !== -1 && (!best || index < best.index)) best = { index, length: marker.length };
   }
   return best;
+}
+
+/** Where the text ends in a cut-off prefix of one of `markers` (never the whole marker), at or after `from`; -1 when it does not. */
+function cutTagStart(text: string, from: number, markers: readonly string[]): number {
+  let best = -1;
+  for (const marker of markers) {
+    for (let length = Math.min(marker.length - 1, text.length - from); length >= 1; length--) {
+      const start = text.length - length;
+      if (text.startsWith(marker.slice(0, length), start)) {
+        if (best === -1 || start < best) best = start;
+        break;
+      }
+    }
+  }
+  return best;
+}
+
+/** The text from `from` without a say tag cut off at its end, outside code and outside a say block. A lone `[` or `[[` stays: that is a bracket, not yet a tag. */
+function trimUnfinishedTag(text: string, from: number): string {
+  const start = cutTagStart(text, from, SAY_TAGS);
+  if (start === -1 || !text.slice(start).includes("e") || !isOutsideCode(text, from, start)) return text.slice(from);
+  return text.slice(from, start);
+}
+
+/** What a say block says without a close tag cut off at its end: never speech, so never shown as the quote either. */
+function trimUnfinishedClose(spoken: string): string {
+  const start = cutTagStart(spoken, 0, SAY_CLOSES);
+  return start === -1 ? spoken : spoken.slice(0, start);
 }
 
 /** Wrap words that were spoken aloud so they render as the voice quote. */
@@ -395,22 +464,22 @@ export function stripVoiceControlTagsForDisplay(text: string): string {
 }
 
 export function parseSayBlocks(text: string): { parts: SayPart[]; hasSay: boolean } {
-  if (!findSayOpen(text, 0)) return { parts: [{ type: "text", content: text }], hasSay: false };
+  if (!findSayOpen(text, 0)) return { parts: [{ type: "text", content: trimUnfinishedTag(text, 0) }], hasSay: false };
 
   const parts: SayPart[] = [];
   let i = 0;
   while (i < text.length) {
     const open = findSayOpen(text, i);
     if (!open) {
-      if (i < text.length) parts.push({ type: "text", content: text.slice(i) });
+      parts.push({ type: "text", content: trimUnfinishedTag(text, i) });
       break;
     }
     if (open.index > i) parts.push({ type: "text", content: text.slice(i, open.index) });
     const innerStart = open.index + open.length;
     const close = findSayMarker(text, SAY_CLOSES, innerStart);
     if (!close) {
-      // Unclosed: the rest of the message is spoken content.
-      parts.push({ type: "say", content: text.slice(innerStart) });
+      // Unclosed: the rest of the message is spoken content, less a close tag cut off at its end.
+      parts.push({ type: "say", content: trimUnfinishedClose(text.slice(innerStart)) });
       break;
     }
     parts.push({ type: "say", content: text.slice(innerStart, close.index) });
