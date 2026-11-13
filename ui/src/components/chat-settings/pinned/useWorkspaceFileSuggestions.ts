@@ -4,7 +4,9 @@ import type { PinnedPlace } from "./pins-answer";
 
 /** How many files the field offers at once. */
 export const SUGGESTIONS_SHOWN = 8;
-const DEBOUNCE_MS = 200;
+const DEBOUNCE_MS = 250;
+/** The fewest characters of a name searched for: one letter matches nearly every file, and costs a walk of the tree. */
+const MIN_PART = 2;
 
 type FilesRoot = NonNullable<PinnedPlace["filesRoot"]>;
 
@@ -15,11 +17,14 @@ type FilesRoot = NonNullable<PinnedPlace["filesRoot"]>;
  * (runtime/src/workspaces/files.ts `searchWorkspace`).
  */
 export function suggestionQuery(root: FilesRoot, typed: string): { path: string; query: string } | null {
-  const cleaned = typed.trim().replace(/^\.\/+/, "");
+  const cleaned = typed.trim().replace(/^\.\/+/, "").replace(/\/{2,}/g, "/");
   const slash = cleaned.lastIndexOf("/");
-  const folder = slash >= 0 ? cleaned.slice(0, slash).replace(/\/+$/, "") : "";
+  const folder = slash >= 0 ? cleaned.slice(0, slash) : "";
   const part = cleaned.slice(slash + 1);
-  if (!part) return null;
+  if (part.length < MIN_PART) return null;
+  // Only folders below the chat's own: a "." or ".." segment, or an absolute path, is searched for nowhere (the add
+  // refuses such a path anyway, runtime/src/sessions/pinned-files.ts).
+  if (cleaned.startsWith("/") || folder.split("/").some((segment) => segment === "." || segment === "..")) return null;
   return { path: [root.path, folder].filter(Boolean).join("/"), query: `*${part}*` };
 }
 
@@ -33,18 +38,20 @@ export function pathFromRoot(root: FilesRoot, hit: string): string | null {
 /**
  * The chat's workspace files whose names hold what the person typed, through `workspace.files.search` (the Files
  * page's search, scope operator.read), shortest paths first. Nothing is asked while there is no folder to search
- * (the runtime gave none) or nothing typed, and an answer that comes back after the person typed on is dropped.
+ * (the runtime gave none) or too little typed, and an answer that comes back after the person typed on is dropped.
+ * While the answer for what is typed now is on its way, the last answer is offered only where it still holds what
+ * is typed, so a file found for earlier words is never taken for these.
  */
 export function useWorkspaceFileSuggestions(root: FilesRoot | null, typed: string): string[] {
   const gateway = useGateway();
-  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [answer, setAnswer] = useState<{ typed: string; paths: string[] }>({ typed: "", paths: [] });
   const workspaceId = root?.workspaceId ?? null;
   const rootPath = root?.path ?? "";
 
   useEffect(() => {
     const ask = workspaceId ? suggestionQuery({ workspaceId, path: rootPath }, typed) : null;
     if (!workspaceId || !ask) {
-      setSuggestions([]);
+      setAnswer({ typed, paths: [] });
       return;
     }
     let current = true;
@@ -66,9 +73,9 @@ export function useWorkspaceFileSuggestions(root: FilesRoot | null, typed: strin
             })
             .filter((path): path is string => path !== null)
             .sort((a, b) => a.length - b.length || a.localeCompare(b));
-          setSuggestions(paths.slice(0, SUGGESTIONS_SHOWN));
+          setAnswer({ typed, paths: paths.slice(0, SUGGESTIONS_SHOWN) });
         } catch {
-          if (current) setSuggestions([]);
+          if (current) setAnswer({ typed, paths: [] });
         }
       })();
     }, DEBOUNCE_MS);
@@ -78,5 +85,7 @@ export function useWorkspaceFileSuggestions(root: FilesRoot | null, typed: strin
     };
   }, [gateway, workspaceId, rootPath, typed]);
 
-  return suggestions;
+  if (answer.typed === typed) return answer.paths;
+  const words = typed.trim().toLowerCase();
+  return words ? answer.paths.filter((path) => path.toLowerCase().includes(words)) : [];
 }

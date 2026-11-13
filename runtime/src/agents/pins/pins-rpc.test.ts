@@ -112,6 +112,15 @@ describe("pins.add, pins.list and pins.remove", () => {
     expect(removed.result?.note).toContain("what that session has already read of it stays in its context");
   });
 
+  it("the operator's refusal past the size limit advises in its own words, without the tool's syntax", async () => {
+    // A file just past the 150 KB a session may hold, in the session's workspace.
+    fs.writeFileSync(path.join(tempRoot, "workspace", "big.md"), "x".repeat(151 * 1024));
+    const refused = await call(M.add, { sessionKey: WORKER, kind: "file", value: "big.md" });
+    expect(refused.result).toMatchObject({ ok: false, code: "refused" });
+    expect(refused.result?.message).toContain("add one short index file that names the others for the agent to read");
+    expect(refused.result?.message).not.toMatch(/\bpins?\b|action=/i);
+  });
+
   it("a refusal is an answer with its message", async () => {
     const refused = await call(M.add, { sessionKey: WORKER, kind: "file", value: "../outside.md" });
     expect(refused.result).toMatchObject({ ok: false, code: "refused" });
@@ -143,7 +152,7 @@ describe("what pins.list adds for the operator's surface", () => {
       ok: true,
       pins: [],
       totalBytes: 0,
-      limits: { pins: 20, bytes: 150 * 1024, warningBytes: 64 * 1024 },
+      limits: { pins: 20, bytes: 150 * 1024, warningBytes: 64 * 1024, textBytes: 64 * 1024 },
       filesRoot: { workspaceId: "ws-writer", path: "teams/writer" },
     });
     expect(listed.result).not.toHaveProperty("refused");

@@ -150,6 +150,14 @@ function largestThree(sizes: ReadonlyArray<{ label: string; bytes: number }>): s
 }
 
 /**
+ * Whom a refusal advises: an agent pinning with the `pins` tool, a creator at
+ * `teammate` start (there is no session yet to remove a pin from), or the
+ * operator in the chat settings modal's Pinned items tab, which has no tool
+ * syntax and never uses the bare word "pin" (that pins a chat to the sidebar).
+ */
+export type PinsAdvice = "agent" | "start" | "operator";
+
+/**
  * What an add may do, judged on the session's files, texts and skills as
  * they would stand after it, one size each: refused past `MAX_PINS` of them
  * or past `PINS_REFUSE_BYTES`, warned past `PINS_WARNING_BYTES`. Judged only
@@ -158,11 +166,14 @@ function largestThree(sizes: ReadonlyArray<{ label: string; bytes: number }>): s
  */
 export function pinsSizeVerdict(
   sizes: ReadonlyArray<{ label: string; bytes: number }>,
-  /** At `teammate` start there is no session yet to remove a pin from. */
-  atStart = false,
+  advise: PinsAdvice = "agent",
 ): { ok: true; total: number; warning?: string } | { ok: false; message: string } {
   if (sizes.length > MAX_PINS) {
-    const advice = atStart ? "Pin fewer." : "Remove one first (pins action=remove with its id from action=list).";
+    const advice = {
+      agent: "Remove one first (pins action=remove with its id from action=list).",
+      start: "Pin fewer.",
+      operator: "Remove one first.",
+    }[advise];
     return {
       ok: false,
       message: `A session holds at most ${MAX_PINS} pinned files, texts and skills together. ${advice}`,
@@ -170,12 +181,16 @@ export function pinsSizeVerdict(
   }
   const total = sizes.reduce((sum, size) => sum + size.bytes, 0);
   if (total > PINS_REFUSE_BYTES) {
-    const advice = atStart ? "Pin fewer or shorter files, texts and skills" : "Shorten or remove one first";
+    const advice = {
+      agent: "Shorten or remove one first, or pin one short index file that names the others to read when needed.",
+      start: "Pin fewer or shorter files, texts and skills, or pin one short index file that names the others to read when needed.",
+      operator: "Shorten or remove one first, or add one short index file that names the others for the agent to read when needed.",
+    }[advise];
     return {
       ok: false,
       message:
         `This would take the pinned files, texts and skills to ${kilobytes(total, true)}, past the ${kilobytes(PINS_REFUSE_BYTES)} a session may hold. ` +
-        `The largest: ${largestThree(sizes)}. ${advice}, or pin one short index file that names the others to read when needed.`,
+        `The largest: ${largestThree(sizes)}. ${advice}`,
     };
   }
   if (total <= PINS_WARNING_BYTES) {

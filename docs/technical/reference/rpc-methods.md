@@ -666,7 +666,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | Method | Scope | Role | Registered by | Description |
 |---|---|---|---|---|
 | `pins.add` | `operator.admin` |  | `agents/pins/pins-rpc.ts` | Pins a file, text, skill or tool to a named session, recorded as the operator's. |
-| `pins.list` | `operator.read` |  | `agents/pins/pins-rpc.ts` | A session's pins, with who pinned each and when. |
+| `pins.list` | `operator.read` |  | `agents/pins/pins-rpc.ts` | A session's pins, with who pinned each and when, the limits an add is judged against, why files or texts cannot reach the session, and the workspace folder a pinned path is relative to (for the chat settings modal's Pinned items tab). |
 | `pins.remove` | `operator.admin` |  | `agents/pins/pins-rpc.ts` | Removes one of a session's pins by id. |
 
 ## `platform`

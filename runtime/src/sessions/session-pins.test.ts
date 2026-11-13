@@ -76,7 +76,7 @@ describe("the size check when a pin is added", () => {
     );
     const atStart = pinsSizeVerdict(
       Array.from({ length: MAX_PINS + 1 }, () => one),
-      true,
+      "start",
     );
     expect(!atStart.ok && atStart.message).toContain("Pin fewer.");
   });
@@ -121,7 +121,7 @@ describe("the size check when a pin is added", () => {
   });
 
   it("at a start, where there is no session yet, it says to pin fewer or shorter files", () => {
-    const refused = pinsSizeVerdict([{ label: "a.md", bytes: 151 * 1024 }], true);
+    const refused = pinsSizeVerdict([{ label: "a.md", bytes: 151 * 1024 }], "start");
     expect(!refused.ok && refused.message).toContain(
       "Pin fewer or shorter files, texts and skills, or pin one short index file",
     );
@@ -149,5 +149,24 @@ describe("a text pin at the boundary", () => {
     ["not text", 42],
   ])("refuses %s", (_case, value) => {
     expect(readTextPin(value).ok).toBe(false);
+  });
+});
+
+// The chat settings modal's Pinned items tab shows a refusal to the operator in the runtime's words: no tool syntax,
+// and never the bare word that pins a chat to the sidebar (session-compaction-strategies section 08).
+describe("the size check's advice to the operator", () => {
+  it("says what to do without the pins tool's syntax or the bare word pin", () => {
+    const one = { label: "skill tiny", bytes: 1 };
+    const tooMany = pinsSizeVerdict(Array.from({ length: MAX_PINS + 1 }, () => one), "operator");
+    expect(!tooMany.ok && tooMany.message).toBe(
+      `A session holds at most ${MAX_PINS} pinned files, texts and skills together. Remove one first.`,
+    );
+    const tooBig = pinsSizeVerdict([{ label: "a.md", bytes: 151 * 1024 }], "operator");
+    expect(!tooBig.ok && tooBig.message).toBe(
+      "This would take the pinned files, texts and skills to 151 KB, past the 150 KB a session may hold. The largest: a.md (151 KB). Shorten or remove one first, or add one short index file that names the others for the agent to read when needed.",
+    );
+    for (const verdict of [tooMany, tooBig]) {
+      expect(!verdict.ok && verdict.message).not.toMatch(/\bpins?\b|action=/i);
+    }
   });
 });

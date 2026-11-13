@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { FileText } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -8,7 +8,8 @@ import { useWorkspaceFileSuggestions } from "./useWorkspaceFileSuggestions";
 /**
  * A file's path in the chat's workspace: typed whole, or picked from the workspace's files whose names hold what is
  * typed (a combobox, ARIA's editable pattern with a list). The arrow keys move through the files and Enter takes one;
- * Enter with none chosen adds what is typed, so a path the search does not reach can still be given. The list sits
+ * Enter with none chosen adds what is typed, so a path the search does not reach can still be given. Escape closes
+ * the list and leaves the dialog open; with no list, Escape is the dialog's. The list sits
  * in the flow under the field, so nothing in the tab's scroller clips it. With no folder to search, it is a plain
  * path field.
  */
@@ -44,7 +45,24 @@ export function PinnedFileField({
     setActive(-1);
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  // The dialog closes on Escape from a capture listener on the document (Radix's DismissableLayer), which runs before
+  // the field's own handler. The window's capture runs before it, and the layer leaves a handled Escape alone
+  // (`defaultPrevented`), so while the list is open Escape closes only the list.
+  useEffect(() => {
+    if (!open) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setTaken(value);
+      setActive(-1);
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, [open, value]);
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    // A key that confirms an input method's composition is not the person's Enter.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       if (!open) return;
       event.preventDefault();

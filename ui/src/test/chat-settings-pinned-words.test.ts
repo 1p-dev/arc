@@ -18,7 +18,7 @@ describe("reading pins.list", () => {
         { id: "tool:x", kind: "tool", value: "x", pinnedBy: "loaded", pinnedAt: null },
       ],
       totalBytes: 10,
-      limits: { pins: 20, bytes: 153_600, warningBytes: 65_536 },
+      limits: { pins: 20, bytes: 153_600, warningBytes: 65_536, textBytes: 65_536 },
       filesRoot: { workspaceId: "ws-1", path: "/teams/writer/" },
     });
     expect(answer).toEqual({
@@ -29,7 +29,7 @@ describe("reading pins.list", () => {
           { id: "tool:x", kind: "tool", value: "x", bytes: null, unreadable: null, pinnedBy: { by: "loaded" }, pinnedAt: null },
         ],
         totalBytes: 10,
-        limits: { pins: 20, bytes: 153_600, warningBytes: 65_536 },
+        limits: { pins: 20, bytes: 153_600, warningBytes: 65_536, textBytes: 65_536 },
         refused: null,
         filesRefused: null,
         filesRoot: { workspaceId: "ws-1", path: "teams/writer" },
@@ -68,12 +68,11 @@ describe("reading pins.list", () => {
 });
 
 describe("reading pins.add and pins.remove", () => {
-  it("gives the items as they now stand, whether it was there already, and the runtime's warning", () => {
-    expect(readPinsChangeAnswer({ ok: true, alreadyPinned: true, warning: "past 64 KB", pins: [], totalBytes: 0, note: "" })).toEqual({
+  it("gives the items as they now stand and whether it was there already, never the runtime's words for an agent", () => {
+    expect(readPinsChangeAnswer({ ok: true, alreadyPinned: true, warning: "pin one short index file", pins: [], totalBytes: 0, note: "" })).toEqual({
       ok: true,
       state: { items: [], totalBytes: 0 },
       alreadyPinned: true,
-      warning: "past 64 KB",
     });
     expect(readPinsChangeAnswer({ ok: false, code: "refused", message: "No." })).toEqual({ ok: false, code: "refused", message: "No." });
     expect(readPinsChangeAnswer({ ok: false })).toEqual({ ok: false, code: "refused", message: "The change was refused." });
@@ -90,9 +89,18 @@ describe("what the picker asks the workspace", () => {
     expect(suggestionQuery({ workspaceId: "ws-1", path: "" }, "notes/br")).toEqual({ path: "notes", query: "*br*" });
   });
 
-  it("asks nothing for nothing typed, or a folder with no name after it", () => {
+  it("asks nothing for under two characters of a name, or a folder with no name after it", () => {
     expect(suggestionQuery(root, "")).toBeNull();
+    expect(suggestionQuery(root, "b")).toBeNull();
     expect(suggestionQuery(root, "notes/")).toBeNull();
+    expect(suggestionQuery(root, "notes/b")).toBeNull();
+  });
+
+  it("never searches above the chat's folder or from the root", () => {
+    expect(suggestionQuery(root, "../secrets")).toBeNull();
+    expect(suggestionQuery(root, "notes/../../secrets")).toBeNull();
+    expect(suggestionQuery(root, "notes/./brief")).toBeNull();
+    expect(suggestionQuery(root, "/etc/passwd")).toBeNull();
   });
 
   it("offers a hit as a path from the chat's folder, and nothing outside it", () => {

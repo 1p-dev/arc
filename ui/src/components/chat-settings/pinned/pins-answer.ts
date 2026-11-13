@@ -25,7 +25,8 @@ export type PinnedItem = {
 /** The items in the order the runtime gives them (files and texts in the order the model reads them, then skills and tools), and what the files, texts and skills come to. */
 export type PinnedState = { items: PinnedItem[]; totalBytes: number };
 
-export type PinnedLimits = { pins: number; bytes: number; warningBytes: number };
+/** Files, texts and skills together: how many, the size refused past and warned past; and the most one text may be. */
+export type PinnedLimits = { pins: number; bytes: number; warningBytes: number; textBytes: number };
 
 /** What `pins.list` adds for the operator: the limits and where files and texts can come from. */
 export type PinnedPlace = {
@@ -45,10 +46,8 @@ export type PinsRefusal = { ok: false; code: string; message: string };
 
 export type PinsListAnswer = { ok: true; list: PinnedList } | PinsRefusal;
 
-/** What adding or removing answered: the items as they now stand, and what to tell the person. */
-export type PinsChangeAnswer =
-  | { ok: true; state: PinnedState; alreadyPinned: boolean; warning: string | null }
-  | PinsRefusal;
+/** What adding or removing answered: the items as they now stand, and whether the item was there already. */
+export type PinsChangeAnswer = { ok: true; state: PinnedState; alreadyPinned: boolean } | PinsRefusal;
 
 type Raw = Record<string, unknown>;
 
@@ -106,7 +105,10 @@ function readLimits(raw: unknown): PinnedLimits | null {
   const pins = count(raw.pins);
   const bytes = count(raw.bytes);
   const warningBytes = count(raw.warningBytes);
-  return pins !== null && bytes !== null && warningBytes !== null ? { pins, bytes, warningBytes } : null;
+  const textBytes = count(raw.textBytes);
+  return pins !== null && bytes !== null && warningBytes !== null && textBytes !== null
+    ? { pins, bytes, warningBytes, textBytes }
+    : null;
 }
 
 function readFilesRoot(raw: unknown): PinnedPlace["filesRoot"] {
@@ -140,5 +142,6 @@ export function readPinsChangeAnswer(payload: unknown): PinsChangeAnswer | null 
   if (refusal) return refusal;
   const state = payload.ok === true ? readState(payload) : null;
   if (!state) return null;
-  return { ok: true, state, alreadyPinned: payload.alreadyPinned === true, warning: text(payload.warning) };
+  // The runtime's warning past 64 KB is worded for an agent; the tab words its own from the total and the limits.
+  return { ok: true, state, alreadyPinned: payload.alreadyPinned === true };
 }

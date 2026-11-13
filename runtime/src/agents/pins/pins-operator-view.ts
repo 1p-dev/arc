@@ -15,13 +15,16 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { MAX_PINS } from "../../sessions/pinned-files.js";
 import { resolvePinnedFilesRoot } from "../../sessions/pinned-files-root.js";
 import { pinnedFilesRootRefusal } from "../../sessions/session-hand-over.js";
-import { PINS_REFUSE_BYTES, PINS_WARNING_BYTES } from "../../sessions/session-pins.js";
+import { MAX_PIN_TEXT_BYTES, PINS_REFUSE_BYTES, PINS_WARNING_BYTES } from "../../sessions/session-pins.js";
 import { resolveWorkspaceFolder } from "../session-project-workspace.js";
 import { deliveryRefusal } from "./pins-files.js";
 
 export type PinsOperatorView = {
-  /** Files, texts and skills together: how many, the size past which an add is refused, and past which it is warned. */
-  limits: { pins: number; bytes: number; warningBytes: number };
+  /**
+   * Files, texts and skills together: how many, the size past which an add is refused, and past which it is warned;
+   * and the most one text may be, which the tab checks before it sends one.
+   */
+  limits: { pins: number; bytes: number; warningBytes: number; textBytes: number };
   /** Why no file or text can reach this session (a coding harness, a CLI-backed model), when none can. */
   refused?: string;
   /** Why no file can be pinned here (a sandbox, no workspace), when texts still can. */
@@ -34,6 +37,7 @@ export const PINS_LIMITS: PinsOperatorView["limits"] = {
   pins: MAX_PINS,
   bytes: PINS_REFUSE_BYTES,
   warningBytes: PINS_WARNING_BYTES,
+  textBytes: MAX_PIN_TEXT_BYTES,
 };
 
 /** The limits, and where files and texts can come from, for the session `entry` is. */

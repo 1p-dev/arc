@@ -211,7 +211,9 @@ async function addCounted(
   }
   const held = entry.loadedSkills ?? [];
   const fresh = [...weighed.fresh, ...skills.filter((skill) => !held.includes(skill.name)).map((skill) => skill.size)];
-  const verdict = fresh.length > 0 ? pinsSizeVerdict([...(await heldSizes(ctx, entry)), ...fresh], atStart) : undefined;
+  // The operator adds through the gateway (the Pinned items tab), and is advised in its own words.
+  const advise = atStart ? "start" : "operator" in ctx.pinnedBy ? "operator" : "agent";
+  const verdict = fresh.length > 0 ? pinsSizeVerdict([...(await heldSizes(ctx, entry)), ...fresh], advise) : undefined;
   if (verdict && !verdict.ok) {
     return verdict;
   }

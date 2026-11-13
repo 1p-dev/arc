@@ -2,8 +2,8 @@
  * The chat settings modal's Pinned items tab in a real browser (operator, 2026-11-13: "where is the pins management
  * list?"): the chat's pinned files and texts in the order the model reads them, with each one's size and the total,
  * then its skills and tools; a file picked from the chat's workspace is added and removed again; a path the runtime
- * refuses is said in its words; a text is added; a read-only chat sees the list and changes nothing; on a 390px phone
- * nothing runs past the sheet.
+ * refuses is said in its words; Escape closes the file list and not the dialog; a text is added; past 64 KB the tab
+ * says so; a read-only chat sees the list and changes nothing; on a 390px phone nothing runs past the sheet.
  *
  * Gateway-agnostic: the page is the chat settings gallery (ui/dev-cards/gallery-chat-settings.tsx) opened on the tab
  * (`?settings=pinned-items`), whose pins stand-in (gallery-chat-settings-pins.ts) answers `pins.*` and
@@ -75,6 +75,27 @@ test("a path outside the workspace is refused in the runtime's words, and what w
   expect(await rowIds(section(dialog, "Files and texts"))).toHaveLength(3);
 });
 
+test("Escape closes the list of files and leaves the dialog open; with no list, Escape closes the dialog", async ({ page }) => {
+  const dialog = await openTab(page);
+  const field = dialog.getByRole("combobox", { name: "File path" });
+  await field.click();
+  await field.fill("time");
+  await expect(dialog.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(field).toHaveValue("time");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
+test("past 64 KB the total turns to the warning's tone and the tab says why it matters", async ({ page }) => {
+  const dialog = await openTab(page, { pins: "heavy" });
+  await expect(dialog.locator("[data-pinned-total]")).toHaveAttribute("data-past-warning", "true");
+  await expect(dialog.locator("[data-pinned-total]")).toHaveText("Total 69.2 KB of 150 KB");
+  await expect(dialog.locator("[data-pinned-warning]")).toContainText("past 64 KB. All of it is given to the model again after every compaction");
+});
+
 test("adds a text", async ({ page }) => {
   const dialog = await openTab(page, { pins: "empty" });
   await expect(dialog.getByText(/Nothing is pinned to this chat yet/)).toBeVisible();
@@ -99,7 +120,7 @@ test.describe("on a 390px phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test("nothing runs past the sheet, and a long path wraps inside its row", async ({ page }) => {
-    const dialog = await openTab(page);
+    const dialog = await openTab(page, { pins: "heavy" });
     const panel = dialog.getByRole("tabpanel");
     const overflow = await panel.evaluate((node) => node.scrollWidth - node.clientWidth);
     expect(overflow, "the tab scrolls only down").toBeLessThanOrEqual(0);
@@ -108,7 +129,10 @@ test.describe("on a 390px phone", () => {
       const box = await row.boundingBox();
       expect(box && sheet && box.x + box.width <= sheet.x + sheet.width + 0.5, "the row fits the sheet").toBe(true);
     }
-    // The remove button keeps a finger's reach of about 44px on a touch screen.
+    const long = dialog.locator('[data-pinned-item="file:77aa0b19"]');
+    expect((await long.boundingBox())?.height ?? 0, "the long path wraps onto more lines").toBeGreaterThan(60);
+    // The remove button keeps a finger's reach of about 44px on a touch screen, which the emulation must give.
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "the phone has a coarse pointer").toBe(true);
     const reach = await dialog
       .getByRole("button", { name: "Remove arc/DIRECTIVE.md" })
       .evaluate((button) => button.querySelector("span[aria-hidden]")?.getBoundingClientRect().height ?? 0);

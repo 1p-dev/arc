@@ -21,6 +21,7 @@ import { CHAT_SETTINGS_TABS } from "@/components/chat-settings/tabs";
 type Row = { id: string; kind: string; value: string; bytes?: number; pinnedBy: unknown; pinnedAt: string | null; unreadable?: string };
 
 const HOUR = 3_600_000;
+const LIMITS = { pins: 20, bytes: 150 * 1024, warningBytes: 64 * 1024, textBytes: 64 * 1024 };
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
 
 let rows: Row[];
@@ -41,7 +42,7 @@ beforeEach(() => {
     { id: "tool:web_fetch", kind: "tool", value: "web_fetch", pinnedBy: "loaded", pinnedAt: null },
   ];
   place = {
-    limits: { pins: 20, bytes: 150 * 1024, warningBytes: 64 * 1024 },
+    limits: LIMITS,
     filesRoot: { workspaceId: "ws-1", path: "teams/writer" },
   };
   listAnswer = null;
@@ -227,20 +228,38 @@ describe("adding", () => {
     expect(rowValues("Files and texts")).toHaveLength(3);
   });
 
-  it("adds a text, and shows the warning the runtime gives past 64 KB", async () => {
+  it("adds a text, and past 64 KB says so in its own words, not the runtime's words for an agent", async () => {
     await renderTab();
+    expect(document.querySelector("[data-pinned-warning]")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Text" }));
     const box = screen.getByRole("textbox", { name: "Text" });
     fireEvent.change(box, { target: { value: "Keep the kiln log in metric." } });
     addAnswer = (params) => {
-      rows = [...rows.slice(0, 3), { id: "text:new", kind: "text", value: params.value as string, bytes: 28, pinnedBy: "you", pinnedAt: new Date().toISOString() }, ...rows.slice(3)];
-      return { ok: true, note: "", warning: "The pinned files, texts and skills come to 70 KB, past 64 KB.", ...state() };
+      // As if the total now came to 69.8 KB: the tab reads that from the total, whatever warning the runtime words.
+      rows = [...rows.slice(0, 3), { id: "text:new", kind: "text", value: params.value as string, bytes: 61_700, pinnedBy: "you", pinnedAt: new Date().toISOString() }, ...rows.slice(3)];
+      return { ok: true, note: "", warning: "Reorganize them if you can: pin one short index file.", ...state() };
     };
     fireEvent.click(screen.getByRole("button", { name: "Add text" }));
     await waitFor(() => expect(rowValues("Files and texts")).toContain("text:new"));
     expect(calls.find((call) => call.method === "pins.add")?.params).toEqual({ sessionKey: KEY, kind: "text", value: "Keep the kiln log in metric." });
-    expect(document.querySelector("[data-pinned-warning]")).toHaveTextContent("past 64 KB");
+    const warning = document.querySelector("[data-pinned-warning]");
+    expect(warning).toHaveTextContent(
+      "These come to 69.8 KB, past 64 KB. All of it is given to the model again after every compaction, so it takes that much room in every context window. Shorten, merge or remove some if you can.",
+    );
+    expect(warning?.textContent).not.toMatch(/\bpin\b/i);
+    expect(document.querySelector("[data-pinned-total]")).toHaveAttribute("data-past-warning", "true");
     expect(box).toHaveValue("");
+  });
+
+  it("a text longer than one may be is caught before it is sent", async () => {
+    place = { ...place, limits: { ...LIMITS, textBytes: 2048 } };
+    await renderTab();
+    fireEvent.click(screen.getByRole("radio", { name: "Text" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "é".repeat(1100) } });
+    expect(document.querySelector("[data-pinned-hint]")).toHaveTextContent("A text is at most 2 KB. For anything longer, add a file.");
+    fireEvent.click(screen.getByRole("button", { name: "Add text" }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(calls.some((call) => call.method === "pins.add")).toBe(false);
   });
 
   it("says when the item was already there", async () => {
@@ -268,12 +287,33 @@ describe("adding", () => {
     expect(within(add).queryByRole("button")).toBeNull();
   });
 
-  it("a chat holding as many files, texts and skills as it may says so in place of the form", async () => {
+  it("a chat holding as many files, texts and skills as it may says so, and its Add does nothing", async () => {
     // Four counted here (the tool never counts), against a limit of four.
-    place = { ...place, limits: { pins: 4, bytes: 150 * 1024, warningBytes: 64 * 1024 } };
+    place = { ...place, limits: { ...LIMITS, pins: 4 } };
     await renderTab();
-    expect(screen.getByText(/This chat holds the most it can: 4 files, texts and skills together\./)).toBeInTheDocument();
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(document.querySelector("[data-pinned-hint]")).toHaveTextContent(
+      "This chat holds the most it can: 4 files, texts and skills together. Remove one to add another.",
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "File path" }), { target: { value: "docs/glossary.md" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add file" }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(calls.some((call) => call.method === "pins.add")).toBe(false);
+  });
+
+  it("Escape closes the list of files and keeps what was typed", async () => {
+    await renderTab();
+    const field = screen.getByRole("combobox", { name: "File path" });
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "notes/sty" } });
+    await screen.findByRole("listbox");
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => {
+      field.dispatchEvent(escape);
+    });
+    // Handled before the dialog's own listener, which leaves a handled Escape alone.
+    expect(escape.defaultPrevented).toBe(true);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(field).toHaveValue("notes/sty");
   });
 
   it("with no workspace folder to search, the field takes a typed path and asks nothing", async () => {
@@ -307,6 +347,30 @@ describe("removing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove web_fetch" }));
     await waitFor(() => expect(rowValues("Skills and tools")).toEqual(["skill:writing-style"]));
     expect(document.querySelector("[data-pinned-status]")?.textContent).toMatch(/^Removed web_fetch\. The agent's next turn no longer has it\./);
+  });
+
+  it("a remove the runtime refuses says so in the tab's words and reads the list again", async () => {
+    await renderTab();
+    // The agent removed it a moment ago: the runtime's refusal names its tool, which the tab does not show.
+    fake.gateway.request.mockImplementationOnce(async (method: string, params: Record<string, unknown>) => {
+      calls.push({ method, params });
+      rows = rows.filter((row) => row.id !== "file:aaaa0001");
+      return { ok: true, payload: { ok: false, code: "refused", message: 'No pin on this session has the id "file:aaaa0001". List them with pins(action=list).' } };
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remove arc/DIRECTIVE.md" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("It could not be removed: it may have gone already. The list has been read again.");
+    await waitFor(() => expect(rowValues("Files and texts")).toEqual(["text:aaaa0002", "file:aaaa0003"]));
+    expect(calls.filter((call) => call.method === "pins.list")).toHaveLength(2);
+  });
+
+  it("removing the last file or text puts the keyboard on the field that adds one", async () => {
+    rows = rows.filter((row) => row.id === "file:aaaa0001");
+    await renderTab();
+    const button = screen.getByRole("button", { name: "Remove arc/DIRECTIVE.md" });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(rowValues("Files and texts")).toEqual([]));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "File path" })));
   });
 
   it("a remove that fails says why and leaves the list as it was", async () => {

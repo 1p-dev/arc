@@ -13,13 +13,13 @@ export type PinnedLoad =
 /**
  * A chat's pinned items for the tab: the one read (`pins.list`) when the tab opens, and adds and removes through
  * `pins.add` and `pins.remove`. Each change answers with the items as they now stand, which replace the list, so
- * what shows is what the runtime holds. One change at a time: the controls wait while one is in flight.
+ * what shows is what the runtime holds; a refused change reads the list again, since the agent may have changed it.
+ * One change at a time: the controls wait while one is in flight.
  */
 export function usePinnedItems(sessionKey: string) {
   const gateway = useGateway();
   const [load, setLoad] = useState<PinnedLoad>({ status: "loading" });
   const [busy, setBusy] = useState(false);
-  const [warning, setWarning] = useState<string | null>(null);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -35,7 +35,8 @@ export function usePinnedItems(sessionKey: string) {
       if (!alive.current) return;
       setLoad(answer.ok ? { status: "ready", list: answer.list } : { status: "unavailable" });
     } catch {
-      if (alive.current) setLoad({ status: "failed" });
+      // A list already on screen stays when a read again fails; only a first read that fails says so.
+      if (alive.current) setLoad((current) => (current.status === "ready" ? current : { status: "failed" }));
     }
   }, [gateway, sessionKey]);
 
@@ -53,18 +54,21 @@ export function usePinnedItems(sessionKey: string) {
       setBusy(true);
       try {
         const answer = await run();
-        if (alive.current && answer.ok) {
+        if (!alive.current) return answer;
+        if (answer.ok) {
           setLoad((current) =>
             current.status === "ready" ? { status: "ready", list: { ...current.list, ...answer.state } } : current,
           );
-          setWarning(answer.warning);
+        } else {
+          // The list may have changed under the tab (the agent removed the item, say): read it again, quietly.
+          void read();
         }
         return answer;
       } finally {
         if (alive.current) setBusy(false);
       }
     },
-    [],
+    [read],
   );
 
   const add = useCallback(
@@ -77,5 +81,5 @@ export function usePinnedItems(sessionKey: string) {
     [apply, gateway, sessionKey],
   );
 
-  return { load, busy, warning, retry, add, remove };
+  return { load, busy, retry, add, remove };
 }

@@ -65,6 +65,22 @@ export const KIND_LABEL: Record<PinnedItem["kind"], string> = {
   tool: "Tool",
 };
 
+/** What the tab says while the files, texts and skills come to more than the warning size (operator, 2026-11-10). */
+export function heavyText(totalBytes: number, warningBytes: number): string {
+  return (
+    `These come to ${sizeText(totalBytes)}, past ${limitText(warningBytes)}. All of it is given to the model again ` +
+    "after every compaction, so it takes that much room in every context window. Shorten, merge or remove some if you can."
+  );
+}
+
+/** What the tab says when a remove was refused: the item has most likely gone already, and the list is read again. */
+export const REMOVE_REFUSED = "It could not be removed: it may have gone already. The list has been read again.";
+
+/** What the tab says when a text is longer than one may be. */
+export function textTooLongText(textBytes: number): string {
+  return `A text is at most ${limitText(textBytes)}. For anything longer, add a file.`;
+}
+
 /** What the tab says after an add. */
 export function addedStatus(kind: "file" | "text", alreadyPinned: boolean): string {
   if (alreadyPinned) return kind === "file" ? "That file is already in the list." : "That text is already in the list.";

@@ -11,7 +11,7 @@
  * - `empty`: nothing pinned yet.
  * - `sandbox`: files cannot be added (the chat runs in a sandbox); texts still can.
  * - `harness`: neither files nor texts can reach the chat (a coding harness).
- * - `heavy`: past the 64 KB warning.
+ * - `heavy`: past the 64 KB warning, with a file whose path is longer than a phone's row.
  */
 import type { GatewayClient } from "../src/gateway/client";
 import type { ResponseFrame } from "../src/gateway/types";
@@ -21,7 +21,7 @@ export type PinsScenario = "default" | "empty" | "sandbox" | "harness" | "heavy"
 type By = "you" | "loaded" | { sessionKey: string; label?: string };
 type Item = { id: string; kind: "file" | "text" | "skill" | "tool"; value: string; bytes?: number; by: By; at: number | null };
 
-const LIMITS = { pins: 20, bytes: 150 * 1024, warningBytes: 64 * 1024 };
+const LIMITS = { pins: 20, bytes: 150 * 1024, warningBytes: 64 * 1024, textBytes: 64 * 1024 };
 const WORKSPACE_ID = "ws-gallery";
 const HOUR = 3_600_000;
 
@@ -35,7 +35,7 @@ const FILES: Record<string, number> = {
   "notes/timetable-2026.md": 3_276,
   "notes/archive/timetable-2025.md": 3_010,
   "docs/glossary.md": 2_744,
-  "docs/kiln-firing-log.csv": 48_200,
+  "docs/kilns/firing-logs/2026/autumn-firing-log-with-every-temperature-reading-from-the-big-kiln-and-the-small-one.csv": 61_000,
 };
 
 function initial(sessionKey: string, scenario: PinsScenario): Item[] {
@@ -61,7 +61,7 @@ function initial(sessionKey: string, scenario: PinsScenario): Item[] {
     { id: "tool:web_fetch", kind: "tool", value: "web_fetch", by: "loaded", at: null },
   ];
   if (scenario === "heavy") {
-    items.splice(3, 0, { id: "file:77aa0b19", kind: "file", value: "docs/kiln-firing-log.csv", by: "you", at: now - 2 * HOUR });
+    items.splice(3, 0, { id: "file:77aa0b19", kind: "file", value: "docs/kilns/firing-logs/2026/autumn-firing-log-with-every-temperature-reading-from-the-big-kiln-and-the-small-one.csv", by: "you", at: now - 2 * HOUR });
   }
   return items;
 }
