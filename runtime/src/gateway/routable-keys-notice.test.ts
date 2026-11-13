@@ -98,7 +98,7 @@ describe("the routable-keys notice", () => {
     const prompt = routableKeysPrompt([WORK], GRANT);
     expect(prompt).toContain("action=set_place");
     expect(prompt).toContain("profileId anthropic:work");
-    expect(prompt).toContain("grant: grant-token-0123456789");
+    expect(prompt).toContain(`grant: ${GRANT}`);
     expect(routableKeysMessage([WORK, OPENAI])).toContain("Anthropic (work) and OpenAI bill per token");
   });
 
