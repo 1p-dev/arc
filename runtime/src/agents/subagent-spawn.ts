@@ -20,7 +20,14 @@ import {
   runtimeNoticeInputProvenance,
   stampInputProvenanceOrigin,
 } from "../sessions/input-provenance.js";
-import { originStamp, originToRecord, type TurnOrigin } from "../sessions/message-origin.js";
+import {
+  type MessageOrigin,
+  moreOutsideOrigin,
+  narrowStatedOrigin,
+  originStamp,
+  originToRecord,
+  type TurnOrigin,
+} from "../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { noticeOriginForSession } from "../sessions/session-origin.js";
@@ -428,6 +435,15 @@ async function ensureThreadBindingForSubagentSpawn(params: {
   }
 }
 
+/** A helper's first task carries the spawning turn's origin; one its provenance already states is narrowed by it. */
+function firstTaskProvenance(provenance: InputProvenance, spawning: MessageOrigin | undefined): InputProvenance {
+  if (provenance.origin === undefined) {
+    return stampInputProvenanceOrigin(provenance, spawning);
+  }
+  const { origin: stated, ...rest } = provenance;
+  return { ...rest, ...originStamp(moreOutsideOrigin(stated, spawning)) };
+}
+
 export async function spawnSubagentDirect(
   params: SpawnSubagentParams,
   ctx: SpawnSubagentContext,
@@ -528,12 +544,18 @@ export async function spawnSubagentDirect(
   // started with it, and its first task and its announce back carry it.
   // A spawn made outside a known turn carries the requesting session's own
   // origin, as a runtime notice does.
+  // An origin the caller states is narrowed by the one its run holds: it
+  // may narrow it, never widen it.
   const spawningRunId = ctx.operatorDeviceTurn?.runId ?? ctx.compactionTurn?.runId ?? undefined;
-  const spawningTurnOrigin: TurnOrigin =
-    ctx.operatorDeviceTurn?.origin ??
-    (spawningRunId
-      ? readRunTurnOrigin(spawningRunId)
-      : { ...originStamp(noticeOriginForSession(requesterInternalKey)), passedOn: true });
+  const heldSpawningOrigin: TurnOrigin = spawningRunId
+    ? readRunTurnOrigin(spawningRunId)
+    : { ...originStamp(noticeOriginForSession(requesterInternalKey)), passedOn: true };
+  const statedSpawningOrigin = ctx.operatorDeviceTurn?.origin;
+  const spawningTurnOrigin: TurnOrigin = !statedSpawningOrigin
+    ? heldSpawningOrigin
+    : spawningRunId
+      ? narrowStatedOrigin(statedSpawningOrigin, heldSpawningOrigin)
+      : statedSpawningOrigin;
   // What the child costs is decided only by a turn from inside this
   // installation, by the `compaction` tool's rule; refused before anything
   // exists.
@@ -1108,7 +1130,8 @@ export async function spawnSubagentDirect(
         // command, a plugin) used to leave it undeclared, and the helper's
         // chat was then recorded as one a person had written in.
         // It carries the spawning turn's origin.
-        inputProvenance: stampInputProvenanceOrigin(
+        // An origin the caller's provenance states is narrowed by it, never widened.
+        inputProvenance: firstTaskProvenance(
           params.inputProvenance ?? runtimeNoticeInputProvenance(SUBAGENT_SPAWN_SOURCE_TOOL, requesterInternalKey),
           spawningTurnOrigin.origin,
         ),

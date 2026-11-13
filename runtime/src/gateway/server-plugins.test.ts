@@ -446,24 +446,32 @@ describe("loadGatewayPlugins", () => {
     );
   });
 
-  test("hands the spawning turn and its origin to the spawn, so a worker an outside turn starts keeps it", async () => {
+  test("hands the spawning turn to the spawn, an origin it states narrowed by the requester's, never widened", async () => {
+    const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../agents/turn-origin.js");
     const runtime = await createSubagentRuntime(serverPluginsModule);
-    const requesterDeviceTurn = {
-      sessionKey: "agent:main:whatsapp:group:1",
-      origin: { origin: "contact" as const, passedOn: false },
+    const spawnAs = async (requesterHolds: "operator" | "contact", stated: "operator" | "contact") => {
+      resetRunTurnOriginsForTest();
+      holdRunTurnOrigin("run-requester", { origin: requesterHolds, passedOn: false }, "agent:main:whatsapp:group:1");
+      vi.mocked(spawnSubagentDirect).mockClear();
+      await runtime.spawn({
+        requesterSessionKey: "agent:main:whatsapp:group:1",
+        task: "Do the job",
+        agentId: "worker",
+        sessionKey: "agent:worker:subagent:job-1-task-1",
+        requesterDeviceTurn: { sessionKey: "agent:main:whatsapp:group:1", origin: { origin: stated, passedOn: false } },
+      });
+      const call = vi.mocked(spawnSubagentDirect).mock.calls[0] as unknown[] | undefined;
+      return call?.[1] as { operatorDeviceTurn?: { origin?: { origin?: string } } } | undefined;
     };
-    await runtime.spawn({
-      requesterSessionKey: "agent:main:whatsapp:group:1",
-      task: "Do the job",
-      agentId: "worker",
-      sessionKey: "agent:worker:subagent:job-1-task-1",
-      requesterDeviceTurn,
-    });
 
-    expect(spawnSubagentDirect).toHaveBeenCalledWith(expect.objectContaining({ task: "Do the job" }), {
+    // A contact's origin the plugin states is kept.
+    expect(await spawnAs("operator", "contact")).toEqual({
       agentSessionKey: "agent:main:whatsapp:group:1",
-      operatorDeviceTurn: requesterDeviceTurn,
+      operatorDeviceTurn: { sessionKey: "agent:main:whatsapp:group:1", origin: { origin: "contact", passedOn: true } },
     });
+    // The operator's, stated for a session whose turn is a contact's, is not.
+    expect((await spawnAs("contact", "operator"))?.operatorDeviceTurn?.origin?.origin).toBe("contact");
+    resetRunTurnOriginsForTest();
   });
 
   test("leaves model and effort absent when the spawner named neither", async () => {

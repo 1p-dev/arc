@@ -4,6 +4,8 @@ import { normalizeModelRef, parseModelRef } from "../agents/model-selection.js";
 import { isKnownRole } from "../agents/routing/roles.js";
 import { spawnSubagentDirect } from "../agents/subagent-spawn.js";
 import { createAgentChatRuntime } from "../agents/team-chat/runtime.js";
+import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices.js";
+import { reportOriginFor } from "../agents/turn-origin.js";
 import { primeConfiguredBindingRegistry } from "../channels/plugins/binding-registry.js";
 import type { loadConfig } from "../config/config.js";
 import { resolveGatewayStartupPluginIds } from "../plugins/channel-plugin-ids.js";
@@ -12,6 +14,8 @@ import { loadPlayerOnePlugins } from "../plugins/loader.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { setGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import type { PluginRuntime, SubagentRunParams, SubagentRunResult } from "../plugins/runtime/types.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
+import { moreOutsideOrigin, narrowStatedOrigin, originStamp } from "../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { ApiKeyCaller } from "./api-key-caller.js";
 import { abortChatRunById } from "./chat-abort.js";
@@ -235,6 +239,31 @@ function resolveRequestedFallbackModelRef(params: { provider?: string; model?: s
     return null;
   }
   return `${parsed.provider}/${parsed.model}`;
+}
+
+// ── Origins a plugin states (`sessions/message-origin.ts`) ──────────
+
+/**
+ * A turn a plugin acts for, with any origin it states narrowed by what the
+ * runtime holds: the named run's (the spawn narrows by it), else the
+ * requesting session's report origin. A plugin may narrow an origin, never
+ * widen it.
+ */
+function narrowPluginStatedTurn(turn: OperatorDeviceTurn, requesterSessionKey: string): OperatorDeviceTurn {
+  if (!turn.origin || turn.runId?.trim()) {
+    return turn;
+  }
+  const held = { ...originStamp(reportOriginFor({ sessionKey: requesterSessionKey })), passedOn: true };
+  return { ...turn, origin: narrowStatedOrigin(turn.origin, held) };
+}
+
+/** A message a plugin starts a run with: an origin it states is narrowed by the target session's report origin. */
+function narrowPluginStatedProvenance(provenance: InputProvenance, sessionKey: string): InputProvenance {
+  if (provenance.origin === undefined) {
+    return provenance;
+  }
+  const { origin: stated, ...rest } = provenance;
+  return { ...rest, ...originStamp(moreOutsideOrigin(stated, reportOriginFor({ sessionKey }))) };
 }
 
 // ── Internal gateway dispatch for plugin runtime ────────────────────
@@ -600,7 +629,9 @@ function createGatewaySubagentRuntime(options?: {
         },
         {
           agentSessionKey: params.requesterSessionKey,
-          ...(params.requesterDeviceTurn ? { operatorDeviceTurn: params.requesterDeviceTurn } : {}),
+          ...(params.requesterDeviceTurn
+            ? { operatorDeviceTurn: narrowPluginStatedTurn(params.requesterDeviceTurn, params.requesterSessionKey) }
+            : {}),
         },
       );
       if (
@@ -786,7 +817,11 @@ function createGatewaySubagentRuntime(options?: {
           ...(params.suppressAssistantDisplay !== undefined && {
             suppressAssistantDisplay: params.suppressAssistantDisplay,
           }),
-          ...(params.inputProvenance && { inputProvenance: params.inputProvenance }),
+          ...(params.inputProvenance && {
+            inputProvenance: durableSessionInput
+              ? params.inputProvenance
+              : narrowPluginStatedProvenance(params.inputProvenance, params.sessionKey),
+          }),
           ...(params.teamChat && { teamChat: params.teamChat }),
         },
         {

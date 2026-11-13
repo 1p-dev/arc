@@ -12,7 +12,7 @@ import {
   writeArcTeam,
 } from "../../sessions/arc-team-store.js";
 import { parseArcStart, readArcTeamPlace, refuseArcStartWithoutAgent } from "../../sessions/arc-team.js";
-import { originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
+import { narrowStatedOrigin, originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { noticeOriginForSession } from "../../sessions/session-origin.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
@@ -214,12 +214,17 @@ export function createAgentChatRuntime(
     // so a local agent it reaches is judged as that turn is. A send made
     // outside a known turn (a job tool's, through the plugin runtime) carries
     // the sending session's own origin, as a runtime notice does.
+    // An origin the caller states is narrowed by the one its run holds.
     const senderRunId = options.operatorDeviceTurn?.runId ?? options.runId;
-    const senderOrigin: TurnOrigin =
-      options.operatorDeviceTurn?.origin ??
-      (senderRunId
-        ? readRunTurnOrigin(senderRunId)
-        : { ...originStamp(noticeOriginForSession(options.agentSessionKey)), passedOn: true });
+    const heldSenderOrigin: TurnOrigin = senderRunId
+      ? readRunTurnOrigin(senderRunId)
+      : { ...originStamp(noticeOriginForSession(options.agentSessionKey)), passedOn: true };
+    const statedSenderOrigin = options.operatorDeviceTurn?.origin;
+    const senderOrigin: TurnOrigin = !statedSenderOrigin
+      ? heldSenderOrigin
+      : senderRunId
+        ? narrowStatedOrigin(statedSenderOrigin, heldSenderOrigin)
+        : statedSenderOrigin;
     if ((action === "start" || action === "send") && parentChain && parentChain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS) {
       return jsonResult({
         status: "error",

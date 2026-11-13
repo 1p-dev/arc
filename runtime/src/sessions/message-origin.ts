@@ -197,6 +197,15 @@ export function moreOutsideOrigin(
 }
 
 /**
+ * Pure. A turn origin a caller states, never wider than the one the runtime
+ * holds for the same turn: the more outside of the two. A caller may narrow
+ * an origin; it cannot widen one.
+ */
+export function narrowStatedOrigin(stated: TurnOrigin, held: TurnOrigin): TurnOrigin {
+  return { ...originStamp(moreOutsideOrigin(stated.origin, held.origin)), passedOn: stated.passedOn || held.passedOn };
+}
+
+/**
  * Pure. The origin a session or job a turn starts records: the turn's, which
  * already carries its own session's and job's. A turn with no origin records
  * none: it is outside for its own turn only, and the work it starts is judged
