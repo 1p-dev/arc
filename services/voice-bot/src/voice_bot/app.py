@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import logging
 import sys
 from contextlib import asynccontextmanager
@@ -87,6 +88,52 @@ def _call_slot(session: SessionDescriptor) -> tuple[str, str]:
     return (session.gateway_id or "", session.session_key)
 
 
+# Every `/start` for a slot is a fresh attempt, and the newest attempt owns the
+# slot's shared gateway (runtime) session. Each attempt's record carries a
+# monotonic sequence so ownership survives timing: a dropped call's cleanup can
+# only end the gateway session while it is still the newest attempt. Without
+# this, an old pipeline's delayed 12s cleanup terminated the gateway session a
+# reconnect had already reused for the same slot, and the reconnect's ack 404'd.
+_attempt_sequence = itertools.count(1)
+
+
+def _stamp_attempt(record: dict[str, Any]) -> None:
+    """Order this attempt against every other attempt for its slot."""
+    record["_attempt_seq"] = next(_attempt_sequence)
+
+
+def _record_slot(record: dict[str, Any]) -> tuple[str, str]:
+    return (record.get("gateway_id") or "", record.get("session_key") or "")
+
+
+def _is_newest_slot_attempt(record: dict[str, Any]) -> bool:
+    """True while no newer attempt exists for this record's slot."""
+    my_seq = record.get("_attempt_seq")
+    if my_seq is None:
+        return True
+    slot = _record_slot(record)
+    for other in active_sessions.values():
+        if other is record:
+            continue
+        other_seq = other.get("_attempt_seq")
+        if other_seq is not None and other_seq > my_seq and _record_slot(other) == slot:
+            return False
+    return True
+
+
+def _should_end_gateway_for(record: dict[str, Any]) -> bool:
+    """Whether this attempt may end its slot's shared gateway session.
+
+    Only when the attempt still wants it ended (an explicit, non-reconnect
+    close) and it is still the newest attempt for its slot, so a stale cleanup
+    never terminates a newer reconnect that now owns the gateway session.
+    """
+    return (
+        record.get("_end_gateway_session", True) is not False
+        and _is_newest_slot_attempt(record)
+    )
+
+
 def _cancel_pending_session_expiry(session_id: str) -> None:
     task = _pending_session_expiry_tasks.pop(session_id, None)
     if task and task is not asyncio.current_task() and not task.done():
@@ -106,10 +153,7 @@ def _arm_pending_session_expiry(
             if active_sessions.get(session_id) is not record:
                 return
             active_sessions.pop(session_id, None)
-            if (
-                is_player_one_target(config.chat.target)
-                and record.get("_end_gateway_session", True) is not False
-            ):
+            if is_player_one_target(config.chat.target) and _should_end_gateway_for(record):
                 try:
                     await end_voice_session(session)
                 except PlayerOneControlError as exc:
@@ -474,6 +518,7 @@ async def start_session(request: Request) -> dict[str, object]:
     # runtime preparation lease remains armed until the browser actually opens
     # the audio WebSocket and this service acknowledges it there.
     active_sessions[session_id] = pending_session
+    _stamp_attempt(pending_session)
     _record_session_event(
         session_id,
         "session_created",
@@ -608,9 +653,7 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
             session=session,
             config=config,
             reporter=report_phase,
-            should_end_gateway_session=lambda: (
-                active_session.get("_end_gateway_session", True) is not False
-            ),
+            should_end_gateway_session=lambda: _should_end_gateway_for(active_session),
         )
         logger.info("voice pipeline returned normally for session %s", session_id)
         if terminal_failure_data:

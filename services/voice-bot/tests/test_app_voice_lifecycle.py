@@ -650,5 +650,90 @@ class VoiceEndEndpointTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
+class GatewaySessionOwnershipTests(unittest.IsolatedAsyncioTestCase):
+    """A dropped call's cleanup must never end the gateway session a newer
+    reconnect has already taken over for the same slot.
+
+    The live incident: call 1's browser socket dropped, its pipeline began a
+    delayed 12s gateway-session cleanup, the browser reconnected on the same
+    slot mid-window, and the stale cleanup ended the gateway session the
+    reconnect was about to use -- so the reconnect's ack 404'd and the call
+    reported `voice_session_expired`.
+    """
+
+    async def asyncSetUp(self):
+        app_module.active_sessions.clear()
+        app_module._session_tasks.clear()
+        for task in app_module._pending_session_expiry_tasks.values():
+            task.cancel()
+        app_module._pending_session_expiry_tasks.clear()
+        self._ttl = app_module._PENDING_SESSION_TTL_SECONDS
+
+    async def asyncTearDown(self):
+        app_module._PENDING_SESSION_TTL_SECONDS = self._ttl
+        for task in app_module._pending_session_expiry_tasks.values():
+            task.cancel()
+        app_module._pending_session_expiry_tasks.clear()
+        app_module.active_sessions.clear()
+        app_module._session_tasks.clear()
+
+    def test_newer_reconnect_overrides_stale_cleanup_decision(self):
+        # The decision function both the pipeline cleanup and the pending
+        # expiry consult. It flips to "preserve" the instant a newer attempt
+        # exists for the slot, without waiting for that reconnect to ack.
+        session = make_session()
+        dropped = {**session.model_dump(exclude_none=True), "_end_gateway_session": True}
+        app_module.active_sessions["dropped-call"] = dropped
+        app_module._stamp_attempt(dropped)
+        # Sampled before any reconnect, the stale call would end the session.
+        self.assertTrue(app_module._should_end_gateway_for(dropped))
+
+        reconnect = {**session.model_dump(exclude_none=True), "_end_gateway_session": True}
+        app_module.active_sessions["reconnect"] = reconnect
+        app_module._stamp_attempt(reconnect)
+        # Now the stale cleanup must stand down; only the reconnect owns it.
+        self.assertFalse(app_module._should_end_gateway_for(dropped))
+        self.assertTrue(app_module._should_end_gateway_for(reconnect))
+
+    async def test_stale_attempt_teardown_preserves_newer_reconnect_gateway(self):
+        # End-to-end through the real teardown path (the pending-session
+        # expiry), driven only through `/start`. Fails before the fix: the
+        # stale attempt ends the shared gateway session the reconnect owns.
+        session = make_session()
+        end_gateway = AsyncMock()
+        test_config = replace(
+            app_module.config,
+            runtime=replace(app_module.config.runtime, boot_mode="live"),
+            chat=replace(app_module.config.chat, target="player-one"),
+        )
+        with (
+            patch.object(app_module, "config", test_config),
+            patch.object(app_module, "_authorise_start"),
+            patch.object(app_module, "end_voice_session", end_gateway),
+        ):
+            # Don't let the auto-armed timers fire while we set the race up.
+            app_module._PENDING_SESSION_TTL_SECONDS = 3600.0
+            prepared = {"preparedSession": True, "body": session.model_dump(exclude_none=True)}
+
+            dropped = await app_module.start_session(FakeRequest(prepared))
+            reconnect = await app_module.start_session(FakeRequest(prepared))
+            # The reconnect's audio socket connects: cancel its pending timer
+            # the way `websocket_endpoint` does on accept.
+            app_module._cancel_pending_session_expiry(reconnect["sessionId"])
+
+            # The dropped attempt's stale cleanup fires after the reconnect has
+            # claimed the slot.
+            dropped_id = dropped["sessionId"]
+            dropped_record = app_module.active_sessions[dropped_id]
+            dropped_session = SessionDescriptor.from_payload(dropped_record, test_config)
+            app_module._PENDING_SESSION_TTL_SECONDS = 0.0
+            app_module._arm_pending_session_expiry(dropped_id, dropped_session, dropped_record)
+            await app_module._pending_session_expiry_tasks[dropped_id]
+
+        end_gateway.assert_not_awaited()
+        # The reconnect's own record (and thus its gateway session) survives.
+        self.assertIn(reconnect["sessionId"], app_module.active_sessions)
+
+
 if __name__ == "__main__":
     unittest.main()
