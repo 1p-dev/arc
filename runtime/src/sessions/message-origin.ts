@@ -174,6 +174,29 @@ export function resolveTurnOrigin(facts: TurnOriginFacts): TurnOrigin {
 }
 
 /**
+ * How far outside an origin is, for choosing between two: the operator's,
+ * then this instance's own hooks, scheduled jobs and API clients, then a
+ * contact or another instance, then no origin at all.
+ */
+function outsideRank(origin: MessageOrigin | undefined): number {
+  if (origin === "operator") {
+    return 0;
+  }
+  if (origin === "hook" || origin === "cron" || origin === "api") {
+    return 1;
+  }
+  return origin === undefined ? 3 : 2;
+}
+
+/** Pure. The more outside of two origins; the first when they rank alike. */
+export function moreOutsideOrigin(
+  first: MessageOrigin | undefined,
+  second: MessageOrigin | undefined,
+): MessageOrigin | undefined {
+  return outsideRank(second) > outsideRank(first) ? second : first;
+}
+
+/**
  * Pure. The origin a session or job a turn starts records: the turn's, which
  * already carries its own session's and job's. A turn with no origin starts
  * work that is outside for good; the record holds that as a contact's, since

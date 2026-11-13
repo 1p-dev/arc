@@ -473,7 +473,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // Every kind of agent work funnels through here — chat, subagent, worker,
   // teammate, cron, engram — so one budget bounds them all.
   const turnClass = turnClassForRun(params.lane, globalLane);
-  const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin);
+  const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey);
   // The session lane is where a turn typed during another turn actually waits
   // (#481). Forward the lane's enqueue-time signal so the surface that sent it
   // can say so; the lane fires this only when the turn cannot start at once.

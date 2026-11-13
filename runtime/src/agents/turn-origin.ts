@@ -1,8 +1,13 @@
 import { readJobOriginForSession } from "../jobs/store/job-origin.js";
 import { type InputProvenance, readHttpApiSourceChannel } from "../sessions/input-provenance.js";
-import { type MessageOrigin, resolveTurnOrigin, type TurnOrigin } from "../sessions/message-origin.js";
+import {
+  type MessageOrigin,
+  moreOutsideOrigin,
+  resolveTurnOrigin,
+  type TurnOrigin,
+} from "../sessions/message-origin.js";
 import { isSubagentSessionKey } from "../sessions/session-key-utils.js";
-import { readSessionLastTurnOrigin, readSessionOrigin } from "../sessions/session-origin.js";
+import { noticeOriginForSession, readSessionLastTurnOrigin, readSessionOrigin } from "../sessions/session-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
 import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
@@ -142,9 +147,11 @@ const heldTurnOrigins = resolveGlobalSingleton(Symbol.for("player-one.turnOrigin
  * Holds a run's turn origin for as long as the run lasts; the returned
  * function lets it go. Set once: a run already holding one keeps it, so
  * nothing later in the run, a retry under the same run id included, can
- * change where the turn came from.
+ * change where the turn came from. The session the run is a turn of, when
+ * named, remembers it as its latest run, for a report on the session's work
+ * that names no run (`reportOriginFor`).
  */
-export function holdRunTurnOrigin(runId: string | undefined, origin: TurnOrigin): () => void {
+export function holdRunTurnOrigin(runId: string | undefined, origin: TurnOrigin, sessionKey?: string): () => void {
   const id = runId?.trim();
   if (!id) {
     return () => {};
@@ -154,6 +161,10 @@ export function holdRunTurnOrigin(runId: string | undefined, origin: TurnOrigin)
     held.holds += 1;
   } else {
     heldTurnOrigins.set(id, { origin: { ...origin }, holds: 1 });
+  }
+  const session = sessionKey?.trim();
+  if (session) {
+    rememberBounded(latestRunOfSession, session, id);
   }
   let released = false;
   return () => {
@@ -168,6 +179,7 @@ export function holdRunTurnOrigin(runId: string | undefined, origin: TurnOrigin)
     current.holds -= 1;
     if (current.holds <= 0) {
       heldTurnOrigins.delete(id);
+      rememberEndedRunOrigin(id, current.origin);
     }
   };
 }
@@ -182,6 +194,52 @@ export function readRunTurnOrigin(runId: string | undefined): TurnOrigin {
   return held ? { ...held.origin } : { passedOn: true };
 }
 
+/** Ended runs whose origin a report on them still needs, and each session's latest run: the newest, bounded. */
+const REPORT_MEMORY_LIMIT = 4096;
+
+const reportMemory = resolveGlobalSingleton(Symbol.for("player-one.turnOriginReports"), () => ({
+  endedByRunId: new Map<string, TurnOrigin>(),
+  latestRunBySession: new Map<string, string>(),
+}));
+const endedTurnOrigins = reportMemory.endedByRunId;
+const latestRunOfSession = reportMemory.latestRunBySession;
+
+function rememberBounded<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > REPORT_MEMORY_LIMIT) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    map.delete(oldest);
+  }
+}
+
+function rememberEndedRunOrigin(runId: string, origin: TurnOrigin): void {
+  rememberBounded(endedTurnOrigins, runId, { ...origin });
+}
+
+/**
+ * The origin a report on a session's work carries: an announce back, a wake,
+ * a reminder, a recovery. It is the more outside of the origin the reporting
+ * run held (still running, or ended in this process) and the session's own;
+ * the run's alone for a session that records none. The reporting run is the
+ * one named, else the session's latest. With no run this process knows of,
+ * it is the session's own.
+ */
+export function reportOriginFor(params: { runId?: string; sessionKey?: string }): MessageOrigin | undefined {
+  const sessionOrigin = noticeOriginForSession(params.sessionKey);
+  const id = params.runId?.trim() || (params.sessionKey ? latestRunOfSession.get(params.sessionKey.trim()) : undefined);
+  const run = id ? (heldTurnOrigins.get(id)?.origin ?? endedTurnOrigins.get(id)) : undefined;
+  if (!run) {
+    return sessionOrigin;
+  }
+  return sessionOrigin === undefined ? run.origin : moreOutsideOrigin(run.origin, sessionOrigin);
+}
+
 export function resetRunTurnOriginsForTest(): void {
   heldTurnOrigins.clear();
+  endedTurnOrigins.clear();
+  latestRunOfSession.clear();
 }

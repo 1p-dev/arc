@@ -23,6 +23,8 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => {
       }
       return rows.session.get(sessionKey);
     },
+    noticeOriginForSession: (sessionKey: string | undefined) => (sessionKey ? rows.session.get(sessionKey) : undefined),
+    readSessionLastTurnOrigin: () => undefined,
   };
 });
 
@@ -30,7 +32,7 @@ vi.mock("../jobs/store/job-origin.js", () => ({
   readJobOriginForSession: (sessionKey: string) => rows.job.get(sessionKey),
 }));
 
-const { holdRunTurnOrigin, readRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } =
+const { holdRunTurnOrigin, readRunTurnOrigin, readTurnOrigin, reportOriginFor, resetRunTurnOriginsForTest } =
   await import("./turn-origin.js");
 const { deviceDenialForOrigin } = await import("./tools/policy/operator-devices.js");
 const { isTurnFromInside } = await import("./pins/turn-from-inside.js");
@@ -217,5 +219,45 @@ describe("the two rules, from one stamp", () => {
     expect(deviceDenialForOrigin({ origin: "remote", passedOn: false })).toBe("hosted-chat");
     expect(deviceDenialForOrigin({ origin: "contact", passedOn: true })).toBe("passed-on");
     expect(deviceDenialForOrigin({ passedOn: true })).toBe("passed-on");
+  });
+});
+
+describe("the origin a report on a session's work carries", () => {
+  it("is the more outside of the reporting run's and the session's own", () => {
+    rows.session.set(HELPER, "operator");
+    // An operator's helper whose last turn a contact's message started.
+    holdRunTurnOrigin("run-steered", { origin: "contact", passedOn: true }, HELPER);
+    expect(reportOriginFor({ runId: "run-steered", sessionKey: HELPER })).toBe("contact");
+
+    // A contact's helper whose last turn the operator's steer started.
+    rows.session.set("agent:main:subagent:contact-helper", "contact");
+    holdRunTurnOrigin("run-operator-steer", { origin: "operator", passedOn: true });
+    expect(reportOriginFor({ runId: "run-operator-steer", sessionKey: "agent:main:subagent:contact-helper" })).toBe(
+      "contact",
+    );
+  });
+
+  it("still reads a run that has ended, and the session's latest run when none is named", () => {
+    rows.session.set(HELPER, "operator");
+    const release = holdRunTurnOrigin("run-ended", { origin: "remote", passedOn: true }, HELPER);
+    release();
+
+    expect(readRunTurnOrigin("run-ended")).toEqual({ passedOn: true });
+    expect(reportOriginFor({ runId: "run-ended", sessionKey: HELPER })).toBe("remote");
+    expect(reportOriginFor({ sessionKey: HELPER })).toBe("remote");
+  });
+
+  it("is outside for a run that carried no origin, and the run's own in a session that records none", () => {
+    rows.session.set(HELPER, "operator");
+    holdRunTurnOrigin("run-unstamped", { passedOn: true });
+    expect(reportOriginFor({ runId: "run-unstamped", sessionKey: HELPER })).toBeUndefined();
+
+    holdRunTurnOrigin("run-root", { origin: "hook", passedOn: false });
+    expect(reportOriginFor({ runId: "run-root", sessionKey: ROOT })).toBe("hook");
+  });
+
+  it("is the session's own for a run this process does not know", () => {
+    rows.session.set(HELPER, "contact");
+    expect(reportOriginFor({ runId: "run-before-restart", sessionKey: HELPER })).toBe("contact");
   });
 });

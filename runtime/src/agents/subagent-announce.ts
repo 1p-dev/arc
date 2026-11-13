@@ -15,7 +15,7 @@ import type { ConversationRef } from "../infra/outbound/session-binding-service.
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { normalizeAccountId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
-import { originStamp } from "../sessions/message-origin.js";
+import { type MessageOrigin, originStamp } from "../sessions/message-origin.js";
 import { isCronSessionKey } from "../sessions/session-key-utils.js";
 import { noticeOriginForSession } from "../sessions/session-origin.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
@@ -49,6 +49,7 @@ import type { SpawnSubagentMode } from "./subagent-spawn.js";
 import { readLatestAssistantReply } from "./tools/agent-step.js";
 import { sanitizeTextContent, extractAssistantText } from "./tools/sessions-helpers.js";
 import { isAnnounceSkip } from "./tools/sessions-send-helpers.js";
+import { reportOriginFor } from "./turn-origin.js";
 
 const FAST_TEST_MODE = process.env.PLAYER_ONE_TEST_FAST === "1";
 const FAST_TEST_RETRY_INTERVAL_MS = 8;
@@ -740,8 +741,13 @@ async function sendAnnounce(item: AnnounceQueueItem) {
         sourceSessionKey: item.sourceSessionKey,
         sourceChannel: item.sourceChannel ?? INTERNAL_MESSAGE_CHANNEL,
         sourceTool: item.sourceTool ?? "subagent_announce",
-        // The announcing session's origin, the work it reports on.
-        ...originStamp(noticeOriginForSession(item.sourceSessionKey)),
+        // The origin of the run it reports on, else (an item queued by an
+        // older build) the announcing session's own.
+        ...originStamp(
+          item.sourceOrigin === undefined
+            ? noticeOriginForSession(item.sourceSessionKey)
+            : (item.sourceOrigin ?? undefined),
+        ),
       },
       idempotencyKey,
     },
@@ -795,6 +801,8 @@ async function maybeQueueSubagentAnnounce(params: {
   sourceSessionKey?: string;
   sourceChannel?: string;
   sourceTool?: string;
+  /** The origin the report carries (`agents/turn-origin.ts`, `reportOriginFor`); null when it has none. */
+  sourceOrigin?: MessageOrigin | null;
   internalEvents?: AgentInternalEvent[];
   signal?: AbortSignal;
 }): Promise<"steered" | "queued" | "none"> {
@@ -843,6 +851,7 @@ async function maybeQueueSubagentAnnounce(params: {
         sourceSessionKey: params.sourceSessionKey,
         sourceChannel: params.sourceChannel,
         sourceTool: params.sourceTool,
+        sourceOrigin: params.sourceOrigin,
       },
       settings: queueSettings,
       send: sendAnnounce,
@@ -865,6 +874,7 @@ async function sendSubagentAnnounceDirectly(params: {
   sourceSessionKey?: string;
   sourceChannel?: string;
   sourceTool?: string;
+  sourceOrigin?: MessageOrigin | null;
   requesterIsSubagent: boolean;
   signal?: AbortSignal;
 }): Promise<SubagentAnnounceDeliveryResult> {
@@ -923,7 +933,7 @@ async function sendSubagentAnnounceDirectly(params: {
               sourceSessionKey: params.sourceSessionKey,
               sourceChannel: params.sourceChannel ?? INTERNAL_MESSAGE_CHANNEL,
               sourceTool: params.sourceTool ?? "subagent_announce",
-              ...originStamp(noticeOriginForSession(params.sourceSessionKey)),
+              ...originStamp(params.sourceOrigin ?? undefined),
             },
             idempotencyKey: params.directIdempotencyKey,
           },
@@ -958,6 +968,7 @@ async function deliverSubagentAnnouncement(params: {
   sourceSessionKey?: string;
   sourceChannel?: string;
   sourceTool?: string;
+  sourceOrigin?: MessageOrigin | null;
   targetRequesterSessionKey: string;
   requesterIsSubagent: boolean;
   expectsCompletionMessage: boolean;
@@ -979,6 +990,7 @@ async function deliverSubagentAnnouncement(params: {
         sourceSessionKey: params.sourceSessionKey,
         sourceChannel: params.sourceChannel,
         sourceTool: params.sourceTool,
+        sourceOrigin: params.sourceOrigin,
         internalEvents: params.internalEvents,
         signal: params.signal,
       }),
@@ -993,6 +1005,7 @@ async function deliverSubagentAnnouncement(params: {
         sourceSessionKey: params.sourceSessionKey,
         sourceChannel: params.sourceChannel,
         sourceTool: params.sourceTool,
+        sourceOrigin: params.sourceOrigin,
         requesterIsSubagent: params.requesterIsSubagent,
         expectsCompletionMessage: params.expectsCompletionMessage,
         signal: params.signal,
@@ -1234,7 +1247,8 @@ async function wakeSubagentRunAfterDescendants(params: {
               sourceSessionKey: params.childSessionKey,
               sourceChannel: INTERNAL_MESSAGE_CHANNEL,
               sourceTool: "subagent_announce",
-              ...originStamp(noticeOriginForSession(params.childSessionKey)),
+              // The origin of the child's run it continues, with the child's own.
+              ...originStamp(reportOriginFor({ runId: params.runId, sessionKey: params.childSessionKey })),
             },
             idempotencyKey: buildAnnounceIdempotencyKey(`${params.announceId}:wake`),
           },
@@ -1572,6 +1586,8 @@ export async function runSubagentAnnounceFlow(params: {
       sourceSessionKey: params.childSessionKey,
       sourceChannel: INTERNAL_MESSAGE_CHANNEL,
       sourceTool: "subagent_announce",
+      // The more outside of the reporting run's origin and the child's own.
+      sourceOrigin: reportOriginFor({ runId: params.childRunId, sessionKey: params.childSessionKey }) ?? null,
       targetRequesterSessionKey,
       requesterIsSubagent,
       expectsCompletionMessage: expectsCompletionMessage,

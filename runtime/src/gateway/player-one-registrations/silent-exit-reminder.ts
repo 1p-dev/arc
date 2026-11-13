@@ -29,6 +29,7 @@ import {
   peekAutoBumpPending,
 } from "../../agents/announce-suppression/auto-bump.js";
 import { peekRecentSessionAbort } from "../../agents/session-abort-record.js";
+import { reportOriginFor } from "../../agents/turn-origin.js";
 import { standingWorkerStop } from "../../jobs/lifecycle/worker-stop-state.js";
 import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
 import { workerStatusFromHookOutcome } from "../../jobs/store/worker-ledger.js";
@@ -36,7 +37,6 @@ import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { extractGatewayChannelFromSessionKey } from "../../routing/session-key-channel.js";
 import { type InputProvenance, runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
 import { isOperatorEngaged } from "../../sessions/operator-engagement.js";
-import { noticeOriginForSession } from "../../sessions/session-origin.js";
 
 /**
  * Marker prefix for the reminder message. Mirrors `[[oc:tools-loaded]]`
@@ -215,11 +215,12 @@ Do NOT silently end again -- the coordinator will retry the task on the next exi
         ...(channel ? { channel } : {}),
         // The runtime's reminder, never a person's message: undeclared, it
         // marked the worker's chat as one a person had written in.
-        // It carries the worker's own origin, the work it continues.
+        // It carries the more outside of the origin of the run that exited
+        // and the worker's own, the work it continues.
         inputProvenance: runtimeNoticeInputProvenance(
           "silent_exit_reminder",
           undefined,
-          noticeOriginForSession(sessionKey),
+          reportOriginFor({ runId: event.runId, sessionKey }),
         ),
       })
       .catch((err) => {

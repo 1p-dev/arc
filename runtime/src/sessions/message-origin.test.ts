@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  moreOutsideOrigin,
   originToRecord,
   resolveEntryOrigin,
   resolveTurnOrigin,
@@ -110,6 +111,14 @@ describe("a turn's origin", () => {
     expect(resolveTurnOrigin(turn({ unreadable: true, messageOrigin: "operator", entry: OPERATOR_DOOR }))).toEqual({
       passedOn: true,
     });
+  });
+
+  it("chooses the more outside of two origins", () => {
+    expect(moreOutsideOrigin("operator", "contact")).toBe("contact");
+    expect(moreOutsideOrigin("hook", "operator")).toBe("hook");
+    expect(moreOutsideOrigin("api", "remote")).toBe("remote");
+    expect(moreOutsideOrigin("contact", undefined)).toBeUndefined();
+    expect(moreOutsideOrigin("cron", "hook")).toBe("cron");
   });
 
   it("records a turn with no origin as outside for good", () => {
