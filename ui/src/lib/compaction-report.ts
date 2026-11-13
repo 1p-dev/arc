@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { compactionTurnLabel, readCompactionReports } from "./compaction-report-rows";
 import { formatExactTokens } from "./exact-tokens";
 
 /**
@@ -37,44 +38,6 @@ export type CompactionReportKeys = {
  */
 export type CompactionReportLoader = (keys: CompactionReportKeys) => Promise<CompactionReport | null>;
 
-type CompactionReportPayload = {
-  operationId: string;
-  compactionEntryId: string;
-  report: string;
-  coveredRange: { firstTurnNo?: number; lastTurnNo?: number };
-};
-
-function readCompactionReport(value: unknown): CompactionReportPayload | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
-  const operationId = typeof record.operationId === "string" ? record.operationId.trim() : "";
-  const compactionEntryId = typeof record.compactionEntryId === "string"
-    ? record.compactionEntryId.trim()
-    : "";
-  if (!operationId || !compactionEntryId || typeof record.report !== "string") return null;
-  const rawRange = record.coveredRange;
-  const range = rawRange && typeof rawRange === "object" && !Array.isArray(rawRange)
-    ? rawRange as Record<string, unknown>
-    : {};
-  const firstTurnNo = typeof range.firstTurnNo === "number" &&
-    Number.isSafeInteger(range.firstTurnNo) && range.firstTurnNo > 0
-    ? range.firstTurnNo
-    : undefined;
-  const lastTurnNo = typeof range.lastTurnNo === "number" &&
-    Number.isSafeInteger(range.lastTurnNo) && range.lastTurnNo > 0
-    ? range.lastTurnNo
-    : undefined;
-  return {
-    operationId,
-    compactionEntryId,
-    report: record.report,
-    coveredRange: {
-      ...(firstTurnNo === undefined ? {} : { firstTurnNo }),
-      ...(lastTurnNo === undefined ? {} : { lastTurnNo }),
-    },
-  };
-}
-
 /** The production loader: the session's report list through the gateway, matched by operation id and then by entry id. */
 export function useGatewayCompactionReportLoader(): CompactionReportLoader {
   const gw = useGateway();
@@ -83,12 +46,7 @@ export function useGatewayCompactionReportLoader(): CompactionReportLoader {
     async ({ entryId, operationId }) => {
       const res = await gw.request("chat.reports.list", { sessionKey });
       if (!res.ok) throw new Error(res.error?.message ?? "Could not load compaction history");
-      const reports = res.payload && typeof res.payload === "object" &&
-        Array.isArray((res.payload as { reports?: unknown }).reports)
-        ? (res.payload as { reports: unknown[] }).reports
-            .map(readCompactionReport)
-            .filter((report): report is CompactionReportPayload => report !== null)
-        : [];
+      const reports = readCompactionReports(res.payload);
       // The completion marker's operationId only matches a row whose
       // compaction entry was stamped with it (the safeguard compactor).
       // Rows written for pi's own compaction entries are keyed by the entry
@@ -134,15 +92,7 @@ export function useCompactionReport(keys: CompactionReportKeys, load: Compaction
     }
   }, [data, entryId, load, operationId]);
 
-  const turnLabel = useMemo(
-    () =>
-      data?.firstTurnNo && data.lastTurnNo
-        ? data.firstTurnNo === data.lastTurnNo
-          ? `Turn ${data.firstTurnNo}`
-          : `Turns ${data.firstTurnNo}–${data.lastTurnNo}`
-        : null,
-    [data],
-  );
+  const turnLabel = useMemo(() => compactionTurnLabel(data?.firstTurnNo, data?.lastTurnNo), [data]);
 
   return { loading, data, error, fetchSummary, turnLabel };
 }

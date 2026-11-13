@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { noticeClassName } from "@/components/ui/notice";
 import { cn } from "@/lib/utils";
 import type { CompactionCompletion } from "@/lib/compaction-episode";
-import { formatExactTokens, type CompactionReport } from "@/lib/compaction-report";
+import type { CompactionReport } from "@/lib/compaction-report";
+import { formatExactTokens } from "@/lib/exact-tokens";
 
 /**
  * The expanded result of a compaction: the reduction figures off the completed
