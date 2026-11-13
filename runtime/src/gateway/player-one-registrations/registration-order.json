@@ -206,7 +206,6 @@
     "before_message_write",
     "llm_input",
     "llm_output",
-    "before_compaction",
     "after_compaction"
   ],
   "routes": ["/webhooks/"],
