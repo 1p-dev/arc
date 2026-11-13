@@ -803,7 +803,7 @@ describe("members outside the selected project", () => {
     expect(within(rowOf("lead")).queryByText(/Not in/)).not.toBeInTheDocument();
     const notice = document.querySelector<HTMLElement>("[data-team-project-notice]")!;
     expect(notice).toHaveTextContent(
-      "Helper Agent is not in Alpha Project, so work placed there leaves it out. Adding an agent brings its main Memory Space and its own Workspace.",
+      "Helper Agent is not in Alpha Project, so Player One won't pick it for work handed off there. Adding an agent brings its main Memory Space and its own Workspace.",
     );
     expect(within(notice).getByRole("button", { name: "Add Helper Agent to Alpha Project" })).toBeInTheDocument();
   });
@@ -812,7 +812,7 @@ describe("members outside the selected project", () => {
     state.team = { ...makeTeam(), members: [...makeTeam().members, member("beta", { position: 3, inProject: false })] };
     renderAt();
     const notice = await waitFor(() => projectNotice());
-    expect(notice).toHaveTextContent("Helper Agent and Beta Agent are not in Alpha Project, so work placed there leaves them out.");
+    expect(notice).toHaveTextContent("Helper Agent and Beta Agent are not in Alpha Project, so Player One won't pick them for work handed off there.");
     fireEvent.click(within(notice).getByRole("button", { name: "Add both to Alpha Project" }));
     await waitFor(() => expect(state.bulkUpdate).toHaveBeenCalledTimes(1));
     // Exactly what the Project page's Agents panel sends: the gateway refuses any `bulk_update`
@@ -828,7 +828,7 @@ describe("members outside the selected project", () => {
     };
     renderAt();
     const notice = await waitFor(() => projectNotice());
-    expect(notice).toHaveTextContent("5 members are not in Alpha Project, so work placed there leaves them out.");
+    expect(notice).toHaveTextContent("5 members are not in Alpha Project, so Player One won't pick them for work handed off there.");
     expect(within(notice).getByRole("button", { name: "Add 5 agents to Alpha Project" })).toBeInTheDocument();
   });
 
@@ -985,5 +985,20 @@ describe("the team sheet", () => {
     expect(sheet.getByLabelText("Notes for agents (markdown)")).toHaveAttribute("maxLength", "4000");
     fireEvent.change(sheet.getByLabelText("Name"), { target: { value: "   " } });
     expect(sheet.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+});
+
+describe("the members heading", () => {
+  // Operator, 2026-11-13, on "What each agent is for in this team. Work with no agent named is placed from this.":
+  // the heading is the word and its count, with no line under it.
+  it("has no line under it", async () => {
+    renderAt();
+    const section = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-team-members]");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(within(section).getByRole("heading", { name: /Members/ })).toBeInTheDocument();
+    expect(section).not.toHaveTextContent(/What each agent|placed from/);
   });
 });

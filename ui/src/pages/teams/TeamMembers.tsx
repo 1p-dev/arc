@@ -141,7 +141,6 @@ export function TeamMembers({
         count={project === null
           ? <SectionCount value={total} label={total === 1 ? "member" : "members"} />
           : <SectionCount value={inProject} total={total} label={`in ${project}`} />}
-        description="What each agent is for in this team. Work with no agent named is placed from this."
         actions={addButton}
       />
       {note}
