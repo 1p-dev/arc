@@ -27,6 +27,19 @@ describe("message copy text", () => {
     expect(toCopyableMessageText("[[e:say]]Hello there.[[/e:say]]")).toBe("Hello there.");
   });
 
+  it("copies spoken words without single-bracket say markers either, the spelling a model sometimes writes", () => {
+    expect(toCopyableMessageText("[e:say]Hello there.[/e:say]\n\nOn screen.")).toBe("Hello there.\n\nOn screen.");
+    expect(toCopyableMessageText("[e:say]Hi.[[/e:say]] and [[e:say]]Bye.[/e:say]")).toBe("Hi. and Bye.");
+  });
+
+  it("keeps a say tag shown as code, as the chat shows it", () => {
+    const inline = "Wrap speech in `[[e:say]]` or `[e:say]`.";
+    expect(toCopyableMessageText(inline)).toBe(inline);
+    expect(toCopyableMessageText("```\n[e:say]Hello[/e:say]\n```\n[e:say]Real.[/e:say]")).toBe(
+      "```\n[e:say]Hello[/e:say]\n```\nReal.",
+    );
+  });
+
   it("preserves media tags when they are shown as code", () => {
     const inline = "Use `<audio controls></audio>` for native playback.";
     const fenced = "```html\n<audio controls></audio>\n```";

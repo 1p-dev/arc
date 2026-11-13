@@ -294,6 +294,18 @@ export const SAY_BLOCK_OPEN = "[[e:say]]";
 export const SAY_BLOCK_CLOSE = "[[/e:say]]";
 const SAY_OPENS = [SAY_BLOCK_OPEN, "[e:say]"] as const;
 const SAY_CLOSES = [SAY_BLOCK_CLOSE, "[/e:say]"] as const;
+/** Every say tag in both spellings, each double before the single it contains, so a double goes whole. */
+const SAY_TAGS = [...SAY_OPENS, ...SAY_CLOSES] as const;
+
+/** Whether the text holds a say tag in either spelling. */
+export function hasSayTag(text: string): boolean {
+  return SAY_TAGS.some((tag) => text.includes(tag));
+}
+
+/** The text without its say tags, in either spelling; the words between them stay. */
+export function stripSayTags(text: string): string {
+  return SAY_TAGS.reduce<string>((out, tag) => out.replaceAll(tag, ""), text);
+}
 
 /** Where a code span that opened with `ticks` backticks ends, looking from `from`: at the next run of exactly that many, and for an inline span (fewer than three) at the line end too. */
 function endOfCodeSpan(text: string, from: number, ticks: number): number {
