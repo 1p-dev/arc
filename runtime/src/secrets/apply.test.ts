@@ -741,7 +741,9 @@ describe("secrets apply", () => {
 
     const plan = createPlan({
       targets: [
-        createOpenAiProviderHeaderTarget({ pathSegments: ["models", "providers", "openai", "headers", "x-tenant-route"] }),
+        createOpenAiProviderHeaderTarget({
+          pathSegments: ["models", "providers", "openai", "headers", "x-tenant-route"],
+        }),
         {
           type: "skills.entries.apiKey",
           path: "skills.entries.qa-secret-test.apiKey",
