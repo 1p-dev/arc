@@ -57,14 +57,22 @@ describe("base prompt split: router maps and brief pointers are searchable, mark
     }
   });
 
-  it("nano-common-router keeps only the authority boundary and the remote: true marker", () => {
+  it("nano-common-router holds the world every agent shares, the authority boundary and the remote: true marker", () => {
     const nano = bodyOf(read("runtime/assets/skill-data/nano-common-router/SKILL.md"));
+    // Frank, 2026-11-13: one short line per tool the whole system shares, so
+    // every agent knows its world ("you have a journal, you can check work
+    // going on below you or from colleagues"); the how stays in each tool's skill.
+    for (const line of ["Journal (`journal`)", "Tree (`oc_subagents`)", "Teammates (`teammate`)", "Pins (`pins`)", "Memory (`context_search`, `save_memory`)", "Locks (`lock`)"]) {
+      expect(nano, line).toContain(line);
+    }
+    expect(nano).not.toContain("ombudsman");
     expect(nano).toContain("only main does that");
     expect(nano).toContain("a `teammate` result says `remote: true` → `remote-agent-writing`");
     for (const route of ["`coding-router`", "`schedule-router`", "`work-router`", "`heal`", "https://docs.1p.dev"]) {
       expect(nano, route).not.toContain(route);
     }
-    expect(Buffer.byteLength(nano)).toBeLessThan(600);
+    // Every agent pays for this on every call: 332 bytes before the world lines, 999 after.
+    expect(Buffer.byteLength(nano)).toBeLessThan(1_100);
     const help = read("runtime/assets/skills/player-one-help-router/SKILL.md");
     expect(help).toContain("load `heal` before guessing or proposing a fix");
     expect(help).toContain("never state that it is one");
