@@ -4,14 +4,12 @@ import { WARNING_REARM_WINDOW_RATIO, type CompactionBoundaries } from "./compact
 import { type CompactionGenerationScan, scanCompactionGeneration } from "./compaction-generation.js";
 import { readLatestCompletedCompactionMarker } from "./compaction-status.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
-import type { DeliverSessionInputParams, DeliverSessionInputResult } from "./session-input/types.js";
+import type { PassiveEntryDeps } from "./session-input/passive-entry.js";
 
 const log = createSubsystemLogger("compaction-warning");
 
 export const COMPACTION_WARNING_ROLLUP_KEY = "compaction:warning";
 export const COMPACTION_WARNING_MECHANISM = "local";
-
-type DeliverCompactionWarning = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
 
 type CompactionWarningLogger = (message: string) => void;
 
@@ -77,6 +75,13 @@ export function resolveCompactionWarningRuntimeState(params: {
     scan,
   });
 
+  // The chat already stood at or past the point when its last turn ended: no
+  // growth of this turn crossed it. The point moved under the chat (its
+  // trigger lowered, a smaller window), or the chat crossed it before and was
+  // warned then. It waits to fall below the re-arm band, as after a warning.
+  if (scan.latestPromptTokens !== undefined && scan.latestPromptTokens >= params.boundaries.warningBoundaryTokens) {
+    return result({ armed: false, emitted: latest?.generation === generation, authoritativeRearmPending: false });
+  }
   if (scan.latestReplyModel && scan.latestReplyModel !== currentModel) {
     return result({ armed: true, emitted: false, authoritativeRearmPending: false });
   }
@@ -125,10 +130,11 @@ export function describeContextFill(usedTokens: number, boundaries: FillBoundari
 
 /**
  * The last rung of the ladder the context notices start (`context-notices.ts`),
- * so it shows the same figures. It names no tool: when the last reply of a turn
- * crosses it, it starts a turn of its own with no tools, and five thousand
- * tokens from the automatic compaction an agent's own buys little (review of
- * 2026-11-10, finding 3). The offer to compact lives in the notices.
+ * so it shows the same figures. It names no tool: five thousand tokens from the
+ * automatic compaction an agent's own buys little (review of 2026-11-10,
+ * finding 3), and the offer to compact lives in the notices. Like them it is
+ * an entry, never a turn: crossed on a turn's last reply, it is read at the
+ * chat's next real turn (`emitCompactionWarning`).
  */
 export function buildCompactionWarningText(params: {
   projectedTokens: number;
@@ -143,62 +149,88 @@ If work is active, continue it and leave it in a state that can be resumed from 
 Tell the user only if compaction may interrupt a sensitive operation, requires their choice, or risks losing content that must remain exact. Do not announce routine compaction.`;
 }
 
-async function defaultDeliver(params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> {
-  const { deliverSystemSessionInput } = await import("./session-input/system-delivery.runtime.js");
-  return await deliverSystemSessionInput(params);
-}
-
+/**
+ * The warning, as an entry for the model and never a turn (Frank, 2026-11-13:
+ * "those should not be turns"). With another model call to come in the
+ * running turn it joins at that call's seam; otherwise it is recorded with no
+ * turn and read at the chat's next real one. The chat shows nothing for it.
+ * It is dropped when a compaction has replaced the context it describes.
+ */
 export function emitCompactionWarning(params: {
   sessionKey: string;
+  /** The transcript the figures were measured on. */
+  sessionFile: string;
   generation: string;
+  /** The generation's latest completed compaction, or "none". */
+  compactionMarker: string;
   provider: string;
   model: string;
   projectedTokens: number;
   boundaries: CompactionBoundaries;
-  deliver?: DeliverCompactionWarning;
+  /** Another model call follows in this turn, so the entry can join it. */
+  callFollows: boolean;
+  deps?: PassiveEntryDeps & { readMarker?: (transcriptPath: string) => string };
   logWarn?: CompactionWarningLogger;
 }): void {
   const projectedTokens = Math.max(0, Math.floor(params.projectedTokens));
   const remainingTokens = Math.max(0, Math.floor(params.boundaries.compactionTriggerTokens - projectedTokens));
-  const idempotencyKey = `compaction-warning:${params.sessionKey}:${params.generation}`;
-  const deliver = params.deliver ?? defaultDeliver;
   const logWarn = params.logWarn ?? ((message: string) => log.warn(message));
-
-  void Promise.resolve()
-    .then(
-      async () =>
-        await deliver({
-          sessionKey: params.sessionKey,
-          idempotencyKey,
-          steerMode: "interrupt",
-          input: {
-            kind: "system",
-            type: "compaction-warning",
-            text: buildCompactionWarningText({ projectedTokens, boundaries: params.boundaries, remainingTokens }),
-            severity: "warn",
-            rollupKey: COMPACTION_WARNING_ROLLUP_KEY,
-            modelContextLimit: 1,
-            data: {
-              projectedTokens,
-              contextWindowTokens: params.boundaries.contextWindowTokens, // secret-scan-ok
-              warningBoundaryTokens: params.boundaries.warningBoundaryTokens, // secret-scan-ok
-              compactionTriggerTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok
-              ...(params.boundaries.diagnostics
-                ? {
-                    estimatedImmutablePromptTokens: params.boundaries.diagnostics.estimatedImmutablePromptTokens, // secret-scan-ok
-                  }
-                : {}),
-              remainingTokens,
-              model: `${params.provider}/${params.model}`,
-              mechanism: COMPACTION_WARNING_MECHANISM,
-              generation: params.generation,
+  const readMarker =
+    params.deps?.readMarker ?? ((transcriptPath: string) => readLatestCompletedCompactionMarker({ transcriptPath }));
+  const deliver = (passive: PassiveDelivery) => {
+    const append = params.deps?.append ?? passive.appendSystemEntryInSessionLane;
+    // A steer after the turn's last reply would make the run call the model again.
+    const steer = params.callFollows ? params.deps?.steer : () => false;
+    return passive.deliverPassiveSystemEntry(
+      {
+        sessionKey: params.sessionKey,
+        idempotencyKey: `compaction-warning:${params.sessionKey}:${params.generation}`,
+        type: "compaction-warning",
+        text: buildCompactionWarningText({ projectedTokens, boundaries: params.boundaries, remainingTokens }),
+        severity: "warn",
+        rollupKey: COMPACTION_WARNING_ROLLUP_KEY,
+        modelContextLimit: 1,
+        data: {
+          projectedTokens,
+          contextWindowTokens: params.boundaries.contextWindowTokens, // secret-scan-ok
+          warningBoundaryTokens: params.boundaries.warningBoundaryTokens, // secret-scan-ok
+          compactionTriggerTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok
+          ...(params.boundaries.diagnostics
+            ? {
+                estimatedImmutablePromptTokens: params.boundaries.diagnostics.estimatedImmutablePromptTokens, // secret-scan-ok
+              }
+            : {}),
+          remainingTokens,
+          model: `${params.provider}/${params.model}`,
+          mechanism: COMPACTION_WARNING_MECHANISM,
+          generation: params.generation,
+        },
+      },
+      {
+        ...(steer ? { steer } : {}),
+        ...(params.deps?.resolveSessionId ? { resolveSessionId: params.deps.resolveSessionId } : {}),
+        append: (entry) =>
+          append(entry, {
+            beforeTranscriptWrite: () => {
+              if (readMarker(params.sessionFile) !== params.compactionMarker) {
+                throw new Error("compaction warning superseded by a compaction");
+              }
             },
-          },
-        }),
-    )
-    .catch((error) => {
+          }),
+      },
+    );
+  };
+  void loadPassiveDelivery()
+    .then(deliver)
+    .catch((error: unknown) => {
       logWarn(`compaction warning delivery failed: ${error instanceof Error ? error.message : String(error)}`);
     });
+}
+
+type PassiveDelivery = typeof import("./session-input/passive-entry.runtime.js");
+
+async function loadPassiveDelivery(): Promise<PassiveDelivery> {
+  return await import("./session-input/passive-entry.runtime.js");
 }
 
 export type CompactionWarningMonitorSnapshot = {

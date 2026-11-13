@@ -22,6 +22,12 @@ export type CompactionGenerationScan = {
   notices: Array<{ generation: string; mark: number }>;
   /** The provider's prompt count of this generation's first reply on `model`. */
   firstPromptTokens?: number;
+  /**
+   * The provider's prompt count of the newest reply since the latest
+   * compaction, on any model: how full the chat stood when its last turn
+   * ended. The warning compares it with where its point stands now.
+   */
+  latestPromptTokens?: number;
   /** The compaction that began this generation was the agent's own request. */
   startedByAgent: boolean;
   /** When it was: the highest notice mark the generation before gave on `model`. */
@@ -96,6 +102,9 @@ export function scanCompactionGeneration(params: {
       inGeneration || scan.latestReplyModel === undefined ? readAssistantPromptObservation(entry.message) : undefined;
     if (reply) {
       scan.latestReplyModel ??= reply.model;
+      if (noticesOpen && scan.latestPromptTokens === undefined && reply.promptTokens !== undefined) {
+        scan.latestPromptTokens = reply.promptTokens; // secret-scan-ok -- token count
+      }
       if (inGeneration && reply.model === params.model && reply.promptTokens !== undefined) {
         if (reply.promptTokens < params.rearmBoundaryTokens) {
           scan.observedBelowRearm = true;

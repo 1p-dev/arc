@@ -2633,6 +2633,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       let modelSwitchPausePropagated = false;
       let modelSwitchSnapshot: PlayerOneCompactionSafeSeamSnapshot | undefined;
       let compactionWarningMonitor: ReturnType<typeof createCompactionWarningMonitor> | undefined;
+      // Whether another model call follows the observation the monitor is
+      // reading: always at a seam, and at a reply only when the turn goes on.
+      // The warning joins the turn only then, and is never a turn of its own.
+      let warningCallFollows = true;
       // The context notices at 60/80/90% (context-notices.ts): decided at each
       // reply's measurement, given to the session without starting a turn.
       let contextNoticeMonitor: ReturnType<typeof createContextNoticeMonitor> | undefined;
@@ -3004,7 +3008,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                   return;
                 }
                 // The estimate between replies feeds the warning only: it
-                // never starts a compaction.
+                // never starts a compaction. A model call follows this seam.
+                warningCallFollows = true;
                 warningMonitor.observeEstimatedContextChars(
                   estimatedContextChars,
                   estimatedImmutablePromptTokens,
@@ -3663,6 +3668,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 // The provider's count, the one figure the trigger reads. First,
                 // so the warning and the notices see the boundaries it settles.
                 compactionTriggerObservers.atReply(promptTokens);
+                warningCallFollows = reply.callFollows;
                 const projectedTokens =
                   /* secret-scan-ok -- token count */ warningMonitor.observeAssistantPromptTokens(promptTokens);
                 // At a reply, where it is known whether the turn goes on.
@@ -4118,11 +4124,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                   }
                   emitCompactionWarning({
                     sessionKey: warningSessionKey,
+                    sessionFile: params.sessionFile,
                     generation,
+                    compactionMarker: warningRuntime?.compactionMarker ?? "none",
                     provider: params.provider,
                     model: params.modelId,
                     projectedTokens,
                     boundaries: compactionBoundaries ?? boundaries,
+                    callFollows: warningCallFollows,
                   });
                 },
               });
