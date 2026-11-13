@@ -387,6 +387,16 @@ export function findFoldSourceByIdentity(endpointUrl: string, foldProjectId: str
   return row ? rowToFoldSource(row) : null;
 }
 
+/**
+ * Discovery's write: one project an endpoint listed. Discovery owns a row
+ * nobody added by hand and rewrites it whole. A row somebody added or made
+ * their own (`is_manual`) keeps its name, description and config, a captured
+ * credential among them; discovery only refreshes the copy of what it found,
+ * which a delete gives back (`demoteManualFoldSource`). A project whose
+ * identity a manual row of another id already holds is that row's, so
+ * discovery leaves it alone rather than failing the endpoint's whole reading
+ * on the identity index.
+ */
 export function upsertFoldSource(source: FoldSourceUpsert): void {
   const id = source.id.trim();
   const name = source.name.trim();
@@ -397,31 +407,87 @@ export function upsertFoldSource(source: FoldSourceUpsert): void {
     throw new Error("fold_source_name_required");
   }
   const identity = identityFromUpsert(source);
+  const description = source.description ?? null;
   const now = new Date().toISOString();
-  getPlayerOneDb()
-    .prepare(
-      `INSERT INTO fold_sources
-         (id, name, description, config_json, created_at, updated_at,
-          endpoint_url, fold_project_id, is_manual)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
-       ON CONFLICT(id) DO UPDATE SET
-         name = excluded.name,
-         description = excluded.description,
-         config_json = excluded.config_json,
-         endpoint_url = excluded.endpoint_url,
-         fold_project_id = excluded.fold_project_id,
-         updated_at = excluded.updated_at`,
-    )
-    .run(
-      id,
-      name,
-      source.description ?? null,
-      serializeConfig(source.config),
-      now,
-      now,
-      identity.endpointUrl,
-      identity.foldProjectId,
-    );
+  const db = getPlayerOneDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const manual = manualRowHolding(db, id, identity);
+    if (manual) {
+      keepDiscoveredCopy(db, manual, id, identity, { name, description, config: source.config });
+    } else {
+      db.prepare(
+        `INSERT INTO fold_sources
+           (id, name, description, config_json, created_at, updated_at,
+            endpoint_url, fold_project_id, is_manual)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           description = excluded.description,
+           config_json = excluded.config_json,
+           endpoint_url = excluded.endpoint_url,
+           fold_project_id = excluded.fold_project_id,
+           updated_at = excluded.updated_at`,
+      ).run(
+        id,
+        name,
+        description,
+        serializeConfig(source.config),
+        now,
+        now,
+        identity.endpointUrl,
+        identity.foldProjectId,
+      );
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/** The manual row a discovered project belongs to: the row with its id, or
+ *  failing that the row holding its identity. */
+function manualRowHolding(
+  db: DatabaseSync,
+  id: string,
+  identity: { endpointUrl: string | null; foldProjectId: string | null },
+): FoldSourceRow | null {
+  const byId = db.prepare(selectFoldSourceSql("WHERE id = ?")).get(id) as FoldSourceRow | undefined;
+  if (byId) {
+    return byId.is_manual === 1 ? byId : null;
+  }
+  if (!identity.endpointUrl || !identity.foldProjectId) {
+    return null;
+  }
+  const byIdentity = db
+    .prepare(selectFoldSourceSql("WHERE endpoint_url = ? AND fold_project_id = ?"))
+    .get(identity.endpointUrl, identity.foldProjectId) as FoldSourceRow | undefined;
+  return byIdentity?.is_manual === 1 ? byIdentity : null;
+}
+
+/** Keep a promoted row's copy of what discovery found up to date, so a later
+ *  delete restores today's name; a row promoted before copies were kept gets
+ *  one. Only for the discovered row itself: a row added by hand under another
+ *  id, or an id that now names another project, has nothing to restore. */
+function keepDiscoveredCopy(
+  db: DatabaseSync,
+  row: FoldSourceRow,
+  discoveredId: string,
+  identity: { endpointUrl: string | null; foldProjectId: string | null },
+  found: DiscoveredRow,
+): void {
+  const sameProject =
+    identity.endpointUrl === row.endpoint_url && identity.foldProjectId === row.fold_project_id;
+  if (row.id !== discoveredId || !sameProject) {
+    return;
+  }
+  const config = rowToFoldSource(row).config;
+  const discovered: DiscoveredRow = { ...found, config: withoutDiscovered(found.config) };
+  db.prepare("UPDATE fold_sources SET config_json = ? WHERE id = ?").run(
+    serializeConfig({ ...config, [DISCOVERED_KEY]: discovered }),
+    row.id,
+  );
 }
 
 function requireSource(db: DatabaseSync, sourceId: string): FoldSourceRow {
