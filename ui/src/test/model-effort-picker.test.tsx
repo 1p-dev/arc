@@ -659,10 +659,10 @@ describe("picking a model", () => {
 
 describe("the effort follows the highlighted row", () => {
   /** A model with its own levels and default, and Fast, unlike the flagship's five. */
-  let OTHER: ModelChoice;
+  let ALT: ModelChoice;
   beforeEach(() => {
-    OTHER = withEffort("api-other", spec(["low", "high"], "low", { toggles: { fast: true } }));
-    mocks.models = [FLAGSHIP, MINI, THINKER, PLAN, OTHER];
+    ALT = withEffort("api-snapshot-20260115", spec(["low", "high"], "low", { toggles: { fast: true } }));
+    mocks.models = [FLAGSHIP, MINI, THINKER, PLAN, ALT];
   });
   const effortArea = () => document.querySelector<HTMLElement>("[data-effort-shape]")!;
 
@@ -682,9 +682,9 @@ describe("the effort follows the highlighted row", () => {
     expect(within(effortArea()).getAllByRole("radio")).toHaveLength(5);
     expect(within(effortArea()).getByRole("radio", { name: "High (recommended)" })).toBeInTheDocument();
 
-    fireEvent.click(pickButton(OTHER));
+    fireEvent.click(pickButton(ALT));
     // Two levels, the recommended one is Low, and this model has Fast too.
-    expect(effortArea()).toHaveTextContent(`for ${OTHER.name}`);
+    expect(effortArea()).toHaveTextContent(`for ${ALT.name}`);
     expect(within(effortArea()).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Low (recommended)", "High"]);
     expect(within(effortArea()).getByRole("switch", { name: /Fast mode/ })).toBeInTheDocument();
 
@@ -704,7 +704,7 @@ describe("the effort follows the highlighted row", () => {
     mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
     renderPicker();
     await openPicker();
-    fireEvent.click(pickButton(OTHER));
+    fireEvent.click(pickButton(ALT));
     fireEvent.click(within(effortArea()).getByRole("radio", { name: "High" }));
     fireEvent.click(within(effortArea()).getByRole("switch", { name: /Fast mode/ }));
     expect(ctx().selectEffort).not.toHaveBeenCalled();
@@ -719,12 +719,12 @@ describe("the effort follows the highlighted row", () => {
     mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
     renderPicker();
     await openPicker();
-    fireEvent.click(pickButton(OTHER));
+    fireEvent.click(pickButton(ALT));
     fireEvent.click(within(effortArea()).getByRole("radio", { name: "High" }));
     fireEvent.click(within(effortArea()).getByRole("switch", { name: /Fast mode/ }));
     fireEvent.click(applyButton());
     expect(ctx().selectModel).toHaveBeenCalledTimes(1);
-    expect(ctx().selectModel).toHaveBeenCalledWith(ref(OTHER), "high");
+    expect(ctx().selectModel).toHaveBeenCalledWith(ref(ALT), "high");
     expect(ctx().selectFast).toHaveBeenCalledWith(true);
     expect(ctx().selectEffort).not.toHaveBeenCalled();
     expect(document.querySelector("[data-model-picker-panel]")).toBeNull();
@@ -734,9 +734,9 @@ describe("the effort follows the highlighted row", () => {
     mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
     renderPicker();
     await openPicker();
-    fireEvent.click(pickButton(OTHER));
+    fireEvent.click(pickButton(ALT));
     fireEvent.click(applyButton());
-    expect(ctx().selectModel).toHaveBeenCalledWith(ref(OTHER), null);
+    expect(ctx().selectModel).toHaveBeenCalledWith(ref(ALT), null);
     expect(ctx().selectFast).not.toHaveBeenCalled();
   });
 });
