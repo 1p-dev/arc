@@ -167,6 +167,8 @@ describe("generateTopicLabel", () => {
       model: { provider: "openai" },
       cfg: {},
       agentDir: "/tmp/agents/billing/agent",
+      // A background call on the chat's model chooses its account by itself.
+      routableFor: "chat",
     });
     expect(prepareModelForSimpleCompletion).toHaveBeenCalledWith({
       model: { provider: "openai" },
