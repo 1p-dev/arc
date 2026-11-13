@@ -1555,7 +1555,13 @@ async function agentCommandInternalAdmitted(
         // A turn that ends with nothing to read, and was not stopped on purpose,
         // is a failure the chat says so: a blank turn left the operator's next
         // messages looking dead (Codex chat on mai, 2026-11-13).
-        if (stopReason !== "cancelled" && !turnCancelled && opts.abortSignal?.aborted !== true && !turnTranscript.hasOutput()) {
+        if (
+          stopReason !== "cancelled" &&
+          !turnCancelled &&
+          opts.abortSignal?.aborted !== true &&
+          !isToolsLoadContinuationInputProvenance(opts.inputProvenance) &&
+          !turnTranscript.hasOutput()
+        ) {
           throw new AcpRuntimeError(
             "ACP_TURN_FAILED",
             `${acpAgent} finished the turn without replying or running any step. Send your message again.`,

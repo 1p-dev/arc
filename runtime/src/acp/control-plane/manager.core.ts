@@ -961,15 +961,20 @@ export class AcpSessionManager {
         });
         const sessionMode = meta.mode;
         // A turn told to stop that does not end within the grace is let go.
-        const stopped = { letGo: false };
+        const stopped = { letGo: false, done: false };
         let letGoTimer: ReturnType<typeof setTimeout> | undefined;
+        let armLetGo: (() => void) | undefined;
         const stoppedTurnLetGo = new Promise<void>((resolve) => {
           const arm = () => {
+            if (stopped.done) {
+              return;
+            }
             letGoTimer = setTimeout(() => {
               stopped.letGo = true;
               resolve();
             }, ACP_STOPPED_TURN_GRACE_MS);
           };
+          armLetGo = arm;
           if (internalAbortController.signal.aborted) {
             arm();
           } else {
@@ -996,7 +1001,11 @@ export class AcpSessionManager {
             },
           });
         } finally {
+          stopped.done = true;
           clearTimeout(letGoTimer);
+          if (armLetGo) {
+            internalAbortController.signal.removeEventListener("abort", armLetGo);
+          }
         }
         if (stopped.letGo) {
           logVerbose(`acp-manager: a stopped turn did not end in time and was let go: session=${sessionKey}`);
@@ -1006,6 +1015,8 @@ export class AcpSessionManager {
           void turnPromise.catch((lateError: unknown) => {
             logVerbose(`acp-manager: detached late error from a let-go turn for ${sessionKey}: ${String(lateError)}`);
           });
+          // The next message gets a fresh handle, not the one that did not answer.
+          this.clearCachedRuntimeState(sessionKey);
           if (activeTurn) {
             await this.cleanupTimedOutTurn({ sessionKey, activeTurn, mode: sessionMode });
           }
