@@ -45,11 +45,11 @@ describe("writing the new fields", () => {
     }
   });
 
-  it("still requires a status for a status entry, but not for an event, which reads active", () => {
+  it("requires a status for an event too: no field is filled in silently", () => {
     expect(parseJournalWrite({ ...WRITE, status: undefined })).toMatchObject({ ok: false, field: "status" });
     expect(parseJournalWrite({ ...WRITE, kind: "event", status: undefined })).toMatchObject({
-      ok: true,
-      value: { kind: "event", status: "active" },
+      ok: false,
+      field: "status",
     });
   });
 

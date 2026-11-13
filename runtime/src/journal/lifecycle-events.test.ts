@@ -31,9 +31,18 @@ describe("what a run's lifecycle means for the task", () => {
       "blocked",
     ],
     ["an error", { data: { phase: "error" } }, "Stuck: the run failed.", "notable", "failed"],
+    ["an abort nothing named", END({ aborted: true }), "Stuck: the run timed out.", "notable", "blocked"],
+    ["a stop reported by its stop reason alone", END({ stopReason: "aborted" }), "Stopped.", "routine", "waiting"],
   ])("%s", (_name, event, note, urgency, status) => {
     expect(taskEventOf(event)).toEqual({ note, urgency, status });
   });
+
+  it.each(["superseded", "connection_lost", "disk_safeguard", "engram_safety", "voice_call_ended"])(
+    "records nothing for a run ended by %s, which is not the task being stuck",
+    (abortReason) => {
+      expect(taskEventOf(END({ aborted: true, abortReason }))).toBeNull();
+    },
+  );
 
   it("records nothing for any other phase", () => {
     for (const phase of ["fallback", "attempt_error", "attempt_timeout", undefined]) {

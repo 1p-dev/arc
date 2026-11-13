@@ -280,6 +280,7 @@ describe("the journal tool", () => {
       kind: "event",
       scale: "milestone",
       urgency: "major",
+      status: "waiting",
       note: "Store migration handed to the reviewer",
     });
     await run(ARC.worker1.sessionKey, {
@@ -307,9 +308,8 @@ describe("the journal tool", () => {
     expect(await notes({ minScale: "milestone" })).toEqual(["Store migration handed to the reviewer", "on track"]);
     expect(await notes({ minUrgency: "major" })).toEqual(["Store migration handed to the reviewer"]);
     expect(await notes({ minScale: "goal", minUrgency: "major" })).toEqual([]);
-    // An event's status is optional and reads active.
     expect(await run(ARC.manager.sessionKey, { action: "read", kind: "event" })).toMatchObject({
-      entries: [{ kind: "event", scale: "milestone", urgency: "major", status: "active" }],
+      entries: [{ kind: "event", scale: "milestone", urgency: "major", status: "waiting" }],
     });
   });
 
@@ -326,6 +326,8 @@ describe("the journal tool", () => {
     expect(await run(ARC.main.sessionKey, { action: "read", scope: "all" })).toMatchObject({
       entries: [{ arc: ARC.worker1.arc, root: ARC.worker1.rootKey }],
     });
+    // A branch read carries it too, so a reader can learn the identifier to filter on.
+    expect(await run(ARC.manager.sessionKey, { action: "read" })).toMatchObject({ entries: [{ arc: ARC.worker1.arc }] });
     expect((await run(ARC.main.sessionKey, { action: "read", scope: "all", arc: "agent:other:main" })).entries).toEqual(
       [],
     );

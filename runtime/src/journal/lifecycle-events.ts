@@ -1,4 +1,4 @@
-import { readAbortReason } from "../agents/abort-reason.js";
+import { isStopAbortReason, readAbortReason, type AbortReason } from "../agents/abort-reason.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { logWarn } from "../logger.js";
 import { appendJournalEntry, type JournalServiceDeps } from "./service.js";
@@ -29,6 +29,14 @@ type TaskEvent = {
   status: "active" | "waiting" | "blocked" | "completed" | "failed";
 };
 
+/** An end for one of these is the run being stuck: a timeout, or an abort nothing named. */
+const STUCK_REASONS: ReadonlySet<AbortReason> = new Set<AbortReason>([
+  "request_timeout",
+  "candidate_timeout",
+  "compaction_timeout",
+  "unknown",
+]);
+
 /** What a run's start, end or error means for the task, or null when it is not one to record. */
 export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
   const phase = event.data?.phase;
@@ -46,10 +54,17 @@ export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
     if (reason === "sessions_yield") {
       return { note: "Handed off: paused for another task.", urgency: "routine", status: "waiting" };
     }
-    if (reason === "user_stop" || reason === "stop_command" || reason === "manager_stop") {
+    if (isStopAbortReason(reason)) {
       return { note: "Stopped.", urgency: "routine", status: "waiting" };
     }
-    return { note: "Stuck: the run timed out.", urgency: "notable", status: "blocked" };
+    // A superseded run, a dropped connection, a disk safeguard and the like
+    // are not the task being stuck: nothing is recorded for them.
+    return STUCK_REASONS.has(reason)
+      ? { note: "Stuck: the run timed out.", urgency: "notable", status: "blocked" }
+      : null;
+  }
+  if (event.data?.stopReason === "aborted") {
+    return { note: "Stopped.", urgency: "routine", status: "waiting" };
   }
   return { note: "Finished the task.", urgency: "routine", status: "completed" };
 }

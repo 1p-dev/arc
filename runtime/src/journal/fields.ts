@@ -183,8 +183,7 @@ function files(raw: unknown): Parsed<string[]> {
 /**
  * What a write must carry (Frank, 2026-11-10: a session is asked for the set
  * of fields and gets an error if it leaves one out): a kind, a scale, an
- * urgency and a note, and a status unless it is an event; a task id and files
- * are optional. An event's status is optional too and reads active. The
+ * urgency, a status and a note; a task id and files are optional. The
  * system's own task events fill every field themselves.
  */
 export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalWriteFields> {
@@ -204,7 +203,7 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
   if (!parsedStatus.ok) {
     return parsedStatus;
   }
-  if (parsedStatus.value === null && kind.value === "status") {
+  if (parsedStatus.value === null) {
     return refuse("status", `status is required: one of ${JOURNAL_STATUSES.join(", ")}.`);
   }
   if (raw.note === undefined || raw.note === null || (typeof raw.note === "string" && !raw.note.trim())) {
@@ -237,7 +236,7 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
       kind: kind.value,
       scale: scale.value,
       urgency: urgency.value,
-      status: parsedStatus.value ?? "active",
+      status: parsedStatus.value,
       note: masked,
       taskId: taskId.value,
       files: parsedFiles.value,
