@@ -54,6 +54,16 @@ async function session(label, size, theme, mobile) {
   const sizes = await list.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, rows: el.querySelectorAll("[data-model-row]").length }));
   console.log(`${label}: list ${JSON.stringify(sizes)} scrolls = ${sizes.scrollHeight > sizes.clientHeight + 1}`);
   await shoot(page, `${label}-1b-five-rows`);
+  // A click in the effort area's heading row, far right of the track, moves the bar to its last stop.
+  const area = page.locator("[data-effort-shape]");
+  const trackBox = await area.getByRole("radiogroup").boundingBox();
+  const headBox = await area.locator(":scope > div").first().boundingBox();
+  const checked = () => page.locator("[data-effort-shape] [role=radio][aria-checked=true]").getAttribute("aria-label");
+  console.log(`${label}: effort before = ${await checked()}`);
+  await page.mouse.click(trackBox.x + trackBox.width - 3, headBox.y + headBox.height / 2 - 2);
+  await sleep(400);
+  console.log(`${label}: effort after a click in the heading row, right end = ${await checked()}`);
+  await shoot(page, `${label}-1c-effort-click`);
   console.log(`${label}: Use disabled on open = ${await use.isDisabled()}`);
   await page.locator('[data-model-row="anthropic/claude-sonnet-5"] [data-picker-item]').scrollIntoViewIfNeeded().catch(() => {});
   // The Anthropic provider first, then a row in it.
@@ -74,8 +84,6 @@ async function session(label, size, theme, mobile) {
 }
 
 await session("desktop-light", { width: 1280, height: 860 }, "light", false);
-await session("desktop-dark", { width: 1280, height: 860 }, "dark", false);
-await session("desktop-short-light", { width: 1280, height: 800 }, "light", false);
 await session("mobile-light", { width: 390, height: 844 }, "light", true);
 await browser.close();
 writeFileSync(path.join(out, "result.json"), JSON.stringify({ at: new Date().toISOString(), errors }, null, 2));

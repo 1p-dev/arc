@@ -4,7 +4,7 @@ import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { PickerChoice } from "./pickerChoice";
-import { CHIP_BASE, CHIP_TONE, OK_TEXT, TEXT_11 } from "./pickerStyles";
+import { CHIP_BASE, CHIP_TONE, OK_TEXT } from "./pickerStyles";
 
 type Kind = PickerChoice["kind"];
 
@@ -57,7 +57,6 @@ export function ModelUseBar({
       data-model-use-bar
       className="shrink-0 border-t border-input bg-popover px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3"
     >
-      <p className={cn("mb-1.5 text-muted-foreground", TEXT_11)}>This chat uses</p>
       {/* One row on a desktop: the segments and Use, level with each other,
           the line under both. A phone stacks them (segments, the line, then a
           full-width Use a finger can reach). */}

@@ -810,6 +810,66 @@ describe("the effort area in the four shapes (B55)", () => {
     expect(ctx().selectEffort).toHaveBeenLastCalledWith("high");
   });
 
+  describe("a click anywhere in the effort area moves the bar to the nearest stop", () => {
+    /** The track spans x 100 to 500 (400px), so its five stops are at 100, 200, 300, 400 and 500. */
+    async function openWithTrack() {
+      mocks.ctx = chatModel({ activeEffort: "medium", activeEffortIsOverride: true });
+      renderPicker();
+      const panel = await openPicker();
+      const area = panel.querySelector<HTMLElement>("[data-effort-shape]")!;
+      const track = within(area).getByRole("radiogroup");
+      vi.spyOn(track, "getBoundingClientRect").mockReturnValue({
+        left: 100, right: 500, top: 0, bottom: 24, width: 400, height: 24, x: 100, y: 0, toJSON: () => ({}),
+      });
+      return { area, track };
+    }
+
+    it("takes the stop nearest along the track, wherever in the area the click lands", async () => {
+      const { area } = await openWithTrack();
+      const head = area.firstElementChild as HTMLElement;
+      // Above the track, in the heading row, still measured along the track's axis.
+      fireEvent.click(head, { clientX: 130 });
+      expect(ctx().selectEffort).toHaveBeenLastCalledWith("low");
+      fireEvent.click(area, { clientX: 260 });
+      expect(ctx().selectEffort).toHaveBeenLastCalledWith("medium");
+      fireEvent.click(area, { clientX: 351 });
+      expect(ctx().selectEffort).toHaveBeenLastCalledWith("xhigh");
+      // Past either end it is the end stop, and a click beyond the track's edge is not off the bar.
+      fireEvent.click(area, { clientX: 900 });
+      expect(ctx().selectEffort).toHaveBeenLastCalledWith("max");
+      fireEvent.click(area, { clientX: 5 });
+      expect(ctx().selectEffort).toHaveBeenLastCalledWith("low");
+    });
+
+    it("leaves the Fast switch to its own action", async () => {
+      const { area } = await openWithTrack();
+      fireEvent.click(within(area).getByRole("switch", { name: /Fast mode/ }), { clientX: 480 });
+      expect(ctx().selectFast).toHaveBeenCalledWith(true);
+      expect(ctx().selectEffort).not.toHaveBeenCalled();
+    });
+
+    it("follows a drag along the track, one pick for each stop it reaches, and not the click after it", async () => {
+      const { area } = await openWithTrack();
+      const pointer = (type: string, clientX: number) =>
+        act(() => {
+          area.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX, button: 0 }));
+        });
+      pointer("pointerdown", 300);
+      pointer("pointermove", 302);
+      expect(ctx().selectEffort).not.toHaveBeenCalled();
+      pointer("pointermove", 410);
+      pointer("pointermove", 420);
+      expect(ctx().selectEffort).toHaveBeenCalledTimes(1);
+      expect(ctx().selectEffort).toHaveBeenLastCalledWith("xhigh");
+      pointer("pointermove", 120);
+      expect(ctx().selectEffort).toHaveBeenLastCalledWith("low");
+      pointer("pointerup", 120);
+      // The click that ends the drag is swallowed.
+      fireEvent.click(area, { clientX: 120 });
+      expect(ctx().selectEffort).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("marks the route's level on the bar, beside the recommended one, after the operator moves off it", async () => {
     mocks.ctx = chatModel({
       activeEffort: "medium",
