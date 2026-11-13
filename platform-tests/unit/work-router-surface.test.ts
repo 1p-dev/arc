@@ -61,7 +61,9 @@ describe("work router surface", () => {
   });
 
   it("keeps general job creation outcome-first and adaptive", () => {
-    const router = readFileSync(join(root, "runtime/assets/skills/work-router/SKILL.md"), "utf8");
+    // The job brief's rules left work-router for its child job-create on
+    // 2026-11-13 (Frank): the router names the JOB route, the child says how.
+    const jobCreate = readFileSync(join(root, "runtime/assets/skill-data/job-create/SKILL.md"), "utf8");
     const orchestration = readFileSync(
       join(root, "runtime/assets/skill-data/player-one-orchestration/SKILL.md"),
       "utf8",
@@ -85,10 +87,10 @@ describe("work router surface", () => {
       "utf8",
     );
 
-    expect(router).toContain("outcome brief");
-    expect(router).toContain("execution constraints the operator explicitly requested");
-    expect(router).toContain("Leave task breakdown, agent selection, sequencing, tools, synthesis and verification approach to the coordinator");
-    expect(router).toContain("unless a specialist workflow contract requires something specific");
+    expect(jobCreate).toContain("outcome brief");
+    expect(jobCreate).toContain("execution constraints the operator explicitly requested");
+    expect(jobCreate).toContain("Leave task breakdown, agent selection, sequencing, tools, synthesis and verification approach to the coordinator");
+    expect(jobCreate).toContain("unless a specialist workflow contract requires something specific");
     expect(orchestration).toContain("the coordinator owns task breakdown, agent selection, sequencing, tools, synthesis and verification");
     expect(orchestration).toContain("any specialist workflow contract");
     expect(coordinator).toContain("The job brief defines the outcome and genuine constraints");
@@ -104,6 +106,53 @@ describe("work router surface", () => {
     expect(coordinatorPrompt).not.toContain("setupTaskId");
     expect(jobPromptSource).not.toContain("setupTaskId");
     expect(promptBuilderSource).not.toContain("pre-created Setup & Plan");
+  });
+
+  // Frank, 2026-11-13 (v4.0.25): at 43 KB the router was "a touch on the large
+  // side" for a skill "meant to find out where to delegate work tasks to". It
+  // decides and hands over; each mode's how-to lives once, in the skill that
+  // runs the mode.
+  it("routes each mode to the skill that runs it and keeps none of their how-to", () => {
+    const skill = (rel: string) => readFileSync(join(root, "runtime/assets", rel, "SKILL.md"), "utf8");
+    const router = skill("skills/work-router");
+    const jobCreate = skill("skill-data/job-create");
+
+    expect(Buffer.byteLength(router)).toBeLessThan(20_000);
+    for (const next of [
+      "`coding-router`",
+      "`cron-scheduling`",
+      "`flow-select`",
+      "`delegate`",
+      "`arc-router`",
+      "`orchestrating-parallel-agents`",
+      "`job-create`",
+    ]) {
+      expect(router, next).toContain(next);
+    }
+    // The decision test keeps its deciding lines word for word.
+    expect(router).toContain("take the first branch that applies");
+    expect(router).toContain("the operator is HERE -- or they asked you to orchestrate, coordinate, lead it or \"get a few agents on this\"");
+    expect(router).toContain("it is used a lot / loops, where compiling the logic once beats re-running an agent every time -> **FLOW**");
+
+    // A job's how-to: one home, a child of the router, and the guide that
+    // comes with job_create when the tool is loaded by name.
+    expect(jobCreate).toMatch(/^parent: work-router$/m);
+    expect(jobCreate).toMatch(/^\s+guides: \[job_create\]$/m);
+    for (const fact of ["resumeRunId", "description_required", "config.requirePlanning", "deep-research-pro"]) {
+      expect(jobCreate, fact).toContain(fact);
+      expect(router, fact).not.toContain(fact);
+    }
+
+    // The other moved facts, each where the agent is when it needs it.
+    const moved: Array<[string, string]> = [
+      ["skills/orchestrating-parallel-agents", "with a brief that carries every decision made so far"],
+      ["skills/cron-scheduling", "becomes a scheduled flow, a cron trigger that fires a `FLOW.md`"],
+      ["skill-data/player-one-orchestration", "Compile cost once per build"],
+    ];
+    for (const [home, fact] of moved) {
+      expect(skill(home), home).toContain(fact);
+      expect(router, fact).not.toContain(fact);
+    }
   });
 
   it("is searchable again, and still never hinted or preloaded", () => {

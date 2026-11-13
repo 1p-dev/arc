@@ -49,12 +49,15 @@ describe("nano-jobs left the base prompt, and its rules ride with the job state"
     }
   });
 
-  it("the withheld-tools line is in work-router, which creates the job", () => {
-    const router = read("skills/work-router");
-    expect(router).toContain("Moved from the base prompt (nano-jobs) on 2026-11-11.");
-    expect(router).toContain(
+  it("the withheld-tools line is in job-create, which says how a job is created", () => {
+    // work-router held it until 2026-11-13, when a job's how-to moved to its
+    // child job-create (work-router-surface.test.ts pins that split).
+    const jobCreate = read("skill-data/job-create");
+    expect(jobCreate).toContain("Moved from the base prompt (nano-jobs) on 2026-11-11.");
+    expect(jobCreate).toContain(
       "If an intentionally restricted tool policy withholds the job tools, explain that restriction and direct the operator to main. Do not work around the policy.",
     );
+    expect(read("skills/work-router")).not.toContain("withholds the job tools");
   });
 
   it("the completion-is-a-hint line has no home, because the event it guarded no longer reaches a chat", () => {
