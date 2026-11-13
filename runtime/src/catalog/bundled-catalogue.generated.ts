@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 215,
-  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Gemini Decision 1**, Google's decision model, on Google, OpenRouter and Vercel AI Gateway: it answers typed questions with probabilities and writes no text. Choose it under Admin, Models, Decision Models.\\n- **Jev 1.13, Perplexity Decider 1.2, Microsoft Decision-1 and GPT-6 Luna Decisions**, decision models on OpenRouter: they answer typed questions with probabilities and write no text. Choose one under Admin, Models, Decision Models.\\n- **Gemini 4 Carbon** and **Gemini 4 Argon**, on Google, OpenRouter, Vercel AI Gateway, OpenCode Zen and GitHub Copilot.\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Gemini Nano Banana 2.1**, an image model, on Google and OpenRouter.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Brave Search, Exa, Tavily and Firecrawl**, the web search providers, now connect under Providers like any other provider. Web search runs on its provider's connection: Gemini search on Google's, Kimi's on the Kimi API's, Perplexity's on Perplexity's, and OpenRouter has a search of its own, so connecting one of them is all web search needs.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### Starting effort\\n\\nA chat now starts a model at its middle effort level, not its highest: medium where the model offers low, medium and high, and high where it goes up to xhigh or max. Gemini 4 Carbon and Argon start at medium too. A level you chose in a chat, or set for a model, stays.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Decision Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
+  "revision": 216,
+  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed**, on the Kimi API: a post-trained Kimi K3, cheaper than K3, with a 1M-token context.\\n- **Gemini Decision 1**, Google's decision model, on Google, OpenRouter and Vercel AI Gateway: it answers typed questions with probabilities and writes no text. Choose it under Admin, Models, Decision Models.\\n- **Jev 1.13, Perplexity Decider 1.2, Microsoft Decision-1 and GPT-6 Luna Decisions**, decision models on OpenRouter: they answer typed questions with probabilities and write no text. Choose one under Admin, Models, Decision Models.\\n- **Gemini 4 Carbon** and **Gemini 4 Argon**, on Google, OpenRouter, Vercel AI Gateway, OpenCode Zen and GitHub Copilot.\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Gemini Nano Banana 2.1**, an image model, on Google and OpenRouter.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Brave Search, Exa, Tavily and Firecrawl**, the web search providers, now connect under Providers like any other provider. Web search runs on its provider's connection: Gemini search on Google's, Kimi's on the Kimi API's, Perplexity's on Perplexity's, and OpenRouter has a search of its own, so connecting one of them is all web search needs.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Kimi K2.7 Code and K2.7 Code HighSpeed move to Kimi K3.1 Pro and K3.1 Pro HighSpeed, on the Kimi API: Moonshot no longer offers the K2 series to new accounts and retires it by the end of December.\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### Starting effort\\n\\nA chat now starts a model at its middle effort level, not its highest: medium where the model offers low, medium and high, and high where it goes up to xhigh or max. Gemini 4 Carbon and Argon start at medium too. A level you chose in a chat, or set for a model, stays.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Decision Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
     {
@@ -57,8 +57,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "moonshot",
-      "sha256": "2272792fd942e97fa201fb44cdab927f513a98ea79283083654c1085c2f13ff1",
-      "url": "moonshot.2272792fd942e97f.json"
+      "sha256": "75c55f65858b68cc7a6521b46ea05c6f0d2d8e7d44111a8e98527996dd007be3",
+      "url": "moonshot.75c55f65858b68cc.json"
     },
     {
       "id": "kimi",
@@ -677,10 +677,18 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
         "reasoning": 5
       },
       "evidence": "independent",
-      "reference": "moonshot/kimi-k2.7-code"
+      "listPrice": {
+        "input": 0.95,
+        "output": 4,
+        "cacheRead": 0.19
+      }
     },
     "kimi-k2.8-preview": {
       "name": "Kimi K2.8 Preview"
+    },
+    "kimi-k3.1-pro": {
+      "name": "Kimi K3.1 Pro",
+      "reference": "moonshot/kimi-k3.1-pro"
     },
     "kimi-k3": {
       "name": "Kimi K3",
@@ -4547,7 +4555,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "input": 3,
         "output": 15,
         "cacheRead": 0.3,
-        "cacheWrite": 0
+        "cacheWrite": 3
       },
       "grades": {
         "power": 8,
@@ -4575,9 +4583,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-quickstart"
     },
     {
-      "id": "kimi-k2.7-code",
-      "name": "Kimi K2.7 Code",
-      "family": "kimi-k2.7-code",
+      "id": "kimi-k3.1-pro",
+      "name": "Kimi K3.1 Pro",
+      "family": "kimi-k3.1-pro",
       "defaultFor": [
         "image-description"
       ],
@@ -4587,18 +4595,18 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 262144,
-      "maxTokens": 32768,
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
       "cost": {
-        "input": 0.95,
-        "output": 4,
-        "cacheRead": 0.19,
-        "cacheWrite": 0
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 2
       },
       "grades": {
-        "power": 5,
-        "speed": 1,
-        "cost": 6
+        "power": 8,
+        "speed": 0,
+        "cost": 7
       },
       "tokenizerFamily": "moonshot",
       "capabilities": {
@@ -4607,42 +4615,41 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "effort": {
         "levels": [
-          "adaptive"
+          "low",
+          "high",
+          "max"
         ],
-        "native": "adaptive",
-        "default": "adaptive",
-        "adaptive": true,
-        "note": "Always thinks — cannot be disabled."
+        "native": "max",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low/high/max."
       },
-      "releasedAt": "2026-06-12",
-      "tagline": "Moonshot's token-efficient 1T coding agent",
-      "description": "Kimi K2.7 Code (12 Jun 2026): Moonshot AI's coding-dedicated 1T-class open MoE with a 256k-token context and vision, tuned for end-to-end software engineering across 10+ languages and production tech stacks. Uses ~30% fewer thinking tokens than K2.6 while scoring markedly higher on coding.",
-      "docs": "https://platform.kimi.ai/docs/guide/kimi-k2-7-code-quickstart"
+      "releasedAt": "2026-10-23",
+      "tagline": "K3 post-trained: Moonshot's most capable, for less",
+      "description": "Kimi K3.1 Pro (Oct 2026): a post-trained Kimi K3, Moonshot AI's most capable open-weight model, with a 1M-token context, always-on thinking at low, high or max effort, tool calling and strict JSON schema output. It reads images, and video uploaded as a file. Output defaults to 131k tokens and can be raised to 1M. Cheaper than K3 at $2/$10 per 1M tokens.",
+      "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart"
     },
     {
-      "id": "kimi-k2.7-code-highspeed",
-      "name": "Kimi K2.7 Code HighSpeed",
-      "family": "kimi-k2.7-code",
+      "id": "kimi-k3.1-pro-highspeed",
+      "name": "Kimi K3.1 Pro HighSpeed",
+      "family": "kimi-k3.1-pro",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
         "text",
         "image"
       ],
-      "contextWindow": 262144,
-      "maxTokens": 32768,
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
       "cost": {
-        "input": 1.9,
-        "output": 8,
-        "cacheRead": 0.38,
-        "cacheWrite": 0
+        "input": 4,
+        "output": 20,
+        "cacheRead": 0.2,
+        "cacheWrite": 4
       },
       "grades": {
-        "power": 5,
-        "speed": 3,
-        "tokensPerSecond": 180,
-        "speedBasis": "claim",
-        "cost": 7
+        "power": 8,
+        "speed": 0,
+        "cost": 8
       },
       "tokenizerFamily": "moonshot",
       "capabilities": {
@@ -4650,16 +4657,17 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "effort": {
         "levels": [
-          "adaptive"
+          "low",
+          "high",
+          "max"
         ],
-        "native": "adaptive",
-        "default": "adaptive",
-        "adaptive": true,
-        "note": "Always thinks — cannot be disabled."
+        "native": "max",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low/high/max."
       },
-      "releasedAt": "2026-07-09",
-      "tagline": "K2.7 Code served ~2x faster at 2x the price",
-      "description": "Kimi K2.7 Code HighSpeed (9 Jul 2026): the same K2.7 Code model on a faster serving tier (~180 tok/s, bursts up to 260 tok/s) at double the per-token price. Pick it when wall-clock latency matters more than cost."
+      "tagline": "K3.1 Pro served 2-3x faster at twice the price",
+      "description": "Kimi K3.1 Pro HighSpeed: the same intelligence as K3.1 Pro on a faster serving tier, about 2 to 3 times the speed, at double the per-token price. Pick it when wall-clock latency matters more than cost.",
+      "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart"
     }
   ],
   "superseded": {
@@ -4678,7 +4686,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "kimi-k2-thinking": "kimi-k3",
     "kimi-k2-thinking-turbo": "kimi-k3",
     "kimi-latest": "kimi-k3",
-    "kimi-thinking-preview": "kimi-k3"
+    "kimi-thinking-preview": "kimi-k3",
+    "kimi-k2.7-code": "kimi-k3.1-pro",
+    "kimi-k2.7-code-highspeed": "kimi-k3.1-pro-highspeed",
+    "kimi-k2.6": "kimi-k3.1-pro"
   },
   "removed": [],
   "disabled": [],

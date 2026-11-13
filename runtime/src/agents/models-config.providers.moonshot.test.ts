@@ -87,11 +87,14 @@ describe("moonshot implicit provider (#33637)", () => {
       expect(providers?.moonshot?.models).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: "kimi-k3", reasoning: true, input: ["text", "image"] }),
-          expect.objectContaining({ id: "kimi-k2.7-code", reasoning: true }),
-          expect.objectContaining({ id: "kimi-k2.7-code-highspeed", reasoning: true }),
+          expect.objectContaining({ id: "kimi-k3.1-pro", reasoning: true, input: ["text", "image"] }),
+          expect.objectContaining({ id: "kimi-k3.1-pro-highspeed", reasoning: true }),
         ]),
       );
-      expect(providers?.moonshot?.models?.map((m) => m.id)).not.toContain("kimi-k2.6");
+      // The K2 series is closed to new accounts and superseded (revision 216).
+      for (const retired of ["kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"]) {
+        expect(providers?.moonshot?.models?.map((m) => m.id)).not.toContain(retired);
+      }
       expect(providers?.moonshot?.models?.[0]?.compat?.supportsUsageInStreaming).toBeUndefined();
     } finally {
       envSnapshot.restore();
