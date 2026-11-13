@@ -131,7 +131,7 @@ async function openPicker() {
   const dialog = await screen.findByRole("dialog", { name: "Choose a model" });
   return dialog.querySelector<HTMLElement>("[data-model-picker-panel]")!;
 }
-const useButton = () => document.querySelector<HTMLButtonElement>("[data-model-use]")!;
+const applyButton = () => document.querySelector<HTMLButtonElement>("[data-model-use]")!;
 const segment = (name: string) => screen.getByRole("radio", { name });
 const row = (m: ModelChoice) => document.querySelector<HTMLElement>(`[data-model-row="${ref(m)}"]`)!;
 const pickButton = (m: ModelChoice) => row(m).querySelector<HTMLButtonElement>("[data-picker-item]")!;
@@ -367,7 +367,7 @@ describe("the panel", () => {
       `Your routing chooses the model. It gives ${FLAGSHIP.name} now.`,
     );
     // Nothing to apply: the chat already follows it.
-    expect(useButton()).toBeDisabled();
+    expect(applyButton()).toBeDisabled();
     // Design A: while the chat follows, no model row is current. The routed
     // model carries the default star alone, no fill or tick.
     expect(within(row(FLAGSHIP)).getByLabelText("routing default")).toBeInTheDocument();
@@ -392,12 +392,12 @@ describe("the panel", () => {
     mocks.ctx = chatModel({ activeModel: ref(MINI), effectiveModel: ref(MINI) });
     renderPicker();
     await openPicker();
-    expect(useButton()).toBeDisabled();
+    expect(applyButton()).toBeDisabled();
     fireEvent.click(segment("Your routing"));
     // Highlighted only, until Use.
     expect(ctx().selectModel).not.toHaveBeenCalled();
-    expect(useButton()).toBeEnabled();
-    fireEvent.click(useButton());
+    expect(applyButton()).toBeEnabled();
+    fireEvent.click(applyButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(null, null);
   });
 
@@ -527,8 +527,8 @@ describe("picking a model", () => {
     expect(row(THINKER)).toHaveAttribute("data-highlighted");
     expect(segment("This model")).toHaveAttribute("aria-checked", "true");
     expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`${THINKER.name} answers every message in this chat.`);
-    expect(useButton()).toBeEnabled();
-    fireEvent.click(useButton());
+    expect(applyButton()).toBeEnabled();
+    fireEvent.click(applyButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(THINKER), null);
     expect(document.querySelector("[data-model-picker-panel]")).toBeTruthy();
   });
@@ -548,16 +548,16 @@ describe("picking a model", () => {
     renderPicker();
     await openPicker();
     expect(row(FLAGSHIP)).toHaveAttribute("data-highlighted");
-    expect(useButton()).toBeDisabled();
+    expect(applyButton()).toBeDisabled();
     expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`${FLAGSHIP.name} answers every message`);
     fireEvent.click(pickButton(MINI));
-    expect(useButton()).toBeEnabled();
+    expect(applyButton()).toBeEnabled();
     // The model in use keeps its tick while another is highlighted.
     expect(within(row(FLAGSHIP)).getByLabelText("in use")).toBeInTheDocument();
     expect(row(FLAGSHIP)).not.toHaveAttribute("data-highlighted");
     // Back to the chat's own model: nothing to apply again.
     fireEvent.click(pickButton(FLAGSHIP));
-    expect(useButton()).toBeDisabled();
+    expect(applyButton()).toBeDisabled();
     fireEvent.keyDown(pickButton(FLAGSHIP), { key: "Enter" });
     expect(ctx().selectModel).not.toHaveBeenCalled();
   });
@@ -569,7 +569,7 @@ describe("picking a model", () => {
     renderPicker();
     await openPicker();
     fireEvent.click(pickButton(other));
-    fireEvent.click(useButton());
+    fireEvent.click(applyButton());
     // One change: the model and the kept level together.
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(other), "high");
     expect(ctx().selectEffort).not.toHaveBeenCalled();
@@ -580,7 +580,7 @@ describe("picking a model", () => {
     const { unmount } = renderPicker();
     await openPicker();
     fireEvent.click(pickButton(MINI));
-    fireEvent.click(useButton());
+    fireEvent.click(applyButton());
     // null: MINI takes its own level, and the chosen one comes off the
     // request (the draft or the waiting change) instead of riding along.
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(MINI), null);
@@ -591,7 +591,7 @@ describe("picking a model", () => {
     renderPicker();
     await openPicker();
     fireEvent.click(pickButton(MINI));
-    fireEvent.click(useButton());
+    fireEvent.click(applyButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(MINI), null);
     expect(ctx().selectEffort).not.toHaveBeenCalled();
   });
@@ -601,7 +601,7 @@ describe("picking a model", () => {
     const { rerender } = renderPicker();
     await openPicker();
     fireEvent.click(pickButton(MINI));
-    fireEvent.click(useButton());
+    fireEvent.click(applyButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(MINI), null);
     // The context moves to the pick; models.get for it has not answered. (A
     // changed prop gets the re-render past the picker's memo.)
@@ -617,7 +617,7 @@ describe("picking a model", () => {
     expect(trigger().className).not.toContain("invisible");
     expect(document.querySelector("[data-effort-shape]")?.getAttribute("data-effort-shape")).toBe("switch");
     // The chat's own choice moved, so the bar has nothing left to apply.
-    expect(useButton()).toBeDisabled();
+    expect(applyButton()).toBeDisabled();
   });
 
   it("shows the new model's level in the effort area before the gateway answers", () => {
@@ -644,7 +644,7 @@ describe("picking a model", () => {
     renderPicker();
     await openPicker();
     fireEvent.click(pickButton(FLAGSHIP));
-    fireEvent.click(useButton());
+    fireEvent.click(applyButton());
     expect(cancelQueuedModelChange).toHaveBeenCalled();
     expect(ctx().selectModel).not.toHaveBeenCalled();
   });
@@ -658,8 +658,8 @@ describe("the bar's choice of who picks (Your routing, Auto)", () => {
     await openPicker();
     fireEvent.click(segment("Auto"));
     expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent("Reads your first message");
-    expect(useButton()).toBeEnabled();
-    fireEvent.click(useButton());
+    expect(applyButton()).toBeEnabled();
+    fireEvent.click(applyButton());
     expect((ctx() as unknown as { selectAuto: ReturnType<typeof vi.fn> }).selectAuto).toHaveBeenCalled();
   });
 

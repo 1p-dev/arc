@@ -192,6 +192,7 @@ async function renderOpenPicker() {
   await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
 }
 
+const bar = () => document.querySelector<HTMLElement>("[data-model-use-bar]");
 const routingTestCalls = () => state.gateway.request.mock.calls.filter(([method]) => method === "routing.test").length;
 const listCalls = () => state.gateway.request.mock.calls.filter(([method]) => method === "models.list").length;
 
@@ -421,13 +422,12 @@ describe("the picker against the chat's own session", () => {
     await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
   }
 
-  const useButton = () => document.querySelector<HTMLButtonElement>("[data-model-use]")!;
+  const applyButton = () => document.querySelector<HTMLButtonElement>("[data-model-use]")!;
   /** Highlight the row, then press Use (a click alone only highlights). */
   const pick = (m: ModelChoice) => {
     fireEvent.click(row(m)!.querySelector<HTMLElement>("[data-picker-item]")!);
-    fireEvent.click(useButton());
+    fireEvent.click(applyButton());
   };
-  const bar = () => document.querySelector<HTMLElement>("[data-model-use-bar]");
 
   it("shows the session's own level after a new chat's first turn, once the pin read back is confirmed", async () => {
     const { setServerPin } = await renderChat();
@@ -493,11 +493,11 @@ describe("the picker against the chat's own session", () => {
   const autoRow = () => screen.queryByRole("radio", { name: "Auto" });
   const chooseAuto = () => {
     fireEvent.click(autoRow()!);
-    fireEvent.click(useButton());
+    fireEvent.click(applyButton());
   };
   const followRouting = () => {
     fireEvent.click(screen.getByRole("radio", { name: "Your routing" }));
-    fireEvent.click(useButton());
+    fireEvent.click(applyButton());
   };
   const actorLabel = () => trigger().querySelector("[data-composer-model-actor]")?.textContent ?? null;
 
