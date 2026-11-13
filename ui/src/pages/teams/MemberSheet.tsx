@@ -20,7 +20,7 @@ import { AgentNotesField } from "./AgentNotesField";
 import { reportsToChoices } from "./team-chart";
 import { TEAM_LIMITS } from "./team-limits";
 import { useTeamActions } from "./team-queries";
-import { placeholderAgent, readRole, resolveMemberAgent, roleValue, type TeamRoster } from "./team-members";
+import { isManagerRole, placeholderAgent, readRole, resolveMemberAgent, roleValue, type TeamRoster } from "./team-members";
 
 type MemberFields = RoleFields & {
   agentId: string;
@@ -50,11 +50,11 @@ function fieldsOf(member: TeamMember | undefined): MemberFields {
 
 /**
  * Add member and Edit member, one sheet: the agent (chosen when adding), its
- * role, title and who it reports to, and its notes, the description among
- * them in markdown for agents, written with one `teams.member.set` on Save. A
- * new member's place is left to the runtime, which puts it last. Editing, the
- * foot holds Remove from team, which asks first; `onRemove` removes and
- * answers whether it did.
+ * role, title and who it reports to (one of the team's managers, or no one),
+ * and its notes, the description among them in markdown for agents, written
+ * with one `teams.member.set` on Save. A new member's place is left to the
+ * runtime, which puts it last. Editing, the foot holds Remove from team, which
+ * asks first; `onRemove` removes and answers whether it did.
  */
 export function MemberSheet({
   open,
@@ -97,25 +97,29 @@ export function MemberSheet({
 
 /**
  * A picker's trigger in the look of a field, named by the label over it and
- * what it holds. It takes the popover's props and ref, as a trigger must.
+ * what it holds, with an optional muted note after the value (its
+ * description). It takes the popover's props and ref, as a trigger must.
  */
 const PickerTrigger = forwardRef<
   HTMLButtonElement,
-  ComponentPropsWithoutRef<"button"> & { labelId: string; face?: ReactNode; text: string; muted?: boolean }
->(({ labelId, face, text, muted, ...props }, ref) => {
+  ComponentPropsWithoutRef<"button"> & { labelId: string; face?: ReactNode; text: string; muted?: boolean; note?: string }
+>(({ labelId, face, text, muted, note, ...props }, ref) => {
   const valueId = useId();
+  const noteId = useId();
   return (
     <Button
       ref={ref}
       type="button"
       variant="outline"
       aria-labelledby={`${labelId} ${valueId}`}
+      aria-describedby={note ? noteId : undefined}
       className="h-10 w-full justify-between gap-2 px-3 font-normal"
       {...props}
     >
       <span className="flex min-w-0 items-center gap-2">
         {face}
         <span id={valueId} className={muted ? "truncate text-muted-foreground" : "truncate"}>{text}</span>
+        {note ? <span id={noteId} className="shrink-0 text-xs text-muted-foreground">{note}</span> : null}
       </span>
       <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
     </Button>
@@ -174,8 +178,12 @@ function MemberForm({
   const canSave = role !== "" && (member ? changed : chosen !== null);
   guard.current = { dirty: changed || (!member && agentId !== ""), saving: saving || removing };
 
+  // Only the team's managers, matched as the runtime matches a role, and none that would close a loop.
   const reportsTo = useMemo(
-    () => reportsToChoices(team.members, agentId).map((m) => roster.byId.get(m.agentId) ?? placeholderAgent(m.agentId)),
+    () =>
+      reportsToChoices(team.members, agentId)
+        .filter((m) => isManagerRole(m.role))
+        .map((m) => roster.byId.get(m.agentId) ?? placeholderAgent(m.agentId)),
     [agentId, roster.byId, team.members],
   );
   const agent = member ? resolveMemberAgent(member, roster) : null;
@@ -192,6 +200,17 @@ function MemberForm({
   }, [agent, left, onDone, open, removing, saving, team.name]);
   const reportsToName = values.reportsTo ? roster.byId.get(values.reportsTo)?.name || values.reportsTo : "No one";
   const reportsToAgent = values.reportsTo ? roster.byId.get(values.reportsTo) : undefined;
+  // A value from before the managers-only rule (or a member who has stopped being a manager) is kept, and shown as it
+  // is, until it is changed: never cleared here, and not written back by a save that leaves it alone.
+  const reportsToMember = values.reportsTo ? team.members.find((m) => m.agentId === values.reportsTo) : undefined;
+  const reportsToNote = !values.reportsTo || reportsTo.some((a) => a.id === values.reportsTo)
+    ? undefined
+    : !reportsToMember
+      ? "Not in this team"
+      : isManagerRole(reportsToMember.role) ? undefined : "Not a manager";
+  // Nothing to choose: no manager in the team but this member, and No one already chosen. A manager left out only
+  // because it would close a loop leaves the control as it is, with No one.
+  const noManager = !values.reportsTo && !team.members.some((m) => m.agentId !== agentId && isManagerRole(m.role));
 
   const save = async (fields: MemberFields) => {
     if (!canSave) return;
@@ -303,7 +322,10 @@ function MemberForm({
                 <PickerTrigger
                   labelId={reportsLabelId}
                   face={reportsToAgent ? <MemberFace agent={{ kind: "agent", agent: reportsToAgent, name: reportsToName }} shape="round" className="h-5 w-5" /> : undefined}
-                  text={reportsToName}
+                  text={noManager ? "Add a manager" : reportsToName}
+                  muted={noManager}
+                  note={reportsToNote}
+                  disabled={noManager}
                 />
               )}
             />

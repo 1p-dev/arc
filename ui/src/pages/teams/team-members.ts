@@ -30,6 +30,11 @@ export function readRole(stored: string): { choice: RoleChoice; other: string } 
   return common ? { choice: common, other: "" } : { choice: "other", other: trimmed };
 }
 
+/** Whether a stored role is a manager's, in any case and with any space round it, as the runtime reads it. */
+export function isManagerRole(role: string): boolean {
+  return readRole(role).choice === "manager";
+}
+
 /** What the role control stores: the common role, or the other text as typed, trimmed as the runtime trims it. */
 export function roleValue(choice: RoleChoice, other: string): string {
   return choice === "other" ? other.trim() : choice;

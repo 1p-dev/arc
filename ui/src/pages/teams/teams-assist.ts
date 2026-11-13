@@ -59,7 +59,7 @@ const TEAM_TAB_DEFS: Record<TeamPageTab, SiteAssistDefinition> = {
       "whose Change opens the Projects tab. Then Members: a count (\"4 of 6 in Alpha Project\" with " +
       "a project selected), Add member, and one row a member with its role, who it reports to, its title and " +
       "summary. Pressing a row, or a member in the chart beside the list, opens the member's sheet: Role (Manager, " +
-      "Worker, Specialist or Other with any word), Title, Reports to, " +
+      "Worker, Specialist or Other with any word), Title, Reports to (one of the team's managers, or No one), " +
       "Summary and notes for agents in markdown, written on Save; " +
       "Cancel writes nothing, and Remove from team asks first. When members' agents are not in the selected " +
       "project, a notice names them with one button that adds them all, and each such row has Add. The chart is " +

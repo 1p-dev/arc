@@ -562,21 +562,95 @@ describe("adding a member", () => {
 });
 
 describe("reports to", () => {
-  it("offers only members that close no loop, and No one", async () => {
+  it("offers only the team's managers, matched in any case, never the member itself, and No one", async () => {
+    // Beta is a manager in another case; gone is a specialist and helper a worker.
+    state.team = { ...makeTeam(), members: [...makeTeam().members, member("beta", { role: " Manager ", position: 3, inProject: true })] };
+    renderAt();
+    let sheet = await openMember("helper");
+    fireEvent.click(sheet.getByRole("button", { name: "Reports to Lead Agent" }));
+    let picker = within(openPicker());
+    expect(picker.getByText("No one")).toBeInTheDocument();
+    expect(picker.getByText("Lead Agent")).toBeInTheDocument();
+    expect(picker.getByText("Beta Agent")).toBeInTheDocument();
+    expect(picker.queryByText("gone")).not.toBeInTheDocument();
+    expect(picker.queryByText("Helper Agent")).not.toBeInTheDocument();
+    fireEvent.click(picker.getByText("Beta Agent"));
+    save(sheet);
+    await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "helper", reportsTo: "beta" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
+
+    sheet = await openMember("lead");
+    fireEvent.click(sheet.getByRole("button", { name: "Reports to No one" }));
+    picker = within(openPicker());
+    expect(picker.getByText("Beta Agent")).toBeInTheDocument();
+    expect(picker.queryByText("Lead Agent")).not.toBeInTheDocument();
+  });
+
+  it("leaves out a manager below the member, which would close a loop, and No one stays", async () => {
+    state.team = {
+      ...makeTeam(),
+      members: [
+        member("lead", { role: "manager", position: 0, inProject: true }),
+        member("beta", { role: "manager", reportsTo: "lead", position: 1, inProject: true }),
+        member("helper", { reportsTo: "lead", position: 2, inProject: true }),
+      ],
+    };
     renderAt();
     let sheet = await openMember("lead");
-    fireEvent.click(sheet.getByRole("button", { name: "Reports to No one" }));
-    expect(within(openPicker()).queryByText("Helper Agent")).not.toBeInTheDocument();
+    const reports = sheet.getByRole("button", { name: "Reports to No one" });
+    expect(reports).toBeEnabled();
+    fireEvent.click(reports);
+    expect(within(openPicker()).queryByText("Beta Agent")).not.toBeInTheDocument();
+    expect(within(openPicker()).getByText("No one")).toBeInTheDocument();
     fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
 
     sheet = await openMember("helper");
     fireEvent.click(sheet.getByRole("button", { name: "Reports to Lead Agent" }));
-    const picker = within(openPicker());
-    expect(picker.getByRole("button", { name: /gone/ })).toBeInTheDocument();
-    fireEvent.click(picker.getByText("No one"));
+    fireEvent.click(within(openPicker()).getByText("No one"));
     save(sheet);
     await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "helper", reportsTo: null }));
+  });
+
+  it("is greyed out and reads Add a manager when the team has no manager, editing or adding", async () => {
+    state.team = { ...makeTeam(), members: makeTeam().members.map((m) => ({ ...m, role: "worker", reportsTo: null })) };
+    renderAt();
+    const sheet = await openMember("helper");
+    expect(sheet.getByRole("button", { name: "Reports to Add a manager" })).toBeDisabled();
+    expect(sheet.queryByRole("button", { name: /^Reports to No one/ })).not.toBeInTheDocument();
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Add member" }));
+    const adding = within(await screen.findByRole("dialog", { name: "Add member" }));
+    expect(adding.getByRole("button", { name: "Reports to Add a manager" })).toBeDisabled();
+  });
+
+  it("is greyed out for the team's only manager, which has no one to report to", async () => {
+    renderAt();
+    const sheet = await openMember("lead");
+    expect(sheet.getByRole("button", { name: "Reports to Add a manager" })).toBeDisabled();
+  });
+
+  it("keeps a member who reports to someone who is not a manager, says so, and a save that leaves it writes no reportsTo", async () => {
+    state.team = {
+      ...makeTeam(),
+      members: [
+        member("lead", { role: "manager", position: 0, inProject: true }),
+        member("beta", { role: "worker", position: 1, inProject: true }),
+        member("helper", { title: "Fact checker", reportsTo: "beta", position: 2, inProject: true }),
+      ],
+    };
+    renderAt();
+    const sheet = await openMember("helper");
+    const reports = sheet.getByRole("button", { name: "Reports to Beta Agent" });
+    expect(reports).toBeEnabled();
+    expect(reports).toHaveAccessibleDescription("Not a manager");
+    expect(sheet.getByText("Not a manager")).toBeInTheDocument();
+    fireEvent.change(sheet.getByLabelText("Title"), { target: { value: "Editor" } });
+    save(sheet);
+    await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledTimes(1));
+    expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "helper", title: "Editor" });
   });
 });
 
