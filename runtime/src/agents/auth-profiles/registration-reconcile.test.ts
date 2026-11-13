@@ -55,9 +55,11 @@ describe("registering the credentials the auth store holds", () => {
 
       const added = await reconcileAuthProfileRegistrations(log, flushRouterCaches);
 
-      expect(added.toSorted()).toEqual(["anthropic:default", "player-one-voice:platform"]);
+      // The platform voice key stays unregistered: it is never an operator's connection.
+      expect(added).toEqual(["anthropic:default"]);
       const cfg = loadConfig();
       expect(cfg.auth?.profiles?.["anthropic:default"]).toEqual({ provider: "anthropic", mode: "oauth" });
+      expect(cfg.auth?.profiles?.["player-one-voice:platform"]).toBeUndefined();
       expect(cfg.gateway?.port).toBe(18789);
       const model = resolveConfiguredModelRef({ cfg });
       expect(model?.provider).toBe("anthropic");

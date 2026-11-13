@@ -12,6 +12,7 @@
  * Adds only what is missing, never changes or removes an entry, and logs ids and
  * providers only.
  */
+import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { SKIP_WRITE, mutateConfigFile } from "../../config/mutate.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { Logger } from "./account-identity.js";
@@ -24,7 +25,8 @@ function registrationsInStore(): Map<string, Registration> {
   for (const [id, credential] of Object.entries(loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles)) {
     const provider = typeof credential?.provider === "string" ? credential.provider.trim() : "";
     const mode = credential?.type;
-    if (provider && (mode === "oauth" || mode === "api_key" || mode === "token")) {
+    // The platform's own voice key is never an operator's connection and was never registered.
+    if (provider && !isVoiceOnlyProvider(provider) && (mode === "oauth" || mode === "api_key" || mode === "token")) {
       found.set(id, { provider, mode });
     }
   }
