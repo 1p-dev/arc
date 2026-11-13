@@ -151,7 +151,8 @@ describe("probeProviderAccount (slim, #500)", () => {
     resolveModelWithRegistry.mockReturnValue(GOOGLE_MODEL);
     await probe({ provider: "google", model: "gemini-3.8-flash" });
     const [, , options] = completeSimple.mock.calls[0];
-    expect(options.reasoning).toBe("high");
+    // Catalogue revision 215 starts this row at its middle rung.
+    expect(options.reasoning).toBe("medium");
   });
 
   it("leaves non-Google and non-reasoning models without a reasoning option", async () => {
