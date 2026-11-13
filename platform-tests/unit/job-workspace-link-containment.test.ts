@@ -1,6 +1,6 @@
 /**
- * `job.workspace.list`, `job.workspace.search` and `job.workspace.download` read
- * a job's Workspace. Like the Files page's own RPCs, none of them may name or
+ * `job.workspace.list`, `job.workspace.search`, `job.workspace.download` and
+ * `job.workspace.upload` use a job's Workspace. Like the Files page's own RPCs, none of them may name or
  * return anything that sits outside the Workspace root, however it is reached
  * through a symbolic link. A link that stays inside is read as before.
  */
@@ -112,5 +112,19 @@ describe("a job workspace read never reaches outside the root through a link", (
     const plain = await call("job.workspace.download", { jobId: "linked", path: "docs/inner-needle.md" });
     expect(plain.ok).toBe(true);
     expect(Buffer.from(plain.payload.contentBase64, "base64").toString("utf8")).toBe("needle\n");
+  });
+
+  it("upload refuses a file that is a link out, or sits under one, and writes nothing outside", async () => {
+    const bytes = Buffer.from("overwritten\n").toString("base64");
+    for (const file of ["out-file.md", "out/outer-needle.md", "out/new.md"]) {
+      const refused = await call("job.workspace.upload", { jobId: "linked", path: file, contentBase64: bytes });
+      expect(refused.ok, file).toBe(false);
+    }
+    expect(fs.readFileSync(path.join(outsideDir, "outer-needle.md"), "utf8")).toBe("needle\n");
+    expect(fs.existsSync(path.join(outsideDir, "new.md"))).toBe(false);
+
+    const plain = await call("job.workspace.upload", { jobId: "linked", path: "docs/fresh.md", contentBase64: bytes });
+    expect(plain.ok).toBe(true);
+    expect(fs.readFileSync(path.join(workspaceDir, "docs", "fresh.md"), "utf8")).toBe("overwritten\n");
   });
 });

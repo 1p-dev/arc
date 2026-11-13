@@ -431,6 +431,18 @@ export async function assertWorkspacePathPhysicallyContained(
   }
 }
 
+/**
+ * Verify the folder that holds `relativePath` stays under the physical root, and
+ * leave the entry itself alone. A delete or a move acts on the entry, so an entry
+ * that is a link is the link, and removing or moving it is allowed; what must
+ * refuse is a link in a parent, which makes the entry a different file, outside.
+ */
+async function assertWorkspaceParentPhysicallyContained(ref: WorkspaceRef, relativePath: string): Promise<void> {
+  const { root, abs } = resolveWorkspacePath(ref, relativePath);
+  const parent = toPosixSeparators(path.relative(root, path.dirname(abs)));
+  await assertWorkspacePathPhysicallyContained(ref, parent || undefined);
+}
+
 export type WorkspaceTraversalOptions = {
   /** Clamp every traversed entry to the physical root, including symlinks. */
   enforcePhysicalContainment?: boolean;
@@ -1796,6 +1808,7 @@ export async function deleteWorkspacePath(ref: WorkspaceRef, relativePath: strin
   if (!relative) {
     throw new Error("workspace_directory_root_forbidden");
   }
+  await assertWorkspaceParentPhysicallyContained(ref, relativePath);
   await fs.rm(abs, { recursive: true, force: false });
 }
 
@@ -2179,7 +2192,9 @@ export async function renameWorkspacePath(
   // while the string still read as contained. This is the same realpath guard
   // every other mutation here applies; the refusal keeps the `invalid_name`
   // that callers already handle, so only the reach of the check changes.
+  // The entry's own folder gets the same check, with the same refusal.
   try {
+    await assertWorkspaceParentPhysicallyContained(ref, relativePath);
     await assertWorkspacePathPhysicallyContained(ref, path.relative(root, destAbs), {
       allowMissing: true,
     });
@@ -2206,6 +2221,9 @@ export async function moveWorkspacePath(
 ): Promise<{ path: string }> {
   const { abs: srcAbs, root } = resolveWorkspacePath(ref, relativePath);
   const { abs: destAbs } = resolveWorkspacePath(ref, destRelativePath);
+  // Both ends are resolved: the entry's folder, and the folder it moves into.
+  await assertWorkspaceParentPhysicallyContained(ref, relativePath);
+  await assertWorkspacePathPhysicallyContained(ref, destRelativePath, { allowMissing: true });
   // destRelativePath should be the target directory; move src into it
   const destFile = path.join(destAbs, path.basename(srcAbs));
   if (!destFile.startsWith(root)) {
@@ -2247,6 +2265,7 @@ export async function copyWorkspacePath(
   if (!srcRelative) {
     throw new Error("workspace_directory_root_forbidden");
   }
+  await assertWorkspacePathPhysicallyContained(destRef, destRelativePath, { allowMissing: true });
   const { abs: destDir, root: destRoot } = resolveWorkspacePath(destRef, destRelativePath);
   const destFile = path.join(destDir, path.basename(srcAbs));
   if (!destFile.startsWith(destRoot)) {
@@ -2280,6 +2299,10 @@ export async function crossMoveWorkspacePath(
   if (!srcRelative) {
     throw new Error("workspace_directory_root_forbidden");
   }
+  // Both ends are resolved: the source's folder (the source itself may be a link,
+  // and then the link is what moves), and the folder it lands in.
+  await assertWorkspaceParentPhysicallyContained(srcRef, srcRelativePath);
+  await assertWorkspacePathPhysicallyContained(destRef, destRelativePath, { allowMissing: true });
   const { abs: destDir, root: destRoot } = resolveWorkspacePath(destRef, destRelativePath);
   const destFile = path.join(destDir, path.basename(srcAbs));
   if (!destFile.startsWith(destRoot)) {
@@ -2311,6 +2334,7 @@ export async function crossMoveWorkspacePath(
 }
 
 export async function mkdirWorkspace(ref: WorkspaceRef, relativePath: string): Promise<{ root: string; path: string }> {
+  await assertWorkspacePathPhysicallyContained(ref, relativePath, { allowMissing: true });
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
   try {
     await fs.stat(abs);

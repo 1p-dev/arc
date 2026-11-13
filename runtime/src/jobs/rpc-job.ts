@@ -20,6 +20,7 @@ import {
 } from "../workspaces/files.js";
 import { maybeRecordUpload, base64ByteLength } from "../workspaces/large-upload-tracker.js";
 import { workspaceFindByLocalPath, ensureNamedWorkspaceForLocalPath } from "../workspaces/manager.js";
+import { revalidateWorkspaceCommit } from "../workspaces/tools/shared.js";
 import { cancelJob } from "./lifecycle/cancel.js";
 import { rearmJobForResume } from "./lifecycle/resume.js";
 import {
@@ -716,7 +717,13 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
 
     try {
       const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
-      const result = await writeWorkspaceFileFromBase64(workspace, path, contentBase64, overwrite !== false);
+      const result = await writeWorkspaceFileFromBase64(
+        workspace,
+        path,
+        contentBase64,
+        overwrite !== false,
+        revalidateWorkspaceCommit,
+      );
       if (workspace.provider === "local") {
         const workspaceId = await findOwningWorkspaceIdForLocalPath(workspace.uri);
         if (workspaceId) {

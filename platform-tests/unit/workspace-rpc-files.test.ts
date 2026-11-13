@@ -762,6 +762,110 @@ describe("a folder summary, a folder download and a copy never read through a li
 
 const refusedInvalid = { error: "workspace_error", message: "Invalid workspace path." };
 
+describe("a folder change never reaches outside the root through a link", () => {
+  const refused = { error: "workspace_error", message: "Invalid workspace path." };
+
+  async function writable(): Promise<{ id: string; localPath: string; outside: string; victim: string }> {
+    const ws = await makeWorkspace("Linked writes");
+    mkdirSync(join(ws.localPath, "docs"), { recursive: true });
+    writeFileSync(join(ws.localPath, "real.md"), "real\n");
+    const outside = join(directory, "outside-writes");
+    mkdirSync(join(outside, "keep"), { recursive: true });
+    const victim = join(outside, "victim.md");
+    writeFileSync(victim, "victim\n");
+    symlinkSync(outside, join(ws.localPath, "out"));
+    symlinkSync(victim, join(ws.localPath, "victim-link.md"));
+    return { ...ws, outside, victim };
+  }
+
+  const outsideIntact = (ws: { outside: string; victim: string }) => {
+    expect(readFileSync(ws.victim, "utf8")).toBe("victim\n");
+    expect(readdirSync(ws.outside).sort()).toEqual(["keep", "victim.md"]);
+  };
+
+  it("mkdir refuses a folder under a link that points outside, or named by one", async () => {
+    const ws = await writable();
+    for (const path of ["out/made", "out/keep/deeper", "out"]) {
+      const [success, payload] = await call("workspace.files.mkdir", { workspaceId: ws.id, path });
+      expect(success, path).toBe(false);
+      expect(payload, path).toEqual(refused);
+    }
+    outsideIntact(ws);
+    await ok("workspace.files.mkdir", { workspaceId: ws.id, path: "docs/made" });
+    expect(existsSync(join(ws.localPath, "docs", "made"))).toBe(true);
+  });
+
+  it("delete refuses a path under a link that points outside, and deleting the link itself removes only the link", async () => {
+    const ws = await writable();
+    for (const path of ["out/victim.md", "out/keep"]) {
+      const [success, payload] = await call("workspace.files.delete", { workspaceId: ws.id, path });
+      expect(success, path).toBe(false);
+      expect(payload, path).toEqual(refused);
+    }
+    outsideIntact(ws);
+
+    await ok("workspace.files.delete", { workspaceId: ws.id, path: "victim-link.md" });
+    await ok("workspace.files.delete", { workspaceId: ws.id, path: "out" });
+    expect(existsSync(join(ws.localPath, "victim-link.md"))).toBe(false);
+    expect(existsSync(join(ws.localPath, "out"))).toBe(false);
+    outsideIntact(ws);
+  });
+
+  it("rename refuses an entry under a link that points outside", async () => {
+    const ws = await writable();
+    const [success, payload] = await call("workspace.files.rename", { workspaceId: ws.id, path: "out/victim.md", newName: "renamed.md" });
+    expect(success).toBe(false);
+    // Rename has always named this refusal invalid_name.
+    expect(payload).toMatchObject({ error: "workspace_error" });
+    outsideIntact(ws);
+  });
+
+  it("move refuses a source under a link that points outside and a folder that is one, and still moves inside", async () => {
+    const ws = await writable();
+    for (const [path, destPath] of [["out/victim.md", "docs"], ["real.md", "out"]] as const) {
+      const [success, payload] = await call("workspace.files.move", { workspaceId: ws.id, path, destPath });
+      expect(success, path).toBe(false);
+      expect(payload, path).toEqual(refused);
+    }
+    outsideIntact(ws);
+    expect(existsSync(join(ws.localPath, "real.md"))).toBe(true);
+    await ok("workspace.files.move", { workspaceId: ws.id, path: "real.md", destPath: "docs" });
+    expect(existsSync(join(ws.localPath, "docs", "real.md"))).toBe(true);
+  });
+
+  it("copy refuses to land in a folder that is a link pointing outside", async () => {
+    const ws = await writable();
+    const [success, payload] = await call("workspace.files.copy", {
+      sourceWorkspaceId: ws.id, sourcePath: "real.md", destWorkspaceId: ws.id, destPath: "out",
+    });
+    expect(success).toBe(false);
+    expect(payload).toEqual(refused);
+    outsideIntact(ws);
+  });
+
+  it("crossMove refuses a source under a link that points outside and a destination that is one", async () => {
+    const ws = await writable();
+    const dest = await makeWorkspace("Cross target");
+    const [srcOk, srcPayload] = await call("workspace.files.crossMove", {
+      sourceWorkspaceId: ws.id, sourcePath: "out/victim.md", destWorkspaceId: dest.id, destPath: "",
+    });
+    expect(srcOk).toBe(false);
+    expect(srcPayload).toEqual(refused);
+    outsideIntact(ws);
+
+    const [dstOk, dstPayload] = await call("workspace.files.crossMove", {
+      sourceWorkspaceId: ws.id, sourcePath: "real.md", destWorkspaceId: ws.id, destPath: "out",
+    });
+    expect(dstOk).toBe(false);
+    expect(dstPayload).toEqual(refused);
+    outsideIntact(ws);
+    expect(existsSync(join(ws.localPath, "real.md"))).toBe(true);
+
+    await ok("workspace.files.crossMove", { sourceWorkspaceId: ws.id, sourcePath: "real.md", destWorkspaceId: dest.id, destPath: "" });
+    expect(existsSync(join(dest.localPath, "real.md"))).toBe(true);
+  });
+});
+
 describe("a save and a read never go through a hard link (sharing security code review, FB-A1)", () => {
   // The symlink fix above walked the components for links only, then wrote
   // through the target's own path. A shell `ln engram/memory.md shared/<tag>/x.md`
