@@ -164,12 +164,15 @@ const makeAttempt = (overrides: Partial<EmbeddedRunAttemptResult>): EmbeddedRunA
 
 // Each provider is connected through an account (the agent's auth store holds
 // the keys). A key on a config row is retired, and the router does not count a
-// catalogue row such as openai's without an account.
+// catalogue row such as openai's without an account. Listing the accounts makes
+// them the provider's profile order, so every one a test stores is named; one a
+// test's store lacks is skipped.
 function makeConfig(): PlayerOneConfig {
   return {
     auth: {
       profiles: {
         "openai:p1": { provider: "openai", mode: "api_key" },
+        "openai:p2": { provider: "openai", mode: "api_key" },
         "groq:p1": { provider: "groq", mode: "api_key" },
       },
     },

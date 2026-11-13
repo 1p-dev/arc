@@ -66,7 +66,7 @@ describe("config secret refs schema", () => {
       expect(
         result.issues.some(
           (issue) =>
-            issue.path === "models.providers" && issue.message.includes("models.providers.*.apiKey was retired"),
+            issue.path === "models.providers" && issue.message.includes("models.providers.*.apiKey, and a provider's"),
         ),
       ).toBe(true);
     }
@@ -85,7 +85,7 @@ describe("config secret refs schema", () => {
     if (!result.ok) {
       expect(
         result.issues.some(
-          (issue) => issue.path === "models.providers" && issue.message.includes("a header named for a credential"),
+          (issue) => issue.path === "models.providers" && issue.message.includes("header named for a credential"),
         ),
       ).toBe(true);
     }

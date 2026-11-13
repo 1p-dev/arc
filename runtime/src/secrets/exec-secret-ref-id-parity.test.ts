@@ -21,7 +21,8 @@ describe("exec SecretRef id parity", () => {
         providers: {
           openai: {
             baseUrl: "https://api.openai.com/v1",
-            apiKey: { source: "exec", provider: "vault", id },
+            // A behaviour header's: a provider's inline apiKey is retired.
+            headers: { "X-Tenant-Route": { source: "exec", provider: "vault", id } },
             models: [{ id: "gpt-5", name: "gpt-5" }],
           },
         },
