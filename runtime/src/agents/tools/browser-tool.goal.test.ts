@@ -245,10 +245,17 @@ describe("the loop's hands", () => {
           },
           maskedByExtension: () => masked,
         },
-        { takeSnapshot: (async () => snapshotOf("")) as never, executeActAction: (async () => ({})) as never, browserSecretFields: (async () => ({})) as never, pause: async () => {} },
+        {
+          takeSnapshot: (async () => snapshotOf("")) as never,
+          executeActAction: (async () => ({})) as never,
+          browserSecretFields: (async () => ({})) as never,
+          pause: async () => {},
+        },
       );
     expect(await proxied(false).probe(["e5"])).toEqual({ e5: true });
-    expect(sent).toEqual([{ method: "POST", path: "/secret-fields", profile: "player-one", body: { refs: ["e5"], targetId: undefined } }]);
+    expect(sent).toEqual([
+      { method: "POST", path: "/secret-fields", profile: "player-one", body: { refs: ["e5"], targetId: undefined } },
+    ]);
     // The extension masks its own snapshot: it answers null, and nothing is sent.
     sent.length = 0;
     expect(await proxied(true).probe(["e5"])).toBeNull();
@@ -258,7 +265,12 @@ describe("the loop's hands", () => {
   it("fails closed when a node host does not answer the question", async () => {
     const node = createGoalBrowser(
       { proxyRequest: async () => ({ ok: true }), maskedByExtension: () => false },
-      { takeSnapshot: (async () => snapshotOf("")) as never, executeActAction: (async () => ({})) as never, browserSecretFields: (async () => ({})) as never, pause: async () => {} },
+      {
+        takeSnapshot: (async () => snapshotOf("")) as never,
+        executeActAction: (async () => ({})) as never,
+        browserSecretFields: (async () => ({})) as never,
+        pause: async () => {},
+      },
     );
     await expect(node.probe(["e5"])).rejects.toThrow(/did not say/);
   });

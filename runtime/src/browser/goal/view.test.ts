@@ -27,7 +27,11 @@ describe("what the decision model sees of a typed value", () => {
 
   it("hides a typed value in an editable combobox too, and leaves a select's options alone", () => {
     const view = structuralValues(
-      ['- combobox "Land" [ref=e8]: Deutschland', '- combobox "Größe" [ref=e9]:', '  - option "M" [selected] [ref=e10]'].join("\n"),
+      [
+        '- combobox "Land" [ref=e8]: Deutschland',
+        '- combobox "Größe" [ref=e9]:',
+        '  - option "M" [selected] [ref=e10]',
+      ].join("\n"),
     );
     expect(view).not.toContain("Deutschland");
     expect(view).toContain('- combobox "Land" [ref=e8]: (filled)');

@@ -615,7 +615,11 @@ describe("things a hostile or odd page could do", () => {
       rounds: [{ vals: { password: "e3" } }, { next: { ref: "e4", p: 0.9 } }],
       onFill: () => ({
         url: "https://shop.example/login",
-        snapshot: ["- main [ref=e1]:", '  - textbox "Kartennummer" [ref=e3]: 4242424242424242', '  - button "Anmelden" [ref=e4]'].join("\n"),
+        snapshot: [
+          "- main [ref=e1]:",
+          '  - textbox "Kartennummer" [ref=e3]: 4242424242424242',
+          '  - button "Anmelden" [ref=e4]',
+        ].join("\n"),
       }),
       probe: async (refs) => Object.fromEntries(refs.map((ref) => [ref, true])),
     });
@@ -628,11 +632,7 @@ describe("things a hostile or odd page could do", () => {
     const h = harness({
       start: loginPage(),
       // Both keys name the password field, the password key more surely.
-      rounds: [
-        { vals: { email: "e3", password: "e3" } },
-        { vals: { email: "e3" } },
-        { next: { ref: "none", p: 0.9 } },
-      ],
+      rounds: [{ vals: { email: "e3", password: "e3" } }, { vals: { email: "e3" } }, { next: { ref: "none", p: 0.9 } }],
     });
     const out = await h.run();
     // One key took the field, and the second round did not type over it.
@@ -660,10 +660,7 @@ describe("things a hostile or odd page could do", () => {
     let failed = false;
     const h = harness({
       start: payPage,
-      rounds: [
-        { next: { ref: "e5", p: 0.8, runner: { ref: "e4", p: 0.65 } } },
-        { done: 0.9 },
-      ],
+      rounds: [{ next: { ref: "e5", p: 0.8, runner: { ref: "e4", p: 0.65 } } }, { done: 0.9 }],
       failClick: () => {
         if (!failed) {
           failed = true;

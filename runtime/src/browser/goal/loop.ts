@@ -131,7 +131,9 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
   /** The refs typed on this page that still name the line they were typed into. */
   const typedNow = (snapshot: string): Set<string> => {
     const now = refSignatures(snapshot);
-    return new Set([...typedRefs].filter(([ref, signature]) => signature !== "" && now.get(ref) === signature).map(([ref]) => ref));
+    return new Set(
+      [...typedRefs].filter(([ref, signature]) => signature !== "" && now.get(ref) === signature).map(([ref]) => ref),
+    );
   };
 
   /** Look at the page again after a browser refusal that allows it, or say why not. */

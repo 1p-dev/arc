@@ -41,7 +41,10 @@ export function decideRound(
   // One field takes one value: the surer key keeps it, and a field the loop already typed into is never typed over.
   const fills = candidates
     .toSorted((a, b) => b.p - a.p)
-    .filter((fill, index, all) => !state.typedRefs?.has(fill.ref) && all.findIndex((other) => other.ref === fill.ref) === index);
+    .filter(
+      (fill, index, all) =>
+        !state.typedRefs?.has(fill.ref) && all.findIndex((other) => other.ref === fill.ref) === index,
+    );
   if (fills.length > 0) {
     return { action: "fill", fills };
   }
