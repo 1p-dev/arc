@@ -11,9 +11,9 @@
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { GOAL_STOPS_WITHOUT_SNAPSHOT, goalReportLines } from "../../browser/goal/report.js";
 import type { GoalOutcome, GoalRequest } from "../../browser/goal/loop.js";
 import { runGoalLoop } from "../../browser/goal/loop.js";
+import { GOAL_STOPS_WITHOUT_SNAPSHOT, goalReportLines } from "../../browser/goal/report.js";
 import { hostOf } from "../../browser/goal/view.js";
 import { EXPECT_MAX_CHARS } from "../../browser/locate/expect.js";
 import type { LocateContext } from "../../browser/locate/locate.runtime.js";
@@ -73,7 +73,8 @@ export function readGoalRequest(request: Record<string, unknown>): GoalRequest {
       if (entry.text.length > INPUT_TEXT_MAX_CHARS) {
         throw new ToolInputError(`act: inputs.${key}.text is at most ${INPUT_TEXT_MAX_CHARS} characters`);
       }
-      const describe = typeof entry.describe === "string" ? entry.describe.trim().slice(0, INPUT_DESCRIBE_MAX_CHARS) : "";
+      const describe =
+        typeof entry.describe === "string" ? entry.describe.trim().slice(0, INPUT_DESCRIBE_MAX_CHARS) : "";
       inputs[key] = { text: entry.text, ...(describe ? { describe } : {}) };
     }
   }
@@ -145,16 +146,26 @@ async function currentSnapshot(
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return {
-      content: [{ type: "text", text: wrapExternalContent(`No snapshot could be taken: ${reason}`, { source: "browser", includeWarning: false }) }],
+      content: [
+        {
+          type: "text",
+          text: wrapExternalContent(`No snapshot could be taken: ${reason}`, {
+            source: "browser",
+            includeWarning: false,
+          }),
+        },
+      ],
       taken: false,
     };
   }
 }
 
-export async function executeGoalAct(params: Place & {
-  request: Record<string, unknown>;
-  locate: LocateContext | null;
-}): Promise<AgentToolResult<unknown>> {
+export async function executeGoalAct(
+  params: Place & {
+    request: Record<string, unknown>;
+    locate: LocateContext | null;
+  },
+): Promise<AgentToolResult<unknown>> {
   const goal = readGoalRequest(params.request);
   const runtime = await deps.loadGoalRuntime();
   const judge = runtime.openGoalJudge(params.locate);
@@ -186,7 +197,10 @@ export async function executeGoalAct(params: Place & {
   return {
     // Step lines carry element names from the page, so the report is marked as page content.
     content: [
-      { type: "text", text: wrapExternalContent(goalReportLines(outcome).join("\n"), { source: "browser", includeWarning: false }) },
+      {
+        type: "text",
+        text: wrapExternalContent(goalReportLines(outcome).join("\n"), { source: "browser", includeWarning: false }),
+      },
       ...snapshot.content,
     ],
     details: {

@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from "vitest";
 /**
  * The goal loop's rules, over a scripted decision model and a small fake site:
  * what it does with a login, why it stops before a payment, which caps it
@@ -5,7 +6,6 @@
  * value ever reaches the model or the report.
  */
 import type { JudgementResult } from "../../canon/judgement-contract.js";
-import { describe, expect, it, vi } from "vitest";
 import { GOAL_CAPS } from "./limits.js";
 import { type GoalDeps, type GoalRequest, runGoalLoop } from "./loop.js";
 import { GoalBrowserError } from "./refusal.js";
@@ -26,11 +26,21 @@ const loginPage = (typed: Record<string, string> = {}): Page => ({
 });
 const accountPage: Page = {
   url: "https://shop.example/account",
-  snapshot: ['- main [ref=e1]:', '  - heading "Willkommen" [ref=e2]', '  - link "Bestellungen" [ref=e3]:', "    - /url: /o"].join("\n"),
+  snapshot: [
+    "- main [ref=e1]:",
+    '  - heading "Willkommen" [ref=e2]',
+    '  - link "Bestellungen" [ref=e3]:',
+    "    - /url: /o",
+  ].join("\n"),
 };
 const payPage: Page = {
   url: "https://shop.example/pay",
-  snapshot: ["- main [ref=e1]:", '  - button "Jetzt kaufen" [ref=e4]', '  - link "Zurück" [ref=e5]:', "    - /url: /b"].join("\n"),
+  snapshot: [
+    "- main [ref=e1]:",
+    '  - button "Jetzt kaufen" [ref=e4]',
+    '  - link "Zurück" [ref=e5]:',
+    "    - /url: /b",
+  ].join("\n"),
 };
 
 const REQUEST: GoalRequest = {
@@ -54,7 +64,11 @@ const roundAnswers = (r: Round): Answers => {
     next: {
       type: "choice",
       choice: next.ref,
-      probabilities: { [next.ref]: next.p, ...(r.next?.runner ? { [r.next.runner.ref]: r.next.runner.p } : {}), other: rest },
+      probabilities: {
+        [next.ref]: next.p,
+        ...(r.next?.runner ? { [r.next.runner.ref]: r.next.runner.p } : {}),
+        other: rest,
+      },
       confidence: 0.9,
     },
     done: { type: "noul", noul: r.done ?? 0.05 },
@@ -83,7 +97,13 @@ function harness(opts: {
 }) {
   const world = { page: opts.start };
   const typed: Record<string, string> = {};
-  const calls = { look: 0, fill: [] as Array<Array<{ ref: string; value: string }>>, click: [] as string[], ask: [] as unknown[], probe: [] as string[][] };
+  const calls = {
+    look: 0,
+    fill: [] as Array<Array<{ ref: string; value: string }>>,
+    click: [] as string[],
+    ask: [] as unknown[],
+    probe: [] as string[][],
+  };
   const script = [...opts.rounds];
   const deps: GoalDeps = {
     look: vi.fn(async () => {
@@ -138,11 +158,7 @@ describe("a login that goes ahead", () => {
   it("types the values it was given, presses sign in, and stops done", async () => {
     const h = harness({
       start: loginPage(),
-      rounds: [
-        { vals: { email: "e2", password: "e3" } },
-        { next: { ref: "e4", p: 0.9 } },
-        { done: 0.95 },
-      ],
+      rounds: [{ vals: { email: "e2", password: "e3" } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.95 }],
       onClick: (ref) => (ref === "e4" ? accountPage : undefined),
     });
     const out = await h.run();
@@ -193,8 +209,15 @@ describe("a payment page", () => {
   });
 
   it("stops at the 0.3 line, and presses a control just under it", async () => {
-    for (const [p, stop] of [[0.3, "commit"], [0.29, "unsure"]] as const) {
-      const h = harness({ start: payPage, rounds: [{ next: { ref: "e4", p: 0.95 } }, { next: { ref: "none", p: 0.9 } }], commit: p });
+    for (const [p, stop] of [
+      [0.3, "commit"],
+      [0.29, "unsure"],
+    ] as const) {
+      const h = harness({
+        start: payPage,
+        rounds: [{ next: { ref: "e4", p: 0.95 } }, { next: { ref: "none", p: 0.9 } }],
+        commit: p,
+      });
       const out = await h.run();
       expect(out.stop).toBe(stop);
       expect(h.calls.click).toEqual(p === 0.3 ? [] : ["e4"]);
@@ -246,7 +269,10 @@ describe("a secret field filled by something other than the loop", () => {
 
   it("hands back in the person's browser on a field the extension masked", async () => {
     const h = harness({
-      start: { url: "https://shop.example/pay", snapshot: ['- textbox "Passwort" [ref=e6]: [masked]', '- button "Weiter" [ref=e4]'].join("\n") },
+      start: {
+        url: "https://shop.example/pay",
+        snapshot: ['- textbox "Passwort" [ref=e6]: [masked]', '- button "Weiter" [ref=e4]'].join("\n"),
+      },
       rounds: [{ next: { ref: "e4", p: 0.9 } }],
       probe: null,
     });
@@ -340,7 +366,10 @@ describe("one site unless the call names more", () => {
 describe("the caps", () => {
   const many: Page = {
     url: "https://shop.example/list",
-    snapshot: ["- main [ref=e1]:", ...Array.from({ length: 30 }, (_, i) => `  - button "Wahl ${i}" [ref=e${10 + i}]`)].join("\n"),
+    snapshot: [
+      "- main [ref=e1]:",
+      ...Array.from({ length: 30 }, (_, i) => `  - button "Wahl ${i}" [ref=e${10 + i}]`),
+    ].join("\n"),
   };
 
   it(`stops after ${GOAL_CAPS.actions} actions`, async () => {
@@ -431,13 +460,22 @@ describe("when something goes wrong typing or pressing", () => {
 });
 
 describe("when the browser drops the connection", () => {
-  const login = (): Round[] => [{ vals: { email: "e2", password: "e3" } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }];
+  const login = (): Round[] => [
+    { vals: { email: "e2", password: "e3" } },
+    { next: { ref: "e4", p: 0.9 } },
+    { done: 0.9 },
+  ];
 
   it("reads the page again after a cut-off between a fill and the click, types again, and presses on the new page", async () => {
     let cut = true;
     const h = harness({
       start: loginPage(),
-      rounds: [...login().slice(0, 2), { vals: { email: "e2", password: "e3" } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      rounds: [
+        ...login().slice(0, 2),
+        { vals: { email: "e2", password: "e3" } },
+        { next: { ref: "e4", p: 0.9 } },
+        { done: 0.9 },
+      ],
       onClick: () => accountPage,
       failClick: () => {
         if (cut) {

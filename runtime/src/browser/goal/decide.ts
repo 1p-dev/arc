@@ -8,8 +8,8 @@
  */
 
 import { NONE_OPTION } from "../locate/questions.js";
-import type { GoalChoice, GoalRaw } from "./questions.js";
 import { GOAL_THRESHOLDS } from "./limits.js";
+import type { GoalChoice, GoalRaw } from "./questions.js";
 
 export type GoalStopCause = "injected" | "done" | "needs" | "unsure";
 

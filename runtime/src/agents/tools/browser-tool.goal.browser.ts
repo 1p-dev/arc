@@ -131,7 +131,10 @@ export function createGoalBrowser(place: Place, effects: BrowserEffects = goalBr
     targetId: () => targetId,
     look,
     fill: async (fields) => {
-      await act({ kind: "fill", fields: fields.map((field) => ({ ref: field.ref, type: "text", value: field.value })) });
+      await act({
+        kind: "fill",
+        fields: fields.map((field) => ({ ref: field.ref, type: "text", value: field.value })),
+      });
     },
     click: async (ref) => {
       await act({ kind: "click", ref });

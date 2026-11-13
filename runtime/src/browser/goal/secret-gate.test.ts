@@ -59,14 +59,22 @@ describe("a login where the loop types the password it was given", () => {
   });
 
   it("is held when something else wrote into another secret field beside it", async () => {
-    const held = await secretFieldsHeld({ snapshot: PAGE, typedRefs: new Set(["e5"]), probe: probeOf({ ...PAGE_ANSWERS }) });
+    const held = await secretFieldsHeld({
+      snapshot: PAGE,
+      typedRefs: new Set(["e5"]),
+      probe: probeOf({ ...PAGE_ANSWERS }),
+    });
     expect(held.fields).toEqual(["Einmalcode", "カード番号"]);
   });
 });
 
 describe("a field that cannot be shown to be safe", () => {
   it("counts as held when the page could not be asked about its element", async () => {
-    const held = await secretFieldsHeld({ snapshot: PAGE, typedRefs: new Set(), probe: probeOf({ e5: false, e6: null, e7: false, e8: false }) });
+    const held = await secretFieldsHeld({
+      snapshot: PAGE,
+      typedRefs: new Set(),
+      probe: probeOf({ e5: false, e6: null, e7: false, e8: false }),
+    });
     expect(held.fields).toEqual(["Einmalcode"]);
   });
 
@@ -109,7 +117,9 @@ describe("with the page's own answers, from the elements' type and autocomplete"
     e8: element("input", { type: "text", autocomplete: "given-name" }),
   };
   const realProbe: SecretProbe = async (refs) =>
-    Object.fromEntries(refs.map((ref) => [ref, secretFieldProbeInPage(dom[ref] ?? null, [...SECRET_AUTOCOMPLETE_TOKENS])]));
+    Object.fromEntries(
+      refs.map((ref) => [ref, secretFieldProbeInPage(dom[ref] ?? null, [...SECRET_AUTOCOMPLETE_TOKENS])]),
+    );
 
   it("holds the password, the one-time code and the card number, whatever their labels say", async () => {
     const held = await secretFieldsHeld({ snapshot: PAGE, typedRefs: new Set(), probe: realProbe });
@@ -126,7 +136,11 @@ describe("with the page's own answers, from the elements' type and autocomplete"
   });
 
   it("goes ahead on a login where the loop typed the password it was given", async () => {
-    const held = await secretFieldsHeld({ snapshot: PAGE, typedRefs: new Set(["e5", "e6", "e7", "e8"]), probe: realProbe });
+    const held = await secretFieldsHeld({
+      snapshot: PAGE,
+      typedRefs: new Set(["e5", "e6", "e7", "e8"]),
+      probe: realProbe,
+    });
     expect(held.fields).toEqual([]);
   });
 });

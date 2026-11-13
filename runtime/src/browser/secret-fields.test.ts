@@ -23,7 +23,10 @@ describe("the secret-field probe asks the element, not its label", () => {
     ["a password input in capitals", element("input", { type: " PASSWORD " })],
     ["a one-time-code field with a plain text type", element("input", { type: "text", autocomplete: "one-time-code" })],
     ["a card number", element("input", { type: "text", autocomplete: "cc-number" })],
-    ["a card number after a section token", element("input", { type: "tel", autocomplete: "section-pay billing cc-number" })],
+    [
+      "a card number after a section token",
+      element("input", { type: "tel", autocomplete: "section-pay billing cc-number" }),
+    ],
     ["a card security code", element("input", { autocomplete: "cc-csc" })],
     ["a card expiry month", element("input", { autocomplete: "cc-exp-month" })],
     ["a new password in a text input", element("input", { type: "text", autocomplete: "new-password" })],
@@ -63,7 +66,10 @@ describe("snapshot value lines", () => {
   });
 
   it("reads the node's own ref when a value looks like a ref", () => {
-    expect(parseSnapshotValueLine('- textbox "Code" [ref=e3]: [ref=e99]')).toMatchObject({ ref: "e3", value: "[ref=e99]" });
+    expect(parseSnapshotValueLine('- textbox "Code" [ref=e3]: [ref=e99]')).toMatchObject({
+      ref: "e3",
+      value: "[ref=e99]",
+    });
   });
 
   it("reads a quoted key and ignores other roles", () => {

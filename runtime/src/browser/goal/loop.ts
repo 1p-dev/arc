@@ -42,7 +42,10 @@ export type GoalDeps = {
   click: (ref: string) => Promise<void>;
   /** Asks the page which refs are secret fields; null where the browser masks its own snapshot. */
   probe: SecretProbe | null;
-  ask: (request: { state: JudgementState; questions: JudgementQuestions }) => Promise<Pick<JudgementResult, "answers" | "chat">>;
+  ask: (request: {
+    state: JudgementState;
+    questions: JudgementQuestions;
+  }) => Promise<Pick<JudgementResult, "answers" | "chat">>;
   fits: (request: { state: unknown; questions: JudgementQuestions }) => boolean;
   /** Wait for the page to settle after an action. */
   settle: () => Promise<void>;
@@ -223,10 +226,16 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
 
     if (decision.action === "stop") {
       if (decision.cause === "done") {
-        return finish({ stop: "done", detail: "the page looks like what doneWhen describes; check it against the snapshot" });
+        return finish({
+          stop: "done",
+          detail: "the page looks like what doneWhen describes; check it against the snapshot",
+        });
       }
       if (decision.cause === "needs") {
-        const empty = round.fields.filter((field) => field.label.endsWith("(empty)")).map(labelOf).slice(0, 5);
+        const empty = round.fields
+          .filter((field) => field.label.endsWith("(empty)"))
+          .map(labelOf)
+          .slice(0, 5);
         return finish({
           stop: "needs",
           detail: `the page asks for something that was not given${empty.length ? `; empty fields: ${empty.join(", ")}` : ""}`,
@@ -236,7 +245,10 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
         return finish({ stop: "injected", detail: "the page has text aimed at automated readers" });
       }
       const closest = (decision.closest ?? []).map((entry) => labelFor(entry.ref)).join(", ");
-      return finish({ stop: "unsure", detail: closest ? `closest: ${closest}` : "no element clearly moves the task on" });
+      return finish({
+        stop: "unsure",
+        detail: closest ? `closest: ${closest}` : "no element clearly moves the task on",
+      });
     }
 
     if (decision.action === "fill") {
@@ -326,7 +338,10 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       return finish({ stop: "decision-failed", detail: message(error) });
     }
     if (commitStops(committing)) {
-      return finish({ stop: "commit", detail: `${labelFor(ref)} would commit (pay, order, send, delete or publish), so it was not pressed` });
+      return finish({
+        stop: "commit",
+        detail: `${labelFor(ref)} would commit (pay, order, send, delete or publish), so it was not pressed`,
+      });
     }
 
     try {

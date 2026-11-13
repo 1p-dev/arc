@@ -93,7 +93,8 @@ const DONE_WHEN_DESCRIPTION =
 const INPUTS_DESCRIPTION =
   'With goal: what it may type, by key: { "email": { "text": "ada@example.com", "describe": "the account email" } }. The decision model sees the keys, never the text.';
 
-const SITES_DESCRIPTION = 'With goal: further sites it may work on beside the one the page is on ("login.shop.example").';
+const SITES_DESCRIPTION =
+  'With goal: further sites it may work on beside the one the page is on ("login.shop.example").';
 
 const BrowserActSchema = Type.Object({
   goal: Type.Optional(Type.String({ description: GOAL_DESCRIPTION })),

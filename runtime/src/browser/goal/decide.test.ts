@@ -43,7 +43,9 @@ describe("the order of a round's checks", () => {
 
   it("does not type a key twice on one page, nor into a field below 0.5", () => {
     const vals = { email: choice("e2", 0.95) };
-    expect(decideRound(raw({ vals }), { typed: new Set(["email"]), keys: ["email"] })).toMatchObject({ action: "click" });
+    expect(decideRound(raw({ vals }), { typed: new Set(["email"]), keys: ["email"] })).toMatchObject({
+      action: "click",
+    });
     expect(decideRound(raw({ vals: { email: choice("e2", 0.45) } }), none)).toMatchObject({ action: "click" });
     expect(decideRound(raw({ vals: { email: choice("none", 0.9) } }), none)).toMatchObject({ action: "click" });
   });
@@ -56,7 +58,15 @@ describe("when the next click is sure enough", () => {
   });
 
   it("offers the runner-up that is itself above the threshold, for an element that did nothing", () => {
-    const next: GoalChoice = { ref: "e4", p: 0.8, margin: 0.2, ranked: [{ ref: "e4", p: 0.8 }, { ref: "e5", p: 0.6 }] };
+    const next: GoalChoice = {
+      ref: "e4",
+      p: 0.8,
+      margin: 0.2,
+      ranked: [
+        { ref: "e4", p: 0.8 },
+        { ref: "e5", p: 0.6 },
+      ],
+    };
     expect(decideRound(raw({ next }), none)).toMatchObject({ runnerUp: { ref: "e5", p: 0.6 } });
     expect(decideRound(raw({ next: choice("e4", 0.9, 0.05) }), none)).toMatchObject({ runnerUp: null });
   });

@@ -76,9 +76,33 @@ describe("a decision model for one goal call", () => {
 
 describe("the log line", () => {
   it("has counts and timings, and none of the goal, the values or the page", () => {
-    logGoal(CTX, { stop: "done", detail: "SECRET-DETAIL", steps: ['typed value "password"'], rounds: 3, calls: 5, actions: 3, pageChanges: 1, ms: 900, url: "https://shop.example/SECRET-PATH", partial: false, recoveries: 0 }, "typesafe/jev-1.13.0");
+    logGoal(
+      CTX,
+      {
+        stop: "done",
+        detail: "SECRET-DETAIL",
+        steps: ['typed value "password"'],
+        rounds: 3,
+        calls: 5,
+        actions: 3,
+        pageChanges: 1,
+        ms: 900,
+        url: "https://shop.example/SECRET-PATH",
+        partial: false,
+        recoveries: 0,
+      },
+      "typesafe/jev-1.13.0",
+    );
     expect(doubles.logged).toEqual([
-      expect.objectContaining({ evt: "browser-goal", stop: "done", rounds: 3, calls: 5, actions: 3, pages: 1, ms: 900 }),
+      expect.objectContaining({
+        evt: "browser-goal",
+        stop: "done",
+        rounds: 3,
+        calls: 5,
+        actions: 3,
+        pages: 1,
+        ms: 900,
+      }),
     ]);
     expect(JSON.stringify(doubles.logged)).not.toMatch(/SECRET|password/);
   });

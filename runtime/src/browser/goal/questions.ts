@@ -194,7 +194,12 @@ function choiceOf(answer: { choice: string; probabilities: Record<string, number
   const top = answer.choice;
   const p = answer.probabilities[top] ?? 0;
   const runner = ranked.find((entry) => entry.ref !== top);
-  return { ref: top, p, margin: p - (runner?.p ?? 0), ranked: ranked.filter((entry) => entry.ref !== NONE_OPTION).slice(0, 4) };
+  return {
+    ref: top,
+    p,
+    margin: p - (runner?.p ?? 0),
+    ranked: ranked.filter((entry) => entry.ref !== NONE_OPTION).slice(0, 4),
+  };
 }
 
 /** The probabilities in a result, by question. A question the model did not answer reads as null. */

@@ -7,8 +7,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GoalOutcome } from "../../browser/goal/loop.js";
 import { GoalBrowserError } from "../../browser/goal/refusal.js";
-import { __testing, executeGoalAct, isGoalRequest, readGoalRequest } from "./browser-tool.goal.js";
 import { createGoalBrowser, type GoalBrowser, toGoalError } from "./browser-tool.goal.browser.js";
+import { __testing, executeGoalAct, isGoalRequest, readGoalRequest } from "./browser-tool.goal.js";
 
 const GOAL = { goal: "log in", doneWhen: "the account page is open" };
 
@@ -32,7 +32,8 @@ describe("what a goal request may carry", () => {
 
   it("reads the inputs by key, with short keys and a text each", () => {
     expect(
-      readGoalRequest({ ...GOAL, inputs: { email: { text: "ada@example.com", describe: " the account email " } } }).inputs,
+      readGoalRequest({ ...GOAL, inputs: { email: { text: "ada@example.com", describe: " the account email " } } })
+        .inputs,
     ).toEqual({ email: { text: "ada@example.com", describe: "the account email" } });
     expect(() => readGoalRequest({ ...GOAL, inputs: { "bad key": { text: "x" } } })).toThrow(/short key/);
     expect(() => readGoalRequest({ ...GOAL, inputs: { email: "ada@example.com" } })).toThrow(/needs a short key/);
@@ -196,7 +197,7 @@ describe("the loop's hands", () => {
     const acts: unknown[] = [];
     const asked: unknown[] = [];
     const goalBrowser: GoalBrowser = createGoalBrowser(
-      { baseUrl: "http://browser", profile: "player-one", proxyRequest: proxy ? (async () => ({})) : null },
+      { baseUrl: "http://browser", profile: "player-one", proxyRequest: proxy ? async () => ({}) : null },
       {
         takeSnapshot: (async () => snapshotOf('- button "Go" [ref=e1]')) as never,
         executeActAction: (async ({ request }: { request: unknown }) => {
