@@ -951,6 +951,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 |---|---|---|---|---|
 | `teams.create` | `operator.write` |  | `teams/rpc.ts` | A new team, in the projects it names or the Default Project; a resent `id` answers the team already made. |
 | `teams.delete` | `operator.write` |  | `teams/rpc.ts` |  |
+| `teams.duplicate` | `operator.write` |  | `teams/rpc.ts` | A copy of a team under a new name, with the same members, in the same projects and with no link back; a resent `id` answers the copy already made. |
 | `teams.get` | `operator.read` |  | `teams/rpc.ts` | One team with its members; refused `team_not_in_project` when a named project does not hold it. |
 | `teams.list` | `operator.read` |  | `teams/rpc.ts` | Every team, or with `projectId` one project's, where each member says whether its agent is in that project. |
 | `teams.member.remove` | `operator.write` |  | `teams/rpc.ts` |  |

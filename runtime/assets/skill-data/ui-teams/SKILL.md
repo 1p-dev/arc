@@ -1,7 +1,7 @@
 ---
 name: ui-teams
-description: "The Teams page (/manage/teams), a list of teams, and a team's own page under it: its members as rows beside a small chart of who reports to whom, edited in sheets with Save, and its Projects tab. Named groups of agents, each with a role. Load when the operator asks how to make a team, add or remove a member, set a role, title or who reports to whom, why an agent cannot be added or shows Not in a project, how to add a team's agents to a project, or what a team is for."
-tags: [teams, team, list, chart, hierarchy, members, member, projects-tab, role, manager, worker, specialist, other-role, title, reports-to, who-reports-to-whom, new-team, edit-team, add-member, edit-member, remove-member, delete-team, sheet, save, cancel, add-to-project, add-agents-to-project, not-in-project, missing, sandboxed, customer-facing, advisory]
+description: "The Teams page (/manage/teams), a list of teams, and a team's own page under it: its members as rows beside a small chart of who reports to whom, edited in sheets with Save, and its Projects tab. Named groups of agents, each with a role. Load when the operator asks how to make or duplicate a team, add or remove a member, set a role, title or who reports to whom, why an agent cannot be added or shows Not in a project, how to add a team's agents to a project, or what a team is for."
+tags: [teams, team, list, chart, hierarchy, members, member, projects-tab, role, manager, worker, specialist, other-role, title, reports-to, who-reports-to-whom, new-team, duplicate-team, copy-team, edit-team, add-member, edit-member, remove-member, delete-team, sheet, save, cancel, add-to-project, add-agents-to-project, not-in-project, missing, sandboxed, customer-facing, advisory]
 parent: ui-manage
 metadata:
   player-one:
@@ -32,9 +32,11 @@ An unknown tab segment, `/members` (where the members used to have a tab of thei
 
 ## The Teams page
 
-One row a team: its name, its summary, up to five member faces with "+N", the member count, and a **...** menu with **Open** and **Delete team** (a right-click on the row opens the same menu). Pressing the row opens the team. A row carries a warning when it applies: "2 not in Alpha Project" when members' agents are not in the selected project, "1 missing" when an agent no longer exists. In **All projects** a row names the team's projects instead, and nothing is checked. **Explain more** beside the title asks this panel about teams.
+One row a team: its name, its summary, up to five member faces with "+N", the member count, and a **...** menu with **Open**, **Duplicate team…** and **Delete team** (a right-click on the row opens the same menu). Pressing the row opens the team. A row carries a warning when it applies: "2 not in Alpha Project" when members' agents are not in the selected project, "1 missing" when an agent no longer exists. In **All projects** a row names the team's projects instead, and nothing is checked. **Explain more** beside the title asks this panel about teams.
 
 **New team** (top right) opens the team sheet (below); the team is made in the project on screen (the Default Project when Projects is off), and the sheet says so: "It will be in Alpha Project." **Create team** makes it and opens its page. In **All projects** the button is disabled with "Choose a project to create one", so a project has to be picked first.
+
+**Duplicate team…**, in a row's menu and in a team's **Team actions** menu, opens a sheet with one field, the copy's **Name**, suggested as "Research copy" ("Research copy 2" when a team in its projects has that name, and so on). **Duplicate** makes a new team with the same agents as members, in the same roles, titles, notes and chart, in the same projects, and opens its page. The copy keeps no link to the original: changing a member, a role or the chart in one leaves the other as it is. A name a team in those projects already has is refused, with the reason under the field. In **All projects** it is greyed out with "Choose a project to create one", as New team is.
 
 **Delete team** asks first: it deletes the team and what it says each member is for. The agents stay, with their chats and files, and so do any other teams they are in. It cannot be undone.
 
@@ -42,7 +44,7 @@ When the selected project has no teams but others do, the page says "No teams in
 
 ## A team's page
 
-A team's page has **Back to Teams**, then two tabs (the team's name, and **Projects** when Projects is on) and a **Team actions** menu holding **Delete team**, after which the page returns to the list.
+A team's page has **Back to Teams**, then two tabs (the team's name, and **Projects** when Projects is on) and a **Team actions** menu holding **Duplicate team…** and **Delete team**; after a delete the page returns to the list.
 
 The first tab, top to bottom:
 
@@ -115,6 +117,7 @@ The page updates live when a team changes, so a change made elsewhere appears wi
 - **"I added the team to a project; why are its agents not there?"** Putting a team in a project does not add its agents, because adding an agent brings its Memory Space and Workspace with it. Select that project, open the team and use the notice's button.
 - **"Does the manager run the team?"** No. A role is a hint, not an instruction: it says what the member is for, and nothing makes the agent or anyone else follow it. A team needs no manager.
 - **"I cannot find my team."** The list follows the selected project: look under **All projects**, or on the team's Projects tab to see which projects it is in. The Manage Project page's Teams section, or **Add existing...** on a project with no teams, adds an existing team to the selected project.
+- **"How do I copy a team?"** **Duplicate team…** in the team's **Team actions** menu, or in its row's menu on the Teams page: name the copy, then **Duplicate**. The copy has the same agents in the same roles, so another division can adjust its own without touching the original. The agents are not copied: the same agents serve both teams.
 - **"What happens to the agents if I delete a team?"** Nothing: they stay with their chats and files, and keep any other team they are in.
 
 ## What the assistant can do here today
@@ -122,7 +125,7 @@ The page updates live when a team changes, so a change made elsewhere appears wi
 Explain the page, and make the change when the operator asks for it; the page updates live.
 
 - `team_list` reads the teams in this chat's project with their members, one team by `team_id`, or the teams you are in (`mine`).
-- `team_admin` makes a team (`create`, in this chat's project), changes it (`update`), deletes it (`delete`), and adds or changes a member (`set_member`: role, title, summary, description, who it reports to) or takes one out (`remove_member`). The main agent changes any team and is the only one that creates or deletes; another agent changes only a team in which its role is manager.
+- `team_admin` makes a team (`create`, in this chat's project), duplicates one (`duplicate`, with a new name, into the same projects), changes it (`update`), deletes it (`delete`), and adds or changes a member (`set_member`: role, title, summary, description, who it reports to) or takes one out (`remove_member`). The main agent changes any team and is the only one that creates or deletes; another agent changes or duplicates only a team in which its role is manager.
 - `project_membership` (entity type `team`) lists, adds, removes or sets the projects a team is in. Pass the project explicitly when acting for the one selected in the sidebar. To add a member's agent to a project, use it with entity type `agent`.
 
 ## Related places
