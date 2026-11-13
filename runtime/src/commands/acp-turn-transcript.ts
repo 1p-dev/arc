@@ -90,6 +90,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
   let toolSeq = 0;
   const openTools = new Map<string, OpenTool>();
   const seenTools = new Set<string>();
+  let wroteOutput = false;
 
   const startSegment = () => {
     segment = createAcpVisibleTextAccumulator();
@@ -107,6 +108,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       content.push({ type: "text", text });
     }
     if (content.length > 0) {
+      wroteOutput = true;
       sink.append({ role: "assistant", content, ...ASSISTANT_SHAPE, stopReason: "stop", timestamp: sink.now() });
     }
     startSegment();
@@ -115,6 +117,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
   /** Write a finished call and its result, side by side. */
   const writeToolCall = (id: string, tool: OpenTool, status: string, summary: string) => {
     const isError = FAILED_TOOL_STATUSES.has(status);
+    wroteOutput = true;
     sink.append({
       role: "assistant",
       content: [
@@ -265,6 +268,14 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
           params.interrupted ? `${tool.title} (stopped with the turn)` : `${tool.title} (no result reported)`,
         );
       }
+    },
+    /**
+     * Whether the turn left anything to read: thinking, text or a step. A turn
+     * that ends with none, and was not stopped on purpose, is a failure the
+     * chat must say so (the harness died or said nothing), not a blank.
+     */
+    hasOutput(): boolean {
+      return wroteOutput || wholeTurn.finalizeRaw().trim().length > 0;
     },
     /** The turn's reply: its whole visible text. */
     finalText(): string {

@@ -198,6 +198,27 @@ describe("an ACP harness turn in its transcript", () => {
     ]);
   });
 
+  it("says whether the turn left anything to read, so a blank turn is not passed off as a reply", () => {
+    const blank = harnessTurn();
+    blank.feed({ type: "status", text: "usage updated: 1/2", tag: "usage_update" }, { type: "done", stopReason: "end_turn" });
+    blank.turn.finish();
+    expect(blank.turn.hasOutput()).toBe(false);
+
+    const thinkingOnly = harnessTurn();
+    thinkingOnly.feed(thought("Hmm."));
+    thinkingOnly.turn.finish();
+    expect(thinkingOnly.turn.hasOutput()).toBe(true);
+
+    const stepOnly = harnessTurn();
+    stepOnly.feed(tool("t1", "completed"));
+    stepOnly.turn.finish();
+    expect(stepOnly.turn.hasOutput()).toBe(true);
+
+    const textOnly = harnessTurn();
+    textOnly.feed(text("Done."));
+    expect(textOnly.turn.hasOutput()).toBe(true);
+  });
+
   it("names a harness tool as a transcript identifier, from its kind", () => {
     expect(harnessToolName("read")).toBe("harness_read");
     expect(harnessToolName(" Execute ")).toBe("harness_execute");

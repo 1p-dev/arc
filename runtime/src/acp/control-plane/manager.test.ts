@@ -1476,6 +1476,63 @@ describe("AcpSessionManager", () => {
     expect(extractStatesFromUpserts()).not.toContain("error");
   });
 
+  it("runs a message sent after a finished turn and a stalled one, even when the harness ignores the cancel", async () => {
+    // Codex chat on mai, 2026-11-13: the first turn finished, the second message
+    // never produced anything, and the next one, 40 s later, never started. A
+    // harness that does not answer its cancel must not hold the session.
+    vi.useFakeTimers();
+    try {
+      const runtimeState = createRuntime();
+      hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+      hoisted.readAcpSessionEntryMock.mockReturnValue({
+        sessionKey: "agent:codex:acp:session-1",
+        storeSessionKey: "agent:codex:acp:session-1",
+        acp: readySessionMeta(),
+      });
+      const turnOrder: string[] = [];
+      const events: string[] = [];
+      runtimeState.runTurn.mockImplementation(async function* (input: { text?: string }) {
+        turnOrder.push(input.text ?? "");
+        if (input.text === "second message") {
+          // Never answers, and never ends, whatever the cancel says.
+          await new Promise<void>(() => {});
+        }
+        yield { type: "text_delta" as const, text: `reply to ${input.text}`, stream: "output" };
+        yield { type: "done" as const, stopReason: "end_turn" };
+      });
+      const manager = new AcpSessionManager();
+      const send = (text: string, requestId: string) =>
+        manager.runTurn({
+          cfg: baseCfg,
+          sessionKey: "agent:codex:acp:session-1",
+          text,
+          mode: "prompt",
+          requestId,
+          onEvent: (event) => {
+            if (event.type === "text_delta") {
+              events.push(event.text);
+            }
+          },
+        });
+
+      await send("first message", "run-1");
+      const second = send("second message", "run-2");
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(turnOrder).toEqual(["first message", "second message"]);
+      const third = send("third message", "run-3");
+      await vi.advanceTimersByTimeAsync(20_000);
+      await Promise.all([second, third]);
+
+      expect(turnOrder).toEqual(["first message", "second message", "third message"]);
+      expect(events).toEqual(["reply to first message", "reply to third message"]);
+      expect(runtimeState.cancel).toHaveBeenCalled();
+      expect(extractStatesFromUpserts()).not.toContain("error");
+      expect(extractStatesFromUpserts().at(-1)).toBe("idle");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not cancel a running turn for a steer", async () => {
     const runtimeState = createRuntime();
     hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });

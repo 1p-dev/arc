@@ -94,6 +94,33 @@ import { SessionActorQueue } from "./session-actor-queue.js";
 const ACP_TURN_TIMEOUT_GRACE_MS = 1_000;
 const ACP_TURN_TIMEOUT_CLEANUP_GRACE_MS = 2_000;
 const ACP_TURN_TIMEOUT_REASON = "turn-timeout";
+/**
+ * How long a turn that has been told to stop (a newer message, Stop, its
+ * caller's abort) may take to end. A harness that does not answer its cancel
+ * would otherwise hold the session's actor queue until the turn's own
+ * timeout, and every later message would wait behind it with nothing in the
+ * chat to say why (Codex chat on mai, 2026-11-13: "died after my second
+ * reply"). Past this the turn is let go as a cancelled one and the next
+ * message runs.
+ */
+export const ACP_STOPPED_TURN_GRACE_MS = 15_000;
+
+const ACP_POST_TURN_GRACE_MS = 10_000;
+
+/** The value, or undefined when it has not arrived within the post-turn grace (the call keeps going). */
+async function withPostTurnGrace<T>(promise: Promise<T>): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), ACP_POST_TURN_GRACE_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Run a caller's turn hook; one that throws is logged and never fails the turn. */
 async function runTurnHook(sessionKey: string, which: string, hook: () => Promise<void> | void): Promise<void> {
@@ -933,25 +960,57 @@ export class AcpSessionManager {
           meta,
         });
         const sessionMode = meta.mode;
-        await this.awaitTurnWithTimeout({
-          sessionKey,
-          turnPromise,
-          timeoutMs: turnTimeoutMs + ACP_TURN_TIMEOUT_GRACE_MS,
-          timeoutLabelMs: turnTimeoutMs,
-          onTimeout: async () => {
-            eventGate.open = false;
-            skipPostTurnCleanup = true;
-            if (!activeTurn) {
-              return;
-            }
-            await this.cleanupTimedOutTurn({
-              sessionKey,
-              activeTurn,
-              mode: sessionMode,
-            });
-          },
+        // A turn told to stop that does not end within the grace is let go.
+        const stopped = { letGo: false };
+        let letGoTimer: ReturnType<typeof setTimeout> | undefined;
+        const stoppedTurnLetGo = new Promise<void>((resolve) => {
+          const arm = () => {
+            letGoTimer = setTimeout(() => {
+              stopped.letGo = true;
+              resolve();
+            }, ACP_STOPPED_TURN_GRACE_MS);
+          };
+          if (internalAbortController.signal.aborted) {
+            arm();
+          } else {
+            internalAbortController.signal.addEventListener("abort", arm, { once: true });
+          }
         });
-        if (streamError) {
+        try {
+          await this.awaitTurnWithTimeout({
+            sessionKey,
+            turnPromise: Promise.race([turnPromise, stoppedTurnLetGo]),
+            timeoutMs: turnTimeoutMs + ACP_TURN_TIMEOUT_GRACE_MS,
+            timeoutLabelMs: turnTimeoutMs,
+            onTimeout: async () => {
+              eventGate.open = false;
+              skipPostTurnCleanup = true;
+              if (!activeTurn) {
+                return;
+              }
+              await this.cleanupTimedOutTurn({
+                sessionKey,
+                activeTurn,
+                mode: sessionMode,
+              });
+            },
+          });
+        } finally {
+          clearTimeout(letGoTimer);
+        }
+        if (stopped.letGo) {
+          logVerbose(`acp-manager: a stopped turn did not end in time and was let go: session=${sessionKey}`);
+          eventGate.open = false;
+          skipPostTurnCleanup = true;
+          cancelState.cancelled = true;
+          void turnPromise.catch((lateError: unknown) => {
+            logVerbose(`acp-manager: detached late error from a let-go turn for ${sessionKey}: ${String(lateError)}`);
+          });
+          if (activeTurn) {
+            await this.cleanupTimedOutTurn({ sessionKey, activeTurn, mode: sessionMode });
+          }
+        }
+        if (streamError && !stopped.letGo) {
           throw streamError;
         }
         this.recordTurnCompletion({
@@ -1012,14 +1071,23 @@ export class AcpSessionManager {
           this.activeTurnBySession.delete(actorKey);
         }
         if (!retryFreshHandle && !skipPostTurnCleanup && runtime && handle && meta && meta.mode !== "oneshot") {
-          ({ handle } = await this.reconcileRuntimeSessionIdentifiers({
+          // Bookkeeping after the turn holds the session's queue, so a status
+          // call that never answers must not keep the next message waiting.
+          const reconciling = this.reconcileRuntimeSessionIdentifiers({
             cfg: input.cfg,
             sessionKey,
             runtime,
             handle,
             meta,
             failOnStatusError: false,
-          }));
+          });
+          const reconciled = await withPostTurnGrace(reconciling);
+          if (reconciled) {
+            ({ handle } = reconciled);
+          } else {
+            logVerbose(`acp-manager: post-turn status did not answer in time: session=${sessionKey}`);
+            void reconciling.catch(() => undefined);
+          }
         }
         if (!retryFreshHandle && !skipPostTurnCleanup && runtime && handle && meta && meta.mode === "oneshot") {
           try {

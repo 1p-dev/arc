@@ -12,7 +12,7 @@ import fs from "node:fs/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../acp/policy.js";
-import { toAcpRuntimeError } from "../acp/runtime/errors.js";
+import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
@@ -522,6 +522,7 @@ function createAcpTurnTranscriptWriter(
       }
     },
     finalText: () => writer.finalText(),
+    hasOutput: () => writer.hasOutput(),
   };
 }
 
@@ -1476,6 +1477,7 @@ async function agentCommandInternalAdmitted(
         userText: opts.message ?? body,
       });
       let stopReason: string | undefined;
+      let turnCancelled = false;
       // A teammate's message to this harness is answered to its sender: the
       // harness cannot call `teammate(send)`, so the run's final reply is
       // relayed back (acp-teammate-reply.ts). Loaded here because the relay
@@ -1537,6 +1539,7 @@ async function agentCommandInternalAdmitted(
             // answer, and the harness may report its end or a failure as it
             // stops: the sender hears from the turn that replaced it.
             if (cancelled) {
+              turnCancelled = true;
               teammateReply?.dispose();
             }
             return turnTranscript.settle({
@@ -1548,6 +1551,15 @@ async function agentCommandInternalAdmitted(
         // The harness itself reported a cancelled turn.
         if (stopReason === "cancelled") {
           teammateReply?.dispose();
+        }
+        // A turn that ends with nothing to read, and was not stopped on purpose,
+        // is a failure the chat says so: a blank turn left the operator's next
+        // messages looking dead (Codex chat on mai, 2026-11-13).
+        if (stopReason !== "cancelled" && !turnCancelled && opts.abortSignal?.aborted !== true && !turnTranscript.hasOutput()) {
+          throw new AcpRuntimeError(
+            "ACP_TURN_FAILED",
+            `${acpAgent} finished the turn without replying or running any step. Send your message again.`,
+          );
         }
       } catch (error) {
         const acpError = toAcpRuntimeError({
