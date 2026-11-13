@@ -26,3 +26,16 @@ export function mcpServerInstructions(skillVersion: string): string {
     "Checking is optional. Once in a while, for example at the start of a session, compare your saved copy's version with this one and replace it if this one is newer.",
   ].join("\n");
 }
+
+/**
+ * What a harness session Player One started is told when it connects with its
+ * session credential. It sees one tool, so the instructions say only what it
+ * is for and how it is answered; the same lines lead its first prompt
+ * (`acp/control-plane/harness-mcp.ts`).
+ */
+export function harnessSessionInstructions(): string {
+  return [
+    "Player One started this session. manager_respond reaches whoever started it: your manager, or the chat that started you.",
+    "Use it for results and real blockers, not progress chatter. Their answer comes to you as your next prompt.",
+  ].join("\n");
+}

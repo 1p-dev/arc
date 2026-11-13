@@ -162,6 +162,15 @@ export interface AcpRuntime {
 
   doctor?(): Promise<AcpRuntimeDoctorReport>;
 
+  /**
+   * Whether the backend connects `agent` to Player One's own MCP server with
+   * the credential of the harness session it runs (`mcp-server/harness-session/`).
+   * True only for a harness that takes an MCP server over HTTP with a header,
+   * and a backend that hands it one. Absent or false, the session is neither
+   * connected nor told it is.
+   */
+  connectsPlayerOneMcp?(input: { agent: string }): boolean;
+
   cancel(input: { handle: AcpRuntimeHandle; reason?: string }): Promise<void>;
 
   close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void>;

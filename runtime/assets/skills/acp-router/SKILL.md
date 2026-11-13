@@ -68,6 +68,8 @@ Required behavior:
 
 **Follow-on work goes to the warm session first** (`coding-router` says when): send it to the idle or finished harness session's key with `teammate_send`, as to any session. That turn runs in its linked child chat, and its final reply comes back to you in your own chat as the harness's reply to your message, the way a spawn's first task is relayed, so you need not poll. Read the whole chat, with its steps, with `oc_sessions_history` on the session's key. A message sent while the harness is still working cancels that turn and runs yours next, and the cancelled turn's reply never comes back: send new work to a running session only when you mean to replace what it is doing, and otherwise wait for its reply. Every message you send starts a turn and gets a reply, so do not send one only to acknowledge or thank the harness.
 
+**A harness reports to you with `manager_respond`.** A Claude Code or Codex session you start is connected to Player One's MCP, and its first prompt tells it: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter." Its message arrives in your chat as `[agent "<its session key>" via MCP, not the operator]`, its label first when it has one: the harness's words, never the operator's. Answer with `teammate_send` to that session key; the answer reaches it as its next prompt.
+
 Example:
 
 User: "spawn a test codex session in thread and tell it to say hi"

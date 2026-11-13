@@ -1,12 +1,15 @@
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 import { ErrorCodes } from "../gateway/protocol/schema/error-codes.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
 import {
   type McpConnection,
+  type McpSessionToolDefinition,
   type McpToolContext,
   type McpToolDefinition,
   McpToolError,
   type McpToolErrorCode,
+  type McpToolResult,
 } from "./tool-definition.js";
 
 /**
@@ -96,22 +99,19 @@ function toolError(error: McpToolError): McpCallToolResult {
 }
 
 /**
- * Runs one tool and answers in the MCP result shape. A refusal is a result
- * with `isError` and a structured `{ code, message }`, never a thrown error,
- * so the harness sees the code. A fault in the tool itself is logged with the
- * tool and key and answered as `unavailable`, without its internals.
+ * Answers one tool call in the MCP result shape. A refusal is a result with
+ * `isError` and a structured `{ code, message }`, never a thrown error, so the
+ * harness sees the code. A fault in the tool itself is logged with the tool
+ * and who called (`who`, an id and never a secret) and answered as
+ * `unavailable`, without its internals.
  */
-export async function runMcpTool(params: {
-  tool: McpToolDefinition;
-  caller: ApiKeyCaller;
-  args: Record<string, unknown>;
-  dispatch: McpGatewayDispatch;
-  /** What the route knows about the request; see `McpConnection`. */
-  connection?: McpConnection;
-}): Promise<McpCallToolResult> {
-  const { tool, caller, args, dispatch, connection } = params;
+async function answerToolCall(
+  toolName: string,
+  who: string,
+  run: () => Promise<McpToolResult>,
+): Promise<McpCallToolResult> {
   try {
-    const result = await tool.run(createMcpToolContext(tool, caller, dispatch, connection), args);
+    const result = await run();
     return {
       content: [{ type: "text", text: result.text }],
       ...(result.structured ? { structuredContent: result.structured } : {}),
@@ -121,10 +121,41 @@ export async function runMcpTool(params: {
       return toolError(error);
     }
     log.warn(
-      `evt=mcp_tool_failed tool=${tool.name} key=${caller.keyId} error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+      `evt=mcp_tool_failed tool=${toolName} ${who} error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
     );
     return toolError(
-      new McpToolError("unavailable", `${tool.name} failed; try again, or ask the operator to check the runtime log.`),
+      new McpToolError("unavailable", `${toolName} failed; try again, or ask the operator to check the runtime log.`),
     );
   }
+}
+
+/** Runs one tool for a key's harness; see `answerToolCall`. */
+export async function runMcpTool(params: {
+  tool: McpToolDefinition;
+  caller: ApiKeyCaller;
+  args: Record<string, unknown>;
+  dispatch: McpGatewayDispatch;
+  /** What the route knows about the request; see `McpConnection`. */
+  connection?: McpConnection;
+}): Promise<McpCallToolResult> {
+  const { tool, caller, args, dispatch, connection } = params;
+  return await answerToolCall(
+    tool.name,
+    `key=${caller.keyId}`,
+    async () => await tool.run(createMcpToolContext(tool, caller, dispatch, connection), args),
+  );
+}
+
+/** Runs one tool for a harness session Player One started; see `answerToolCall`. */
+export async function runMcpSessionTool(params: {
+  tool: McpSessionToolDefinition;
+  session: HarnessSessionPrincipal;
+  args: Record<string, unknown>;
+}): Promise<McpCallToolResult> {
+  const { tool, session, args } = params;
+  return await answerToolCall(
+    tool.name,
+    `credential=${session.credentialId}`,
+    async () => await tool.run({ session }, args),
+  );
 }

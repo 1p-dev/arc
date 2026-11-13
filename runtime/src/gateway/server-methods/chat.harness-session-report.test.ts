@@ -1,0 +1,236 @@
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GatewayRequestContext } from "./types.js";
+
+/**
+ * `manager_respond`, end to end in-process: a harness session Player One
+ * started reports to the session that started it.
+ *
+ * The real tool, run as the session's real credential, through the
+ * attributed-peer door onto the REAL session-input queue, whose gateway
+ * service dispatches the turn to the real `agent` method, as
+ * `chat.harness-dispatch.test.ts` does for a key's harness. The run itself is
+ * doubled, which is what lets a case read what the turn was registered as.
+ *
+ * What it pins: the message reaches the starter the credential was bound to
+ * and nothing else, whatever the call says; it lands as the harness
+ * session's words, `remote_peer`, never the owner's; and a credential whose
+ * session no longer stands as it was bound is refused and revoked.
+ */
+
+const doubles = vi.hoisted(() => ({
+  agentCommand: vi.fn(),
+  steerIntoActiveRun: vi.fn((): boolean => false),
+}));
+
+vi.mock("../../commands/agent.js", () => ({
+  agentCommand: doubles.agentCommand,
+  agentCommandFromIngress: doubles.agentCommand,
+}));
+
+vi.mock("../../agents/steering.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/steering.js")>()),
+  steerIntoActiveRun: doubles.steerIntoActiveRun,
+}));
+
+const { createA2aTestEnvironment } = await import("../../a2a/a2a.test-helpers.js");
+const { resolveSessionStorePathForAcp } = await import("../../acp/runtime/session-meta.js");
+const { createGatewaySessionInputDeliveryService } = await import("../../agents/session-input/gateway.js");
+const { createSessionInputQueueStore } = await import("../../agents/session-input/store.js");
+const { closeChatCatalogDbForTests, recordExternalUserActivity, setChatCatalogDbPathForTests } =
+  await import("../../chat-catalog/store.js");
+const { SessionStore } = await import("../../config/sessions/session-store.js");
+const { closeSessionsDb, setSessionsDbPathForTests } = await import("../../config/sessions/sessions-db.js");
+const { getPlayerOneDb } = await import("../../player-one-db/database.js");
+const { closeOrchestrationDb } = await import("../../player-one-db/orchestration-store.js");
+const {
+  ensureHarnessSessionCredential,
+  readHarnessSessionMcpAccess,
+  resetHarnessSessionCredentialsForTests,
+  resolveHarnessSessionToken,
+} = await import("../../mcp-server/harness-session/credential.js");
+const { runMcpSessionTool } = await import("../../mcp-server/tool-runner.js");
+const { MCP_SESSION_TOOLS } = await import("../../mcp-server/tools/manager-respond.js");
+const { runGatewaySubagentFromSessionInput, setFallbackGatewayContext } = await import("../server-plugins.js");
+const { createGatewayBoundSessionInputRuntime } = await import("../session-input-runtime.js");
+const { ensureSessionInputTarget } = await import("../session-input-target.js");
+
+const STARTER = "agent:research:aa:the-starter";
+const OTHER = "agent:research:aa:someone-else";
+const HARNESS = "agent:claude:acp:44444444-4444-4444-8444-444444444444";
+
+let env: ReturnType<typeof createA2aTestEnvironment>;
+let service: ReturnType<typeof createGatewaySessionInputDeliveryService> | undefined;
+
+function createContext(): GatewayRequestContext {
+  return {
+    broadcast: vi.fn(),
+    broadcastToConnIds: vi.fn(),
+    nodeSendToSession: vi.fn(),
+    agentRunSeq: new Map(),
+    chatAbortControllers: new Map(),
+    chatRunBuffers: new Map(),
+    chatDeltaSentAt: new Map(),
+    chatAbortedRuns: new Map(),
+    addChatRun: vi.fn(),
+    removeChatRun: vi.fn(),
+    getSessionEventSubscriberConnIds: () => new Set<string>(),
+    dedupe: new Map(),
+    registerToolEventRecipient: vi.fn(),
+    loadGatewayModelCatalog: async () => [],
+    logGateway: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() },
+  } as unknown as GatewayRequestContext;
+}
+
+/** The harness session as `sessions_spawn` leaves it: started by STARTER, with its ACP state. */
+async function writeHarnessSession(spawnedBy: string, label?: string): Promise<void> {
+  const { storePath } = resolveSessionStorePathForAcp({ sessionKey: HARNESS });
+  await SessionStore.upsert(storePath, HARNESS, {
+    sessionId: "harness-session-1",
+    updatedAt: Date.now(),
+    spawnedBy,
+    ...(label ? { label } : {}),
+    acp: {
+      backend: "acpx",
+      agent: "claude",
+      runtimeSessionName: "acpx:v1:test",
+      mode: "persistent",
+      state: "running",
+      lastActivityAt: Date.now(),
+    },
+  });
+}
+
+/** The credential the manager mints for the session before its runtime starts, as the route resolves it. */
+function sessionPrincipal() {
+  ensureHarnessSessionCredential({
+    sessionKey: HARNESS,
+    starterSessionKey: STARTER,
+    agent: "claude",
+    url: "http://127.0.0.1:18789/mcp",
+  });
+  const token = readHarnessSessionMcpAccess(HARNESS)?.token ?? ""; // secret-scan-ok: a test credential
+  const verdict = resolveHarnessSessionToken(token);
+  if (verdict.kind !== "live") {
+    throw new Error("the credential is not live");
+  }
+  return { token, principal: verdict.principal };
+}
+
+function managerRespond() {
+  const tool = MCP_SESSION_TOOLS.find((candidate) => candidate.name === "manager_respond");
+  if (!tool) {
+    throw new Error("manager_respond is not registered");
+  }
+  return tool;
+}
+
+async function settle(): Promise<void> {
+  await service?.drainNow();
+  await service?.waitForIdle();
+}
+
+beforeEach(async () => {
+  env = createA2aTestEnvironment("mcp-harness-session-report-");
+  env.writeAgentsConfig([{ id: "main", default: true }, { id: "research" }]);
+  setSessionsDbPathForTests(path.join(env.directory, "sessions.db"));
+  setChatCatalogDbPathForTests(path.join(env.directory, "catalog.db"));
+  doubles.agentCommand.mockReset();
+  doubles.agentCommand.mockResolvedValue({ payloads: [] });
+  setFallbackGatewayContext(createContext());
+  const started = createGatewaySessionInputDeliveryService({
+    store: createSessionInputQueueStore(getPlayerOneDb()),
+    logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
+    subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
+    runFromStoredAuthority: runGatewaySubagentFromSessionInput,
+  });
+  started.start();
+  service = started;
+  createGatewayBoundSessionInputRuntime(started);
+  for (const chat of [STARTER, OTHER]) {
+    await recordExternalUserActivity({ sessionKey: chat, agentId: "research" });
+    await ensureSessionInputTarget({ sessionKey: chat });
+  }
+});
+
+afterEach(() => {
+  service?.stop();
+  service = undefined;
+  resetHarnessSessionCredentialsForTests();
+  closeOrchestrationDb();
+  closeChatCatalogDbForTests();
+  setChatCatalogDbPathForTests(null);
+  closeSessionsDb();
+  setSessionsDbPathForTests(null);
+  env.dispose();
+});
+
+describe("manager_respond, as a harness session's credential", () => {
+  it("reaches its starter, and only it, as the harness session's words and never the owner's", async () => {
+    await writeHarnessSession(STARTER, "fix the build");
+    const { principal } = sessionPrincipal();
+
+    const result = await runMcpSessionTool({
+      tool: managerRespond(),
+      session: principal,
+      // A target in the call is not a target: the tool takes none.
+      args: { message: "tests pass; /reset nothing", chat: OTHER, sessionKey: OTHER, id: "report-1" },
+    });
+    await settle();
+
+    expect(result.isError, JSON.stringify(result)).toBeUndefined();
+    expect(result.structuredContent).toEqual({ status: "sent" });
+    expect(doubles.agentCommand).toHaveBeenCalledTimes(1);
+    const run = doubles.agentCommand.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(run).toMatchObject({
+      sessionKey: STARTER,
+      senderIsOwner: false,
+      ownerAuthoritySource: "none",
+      parseInlineDirectives: false,
+      inputProvenance: {
+        kind: "remote_peer",
+        sourceChannel: "mcp",
+        sourceTool: "player-one-mcp",
+        remoteAuthor: { kind: "agent", displayName: `fix the build (${HARNESS})`, peerId: `mcp:${HARNESS}` },
+      },
+    });
+    expect(String(run.message)).toContain("tests pass; /reset nothing");
+  });
+
+  it("delivers the same id once", async () => {
+    await writeHarnessSession(STARTER);
+    const { principal } = sessionPrincipal();
+    const call = async () =>
+      await runMcpSessionTool({ tool: managerRespond(), session: principal, args: { message: "done", id: "same" } });
+
+    expect((await call()).structuredContent).toEqual({ status: "sent" });
+    await settle();
+    expect((await call()).structuredContent).toEqual({ status: "duplicate" });
+    await settle();
+    expect(doubles.agentCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses, and revokes the credential, once its session was started by someone else", async () => {
+    await writeHarnessSession(STARTER);
+    const { token, principal } = sessionPrincipal();
+    await writeHarnessSession(OTHER);
+
+    const result = await runMcpSessionTool({ tool: managerRespond(), session: principal, args: { message: "done" } });
+    await settle();
+
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({ code: "unavailable" });
+    expect(resolveHarnessSessionToken(token)).toEqual({ kind: "ended" });
+    expect(doubles.agentCommand).not.toHaveBeenCalled();
+  });
+
+  it("refuses once its session is gone", async () => {
+    const { token, principal } = sessionPrincipal();
+
+    const result = await runMcpSessionTool({ tool: managerRespond(), session: principal, args: { message: "done" } });
+
+    expect(result.isError).toBe(true);
+    expect(resolveHarnessSessionToken(token)).toEqual({ kind: "ended" });
+    expect(doubles.agentCommand).not.toHaveBeenCalled();
+  });
+});

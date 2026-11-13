@@ -29,6 +29,7 @@ import type {
   AcpRuntimeSessionMode,
   AcpRuntimeStatus,
 } from "../runtime/types.js";
+import { connectHarnessSessionMcp, disconnectHarnessSessionMcp, withManagerRespondBrief } from "./harness-mcp.js";
 import {
   ACP_IDENTITY_RECONCILE_SUMMARY_KEY_LIMIT,
   type AcpIdentityReconcileFailureGroup,
@@ -439,18 +440,27 @@ export class AcpSessionManager {
         cfg: input.cfg,
         sessionKey,
       });
-      const handle = await withAcpRuntimeErrorBoundary({
-        run: async () =>
-          await runtime.ensureSession({
-            sessionKey,
-            agent,
-            mode: input.mode,
-            resumeSessionId: input.resumeSessionId,
-            cwd: requestedCwd,
-          }),
-        fallbackCode: "ACP_SESSION_INIT_FAILED",
-        fallbackMessage: "Could not initialize ACP session runtime.",
-      });
+      // The credential exists before the runtime does, so every process the
+      // backend starts for the session is handed it.
+      this.connectPlayerOneMcp({ cfg: input.cfg, sessionKey, agent, runtime });
+      let handle: AcpRuntimeHandle;
+      try {
+        handle = await withAcpRuntimeErrorBoundary({
+          run: async () =>
+            await runtime.ensureSession({
+              sessionKey,
+              agent,
+              mode: input.mode,
+              resumeSessionId: input.resumeSessionId,
+              cwd: requestedCwd,
+            }),
+          fallbackCode: "ACP_SESSION_INIT_FAILED",
+          fallbackMessage: "Could not initialize ACP session runtime.",
+        });
+      } catch (error) {
+        disconnectHarnessSessionMcp(sessionKey);
+        throw error;
+      }
       const effectiveCwd = normalizeText(handle.cwd) ?? requestedCwd;
       const effectiveRuntimeOptions = normalizeRuntimeOptions({
         ...initialRuntimeOptions,
@@ -498,6 +508,7 @@ export class AcpSessionManager {
           throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", `Could not persist ACP metadata for ${sessionKey}.`);
         }
       } catch (error) {
+        disconnectHarnessSessionMcp(sessionKey);
         await runtime
           .close({
             handle,
@@ -854,6 +865,7 @@ export class AcpSessionManager {
       const resolvedMeta = requireReadySessionMeta(resolution);
       const operatorPackages = getOperatorExtensions().packages;
       let carriesOperatorPrompt = false;
+      let connectedToPlayerOneMcp = false;
       let runtime: AcpRuntime | undefined;
       let handle: AcpRuntimeHandle | undefined;
       let meta: SessionAcpMeta | undefined;
@@ -879,6 +891,14 @@ export class AcpSessionManager {
         // after the ensure, which marks a resume that fell back to another
         // harness session.
         carriesOperatorPrompt = meta.operatorPromptPending === true;
+        // A connected session's first turn is also told how to report to
+        // whoever started it (`harness-mcp.ts`).
+        connectedToPlayerOneMcp = this.connectPlayerOneMcp({
+          cfg: input.cfg,
+          sessionKey,
+          agent: meta.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
+          runtime,
+        });
         const { modelNotice, currentModel } = await this.applyRuntimeControls({
           cfg: input.cfg,
           sessionKey,
@@ -931,7 +951,12 @@ export class AcpSessionManager {
           }
           for await (const event of runtime.runTurn({
             handle,
-            text: carriesOperatorPrompt ? prependHostRules(input.text, operatorPackages) : input.text,
+            text: carriesOperatorPrompt
+              ? prependHostRules(
+                  connectedToPlayerOneMcp ? withManagerRespondBrief(input.text) : input.text,
+                  operatorPackages,
+                )
+              : input.text,
             attachments: input.attachments,
             mode: input.mode,
             requestId: input.requestId,
@@ -1500,6 +1525,7 @@ export class AcpSessionManager {
 
     const backend = this.deps.requireRuntimeBackend(configuredBackend || undefined);
     const runtime = backend.runtime;
+    this.connectPlayerOneMcp({ cfg: params.cfg, sessionKey: params.sessionKey, agent, runtime });
     const previousMeta = params.meta;
     const previousIdentity = resolveSessionIdentityFromMeta(previousMeta);
     const persistedResumeSessionId =
@@ -1803,6 +1829,7 @@ export class AcpSessionManager {
           return;
         }
         this.runtimeCache.clear(candidate.actorKey);
+        disconnectHarnessSessionMcp(cached.handle.sessionKey);
         this.evictedRuntimeCount += 1;
         this.lastEvictedAt = Date.now();
         try {
@@ -2021,8 +2048,26 @@ export class AcpSessionManager {
     this.runtimeCache.set(normalizeActorKey(sessionKey), state);
   }
 
+  /**
+   * Lets the session's runtime go. Its Player One MCP credential goes with it:
+   * the next start or resume mints another (`harness-mcp.ts`).
+   */
   private clearCachedRuntimeState(sessionKey: string): void {
     this.runtimeCache.clear(normalizeActorKey(sessionKey));
+    disconnectHarnessSessionMcp(sessionKey);
+  }
+
+  /** Connects the session to Player One's MCP when it should be; see `connectHarnessSessionMcp`. */
+  private connectPlayerOneMcp(params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    agent: string;
+    runtime: AcpRuntime;
+  }): boolean {
+    return connectHarnessSessionMcp({
+      ...params,
+      entry: this.deps.readSessionEntry({ cfg: params.cfg, sessionKey: params.sessionKey })?.entry,
+    });
   }
 
   private clearCachedRuntimeStateIfHandleMatches(params: { sessionKey: string; handle: AcpRuntimeHandle }): void {

@@ -29,14 +29,23 @@ export const MCP_BUDGET = {
    * Tighter caps per key for the tools that spend something shared: a chat
    * message starts a model turn, a notification takes the operator's
    * attention, and a memory search spends the Fold embedding quota. Keyed by
-   * tool name, counted in the same window.
+   * tool name, counted in the same window. A harness session Player One
+   * started is counted by its session key (`manager_respond`, which starts a
+   * turn in its starter's chat).
    */
   toolCallsPerKey: {
     chat_start: 20,
     chat_send: 20,
     notify_operator: 10,
     memory_search: 30,
+    manager_respond: 10,
   } as Readonly<Record<string, number>>,
+
+  /**
+   * `manager_respond` calls one starter may receive in a window, from every
+   * harness session it started together: each starts a turn in its chat.
+   */
+  managerRespondPerStarter: 20,
 
   /** Chats one `chats_list` page returns. */
   chatsListRows: 50,

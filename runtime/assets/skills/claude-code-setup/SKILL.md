@@ -168,6 +168,7 @@ Everything above is for this machine. On a server in `machines` (`machines-ssh`)
   through `coding-router` → `acp-router` (`agentId: "claude"`).
 - It survives restarts — no need to redo this unless they disconnect their account.
 - For the *working method* once it's running, see `claudeish`.
+- A Claude Code session Player One starts is connected to Player One's MCP and told on its first prompt: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter." Nothing to set up; `acp-router` says how its starter answers.
 
 ## Do not
 

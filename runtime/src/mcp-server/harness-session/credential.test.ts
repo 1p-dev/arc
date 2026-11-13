@@ -1,0 +1,146 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  ensureHarnessSessionCredential,
+  HARNESS_SESSION_TOKEN_PREFIX,
+  readHarnessSessionMcpAccess,
+  resetHarnessSessionCredentialsForTests,
+  resolveHarnessSessionToken,
+  revokeHarnessSessionCredential,
+} from "./credential.js";
+
+const SESSION = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
+const STARTER = "agent:main:main";
+const URL = "http://127.0.0.1:18789/mcp";
+
+function mint(overrides: Partial<Parameters<typeof ensureHarnessSessionCredential>[0]> = {}) {
+  return ensureHarnessSessionCredential({
+    sessionKey: SESSION,
+    starterSessionKey: STARTER,
+    agent: "claude",
+    url: URL,
+    ...overrides,
+  });
+}
+
+function tokenOf(sessionKey = SESSION): string {
+  const access = readHarnessSessionMcpAccess(sessionKey);
+  if (!access) {
+    throw new Error("the session has no credential");
+  }
+  return access.token;
+}
+
+afterEach(() => {
+  resetHarnessSessionCredentialsForTests();
+  vi.useRealTimers();
+});
+
+describe("a harness session's MCP credential", () => {
+  it("identifies its one session and starter, and never reads as an API key", () => {
+    const { credentialId, minted } = mint();
+    const token = tokenOf();
+
+    expect(minted).toBe(true);
+    expect(token.startsWith(HARNESS_SESSION_TOKEN_PREFIX)).toBe(true);
+    expect(token.startsWith("ek_")).toBe(false);
+    expect(token.length).toBeGreaterThan(40);
+    const verdict = resolveHarnessSessionToken(token);
+    expect(verdict).toEqual({
+      kind: "live",
+      principal: { credentialId, sessionKey: SESSION, starterSessionKey: STARTER, agent: "claude" },
+    });
+    // What the route hands the tools carries no secret.
+    expect(JSON.stringify(verdict)).not.toContain(token);
+    expect(credentialId).not.toContain(token);
+  });
+
+  it("is kept for every later start of the same runtime, not minted again", () => {
+    const first = mint();
+    const token = tokenOf();
+    const again = mint();
+
+    expect(again).toEqual({ credentialId: first.credentialId, minted: false });
+    expect(tokenOf()).toBe(token);
+  });
+
+  it("has no clock: a session coding for days keeps it", () => {
+    vi.useFakeTimers();
+    mint();
+    const token = tokenOf();
+    vi.setSystemTime(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+    expect(resolveHarnessSessionToken(token).kind).toBe("live");
+    expect(mint().minted).toBe(false);
+  });
+
+  it.each([
+    ["another starter", { starterSessionKey: "agent:main:aa:other" }],
+    ["another harness", { agent: "codex" }],
+    ["another address", { url: "http://127.0.0.1:9999/mcp" }],
+  ])("is replaced when the session is bound to %s, and the old one dies in the same step", (_label, change) => {
+    mint();
+    const old = tokenOf();
+    const replaced = mint(change);
+    const fresh = tokenOf();
+
+    expect(replaced.minted).toBe(true);
+    expect(fresh).not.toBe(old);
+    expect(resolveHarnessSessionToken(old)).toEqual({ kind: "ended" });
+    expect(resolveHarnessSessionToken(fresh).kind).toBe("live");
+  });
+
+  it("ends when revoked, and a start after that gets a new one", () => {
+    const { credentialId } = mint();
+    const old = tokenOf();
+
+    expect(revokeHarnessSessionCredential(SESSION)).toBe(credentialId);
+    expect(readHarnessSessionMcpAccess(SESSION)).toBeUndefined();
+    expect(resolveHarnessSessionToken(old)).toEqual({ kind: "ended" });
+    expect(revokeHarnessSessionCredential(SESSION)).toBeUndefined();
+
+    expect(mint().minted).toBe(true);
+    expect(tokenOf()).not.toBe(old);
+    expect(resolveHarnessSessionToken(old)).toEqual({ kind: "ended" });
+  });
+
+  it("is one per session: two sessions never share a token or reach each other's", () => {
+    mint();
+    const other = "agent:codex:acp:22222222-2222-4222-8222-222222222222";
+    mint({ sessionKey: other, agent: "codex" });
+
+    expect(tokenOf()).not.toBe(tokenOf(other));
+    const verdict = resolveHarnessSessionToken(tokenOf(other));
+    expect(verdict.kind === "live" && verdict.principal.sessionKey).toBe(other);
+    revokeHarnessSessionCredential(other);
+    expect(resolveHarnessSessionToken(tokenOf()).kind).toBe("live");
+  });
+
+  it.each([
+    "",
+    "eh_",
+    "eh_not-one-this-process-minted",
+    "ek_an-api-key",
+    `${HARNESS_SESSION_TOKEN_PREFIX}${"A".repeat(43)}`,
+  ])("answers %j as unknown", (token) => {
+    mint();
+    expect(resolveHarnessSessionToken(token)).toEqual({ kind: "unknown" });
+  });
+
+  it("forgets every token a process minted when it starts again", () => {
+    mint();
+    const token = tokenOf();
+    // A gateway restart starts from an empty registry; nothing is on disk.
+    resetHarnessSessionCredentialsForTests();
+    expect(resolveHarnessSessionToken(token)).toEqual({ kind: "unknown" });
+  });
+
+  it("is one per session however its key is spelled, so a revoke never misses it", () => {
+    mint();
+    const token = tokenOf();
+
+    expect(mint({ sessionKey: ` ${SESSION.toUpperCase()} ` }).minted).toBe(false);
+    expect(readHarnessSessionMcpAccess(SESSION.toUpperCase())?.token).toBe(token);
+    revokeHarnessSessionCredential(SESSION.toUpperCase());
+    expect(resolveHarnessSessionToken(token)).toEqual({ kind: "ended" });
+  });
+});

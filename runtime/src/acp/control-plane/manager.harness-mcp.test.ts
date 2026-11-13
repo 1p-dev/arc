@@ -1,0 +1,212 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionAcpMeta } from "../../config/sessions/types.js";
+import {
+  readHarnessSessionMcpAccess,
+  resetHarnessSessionCredentialsForTests,
+  resolveHarnessSessionToken,
+} from "../../mcp-server/harness-session/credential.js";
+import type { AcpRuntime, AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
+
+/**
+ * The life of a harness session's Player One MCP credential, as the manager
+ * keeps it (`harness-mcp.ts`): minted before the session's runtime starts,
+ * the same for every turn of that runtime however long it runs, revoked the
+ * moment the manager lets the runtime go, and a new one for a runtime started
+ * again. And the line a connected session's first prompt carries.
+ */
+
+const hoisted = vi.hoisted(() => ({
+  store: new Map<string, { spawnedBy?: string; acp?: SessionAcpMeta }>(),
+  requireAcpRuntimeBackendMock: vi.fn(),
+}));
+
+vi.mock("../runtime/session-meta.js", () => ({
+  listAcpSessionEntries: async () => [],
+  readAcpSessionEntry: (params: { sessionKey: string }) => {
+    const entry = hoisted.store.get(params.sessionKey);
+    return entry ? { sessionKey: params.sessionKey, storeSessionKey: params.sessionKey, entry, acp: entry.acp } : null;
+  },
+  upsertAcpSessionMeta: async (params: {
+    sessionKey: string;
+    mutate: (current: SessionAcpMeta | undefined, entry: { acp?: SessionAcpMeta } | undefined) => unknown;
+  }) => {
+    const entry = hoisted.store.get(params.sessionKey);
+    const next = params.mutate(entry?.acp, entry) as SessionAcpMeta | null | undefined;
+    if (next === undefined) {
+      return entry ?? null;
+    }
+    const nextEntry = { ...entry, acp: next ?? undefined };
+    hoisted.store.set(params.sessionKey, nextEntry);
+    return nextEntry;
+  },
+}));
+
+vi.mock("../runtime/registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../runtime/registry.js")>()),
+  requireAcpRuntimeBackend: (backendId?: string) => hoisted.requireAcpRuntimeBackendMock(backendId),
+}));
+
+let AcpSessionManager: typeof import("./manager.js").AcpSessionManager;
+let MANAGER_RESPOND_BRIEF: string;
+
+const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
+const KEY = "agent:claude:acp:55555555-5555-4555-8555-555555555555";
+const STARTER = "agent:main:main";
+
+function createRuntime(connected: (agent: string) => boolean = (agent) => agent === "claude") {
+  const sent: string[] = [];
+  /** What the session's credential was at each spawn the backend made, as the acpx plugin reads it. */
+  const seenAtEnsure: Array<string | undefined> = [];
+  const seenAtTurn: Array<string | undefined> = [];
+  let ensured = 0;
+  const runtime: AcpRuntime = {
+    ensureSession: vi.fn(async (input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle> => {
+      ensured += 1;
+      seenAtEnsure.push(readHarnessSessionMcpAccess(input.sessionKey)?.token);
+      return {
+        sessionKey: input.sessionKey,
+        backend: "acpx",
+        runtimeSessionName: `${input.sessionKey}:runtime-${ensured}`,
+      };
+    }),
+    runTurn: vi.fn((input: { text: string; handle: AcpRuntimeHandle }) => {
+      sent.push(input.text);
+      seenAtTurn.push(readHarnessSessionMcpAccess(input.handle.sessionKey)?.token);
+      return (async function* (): AsyncGenerator<AcpRuntimeEvent> {
+        yield { type: "text_delta", text: "ok" };
+        yield { type: "done" };
+      })();
+    }),
+    getStatus: vi.fn(async () => ({ summary: "status=alive", details: { status: "alive" } })),
+    getCapabilities: async () => ({ controls: ["session/set_mode", "session/set_config_option", "session/status"] }),
+    connectsPlayerOneMcp: ({ agent }) => connected(agent),
+    setMode: async () => {},
+    setConfigOption: async () => {},
+    cancel: async () => {},
+    close: async () => {},
+  };
+  hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime });
+  return { runtime, sent, seenAtEnsure, seenAtTurn };
+}
+
+async function turn(manager: InstanceType<typeof AcpSessionManager>, text: string, sessionKey = KEY) {
+  await manager.runTurn({ cfg, sessionKey, text, mode: "prompt", requestId: `r-${text}` });
+}
+
+function tokenNow(sessionKey = KEY): string | undefined {
+  return readHarnessSessionMcpAccess(sessionKey)?.token;
+}
+
+describe("a harness session's Player One MCP credential, as the manager keeps it", () => {
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ AcpSessionManager } = await import("./manager.js"));
+    ({ MANAGER_RESPOND_BRIEF } = await import("./harness-mcp.js"));
+    hoisted.store.clear();
+    hoisted.store.set(KEY, { spawnedBy: STARTER });
+    hoisted.requireAcpRuntimeBackendMock.mockReset();
+    resetHarnessSessionCredentialsForTests();
+  });
+
+  afterEach(() => {
+    resetHarnessSessionCredentialsForTests();
+  });
+
+  it("exists before the session's runtime starts, bound to its starter, at the gateway's loopback address", async () => {
+    const { seenAtEnsure } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+
+    const token = seenAtEnsure[0]; // secret-scan-ok: a test credential
+    expect(token).toMatch(/^eh_/);
+    expect(readHarnessSessionMcpAccess(KEY)?.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+    const verdict = resolveHarnessSessionToken(token ?? "");
+    expect(verdict).toMatchObject({ kind: "live", principal: { sessionKey: KEY, starterSessionKey: STARTER } });
+  });
+
+  it("stays the same through every turn of one runtime, however many", async () => {
+    const { seenAtEnsure, seenAtTurn } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    for (const text of ["one", "two", "three"]) {
+      await turn(manager, text);
+    }
+
+    expect(new Set([...seenAtEnsure, ...seenAtTurn]).size).toBe(1);
+    expect(seenAtTurn).toHaveLength(3);
+  });
+
+  it("is revoked when the session closes, and a runtime started again gets a new one", async () => {
+    createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    const first = tokenNow() ?? "";
+    await manager.closeSession({ cfg, sessionKey: KEY, reason: "test" });
+
+    expect(tokenNow()).toBeUndefined();
+    expect(resolveHarnessSessionToken(first)).toEqual({ kind: "ended" });
+
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    const second = tokenNow();
+    expect(second).toMatch(/^eh_/);
+    expect(second).not.toBe(first);
+    expect(resolveHarnessSessionToken(first)).toEqual({ kind: "ended" });
+  });
+
+  it("is revoked after each turn of a one-shot session, whose harness session closes with the turn", async () => {
+    const { seenAtTurn } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "oneshot" });
+    await turn(manager, "first");
+    const first = seenAtTurn[0] ?? "";
+
+    expect(resolveHarnessSessionToken(first)).toEqual({ kind: "ended" });
+    await turn(manager, "second");
+    expect(seenAtTurn[1]).toMatch(/^eh_/);
+    expect(seenAtTurn[1]).not.toBe(first);
+  });
+
+  it("is never minted for a session with no starter, or a harness its backend does not connect", async () => {
+    const { seenAtEnsure } = createRuntime((agent) => agent === "claude");
+    const manager = new AcpSessionManager();
+    const orphan = "agent:claude:acp:66666666-6666-4666-8666-666666666666";
+    const gemini = "agent:gemini:acp:77777777-7777-4777-8777-777777777777";
+    hoisted.store.set(gemini, { spawnedBy: STARTER });
+    await manager.initializeSession({ cfg, sessionKey: orphan, agent: "claude", mode: "persistent" });
+    await manager.initializeSession({ cfg, sessionKey: gemini, agent: "gemini", mode: "persistent" });
+
+    expect(seenAtEnsure).toEqual([undefined, undefined]);
+    expect(tokenNow(orphan)).toBeUndefined();
+    expect(tokenNow(gemini)).toBeUndefined();
+  });
+
+  it("is not minted when the gateway serves TLS, whose certificate a harness on 127.0.0.1 would not trust", async () => {
+    const { seenAtEnsure } = createRuntime();
+    const manager = new AcpSessionManager();
+    const tlsCfg = { ...cfg, gateway: { tls: { enabled: true } } };
+    await manager.initializeSession({ cfg: tlsCfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+
+    expect(seenAtEnsure).toEqual([undefined]);
+  });
+
+  it("is told on its first prompt, after the host's rules and before its task, how to report; later turns are not", async () => {
+    const { sent } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+    await turn(manager, "now the docs");
+
+    expect(sent[0]?.endsWith(`\n\n---\n\n${MANAGER_RESPOND_BRIEF}\n\nfix the test`)).toBe(true);
+    expect(sent[1]).toBe("now the docs");
+  });
+
+  it("tells a session that is not connected nothing about it", async () => {
+    const { sent } = createRuntime(() => false);
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+
+    expect(sent[0]).not.toContain("manager_respond");
+    expect(sent[0]?.endsWith("\n\n---\n\nfix the test")).toBe(true);
+  });
+});

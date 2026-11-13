@@ -7,11 +7,14 @@ import { loadConfig } from "../../config/config.js";
 import type { SessionParticipant } from "../../config/sessions/types.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { findChannelContactRef, touchContactLastSeen } from "../../flowdown/runtime/contacts.js";
+import type { HarnessSessionPrincipal } from "../../mcp-server/harness-session/credential.js";
 import {
+  buildHarnessSessionRemoteAuthor,
   buildMcpHarnessRemoteAuthor,
   MCP_HARNESS_CHANNEL,
   MCP_HARNESS_SOURCE_TOOL,
   mcpHarnessPeerId,
+  type TeamChatRemoteAuthor,
 } from "../../sessions/remote-author.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
@@ -25,6 +28,7 @@ import { ErrorCodes, type ErrorShape, errorShape } from "../protocol/index.js";
 import { deliverAttributedPeerSessionInput } from "../session-input-runtime.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { readChatHistoryPage } from "./chat-history-page.js";
+import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
 
 /**
  * `chat.send` for a coding harness calling through `/mcp` with its API key
@@ -51,6 +55,10 @@ import { readChatHistoryPage } from "./chat-history-page.js";
  * back to main. A message that looks like a command is delivered as text,
  * because nothing on this path parses one (`agent.ts` skips its directive and
  * reset parsing for a harness turn).
+ *
+ * A HARNESS SESSION PLAYER ONE STARTED goes through the same door to the one
+ * chat it may reach, the session that started it (`sendHarnessSessionReport`,
+ * the `manager_respond` tool), named as that session.
  *
  * The answer carries the chat's cursor at acceptance (`latestSeq` as
  * `chat.history.page` counts it), read before the delivery, so a read `after`
@@ -134,11 +142,90 @@ function readCursor(sessionKey: string): number {
   return page.ok ? page.payload.latestSeq : 0;
 }
 
+/**
+ * Who a harness message is from, as the door delivers it: a harness's key
+ * (`chat.send` through `/mcp`), or a harness session Player One started
+ * reporting to its starter (`sendHarnessSessionReport`). Built by the callers
+ * below from what authenticated the request, never from its parameters.
+ */
+type HarnessSpeaker = {
+  remoteAuthor: TeamChatRemoteAuthor;
+  /** Scopes the queue's idempotency key to this speaker (`harnessIdempotencyKey`). */
+  idempotencyScope: string;
+  /** `interrupt` only for a key the operator let act for them (`mcp.owner`); everything else waits its turn. */
+  steerMode: "interrupt" | "defer";
+  /** The chat participant to keep before delivering, for a speaker with a contact. */
+  participant?: () => SessionParticipant;
+};
+
 export async function sendHarnessChatMessage(
   params: HarnessChatSendParams,
   deps: HarnessChatSendDeps,
 ): Promise<HarnessChatSendOutcome> {
   const { caller } = params;
+  return await deliverHarnessMessage(
+    {
+      speaker: {
+        remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: caller.keyId, displayName: caller.displayName }),
+        idempotencyScope: caller.keyId,
+        steerMode: callerHasScope(caller, "mcp.owner") ? "interrupt" : "defer",
+        participant: () => harnessParticipant(caller),
+      },
+      sessionKey: params.sessionKey,
+      message: params.message,
+      idempotencyKey: params.idempotencyKey,
+      ...(params.attachments ? { attachments: params.attachments } : {}),
+    },
+    deps,
+  );
+}
+
+/**
+ * `manager_respond`: a harness session Player One started tells the session
+ * that started it something (`mcp-server/harness-session/`).
+ *
+ * THE SAME DOOR AS A KEY'S HARNESS, WITH THE TARGET FIXED. The chat is the
+ * starter the credential was bound to, never a parameter, so a harness session
+ * reaches its own starter and nothing else. The message lands as `remote_peer`
+ * from `mcp:<harness session key>`, named as that session, so the starter
+ * reads it as the harness's words and never the operator's, and a turn it
+ * starts is never an owner turn. It waits for a running turn to end
+ * (`defer`), as a key without the owner switch does. A harness session has no
+ * contact, so no participant is kept; the tag names it from the stored name.
+ */
+export async function sendHarnessSessionReport(
+  params: { principal: HarnessSessionPrincipal; displayName: string; message: string; idempotencyKey: string },
+  deps: Pick<HarnessChatSendDeps, "log">,
+): Promise<HarnessChatSendOutcome> {
+  return await deliverHarnessMessage(
+    {
+      speaker: {
+        remoteAuthor: buildHarnessSessionRemoteAuthor({
+          sessionKey: params.principal.sessionKey,
+          displayName: params.displayName,
+        }),
+        idempotencyScope: params.principal.sessionKey,
+        steerMode: "defer",
+      },
+      sessionKey: params.principal.starterSessionKey,
+      message: params.message,
+      idempotencyKey: params.idempotencyKey,
+    },
+    { sanitize: sanitizeChatSendMessageInput, isChatBusy: () => false, ...deps },
+  );
+}
+
+async function deliverHarnessMessage(
+  params: {
+    speaker: HarnessSpeaker;
+    sessionKey: string;
+    message: string;
+    idempotencyKey: string;
+    attachments?: unknown[];
+  },
+  deps: HarnessChatSendDeps,
+): Promise<HarnessChatSendOutcome> {
+  const { speaker } = params;
   const rawKey = params.sessionKey.trim();
   // A chat is named by its own key. Anything else would be resolved through
   // the alias rules, and those end at the default agent's main chat.
@@ -194,10 +281,12 @@ export async function sendHarnessChatMessage(
   // Who spoke, kept on the chat before the delivery, so the turn this wakes
   // already sees the harness's contact. A display fact: a store that cannot be
   // written costs the tag its handle and never the message.
-  try {
-    await recordSessionParticipant(sessionKey, harnessParticipant(caller));
-  } catch (error) {
-    deps.log?.warn(`evt=mcp_participant_not_recorded session=${sessionKey} error=${JSON.stringify(String(error))}`);
+  if (speaker.participant) {
+    try {
+      await recordSessionParticipant(sessionKey, speaker.participant());
+    } catch (error) {
+      deps.log?.warn(`evt=mcp_participant_not_recorded session=${sessionKey} error=${JSON.stringify(String(error))}`);
+    }
   }
 
   const cursor = readCursor(sessionKey);
@@ -205,7 +294,7 @@ export async function sendHarnessChatMessage(
   const delivered = await deliverAttributedPeerSessionInput(
     {
       sessionKey,
-      idempotencyKey: harnessIdempotencyKey(caller.keyId, params.idempotencyKey),
+      idempotencyKey: harnessIdempotencyKey(speaker.idempotencyScope, params.idempotencyKey),
       input: {
         kind: "user",
         text,
@@ -213,10 +302,10 @@ export async function sendHarnessChatMessage(
           kind: "remote_peer",
           sourceChannel: MCP_HARNESS_CHANNEL,
           sourceTool: MCP_HARNESS_SOURCE_TOOL,
-          remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: caller.keyId, displayName: caller.displayName }),
+          remoteAuthor: speaker.remoteAuthor,
         },
       },
-      steerMode: callerHasScope(caller, "mcp.owner") ? "interrupt" : "defer",
+      steerMode: speaker.steerMode,
     },
     "mcp",
   );

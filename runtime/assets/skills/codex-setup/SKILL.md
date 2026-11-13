@@ -178,6 +178,10 @@ enabled = false
 - **Codex's sandbox** needs unprivileged user namespaces, which Ubuntu 24.04 refuses by default (`kernel.apparmor_restrict_unprivileged_userns = 1`); then every command Codex runs fails ("the shell wrapper failed"). In an account kept for this work, run with `--sandbox danger-full-access` instead, and say so to the operator.
 - **When it is done,** give the seat back (`lock` release): the key stops at once. Ending the command ends Codex on the server, at once on a clean close and, after a network break, once the server notices (`machines-ssh`).
 
+## After setup
+
+- A Codex session Player One starts is connected to Player One's MCP and told on its first prompt: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter." Nothing to set up; `acp-router` says how its starter answers.
+
 ## Do not
 
 - **Don't hand-edit `1p.json`** — use `oc_acpx_setup`.

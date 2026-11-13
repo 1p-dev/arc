@@ -259,6 +259,21 @@ export function buildMcpHarnessRemoteAuthor(input: { keyId: string; displayName:
 }
 
 /**
+ * A harness session Player One started (`agent:claude:acp:<uuid>`), reporting
+ * to whoever started it with its session credential (`manager_respond`,
+ * `mcp-server/harness-session/`). The same door and namespace as a key's
+ * harness, named by the session key instead of a key id: `mcp:<session key>`.
+ * No API key id has that shape (they start `ak_`), so the owner switch, which
+ * looks the key up from the peer id, never finds one for it.
+ */
+export function buildHarnessSessionRemoteAuthor(input: {
+  sessionKey: string;
+  displayName: string;
+}): TeamChatRemoteAuthor {
+  return { kind: "agent", displayName: input.displayName, peerId: mcpHarnessPeerId(input.sessionKey) };
+}
+
+/**
  * A LOCAL SOURCE THAT IS NOT A PERSON, and so not the operator typing: an app
  * on the OpenAI-compatible endpoints (#772).
  *
