@@ -32,7 +32,7 @@ A follow-up or a revision is not a new job or a new run. Call `job_run` with `re
 
 ## Research jobs
 
-A job that investigates a topic and ends in a sourced report names the `deep-research-pro` skill in its `description` and includes the operator's answers on goal, angle and depth. The coordinator and its `job-worker-research` agents load the skill when they run, so the brief carries the goal, not the method.
+A job that investigates a topic and ends in a sourced report names the `deep-research-pro` skill in its `description` and includes the operator's answers, or the defaults you chose, on goal, angle and depth. The coordinator and its `job-worker-research` agents load the skill when they run, so the brief carries the goal, not the method.
 
 ## A job that has become a process
 
