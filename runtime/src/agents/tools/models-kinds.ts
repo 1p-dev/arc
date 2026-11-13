@@ -380,7 +380,10 @@ let modelsKindsRuntime: Promise<typeof import("./models-kinds.runtime.js")> | un
 /** The image-generation check, or none (each row's flag then stands) when the image adapters cannot be read. */
 async function loadImageGenerationAccess(): Promise<ImageGenerationAccessOf> {
   try {
-    modelsKindsRuntime ??= import("./models-kinds.runtime.js");
+    modelsKindsRuntime ??= import("./models-kinds.runtime.js").catch((err: unknown) => {
+      modelsKindsRuntime = undefined;
+      throw err;
+    });
     const access = (await modelsKindsRuntime).imageGenerationAccessFor(loadConfig());
     return (provider) => {
       try {

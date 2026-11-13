@@ -198,6 +198,28 @@ describe("providers tool", () => {
     expect(requests).toHaveLength(0);
   });
 
+  // The gateway lets a fresh form-card capture go to a custom endpoint only
+  // for the agent that asked for it (vault/provider-credential-destination.ts),
+  // so each link names the asking agent, from the tool's context, never a param.
+  it("names the asking agent on every link, from its context and not from params", async () => {
+    const asMain = (input: Record<string, unknown>) =>
+      (createProvidersTool({ agentId: "main" }).execute as (id: string, p: Record<string, unknown>) => Promise<Result>)(
+        "call_test",
+        input,
+      );
+    await asMain({ action: "connect", provider: "fal", credentialRef: capturedRef, requestedBy: "someone-else" });
+    await asMain({ action: "connect", name: "My proxy", baseUrl: "https://llm.internal", credentialRef: capturedRef });
+    await asMain({ action: "discover", name: "My proxy", baseUrl: "https://llm.internal", credentialRef: capturedRef });
+    const linked = requests.filter((r) => r.method === "providers.connect" || r.method === "providers.discover");
+    expect(linked).toHaveLength(3);
+    for (const request of linked) {
+      expect(request.params.requestedBy).toBe("main");
+    }
+    requests.length = 0;
+    await run({ action: "connect", provider: "fal", credentialRef: capturedRef });
+    expect(requests.find((r) => r.method === "providers.connect")?.params).not.toHaveProperty("requestedBy");
+  });
+
   it("links an image-provider credential without exposing plaintext", async () => {
     const res = await run({ action: "connect", provider: "fal", credentialRef: capturedRef });
     expect(res.status).toBe("ok");

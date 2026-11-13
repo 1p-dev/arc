@@ -20,7 +20,11 @@ import {
 } from "../../vault/generate.js";
 import { getVaultService } from "../../vault/runtime.js";
 import { VAULT_SEARCH_PATTERN_MAX_LENGTH } from "../../vault/search-pattern.js";
-import { VAULT_SEARCH_MATCH_MODES, type VaultSearchMatchMode } from "../../vault/search-ranking.js";
+import {
+  VAULT_SEARCH_MATCH_MODES,
+  VAULT_SEARCH_QUERY_MAX_LENGTH,
+  type VaultSearchMatchMode,
+} from "../../vault/search-ranking.js";
 import { VaultAccessDeniedError, type VaultSearchPage } from "../../vault/service.js";
 import {
   VAULT_HTTP_INJECTION_TYPES,
@@ -126,6 +130,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
         },
         query: {
           type: "string",
+          maxLength: VAULT_SEARCH_QUERY_MAX_LENGTH,
           description:
             "Approximate words from title, description, tags, aliases or provenance, matched in any case and as part of a word. Matching is fuzzy, and items matching more words come first. Omit query and pattern to browse all discoverable items.",
         },
@@ -259,6 +264,18 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             consumer: "oc_vault",
             purpose: "discover secure items",
           });
+          for (const field of ["query", "pattern", "match"] as const) {
+            if (raw[field] !== undefined && typeof raw[field] !== "string") {
+              // A dropped filter would browse every item instead.
+              return errorResult("invalid_request", { reason: `${field}_must_be_a_string` });
+            }
+          }
+          if (typeof raw.query === "string" && raw.query.length > VAULT_SEARCH_QUERY_MAX_LENGTH) {
+            return errorResult("invalid_request", {
+              reason: "query_too_long",
+              message: `query is at most ${VAULT_SEARCH_QUERY_MAX_LENGTH} characters: search one name at a time.`,
+            });
+          }
           const match = text(raw.match) ?? "any";
           if (!(VAULT_SEARCH_MATCH_MODES as readonly string[]).includes(match)) {
             return errorResult("invalid_request", {

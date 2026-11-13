@@ -185,7 +185,7 @@ export function withAccountKind(row: Record<string, unknown>): Record<string, un
 async function connectDecisionsEndpoint(
   conn: { id: string; baseUrl: string },
   raw: { models: unknown; judgementApi: unknown; rank: unknown },
-  link: { credentialRef: VaultRef; label: string; projectId: string },
+  link: { credentialRef: VaultRef; label: string; projectId: string; requestedBy?: string },
 ) {
   const models = readDecisionsModels(raw.models);
   if (!models.ok) {
@@ -237,6 +237,7 @@ async function connectDecisionsEndpoint(
       credentialRef: link.credentialRef,
       ...(link.label ? { profileLabel: link.label } : {}),
       ...(link.projectId ? { projectId: link.projectId } : {}),
+      ...(link.requestedBy ? { requestedBy: link.requestedBy } : {}),
     });
     return ok({
       id: conn.id,
@@ -249,7 +250,13 @@ async function connectDecisionsEndpoint(
   });
 }
 
-export function createProvidersTool() {
+/**
+ * `ctx` is the agent's tool context. Its agent id goes with each link as
+ * `requestedBy`, so a key the agent itself just asked for in a form card may
+ * go to a custom endpoint, and nobody else's (vault/provider-credential-destination.ts).
+ */
+export function createProvidersTool(ctx?: { agentId?: unknown }) {
+  const requestedBy = typeof ctx?.agentId === "string" && ctx.agentId.trim() ? ctx.agentId.trim() : undefined;
   return {
     name: "providers",
     label: "Connect AI providers (discover models + link a Vault key)",
@@ -421,6 +428,7 @@ export function createProvidersTool() {
                   },
                   ...(parsedCredentialRef ? { credentialRef: parsedCredentialRef.ref } : {}),
                   ...(projectId ? { projectId } : {}),
+                  ...(parsedCredentialRef && requestedBy ? { requestedBy } : {}),
                 }),
                 client.request<{ unavailable?: RoutingUnavailableModel[] }>("routing.get", {}),
               ]);
@@ -498,6 +506,7 @@ export function createProvidersTool() {
                   credentialRef: parsedCredentialRef.ref,
                   ...(label ? { profileLabel: label } : {}),
                   ...(projectId ? { projectId } : {}),
+                  ...(requestedBy ? { requestedBy } : {}),
                 });
                 // Flush so the new provider's models surface in the catalogue +
                 // pickers (incl. the image-model list) immediately, exactly like
@@ -536,6 +545,7 @@ export function createProvidersTool() {
                   credentialRef: parsedCredentialRef.ref,
                   label,
                   projectId,
+                  requestedBy,
                 },
               );
             }
@@ -552,6 +562,7 @@ export function createProvidersTool() {
                 credentialRef: parsedCredentialRef.ref,
                 ...(label ? { profileLabel: label } : {}),
                 ...(projectId ? { projectId } : {}),
+                ...(requestedBy ? { requestedBy } : {}),
               });
               // Flush so the live-discovered model list surfaces in the catalogue
               // + pickers immediately, like the Settings UI connect path.

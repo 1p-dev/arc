@@ -204,7 +204,8 @@ export function providerAccessStatus(
     // API-key accounts exist, and none is eligible to be chosen (an expired or
     // mismatched credential, or a stored order that leaves the key out): none
     // can serve now.
-    log.warn(`evt=provider_access_no_candidate provider=${provider} accounts=${accounts.length}`);
+    // Debug: the model pages ask on every read, and the state persists.
+    log.debug(`evt=provider_access_no_candidate provider=${provider} accounts=${accounts.length}`);
     return refuse("unavailable");
   }
   return { ok: true, provider, profileId: account.profileId };

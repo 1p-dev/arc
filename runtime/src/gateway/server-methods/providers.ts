@@ -168,7 +168,14 @@ const RAW_PROVIDER_CREDENTIAL_FIELDS = new Set([
   "token",
   "value",
 ]);
-const PROVIDER_CONNECT_FIELDS = new Set(["accountPlan", "credentialRef", "profileLabel", "projectId", "provider"]);
+const PROVIDER_CONNECT_FIELDS = new Set([
+  "accountPlan",
+  "credentialRef",
+  "profileLabel",
+  "projectId",
+  "provider",
+  "requestedBy",
+]);
 
 function hasRawProviderCredentialField(params: Record<string, unknown>): boolean {
   return Object.keys(params).some((key) => RAW_PROVIDER_CREDENTIAL_FIELDS.has(key));
@@ -186,11 +193,13 @@ function parseProjectId(value: unknown): { ok: true; value?: string } | { ok: fa
 
 function parseDiscoverParams(
   params: Record<string, unknown>,
-): { ok: true; credentialRef?: VaultRef; projectId?: string } | { ok: false; message: string } {
+):
+  | { ok: true; credentialRef?: VaultRef; projectId?: string; requestedBy?: string }
+  | { ok: false; message: string } {
   if (hasRawProviderCredentialField(params)) {
     return { ok: false, message: RAW_PROVIDER_CREDENTIAL_REJECTION };
   }
-  const { credentialRef, projectId, ...base } = params;
+  const { credentialRef, projectId, requestedBy: requestedByRaw, ...base } = params;
   if (!validateProvidersDiscoverParams(base)) {
     return {
       ok: false,
@@ -201,6 +210,10 @@ function parseDiscoverParams(
   if (!parsedProject.ok) {
     return parsedProject;
   }
+  const requestedBy = parseRequestedBy(requestedByRaw);
+  if (!requestedBy.ok) {
+    return requestedBy;
+  }
   if (credentialRef === undefined) {
     return { ok: true, projectId: parsedProject.value };
   }
@@ -209,6 +222,7 @@ function parseDiscoverParams(
       ok: true,
       credentialRef: parseProviderVaultRef(credentialRef),
       projectId: parsedProject.value,
+      ...(requestedBy.value ? { requestedBy: requestedBy.value } : {}),
     };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -254,7 +268,9 @@ export function connectCardFields(providerId: string): {
 
 function parseConnectParams(
   params: Record<string, unknown>,
-): { ok: true; credentialRef: VaultRef; projectId?: string; accountPlan?: boolean } | { ok: false; message: string } {
+):
+  | { ok: true; credentialRef: VaultRef; projectId?: string; accountPlan?: boolean; requestedBy?: string }
+  | { ok: false; message: string } {
   if (hasRawProviderCredentialField(params)) {
     return { ok: false, message: RAW_PROVIDER_CREDENTIAL_REJECTION };
   }
@@ -285,12 +301,17 @@ function parseConnectParams(
   if (!parsedProject.ok) {
     return parsedProject;
   }
+  const requestedBy = parseRequestedBy(params.requestedBy);
+  if (!requestedBy.ok) {
+    return requestedBy;
+  }
   try {
     return {
       ok: true,
       credentialRef: parseProviderVaultRef(credentialRef),
       projectId: parsedProject.value,
       ...(accountPlan !== undefined ? { accountPlan } : {}),
+      ...(requestedBy.value ? { requestedBy: requestedBy.value } : {}),
     };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -347,13 +368,34 @@ function officialProviderEndpoints(providerId: string): string[] {
  * that keeps an existing key from going to a host the caller chose
  * (vault/provider-credential-destination.ts).
  */
-function providerCredentialDestination(providerId: string, baseUrl: string | undefined): ProviderCredentialDestination {
+function providerCredentialDestination(
+  providerId: string,
+  params: { baseUrl?: string; defaultsToOwnEndpoint: boolean; requestedBy?: string },
+): ProviderCredentialDestination {
+  const knownProvider = getKnownProvider(providerId) !== undefined;
+  const baseUrl = params.baseUrl?.trim() ? params.baseUrl : undefined;
+  const storedBaseUrl = getProvider(providerId)?.baseUrl;
   return {
-    ...(baseUrl?.trim() ? { baseUrl } : {}),
+    ...(baseUrl ? { baseUrl } : {}),
+    // With no endpoint named, a known provider connects at its own default;
+    // anything else falls back to a default of its type or the config's.
+    ownEndpoint: !baseUrl && knownProvider && params.defaultsToOwnEndpoint,
     official: officialProviderEndpoints(providerId),
-    knownProvider: getKnownProvider(providerId) !== undefined,
-    ...(getProvider(providerId)?.baseUrl ? { storedBaseUrl: getProvider(providerId)?.baseUrl } : {}),
+    knownProvider,
+    ...(storedBaseUrl ? { storedBaseUrl } : {}),
+    ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
   };
+}
+
+/** The agent whose `providers` tool sent the request (agents/tools/providers.ts), when one did. */
+function parseRequestedBy(value: unknown): { ok: true; value?: string } | { ok: false; message: string } {
+  if (value === undefined) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof value !== "string" || !value.trim() || value.length > 200) {
+    return { ok: false, message: "requestedBy must be a non-empty string" };
+  }
+  return { ok: true, value: value.trim() };
 }
 
 function resolveProviderTarget(p: {
@@ -827,7 +869,13 @@ export const providersHandlers: GatewayRequestHandlers = {
               label: "default",
               ref: credentialInput.credentialRef,
               projectId: credentialInput.projectId,
-              destination: providerCredentialDestination(resolved.providerId, resolved.target.baseUrl),
+              // A stored connection's own endpoint, or the payload's: an inline
+              // payload naming none is probed at its type's default.
+              destination: providerCredentialDestination(resolved.providerId, {
+                baseUrl: resolved.target.baseUrl,
+                defaultsToOwnEndpoint: false,
+                requestedBy: credentialInput.requestedBy,
+              }),
             },
             async (apiKey) => await discoverProviderModels(resolved.target, { apiKey }),
           )
@@ -924,7 +972,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         label,
         ref: credentialInput.credentialRef,
         projectId: credentialInput.projectId,
-        destination: providerCredentialDestination(providerId, parsed.value.baseUrl),
+        destination: providerCredentialDestination(providerId, {
+          baseUrl: parsed.value.baseUrl,
+          defaultsToOwnEndpoint: true,
+          requestedBy: credentialInput.requestedBy,
+        }),
       };
       const storedCredential =
         providerId === "kimi" || providerId === "moonshot"

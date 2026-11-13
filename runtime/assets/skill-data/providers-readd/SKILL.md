@@ -67,7 +67,7 @@ One connection for each provider, however many features it serves. Do it yoursel
 
 1. **Find each key in the Vault.** `oc_vault search` with one provider name per search (`query: "elevenlabs"`, then `"brave"`, then `"xai"`), or a name pattern (`pattern: "*eleven*"`); `kind: "api-key"`, then `"secret-text"` if nothing. Never browse everything. You see metadata only and never read a value.
 2. **Pick the item.** Skip one whose provenance names another provider: it is refused. Items with the same `materialFingerprint` hold the same key. When two different keys exist, link the one the retired setting held when its name matches the item's alias or source (`talk.apiKey`), else one the operator stored on purpose (`provider-ui-capture`, `voice-credential`, `user-prompt`, `operator`) over an import (`process-env`, `config-env`, `openclaw-config`, `auth-profile`), else the newest. Say which you linked and why, and that the other is there if this one fails.
-3. **One data-terms message, before the first connect.** Name every provider you are about to connect, in one short message, each with the point the `models-providers` skill makes: it handles their data under its own terms, not Player One's; what you send it leaves Player One; API and subscription terms differ. Ask for a clear yes. One yes covers the whole list. A "go ahead" given before you said this is not that yes. Without a clear yes connect nothing, and say what is left.
+3. **One data-terms message, before the first connect.** Name every provider you are about to connect, in one short message, each with the point the `models-providers` skill makes: it handles their data under its own terms, not Player One's; what you send it leaves Player One; API and subscription terms differ. Ask for a clear yes. One yes covers the whole list; a yes to some covers those only. A "go ahead" given before you said this is not that yes. Without a clear yes connect nothing, and say what is left.
 4. **Connect.** `providers connect provider=<id> credentialRef=<the item's ref>` (with `projectId` when the item has one; `label: "api-key"` beside a sign-in), one call per provider, without asking again. `status: ok` means linked. Linking reads no value, and `providers disconnect` undoes it.
 5. **Prove it** (below), then report.
 
@@ -77,7 +77,7 @@ Ask the operator only for what you cannot do:
 - a key the Vault does not have: a `secret` field in a `form` card (the `models-providers` recipe), or Providers. A key typed in chat stays in the transcript: never ask for one there;
 - a real problem: a refusal you cannot fix (`oauth_required`, a project mismatch), or a key the provider rejects. Say what and why plainly; try the other item first if there is one.
 
-An existing Vault key goes only to its provider's own endpoints. A custom endpoint takes only a key entered for it, so ask for that one with a `secret` field. A key that exists only in the environment shows on Providers as ready to import with one click. Voyage AI embeds only, Deepgram transcribes only, ElevenLabs speaks and transcribes only; each has its own card, as Groq does.
+An existing Vault key goes only to its provider's own endpoints. A custom endpoint takes only a key entered for it, so ask for that one with a `secret` field and connect it within half an hour. A key that exists only in the environment shows on Providers as ready to import with one click. Voyage AI embeds only, Deepgram transcribes only, ElevenLabs speaks and transcribes only; each has its own card, as Groq does.
 
 ## Proving it works
 

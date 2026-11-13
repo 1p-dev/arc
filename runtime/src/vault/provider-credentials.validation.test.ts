@@ -9,7 +9,7 @@ import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext } from "./types.js";
 
 /** The provider's own endpoint: the caller named none. */
-const OWN_ENDPOINT = { official: [], knownProvider: true } as const;
+const OWN_ENDPOINT = { ownEndpoint: true, official: [], knownProvider: true } as const;
 
 const projectOperator: VaultAuthorizationContext = {
   principalType: "operator",
