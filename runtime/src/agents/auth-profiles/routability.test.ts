@@ -55,9 +55,9 @@ describe("an API key beside a subscription: the account order", () => {
   });
 
   it("serves a key that is named on purpose", () => {
-    expect(resolveAuthProfileOrder({ store: claudeStore(), provider: "anthropic", routableFor: "chat", named: [KEY] })).toEqual(
-      [SUB, KEY],
-    );
+    expect(
+      resolveAuthProfileOrder({ store: claudeStore(), provider: "anthropic", routableFor: "chat", named: [KEY] }),
+    ).toEqual([SUB, KEY]);
   });
 
   it("serves the key once the operator places it routable", () => {
@@ -118,7 +118,13 @@ describe("a key on another provider", () => {
   const codexAndOpenAi: AuthProfileStore = {
     version: 1,
     profiles: {
-      "openai-codex:me": { type: "oauth", provider: "openai-codex", access: "a", refresh: "r", expires: Date.now() + HOUR },
+      "openai-codex:me": {
+        type: "oauth",
+        provider: "openai-codex",
+        access: "a",
+        refresh: "r",
+        expires: Date.now() + HOUR,
+      },
       "openai:key": { type: "api_key", provider: "openai", key: "sk-o" }, // secret-scan-ok
     },
   };
@@ -127,7 +133,13 @@ describe("a key on another provider", () => {
     const planServesKind = planAccountServesKind({ store: codexAndOpenAi, providers: ["openai-codex", "openai"] });
     expect(planServesKind).toBe(true);
     expect(
-      providerRoutability({ store: codexAndOpenAi, provider: "openai", kind: "chat", origin: "default", planServesKind }),
+      providerRoutability({
+        store: codexAndOpenAi,
+        provider: "openai",
+        kind: "chat",
+        origin: "default",
+        planServesKind,
+      }),
     ).toEqual({ routable: false, reason: "plan_serves_kind", keptOut: ["openai:key"] });
   });
 
@@ -160,9 +172,7 @@ describe("a key on another provider", () => {
   });
 
   it("does not count a plan account of a provider that serves no chat", () => {
-    expect(
-      planAccountServesKind({ store: codexAndOpenAi, providers: ["openai"] }),
-    ).toBe(false);
+    expect(planAccountServesKind({ store: codexAndOpenAi, providers: ["openai"] })).toBe(false);
     expect(providerHasRoutablePlanAccount({ store: codexAndOpenAi, provider: "openai-codex" })).toBe(true);
   });
 });

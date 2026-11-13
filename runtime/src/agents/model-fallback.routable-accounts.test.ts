@@ -5,9 +5,9 @@ import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { FailoverError } from "./failover-error.js";
-import { runWithModelFallback } from "./model-fallback.js";
 import { formatKeyThatCouldServeSentence, presentTerminalModelFailure } from "./model-fallback-failure.js";
 import { passOverNotRoutableFallbacks, resolveKeysThatCouldServe } from "./model-fallback-routable.js";
+import { runWithModelFallback } from "./model-fallback.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
 
 // Routable model lists, phase 1, the fallback walk: a subscription at its limit
@@ -183,9 +183,9 @@ describe("the key a limit card names", () => {
         attempts: [attempt],
       }),
     ).toEqual([]);
-    expect(resolveKeysThatCouldServe({ store: store({ accountPlace: { [KEY]: "routable" } }), attempts: [attempt] })).toEqual(
-      [],
-    );
+    expect(
+      resolveKeysThatCouldServe({ store: store({ accountPlace: { [KEY]: "routable" } }), attempts: [attempt] }),
+    ).toEqual([]);
   });
 
   it("names nothing on an instance with only keys, where no key is kept out", () => {
@@ -211,7 +211,9 @@ describe("the key a limit card names", () => {
   });
 
   it("adds the sentence to a limit card and to no other", () => {
-    const keys = [{ provider: "anthropic", profileId: KEY, subject: "Anthropic (work)", ref: "anthropic/claude-opus-5" }];
+    const keys = [
+      { provider: "anthropic", profileId: KEY, subject: "Anthropic (work)", ref: "anthropic/claude-opus-5" },
+    ];
     const limit = presentTerminalModelFailure({ attempts: [attempt], keysThatCouldServe: keys });
     expect(limit.message).toContain("Anthropic (work)");
     expect(limit.why).toContain("Anthropic (work)");

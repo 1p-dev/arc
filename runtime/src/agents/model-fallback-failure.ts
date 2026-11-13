@@ -272,8 +272,7 @@ export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe
     return undefined;
   }
   const names = keys.map((key) => key.subject);
-  const subject =
-    names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  const subject = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   const verb = keys.length === 1 ? "is" : "are";
   return (
     `${subject} ${verb} connected and could answer now, but ${keys.length === 1 ? "it bills" : "they bill"} per token ` +

@@ -1,11 +1,12 @@
+import { accountKindForCredential } from "../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { setAccountPlace } from "../agents/auth-profiles/account-place.js";
 import { chatRoutabilityOfProfile } from "../agents/auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
-import { accountKindForCredential } from "../agents/account-plan-predicate.js";
-import { EXISTING_KEYS_TAKE_NEW_DEFAULT } from "../canon/account-routability.js";
 import { authProfileDisplayName } from "../canon/account-name.js";
+import { EXISTING_KEYS_TAKE_NEW_DEFAULT } from "../canon/account-routability.js";
 import { isOperatorDisableActive } from "../canon/availability.js";
+import { playerOneStatePath } from "../canon/paths.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { curatedAutoModelRows } from "../catalog/curated-models.js";
@@ -15,7 +16,6 @@ import {
   type NotifyOpenChatParams,
   notifyOpenChat,
 } from "../channels/operator/registry.js";
-import { playerOneStatePath } from "../canon/paths.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { readJsonFile, writeJsonAtomic } from "../infra/json-files.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";

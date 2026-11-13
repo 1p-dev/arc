@@ -13,10 +13,10 @@
  *     and offer the two ways on.
  */
 
-import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { authProfileDisplayName } from "../canon/account-name.js";
 import { isOperatorDisableActive } from "../canon/availability.js";
 import type { TraceStep } from "../canon/displacement.js";
+import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { curatedBareModelCandidates } from "../catalog/curated-models.js";
 import {
   providerHasRoutablePlanAccount,
@@ -119,7 +119,10 @@ export function resolveKeysThatCouldServe(params: {
         if (verdict.routable || found.has(profileId)) {
           continue;
         }
-        if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now) || isProfileInCooldown(store, profileId, now)) {
+        if (
+          isOperatorDisableActive(store.operatorDisabled?.[profileId], now) ||
+          isProfileInCooldown(store, profileId, now)
+        ) {
           continue;
         }
         const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret

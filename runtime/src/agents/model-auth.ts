@@ -1,6 +1,6 @@
-import type { RoutableKind } from "../canon/account-routability.js";
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
+import type { RoutableKind } from "../canon/account-routability.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderAuthMode, ModelProviderConfig } from "../config/types.js";

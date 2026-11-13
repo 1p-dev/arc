@@ -4,13 +4,13 @@ import {
   setAuthProfileOrder,
   upsertAuthProfileWithLock,
 } from "../../agents/auth-profiles.js";
+import { clearAccountPlace, setAccountPlace } from "../../agents/auth-profiles/account-place.js";
 import {
   authProfileDisplayName,
   PROVIDER_ACCOUNT_NAME_MAX_LENGTH,
   withAuthProfileDisplayName,
 } from "../../agents/auth-profiles/accounts.js";
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
-import { clearAccountPlace, setAccountPlace } from "../../agents/auth-profiles/account-place.js";
 import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";

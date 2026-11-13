@@ -44,7 +44,15 @@ function shouldSyncExternalCliCredentials(options?: LoadAuthProfileStoreOptions)
 const AUTH_PROFILE_TYPES = new Set<AuthProfileCredential["type"]>(["api_key", "oauth", "token"]);
 
 /** Top-level auth-store keys the runtime owns and rewrites on save. */
-const GATEWAY_STORE_KEYS = new Set(["version", "profiles", "order", "lastGood", "usageStats", "operatorDisabled", "accountPlace"]);
+const GATEWAY_STORE_KEYS = new Set([
+  "version",
+  "profiles",
+  "order",
+  "lastGood",
+  "usageStats",
+  "operatorDisabled",
+  "accountPlace",
+]);
 
 /**
  * Top-level keys the runtime does not own -- e.g. the player-one plugin's

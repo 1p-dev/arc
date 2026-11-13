@@ -15,17 +15,20 @@ const KEY = { kind: "chat" as const, accountKind: "api" as const };
 describe("the routable-account rule (canon)", () => {
   it("keeps an API key beside a plan account of the same provider out of automatic use, however the row came", () => {
     for (const origin of ["placed", "default"] as const) {
-      expect(
-        resolveAccountRoutability({ ...KEY, origin, planBesideOnProvider: true, planServesKind: true }),
-      ).toEqual({ routable: false, reason: "key_beside_plan" });
+      expect(resolveAccountRoutability({ ...KEY, origin, planBesideOnProvider: true, planServesKind: true })).toEqual({
+        routable: false,
+        reason: "key_beside_plan",
+      });
     }
   });
 
   it("leaves an API key routable when no plan account serves anywhere (an instance with only keys)", () => {
     for (const origin of ["placed", "default"] as const) {
-      expect(resolveAccountRoutability({ ...KEY, origin, planBesideOnProvider: false, planServesKind: false })).toEqual({
-        routable: true,
-      });
+      expect(resolveAccountRoutability({ ...KEY, origin, planBesideOnProvider: false, planServesKind: false })).toEqual(
+        {
+          routable: true,
+        },
+      );
     }
   });
 

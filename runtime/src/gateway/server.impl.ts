@@ -180,7 +180,6 @@ import { reportProviderConfigNotices } from "./provider-config-notices.js";
 import { installProviderDiscoveryNotices } from "./provider-discovery-notices.js";
 import { PROVIDER_READD_CHECK_DELAY_MS, runProviderReaddCheck } from "./provider-readd-notice.js";
 import { captureRetiredProviderSettings } from "./provider-readd-record.js";
-import { ROUTABLE_KEYS_CHECK_DELAY_MS, runRoutableKeysCheck } from "./routable-keys-notice.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
 import {
   installResourceDiskNotices,
@@ -188,6 +187,7 @@ import {
   installResourcePressureNotices,
   writeSafeModeCommandNotices,
 } from "./resource-pressure-notices.js";
+import { ROUTABLE_KEYS_CHECK_DELAY_MS, runRoutableKeysCheck } from "./routable-keys-notice.js";
 import { createGatewaySecretsConfigRefreshCoordinator } from "./secrets-config-refresh.js";
 import type { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { createChannelManager } from "./server-channels.js";

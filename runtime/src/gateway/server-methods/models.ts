@@ -1,9 +1,9 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
-import { collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
+import { collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
 import {

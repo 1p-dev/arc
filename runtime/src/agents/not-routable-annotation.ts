@@ -30,7 +30,8 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
   let verdictFor: NotRoutableLookup = () => undefined;
   try {
     const store = ensureAuthProfileStore(params?.agentDir);
-    const servesChat = (provider: string) => !isVoiceOnlyProvider(provider) && curatedAutoModelRows(provider).length > 0;
+    const servesChat = (provider: string) =>
+      !isVoiceOnlyProvider(provider) && curatedAutoModelRows(provider).length > 0;
     const planServesKind = planAccountServesKind({
       store,
       providers: new Set(

@@ -41,8 +41,8 @@ import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
-import { loadAuthProfileStoreForAgent } from "./store.js";
 import { chatRoutabilityOfProfile } from "./routability.js";
+import { loadAuthProfileStoreForAgent } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 import type {
   AuthProfileCredential as CoreAuthProfileCredential,

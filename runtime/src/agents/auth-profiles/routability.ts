@@ -47,8 +47,7 @@ function isPlanKind(kind: AccountKind | undefined): boolean {
 /** Accounts that could serve at all: a credential that is not expired or malformed. */
 function servingProfileIds(store: AuthProfileStore, provider: string, now: number): string[] {
   return profileIdsOfProvider(store, provider).filter(
-    (profileId) =>
-      evaluateStoredCredentialEligibility({ credential: store.profiles[profileId], now }).eligible, // secret-scan-ok -- typed runtime value, not a literal secret
+    (profileId) => evaluateStoredCredentialEligibility({ credential: store.profiles[profileId], now }).eligible, // secret-scan-ok -- typed runtime value, not a literal secret
   );
 }
 
