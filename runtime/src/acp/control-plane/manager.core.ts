@@ -784,11 +784,13 @@ export class AcpSessionManager {
       async () => {
         await runTurnHook(sessionKey, "start", () => input.onTurnStart?.());
         let failed = true;
+        const cancelState = { cancelled: false };
         try {
-          await this.runTurnInActor(input, sessionKey);
+          await this.runTurnInActor(input, sessionKey, cancelState);
           failed = false;
         } finally {
-          await runTurnHook(sessionKey, "settled", () => input.onTurnSettled?.({ failed }));
+          const cancelled = cancelState.cancelled || input.signal?.aborted === true;
+          await runTurnHook(sessionKey, "settled", () => input.onTurnSettled?.({ failed, cancelled }));
         }
       },
       input.signal,
@@ -796,7 +798,11 @@ export class AcpSessionManager {
   }
 
   /** One turn, run while it holds the session's actor queue. */
-  private async runTurnInActor(input: AcpRunTurnInput, sessionKey: string): Promise<void> {
+  private async runTurnInActor(
+    input: AcpRunTurnInput,
+    sessionKey: string,
+    cancelState: { cancelled: boolean },
+  ): Promise<void> {
     const diskAdmission = checkDiskSafeguardAdmission({
       config: input.cfg,
       sessionKey,
@@ -875,6 +881,7 @@ export class AcpSessionManager {
           runtime,
           handle,
           abortController: internalAbortController,
+          cancelState,
         };
         this.activeTurnBySession.set(actorKey, activeTurn);
         activeTurnStarted = true;
@@ -1199,6 +1206,9 @@ export class AcpSessionManager {
       return;
     }
     logVerbose(`acp-manager: a new prompt cancels the running turn: session=${sessionKey}`);
+    if (activeTurn.cancelState) {
+      activeTurn.cancelState.cancelled = true;
+    }
     activeTurn.abortController.abort(makeAbortReason("superseded"));
   }
 
@@ -1211,6 +1221,9 @@ export class AcpSessionManager {
     const actorKey = normalizeActorKey(sessionKey);
     const activeTurn = this.activeTurnBySession.get(actorKey);
     if (activeTurn) {
+      if (activeTurn.cancelState) {
+        activeTurn.cancelState.cancelled = true;
+      }
       activeTurn.abortController.abort();
       if (!activeTurn.cancelPromise) {
         activeTurn.cancelPromise = activeTurn.runtime.cancel({

@@ -124,6 +124,8 @@ function resolveReadySession(
 
 function mockAcpManager(params: {
   runTurn: (params: unknown) => Promise<void>;
+  /** What the control plane reports when the turn was cut short on purpose (a newer message, Stop). */
+  cancelled?: boolean;
   resolveSession?: (params: {
     cfg: PlayerOneConfig;
     sessionKey: string;
@@ -135,7 +137,7 @@ function mockAcpManager(params: {
     runTurn: async (input: unknown) => {
       const hooks = input as {
         onTurnStart?: () => Promise<void> | void;
-        onTurnSettled?: (outcome: { failed: boolean }) => Promise<void> | void;
+        onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void> | void;
       };
       await hooks.onTurnStart?.();
       let failed = true;
@@ -143,7 +145,7 @@ function mockAcpManager(params: {
         await params.runTurn(input);
         failed = false;
       } finally {
-        await hooks.onTurnSettled?.({ failed });
+        await hooks.onTurnSettled?.({ failed, cancelled: params.cancelled === true });
       }
     },
     resolveSession:
@@ -635,6 +637,36 @@ describe("agentCommand ACP runtime routing", () => {
             await params.onEvent?.({ type: "done", stopReason: "cancelled" });
           }),
         });
+        await agentCommand(
+          { message: "First", sessionKey: "agent:codex:acp:test", runId: "acp-team-run", teamChat: teamChat("agent:main:main") },
+          runtime,
+        );
+        expect(deliveries()).toEqual([]);
+      });
+    });
+
+    it("sends the sender nothing for a cancelled turn that failed as the harness stopped", async () => {
+      await withAcpSessionEnv(async () => {
+        mockAcpManager({
+          cancelled: true,
+          runTurn: async () => {
+            throw new AcpRuntimeError("ACP_TURN_FAILED", "harness died while being cancelled");
+          },
+        });
+        await expect(
+          agentCommand(
+            { message: "First", sessionKey: "agent:codex:acp:test", runId: "acp-team-run", teamChat: teamChat("agent:main:main") },
+            runtime,
+          ),
+        ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
+        expect(deliveries()).toEqual([]);
+      });
+    });
+
+    it("sends the sender nothing for a cancelled turn the harness never started", async () => {
+      await withAcpSessionEnv(async () => {
+        // Aborted before its prompt was spawned: no events at all, so no done event either.
+        mockAcpManager({ cancelled: true, runTurn: async () => {} });
         await agentCommand(
           { message: "First", sessionKey: "agent:codex:acp:test", runId: "acp-team-run", teamChat: teamChat("agent:main:main") },
           runtime,

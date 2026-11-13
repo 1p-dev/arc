@@ -66,9 +66,13 @@ export type AcpRunTurnInput = {
    * failed or not. A caller that writes the session's transcript writes there,
    * so the turn before it has finished writing and the next one has not
    * started. A hook that throws is logged and never fails the turn.
+   *
+   * `cancelled` is true when the turn was cut short on purpose, by a newer
+   * prompt, a cancel or the caller's own signal. Such a turn is not an answer,
+   * even when the harness reported its end or failed as it stopped.
    */
   onTurnStart?: () => Promise<void> | void;
-  onTurnSettled?: (outcome: { failed: boolean }) => Promise<void> | void;
+  onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void> | void;
 };
 
 export type AcpCloseSessionInput = {
@@ -125,6 +129,8 @@ export type ActiveTurnState = {
   handle: AcpRuntimeHandle;
   abortController: AbortController;
   cancelPromise?: Promise<void>;
+  /** Set when a newer prompt or a cancel aborted this turn (the settled hook reports it). */
+  cancelState?: { cancelled: boolean };
 };
 
 export type TurnLatencyStats = {

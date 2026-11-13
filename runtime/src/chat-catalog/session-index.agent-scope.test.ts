@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
-import { sessionIndexCount, sessionIndexList, sessionIndexOnStart } from "./session-index.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import {
+  sessionIndexCount,
+  sessionIndexList,
+  sessionIndexMarkAllRead,
+  sessionIndexOnStart,
+  sessionIndexSearch,
+} from "./session-index.js";
 
 /**
  * The chats an external coding harness runs for an agent are helpers whose own
@@ -23,6 +29,17 @@ beforeEach(() => {
   start("agent:claude:acp:one", { rootKey: LEAD, depth: 1, leadKey: LEAD });
   start("agent:main:subagent:two", { rootKey: LEAD, depth: 1, leadKey: LEAD });
   start("agent:codex:acp:three", { rootKey: OTHER_LEAD, depth: 1, leadKey: OTHER_LEAD });
+  // A lead whose agent id holds a LIKE wildcard, and one that only matches it as a pattern.
+  start("agent:a_b:aa:lead", { rootKey: "agent:a_b:aa:lead", depth: 0, leadKey: null });
+  start("agent:axb:aa:lead", { rootKey: "agent:axb:aa:lead", depth: 0, leadKey: null });
+  start("agent:claude:acp:under-a_b", { rootKey: "agent:a_b:aa:lead", depth: 1, leadKey: "agent:a_b:aa:lead" });
+  start("agent:claude:acp:under-axb", { rootKey: "agent:axb:aa:lead", depth: 1, leadKey: "agent:axb:aa:lead" });
+  const db = getPlayerOneDb();
+  db.prepare("UPDATE session_index SET title = 'coding task', unreadAgentCount = 1 WHERE sessionKey IN (?, ?, ?)").run(
+    "agent:claude:acp:one",
+    "agent:main:subagent:two",
+    "agent:codex:acp:three",
+  );
 });
 
 afterEach(() => {
@@ -42,7 +59,24 @@ describe("the agent scope of the Helpers view", () => {
   });
 
   it("still holds a helper under its own agent", () => {
-    expect(keys({ agentId: "claude", kinds: ["helper"] })).toEqual(["agent:claude:acp:one"]);
+    expect(keys({ agentId: "claude", kinds: ["helper"] })).toEqual([
+      "agent:claude:acp:one",
+      "agent:claude:acp:under-a_b",
+      "agent:claude:acp:under-axb",
+    ]);
+  });
+
+  it("treats a LIKE wildcard in an agent id as the character it is", () => {
+    expect(keys({ agentId: "a_b", kinds: ["helper"] })).toEqual(["agent:claude:acp:under-a_b"]);
+  });
+
+  it("searches, counts and marks read the same scope", () => {
+    expect(sessionIndexSearch("coding", { agentId: "main", kinds: ["helper"] }).map((row) => row.sessionKey).toSorted()).toEqual([
+      "agent:claude:acp:one",
+      "agent:main:subagent:two",
+    ]);
+    expect(sessionIndexMarkAllRead({ agentId: "main", kinds: ["helper"], dryRun: true }).count).toBe(2);
+    expect(sessionIndexMarkAllRead({ agentId: "coder", kinds: ["helper"], dryRun: true }).count).toBe(1);
   });
 
   it("counts what it lists", () => {

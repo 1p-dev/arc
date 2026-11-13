@@ -1504,14 +1504,19 @@ async function agentCommandInternalAdmitted(
           forceReplyTimestamp: isNewSession,
           timeZone: operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey }),
         });
-        if (opts.teamChat) {
-          const { startAcpTeammateReplyRelay } = await import("../agents/acp-teammate-reply.js");
-          teammateReply = startAcpTeammateReplyRelay({
-            runId,
-            sessionKey,
-            agentId: acpAgent,
-            teamChat: opts.teamChat,
-          });
+        if (opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)) {
+          try {
+            const { startAcpTeammateReplyRelay } = await import("../agents/acp-teammate-reply.js");
+            teammateReply = startAcpTeammateReplyRelay({
+              runId,
+              sessionKey,
+              agentId: acpAgent,
+              teamChat: opts.teamChat,
+            });
+          } catch (relayError) {
+            // The sender loses the reply, never the turn.
+            log.warn(`ACP teammate reply relay unavailable for ${sessionKey}: ${String(relayError)}`);
+          }
         }
         await acpManager.runTurn({
           cfg,
@@ -1527,21 +1532,24 @@ async function agentCommandInternalAdmitted(
             turnTranscript.onEvent(event);
           },
           onTurnStart: () => turnTranscript.start(),
-          onTurnSettled: ({ failed }) =>
-            turnTranscript.settle({
-              interrupted: failed || opts.abortSignal?.aborted === true || stopReason === "cancelled",
-            }),
+          onTurnSettled: ({ failed, cancelled }) => {
+            // A turn cut short on purpose (a newer message, Stop) is not an
+            // answer, and the harness may report its end or a failure as it
+            // stops: the sender hears from the turn that replaced it.
+            if (cancelled) {
+              teammateReply?.dispose();
+            }
+            return turnTranscript.settle({
+              interrupted: failed || cancelled || stopReason === "cancelled",
+            });
+          },
         });
         sessionEntry = turnTranscript.sessionEntry;
-        // A cancelled turn (a new message superseded it, or Stop) is not an
-        // answer: its sender hears from the turn that replaced it.
-        if (stopReason === "cancelled" || opts.abortSignal?.aborted === true) {
+        // The harness itself reported a cancelled turn.
+        if (stopReason === "cancelled") {
           teammateReply?.dispose();
         }
       } catch (error) {
-        if (opts.abortSignal?.aborted === true) {
-          teammateReply?.dispose();
-        }
         const acpError = toAcpRuntimeError({
           error,
           fallbackCode: "ACP_TURN_FAILED",

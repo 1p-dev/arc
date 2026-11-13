@@ -1444,7 +1444,7 @@ describe("AcpSessionManager", () => {
       mode: "prompt",
       requestId: "run-1",
       onTurnStart: () => void hooks.push("start run-1"),
-      onTurnSettled: ({ failed }) => void hooks.push(`settled run-1 failed=${failed}`),
+      onTurnSettled: ({ failed, cancelled }) => void hooks.push(`settled run-1 failed=${failed} cancelled=${cancelled}`),
     });
     await vi.waitFor(() => expect(firstEntered).toBe(true));
     const second = manager.runTurn({
@@ -1454,7 +1454,7 @@ describe("AcpSessionManager", () => {
       mode: "prompt",
       requestId: "run-2",
       onTurnStart: () => void hooks.push("start run-2"),
-      onTurnSettled: ({ failed }) => void hooks.push(`settled run-2 failed=${failed}`),
+      onTurnSettled: ({ failed, cancelled }) => void hooks.push(`settled run-2 failed=${failed} cancelled=${cancelled}`),
     });
     await Promise.all([first, second]);
 
@@ -1463,7 +1463,13 @@ describe("AcpSessionManager", () => {
     expect(runtimeState.cancel).not.toHaveBeenCalled();
     expect(turnOrder).toEqual(["long task", "change of plan"]);
     // The first turn gives the session back before the second takes it, so their transcript writes never overlap.
-    expect(hooks).toEqual(["start run-1", "settled run-1 failed=false", "start run-2", "settled run-2 failed=false"]);
+    // The settled hook says which turn was cut short on purpose: the first one, never the one that replaced it.
+    expect(hooks).toEqual([
+      "start run-1",
+      "settled run-1 failed=false cancelled=true",
+      "start run-2",
+      "settled run-2 failed=false cancelled=false",
+    ]);
     // The cancelled turn ends as a cancelled turn, not a failed one.
     expect(extractStatesFromUpserts()).not.toContain("error");
   });
