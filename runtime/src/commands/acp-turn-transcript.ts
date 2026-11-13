@@ -212,7 +212,8 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
      */
     finish(params: { interrupted?: boolean } = {}): void {
       flushSegment();
-      for (const [id, tool] of [...openTools]) {
+      // Deleting the entry being visited is safe while iterating a Map.
+      for (const [id, tool] of openTools) {
         writeToolResult(
           id,
           tool,

@@ -459,7 +459,7 @@ async function openAcpTurnTranscript(
     sessionEntry: opened?.sessionEntry ?? params.sessionEntry,
     /** True when the turn's user message is already written, so a failure path writes it no second time. */
     wroteUserTurn,
-    onEvent: writer.onEvent,
+    onEvent: (event: Parameters<typeof writer.onEvent>[0]) => writer.onEvent(event),
     finish(finishParams: { interrupted?: boolean }): void {
       writer.finish(finishParams);
       if (opened && wroteAny && !writeFailed) {
@@ -478,7 +478,7 @@ async function openAcpTurnTranscript(
         announceExternalTurnTranscript(opened.sessionFile, params.sessionKey);
       }
     },
-    finalText: writer.finalText,
+    finalText: () => writer.finalText(),
   };
 }
 

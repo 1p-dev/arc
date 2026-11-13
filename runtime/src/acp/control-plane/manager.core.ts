@@ -768,7 +768,7 @@ export class AcpSessionManager {
     }
     await this.evictIdleRuntimeHandles({ cfg: input.cfg });
     if (input.mode === "prompt") {
-      await this.cancelTurnForNewPrompt(sessionKey);
+      this.cancelTurnForNewPrompt(sessionKey);
     }
     await this.withSessionActor(
       sessionKey,
@@ -1157,7 +1157,7 @@ export class AcpSessionManager {
    * for it on the session's actor queue, as any next turn does. A steer is not
    * a new prompt and cancels nothing.
    */
-  private async cancelTurnForNewPrompt(sessionKey: string): Promise<void> {
+  private cancelTurnForNewPrompt(sessionKey: string): void {
     const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
     if (!activeTurn || activeTurn.abortController.signal.aborted) {
       return;
@@ -1170,12 +1170,11 @@ export class AcpSessionManager {
         reason: "superseded by a new message",
       });
     }
-    try {
-      await activeTurn.cancelPromise;
-    } catch (error) {
-      // The turn still ends on its abort; the new prompt runs after it either way.
+    // Not awaited: the new prompt waits for the turn itself on the actor queue,
+    // and a runtime whose cancel hangs is still ended by the turn's timeout.
+    activeTurn.cancelPromise.catch((error: unknown) => {
       logVerbose(`acp-manager: cancel for a new prompt failed: session=${sessionKey} error=${String(error)}`);
-    }
+    });
   }
 
   async cancelSession(params: { cfg: PlayerOneConfig; sessionKey: string; reason?: string }): Promise<void> {

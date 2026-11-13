@@ -410,9 +410,13 @@ describe("AcpSessionManager", () => {
 
       expect(runtimeState.ensureSession).toHaveBeenCalledTimes(1);
       expect(runtimeState.runTurn).toHaveBeenCalledTimes(2);
+      // The second prompt cancels the hung turn on arrival (cancel and send);
+      // a runtime that ignores the cancel is still ended by the timeout, which
+      // reuses that cancel rather than sending a second one.
+      expect(runtimeState.cancel).toHaveBeenCalledTimes(1);
       expect(runtimeState.cancel).toHaveBeenCalledWith(
         expect.objectContaining({
-          reason: "turn-timeout",
+          reason: "superseded by a new message",
         }),
       );
       expect(runtimeState.close).not.toHaveBeenCalled();
