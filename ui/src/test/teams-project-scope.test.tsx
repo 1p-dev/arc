@@ -348,11 +348,56 @@ describe("the Teams page follows the project on screen", () => {
     expect(state.setSelectedProjectId).not.toHaveBeenCalled();
   });
 
-  it("says there are no teams yet when there are none anywhere, and offers New team", async () => {
+  it("says there are no teams yet when there are none anywhere, and offers one New team", async () => {
     state.teamsByScope = { "project-a": [], "*": [] };
     renderPage();
     expect(await screen.findByText("No teams yet")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "New team" })).toHaveLength(2);
+    // The empty state's, not the header's as well: a phone showed both at once (roll 33).
+    const newTeam = screen.getByRole("button", { name: "New team" });
+    expect(newTeam.closest("[data-assist-surface]")).not.toBeNull();
+    fireEvent.click(newTeam);
+    const sheet = within(await screen.findByRole("dialog", { name: "New team" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(newTeam).toHaveFocus());
+  });
+
+  it("leaves the header's New team out of a project with none, whose empty state has its own", async () => {
+    state.teamsByScope = { "project-a": [], "*": [team("t-b", "Beta team")] };
+    renderPage();
+    expect(await screen.findByText("No teams in this project")).toBeInTheDocument();
+    const newTeam = screen.getByRole("button", { name: "New team" });
+    expect(newTeam.closest("[data-assist-surface]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Add existing…" }).parentElement).toContainElement(newTeam);
+  });
+
+  it("brings the header's New team back as soon as the project has a team", async () => {
+    const beta = { ...team("t-b", "Beta team"), projectIds: ["project-b"] };
+    state.teamsByScope = { "project-a": [], "*": [beta] };
+    state.linkEntity.mockReset().mockImplementation(async (_gateway: unknown, projectId: string) => {
+      const linked = { ...beta, projectIds: [...beta.projectIds, projectId] };
+      state.teamsByScope = { "project-a": [linked], "*": [linked] };
+    });
+    renderPage();
+    const addExisting = await screen.findByRole("button", { name: "Add existing…" });
+    expect(screen.getAllByRole("button", { name: "New team" })).toHaveLength(1);
+    fireEvent.click(addExisting);
+    const sheet = within(await screen.findByRole("dialog", { name: "Add existing teams" }));
+    fireEvent.click(await sheet.findByRole("checkbox", { name: /^Beta team/ }));
+    fireEvent.click(sheet.getByRole("button", { name: "Add team" }));
+    expect(await rowLink("Beta team")).toBeInTheDocument();
+    const newTeam = screen.getByRole("button", { name: "New team" });
+    expect(newTeam.closest("[data-assist-surface]")).toBeNull();
+    expect(newTeam).toBeEnabled();
+  });
+
+  it("keeps the header's New team, disabled, where the empty state has none: no teams in All projects", async () => {
+    state.allProjects = true;
+    state.teamsByScope = { "*": [] };
+    renderPage();
+    expect(await screen.findByText("No teams yet")).toBeInTheDocument();
+    const newTeam = screen.getByRole("button", { name: "New team" });
+    expect(newTeam.closest("[data-assist-surface]")).toBeNull();
+    expect(newTeam).toBeDisabled();
   });
 
   it("shows the runtime's sentence when the list cannot be read, with a way to try again", async () => {

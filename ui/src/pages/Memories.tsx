@@ -484,6 +484,11 @@ export default function Memories() {
     return <TrashView onBack={() => setTrashOpen(false)} />;
   }
 
+  // A project with no Memory Spaces: the empty state's row has a New Memory Space of its own, so the toolbar's New
+  // goes while it shows, at every width, and a phone is not shown two. In All projects the row asks for a project
+  // instead, and the toolbar's New stays.
+  const projectEmpty = projectSystems.length === 0 && !scopedLoading && projectsEnabled;
+  const emptyHasNew = projectEmpty && !allProjects;
   const totalCount = projectSystems.length;
   const internalCount = projectSystems.filter((s) => s.audience === "internal").length;
   const publicCount = projectSystems.filter((s) => s.audience === "public").length;
@@ -549,15 +554,17 @@ export default function Memories() {
               <Archive className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
               <span className="hidden sm:inline">Trash</span>
             </Button>
-            <Button ref={headerNewRef} size="sm" onClick={openCreateChat} className="px-2 sm:px-3 h-8 sm:h-9">
-              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
-              <span className="text-xs sm:text-sm">New</span>
-            </Button>
+            {emptyHasNew ? null : (
+              <Button ref={headerNewRef} size="sm" onClick={openCreateChat} className="px-2 sm:px-3 h-8 sm:h-9">
+                <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
+                <span className="text-xs sm:text-sm">New</span>
+              </Button>
+            )}
           </div>
         </div>
 
         {/* States */}
-        {projectSystems.length === 0 && !scopedLoading && projectsEnabled && (
+        {projectEmpty && (
           <ProjectScopedEmptyState
             icon={Brain}
             noun="memories"

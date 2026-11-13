@@ -3,7 +3,7 @@
  * (operator, 2026-11-12): each empty state's row is the page's New where it has one, then Add existing..., one size on
  * one line and no Switch to Default Project, and Add existing... opens a list of every item of the kind in every
  * project over the page, adds the one chosen to this project, which then shows it, and never moves the project
- * selector.
+ * selector. A page whose row has a New shows that one, and no second one in its header or toolbar, at every width.
  *
  * Gateway-agnostic: the page is the project lists gallery (ui/dev-cards/gallery-project-lists.tsx) in Garden, which has
  * nothing yet, while Scout, Recipes, Quarterly report and Handbook are in the Default Project. With TEAMS_SHOTS_DIR
@@ -69,6 +69,20 @@ for (const kind of PAGES) {
       }
       expect(errors).toEqual([]);
     });
+
+    // A page whose empty state makes something has that New there, and no second one in its header or toolbar.
+    if (kind.row[0].startsWith("New")) {
+      test("shows one New button on the page, the empty state's, at a desktop and a phone width", async ({ page }) => {
+        for (const [width, tag] of [[1280, "desktop"], [390, "phone"]] as const) {
+          await page.setViewportSize({ width, height: 900 });
+          const { empty, errors } = await openEmptyState(page, kind.page, kind.title);
+          await shoot(page.locator("#root"), `${kind.page}-page-${tag}`);
+          await expect(page.getByRole("button", { name: /^New\b/ }), `${width}px: one New button on the page`).toHaveCount(1);
+          await expect(empty.getByRole("button", { name: /^New\b/ }), `${width}px: it is the empty state's`).toHaveCount(1);
+          expect(errors).toEqual([]);
+        }
+      });
+    }
 
     test("Add existing lists an item from another project, adds it here, and leaves the project as it was", async ({ page }) => {
       const { empty, errors } = await openEmptyState(page, kind.page, kind.title);

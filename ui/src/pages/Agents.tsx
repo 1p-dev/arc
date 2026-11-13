@@ -575,6 +575,10 @@ function ResolvedAgents() {
     onAdded: reloadProjectLinks,
     returnFocus: () => headerNewAgentRef.current,
   });
+  // A project with no agents: the empty state's row has a New agent of its own, so the header's goes while it
+  // shows, at every width, and a phone is not shown two.
+  const projectEmpty = !loading && !error && projectScopeReady && agents.length === 0 && !query
+    && effectiveActiveTab === "All" && projectsEnabled && !allProjects;
 
   // Lead with what an agent IS. The old copy described the page's controls,
   // which only helps someone who already knew why they wanted one.
@@ -616,7 +620,7 @@ function ResolvedAgents() {
               title="Help with agents"
             />
           )}
-          actions={newAgent("header")}
+          actions={projectEmpty ? undefined : newAgent("header")}
         />
       )}
       stickyHeader={(
@@ -701,7 +705,7 @@ function ResolvedAgents() {
         />
       )}
 
-      {!loading && !error && projectScopeReady && agents.length === 0 && !query && effectiveActiveTab === "All" && projectsEnabled && !allProjects && (
+      {projectEmpty && (
         <ProjectScopedEmptyState icon={Users} noun="agents" makes actions={<>{newAgent("empty")}{addExisting.button}</>} />
       )}
 

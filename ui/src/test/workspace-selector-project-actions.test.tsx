@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
     getStatus: vi.fn(),
     listProjects: vi.fn(),
   },
+  /** Whether every workspace is in the project on screen; false leaves the project with none. */
+  inProject: true,
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => state.project }));
@@ -36,7 +38,7 @@ vi.mock("@/gateway/hooks", () => ({ useGatewayStatus: () => ({ status: "connecte
 vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: vi.fn() }));
 vi.mock("@/hooks/useInfiniteSentinel", () => ({ useInfiniteSentinel: vi.fn() }));
 vi.mock("@/hooks/useProjectLinks", () => ({
-  isEntityInProject: () => true,
+  isEntityInProject: () => state.inProject,
   useProjectLinksState: () => ({ membership: null, ready: state.project.ready }),
 }));
 vi.mock("@/monitors/hooks", () => ({
@@ -49,7 +51,7 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({
 vi.mock("@/components/ConnectStorageButton", () => ({ default: () => null }));
 vi.mock("@/components/ProjectScopedEmptyState", () => ({
   EMPTY_STATE_BUTTON_SIZE: "lg",
-  ProjectScopedEmptyState: () => null,
+  ProjectScopedEmptyState: ({ actions }: { actions: ReactNode }) => <div data-testid="project-empty-state">{actions}</div>,
 }));
 vi.mock("@/components/RowActionsMenu", () => ({
   RowActionsContextMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -103,6 +105,7 @@ beforeEach(() => {
   state.project.selectedProjectId = "project-a";
   state.project.lastProjectId = "project-a";
   state.project.scopeProjectId = "project-a";
+  state.inProject = true;
   state.project.requireProjectId.mockImplementation(() =>
     state.project.enabled && state.project.ready && !state.project.allProjects
       ? state.project.scopeProjectId ?? null
@@ -244,6 +247,27 @@ describe("WorkspaceSelector connected-storage project guard", () => {
       true,
       projectId,
     ));
+  });
+});
+
+describe("WorkspaceSelector New workspace beside an empty state", () => {
+  // Hidden ones count too: the strip's actions stay in the page, unseen, when they collapse.
+  const newWorkspaceButtons = () => screen.getAllByRole("button", { name: "New workspace", hidden: true });
+
+  it("shows one New workspace in a project with none, the empty state's, and the strip's returns with workspaces", async () => {
+    // A page showed the strip's New workspace and the empty state's at once (roll 33).
+    state.inProject = false;
+    const empty = render(<PageTree />);
+    const row = await screen.findByTestId("project-empty-state");
+    expect(newWorkspaceButtons()).toHaveLength(1);
+    expect(row).toContainElement(newWorkspaceButtons()[0]!);
+    empty.unmount();
+
+    state.inProject = true;
+    render(<PageTree />);
+    await screen.findByTitle("Workspace");
+    expect(screen.queryByTestId("project-empty-state")).not.toBeInTheDocument();
+    expect(newWorkspaceButtons()).toHaveLength(1);
   });
 });
 

@@ -161,7 +161,12 @@ vi.mock("@/components/RowActionsMenu", () => ({
 
 vi.mock("@/components/ProjectScopedEmptyState", () => ({
   EMPTY_STATE_BUTTON_SIZE: "lg",
-  ProjectScopedEmptyState: () => <div>No agents in this project</div>,
+  ProjectScopedEmptyState: ({ actions }: { actions: ReactNode }) => (
+    <div data-testid="project-empty-state">
+      <p>No agents in this project</p>
+      {actions}
+    </div>
+  ),
 }));
 
 import { GatewayContext } from "@/gateway/store";
@@ -259,6 +264,27 @@ describe("Agents project scope", () => {
     await waitFor(() => expect(state.startAgentForgeSession).toHaveBeenCalledWith(
       expect.objectContaining({ projectsEnabled: true, projectId: "project-a" }),
     ));
+  });
+
+  it("shows one New agent in a project with no agents, the empty state's, and the header's returns with agents", () => {
+    // A phone showed the header's New agent and the empty state's at once (roll 33).
+    state.membership = { alpha: ["project-b"], beta: ["project-b"] };
+    const view = renderPage();
+    const empty = screen.getByTestId("project-empty-state");
+    expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1);
+    expect(empty).toContainElement(screen.getByRole("button", { name: "New agent" }));
+
+    state.membership = { alpha: ["project-a"], beta: ["project-b"] };
+    view.rerenderPage();
+    expect(screen.queryByTestId("project-empty-state")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1);
+  });
+
+  it("keeps the header's New agent where the empty state has none: a search that finds nothing", () => {
+    state.query = "zzzz";
+    renderPage();
+    expect(screen.getByText("No agents match")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New agent" })).toBeEnabled();
   });
 
   it("crosses the context scope with tag and query filters without rewriting the route", () => {

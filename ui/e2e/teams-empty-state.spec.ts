@@ -3,6 +3,7 @@
  * New team and Add existing..., one size on one line ("do you check for uneven buttons?"; Switch to Default Project
  * is gone from it), and Add existing... opens a list of every team in every project over the page, adds the one
  * chosen to this project, and never moves the project selector ("it shouldnt change the project to all projects").
+ * The page shows that one New team and no second one in its header, at every width; the header's returns with teams.
  *
  * Gateway-agnostic: the page is the teams gallery (ui/dev-cards/gallery-teams.tsx) at `?page=teams&project=
  * project-garden`, the real Teams page in Garden, which has no teams, while Research and Writers are in the Default
@@ -41,6 +42,24 @@ test("the empty state offers New team and Add existing..., one size on one line"
   const [first, second] = boxes.map((box) => box!);
   expect(second.height, "the two buttons are one height").toBe(first.height);
   expect(second.y, "the two buttons stand on one line").toBe(first.y);
+});
+
+test("one New team stands on the page in the empty state at every width, and the header's returns with teams", async ({ page }) => {
+  // A phone showed the header's New team and the empty state's at once (roll 33).
+  for (const [width, tag] of [[1440, "desktop"], [390, "phone"]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const empty = await openEmptyState(page);
+    await shoot(page.locator("#root"), `teams-page-${tag}`);
+    await expect(page.getByRole("button", { name: "New team" }), `${width}px: one New team on the page`).toHaveCount(1);
+    await expect(empty.getByRole("button", { name: "New team" }), `${width}px: it is the empty state's`).toHaveCount(1);
+
+    // The gallery keeps the project it was seeded with: clear it to read the Default Project, which has teams.
+    await page.evaluate(() => localStorage.clear());
+    await page.goto("/dev-cards/gallery-teams.html?page=teams");
+    await expect(page.getByRole("link", { name: /^Research/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New team" }), `${width}px: the header's with teams`).toHaveCount(1);
+    await expect(empty.getByRole("button", { name: "New team" })).toHaveCount(0);
+  }
 });
 
 test("Add existing... lists every team with its projects and adds one to this project, which stays selected", async ({ page }) => {

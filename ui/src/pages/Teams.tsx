@@ -85,6 +85,10 @@ function ResolvedTeams() {
   // A failed second read cannot say "none yet", so it falls back to "none in this project".
   const noneInProject = scopeProjectId !== undefined && (everywhere.isError || (everywhere.data?.length ?? 0) > 0);
   const emptySettled = scopeProjectId === undefined || !everywhere.isPending;
+  // The empty state carries a New team of its own, unless the guard has taken it away (All projects, where the
+  // header's disabled one is the only one left to say why): the header's goes while it does, at every width, so a
+  // phone is not shown two.
+  const emptyHasNewTeam = scoped.isSuccess && teams.length === 0 && emptySettled && (noneInProject || !createGuard.disabled);
 
   // The header's compact button, or the empty state's, in the size of the row it stands in.
   const newTeam = (place: "header" | "empty") => (
@@ -102,7 +106,6 @@ function ResolvedTeams() {
       </Button>
     </ProjectActionGuardTooltip>
   );
-  const newTeamButton = newTeam("header");
 
   return (
     <PageShell
@@ -118,7 +121,7 @@ function ResolvedTeams() {
               title="Help with teams"
             />
           )}
-          actions={newTeamButton}
+          actions={emptyHasNewTeam ? undefined : newTeam("header")}
         />
       )}
     >
