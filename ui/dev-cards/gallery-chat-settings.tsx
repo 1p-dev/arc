@@ -1,8 +1,9 @@
 /**
  * The chat settings gallery (private-repo/1p/plans/session-compaction-strategies/, tasks 5.5 to 5.7): the real chat page's
  * `Thread` with the real `ChatHeaderControls` in its top-left slot (Share, information, the gear, the actions
- * menu) and the real "Chat settings" modal with its Compaction tab, over the shell gallery's fake gateway and the
- * compaction runtime stand-in (gallery-chat-settings-runtime.ts). Nothing here ships; it sits outside the app's entry
+ * menu) and the real "Chat settings" modal with its Compaction and Pinned items tabs, over the shell gallery's fake
+ * gateway and the stand-ins for the compaction runtime (gallery-chat-settings-runtime.ts) and the pins
+ * (gallery-chat-settings-pins.ts). Nothing here ships; it sits outside the app's entry
  * graph and is served by `vite` from `ui/` at `/dev-cards/gallery-chat-settings.html`. `gallery-chat-settings.shoot.mjs`
  * shoots it.
  *
@@ -10,23 +11,17 @@
  * - `theme=dark`.
  * - `scenario=default|clamped|idle|unknown|empty|turn|fresh|limited|native`: what the runtime answers (see the runtime stand-in).
  * - `readonly=1`: the chat is a transcript nobody can write in.
- * - `settings=compaction`: opens the modal on that tab, as a link to the chat's address does.
- * - `tabs=2`: opens the modal with a second tab after Compaction, a stand-in for the Pinned items tab another session
- *   builds, so the rail (and the phone's strip) can be seen and measured with two tabs. The frame is the real one; it
- *   is opened here directly with the two tabs rather than from the gear, whose list has only Compaction.
+ * - `settings=compaction|pinned-items`: opens the modal on that tab, as a link to the chat's address does.
+ * - `pins=default|empty|sandbox|harness|heavy`: what the chat has pinned (see the pins stand-in).
  */
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, useEffect, useMemo, useState } from "react";
+import { StrictMode, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "../src/index.css";
 import Thread from "../src/components/assistant-ui/thread";
 import { ChatHeaderControls } from "../src/components/assistant-ui/thread/ChatHeaderControls";
-import { ChatSettingsDialog } from "../src/components/chat-settings/ChatSettingsDialog";
-import { COMPACTION_TAB } from "../src/components/chat-settings/compaction/compaction-tab";
-import type { ChatSettingsTab } from "../src/components/chat-settings/contract";
-import { SECTION_LIST_CLASS, SubsectionHeader } from "../src/components/SectionHeader";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { Toaster } from "../src/components/ui/sonner";
 import { GatewayContext } from "../src/gateway/store";
@@ -45,6 +40,7 @@ import { chatPathForSessionKey } from "../src/lib/chat-routes";
 import { createShellGateway } from "./gallery-shell-gateway";
 import { GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
 import { installCompactionRuntime, type Scenario } from "./gallery-chat-settings-runtime";
+import { installPinsRuntime, type PinsScenario } from "./gallery-chat-settings-pins";
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
@@ -52,7 +48,6 @@ const requested = params.get("scenario");
 const scenario: Scenario = (["default", "clamped", "idle", "unknown", "empty", "turn", "fresh", "limited", "native"] as const).find((name) => name === requested) ?? "default";
 const readOnly = params.get("readonly") === "1";
 const settings = params.get("settings");
-const twoTabs = params.get("tabs") === "2";
 document.documentElement.classList.toggle("dark", theme === "dark");
 
 // The sidebar is hidden, so the chat's controls stand where they do when it is: right of the one sidebar icon's place.
@@ -65,49 +60,12 @@ try {
 const SESSION_KEY = "agent:main:chat-2";
 const gateway = createShellGateway();
 installCompactionRuntime(gateway, SESSION_KEY, scenario);
+const pins = (["default", "empty", "sandbox", "harness", "heavy"] as const).find((name) => name === params.get("pins"));
+installPinsRuntime(gateway, SESSION_KEY, pins ?? ("default" satisfies PinsScenario));
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const THREADS = createGalleryThreads();
 const noop = () => {};
-const entry = `${chatPathForSessionKey(SESSION_KEY)}${settings === null || twoTabs ? "" : `?settings=${encodeURIComponent(settings)}`}`;
-
-/** A stand-in for the Pinned items tab: the house's section with one row, enough to see the frame hold two tabs. */
-function PinnedItemsStandIn() {
-  return (
-    <section aria-labelledby="pinned-stand-in" className="space-y-3">
-      <SubsectionHeader
-        headingId="pinned-stand-in"
-        title="Kept in front of the agent"
-        note="0"
-        description="A stand-in for the tab another session builds: what this chat keeps in front of the agent."
-      />
-      <div className={SECTION_LIST_CLASS}>
-        <p className="px-4 py-3 text-sm text-muted-foreground">Nothing is pinned in this chat yet.</p>
-      </div>
-    </section>
-  );
-}
-
-const PINNED_ITEMS_STAND_IN: ChatSettingsTab = {
-  id: "pinned-items",
-  label: "Pinned items",
-  component: PinnedItemsStandIn,
-  appliesTo: () => true,
-};
-
-/** The real frame with two tabs, open, for `?tabs=2`. */
-function TwoTabModal() {
-  const [active, setActive] = useState(settings ?? COMPACTION_TAB.id);
-  return (
-    <ChatSettingsDialog
-      chat={{ sessionKey: SESSION_KEY, readOnly }}
-      tabs={[COMPACTION_TAB, PINNED_ITEMS_STAND_IN]}
-      open
-      activeTabId={active}
-      onSelectTab={setActive}
-      onClose={() => {}}
-    />
-  );
-}
+const entry = `${chatPathForSessionKey(SESSION_KEY)}${settings === null ? "" : `?settings=${encodeURIComponent(settings)}`}`;
 
 function ChatPage() {
   const controls = useMemo(() => <ChatHeaderControls sessionKey={SESSION_KEY} readOnly={readOnly} onOpenPreview={noop} />, []);
@@ -128,7 +86,6 @@ function ChatPage() {
             </div>
           </div>
         </GalleryChat>
-        {twoTabs ? <TwoTabModal /> : null}
       </ChatModelProvider>
     </VoiceSettingsProvider>
   );

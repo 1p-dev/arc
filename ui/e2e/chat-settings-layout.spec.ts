@@ -11,8 +11,8 @@
  *   compaction's figures end at one right edge. Buttons in one row are one size (ui-design).
  *
  * Gateway-agnostic: the page is the chat settings gallery (ui/dev-cards/gallery-chat-settings.tsx: the real chat bar
- * and the real modal over a fake gateway and a stand-in for the compaction runtime; `?tabs=2` adds a stand-in second
- * tab). With TEAMS_SHOTS_DIR set, each case is shot, named by TEAMS_SHOTS_TAG. From ui/:
+ * and the real modal, with its Compaction and Pinned items tabs, over a fake gateway and stand-ins for the compaction
+ * runtime and the pins). With TEAMS_SHOTS_DIR set, each case is shot, named by TEAMS_SHOTS_TAG. From ui/:
  *
  *   npx playwright test --project=chromium chat-settings-layout.spec.ts
  */
@@ -107,7 +107,7 @@ test.describe("on a desktop", () => {
   });
 
   test("has a rail of the sidebar's rows and the open tab's title level with the close", async ({ page }) => {
-    const dialog = await openModal(page, { tabs: "2" });
+    const dialog = await openModal(page);
     await shoot(page, "chat-settings-desktop-two-tabs");
     const rail = dialog.locator("[data-chat-settings-nav]");
     const railBox = await box(rail);
@@ -256,7 +256,7 @@ test.describe("on a phone", () => {
   });
 
   test("has its title and close in one row, the tabs in a strip under them, and rows that fit", async ({ page }) => {
-    const dialog = await openModal(page, { tabs: "2" });
+    const dialog = await openModal(page);
     await shoot(page, "chat-settings-phone-two-tabs");
     const title = await box(dialog.getByRole("heading", { name: "Chat settings" }));
     const close = await box(dialog.getByRole("button", { name: "Close" }));

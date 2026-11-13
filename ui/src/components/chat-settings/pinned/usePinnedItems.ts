@@ -1,0 +1,81 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useGateway } from "@/gateway/hooks";
+import type { PinnedList, PinsChangeAnswer } from "./pins-answer";
+import { addPinned, listPinned, removePinned } from "./pins-api";
+
+export type PinnedLoad =
+  | { status: "loading" }
+  | { status: "failed" }
+  /** The runtime holds no record of this chat yet (a chat with no first message), or refused the read. */
+  | { status: "unavailable" }
+  | { status: "ready"; list: PinnedList };
+
+/**
+ * A chat's pinned items for the tab: the one read (`pins.list`) when the tab opens, and adds and removes through
+ * `pins.add` and `pins.remove`. Each change answers with the items as they now stand, which replace the list, so
+ * what shows is what the runtime holds. One change at a time: the controls wait while one is in flight.
+ */
+export function usePinnedItems(sessionKey: string) {
+  const gateway = useGateway();
+  const [load, setLoad] = useState<PinnedLoad>({ status: "loading" });
+  const [busy, setBusy] = useState(false);
+  const [warning, setWarning] = useState<string | null>(null);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const read = useCallback(async () => {
+    try {
+      const answer = await listPinned(gateway, sessionKey);
+      if (!alive.current) return;
+      setLoad(answer.ok ? { status: "ready", list: answer.list } : { status: "unavailable" });
+    } catch {
+      if (alive.current) setLoad({ status: "failed" });
+    }
+  }, [gateway, sessionKey]);
+
+  useEffect(() => {
+    void read();
+  }, [read]);
+
+  const retry = useCallback(() => {
+    setLoad({ status: "loading" });
+    void read();
+  }, [read]);
+
+  const apply = useCallback(
+    async (run: () => Promise<PinsChangeAnswer>): Promise<PinsChangeAnswer> => {
+      setBusy(true);
+      try {
+        const answer = await run();
+        if (alive.current && answer.ok) {
+          setLoad((current) =>
+            current.status === "ready" ? { status: "ready", list: { ...current.list, ...answer.state } } : current,
+          );
+          setWarning(answer.warning);
+        }
+        return answer;
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+    },
+    [],
+  );
+
+  const add = useCallback(
+    (kind: "file" | "text", value: string) => apply(() => addPinned(gateway, sessionKey, kind, value)),
+    [apply, gateway, sessionKey],
+  );
+
+  const remove = useCallback(
+    (id: string) => apply(() => removePinned(gateway, sessionKey, id)),
+    [apply, gateway, sessionKey],
+  );
+
+  return { load, busy, warning, retry, add, remove };
+}

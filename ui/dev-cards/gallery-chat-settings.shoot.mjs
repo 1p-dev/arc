@@ -5,8 +5,8 @@
  *   node dev-cards/gallery-chat-settings.shoot.mjs http://127.0.0.1:3431 ../.local/chat-settings-shots
  *
  * It writes, light and dark where it says so: the bar with the gear, the actions menu with its item, the information
- * panel with its link, the modal on the Compaction tab (settings and past compactions), the modal with a second tab
- * (`?tabs=2`, the rail on a desktop and the strip on a phone), a clamped value, idle not
+ * panel with its link, the modal on the Compaction tab (settings and past compactions), the modal on its Pinned items
+ * tab (the rail on a desktop and the strip on a phone), a clamped value, idle not
  * applying, idle with the timer's checks, a brand-new chat, a channel that shows part of the history, a chat in a mode
  * that manages its own context, a past compaction opened, "Compact now" in progress, a read-only chat, the chat's own
  * compaction result opened for each thing that can start a compaction (gallery-compaction-result.tsx), and the phone's
@@ -117,7 +117,7 @@ try {
     await modal.close();
 
     // A second tab: the rail with two rows, and the stand-in tab open.
-    const two = await openModal(desktop, { theme, tabs: "2" });
+    const two = await openModal(desktop, { theme });
     await shoot(two, `modal-two-tabs-${theme}`, "page");
     await two.locator("[data-chat-settings-dialog]").getByRole("tab", { name: "Pinned items" }).click();
     await sleep(300);
@@ -197,7 +197,7 @@ try {
     await scrollPanelTo(phoneModal, "Past compactions");
     await shoot(phoneModal, `phone-modal-past-compactions-${theme}`, "page");
     await phoneModal.close();
-    const phoneTwo = await openModal(phone, { theme, tabs: "2" });
+    const phoneTwo = await openModal(phone, { theme });
     await shoot(phoneTwo, `phone-modal-two-tabs-${theme}`, "page");
     await phoneTwo.close();
     await phone.close();
@@ -310,7 +310,7 @@ try {
   await strip.close();
 
   // The rail of two tabs: the arrow keys move down and up it, and the pane follows.
-  const rail = await openModal(keys, { tabs: "2" });
+  const rail = await openModal(keys);
   const railDialog = rail.locator("[data-chat-settings-dialog]");
   await railDialog.getByRole("tab", { name: "Compaction" }).focus();
   await rail.keyboard.press("ArrowDown");

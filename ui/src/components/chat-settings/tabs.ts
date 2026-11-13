@@ -1,5 +1,6 @@
 import { COMPACTION_TAB } from "./compaction/compaction-tab";
 import type { ChatSettingsTab } from "./contract";
+import { PINNED_ITEMS_TAB } from "./pinned/pinned-items-tab";
 
 /**
  * The tabs of the chat settings modal, in the order the rail (the strip on a
@@ -8,7 +9,5 @@ import type { ChatSettingsTab } from "./contract";
  * chat page) and `appliesTo` (see `contract.ts`). The frame
  * (`ChatSettingsDialog`) reads this list and nothing else about its tabs, and
  * draws each tab's label as the title over its pane.
- *
- * A "Pinned items" tab is the next entry (another session builds it).
  */
-export const CHAT_SETTINGS_TABS: readonly ChatSettingsTab[] = [COMPACTION_TAB];
+export const CHAT_SETTINGS_TABS: readonly ChatSettingsTab[] = [COMPACTION_TAB, PINNED_ITEMS_TAB];

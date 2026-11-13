@@ -1,0 +1,147 @@
+/**
+ * The chat settings modal's Pinned items tab in a real browser (operator, 2026-11-13: "where is the pins management
+ * list?"): the chat's pinned files and texts in the order the model reads them, with each one's size and the total,
+ * then its skills and tools; a file picked from the chat's workspace is added and removed again; a path the runtime
+ * refuses is said in its words; a text is added; a read-only chat sees the list and changes nothing; on a 390px phone
+ * nothing runs past the sheet.
+ *
+ * Gateway-agnostic: the page is the chat settings gallery (ui/dev-cards/gallery-chat-settings.tsx) opened on the tab
+ * (`?settings=pinned-items`), whose pins stand-in (gallery-chat-settings-pins.ts) answers `pins.*` and
+ * `workspace.files.search` in the runtime's shapes. With PINNED_SHOTS_DIR set, the last test shoots the tab light and
+ * dark, on a desktop and at 390px. From ui/:
+ *
+ *   npx playwright test --project=chromium chat-settings-pinned-items.spec.ts
+ */
+import path from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+const GALLERY = "/dev-cards/gallery-chat-settings.html";
+
+async function openTab(page: Page, query: Record<string, string> = {}): Promise<Locator> {
+  await page.goto(`${GALLERY}?${new URLSearchParams({ settings: "pinned-items", ...query })}`);
+  const dialog = page.locator("[data-chat-settings-dialog]");
+  await expect(dialog.getByRole("heading", { name: "Files and texts" })).toBeVisible({ timeout: 60_000 });
+  return dialog;
+}
+
+const rowIds = (list: Locator) => list.locator("[data-pinned-item]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-pinned-item")));
+const section = (dialog: Locator, name: string) => dialog.locator("section").filter({ has: dialog.page().getByRole("heading", { name, exact: true }) });
+
+test.use({ viewport: { width: 1280, height: 860 } });
+
+test("lists the files and texts in the order the model reads them, with sizes and the total, then the skills and tools", async ({ page }) => {
+  const dialog = await openTab(page);
+  await expect(dialog.getByRole("tab", { name: "Pinned items", selected: true })).toBeVisible();
+  const files = section(dialog, "Files and texts");
+  expect(await rowIds(files)).toEqual(["file:3fa1c2d0", "text:9b2e7a11", "file:c40d5e8f"]);
+  expect(await rowIds(section(dialog, "Skills and tools"))).toEqual(["skill:writing-style", "tool:web_fetch"]);
+  await expect(files.locator('[data-pinned-item="file:3fa1c2d0"] [data-pinned-size]')).toHaveText("2.1 KB");
+  await expect(files.locator('[data-pinned-item="file:3fa1c2d0"]')).toContainText("Added by Arc coordinator");
+  // 2,150 + 86 + 4,404 bytes of files and text, and the skill's 3,180; the tool counts towards nothing.
+  await expect(dialog.locator("[data-pinned-total]")).toHaveText("Total 9.6 KB of 150 KB");
+});
+
+test("adds a file picked from the workspace, then removes it, and the list and total follow", async ({ page }) => {
+  const dialog = await openTab(page);
+  const files = section(dialog, "Files and texts");
+  const field = dialog.getByRole("combobox", { name: "File path" });
+  await field.click();
+  await field.fill("style");
+  await dialog.getByRole("option", { name: "notes/style-guide.md" }).click();
+  await expect(field).toHaveValue("notes/style-guide.md");
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Add file" }).click();
+
+  await expect.poll(() => rowIds(files)).toEqual(["file:3fa1c2d0", "text:9b2e7a11", "file:c40d5e8f", "file:10000001"]);
+  await expect(dialog.locator("[data-pinned-total]")).toHaveText("Total 15.6 KB of 150 KB");
+  await expect(dialog.locator("[data-pinned-status]")).toHaveText(/^Added\./);
+  await expect(field).toHaveValue("");
+
+  await dialog.getByRole("button", { name: "Remove notes/style-guide.md" }).click();
+  await expect.poll(() => rowIds(files)).toEqual(["file:3fa1c2d0", "text:9b2e7a11", "file:c40d5e8f"]);
+  await expect(dialog.locator("[data-pinned-status]")).toHaveText(/^Removed notes\/style-guide\.md\..*The agent is not told\.$/);
+  await expect(dialog.locator("[data-pinned-total]")).toHaveText("Total 9.6 KB of 150 KB");
+  // The keyboard stays in the list: on the row now last, in place of the one removed.
+  await expect(page.locator(":focus")).toHaveAccessibleName("Remove notes/brief.md");
+});
+
+test("a path outside the workspace is refused in the runtime's words, and what was typed stays", async ({ page }) => {
+  const dialog = await openTab(page);
+  const field = dialog.getByRole("combobox", { name: "File path" });
+  await field.fill("../secrets.md");
+  await field.press("Enter");
+  await expect(dialog.locator("[data-pinned-problem]")).toHaveText('"../secrets.md" has an empty, "." or ".." segment.');
+  await expect(field).toHaveValue("../secrets.md");
+  expect(await rowIds(section(dialog, "Files and texts"))).toHaveLength(3);
+});
+
+test("adds a text", async ({ page }) => {
+  const dialog = await openTab(page, { pins: "empty" });
+  await expect(dialog.getByText(/Nothing is pinned to this chat yet/)).toBeVisible();
+  await dialog.getByRole("radio", { name: "Text" }).click();
+  await dialog.getByRole("textbox", { name: "Text" }).fill("Keep the kiln log in metric.");
+  await dialog.getByRole("button", { name: "Add text" }).click();
+  const files = section(dialog, "Files and texts");
+  await expect(files.locator("[data-pinned-item]")).toHaveCount(1);
+  await expect(files.locator("[data-pinned-item]")).toContainText("Keep the kiln log in metric.");
+  await expect(files.locator("[data-pinned-item]")).toContainText("Added by you");
+});
+
+test("a read-only chat sees the list and has no way to add or remove", async ({ page }) => {
+  const dialog = await openTab(page, { readonly: "1" });
+  expect(await rowIds(section(dialog, "Files and texts"))).toHaveLength(3);
+  await expect(dialog.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: "Add an item" })).toHaveCount(0);
+  await expect(dialog.getByRole("combobox")).toHaveCount(0);
+});
+
+test.describe("on a 390px phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("nothing runs past the sheet, and a long path wraps inside its row", async ({ page }) => {
+    const dialog = await openTab(page);
+    const panel = dialog.getByRole("tabpanel");
+    const overflow = await panel.evaluate((node) => node.scrollWidth - node.clientWidth);
+    expect(overflow, "the tab scrolls only down").toBeLessThanOrEqual(0);
+    const sheet = await dialog.boundingBox();
+    for (const row of await dialog.locator("[data-pinned-item]").all()) {
+      const box = await row.boundingBox();
+      expect(box && sheet && box.x + box.width <= sheet.x + sheet.width + 0.5, "the row fits the sheet").toBe(true);
+    }
+    // The remove button keeps a finger's reach of about 44px on a touch screen.
+    const reach = await dialog
+      .getByRole("button", { name: "Remove arc/DIRECTIVE.md" })
+      .evaluate((button) => button.querySelector("span[aria-hidden]")?.getBoundingClientRect().height ?? 0);
+    expect(reach).toBeGreaterThanOrEqual(44);
+  });
+});
+
+test("shots: light and dark, on a desktop and a 390px phone", async ({ browser }) => {
+  const dir = process.env.PINNED_SHOTS_DIR;
+  test.skip(!dir, "set PINNED_SHOTS_DIR to shoot the tab");
+  for (const theme of ["light", "dark"]) {
+    for (const [name, viewport] of [
+      ["desktop", { width: 1280, height: 860 }],
+      ["phone", { width: 390, height: 844 }],
+    ] as const) {
+      const context = await browser.newContext({ viewport, ...(name === "phone" ? { hasTouch: true, isMobile: true } : {}) });
+      const page = await context.newPage();
+      const dialog = await openTab(page, { theme });
+      await page.waitForTimeout(400);
+      await dialog.screenshot({ path: path.join(dir as string, `pinned-items-${name}-${theme}.png`) });
+      if (name === "desktop") {
+        const field = dialog.getByRole("combobox", { name: "File path" });
+        await field.click();
+        await field.fill("time");
+        await expect(dialog.getByRole("option").first()).toBeVisible();
+        await dialog.getByRole("tabpanel").evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
+        await page.waitForTimeout(250);
+        await dialog.screenshot({ path: path.join(dir as string, `pinned-items-picker-${theme}.png`) });
+        const readOnly = await openTab(page, { theme, readonly: "1" });
+        await page.waitForTimeout(400);
+        await readOnly.screenshot({ path: path.join(dir as string, `pinned-items-readonly-${theme}.png`) });
+      }
+      await context.close();
+    }
+  }
+});
