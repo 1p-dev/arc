@@ -113,6 +113,12 @@ export type CompactionEpisode = {
   requestedBy?: string;
   requestedAt?: string;
   reason?: string;
+  /**
+   * From a skipped edge: `true` when nothing needed compacting, `false` when the runtime says the skip was a refusal. The
+   * runtime marks only the former on entries written since it began to (data.needless); an entry from before carries no
+   * mark, and neither may a refusal, so absent means the reason is what tells (`compaction-bar.ts`).
+   */
+  needless?: boolean;
   /** From the completed edge: the real saved-token figure the result shows. */
   completion?: CompactionCompletion;
   /**
@@ -146,6 +152,8 @@ export type CompactionStatusEdge = {
   requestedBy?: unknown;
   requestedAt?: unknown;
   reason?: unknown;
+  /** Present on a skipped edge the runtime wrote since it marks a needless skip (`data.needless`). */
+  needless?: unknown;
   /** Present on the completed edge only. */
   completion?: CompactionCompletion;
 };
@@ -183,6 +191,8 @@ export function deriveCompactionEpisode(edges: readonly CompactionStatusEdge[]):
   const operationId = asText(identity.operationId) ?? edges.map((edge) => asText(edge.operationId)).find(Boolean);
   // The outcome facts live on the completed edge, wherever it sits.
   const completion = edges.find((edge) => edge.state === "completed" && edge.completion)?.completion;
+  // Whether a skip was needless, from the skipped edge that says.
+  const needless = edges.find((edge) => edge.state === "skipped" && typeof edge.needless === "boolean")?.needless;
 
   return {
     id: operationId ?? identity.id,
@@ -198,6 +208,7 @@ export function deriveCompactionEpisode(edges: readonly CompactionStatusEdge[]):
     ...(asText(request?.requestedBy) ? { requestedBy: asText(request?.requestedBy) } : {}),
     ...(asText(request?.requestedAt) ? { requestedAt: asText(request?.requestedAt) } : {}),
     ...(asText(last.reason) ? { reason: asText(last.reason) } : {}),
+    ...(typeof needless === "boolean" ? { needless } : {}),
     ...(completion ? { completion } : {}),
   };
 }

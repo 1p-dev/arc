@@ -138,7 +138,8 @@ export function CompactionEpisodeCard({ episode }: { episode: CompactionEpisode 
                       aria-hidden="true"
                       className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground", ICON_CLASS[stage])}
                     />
-                    {compactionBarTitle({ state: stage })}
+                    {/* The episode's own words for the stage it is in: a skip that was refused says so. */}
+                    {compactionBarTitle(stage === episode.state ? episode : { state: stage })}
                   </span>
                 ))}
               </div>

@@ -2080,7 +2080,7 @@ function fingerprint(
   // never changes when the outcome lands; without this the cache would keep
   // serving the "compacting" snapshot after completion.
   const episode = msg.compactionEpisode
-    ? `episode:${msg.compactionEpisode.state}:${msg.compactionEpisode.compactionEntryId ?? ""}:${JSON.stringify(msg.compactionEpisode.completion ?? {})}:`
+    ? `episode:${msg.compactionEpisode.state}:${msg.compactionEpisode.compactionEntryId ?? ""}:${JSON.stringify(msg.compactionEpisode.completion ?? {})}:${msg.compactionEpisode.needless ?? ""}:${msg.compactionEpisode.reason ?? ""}:`
     : "";
   const systemSig = msg.compaction
     ? `compaction:${msg.compaction.id ?? ts}:${msg.compaction.episodeKey ?? ""}:${JSON.stringify(msg.compaction.completion ?? {})}`
@@ -2435,6 +2435,7 @@ function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessa
         requestedBy: message.system?.data?.requestedBy,
         requestedAt: message.system?.data?.requestedAt,
         reason: message.system?.data?.reason,
+        needless: message.system?.data?.needless,
         ...(completion ? { completion } : {}),
       },
     });
