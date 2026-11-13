@@ -60,7 +60,7 @@ A change applies from the session's next run, not the turn that is running now, 
 
 - **Your own session:** leave out `target`.
 - **A session below you,** one you started or one your workers started: `target` with its session key or label, for example `compaction({ action: "set", target: "release-writer", idleEnabled: true })`. A session outside your tree, including the session that started you, is refused, as is a coding-harness session, which compacts its own context. A sub-agent that cannot start sessions of its own acts on itself only.
-- **When you start a worker,** give it its settings in the same call, in the same fields: `teammate({ action: "start", ..., compaction: { idleEnabled: true } })`, and `sessions_spawn` takes the same `compaction` object.
+- **When you start a worker,** give it its settings in the same call, in the same fields: `teammate({ action: "start", ..., compaction: { idleEnabled: true } })`, and `oc_sessions_spawn` takes the same `compaction` object.
 - **Never from an outside turn:** a turn a channel contact, a hook or an app on the API started, a sandboxed session and a remote peer's turn are refused, the read included.
 
 To compact now rather than change when it happens, use `oc_subagents({ action: "compact" })` for your own session. The defaults for every chat are configuration (`agents.defaults.compaction`), which `config-agents` covers.
