@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Thread from "@/components/assistant-ui/thread";
 import {
+  CHAT_DOCK_HEIGHT_VAR,
   CHAT_STRIP_MIN_THREAD_PX,
   COMPOSER_COLUMN_MAX_PX,
   COMPOSER_FOOT,
@@ -110,7 +111,7 @@ function renderThread({ squeezed = false, readOnly = false }: { squeezed?: boole
 }
 
 /** The thread's composer area as `width` px wide (jsdom lays nothing out); `resize` changes it later. */
-const area = { width: 0 };
+const area = { width: 0, input: 0 };
 function threadWidth(width: number) {
   area.width = width;
   const real = HTMLElement.prototype.getBoundingClientRect;
@@ -118,6 +119,10 @@ function threadWidth(width: number) {
     if (this.hasAttribute("data-thread-composer-area")) {
       const w = area.width;
       return { x: 0, y: 0, left: 0, top: 0, right: w, bottom: 120, width: w, height: 120, toJSON: () => ({}) } as DOMRect;
+    }
+    if (area.input > 0 && this.classList.contains("composer-root")) {
+      const h = area.input;
+      return { x: 0, y: 0, left: 0, top: 0, right: 700, bottom: h, width: 700, height: h, toJSON: () => ({}) } as DOMRect;
     }
     return real.call(this);
   });
@@ -199,7 +204,7 @@ function again(width: number, options?: Parameters<typeof renderThread>[0]) {
 }
 
 describe("Share and the gear beside the input", () => {
-  it("stand in a strip on a wide desktop thread, laid over the composer's column with their foot on the input's foot", async () => {
+  it("stand in a strip on a wide desktop thread, laid over the composer's column centred on the input's height, the dock's foot on the input's foot", async () => {
     threadWidth(1168);
     renderThread();
     expect((await screen.findByTestId("controls")).textContent).toBe("strip");
@@ -210,12 +215,12 @@ describe("Share and the gear beside the input", () => {
     expect(el).not.toHaveClass("hidden");
     // Its foot on the input's foot: composer.tsx's bottom padding (jsdom drops a value with env(), so read the source).
     expect(read("components/assistant-ui/thread/ChatControlsDock.tsx")).toContain(
-      "style={{ bottom: readOnly ? READ_ONLY_NOTE_FOOT : COMPOSER_FOOT }}",
+      "style={{ bottom: readOnly ? READ_ONLY_NOTE_FOOT : COMPOSER_FOOT, height: `var(${CHAT_DOCK_HEIGHT_VAR}, 0px)` }}",
     );
-    // Just outside that edge: 8px out, its foot on the column's foot. The controls' strip lands in it.
+    // Just outside that edge: 8px out, centred on the dock, which is as tall as the input. The controls' strip lands in it.
     const strip = screen.getByTestId("strip");
     expect(strip.parentElement).toHaveAttribute("data-chat-controls-dock-target");
-    expect(strip.parentElement).toHaveClass("absolute", "bottom-0", "left-full", "ml-2");
+    expect(strip.parentElement).toHaveClass("absolute", "top-1/2", "-translate-y-1/2", "left-full", "ml-2");
     expect(el.contains(strip)).toBe(true);
     // In the composer's area, after the composer, and never inside it.
     expect(el.closest("[data-thread-composer-area]")).not.toBeNull();
@@ -282,13 +287,28 @@ describe("Share and the gear beside the input", () => {
     expect(dock()).not.toHaveClass("max-w-[795px]");
   });
 
+  it("keep the dock as tall as the input as it grows, so the centred strip stays centred on it", async () => {
+    area.input = 88;
+    threadWidth(1168);
+    renderThread();
+    await screen.findByTestId("controls");
+    expect(dock().style.getPropertyValue(CHAT_DOCK_HEIGHT_VAR)).toBe("88px");
+    // Three lines typed: the input's observer fires and the dock follows in the same step, with no render.
+    area.input = 128;
+    act(() => {
+      for (const o of observers) if (o.targets.some((el) => el.classList.contains("composer-root"))) o.callback([], {} as ResizeObserver);
+    });
+    expect(dock().style.getPropertyValue(CHAT_DOCK_HEIGHT_VAR)).toBe("128px");
+    area.input = 0;
+  });
+
   it("go in the menu in the narrow chat beside tabs, whatever its width", async () => {
     threadWidth(1200);
     renderThread({ squeezed: true });
     expect((await screen.findByTestId("controls")).textContent).toBe("menu");
   });
 
-  it("stand beside a read-only chat's note, its foot on the note's line", async () => {
+  it("stand beside a read-only chat's note, centred on the note's line", async () => {
     threadWidth(1168);
     renderThread({ readOnly: true });
     expect((await screen.findByTestId("controls")).textContent).toBe("strip");

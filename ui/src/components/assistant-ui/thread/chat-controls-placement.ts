@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
  * chat-controls-strip-beside-the-input.md). Information and the actions ⋮ always stand in the conversation's top-left
  * bar (ChatHeaderControls in Thread's `topLeft`); only these two move with the width:
  *
- * - `strip`: one column just outside the input's right edge, its foot on the input's foot: Share above the gear, two
+ * - `strip`: one column just outside the input's right edge, centred on the input's height: Share above the gear, two
  *   of the shell's 32px round buttons.
  * - `menu`: where there is no room beside the input (a phone, the narrow chat beside tabs, a narrow window), "Share…"
  *   and "Chat settings…" lead the top-left ⋮'s menu instead, and the ⋮ wears Share's red mark while the chat shares.
@@ -45,8 +45,42 @@ const COMPOSER_INSET_PX = 12;
  * strip's foot stands on it, so the strip ends where the input ends.
  */
 export const COMPOSER_FOOT = "calc(2rem + env(safe-area-inset-bottom, 0px))";
-/** A read-only chat's note in place of the composer (Thread: `pb-3` under one 16px line): the strip ends with its line. */
+/** A read-only chat's note in place of the composer (Thread: `pb-3` under its line): the dock ends with its line. */
 export const READ_ONLY_NOTE_FOOT = "0.75rem";
+
+/** The custom property the dock's height is kept in: the input's current height, written from outside the input. */
+export const CHAT_DOCK_HEIGHT_VAR = "--chat-controls-dock-h";
+
+/**
+ * Keeps the dock exactly as tall as the input box (`.composer-root`, or a read-only chat's note less its `pb-3`), so
+ * the strip, centred in the dock, stays centred on the input as it grows while people type. The input is only
+ * measured, never changed. The observer fires before paint, so the strip moves in the frame the input resized in; the
+ * variable is written straight to the dock, with no render. 0 (jsdom, a hidden tab) is "not laid out": left as it was.
+ */
+export function useChatControlsDockHeight(dockRef: RefObject<HTMLElement | null>, readOnly: boolean): void {
+  useLayoutEffect(() => {
+    const dock = dockRef.current;
+    const area = dock?.closest<HTMLElement>("[data-thread-composer-area]");
+    if (!dock || !area) return;
+    const selector = readOnly ? "[role=note]" : ".composer-root";
+    let watched: Element | null = null;
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure());
+    function measure() {
+      const found = area!.querySelector(selector);
+      if (found !== watched) {
+        if (watched) observer?.unobserve(watched);
+        watched = found;
+        if (watched) observer?.observe(watched);
+      }
+      if (!(found instanceof HTMLElement)) return;
+      const pad = readOnly ? parseFloat(getComputedStyle(found).paddingBottom) || 0 : 0;
+      const height = found.getBoundingClientRect().height - pad;
+      if (height > 0) dock!.style.setProperty(CHAT_DOCK_HEIGHT_VAR, `${height}px`);
+    }
+    measure();
+    return () => observer?.disconnect();
+  }, [dockRef, readOnly]);
+}
 
 /** The strip: the shell's 32px round buttons, 8px out from the input's edge, and 12px clear of the thread's edge. */
 export const CHAT_STRIP_WIDTH_PX = 32;

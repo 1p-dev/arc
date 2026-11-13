@@ -7,7 +7,7 @@
  *   sidebar is pinned and right of the sidebar icon while it is hidden; their panel and menu drop down from them. The
  *   "Live call" badge leads the pill during a call.
  * - The strip: Share above the Chat settings gear, two 32px buttons in one column just outside the input's right edge,
- *   its foot on the input's foot, inside the input's height. While the chat shares, Share is the alerts' red.
+ *   vertically centred on the input (Frank, 2026-11-13: "place in middle"), at rest and as the input grows. While the chat shares, Share is the alerts' red.
  * - Under 875px of thread (a 1024px window with the sidebar pinned) there is no strip: "Share…" and "Chat settings…"
  *   lead the ⋮'s menu, and the ⋮ wears a red mark while the chat shares. An open Chat settings modal stays open as the
  *   width crosses the line.
@@ -32,6 +32,16 @@ const STRIP_ORDER = ["Share", "Chat settings"];
 type Box = { x: number; y: number; width: number; height: number };
 const right = (b: Box) => b.x + b.width;
 const bottom = (b: Box) => b.y + b.height;
+const centreY = (b: Box) => b.y + b.height / 2;
+/** STRIP_SHOTS_DIR, when set (a runner's folder), takes the lane's screenshots of the bottom of the window. */
+async function shoot(page: Page, name: string) {
+  const dir = process.env.STRIP_SHOTS_DIR;
+  if (!dir) return;
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForTimeout(200);
+  const size = page.viewportSize()!;
+  await page.screenshot({ path: `${dir}/${name}.png`, clip: { x: 0, y: size.height - 360, width: size.width, height: 360 } });
+}
 
 async function boxOf(locator: Locator): Promise<Box> {
   const found = await locator.boundingBox();
@@ -87,14 +97,15 @@ for (const state of ["pinned", "hidden"] as const) {
       }
     });
 
-    test("the strip stands just outside the input's right edge, its foot on the input's foot: Share above the gear", async ({ page }) => {
+    test("the strip stands just outside the input's right edge, centred on the input: Share above the gear", async ({ page }) => {
       await openChat(page, { width: 1440, state });
       await expect(strip(page)).toBeVisible();
       const s = await boxOf(strip(page));
       const field = await boxOf(input(page));
       expect(s.x - right(field), "8px out from the input's right edge").toBeCloseTo(8, 0);
-      expect(bottom(s), "its foot on the input's foot").toBeCloseTo(bottom(field), 0);
-      expect(s.y, "inside the input's height: it no longer rises above the input").toBeGreaterThanOrEqual(field.y - 0.5);
+      expect(Math.abs(centreY(s) - centreY(field)), "centred on the input's height").toBeLessThanOrEqual(1);
+      expect(s.y, "inside the input's height").toBeGreaterThanOrEqual(field.y - 0.5);
+      expect(bottom(s), "inside the input's height").toBeLessThanOrEqual(bottom(field) + 0.5);
       expect(right(s), "12px or more clear of the window's edge").toBeLessThanOrEqual(1440 - 12 + 0.5);
 
       expect(await labelsOf(strip(page))).toEqual(STRIP_ORDER);
@@ -108,6 +119,7 @@ for (const state of ["pinned", "hidden"] as const) {
       }
       expect(s.height, "two buttons tall").toBeCloseTo(2 * BUTTON_PX, 0);
       test.info().annotations.push({ type: "heights", description: `strip ${s.height}px, input ${field.height}px` });
+      if (state === "pinned") await shoot(page, "desktop-light-at-rest");
     });
 
     test("the information panel and the menu drop down from their buttons, inside the window", async ({ page }) => {
@@ -143,6 +155,26 @@ for (const state of ["pinned", "hidden"] as const) {
     });
   });
 }
+
+// The input grows as people type; the strip follows its height and stays centred on it.
+test("the strip stays centred on the input as it grows to three lines, and back at one", async ({ page }) => {
+  await openChat(page, { width: 1440 });
+  const field = page.locator(".composer-root textarea").first();
+  const rest = await boxOf(input(page));
+  await field.fill("First line\nSecond line\nThird line");
+  await page.waitForTimeout(400);
+  const grown = await boxOf(input(page));
+  expect(grown.height, "the input grew").toBeGreaterThan(rest.height + 10);
+  const s = await boxOf(strip(page));
+  expect(s.x - right(grown), "still 8px out from the input's right edge").toBeCloseTo(8, 0);
+  expect(Math.abs(centreY(s) - centreY(grown)), "centred on the grown input").toBeLessThanOrEqual(1);
+  expect(s.height, "two buttons tall").toBeCloseTo(2 * BUTTON_PX, 0);
+  await shoot(page, "desktop-light-three-lines");
+  await field.fill("");
+  await page.waitForTimeout(400);
+  const back = await boxOf(input(page));
+  expect(Math.abs(centreY(await boxOf(strip(page))) - centreY(back)), "centred again at rest").toBeLessThanOrEqual(1);
+});
 
 test("Share is the alerts' red while the chat shares, and wears the waiting count", async ({ page }) => {
   await openChat(page, { width: 1440, query: "&shared=1&requests=2" });
@@ -210,14 +242,14 @@ test("the gear opens Chat settings, and a ?settings= address opens it too", asyn
   await expect(page.getByRole("dialog", { name: "Chat settings" })).toBeVisible();
 });
 
-test("a read-only chat has information at the top left and the gear alone beside its note", async ({ page }) => {
+test("a read-only chat has information at the top left and the gear alone, centred on its note's line, beside its note", async ({ page }) => {
   await openChat(page, { width: 1440, query: "&readonly=1" });
   expect(await labelsOf(bar(page))).toEqual(["Chat information"]);
   expect(await labelsOf(strip(page))).toEqual(["Chat settings"]);
   const note = await boxOf(page.getByRole("note"));
   const s = await boxOf(strip(page));
-  // The note's line is centred in the composer's column, 12px up from its foot (pb-3).
-  expect(bottom(s), "its foot on the note's line").toBeCloseTo(bottom(note) - 12, 0);
+  // The note's line is centred in the composer's column, over its 12px foot (pb-3): the gear is centred on the line.
+  expect(Math.abs(centreY(s) - (note.y + (note.height - 12) / 2)), "centred on the note's line").toBeLessThanOrEqual(1);
 });
 
 test("the Live call badge leads the top-left pill during a call, and is not in the strip", async ({ page }) => {
