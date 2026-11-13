@@ -196,15 +196,15 @@ const routingTestCalls = () => state.gateway.request.mock.calls.filter(([method]
 const listCalls = () => state.gateway.request.mock.calls.filter(([method]) => method === "models.list").length;
 
 describe("the open picker follows the gateway", () => {
-  it("re-resolves the route on a routing-table change: trigger, Follow routing and the star move", async () => {
+  it("re-resolves the route on a routing-table change: trigger, the bar and the star move", async () => {
     await renderOpenPicker();
-    expect(document.querySelector("[data-follow-routing]")).toHaveTextContent(`Currently ${FLAGSHIP.name}`);
+    expect(bar()).toHaveTextContent(`It gives ${FLAGSHIP.name} now.`);
 
     state.agentRoute = { primary: ref(THINKER), efforts: { [ref(THINKER)]: "adaptive" } };
     emit("routing.event", { type: "route.table_updated" });
 
     await waitFor(() => expect(modelLabel()).toBe(THINKER.name));
-    expect(document.querySelector("[data-follow-routing]")).toHaveTextContent(`Currently ${THINKER.name}`);
+    expect(bar()).toHaveTextContent(`It gives ${THINKER.name} now.`);
     await waitFor(() => expect(within(row(THINKER)!).getByLabelText("routing default")).toBeInTheDocument());
     expect(effortLabel()).toBe("Auto");
   });
@@ -276,13 +276,13 @@ describe("the open picker follows the gateway", () => {
     act(() => context!.restoreModel(ref(PLAN)));
     await waitFor(() => expect(modelLabel()).toBe(PLAN.name));
     await waitFor(() => expect(row(PLAN)!.querySelector("[data-picker-item]")).toHaveAttribute("aria-current", "true"));
-    expect(document.querySelector("[data-follow-routing]")).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("radio", { name: "This model" })).toHaveAttribute("aria-checked", "true");
     // The effort area now offers the switch PLAN has.
     expect(screen.getByRole("switch", { name: "Thinking" })).toBeInTheDocument();
 
     act(() => context!.restoreModel(null));
     await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
-    expect(document.querySelector("[data-follow-routing]")).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("radio", { name: "Your routing" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("shows a fallback when it starts and clears it when it ends", async () => {
@@ -421,7 +421,13 @@ describe("the picker against the chat's own session", () => {
     await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
   }
 
-  const pick = (m: ModelChoice) => fireEvent.click(row(m)!.querySelector<HTMLElement>("[data-picker-item]")!);
+  const useButton = () => document.querySelector<HTMLButtonElement>("[data-model-use]")!;
+  /** Highlight the row, then press Use (a click alone only highlights). */
+  const pick = (m: ModelChoice) => {
+    fireEvent.click(row(m)!.querySelector<HTMLElement>("[data-picker-item]")!);
+    fireEvent.click(useButton());
+  };
+  const bar = () => document.querySelector<HTMLElement>("[data-model-use-bar]");
 
   it("shows the session's own level after a new chat's first turn, once the pin read back is confirmed", async () => {
     const { setServerPin } = await renderChat();
@@ -484,7 +490,15 @@ describe("the picker against the chat's own session", () => {
     expect(draft).toStrictEqual({ model: ref(NARROW) });
   });
 
-  const autoRow = () => document.querySelector<HTMLButtonElement>("[data-auto-model]");
+  const autoRow = () => screen.queryByRole("radio", { name: "Auto" });
+  const chooseAuto = () => {
+    fireEvent.click(autoRow()!);
+    fireEvent.click(useButton());
+  };
+  const followRouting = () => {
+    fireEvent.click(screen.getByRole("radio", { name: "Your routing" }));
+    fireEvent.click(useButton());
+  };
   const actorLabel = () => trigger().querySelector("[data-composer-model-actor]")?.textContent ?? null;
 
   it("says on the chip who pinned the chat's model, while it shows that pin", async () => {
@@ -515,7 +529,7 @@ describe("the picker against the chat's own session", () => {
     await openPanel();
     await waitFor(() => expect(autoRow()).toBeTruthy());
     fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
-    fireEvent.click(autoRow()!);
+    chooseAuto();
     await waitFor(() => expect(modelLabel()).toBe("Auto"));
     expect(effortLabel()).toBeNull();
     let draft: Record<string, unknown> = {};
@@ -532,12 +546,13 @@ describe("the picker against the chat's own session", () => {
     await renderChat();
     await openPanel();
     await waitFor(() => expect(autoRow()).toBeTruthy());
-    fireEvent.click(autoRow()!);
+    chooseAuto();
+    await waitFor(() => expect(modelLabel()).toBe("Auto"));
     pick(OTHER);
     await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
-    fireEvent.click(autoRow()!);
+    chooseAuto();
     await waitFor(() => expect(modelLabel()).toBe("Auto"));
-    fireEvent.click(document.querySelector<HTMLElement>("[data-follow-routing]")!);
+    followRouting();
     await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
     let draft: Record<string, unknown> = {};
     act(() => {
@@ -546,7 +561,7 @@ describe("the picker against the chat's own session", () => {
     expect(draft).toStrictEqual({});
   });
 
-  it("reads Auto on a new chat whose route is an Auto pick, and Follow routing says so", async () => {
+  it("reads Auto on a new chat whose route is an Auto pick, and Your routing says so", async () => {
     state.decisionReady = true;
     state.routeAutoPick = true;
     render(
@@ -560,11 +575,11 @@ describe("the picker against the chat's own session", () => {
     await waitFor(() => expect(modelLabel()).toBe("Auto"));
     fireEvent.click(trigger());
     await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
-    expect(document.querySelector("[data-follow-routing]")?.textContent).toContain("Auto pick");
-    // Follow routing already means Auto, so the separate Auto row is not offered.
+    expect(bar()?.textContent).toContain("Auto pick");
+    // Your routing already means Auto, so the separate Auto segment is not offered.
     expect(autoRow()).toBeNull();
     // Picking a model still takes the chat off Auto.
-    fireEvent.click(row(THINKER)!.querySelector<HTMLElement>("[data-picker-item]")!);
+    pick(THINKER);
     await waitFor(() => expect(modelLabel()).toBe(THINKER.name));
   });
 

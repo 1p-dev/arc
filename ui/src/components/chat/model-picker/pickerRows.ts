@@ -159,7 +159,7 @@ export function modelRowFacts(
   const title = tooSmall
     ? `Compaction needed: this thread is about ${formatContextWindow(effectiveTokens)} and ${name}'s window is ${formatContextWindow(m.contextWindow)}. Click to compact this thread.`
     : availability?.chip?.title ??
-      (isPinned ? "Un-pin: this chat follows routing again" : `Pin ${name} to this chat`);
+      (isPinned ? `${name} is pinned to this chat` : `Select ${name}, then press Use`);
   const top = topEffortLevel(m.effort);
   const ctx = formatContextWindow(m.contextWindow);
   const grade = m.capabilities?.agentic;

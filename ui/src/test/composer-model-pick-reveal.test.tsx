@@ -246,7 +246,7 @@ describe("a pick in the open picker, inside the real composer", () => {
     await act(async () => {
       fireEvent.click(trigger());
     });
-    await screen.findByRole("dialog", { name: "Model and effort" });
+    await screen.findByRole("dialog", { name: "Choose a model" });
 
     // Every value the wrapper's gate takes from here on, not only the last.
     const watch = new MutationObserver(() => {});
@@ -256,6 +256,7 @@ describe("a pick in the open picker, inside the real composer", () => {
       .querySelector<HTMLElement>(`[data-model-row="${ref(PICKED)}"]`)!
       .querySelector<HTMLButtonElement>("[data-picker-item]")!;
     fireEvent.click(pick);
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-model-use]")!);
 
     const changes = watch.takeRecords();
     watch.disconnect();

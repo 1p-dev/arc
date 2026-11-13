@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   resolveCalls: [] as Array<{ ref: unknown; servingProvider: unknown }>,
   /** Refs whose models.get has not answered yet. */
   unsettled: new Set<string>(),
+  /** The `models.purposes` answer the Auto choice reads. */
+  purposes: null as unknown,
 }));
 
 vi.mock("@/monitors/hooks", () => ({
@@ -37,6 +39,7 @@ vi.mock("@/monitors/hooks", () => ({
     return i < 0 ? [null, ref] : [ref.slice(0, i), ref.slice(i + 1)];
   },
 }));
+vi.mock("@/gateway/modelPurposesApi", () => ({ useModelPurposes: () => ({ purposes: mocks.purposes }) }));
 vi.mock("@/contexts/ChatModelContext", () => ({ useChatModelOptional: () => mocks.ctx }));
 const routingApi = vi.hoisted(() => ({ getTable: async () => ({}) }));
 vi.mock("@/gateway/routing", () => ({ useRoutingApi: () => routingApi }));
@@ -125,9 +128,11 @@ async function openPicker() {
   await act(async () => {
     fireEvent.click(trigger());
   });
-  const dialog = await screen.findByRole("dialog", { name: "Model and effort" });
+  const dialog = await screen.findByRole("dialog", { name: "Choose a model" });
   return dialog.querySelector<HTMLElement>("[data-model-picker-panel]")!;
 }
+const useButton = () => document.querySelector<HTMLButtonElement>("[data-model-use]")!;
+const segment = (name: string) => screen.getByRole("radio", { name });
 const row = (m: ModelChoice) => document.querySelector<HTMLElement>(`[data-model-row="${ref(m)}"]`)!;
 const pickButton = (m: ModelChoice) => row(m).querySelector<HTMLButtonElement>("[data-picker-item]")!;
 const ctx = () => mocks.ctx as ReturnType<typeof chatModel>;
@@ -143,6 +148,7 @@ beforeEach(() => {
   mocks.mobile = false;
   mocks.resolveCalls = [];
   mocks.unsettled = new Set();
+  mocks.purposes = null;
   mocks.ctx = chatModel();
   delete document.documentElement.dataset.sidebarChatControlsPreserved;
   delete document.documentElement.dataset.sidebarChatModelLabel;
@@ -353,37 +359,45 @@ describe("a narrow room shows the model alone (B63)", () => {
 });
 
 describe("the panel", () => {
-  it("offers Follow routing naming the routed model, ticked while the chat follows it", async () => {
+  it("offers Your routing in the bar, naming the routed model, chosen while the chat follows it", async () => {
     renderPicker();
     await openPicker();
-    const follow = document.querySelector<HTMLElement>("[data-follow-routing]")!;
-    expect(follow).toHaveTextContent(`Currently ${FLAGSHIP.name}, chosen by your routing`);
-    expect(follow).toHaveAttribute("aria-current", "true");
-    expect(follow.getAttribute("title")).toContain(`Currently ${ref(FLAGSHIP)}`);
-    // Design A: while the chat follows, Follow routing is the only current
-    // row. The routed model carries the default star alone, no fill or tick.
+    expect(segment("Your routing")).toHaveAttribute("aria-checked", "true");
+    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(
+      `Your routing chooses the model. It gives ${FLAGSHIP.name} now.`,
+    );
+    // Nothing to apply: the chat already follows it.
+    expect(useButton()).toBeDisabled();
+    // Design A: while the chat follows, no model row is current. The routed
+    // model carries the default star alone, no fill or tick.
     expect(within(row(FLAGSHIP)).getByLabelText("routing default")).toBeInTheDocument();
     expect(row(FLAGSHIP)).not.toHaveAttribute("data-selected");
     expect(pickButton(FLAGSHIP)).not.toHaveAttribute("aria-current");
     expect(within(row(FLAGSHIP)).queryByLabelText("in use")).toBeNull();
     expect(document.querySelectorAll("[data-model-row][data-selected]")).toHaveLength(0);
+    expect(document.querySelectorAll("[data-model-row][data-highlighted]")).toHaveLength(0);
   });
 
   it("names the agent's routed model, not the global default", async () => {
     mocks.ctx = chatModel({ routingModel: ref(MINI), effectiveModel: ref(MINI), defaultModel: ref(FLAGSHIP) });
     renderPicker();
     await openPicker();
-    expect(document.querySelector("[data-follow-routing]")).toHaveTextContent(`Currently ${MINI.name}`);
+    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`It gives ${MINI.name} now.`);
     // The default star marks what following gives, too.
     expect(within(row(MINI)).getByLabelText("routing default")).toBeInTheDocument();
     expect(within(row(FLAGSHIP)).queryByLabelText("routing default")).toBeNull();
   });
 
-  it("un-pins through Follow routing", async () => {
+  it("un-pins through Your routing and Use", async () => {
     mocks.ctx = chatModel({ activeModel: ref(MINI), effectiveModel: ref(MINI) });
     renderPicker();
     await openPicker();
-    fireEvent.click(document.querySelector("[data-follow-routing]")!);
+    expect(useButton()).toBeDisabled();
+    fireEvent.click(segment("Your routing"));
+    // Highlighted only, until Use.
+    expect(ctx().selectModel).not.toHaveBeenCalled();
+    expect(useButton()).toBeEnabled();
+    fireEvent.click(useButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(null, null);
   });
 
@@ -505,12 +519,47 @@ describe("search across providers", () => {
 });
 
 describe("picking a model", () => {
-  it("pins the row and keeps the panel open", async () => {
+  it("only highlights a row on a click, and Use pins it, keeping the modal open", async () => {
     renderPicker();
     await openPicker();
     fireEvent.click(pickButton(THINKER));
+    expect(ctx().selectModel).not.toHaveBeenCalled();
+    expect(row(THINKER)).toHaveAttribute("data-highlighted");
+    expect(segment("This model")).toHaveAttribute("aria-checked", "true");
+    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`${THINKER.name} answers every message in this chat.`);
+    expect(useButton()).toBeEnabled();
+    fireEvent.click(useButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(THINKER), null);
     expect(document.querySelector("[data-model-picker-panel]")).toBeTruthy();
+  });
+
+  it("applies a row at once with Enter or a double click", async () => {
+    renderPicker();
+    await openPicker();
+    fireEvent.keyDown(pickButton(THINKER), { key: "Enter" });
+    expect(ctx().selectModel).toHaveBeenCalledTimes(1);
+    expect(ctx().selectModel).toHaveBeenCalledWith(ref(THINKER), null);
+    fireEvent.doubleClick(pickButton(MINI));
+    expect(ctx().selectModel).toHaveBeenLastCalledWith(ref(MINI), null);
+  });
+
+  it("greys Use while the highlighted model is the chat's own, and un-greys it on another", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
+    renderPicker();
+    await openPicker();
+    expect(row(FLAGSHIP)).toHaveAttribute("data-highlighted");
+    expect(useButton()).toBeDisabled();
+    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`${FLAGSHIP.name} answers every message`);
+    fireEvent.click(pickButton(MINI));
+    expect(useButton()).toBeEnabled();
+    // The model in use keeps its tick while another is highlighted.
+    expect(within(row(FLAGSHIP)).getByLabelText("in use")).toBeInTheDocument();
+    expect(row(FLAGSHIP)).not.toHaveAttribute("data-highlighted");
+    // Back to the chat's own model: nothing to apply again.
+    fireEvent.click(pickButton(FLAGSHIP));
+    expect(useButton()).toBeDisabled();
+    fireEvent.keyDown(pickButton(FLAGSHIP), { key: "Enter" });
+    expect(ctx().selectModel).not.toHaveBeenCalled();
   });
 
   it("keeps a chosen effort when the new model has it (B53)", async () => {
@@ -520,6 +569,7 @@ describe("picking a model", () => {
     renderPicker();
     await openPicker();
     fireEvent.click(pickButton(other));
+    fireEvent.click(useButton());
     // One change: the model and the kept level together.
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(other), "high");
     expect(ctx().selectEffort).not.toHaveBeenCalled();
@@ -530,6 +580,7 @@ describe("picking a model", () => {
     const { unmount } = renderPicker();
     await openPicker();
     fireEvent.click(pickButton(MINI));
+    fireEvent.click(useButton());
     // null: MINI takes its own level, and the chosen one comes off the
     // request (the draft or the waiting change) instead of riding along.
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(MINI), null);
@@ -540,6 +591,7 @@ describe("picking a model", () => {
     renderPicker();
     await openPicker();
     fireEvent.click(pickButton(MINI));
+    fireEvent.click(useButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(MINI), null);
     expect(ctx().selectEffort).not.toHaveBeenCalled();
   });
@@ -549,6 +601,7 @@ describe("picking a model", () => {
     const { rerender } = renderPicker();
     await openPicker();
     fireEvent.click(pickButton(MINI));
+    fireEvent.click(useButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(MINI), null);
     // The context moves to the pick; models.get for it has not answered. (A
     // changed prop gets the re-render past the picker's memo.)
@@ -563,6 +616,8 @@ describe("picking a model", () => {
     expect(trigger()).toHaveAttribute("aria-busy", "false");
     expect(trigger().className).not.toContain("invisible");
     expect(document.querySelector("[data-effort-shape]")?.getAttribute("data-effort-shape")).toBe("switch");
+    // The chat's own choice moved, so the bar has nothing left to apply.
+    expect(useButton()).toBeDisabled();
   });
 
   it("shows the new model's level in the effort area before the gateway answers", () => {
@@ -573,29 +628,45 @@ describe("picking a model", () => {
     expect(trigger().querySelector("[data-composer-effort-label]")?.textContent).toBe("Auto");
   });
 
-  it("un-pins on re-picking the pinned row", async () => {
+  it("says what a click will do", async () => {
     mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
     renderPicker();
     await openPicker();
-    expect(pickButton(FLAGSHIP)).toHaveAttribute("title", "Un-pin: this chat follows routing again");
-    fireEvent.click(pickButton(FLAGSHIP));
-    expect(ctx().selectModel).toHaveBeenCalledWith(null, null);
+    expect(pickButton(THINKER)).toHaveAttribute("title", `Select ${THINKER.name}, then press Use`);
+    expect(pickButton(FLAGSHIP)).toHaveAttribute("title", `${FLAGSHIP.name} is pinned to this chat`);
   });
 
-  it("says what a click will do", async () => {
-    renderPicker();
-    await openPicker();
-    expect(pickButton(THINKER)).toHaveAttribute("title", `Pin ${THINKER.name} to this chat`);
-  });
-
-  it("retracts a queued change when the queued model is picked again", async () => {
+  it("retracts a queued change when the queued model is applied again", async () => {
     const cancelQueuedModelChange = vi.fn(() => true);
-    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP), cancelQueuedModelChange });
+    // Following routing, with a change to the routed model waiting: pinning
+    // that model is a new choice, and the context takes the waiting one back.
+    mocks.ctx = chatModel({ activeModel: null, cancelQueuedModelChange });
     renderPicker();
     await openPicker();
     fireEvent.click(pickButton(FLAGSHIP));
+    fireEvent.click(useButton());
     expect(cancelQueuedModelChange).toHaveBeenCalled();
     expect(ctx().selectModel).not.toHaveBeenCalled();
+  });
+});
+
+describe("the bar's choice of who picks (Your routing, Auto)", () => {
+  it("offers Auto on a new chat the decision model can answer, and applies it with Use", async () => {
+    mocks.ctx = chatModel({ isChatStarted: () => false, selectAuto: vi.fn() });
+    mocks.purposes = { purposes: { judgement: { providers: [{ usable: true, default: "a/b" }] } } };
+    renderPicker();
+    await openPicker();
+    fireEvent.click(segment("Auto"));
+    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent("Reads your first message");
+    expect(useButton()).toBeEnabled();
+    fireEvent.click(useButton());
+    expect((ctx() as unknown as { selectAuto: ReturnType<typeof vi.fn> }).selectAuto).toHaveBeenCalled();
+  });
+
+  it("does not offer Auto once the chat has started", async () => {
+    renderPicker();
+    await openPicker();
+    expect(screen.queryByRole("radio", { name: "Auto" })).toBeNull();
   });
 });
 
@@ -888,7 +959,10 @@ describe("keyboard", () => {
     fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
     expect(document.activeElement).toBe(focused);
 
+    // A click only highlights; Enter applies.
     fireEvent.click(focused);
+    expect(ctx().selectModel).not.toHaveBeenCalled();
+    fireEvent.keyDown(focused, { key: "Enter" });
     expect(ctx().selectModel).toHaveBeenCalled();
 
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
@@ -923,28 +997,47 @@ describe("keyboard", () => {
 });
 
 describe("on a phone", () => {
-  it("floats the same panel above the trigger (the mock under 700px): provider pills over the list, the effort area at the bottom", async () => {
+  it("opens the same panel as a full-height sheet: provider pills over the list, the effort area, then the sticky bar", async () => {
     mocks.mobile = true;
     renderPicker();
     act(() => trigger().focus());
     const panel = await openPicker();
     expect(panel).toHaveAttribute("data-model-picker-panel", "stacked");
-    // The floating popover 8px in from each edge, not a bottom sheet.
-    const dialog = screen.getByRole("dialog", { name: "Model and effort" });
-    expect(dialog.className).toContain("w-[calc(100vw-16px)]");
-    expect(dialog.querySelector("[data-popup-arrow]")).toBeTruthy();
+    // A sheet that fills the screen, not a popover floating above the trigger.
+    const dialog = screen.getByRole("dialog", { name: "Choose a model" });
+    expect(dialog.className).toContain("h-[100dvh]");
+    expect(dialog.className).toContain("w-full");
+    expect(dialog.querySelector("[data-popup-arrow]")).toBeNull();
     // The trigger keeps the mock's 28px; a finger gets an invisible reach.
     expect(trigger()).toHaveClass("h-7");
-    // A phone's keyboard would cover the panel: it opens on the panel, not
-    // in the search field.
+    // A phone's keyboard would cover the sheet: it opens on the sheet, not in
+    // the search field.
     expect(document.activeElement).toBe(dialog);
     const providers = within(panel).getByRole("group", { name: "Providers" });
     expect(providers.className).toContain("overflow-x-auto");
     expect(within(panel).getByText(FLAGSHIP.name, { selector: "[data-model-row] span" })).toBeInTheDocument();
+    // The bar is the panel's last child and keeps clear of the home indicator.
     const children = [...panel.children];
-    expect(children[children.length - 1]).toHaveAttribute("data-effort-shape");
+    const bar = children[children.length - 1];
+    expect(bar).toHaveAttribute("data-model-use-bar");
+    expect(bar.className).toContain("env(safe-area-inset-bottom)");
+    expect(bar.querySelector("[data-model-use]")).toBeTruthy();
+    expect(panel.querySelector("[data-effort-shape]")).toBeTruthy();
     // Account kinds are left off the pills on a phone.
     expect(within(providers).queryByText("API")).toBeNull();
+  });
+});
+
+describe("on a desktop", () => {
+  it("opens a big centred modal, with the bar stuck under the lists", async () => {
+    renderPicker();
+    const panel = await openPicker();
+    const dialog = screen.getByRole("dialog", { name: "Choose a model" });
+    expect(dialog.className).toContain("w-[min(980px,calc(100vw-48px))]");
+    expect(dialog.className).toContain("h-[min(760px,calc(100dvh-48px))]");
+    const children = [...panel.children];
+    expect(children[children.length - 1]).toHaveAttribute("data-model-use-bar");
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search all models" }));
   });
 });
 

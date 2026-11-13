@@ -72,9 +72,12 @@ export interface ModelEffortState {
   /** The level the chat would run at on another model (B53 keep rule). */
   levelOn: (ref: string, row: ModelChoice | undefined) => string | null;
   /**
-   * Pick a model, or null to follow routing. Keeps the operator's gestures:
+   * Pick a model, or null to follow routing (the picker's Use applies a
+   * highlighted choice; it never offers the pinned model again, since the
+   * bar's Use is grey for it, and "Your routing" is the way to un-pin).
+   * Keeps the operator's gestures:
    * picking the model a queued change already shows retracts the change,
-   * re-picking the pinned model un-pins it, and a level the chat chose rides
+   * and a level the chat chose rides
    * along when the new model has it, while a model without it takes its own
    * and the chosen level comes off the draft or the waiting change (B53).
    * `rowOf` finds a model's row in the caller's list; its name and effort
@@ -270,10 +273,6 @@ export function useModelEffortState(): ModelEffortState | null {
       // Clicking the model a queued change shows means "forget it", not
       // "queue a second change": retract the row and put the picker back.
       if (matchesModelRef(ref, effectiveModel) && cancelQueuedModelChange?.()) return "retracted";
-      // Re-clicking the pinned row un-pins it (operator ruling, shared with
-      // the full-screen picker): the only way back to following routing
-      // from the list itself.
-      if (ref === activeModel) return follow();
       switchTo(ref, ref);
       return "pinned";
     },
