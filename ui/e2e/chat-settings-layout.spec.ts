@@ -48,7 +48,9 @@ async function openModal(page: Page, query: Record<string, string> = {}): Promis
   await expect(dialog.getByRole("heading", { name: "When to compact" })).toBeVisible({ timeout: 60_000 });
   await expect(dialog.locator("[data-past-compaction]").first()).toBeAttached();
   // Opened from the address, focus lands on the open tab with no press before it, which the browser shows with the
-  // keyboard ring; a person opens it with a press, so the shots press the open tab, as that leaves it.
+  // keyboard ring; a person opens it with a press, which leaves none, so the shots press the title (focus leaves the
+  // tab) and then the open tab, as a pointer does.
+  await dialog.locator("h2").first().click();
   await dialog.locator("[role=tab][aria-selected=true]").click();
   // The entrance has finished: the box no longer moves between two frames.
   await expect

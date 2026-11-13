@@ -60,7 +60,9 @@ async function openModal(context, query) {
   await dialogOf(page).getByRole("heading", { name: /Past compactions/ }).waitFor({ timeout: 30_000 });
   await sleep(500);
   // Opened from the address, focus lands on the open tab with no press before it, which a browser shows with the
-  // keyboard ring. A person opens it with a press (the gear, a tap): press the open tab, as that leaves it.
+  // keyboard ring. A person opens it with a press (the gear, a tap), which leaves no ring: press the title, which
+  // takes focus off the tab, then the open tab, as a pointer does.
+  await dialogOf(page).locator("h2").first().click();
   await dialogOf(page).locator("[role=tab][aria-selected=true]").click();
   await sleep(150);
   return page;
