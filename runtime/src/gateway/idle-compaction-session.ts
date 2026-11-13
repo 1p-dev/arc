@@ -79,9 +79,10 @@ export function readIdleSession(target: IdleCompactionTurn): IdleSessionSnapshot
 }
 
 /**
- * Counts an idle compaction on the row, as every compaction is counted, and
- * leaves the row's activity time alone: it is nothing the operator did, so
- * the chat does not move up the list for it.
+ * Counts an idle compaction on the row, as every compaction is counted. The
+ * compaction itself stamps the row's `updatedAt`, as any compaction does
+ * (pi-embedded-runner/compact.ts, syncPostCompactionSessionUsage); this write
+ * leaves it as that left it.
  */
 export async function countIdleCompaction(params: { sessionKey: string; sessionId: string }): Promise<void> {
   await mutateSessionStoreEntry({

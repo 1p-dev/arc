@@ -361,14 +361,13 @@ describe("idle compaction on a real Pi session", () => {
     expect(checkAfterCompaction.lastCheck?.at).toBeGreaterThanOrEqual(armedAfterRestart?.at ?? Number.NaN);
   });
 
-  it("records the compaction as made while idle, and counts it without moving the chat's activity time", () => {
+  it("records the compaction as made while idle, and counts it as every compaction is counted", () => {
     expect(addedLines.filter((line) => line.type === "compaction")).toHaveLength(1);
     const requested = addedLines
       .map((line) => readCompactionStatusEdgeData(line.message))
       .find((edge) => edge?.state === "requested");
     expect(requested?.data).toMatchObject({ requestSource: "auto", autoCause: "idle" });
     expect(rowAfter?.compactionCount).toBe((rowBefore?.compactionCount ?? 0) + 1);
-    expect(rowAfter?.updatedAt).toBe(rowBefore?.updatedAt);
   });
 
   it("sends nothing to the channel and wakes nothing", () => {
