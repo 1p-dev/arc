@@ -33,6 +33,7 @@ import {
   formatWeekday,
   suggestNextTime,
   PRESETS,
+  announceNeedsChannel,
   validateForm,
   hasErrors,
   formToCreatePayload,
@@ -146,6 +147,9 @@ export default function CronJobForm({
   const [showPresets, setShowPresets] = useState(true);
   const [showModelPicker, setShowModelPicker] = useState(false);
   const [activeTab, setActiveTab] = useState<"details" | "projects">("details");
+  // A template that announces with no channel was picked: the channel field is asked for, focused, until a channel is typed.
+  const [askForChannel, setAskForChannel] = useState(false);
+  const channelRef = useRef<HTMLInputElement>(null);
   const { models, providers } = useConnectedModels();
 
   const isEdit = !!editingJob;
@@ -165,6 +169,7 @@ export default function CronJobForm({
         setShowPresets(true);
       }
       setErrors({});
+      setAskForChannel(false);
     }
   }, [open, editingJob, cloneSource, initialTab]);
 
@@ -186,10 +191,18 @@ export default function CronJobForm({
   }, [form.sessionTargetKind]);
 
   const applyPreset = (preset: CronPreset) => {
-    setForm({ ...DEFAULT_FORM, ...preset.form });
+    const next = { ...DEFAULT_FORM, ...preset.form };
+    setForm(next);
     setShowPresets(false);
     setErrors({});
+    // A template that announces carries no channel, and saving it without one is refused: ask for the channel now.
+    setAskForChannel(announceNeedsChannel(next));
   };
+
+  // Once the form shows the channel field, it is focused so the person can answer at once.
+  useEffect(() => {
+    if (askForChannel) channelRef.current?.focus();
+  }, [askForChannel]);
 
   const handleSubmit = async () => {
     const fieldErrors = validateForm(form);
@@ -202,6 +215,8 @@ export default function CronJobForm({
 
   // Announce delivery needs an agent turn (which every non-main target runs).
   const canAnnounce = form.sessionTargetKind !== "main" && form.payloadKind === "agentTurn";
+  // The prompt beside the channel field: only while a template that announces is waiting for its channel.
+  const channelPrompt = askForChannel && announceNeedsChannel(form);
 
   return (
     <>
@@ -716,10 +731,20 @@ export default function CronJobForm({
                     <Label htmlFor="delivery-channel">Channel (optional)</Label>
                     <Input
                       id="delivery-channel"
+                      ref={channelRef}
                       value={form.deliveryChannel}
-                      onChange={(e) => patch({ deliveryChannel: e.target.value })}
+                      onChange={(e) => {
+                        setAskForChannel(false);
+                        patch({ deliveryChannel: e.target.value });
+                      }}
                       placeholder="e.g. slack, telegram"
+                      aria-describedby={channelPrompt ? "delivery-channel-prompt" : undefined}
                     />
+                    {channelPrompt && (
+                      <p id="delivery-channel-prompt" className="text-xs text-muted-foreground">
+                        Choose where to send it.
+                      </p>
+                    )}
                     <Label htmlFor="delivery-announce-to">To (optional)</Label>
                     <Input
                       id="delivery-announce-to"
