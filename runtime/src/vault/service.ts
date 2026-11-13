@@ -9,12 +9,14 @@ import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
 import { isUserPromptCapturedVaultItem } from "./provenance.js";
 import type { VaultItemReference } from "./references.js";
+import { matchesVaultSearchPattern, normalizeVaultSearchPattern } from "./search-pattern.js";
 import {
   buildVaultMetadataSearchIndex,
   normalizeVaultSearchText,
   rankVaultMetadataSearch,
   type VaultMetadataSearchIndex,
   type VaultSearchMatchField,
+  type VaultSearchMatchMode,
 } from "./search-ranking.js";
 import { VaultStore, type VaultItemImport, type VaultItemImportResult } from "./store.js";
 import type {
@@ -151,6 +153,10 @@ export interface VaultSearchResult {
 
 export interface VaultSearchInput {
   query?: string;
+  /** How the query's words must match one item (search-ranking.ts). Default `all`. */
+  match?: VaultSearchMatchMode;
+  /** A glob over the item's names (search-pattern.ts); an item must match it as well as the query. */
+  pattern?: string;
   kind?: VaultItemKind;
   tags?: string[];
   limit?: number;
@@ -364,6 +370,8 @@ function vaultSearchKey(input: VaultSearchInput): string {
     normalizeVaultSearchText(input.query ?? ""),
     input.kind ?? "",
     [...(input.tags ?? [])].map(normalizeVaultSearchText).toSorted(),
+    input.match ?? "all",
+    normalizeVaultSearchText(input.pattern ?? ""),
   ]);
 }
 
@@ -1606,6 +1614,7 @@ export class VaultService {
     this.#requireAgentSurface(context);
     await this.#ensureInitialized();
     const query = normalizeVaultSearchText(input.query ?? ""); // secret-scan-ok
+    const pattern = normalizeVaultSearchPattern(input.pattern);
     const requiredTags = (input.tags ?? []).map(normalizedText);
     const limit = Math.max(1, Math.min(Math.trunc(input.limit ?? DEFAULT_SEARCH_LIMIT), MAX_SEARCH_LIMIT));
     const matches: RankedVaultSearchResult[] = [];
@@ -1627,7 +1636,10 @@ export class VaultService {
       if (requiredTags.some((tag) => !itemTags.has(tag))) {
         continue;
       }
-      const match = query ? rankVaultMetadataSearch(indexed.searchIndex, query) : undefined;
+      if (pattern && !matchesVaultSearchPattern(indexed.item.metadata, pattern)) {
+        continue;
+      }
+      const match = query ? rankVaultMetadataSearch(indexed.searchIndex, query, input.match) : undefined;
       if (match === null) {
         continue;
       }

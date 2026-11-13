@@ -54,5 +54,17 @@ describe("vault metadata search ranking", () => {
   it("does not surface unrelated candidates", () => {
     const index = buildVaultMetadataSearchIndex(metadata());
     expect(rankVaultMetadataSearch(index, "stripe billing")).toBeNull();
+    expect(rankVaultMetadataSearch(index, "stripe billing", "any")).toBeNull();
+  });
+
+  it("matches any word in any mode, ranking an item that matches more words higher", () => {
+    const index = buildVaultMetadataSearchIndex(metadata());
+    expect(rankVaultMetadataSearch(index, "brave elevenlabs xai")).toBeNull();
+    const one = rankVaultMetadataSearch(index, "brave elevenlabs xai", "any");
+    expect(one).toMatchObject({ fields: ["provider"] });
+    const two = rankVaultMetadataSearch(index, "brave elevenlabs voice", "any");
+    expect(two?.score).toBeGreaterThan(one?.score ?? Number.POSITIVE_INFINITY);
+    // A word that is part of a name matches as a substring, in any case.
+    expect(rankVaultMetadataSearch(index, "ELEVEN", "any")).not.toBeNull();
   });
 });
