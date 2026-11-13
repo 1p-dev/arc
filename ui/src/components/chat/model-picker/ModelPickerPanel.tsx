@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Check, Plus, Search, X } from "lucide-react";
 import { DialogClose, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -255,16 +255,22 @@ export function ModelPickerPanel({
     const [provider, id] = splitModelRef(ref);
     return displayModelName({ id: id ?? ref, provider: provider ?? undefined });
   };
-  const barDescription =
-    draft.kind === "model"
-      ? `${nameOfRef(draft.ref)} answers every message in this chat.`
-      : draft.kind === "auto"
-        ? "Reads your first message, then picks the model and effort."
-        : routeIsAutoPick
-          ? "Your routing is an Auto pick: it chooses from your first message."
-          : routingLabel
-            ? `Your routing chooses the model. It gives ${routingLabel} now.`
-            : "Your routing chooses the model. It has not answered yet.";
+  const barDescription: ReactNode =
+    draft.kind === "model" ? (
+      <>
+        <b className="font-semibold">{nameOfRef(draft.ref)}</b> answers every message in this chat.
+      </>
+    ) : draft.kind === "auto" ? (
+      "Reads your first message, then picks the model and effort."
+    ) : routeIsAutoPick ? (
+      "Your routing is an Auto pick: it chooses from your first message."
+    ) : routingLabel ? (
+      <>
+        Your routing chooses the model. It gives <b className="font-semibold">{routingLabel}</b> now.
+      </>
+    ) : (
+      "Your routing chooses the model. It has not answered yet."
+    );
   const onBarChoose = (kind: PickerChoice["kind"]) => {
     if (kind === "model") {
       const ref =
@@ -495,7 +501,7 @@ export function ModelPickerPanel({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onSearchKeyDown}
-        placeholder="Search all models"
+        placeholder="Choose a model or search"
         aria-label="Search all models"
         // Positioned, so it paints over the touch reach and a tap still
         // places the caret.
@@ -535,14 +541,16 @@ export function ModelPickerPanel({
     </Link>
   ) : null;
 
+  // No title: the search field's placeholder says what the modal is for, and
+  // the dialog is named by the picker (aria-label on the content, with a
+  // title for Radix to find, out of sight).
   const header = (
-    <div className="flex shrink-0 items-center gap-2 px-4 pb-1 pt-4">
-      <DialogTitle className="min-w-0 flex-1 truncate text-base font-semibold leading-6 tracking-normal">
-        Choose a model
-      </DialogTitle>
+    <div className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-4">
+      <DialogTitle className="sr-only">Choose a model</DialogTitle>
       <DialogDescription className="sr-only">
         Highlight a model, then press Use to switch this chat to it.
       </DialogDescription>
+      {search}
       <DialogClose
         aria-label="Close"
         className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
@@ -623,12 +631,11 @@ export function ModelPickerPanel({
       className="flex min-h-0 w-full flex-1 flex-col leading-[1.45]"
     >
       {header}
+      <div aria-hidden className="mx-4 mb-1 h-px shrink-0 bg-input" />
       {/* Everything above the bar scrolls as one if the room runs out (a phone
           with its keyboard up); the lists take what is left. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3">
         {warn}
-        <div className="flex items-center gap-2 px-1 pb-1.5 pt-1">{search}</div>
-        <div aria-hidden className="mx-1.5 mb-1 mt-0.5 h-px shrink-0 bg-input" />
         {lists}
         {effortArea}
       </div>

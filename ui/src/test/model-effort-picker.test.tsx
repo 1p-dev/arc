@@ -1034,10 +1034,42 @@ describe("on a desktop", () => {
     const panel = await openPicker();
     const dialog = screen.getByRole("dialog", { name: "Choose a model" });
     expect(dialog.className).toContain("w-[min(980px,calc(100vw-48px))]");
-    expect(dialog.className).toContain("h-[min(760px,calc(100dvh-48px))]");
+    expect(dialog.className).toContain("h-[min(800px,calc(100dvh-48px))]");
     const children = [...panel.children];
     expect(children[children.length - 1]).toHaveAttribute("data-model-use-bar");
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search all models" }));
+  });
+
+  it("has no title: the search field's placeholder says what it is for, and the dialog is still named", async () => {
+    renderPicker();
+    await openPicker();
+    expect(screen.getByRole("textbox", { name: "Search all models" })).toHaveAttribute("placeholder", "Choose a model or search");
+    const dialog = screen.getByRole("dialog", { name: "Choose a model" });
+    expect(dialog).toHaveAttribute("aria-label", "Choose a model");
+    // The title Radix looks for is out of sight; the close button stays.
+    expect(within(dialog).getByText("Choose a model")).toHaveClass("sr-only");
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("puts Use level with the segments on one row, 34px as the track is, and the line under both", async () => {
+    renderPicker();
+    await openPicker();
+    const bar = document.querySelector<HTMLElement>("[data-model-use-bar]")!;
+    const use = applyButton();
+    expect(use.className).toContain("sm:h-[34px]");
+    expect(use.className).toContain("sm:row-start-1");
+    expect(use.className).toContain("sm:col-start-2");
+    // The segmented track is 34px (segmented-track.ts), so the two match.
+    expect(bar.querySelector("[role=group][aria-label]")?.className).toContain("h-[34px]");
+    const line = bar.querySelector<HTMLElement>("p[id]")!;
+    expect(line.className).toContain("sm:row-start-2");
+    expect(line).toHaveTextContent("Your routing chooses the model.");
+    // The model's name is set in bold, and a choice the chat already has says so.
+    expect(within(line).getByText(FLAGSHIP.name).tagName).toBe("B");
+    expect(within(line).getByText("In use")).toBeInTheDocument();
+    fireEvent.click(pickButton(THINKER));
+    expect(within(bar.querySelector<HTMLElement>("p[id]")!).queryByText("In use")).toBeNull();
+    expect(within(bar.querySelector<HTMLElement>("p[id]")!).getByText(THINKER.name).tagName).toBe("B");
   });
 });
 

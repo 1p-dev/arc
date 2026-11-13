@@ -47,6 +47,13 @@ async function session(label, size, theme, mobile) {
   await sleep(700);
   await shoot(page, `${label}-1-open-use-grey`);
   const use = page.locator("[data-model-use]");
+  // Five rows in one provider: the list must not show a scrollbar at its default height.
+  await page.locator('[data-provider="anthropic"]').click();
+  await sleep(300);
+  const list = page.locator('[role="group"][aria-label$=" models"]');
+  const sizes = await list.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, rows: el.querySelectorAll("[data-model-row]").length }));
+  console.log(`${label}: list ${JSON.stringify(sizes)} scrolls = ${sizes.scrollHeight > sizes.clientHeight + 1}`);
+  await shoot(page, `${label}-1b-five-rows`);
   console.log(`${label}: Use disabled on open = ${await use.isDisabled()}`);
   await page.locator('[data-model-row="anthropic/claude-sonnet-5"] [data-picker-item]').scrollIntoViewIfNeeded().catch(() => {});
   // The Anthropic provider first, then a row in it.
@@ -68,8 +75,8 @@ async function session(label, size, theme, mobile) {
 
 await session("desktop-light", { width: 1280, height: 860 }, "light", false);
 await session("desktop-dark", { width: 1280, height: 860 }, "dark", false);
+await session("desktop-short-light", { width: 1280, height: 800 }, "light", false);
 await session("mobile-light", { width: 390, height: 844 }, "light", true);
-await session("mobile-dark", { width: 390, height: 844 }, "dark", true);
 await browser.close();
 writeFileSync(path.join(out, "result.json"), JSON.stringify({ at: new Date().toISOString(), errors }, null, 2));
 console.log(`console errors: ${errors.length}`);

@@ -116,8 +116,9 @@ function ModelEffortPickerImpl({
         <DialogContent
           ref={contentRef}
           showCloseButton={false}
+          aria-label="Choose a model"
           // A big modal: a sheet that fills the screen on a phone and in the
-          // Sidekick panel, and on a desktop a window of up to 980 by 760px
+          // Sidekick panel, and on a desktop a window of up to 980 by 800px
           // that never touches the screen's edge. The panel inside owns the
           // title, the search, the lists and the sticky bar.
           className={cn(
@@ -129,7 +130,7 @@ function ModelEffortPickerImpl({
                   "data-[state=open]:!slide-in-from-left-0 data-[state=open]:!slide-in-from-top-0 data-[state=open]:!slide-in-from-bottom-8 data-[state=open]:!zoom-in-100",
                   "data-[state=closed]:!slide-out-to-left-0 data-[state=closed]:!slide-out-to-top-0 data-[state=closed]:!slide-out-to-bottom-8 data-[state=closed]:!zoom-out-100",
                 ]
-              : "h-[min(760px,calc(100dvh-48px))] w-[min(980px,calc(100vw-48px))] max-w-none rounded-[24px]",
+              : "h-[min(800px,calc(100dvh-48px))] w-[min(980px,calc(100vw-48px))] max-w-none rounded-[24px]",
           )}
           onOpenAutoFocus={(e) => {
             e.preventDefault();

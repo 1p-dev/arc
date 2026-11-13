@@ -29,7 +29,9 @@ function row(provider: string, id: string, name: string, extra: Record<string, u
 export const MODELS = [
   row("anthropic", "claude-opus-5", "Claude Opus 5", { tagline: "The most capable model for long, careful work", recommended: true }),
   row("anthropic", "claude-sonnet-5", "Claude Sonnet 5", { tagline: "Fast and strong for everyday agent work", releasedAt: "2026-08-01" }),
+  row("anthropic", "claude-fable-5-2", "Claude Fable 5.2", { tagline: "Top-tier Claude for demanding reasoning and long-horizon agentic work", releasedAt: "2026-09-10" }),
   row("anthropic", "claude-haiku-5", "Claude Haiku 5", { tagline: "The quick, light tier", releasedAt: "2026-07-01", effort: EFFORT_SWITCH }),
+  row("anthropic", "claude-opus-5-5", "Claude Opus 5.5", { tagline: "Claude Opus for long-running agentic coding and knowledge work", releasedAt: "2026-06-10" }),
   row("openai-codex", "gpt-6-sol", "GPT-6 Sol", { tagline: "OpenAI's flagship, on your ChatGPT plan", recommended: true }),
   row("openai-codex", "gpt-6-mini", "GPT-6 Mini", { tagline: "Cheaper and quicker", effort: EFFORT_SWITCH, releasedAt: "2026-08-10" }),
   row("ollama", "nemotron-3-super", "Nemotron 3 Super", { tagline: "Runs on your own server", contextWindow: 262_144, capabilities: { agentic: "limited" }, effort: EFFORT_SWITCH, releasedAt: "2026-06-01" }),
