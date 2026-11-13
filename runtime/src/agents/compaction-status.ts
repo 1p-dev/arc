@@ -318,7 +318,17 @@ type CompactionStatusParams = {
   loadedTools?: readonly string[];
 };
 
+const NEEDLESS_SKIP_REASONS: ReadonlySet<string> = new Set(["no real conversation messages", "no_real_history"]);
+
+/** A skip that means nothing needed compacting, as against one that could not reduce the thread. */
+export function isNeedlessCompactionSkip(reason: string | undefined): boolean {
+  return reason === undefined || NEEDLESS_SKIP_REASONS.has(reason);
+}
+
 function skippedCompactionStatusText(reason?: string): string {
+  if (isNeedlessCompactionSkip(reason)) {
+    return "Conversation compaction was not needed.";
+  }
   switch (reason) {
     case "base_prompt_exceeds_model_window":
       return "Conversation cannot be compacted enough for this model: the fixed part of the prompt (instructions and tools) is already larger than its context window. Start a new chat or pick a model with a bigger window.";
@@ -329,10 +339,6 @@ function skippedCompactionStatusText(reason?: string): string {
       return "Conversation compaction could not run: the most recent message and its replies are too large to keep whole for this model. Start a new chat, or remove the large attachment or pasted text from the last message.";
     case "keep_recent_consumed_history":
       return "Conversation compaction could not reduce the thread any further.";
-    case "no real conversation messages":
-    case "no_real_history":
-    case undefined:
-      return "Conversation compaction was not needed.";
     default:
       return "Conversation compaction did not reduce the thread.";
   }

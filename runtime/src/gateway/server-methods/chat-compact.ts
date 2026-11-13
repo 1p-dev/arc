@@ -28,7 +28,9 @@ import type { GatewayRequestHandlers } from "./types.js";
  * that only compacts makes the cache-reusing call; with one under way, the
  * request joins it. It answers as soon as the request is placed, with what
  * became of it or `started` and the episode, since a compaction can take
- * minutes; the chat shows the episode from its entries.
+ * minutes; the chat shows the episode from its entries, and hears its end,
+ * with the outcome, as `chat.compaction.end` for the same episode
+ * (agents/compaction-activity.ts).
  *
  * It replaced `sessions.compact`, which cut the transcript file to a number of
  * lines and made no summary.
@@ -103,7 +105,8 @@ export const chatCompactHandlers: GatewayRequestHandlers = {
     const { cfg, storePath, entry, canonicalKey, legacyKey } = loadSessionEntry(requestedKey);
     const sessionId = entry?.sessionId;
     if (!entry || !sessionId) {
-      respond(true, { ok: true, key: canonicalKey, status: "not_compacted", reason: "no_session" });
+      // Nothing to compact, and no episode: a quiet answer, not a failure.
+      respond(true, { ok: true, key: canonicalKey, status: "not_compacted", reason: "no_session", benign: true });
       return;
     }
     const agentId = resolveSessionStoreAgentId(cfg, canonicalKey);

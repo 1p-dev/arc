@@ -4,7 +4,12 @@ import { resolveGenericPluginHookRunner } from "../engram/runtime-policy.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
-import { appendCompactionStatusToLiveSession, type CompactionStatusState } from "./compaction-status.js";
+import { closeCompactionActivity, compactionEdgeOutcome, openCompactionActivity } from "./compaction-activity.js";
+import {
+  appendCompactionStatusToLiveSession,
+  type CompactionStatusState,
+  isOpenCompactionStatusState,
+} from "./compaction-status.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 import { makeZeroUsageSnapshot } from "./usage.js";
 
@@ -26,6 +31,16 @@ function appendDurableCompactionStatus(params: {
     runId: params.ctx.params.runId,
     ...(params.trigger ? { trigger: params.trigger } : {}),
   });
+  // Pi's own compaction does not pass the compaction service, so it announces
+  // its episode to the chat here, after the entry, as the service does.
+  if (isOpenCompactionStatusState(params.state)) {
+    openCompactionActivity({ sessionKey: params.ctx.params.sessionKey, episodeId: params.operationId });
+  } else {
+    closeCompactionActivity({
+      sessionKey: params.ctx.params.sessionKey,
+      outcome: compactionEdgeOutcome(params.state),
+    });
+  }
   if (!result.ok) {
     params.ctx.log.warn(`compaction status entry not written: ${result.error ?? "unknown error"}`);
   } else if (result.error) {

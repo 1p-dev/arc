@@ -9,6 +9,7 @@ import {
   type CompactorFallbackResult,
   type SessionCompactionDeps,
 } from "../../compaction-request.js";
+import type { CompactionRequestSource } from "../../compaction-status.js";
 import { compactEmbeddedPiSession, type CompactEmbeddedPiSessionParams } from "../compact.js";
 
 /**
@@ -24,6 +25,10 @@ import { compactEmbeddedPiSession, type CompactEmbeddedPiSessionParams } from ".
  * from its cache. A message sent meanwhile waits on the lane, as it does for
  * any run that only compacts. When that run makes no compaction, the separate
  * compactor makes one, as the turn's own compaction did before it moved here.
+ *
+ * The same queue takes a compaction the operator or the agent asked for while
+ * the turn ran, when the turn ended or aborted before it could serve it at a
+ * seam: the request keeps its source, so a press is never lost.
  */
 
 const log = createSubsystemLogger("compaction/end-of-turn");
@@ -34,6 +39,8 @@ export type EndOfTurnCompactionParams = {
   sessionId: string;
   /** The model and account the turn's last reply came from, whose cache holds its request. */
   route: CompactionRoute;
+  /** Who asked, for a compaction the turn did not serve; omitted, the session's trigger asked. */
+  askedBy?: Exclude<CompactionRequestSource, "auto">;
   /** The separate compactor for this session, as the turn would have called it. */
   compactor: Omit<CompactEmbeddedPiSessionParams, "operationId" | "requestSource" | "autoCause">;
 };
@@ -74,13 +81,11 @@ export function queueEndOfTurnCompaction(
   params: EndOfTurnCompactionParams,
   deps: EndOfTurnCompactionDeps = liveDeps,
 ): Promise<void> {
+  const origin = params.askedBy
+    ? { requestSource: params.askedBy }
+    : { requestSource: "auto" as const, autoCause: "trigger" as const };
   const fallback = async (episodeId: string): Promise<CompactorFallbackResult> => {
-    const result = await deps.compact({
-      ...params.compactor,
-      operationId: episodeId,
-      requestSource: "auto",
-      autoCause: "trigger",
-    });
+    const result = await deps.compact({ ...params.compactor, operationId: episodeId, ...origin });
     return {
       ok: result.ok,
       compacted: result.ok && result.compacted,
@@ -101,7 +106,7 @@ export function queueEndOfTurnCompaction(
     offerToRunningTurn: () => ({ accepted: false, reason: "no_live_run" }),
   };
   log.info(
-    `evt=compaction_end_of_turn_queued session=${params.sessionKey} ` +
+    `evt=compaction_end_of_turn_queued session=${params.sessionKey} source=${origin.requestSource} ` +
       `route=${params.route.provider}/${params.route.model}`,
   );
   return deps
@@ -109,8 +114,8 @@ export function queueEndOfTurnCompaction(
       {
         sessionKey: params.sessionKey,
         sessionId: params.sessionId,
-        source: "auto",
-        autoCause: "trigger",
+        source: origin.requestSource,
+        ...("autoCause" in origin ? { autoCause: origin.autoCause } : {}),
         route: params.route,
       },
       sessionDeps,

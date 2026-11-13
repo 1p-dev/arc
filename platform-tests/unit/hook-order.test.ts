@@ -99,7 +99,9 @@ describe("typed hook order per event, from the plugin graph", () => {
     expect(owners(registrations, "session_start")).toEqual(["session-index"]);
     expect(owners(registrations, "session_end")).toEqual(["session-index"]);
     expect(owners(registrations, "subagent_spawned")).toEqual(["session-index"]);
-    expect(owners(registrations, "before_compaction")).toEqual(["session-index"]);
+    // The chat's compaction start is the compaction service's now
+    // (runtime/src/agents/compaction-activity.ts), so no installer takes before_compaction.
+    expect(owners(registrations, "before_compaction")).toEqual([]);
     expect(owners(registrations, "after_compaction")).toEqual(["session-index"]);
     expect(owners(registrations, "agent_end")).toEqual(["passthrough"]);
   });
@@ -110,7 +112,6 @@ describe("typed hook order per event, from the plugin graph", () => {
       "after_tool_call",
       "agent:bootstrap",
       "agent_end",
-      "before_compaction",
       "before_message_write",
       "before_model_resolve",
       "before_prompt_build",

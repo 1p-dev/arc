@@ -5,14 +5,22 @@ import type { AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { generateSecureToken } from "../infra/secure-random.js";
 import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
 import {
+  closeCompactionActivity,
+  type CompactionActivityOutcome,
+  compactionEdgeOutcome,
+  openCompactionActivity,
+} from "./compaction-activity.js";
+import {
   appendCompactionStatusToLiveSession,
   appendCompactionStatusToTranscript,
+  type CompactionAutoCause,
+  type CompactionRequestFacts,
+  type CompactionRequestSource,
+  type CompactionStatusCompletedDiagnostics,
+  type CompactionStatusState,
   emitCompactionActivity,
   isOpenCompactionStatusState,
   readCompactionStatusEdgesFromTranscriptTail,
-  type CompactionRequestFacts,
-  type CompactionStatusCompletedDiagnostics,
-  type CompactionStatusState,
 } from "./compaction-status.js";
 
 /**
@@ -92,7 +100,12 @@ export type CompactionRequestRecord = {
  * call drops an earlier compaction's entry from the request, and the request
  * no longer matches what the provider holds in its cache.
  */
-export function latchCompactionRequest(params: { sessionKey: string; now?: number }): CompactionRequestRecord {
+export function latchCompactionRequest(params: {
+  sessionKey: string;
+  now?: number;
+  /** Who asked, and why the runtime did, for the episode's announced start. */
+  origin?: { requestSource: CompactionRequestSource; autoCause?: CompactionAutoCause };
+}): CompactionRequestRecord {
   const now = params.now ?? Date.now();
   const inFlightEpisodeId = readCompactingEpisodeId(params.sessionKey, now);
   const decision = decideCompactionRequest({
@@ -104,12 +117,25 @@ export function latchCompactionRequest(params: { sessionKey: string; now?: numbe
     return { episodeId: decision.episodeId ?? "", started: false };
   }
   markSessionCompacting(params.sessionKey, true, now, decision.episodeId);
+  // The chat hears of it now, not when the call that may take minutes has
+  // stored its summary; the request that latched it announces its end.
+  openCompactionActivity({
+    sessionKey: params.sessionKey,
+    episodeId: decision.episodeId,
+    heldByRequest: true,
+    ...params.origin,
+  });
   return { episodeId: decision.episodeId, started: true };
 }
 
-/** Release the latch. Always in a `finally`; see session-activity's contract. */
-export function releaseCompactionRequest(sessionKey: string): void {
+/**
+ * Release the latch and announce the episode's end with its outcome. Always in
+ * a `finally`; see session-activity's contract. Without an outcome the request
+ * ended by throwing.
+ */
+export function releaseCompactionRequest(sessionKey: string, outcome?: CompactionActivityOutcome): void {
   markSessionCompacting(sessionKey, false);
+  closeCompactionActivity({ sessionKey, outcome: outcome ?? { completed: false, reason: "failed" }, byRequest: true });
 }
 
 // --------------------------------------------------------------- edges ----
@@ -192,6 +218,22 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
     markSessionCompacting(params.sessionKey, true, Date.now(), params.operationId);
   } else if (!isOpenCompactionStatusState(params.state)) {
     markSessionCompacting(params.sessionKey, false);
+  }
+  // Announced to the chat after the durable entry, so a client that reads the
+  // transcript on the signal finds it: the first open edge starts an episode
+  // nothing has announced, and the first terminal edge ends one no request holds.
+  if (isOpenCompactionStatusState(params.state)) {
+    openCompactionActivity({
+      sessionKey: params.sessionKey,
+      episodeId: params.operationId,
+      ...(params.request ? { requestSource: params.request.requestSource } : {}),
+      ...(params.request?.autoCause ? { autoCause: params.request.autoCause } : {}),
+    });
+  } else {
+    closeCompactionActivity({
+      sessionKey: params.sessionKey,
+      outcome: compactionEdgeOutcome(params.state, params.reason),
+    });
   }
   // The window just lost the skill bodies and note spans a hydrated search
   // inlined, and the compaction count only moves when the run ends: clear the

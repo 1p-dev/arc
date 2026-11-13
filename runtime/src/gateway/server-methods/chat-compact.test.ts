@@ -74,6 +74,7 @@ describe("chat.compact", () => {
       key: SESSION_KEY,
       status: "not_compacted",
       reason: "no_session",
+      benign: true,
     });
     expect(requestSessionCompaction).not.toHaveBeenCalled();
   });

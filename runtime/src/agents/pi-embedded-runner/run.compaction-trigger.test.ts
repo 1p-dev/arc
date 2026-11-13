@@ -197,3 +197,76 @@ describe("the session's trigger in a run", () => {
     expect(queueEndOfTurnCompaction).not.toHaveBeenCalled();
   });
 });
+
+describe("a compaction asked of a running turn is never lost", () => {
+  const askedRequest = (cause: "user_requested" | "agent_requested"): PlayerOneCompactionRequest => ({
+    ...triggerRequest,
+    cause,
+  });
+
+  beforeAll(async () => {
+    ({ runEmbeddedPiAgent } = await loadRunOverflowCompactionHarness());
+  });
+
+  beforeEach(() => {
+    mockedRunEmbeddedAttempt.mockReset();
+    mockedCompactDirect.mockReset();
+    mockedContextEngine.info.ownsCompaction = false;
+    queueEndOfTurnCompaction.mockClear();
+  });
+
+  it.each([
+    ["the operator's", "user_requested", "user"],
+    ["the agent's", "agent_requested", "agent"],
+  ] as const)("queues %s after a turn that aborted before serving it, as theirs", async (_who, cause, askedBy) => {
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(
+      makeAttemptResult({ aborted: true, assistantTexts: [], playerOneCompactionRequest: askedRequest(cause) }),
+    );
+
+    await runEmbeddedPiAgent(baseParams);
+
+    expect(mockedCompactDirect).not.toHaveBeenCalled();
+    expect(queueEndOfTurnCompaction).toHaveBeenCalledOnce();
+    expect(queueEndOfTurnCompaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: baseParams.sessionKey,
+        sessionId: baseParams.sessionId,
+        askedBy,
+        compactor: expect.objectContaining({ sessionFile: baseParams.sessionFile }),
+      }),
+    );
+  });
+
+  it("queues the operator's after a turn whose last reply failed", async () => {
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(
+      makeAttemptResult({
+        assistantTexts: [],
+        lastAssistant: { stopReason: "error", errorMessage: "upstream broke" } as never,
+        playerOneCompactionRequest: askedRequest("user_requested"),
+      }),
+    );
+
+    await runEmbeddedPiAgent(baseParams).catch(() => undefined);
+
+    expect(queueEndOfTurnCompaction).toHaveBeenCalledWith(expect.objectContaining({ askedBy: "user" }));
+  });
+
+  it("serves it in the run when the turn ends normally, and queues nothing after", async () => {
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(
+      makeAttemptResult({
+        assistantTexts: ["Done."],
+        playerOneCompactionRequest: askedRequest("user_requested"),
+        compactionCacheCallCheckpoint: checkpoint,
+      }),
+    );
+    mockedCompactDirect.mockResolvedValueOnce(makeCompactionSuccess({ summary: checkpoint.summary }));
+
+    await runEmbeddedPiAgent(baseParams);
+
+    expect(mockedCompactDirect).toHaveBeenCalledOnce();
+    expect(mockedCompactDirect).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeContext: expect.objectContaining({ requestSource: "user" }) }),
+    );
+    expect(queueEndOfTurnCompaction).not.toHaveBeenCalled();
+  });
+});

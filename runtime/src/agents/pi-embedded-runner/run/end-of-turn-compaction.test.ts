@@ -65,6 +65,27 @@ describe("queueEndOfTurnCompaction", () => {
     });
   });
 
+  it("keeps the source of a compaction the operator or the agent asked of a turn that did not serve it", async () => {
+    for (const askedBy of ["user", "agent"] as const) {
+      const { deps, given } = fakeDeps();
+
+      void queueEndOfTurnCompaction({ ...params, askedBy }, deps);
+      await given().deps.fallback!("episode-8");
+
+      expect(given().request).toEqual({
+        sessionKey: "agent:main:main",
+        sessionId: "session-1",
+        source: askedBy,
+        route: params.route,
+      });
+      expect(deps.compact).toHaveBeenCalledWith({
+        ...params.compactor,
+        operationId: "episode-8",
+        requestSource: askedBy,
+      });
+    }
+  });
+
   it("never joins a running turn: the turn it follows has ended", () => {
     const { deps, given } = fakeDeps();
 

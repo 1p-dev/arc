@@ -101,7 +101,9 @@ describe("a compaction someone asks for", () => {
     expect(effects.onStarted).toHaveBeenCalledWith("cmp-first");
     expect(effects.onCompacted).toHaveBeenCalledWith(9_000);
     expect(effects.fallback).not.toHaveBeenCalled();
-    expect(effects.releaseRequest).toHaveBeenCalledWith(SESSION_KEY);
+    // The episode's end goes to the chat with its outcome (compaction-activity.ts).
+    expect(effects.releaseRequest).toHaveBeenCalledWith(SESSION_KEY, { completed: true });
+    expect(effects.latchRequest).toHaveBeenCalledWith(SESSION_KEY, { requestSource: "user" });
   });
 
   it("joins a compaction already under way, so a second request makes no second compaction", async () => {
@@ -190,6 +192,7 @@ describe("a compaction someone asks for", () => {
     expect(outcome).toEqual({ status: "not_compacted", episodeId: "cmp-first", reason: "route_unavailable" });
     expect(effects.onCompacted).not.toHaveBeenCalled();
     expect(effects.releaseRequest).toHaveBeenCalledOnce();
+    expect(effects.releaseRequest).toHaveBeenCalledWith(SESSION_KEY, { completed: false, reason: "route_unavailable" });
   });
 
   it("goes to the separate compactor at once when there are summary instructions, without joining a turn", async () => {

@@ -68,6 +68,7 @@ import { resolveSessionAgentId, resolveSessionAgentIds } from "../agent-scope.js
 import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
+import { closeCompactionActivity } from "../compaction-activity.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { estimateCompactionImmutablePromptTokens, providerImmutablePrefixTokens } from "../compaction-boundaries.js";
 import { resolveCompactionPolicy, type CompactionMechanism } from "../compaction-policy.js";
@@ -2028,6 +2029,15 @@ export async function compactEmbeddedPiSessionDirect(
         // this self-heals rather than pinning a "compacting" indicator on an
         // idle session.
         markSessionCompacting(params.sessionKey, false);
+        // The chat's end, for an episode this compaction announced and closed
+        // with no terminal entry (one whose entries could not be written). A
+        // request's episode is its request's to close, and one the attempt's
+        // call signal opened ends at the run's own edges.
+        closeCompactionActivity({
+          sessionKey: params.sessionKey,
+          episodeId: compactionOperationId,
+          outcome: { completed: false, reason: "ended_without_outcome" },
+        });
         await flushPendingToolResultsAfterIdle({
           agent: session?.agent,
           sessionManager,

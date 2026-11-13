@@ -36,6 +36,11 @@ export function isAskedCompactionCause(
   return cause === "agent_requested" || cause === "user_requested";
 }
 
+/** Who asked, as the episode's `requested` entry records it. */
+export function askedCompactionSource(cause: AskedCompactionCause): "user" | "agent" {
+  return cause === "user_requested" ? "user" : "agent";
+}
+
 export type PlayerOneCompactionRequest = {
   mechanism: "local_player_one";
   cause: PlayerOneCompactionRequestCause;

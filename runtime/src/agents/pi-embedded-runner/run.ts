@@ -49,7 +49,14 @@ import {
 import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
-import { createPlayerOneCompactionContinuationGate, isAskedCompactionCause } from "../compaction-scheduler.js";
+import type { CompactionRoute } from "../compaction-request.js";
+import {
+  askedCompactionSource,
+  type AskedCompactionCause,
+  createPlayerOneCompactionContinuationGate,
+  isAskedCompactionCause,
+  type PlayerOneCompactionRequest,
+} from "../compaction-scheduler.js";
 import { recordCompactionEdge } from "../compaction-service.js";
 import { emitCompactionActivity } from "../compaction-status.js";
 import { describeUnknownOverflowShape, detectContextOverflow } from "../context-overflow-detection.js";
@@ -1442,6 +1449,73 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
               stopRuntimeAuthRefreshTimer();
               throw error;
             }
+            // A compaction the operator or the agent asked for while this turn
+            // ran, not yet served: set when an attempt ends with it pending and
+            // cleared when the run compacts. Still set when the run ends (it
+            // aborted, failed or retried past it), it is queued after the turn,
+            // so a press is never lost.
+            let unservedAskedCompaction: AskedCompactionCause | undefined;
+            // A run that only compacts, queued on the session's lane behind
+            // this one (run/end-of-turn-compaction.ts): the trigger crossed on
+            // the last reply, or an asked-for compaction the turn did not
+            // serve. Not awaited beyond the module's load: it waits for the
+            // lane this run holds.
+            const queueCompactionAfterTurn = async (queued: {
+              route: CompactionRoute;
+              askedBy?: "user" | "agent";
+              request?: PlayerOneCompactionRequest;
+            }) => {
+              const sessionKey = params.sessionKey?.trim();
+              if (!sessionKey) {
+                return;
+              }
+              const { queueEndOfTurnCompaction } = await import("./run/end-of-turn-compaction.runtime.js");
+              void queueEndOfTurnCompaction({
+                sessionKey,
+                sessionId: params.sessionId,
+                route: queued.route,
+                ...(queued.askedBy ? { askedBy: queued.askedBy } : {}),
+                compactor: {
+                  ...buildEmbeddedCompactionRuntimeContext({
+                    sessionKey: params.sessionKey,
+                    messageChannel: params.messageChannel,
+                    messageProvider: params.messageProvider,
+                    agentAccountId: params.agentAccountId,
+                    currentChannelId: params.currentChannelId,
+                    currentThreadTs: params.currentThreadTs,
+                    currentMessageId: params.currentMessageId,
+                    authProfileId: lastProfileId,
+                    workspaceDir: resolvedWorkspace,
+                    agentDir,
+                    config: params.config,
+                    skillsSnapshot: params.skillsSnapshot,
+                    senderIsOwner: params.senderIsOwner,
+                    ownerAuthoritySource: params.ownerAuthoritySource,
+                    senderId: params.senderId,
+                    provider,
+                    modelId,
+                    thinkLevel,
+                    reasoningLevel: params.reasoningLevel,
+                    bashElevated: params.bashElevated,
+                    extraSystemPrompt: params.extraSystemPrompt,
+                    ownerNumbers: params.ownerNumbers,
+                  }),
+                  sessionId: params.sessionId,
+                  sessionFile: params.sessionFile,
+                  groupId: params.groupId,
+                  groupChannel: params.groupChannel,
+                  groupSpace: params.groupSpace,
+                  spawnedBy: params.spawnedBy,
+                  allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+                  tokenBudget: ctxInfo.tokens,
+                  ...(queued.request?.measuredPromptTokens !== undefined
+                    ? { currentTokenCount: queued.request.measuredPromptTokens }
+                    : {}),
+                  trigger: "local_player_one",
+                  ...(queued.request ? { triggerPolicy: queued.request.boundaries.diagnostics } : {}),
+                },
+              });
+            };
             try {
               // A run that only compacts stops here when it cannot compact on the
               // route it was asked for, before any request leaves.
@@ -1833,6 +1907,12 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                 // reflects current context usage, not accumulated tool-loop usage.
                 lastRunPromptUsage = lastAssistantUsage ?? attemptUsage;
                 lastTurnTotal = lastAssistantUsage?.total ?? attemptUsage?.total;
+                // Asked for while the turn ran and still pending: served below
+                // if the run compacts, else queued after the turn when it ends.
+                const pendingCause = attempt.playerOneCompactionRequest?.cause;
+                if (isAskedCompactionCause(pendingCause)) {
+                  unservedAskedCompaction = pendingCause;
+                }
                 const attemptCompactionCount = Math.max(0, attempt.compactionCount ?? 0);
                 autoCompactionCount += attemptCompactionCount;
                 // The agent switched its own model and the turn stopped at a
@@ -2567,55 +2647,16 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   !aborted &&
                   !promptError &&
                   lastAssistant?.stopReason !== "error";
-                if (compactAfterTurn && params.sessionKey) {
-                  const { queueEndOfTurnCompaction } = await import("./run/end-of-turn-compaction.runtime.js");
-                  void queueEndOfTurnCompaction({
-                    sessionKey: params.sessionKey.trim(),
-                    sessionId: params.sessionId,
+                if (compactAfterTurn) {
+                  // A compaction after the turn serves whatever was asked of it too.
+                  unservedAskedCompaction = undefined;
+                  await queueCompactionAfterTurn({
                     route: {
                       provider: lastAssistant?.provider ?? provider,
                       model: lastAssistant?.model ?? modelId,
                       ...(lastProfileId ? { authProfileId: lastProfileId } : {}),
                     },
-                    compactor: {
-                      ...buildEmbeddedCompactionRuntimeContext({
-                        sessionKey: params.sessionKey,
-                        messageChannel: params.messageChannel,
-                        messageProvider: params.messageProvider,
-                        agentAccountId: params.agentAccountId,
-                        currentChannelId: params.currentChannelId,
-                        currentThreadTs: params.currentThreadTs,
-                        currentMessageId: params.currentMessageId,
-                        authProfileId: lastProfileId,
-                        workspaceDir: resolvedWorkspace,
-                        agentDir,
-                        config: params.config,
-                        skillsSnapshot: params.skillsSnapshot,
-                        senderIsOwner: params.senderIsOwner,
-                        ownerAuthoritySource: params.ownerAuthoritySource,
-                        senderId: params.senderId,
-                        provider,
-                        modelId,
-                        thinkLevel,
-                        reasoningLevel: params.reasoningLevel,
-                        bashElevated: params.bashElevated,
-                        extraSystemPrompt: params.extraSystemPrompt,
-                        ownerNumbers: params.ownerNumbers,
-                      }),
-                      sessionId: params.sessionId,
-                      sessionFile: params.sessionFile,
-                      groupId: params.groupId,
-                      groupChannel: params.groupChannel,
-                      groupSpace: params.groupSpace,
-                      spawnedBy: params.spawnedBy,
-                      allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
-                      tokenBudget: ctxInfo.tokens,
-                      ...(attempt.playerOneCompactionRequest?.measuredPromptTokens !== undefined
-                        ? { currentTokenCount: attempt.playerOneCompactionRequest.measuredPromptTokens }
-                        : {}),
-                      trigger: "local_player_one",
-                      triggerPolicy: attempt.playerOneCompactionRequest?.boundaries.diagnostics,
-                    },
+                    ...(attempt.playerOneCompactionRequest ? { request: attempt.playerOneCompactionRequest } : {}),
                   });
                 }
 
@@ -2627,6 +2668,8 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   (attempt.playerOneCompactionPaused || lastAssistant?.stopReason !== "error")
                 ) {
                   const request = attempt.playerOneCompactionRequest;
+                  // The run compacts now: whatever was asked of this turn is served.
+                  unservedAskedCompaction = undefined;
                   // Asked for by the agent or by the operator while the turn ran.
                   const askedFor = isAskedCompactionCause(request.cause);
                   // The output floor and an asked-for compaction compact now,
@@ -2666,8 +2709,8 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     mechanism: request.mechanism,
                     // Recorded on the episode's `requested` entry (compaction-status.ts):
                     // who asked, or why the runtime did.
-                    ...(askedFor
-                      ? { requestSource: request.cause === "user_requested" ? ("user" as const) : ("agent" as const) }
+                    ...(isAskedCompactionCause(request.cause)
+                      ? { requestSource: askedCompactionSource(request.cause) }
                       : {
                           autoCause:
                             request.cause === "measured_threshold" ? ("trigger" as const) : ("overflow" as const),
@@ -2994,6 +3037,23 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                 runId: params.runId,
                 aborted: params.abortSignal?.aborted === true,
               });
+              // The turn ended or aborted before serving a compaction someone
+              // asked of it: it runs straight after, as theirs.
+              if (unservedAskedCompaction && !params.compactOnly) {
+                const askedBy = askedCompactionSource(unservedAskedCompaction);
+                unservedAskedCompaction = undefined;
+                try {
+                  await queueCompactionAfterTurn({
+                    route: { provider, model: modelId, ...(lastProfileId ? { authProfileId: lastProfileId } : {}) },
+                    askedBy,
+                  });
+                } catch (error) {
+                  log.warn(
+                    `evt=compaction_asked_after_turn_failed runId=${params.runId} ` +
+                      `error=${error instanceof Error ? error.name : typeof error}`,
+                  );
+                }
+              }
               unsubscribeCredentialUpdates();
               stopRuntimeAuthRefreshTimer();
               await contextEngine.dispose?.();
