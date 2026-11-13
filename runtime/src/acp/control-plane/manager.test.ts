@@ -410,13 +410,11 @@ describe("AcpSessionManager", () => {
 
       expect(runtimeState.ensureSession).toHaveBeenCalledTimes(1);
       expect(runtimeState.runTurn).toHaveBeenCalledTimes(2);
-      // The second prompt cancels the hung turn on arrival (cancel and send);
-      // a runtime that ignores the cancel is still ended by the timeout, which
-      // reuses that cancel rather than sending a second one.
-      expect(runtimeState.cancel).toHaveBeenCalledTimes(1);
+      // The second prompt aborts the hung turn on arrival (cancel and send); a
+      // runtime that ignores the abort is still ended by the turn's timeout.
       expect(runtimeState.cancel).toHaveBeenCalledWith(
         expect.objectContaining({
-          reason: "superseded by a new message",
+          reason: "turn-timeout",
         }),
       );
       expect(runtimeState.close).not.toHaveBeenCalled();
@@ -1418,10 +1416,12 @@ describe("AcpSessionManager", () => {
     });
     const turnOrder: string[] = [];
     let firstEntered = false;
+    let firstSignal: AbortSignal | undefined;
     runtimeState.runTurn.mockImplementation(async function* (input: { text?: string; signal?: AbortSignal }) {
       turnOrder.push(input.text ?? "");
       if (input.text === "long task") {
         firstEntered = true;
+        firstSignal = input.signal;
         await new Promise<void>((resolve) => {
           if (input.signal?.aborted) {
             resolve();
@@ -1435,6 +1435,7 @@ describe("AcpSessionManager", () => {
       yield { type: "done" as const, stopReason: "end_turn" };
     });
 
+    const hooks: string[] = [];
     const manager = new AcpSessionManager();
     const first = manager.runTurn({
       cfg: baseCfg,
@@ -1442,6 +1443,8 @@ describe("AcpSessionManager", () => {
       text: "long task",
       mode: "prompt",
       requestId: "run-1",
+      onTurnStart: () => void hooks.push("start run-1"),
+      onTurnSettled: ({ failed }) => void hooks.push(`settled run-1 failed=${failed}`),
     });
     await vi.waitFor(() => expect(firstEntered).toBe(true));
     const second = manager.runTurn({
@@ -1450,14 +1453,22 @@ describe("AcpSessionManager", () => {
       text: "change of plan",
       mode: "prompt",
       requestId: "run-2",
+      onTurnStart: () => void hooks.push("start run-2"),
+      onTurnSettled: ({ failed }) => void hooks.push(`settled run-2 failed=${failed}`),
     });
     await Promise.all([first, second]);
 
-    expect(runtimeState.cancel).toHaveBeenCalledTimes(1);
-    expect(runtimeState.cancel).toHaveBeenCalledWith(
-      expect.objectContaining({ reason: "superseded by a new message" }),
-    );
+    // The running turn's own abort is the cancel (the backend sends it), so no second cancel can reach the next prompt.
+    expect(firstSignal?.aborted).toBe(true);
+    expect(runtimeState.cancel).not.toHaveBeenCalled();
     expect(turnOrder).toEqual(["long task", "change of plan"]);
+    // The first turn gives the session back before the second takes it, so their transcript writes never overlap.
+    expect(hooks).toEqual([
+      "start run-1",
+      "settled run-1 failed=false",
+      "start run-2",
+      "settled run-2 failed=false",
+    ]);
     // The cancelled turn ends as a cancelled turn, not a failed one.
     expect(extractStatesFromUpserts()).not.toContain("error");
   });
@@ -1503,6 +1514,50 @@ describe("AcpSessionManager", () => {
     releaseFirst();
     await Promise.all([first, steer]);
     expect(runtimeState.cancel).not.toHaveBeenCalled();
+  });
+
+  it("leaves a one-shot session's running task to finish, since a one-shot session does not resume", async () => {
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta({ mode: "oneshot" }),
+    });
+    let firstEntered = false;
+    let firstSignal: AbortSignal | undefined;
+    let releaseFirst: () => void = () => {};
+    runtimeState.runTurn.mockImplementation(async function* (input: { text?: string; signal?: AbortSignal }) {
+      if (input.text === "task") {
+        firstEntered = true;
+        firstSignal = input.signal;
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      yield { type: "done" as const };
+    });
+
+    const manager = new AcpSessionManager();
+    const first = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "task",
+      mode: "prompt",
+      requestId: "run-1",
+    });
+    await vi.waitFor(() => expect(firstEntered).toBe(true));
+    const second = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "a question",
+      mode: "prompt",
+      requestId: "run-2",
+    });
+    await sleep(10);
+    expect(firstSignal?.aborted).toBe(false);
+    releaseFirst();
+    await Promise.all([first, second]);
   });
 
   it("preempts an active turn on cancel and returns to idle state", async () => {

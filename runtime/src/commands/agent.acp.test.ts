@@ -123,7 +123,22 @@ function mockAcpManager(params: {
   }) => ReturnType<ReturnType<typeof acpManagerModule.getAcpSessionManager>["resolveSession"]>;
 }) {
   getAcpSessionManagerSpy.mockReturnValue({
-    runTurn: params.runTurn,
+    // As the real control plane does: the turn's hooks run around it while it
+    // holds the session, and a turn that throws settles as failed.
+    runTurn: async (input: unknown) => {
+      const hooks = input as {
+        onTurnStart?: () => Promise<void> | void;
+        onTurnSettled?: (outcome: { failed: boolean }) => Promise<void> | void;
+      };
+      await hooks.onTurnStart?.();
+      let failed = true;
+      try {
+        await params.runTurn(input);
+        failed = false;
+      } finally {
+        await hooks.onTurnSettled?.({ failed });
+      }
+    },
     resolveSession:
       params.resolveSession ??
       ((input) => {
@@ -317,7 +332,6 @@ describe("agentCommand ACP runtime routing", () => {
             status: "pending",
             kind: "execute",
           });
-          order.push("after-call");
           await params.onEvent?.({
             type: "tool_call",
             text: "Run tests (completed)",
@@ -338,8 +352,10 @@ describe("agentCommand ACP runtime routing", () => {
         stopTranscript();
       }
 
-      // The user message is written before the harness starts, the call as it is made.
-      expect(order.slice(0, 4)).toEqual(["user", "turn-start", "assistant", "after-call"]);
+      // The user message is written before the harness starts; each step after it as it is reported.
+      expect(order.slice(0, 2)).toEqual(["user", "turn-start"]);
+      // A tool result reaches the chat on the live tool stream; the guard publishes the assistant rows.
+      expect(order.slice(2)).toEqual(["assistant", "assistant", "assistant"]);
       const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
       const messages = readSessionMessages(
         "acp-session-1",
@@ -353,9 +369,9 @@ describe("agentCommand ACP runtime routing", () => {
           content: [
             { type: "thinking", thinking: "Checking the build." },
             { type: "text", text: "I'll run it." },
-            { type: "toolCall", id: "t1", name: "harness_execute" },
           ],
         },
+        { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "harness_execute" }] },
         { role: "toolResult", toolCallId: "t1", isError: false },
         { role: "assistant", content: [{ type: "text", text: "All green." }] },
       ]);

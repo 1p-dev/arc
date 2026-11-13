@@ -15,9 +15,12 @@ import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
  * - the harness's thinking (`agent_thought_chunk`) streams live on the
  *   `thinking` stream, as an embedded run's does, and is written as the
  *   assistant message's `thinking` part, which the chat's thinking panel shows;
- * - each tool call ends the assistant message so far (its thinking, its text
- *   and the call) and writes it; the call's result is written when the
- *   harness reports it finished, and both stream live on the `tool` stream;
+ * - each tool call ends the assistant message so far (its thinking and its
+ *   text), which is written then; the call streams live on the `tool` stream
+ *   from its start, and is written with its result, the two side by side, when
+ *   the harness reports it finished, so calls the harness runs at once still
+ *   pair with their own results in the chat (`pairToolResults` reads a result
+ *   beside its call);
  * - the text after the last tool call is written when the turn ends.
  *
  * The live `assistant` stream follows an embedded run's: `text` is the current
@@ -73,7 +76,7 @@ const ASSISTANT_SHAPE = {
   },
 } as const;
 
-type OpenTool = { name: string; title: string };
+type OpenTool = { name: string; title: string; kind?: string };
 
 export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
   const wholeTurn = createAcpVisibleTextAccumulator();
@@ -88,8 +91,8 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     thinking = "";
   };
 
-  /** Write the current message (its thinking, its text and an optional call), if it has anything. */
-  const flushSegment = (toolCall?: { id: string; name: string; title: string; kind?: string }) => {
+  /** Write the current message (its thinking and its text), if it has anything. */
+  const flushSegment = () => {
     const text = segment.finalizeRaw();
     const content: Array<Record<string, unknown>> = [];
     if (thinking.trim()) {
@@ -98,28 +101,29 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     if (text.trim()) {
       content.push({ type: "text", text });
     }
-    if (toolCall) {
-      content.push({
-        type: "toolCall",
-        id: toolCall.id,
-        name: toolCall.name,
-        arguments: { title: toolCall.title, ...(toolCall.kind ? { kind: toolCall.kind } : {}) },
-      });
-    }
     if (content.length > 0) {
-      sink.append({
-        role: "assistant",
-        content,
-        ...ASSISTANT_SHAPE,
-        stopReason: toolCall ? "toolUse" : "stop",
-        timestamp: sink.now(),
-      });
+      sink.append({ role: "assistant", content, ...ASSISTANT_SHAPE, stopReason: "stop", timestamp: sink.now() });
     }
     startSegment();
   };
 
-  const writeToolResult = (id: string, tool: OpenTool, status: string, summary: string) => {
+  /** Write a finished call and its result, side by side. */
+  const writeToolCall = (id: string, tool: OpenTool, status: string, summary: string) => {
     const isError = FAILED_TOOL_STATUSES.has(status);
+    sink.append({
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id,
+          name: tool.name,
+          arguments: { title: tool.title, ...(tool.kind ? { kind: tool.kind } : {}) },
+        },
+      ],
+      ...ASSISTANT_SHAPE,
+      stopReason: "toolUse",
+      timestamp: sink.now(),
+    });
     sink.append({
       role: "toolResult",
       toolCallId: id,
@@ -134,25 +138,29 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
 
   const onToolEvent = (event: Extract<AcpRuntimeEvent, { type: "tool_call" }>) => {
     wholeTurn.markBoundary();
+    segment.markBoundary();
     const status = event.status?.trim().toLowerCase() ?? "";
     const title = (event.title?.trim() || event.text?.trim() || "tool call").slice(0, MAX_TOOL_TITLE_CHARS);
     const id = event.toolCallId?.trim() || `acp-tool-${++toolSeq}`;
-    if (!seenTools.has(id)) {
+    const firstSighting = !seenTools.has(id);
+    if (firstSighting) {
       seenTools.add(id);
-      const tool: OpenTool = { name: harnessToolName(event.kind), title };
-      openTools.set(id, tool);
-      flushSegment({ id, name: tool.name, title, kind: event.kind });
-      sink.emit({ stream: "tool", data: { phase: "start", name: tool.name, toolCallId: id, args: { title } } });
+      openTools.set(id, { name: harnessToolName(event.kind), title, ...(event.kind ? { kind: event.kind } : {}) });
+      flushSegment();
+      const started = openTools.get(id)!;
+      sink.emit({ stream: "tool", data: { phase: "start", name: started.name, toolCallId: id, args: { title } } });
     }
     const tool = openTools.get(id);
     if (!tool) {
       return;
     }
     if (TERMINAL_TOOL_STATUSES.has(status)) {
-      writeToolResult(id, tool, status, event.text?.trim() || `${title} (${status})`);
+      writeToolCall(id, tool, status, event.text?.trim() || `${title} (${status})`);
       return;
     }
-    sink.emit({ stream: "tool", data: { phase: "update", name: tool.name, toolCallId: id } });
+    if (!firstSighting) {
+      sink.emit({ stream: "tool", data: { phase: "update", name: tool.name, toolCallId: id } });
+    }
   };
 
   const onTextEvent = (event: Extract<AcpRuntimeEvent, { type: "text_delta" }>) => {
@@ -165,8 +173,12 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       if (segment.finalizeRaw().trim()) {
         flushSegment();
       }
-      // Some harnesses resend the whole thought so far rather than a delta.
-      const next = event.text.startsWith(thinking) ? event.text : `${thinking}${event.text}`;
+      // Some harnesses resend the whole thought so far rather than a delta: a
+      // chunk that strictly extends it is that, as for visible text.
+      const next =
+        thinking && event.text.startsWith(thinking) && event.text.length > thinking.length
+          ? event.text
+          : `${thinking}${event.text}`;
       const delta = next.slice(thinking.length);
       thinking = next;
       if (delta) {
@@ -176,6 +188,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     }
     if (event.stream && event.stream !== "output") {
       wholeTurn.markBoundary();
+      segment.markBoundary();
       return;
     }
     if (!event.text) {
@@ -208,6 +221,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       if (event.type !== "done" && event.type !== "error") {
         // Status, plan and usage updates end the current text segment, as before.
         wholeTurn.markBoundary();
+        segment.markBoundary();
       }
     },
     /**
@@ -218,7 +232,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       flushSegment();
       // Deleting the entry being visited is safe while iterating a Map.
       for (const [id, tool] of openTools) {
-        writeToolResult(
+        writeToolCall(
           id,
           tool,
           params.interrupted ? "cancelled" : "completed",

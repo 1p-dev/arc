@@ -7,6 +7,7 @@
 // The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
 // is gone; its history is under that path if you need it.
 // See engram: 2026-06-01-two-agent-command-implementations.
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
@@ -106,6 +107,7 @@ import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.
 import { resolveRoute } from "../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
+import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import { isSkillsSnapshotStale, resolveAgentSkillsSnapshotForRun } from "../agents/skills/session-snapshot-policy.js";
@@ -404,76 +406,117 @@ async function persistExternalTurnTranscript(params: {
 
 /**
  * An ACP turn's live transcript (acp-turn-transcript.ts) over the session's
- * guarded transcript, with its user message written at once. A transcript that
- * cannot be opened or written loses its rows, never the turn: the harness
- * still runs and its reply is still delivered.
+ * guarded transcript. It is written only while the turn holds the session
+ * (`start` and `settle` are the control plane's turn hooks), so the turn
+ * before it has finished writing and the next one has not begun, and each
+ * append takes the session's write lock and reopens the transcript when
+ * another writer changed it since this turn's last row, so a row always hangs
+ * off the transcript's real last entry. A transcript that cannot be opened or
+ * written loses its rows, never the turn: the harness still runs and its reply
+ * is still delivered.
  */
-async function openAcpTurnTranscript(
+function createAcpTurnTranscriptWriter(
   params: Omit<Parameters<typeof openExternalTurnSessionManager>[0], "allowSyntheticToolResults"> & {
     runId: string;
     userText: string;
   },
 ) {
-  let opened: Awaited<ReturnType<typeof openExternalTurnSessionManager>> | undefined;
-  try {
-    // The writer pairs every call with its own result, so the guard adds none.
-    opened = await openExternalTurnSessionManager({ ...params, allowSyntheticToolResults: false });
-  } catch (error) {
-    log.warn(
-      `ACP transcript could not be opened for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+  type Opened = Awaited<ReturnType<typeof openExternalTurnSessionManager>>;
+  let opened: Opened | undefined;
+  let lastSize: number | undefined;
   let writeFailed = false;
   let wroteAny = false;
+  let wroteUserTurn = false;
+  let chain: Promise<void> = Promise.resolve();
+  const guardOpts = {
+    agentId: params.sessionAgentId,
+    sessionKey: params.sessionKey,
+    clientMessageId: params.clientMessageId,
+    uiResponse: params.uiResponse,
+    inputProvenance: params.inputProvenance,
+    teamChat: params.teamChat,
+    // The writer pairs every call with its own result, so the guard adds none.
+    allowSyntheticToolResults: false,
+  };
+  const fileSize = (file: string): number | undefined => {
+    try {
+      return fsSync.statSync(file).size;
+    } catch {
+      return undefined;
+    }
+  };
+  const fail = (what: string, error: unknown) => {
+    writeFailed = true;
+    log.warn(
+      `ACP transcript ${what} failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  };
+  const appendNow = async (message: Record<string, unknown>) => {
+    if (!opened || writeFailed) {
+      return;
+    }
+    const lock = await acquireSessionWriteLock({ sessionFile: opened.sessionFile });
+    try {
+      if (fileSize(opened.sessionFile) !== lastSize) {
+        // Another writer appended since this turn's last row: hang the next one off theirs.
+        opened = { ...opened, sessionManager: guardSessionManager(SessionManager.open(opened.sessionFile), guardOpts) };
+      }
+      opened.sessionManager.appendMessage(message as never);
+      // A new session's manager keeps a user row in memory until an assistant row exists.
+      flushSessionManagerWithoutAssistant(opened.sessionManager);
+      lastSize = fileSize(opened.sessionFile);
+      wroteAny = true;
+    } finally {
+      await lock.release();
+    }
+  };
   const writer = createAcpTurnTranscript({
     append: (message) => {
-      if (!opened || writeFailed) {
-        return;
-      }
-      try {
-        opened.sessionManager.appendMessage(message as never);
-        wroteAny = true;
-      } catch (error) {
-        writeFailed = true;
-        log.warn(
-          `ACP transcript write failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
+      chain = chain.then(() => appendNow(message)).catch((error: unknown) => fail("write", error));
     },
     emit: (event) => emitAgentEvent({ runId: params.runId, stream: event.stream, data: event.data }),
     now: () => Date.now(),
   });
-  // The run id marks the user message, so a turn the queue delivers again
-  // after a restart finds its input written and writes it no second time.
-  const alreadyWritten = opened?.sessionManager
-    .getEntries()
-    .some(
-      (entry) =>
-        entry.type === "message" && (entry.message as { idempotencyKey?: unknown }).idempotencyKey === params.runId,
-    );
-  if (opened && params.userText && !alreadyWritten) {
-    writer.begin({ ...externalTurnUserMessage(params.userText, params), idempotencyKey: params.runId });
-  }
-  const wroteUserTurn = wroteAny || alreadyWritten === true;
   return {
-    sessionEntry: opened?.sessionEntry ?? params.sessionEntry,
-    /** True when the turn's user message is already written, so a failure path writes it no second time. */
-    wroteUserTurn,
-    onEvent: (event: Parameters<typeof writer.onEvent>[0]) => writer.onEvent(event),
-    finish(finishParams: { interrupted?: boolean }): void {
-      writer.finish(finishParams);
-      if (opened && wroteAny && !writeFailed) {
-        // A new session's manager keeps its user message in memory until an
-        // assistant message exists; a turn that ended before the harness said
-        // anything still leaves its input on disk.
-        try {
-          flushSessionManagerWithoutAssistant(opened.sessionManager);
-        } catch (error) {
-          log.warn(
-            `ACP transcript flush failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
+    get sessionEntry() {
+      return opened?.sessionEntry ?? params.sessionEntry;
+    },
+    /** True when the turn's user message is written (or was, by an earlier delivery), so a failure path writes it no second time. */
+    get wroteUserTurn() {
+      return wroteUserTurn;
+    },
+    /** The turn took the session: open the transcript and write the user message. */
+    async start(): Promise<void> {
+      try {
+        opened = await openExternalTurnSessionManager({ ...params, allowSyntheticToolResults: false });
+        lastSize = fileSize(opened.sessionFile);
+      } catch (error) {
+        fail("open", error);
+        return;
       }
+      // The run id marks the user message, so a turn the queue delivers again
+      // after a restart finds its input written and writes it no second time.
+      const already = opened.sessionManager
+        .getEntries()
+        .some(
+          (entry) =>
+            entry.type === "message" && (entry.message as { idempotencyKey?: unknown }).idempotencyKey === params.runId,
+        );
+      if (already) {
+        wroteUserTurn = true;
+        return;
+      }
+      if (params.userText) {
+        writer.begin({ ...externalTurnUserMessage(params.userText, params), idempotencyKey: params.runId });
+        await chain;
+        wroteUserTurn = wroteAny;
+      }
+    },
+    onEvent: (event: Parameters<typeof writer.onEvent>[0]) => writer.onEvent(event),
+    /** The turn gave the session back: write what is left, and wait for every row. */
+    async settle(settleParams: { interrupted: boolean }): Promise<void> {
+      writer.finish(settleParams);
+      await chain;
       if (opened && wroteAny && !params.teamChat) {
         announceExternalTurnTranscript(opened.sessionFile, params.sessionKey);
       }
@@ -1415,7 +1458,7 @@ async function agentCommandInternalAdmitted(
       // The turn is written as it runs (acp-turn-transcript.ts): its user
       // message now, its thinking, tool calls and results as the harness
       // reports them, its last text at the end.
-      const turnTranscript = await openAcpTurnTranscript({
+      const turnTranscript = createAcpTurnTranscriptWriter({
         runId,
         sessionId,
         sessionKey,
@@ -1432,7 +1475,6 @@ async function agentCommandInternalAdmitted(
         expectedSessionId,
         userText: opts.message ?? body,
       });
-      sessionEntry = turnTranscript.sessionEntry;
       let stopReason: string | undefined;
       try {
         const dispatchPolicyError = resolveAcpDispatchPolicyError(cfg);
@@ -1470,15 +1512,22 @@ async function agentCommandInternalAdmitted(
             }
             turnTranscript.onEvent(event);
           },
+          onTurnStart: () => turnTranscript.start(),
+          onTurnSettled: ({ failed }) =>
+            turnTranscript.settle({
+              interrupted: failed || opts.abortSignal?.aborted === true || stopReason === "cancelled",
+            }),
         });
+        sessionEntry = turnTranscript.sessionEntry;
       } catch (error) {
         const acpError = toAcpRuntimeError({
           error,
           fallbackCode: "ACP_TURN_FAILED",
           fallbackMessage: "ACP turn failed before completion.",
         });
-        // What the harness did before it failed or was stopped stays written.
-        turnTranscript.finish({ interrupted: true });
+        // What the harness did before it failed or was stopped is written by the
+        // turn's settled hook; a turn that never took the session wrote nothing.
+        sessionEntry = turnTranscript.sessionEntry;
         if (!turnTranscript.wroteUserTurn) {
           try {
             const resolved = await resolveSessionTranscriptFile({
@@ -1525,7 +1574,6 @@ async function agentCommandInternalAdmitted(
         throw acpError;
       }
 
-      turnTranscript.finish({ interrupted: opts.abortSignal?.aborted === true || stopReason === "cancelled" });
       const finalText = turnTranscript.finalText();
 
       emitAgentEvent({

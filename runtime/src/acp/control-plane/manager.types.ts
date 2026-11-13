@@ -60,6 +60,15 @@ export type AcpRunTurnInput = {
   requestId: string;
   signal?: AbortSignal;
   onEvent?: (event: AcpRuntimeEvent) => Promise<void> | void;
+  /**
+   * Called when the turn takes the session (on its actor queue), before the
+   * harness gets the prompt; `onTurnSettled` when it gives the session back,
+   * failed or not. A caller that writes the session's transcript writes there,
+   * so the turn before it has finished writing and the next one has not
+   * started. A hook that throws is logged and never fails the turn.
+   */
+  onTurnStart?: () => Promise<void> | void;
+  onTurnSettled?: (outcome: { failed: boolean }) => Promise<void> | void;
 };
 
 export type AcpCloseSessionInput = {

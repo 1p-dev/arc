@@ -95,6 +95,15 @@ const ACP_TURN_TIMEOUT_GRACE_MS = 1_000;
 const ACP_TURN_TIMEOUT_CLEANUP_GRACE_MS = 2_000;
 const ACP_TURN_TIMEOUT_REASON = "turn-timeout";
 
+/** Run a caller's turn hook; one that throws is logged and never fails the turn. */
+async function runTurnHook(sessionKey: string, which: string, hook: () => Promise<void> | void): Promise<void> {
+  try {
+    await hook();
+  } catch (error) {
+    logVerbose(`acp-manager: turn ${which} hook failed: session=${sessionKey} error=${String(error)}`);
+  }
+}
+
 export class AcpSessionManager {
   private readonly actorQueue = new SessionActorQueue();
   private readonly actorTailBySession = this.actorQueue.getTailMapForTesting();
@@ -767,12 +776,27 @@ export class AcpSessionManager {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP session key is required.");
     }
     await this.evictIdleRuntimeHandles({ cfg: input.cfg });
-    if (input.mode === "prompt") {
-      this.cancelTurnForNewPrompt(sessionKey);
+    if (input.mode === "prompt" && !input.signal?.aborted) {
+      this.cancelTurnForNewPrompt(input.cfg, sessionKey);
     }
     await this.withSessionActor(
       sessionKey,
       async () => {
+        await runTurnHook(sessionKey, "start", () => input.onTurnStart?.());
+        let failed = true;
+        try {
+          await this.runTurnInActor(input, sessionKey);
+          failed = false;
+        } finally {
+          await runTurnHook(sessionKey, "settled", () => input.onTurnSettled?.({ failed }));
+        }
+      },
+      input.signal,
+    );
+  }
+
+  /** One turn, run while it holds the session's actor queue. */
+  private async runTurnInActor(input: AcpRunTurnInput, sessionKey: string): Promise<void> {
         const diskAdmission = checkDiskSafeguardAdmission({
           config: input.cfg,
           sessionKey,
@@ -1007,9 +1031,6 @@ export class AcpSessionManager {
             continue;
           }
         }
-      },
-      input.signal,
-    );
   }
 
   private resolveTurnTimeoutMs(params: { cfg: PlayerOneConfig; meta: SessionAcpMeta }): number {
@@ -1146,35 +1167,39 @@ export class AcpSessionManager {
 
   /**
    * Cancel and send: a new prompt to a session whose turn is running cancels
-   * that turn, and the new prompt runs as the next turn at once, in the same
-   * harness session, so the harness keeps its context. Whoever sends it (the
-   * operator typing in the chat, a teammate or a manager) gets it the same way,
-   * and so does every harness, since every one runs its turns here (operator,
+   * that turn, and the new prompt runs as the next turn, in the same harness
+   * session, so the harness keeps its context. Whoever sends it (the operator
+   * typing in the chat, a teammate or a manager) gets it the same way, and so
+   * does every harness, since every one runs its turns here (operator,
    * 2026-11-13: "the teammate questions from the manager and all of ours
    * should just cancel and send then ... automatically ... this should apply
-   * to all harnesses"). The cancelled turn ends as a cancelled turn (its
-   * caller sees the harness's stop, not a failure), and the new prompt waits
-   * for it on the session's actor queue, as any next turn does. A steer is not
-   * a new prompt and cancels nothing.
+   * to all harnesses").
+   *
+   * The turn's abort is the cancel: the backend sends its harness the cancel
+   * itself when the turn's signal aborts (acpx's runTurn), within that turn,
+   * so no second cancel can land on the next prompt. The cancelled turn ends
+   * as a cancelled turn, and the new prompt waits for it on the session's
+   * actor queue, as any next turn does; a harness that ignores the cancel is
+   * ended by the turn's timeout. A steer is not a new prompt; a caller already
+   * aborted cancels nothing; and a one-shot session's running task is left to
+   * finish, since a one-shot session does not resume, so a cancel would lose
+   * its context rather than keep it.
+   *
+   * Left as it is: a prompt that arrives before the running turn has taken
+   * the session finds no turn to cancel and waits for it, and a third prompt
+   * that arrives while the second waits runs after the second.
    */
-  private cancelTurnForNewPrompt(sessionKey: string): void {
+  private cancelTurnForNewPrompt(cfg: PlayerOneConfig, sessionKey: string): void {
     const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
     if (!activeTurn || activeTurn.abortController.signal.aborted) {
       return;
     }
+    const resolution = this.resolveSession({ cfg, sessionKey });
+    if (resolution.kind === "ready" && resolution.meta.mode === "oneshot") {
+      return;
+    }
     logVerbose(`acp-manager: a new prompt cancels the running turn: session=${sessionKey}`);
     activeTurn.abortController.abort(makeAbortReason("superseded"));
-    if (!activeTurn.cancelPromise) {
-      activeTurn.cancelPromise = activeTurn.runtime.cancel({
-        handle: activeTurn.handle,
-        reason: "superseded by a new message",
-      });
-    }
-    // Not awaited: the new prompt waits for the turn itself on the actor queue,
-    // and a runtime whose cancel hangs is still ended by the turn's timeout.
-    activeTurn.cancelPromise.catch((error: unknown) => {
-      logVerbose(`acp-manager: cancel for a new prompt failed: session=${sessionKey} error=${String(error)}`);
-    });
   }
 
   async cancelSession(params: { cfg: PlayerOneConfig; sessionKey: string; reason?: string }): Promise<void> {
