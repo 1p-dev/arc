@@ -162,6 +162,42 @@ describe("an ACP harness turn in its transcript", () => {
     expect(turn.finalText()).toBe("One\n\nTwo");
   });
 
+  it("writes a think call as a thinking entry with its title, not as a tool call", () => {
+    const { turn, written, live, feed } = harnessTurn();
+    const think = (status: string, id = "g1"): AcpRuntimeEvent => ({
+      type: "tool_call",
+      text: `Guardian Review (${status})`,
+      title: "Guardian Review",
+      status,
+      kind: "think",
+      toolCallId: id,
+    });
+    feed(think("pending"), think("in_progress"), think("completed"), text("Looks fine."));
+    turn.finish();
+    expect(written).toEqual([
+      expect.objectContaining({
+        role: "assistant",
+        stopReason: "stop",
+        content: [
+          { type: "thinking", thinking: "Guardian Review" },
+          { type: "text", text: "Looks fine." },
+        ],
+      }),
+    ]);
+    expect(live.filter((event) => event.stream === "tool")).toEqual([]);
+    expect(live[0]).toEqual({ stream: "thinking", data: { text: "Guardian Review", delta: "Guardian Review" } });
+  });
+
+  it("joins a think call to the thinking before it, and a second think call after it", () => {
+    const { turn, written, feed } = harnessTurn();
+    feed(thought("Checking the diff."));
+    feed({ type: "tool_call", text: "Second look", title: "Second look", status: "completed", kind: "think" });
+    turn.finish();
+    expect(written).toEqual([
+      expect.objectContaining({ content: [{ type: "thinking", thinking: "Checking the diff.\n\nSecond look" }] }),
+    ]);
+  });
+
   it("names a harness tool as a transcript identifier, from its kind", () => {
     expect(harnessToolName("read")).toBe("harness_read");
     expect(harnessToolName(" Execute ")).toBe("harness_execute");

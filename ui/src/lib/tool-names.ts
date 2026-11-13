@@ -99,7 +99,10 @@ export function friendlyToolName(raw: string): string {
   // The oc_ namespace prefix is plumbing, not meaning: "oc_agent_chat"
   // reads as "Agent Chat", not "Oc Agent Chat". Dictionary entries are
   // keyed on the full raw name, so strip only on the fallback path.
-  const display = TOOL_DISPLAY_NAMES[raw] ?? raw.replace(/^oc_/, "").replace(/_/g, " ");
+  const display =
+    TOOL_DISPLAY_NAMES[raw] ??
+    harnessStepLabel(raw) ??
+    raw.replace(/^oc_/, "").replace(/_/g, " ");
   // Title Case every word so dictionary entries and unknown-tool fallbacks
   // render uniformly (e.g. "flow runs get" -> "Flow Runs Get",
   // "Complete run" -> "Complete Run"). Only touches the first letter of each
@@ -811,7 +814,25 @@ export function actionProgressLabel(raw: string, args: Record<string, unknown> |
   return typeof label === "function" ? label(args) : label;
 }
 
+/**
+ * A step an ACP harness (Claude Code, Codex ...) ran is written to the
+ * transcript as `harness_<kind>` with its title in its arguments. The name is
+ * the step's identity, not its label: it reads by its title ("Read src/app.ts"),
+ * or by its kind ("Edit") when it has none, never with a "Harness" prefix.
+ */
+const HARNESS_TOOL_PREFIX = "harness_";
+
+export function harnessStepLabel(raw: string, args?: Record<string, unknown>): string | undefined {
+  if (!raw.startsWith(HARNESS_TOOL_PREFIX)) return undefined;
+  const title = typeof args?.title === "string" ? args.title.trim() : "";
+  if (title) return title;
+  const kind = raw.slice(HARNESS_TOOL_PREFIX.length).replace(/_/g, " ").trim();
+  return kind && kind !== "tool" ? sentenceCase(kind) : "Tool call";
+}
+
 export function toolProgressLabel(raw: string, args?: Record<string, unknown>): string {
+  const harness = harnessStepLabel(raw, args);
+  if (harness) return harness;
   const byAction = actionProgressLabel(raw, args);
   if (byAction) return byAction;
   const known = toolActionLabels(raw)?.default ?? TOOL_PROGRESS_LABELS[raw];

@@ -52,7 +52,12 @@ const FAILED_TOOL_STATUSES = new Set(["failed", "error", "rejected"]);
 const TOOL_NAME_PART_RE = /[^A-Za-z0-9_-]+/g;
 const MAX_TOOL_TITLE_CHARS = 200;
 
-/** The transcript's name for a harness tool of `kind`: an identifier, as transcript tool names are. */
+/**
+ * The transcript's name for a harness tool of `kind`: an identifier, as
+ * transcript tool names are. The `harness_` prefix is the internal identity
+ * (tests and tools tell a harness step apart by it); the chat never shows it,
+ * and labels the step by its title (ui/src/lib/tool-names.ts).
+ */
 export function harnessToolName(kind: string | undefined): string {
   const part = (kind ?? "")
     .trim()
@@ -136,11 +141,46 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     openTools.delete(id);
   };
 
+  /** Add to the message's thinking, and stream it. */
+  const addThought = (chunk: string) => {
+    // Thinking after this message's text starts a new message, so the order reads as it happened.
+    if (segment.finalizeRaw().trim()) {
+      flushSegment();
+    }
+    // Some harnesses resend the whole thought so far rather than a delta: a
+    // chunk that strictly extends it is that, as for visible text.
+    const next =
+      thinking && chunk.startsWith(thinking) && chunk.length > thinking.length ? chunk : `${thinking}${chunk}`;
+    const delta = next.slice(thinking.length);
+    thinking = next;
+    if (delta) {
+      sink.emit({ stream: "thinking", data: { text: thinking, delta } });
+    }
+  };
+
+  /**
+   * A harness's `think` call (a "Guardian Review" step, say) is thinking, not a
+   * tool: its title is written as a thinking entry, once, however many status
+   * updates the harness sends for it.
+   */
+  const onThinkCall = (event: Extract<AcpRuntimeEvent, { type: "tool_call" }>, title: string) => {
+    const key = `think:${event.toolCallId?.trim() || title}`;
+    if (seenTools.has(key)) {
+      return;
+    }
+    seenTools.add(key);
+    addThought(thinking.trim() ? `\n\n${title}` : title);
+  };
+
   const onToolEvent = (event: Extract<AcpRuntimeEvent, { type: "tool_call" }>) => {
     wholeTurn.markBoundary();
     segment.markBoundary();
     const status = event.status?.trim().toLowerCase() ?? "";
     const title = (event.title?.trim() || event.text?.trim() || "tool call").slice(0, MAX_TOOL_TITLE_CHARS);
+    if (event.kind?.trim().toLowerCase() === "think") {
+      onThinkCall(event, title);
+      return;
+    }
     const id = event.toolCallId?.trim() || `acp-tool-${++toolSeq}`;
     const firstSighting = !seenTools.has(id);
     if (firstSighting) {
@@ -169,21 +209,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       if (!event.text) {
         return;
       }
-      // Thinking after this message's text starts a new message, so the order reads as it happened.
-      if (segment.finalizeRaw().trim()) {
-        flushSegment();
-      }
-      // Some harnesses resend the whole thought so far rather than a delta: a
-      // chunk that strictly extends it is that, as for visible text.
-      const next =
-        thinking && event.text.startsWith(thinking) && event.text.length > thinking.length
-          ? event.text
-          : `${thinking}${event.text}`;
-      const delta = next.slice(thinking.length);
-      thinking = next;
-      if (delta) {
-        sink.emit({ stream: "thinking", data: { text: thinking, delta } });
-      }
+      addThought(event.text);
       return;
     }
     if (event.stream && event.stream !== "output") {
