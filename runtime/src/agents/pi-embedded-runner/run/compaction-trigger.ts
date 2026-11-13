@@ -4,6 +4,7 @@ import { basePromptTokensOn, type SessionBasePrompt } from "../../compaction-bas
 import type { CompactionBoundaries, TokenizerModelRef } from "../../compaction-boundaries.js";
 import {
   pauseForPendingPlayerOneCompaction,
+  type PlayerOneCompactionRequest,
   type PlayerOneCompactionSafeSeamPause,
   type PlayerOneCompactionScheduler,
 } from "../../compaction-scheduler.js";
@@ -15,9 +16,9 @@ import { resolveCompactionTriggerTokens } from "../../compaction-threshold.js";
 // above the session's base prompt. It is tested at each reply against the
 // provider's count of the request the reply answered, and never against the
 // estimate the runtime keeps between replies. Crossed mid-turn, the request
-// waits for the seam before the next model call; crossed on the last reply, the
-// attempt compacts as it ends (attempt.ts, after the reply is persisted and the
-// buffered replies are flushed).
+// waits for the seam before the next model call; crossed on the last reply, a
+// run that only compacts is queued straight after the turn
+// (run/end-of-turn-compaction.ts), so the reply is never held by the call.
 
 export type AttemptCompactionThreshold = {
   /** The threshold before the boundary resolver clamps it. Undefined for "full". */
@@ -64,6 +65,21 @@ export function createAttemptCompactionThreshold(params: {
       return params.trigger !== "full";
     },
   };
+}
+
+/**
+ * Pure. Whether the attempt ends with the session's trigger crossed on its
+ * last reply, no seam having followed: then the attempt makes no compaction
+ * call and the run queues one after the turn (run/end-of-turn-compaction.ts).
+ * A run with no session key has no lane or last turn to queue on, and
+ * compacts in the run.
+ */
+export function isEndOfTurnTrigger(params: {
+  request: PlayerOneCompactionRequest | undefined;
+  paused: boolean;
+  sessionKey: string | undefined;
+}): boolean {
+  return params.request?.cause === "measured_threshold" && !params.paused && Boolean(params.sessionKey?.trim());
 }
 
 /**

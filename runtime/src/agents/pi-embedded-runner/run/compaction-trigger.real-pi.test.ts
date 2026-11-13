@@ -18,7 +18,11 @@ import {
 import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
 import { derivePromptTokens } from "../../usage.js";
 import { installToolResultContextGuard } from "../tool-result-context-guard.js";
-import { createAttemptCompactionThreshold, createCompactionTriggerObservers } from "./compaction-trigger.js";
+import {
+  createAttemptCompactionThreshold,
+  createCompactionTriggerObservers,
+  isEndOfTurnTrigger,
+} from "./compaction-trigger.js";
 
 /**
  * The session's trigger against a real pi session
@@ -29,7 +33,8 @@ import { createAttemptCompactionThreshold, createCompactionTriggerObservers } fr
  * threshold is 110,000. Mid-turn, a reply measured over it stops the turn
  * before its next model call, after the tool batch is done; on the turn's last
  * reply the turn ends with the reply on the transcript and the compaction
- * pending for the attempt's end; an estimate over it starts nothing.
+ * pending, for the run to queue after the turn; an estimate over it starts
+ * nothing.
  */
 
 const WINDOW = 200_000;
@@ -259,12 +264,20 @@ describe("the session's trigger on a real pi session, at 50% of a 200,000-token 
     await turn.run("look it up");
 
     expect(turn.calls()).toBe(2);
-    // No seam follows the last reply: the attempt compacts as it ends.
+    // No seam follows the last reply: the run queues a compaction after the
+    // turn, and the attempt makes no call for it.
     expect(turn.paused()).toBeUndefined();
     expect(turn.scheduler.getPendingRequest()).toMatchObject({
       cause: "measured_threshold",
       measuredPromptTokens: 111_000,
     });
+    expect(
+      isEndOfTurnTrigger({
+        request: turn.scheduler.getPendingRequest(),
+        paused: turn.paused() !== undefined,
+        sessionKey: "agent:main:main",
+      }),
+    ).toBe(true);
     expect(lastAssistantText(turn.sessionManager)).toBe("Here is what I found.");
   });
 

@@ -1,8 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SessionBasePrompt } from "../../compaction-base-prompt.js";
 import type { CompactionBoundaries } from "../../compaction-boundaries.js";
-import { createPlayerOneCompactionScheduler, PlayerOneCompactionSafeSeamPause } from "../../compaction-scheduler.js";
-import { createAttemptCompactionThreshold, createCompactionTriggerObservers } from "./compaction-trigger.js";
+import {
+  createPlayerOneCompactionScheduler,
+  PlayerOneCompactionSafeSeamPause,
+  type PlayerOneCompactionRequest,
+} from "../../compaction-scheduler.js";
+import {
+  createAttemptCompactionThreshold,
+  createCompactionTriggerObservers,
+  isEndOfTurnTrigger,
+} from "./compaction-trigger.js";
 
 const runsOn = { provider: "test", id: "model-a" };
 const sameFamily = () => 4;
@@ -130,5 +138,40 @@ describe("createCompactionTriggerObservers", () => {
     observers.atReply(112_000);
     expect(() => observers.atSeam()).toThrowError(PlayerOneCompactionSafeSeamPause);
     expect(onPause).toHaveBeenCalledOnce();
+  });
+});
+
+describe("isEndOfTurnTrigger", () => {
+  const request = (cause: PlayerOneCompactionRequest["cause"]): PlayerOneCompactionRequest => ({
+    mechanism: "local_player_one",
+    cause,
+    boundaries: boundariesAt(110_000),
+  });
+
+  it("is the trigger crossed on the last reply, with no seam after it, in a session with a key", () => {
+    expect(
+      isEndOfTurnTrigger({ request: request("measured_threshold"), paused: false, sessionKey: "agent:main:main" }),
+    ).toBe(true);
+  });
+
+  it("is not a trigger that paused the turn at a seam: that compacts in the run and the turn goes on", () => {
+    expect(
+      isEndOfTurnTrigger({ request: request("measured_threshold"), paused: true, sessionKey: "agent:main:main" }),
+    ).toBe(false);
+  });
+
+  it.each(["agent_requested", "user_requested", "output_allowance_exhausted"] as const)(
+    "is not a compaction pending for %s",
+    (cause) => {
+      expect(isEndOfTurnTrigger({ request: request(cause), paused: false, sessionKey: "agent:main:main" })).toBe(false);
+    },
+  );
+
+  it("is not one in a run with no session key, which has no lane to queue on", () => {
+    expect(isEndOfTurnTrigger({ request: request("measured_threshold"), paused: false, sessionKey: undefined })).toBe(
+      false,
+    );
+    expect(isEndOfTurnTrigger({ request: request("measured_threshold"), paused: false, sessionKey: "  " })).toBe(false);
+    expect(isEndOfTurnTrigger({ request: undefined, paused: false, sessionKey: "agent:main:main" })).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneCompactionRequest } from "../compaction-scheduler.js";
 import { makeAttemptResult, makeCompactionSuccess } from "./run.overflow-compaction.fixture.js";
 import {
@@ -13,8 +13,14 @@ import {
 // (private-repo/1p/plans/session-compaction-strategies/sections/03-the-trigger.md#where-it-compacts):
 // crossed mid-turn the attempt pauses at its seam and run.ts compacts and
 // resumes the turn; crossed on the last reply the attempt ends with the
-// request pending and run.ts compacts before the run ends. At 50% of a
-// 200,000-token window over a 20,000-token base the threshold is 110,000.
+// request pending and run.ts queues a run that only compacts behind the turn,
+// returning its reply without waiting. At 50% of a 200,000-token window over a
+// 20,000-token base the threshold is 110,000.
+
+// The compaction queued after the turn: it never settles here, so a run that
+// waited for it would never return.
+const queueEndOfTurnCompaction = vi.hoisted(() => vi.fn((_params: unknown) => new Promise<void>(() => {})));
+vi.mock("./run/end-of-turn-compaction.runtime.js", () => ({ queueEndOfTurnCompaction }));
 
 let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
 
@@ -127,7 +133,41 @@ describe("the session's trigger in a run", () => {
     expect(result.meta.error).toBeUndefined();
   });
 
-  it("crossed on the turn's last reply, compacts before the run ends and the turn stays ended", async () => {
+  it("crossed on the turn's last reply, queues a run that only compacts and returns the reply without waiting", async () => {
+    queueEndOfTurnCompaction.mockClear();
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(
+      makeAttemptResult({
+        assistantTexts: ["Here is what I found."],
+        playerOneCompactionRequest: { ...triggerRequest, measuredPromptTokens: 111_000 },
+      }),
+    );
+
+    // Returns although the queued compaction never settles.
+    const result = await runEmbeddedPiAgent(baseParams);
+
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(1);
+    expect(mockedCompactDirect).not.toHaveBeenCalled();
+    expect(queueEndOfTurnCompaction).toHaveBeenCalledOnce();
+    expect(queueEndOfTurnCompaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: baseParams.sessionKey,
+        sessionId: baseParams.sessionId,
+        route: expect.objectContaining({ provider: expect.any(String), model: expect.any(String) }),
+        // The separate compactor, if the run that only compacts makes nothing.
+        compactor: expect.objectContaining({
+          sessionId: baseParams.sessionId,
+          sessionFile: baseParams.sessionFile,
+          trigger: "local_player_one",
+          currentTokenCount: 111_000,
+        }),
+      }),
+    );
+    expect(result.meta.error).toBeUndefined();
+    expect(payloadTexts().at(-1)).toEqual(["Here is what I found."]);
+  });
+
+  it("without a session key to queue on, compacts in the run as before", async () => {
+    queueEndOfTurnCompaction.mockClear();
     mockedRunEmbeddedAttempt.mockResolvedValueOnce(
       makeAttemptResult({
         assistantTexts: ["Here is what I found."],
@@ -137,23 +177,23 @@ describe("the session's trigger in a run", () => {
     );
     mockedCompactDirect.mockResolvedValueOnce(makeCompactionSuccess({ summary: checkpoint.summary }));
 
-    const result = await runEmbeddedPiAgent(baseParams);
+    const result = await runEmbeddedPiAgent({ ...baseParams, sessionKey: undefined });
 
-    expect(mockedCompactDirect).toHaveBeenCalledTimes(1);
+    expect(queueEndOfTurnCompaction).not.toHaveBeenCalled();
+    expect(mockedCompactDirect).toHaveBeenCalledOnce();
     expect(mockedCompactDirect).toHaveBeenCalledWith(
-      expect.objectContaining({
-        force: false,
-        currentTokenCount: 111_000,
-        runtimeContext: expect.objectContaining({ cacheCallCheckpoint: checkpoint }),
-      }),
+      expect.objectContaining({ force: false, currentTokenCount: 111_000 }),
     );
-    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledTimes(1);
     expect(result.meta.error).toBeUndefined();
-    // The reply is the turn's, and the run hands it on once the compaction is
-    // done: a channel without block streaming sends it then.
-    expect(payloadTexts().at(-1)).toEqual(["Here is what I found."]);
-    expect(mockedCompactDirect.mock.invocationCallOrder[0]).toBeLessThan(
-      buildPayloads.mock.invocationCallOrder.at(-1) ?? 0,
-    );
+  });
+
+  it("crossed mid-turn, never queues a compaction after the turn", async () => {
+    queueEndOfTurnCompaction.mockClear();
+    queuePausedThenFinished();
+    mockedCompactDirect.mockResolvedValueOnce(makeCompactionSuccess({ summary: checkpoint.summary }));
+
+    await runEmbeddedPiAgent(baseParams);
+
+    expect(queueEndOfTurnCompaction).not.toHaveBeenCalled();
   });
 });

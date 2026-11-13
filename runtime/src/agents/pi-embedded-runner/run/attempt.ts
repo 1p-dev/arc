@@ -280,6 +280,7 @@ import {
   type AttemptCompactionThreshold,
   createAttemptCompactionThreshold,
   createCompactionTriggerObservers,
+  isEndOfTurnTrigger,
 } from "./compaction-trigger.js";
 import {
   continueFailedTurn,
@@ -4539,8 +4540,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           const pendingCompactionRequest =
             playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest();
           const lastMessage = activeSession.messages.at(-1) as { role?: unknown; stopReason?: unknown } | undefined;
+          // The trigger crossed on the turn's last reply is compacted by a run
+          // queued after this one (run/end-of-turn-compaction.ts): no call here
+          // holds up the reply.
           const callForPendingCompaction =
             pendingCompactionRequest !== undefined &&
+            !isEndOfTurnTrigger({
+              request: pendingCompactionRequest,
+              paused: playerOneCompactionPaused,
+              sessionKey: params.sessionKey,
+            }) &&
             !promptError &&
             (playerOneCompactionPaused || lastMessage?.role !== "assistant" || lastMessage.stopReason !== "error");
           const callForRefusalForSize =

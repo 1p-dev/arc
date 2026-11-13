@@ -114,6 +114,7 @@ import { runEmbeddedAttempt } from "./run/attempt.js";
 import { storeCompactOnlyCheckpoint } from "./run/compact-only-store.js";
 import { decideCompactOnlyRoute, type CompactOnlyOutcome } from "./run/compact-only.js";
 import { closeCompactionCallSignalIfOpen } from "./run/compaction-call-signal.js";
+import { isEndOfTurnTrigger } from "./run/compaction-trigger.js";
 import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
@@ -2552,7 +2553,74 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   logAssistantFailoverDecision("surface_error");
                 }
 
+                // The session's trigger crossed on the turn's last reply: a run
+                // that only compacts is queued behind this one on the session's
+                // lane, and this run returns its reply without waiting for it
+                // (run/end-of-turn-compaction.ts). Not awaited: it waits for
+                // the lane this run holds.
+                const compactAfterTurn =
+                  isEndOfTurnTrigger({
+                    request: attempt.playerOneCompactionRequest,
+                    paused: attempt.playerOneCompactionPaused === true,
+                    sessionKey: params.sessionKey,
+                  }) &&
+                  !aborted &&
+                  !promptError &&
+                  lastAssistant?.stopReason !== "error";
+                if (compactAfterTurn && params.sessionKey) {
+                  const { queueEndOfTurnCompaction } = await import("./run/end-of-turn-compaction.runtime.js");
+                  void queueEndOfTurnCompaction({
+                    sessionKey: params.sessionKey.trim(),
+                    sessionId: params.sessionId,
+                    route: {
+                      provider: lastAssistant?.provider ?? provider,
+                      model: lastAssistant?.model ?? modelId,
+                      ...(lastProfileId ? { authProfileId: lastProfileId } : {}),
+                    },
+                    compactor: {
+                      ...buildEmbeddedCompactionRuntimeContext({
+                        sessionKey: params.sessionKey,
+                        messageChannel: params.messageChannel,
+                        messageProvider: params.messageProvider,
+                        agentAccountId: params.agentAccountId,
+                        currentChannelId: params.currentChannelId,
+                        currentThreadTs: params.currentThreadTs,
+                        currentMessageId: params.currentMessageId,
+                        authProfileId: lastProfileId,
+                        workspaceDir: resolvedWorkspace,
+                        agentDir,
+                        config: params.config,
+                        skillsSnapshot: params.skillsSnapshot,
+                        senderIsOwner: params.senderIsOwner,
+                        ownerAuthoritySource: params.ownerAuthoritySource,
+                        senderId: params.senderId,
+                        provider,
+                        modelId,
+                        thinkLevel,
+                        reasoningLevel: params.reasoningLevel,
+                        bashElevated: params.bashElevated,
+                        extraSystemPrompt: params.extraSystemPrompt,
+                        ownerNumbers: params.ownerNumbers,
+                      }),
+                      sessionId: params.sessionId,
+                      sessionFile: params.sessionFile,
+                      groupId: params.groupId,
+                      groupChannel: params.groupChannel,
+                      groupSpace: params.groupSpace,
+                      spawnedBy: params.spawnedBy,
+                      allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
+                      tokenBudget: ctxInfo.tokens,
+                      ...(attempt.playerOneCompactionRequest?.measuredPromptTokens !== undefined
+                        ? { currentTokenCount: attempt.playerOneCompactionRequest.measuredPromptTokens }
+                        : {}),
+                      trigger: "local_player_one",
+                      triggerPolicy: attempt.playerOneCompactionRequest?.boundaries.diagnostics,
+                    },
+                  });
+                }
+
                 if (
+                  !compactAfterTurn &&
                   attempt.playerOneCompactionRequest &&
                   !aborted &&
                   !promptError &&
