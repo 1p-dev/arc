@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { basePromptTokensOn } from "../../agents/compaction-base-prompt.js";
+import { compactionThresholdTokens } from "../../agents/compaction-threshold.js";
+import { resolveCompactionCharsPerToken } from "../../agents/compaction.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { RespondFn } from "./types.js";
@@ -17,6 +20,7 @@ vi.mock("../session-utils.js", async (importOriginal) => ({
 }));
 
 const { sessionsCompactionHandlers } = await import("./sessions-compaction.js");
+const { installIdleCompactionTimer } = await import("../idle-compaction.js");
 
 const SESSION_KEY = "agent:main:chat:one";
 const HOUR_MS = 60 * 60_000;
@@ -200,5 +204,62 @@ describe("sessions.compaction.get", () => {
     expect(answer.sessionId).toBeUndefined();
     expect(answer.stored).toBeUndefined();
     expect(answer.effective.trigger).toEqual({ percent: 95 });
+  });
+
+  it("gives idle's threshold on the last request's window and base, where it was measured and idle compacts", () => {
+    const cfg = configWith();
+    const claudeRow = {
+      id: "claude-test",
+      name: "Claude test",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 50_000,
+      maxTokens: 8_192,
+    };
+    const withClaude = {
+      ...cfg,
+      models: {
+        providers: {
+          ...cfg.models?.providers,
+          anthropic: { baseUrl: "https://models.invalid", api: "anthropic-messages", models: [claudeRow] },
+        },
+      },
+    } as PlayerOneConfig;
+    sessionWith(withClaude, ENTRY);
+    const answer = call({ key: SESSION_KEY }).mock.calls[0]?.[1];
+    const base = basePromptTokensOn(
+      { tokens: 30_000, provider: "test-provider", model: "small-model" },
+      { provider: "anthropic", id: "claude-test" },
+      resolveCompactionCharsPerToken,
+    );
+    expect(answer.idle.thresholdTokens).toBe(
+      compactionThresholdTokens({ percent: 40, contextWindowTokens: 50_000, basePromptTokens: base }), // secret-scan-ok -- token count
+    );
+    // The current model's own figure is unchanged.
+    expect(answer.onModel.idleThresholdTokens).toBe(58_000);
+  });
+
+  it("shows the idle timer's next and last check of the session", () => {
+    const checks = {
+      nextCheck: { at: 1_700_003_240_000, lastRequestStartedAt: 1_700_000_000_000 },
+      lastCheck: { at: 1_699_990_000_000, outcome: "skipped" as const, reason: "compacted_since" },
+    };
+    const uninstall = installIdleCompactionTimer({
+      observer: { turnQueued: () => {}, turnEnded: () => {} },
+      arm: () => ({ arm: false, reason: "off" }),
+      cancel: () => {},
+      rearmAll: async () => ({ scanned: 0, armed: 0 }),
+      checks: (key) => (key === SESSION_KEY ? checks : {}),
+      settled: async () => {},
+      stop: () => {},
+    });
+    try {
+      const answer = call({ key: SESSION_KEY }).mock.calls[0]?.[1];
+      expect(answer.idle).toMatchObject({ ...checks, route: { source: "last_request" } });
+    } finally {
+      uninstall();
+    }
+    expect(call({ key: SESSION_KEY }).mock.calls[0]?.[1].idle.nextCheck).toBeUndefined();
   });
 });

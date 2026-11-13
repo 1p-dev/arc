@@ -4,8 +4,9 @@ import type { PromptCacheLifetime } from "./pi-embedded-runner/prompt-cache-life
 // Whether idle compaction applies to a session, and why not
 // (private-repo/1p/plans/session-compaction-strategies/sections/06-idle.md#when-idle-is-on).
 // The chat settings modal and the agent's tool show it through the one read of
-// a session's settings (compaction-settings-read.ts). The idle timer (task 4.1)
-// is to arm only where it applies, and to fill the next and last check.
+// a session's settings (compaction-settings-read.ts). The idle timer arms only
+// where it applies (compaction-idle-timer.ts, gateway/idle-compaction.ts), and
+// fills the next and last check.
 
 /**
  * The shortest prompt-cache lifetime idle is on for: thirty minutes, as the
@@ -60,10 +61,7 @@ export function resolveIdleApplicability(params: {
     : { applies: true };
 }
 
-/**
- * When the idle timer will next check the session. Absent until the timer
- * (task 4.1) is built, and whenever it has none armed for the session.
- */
+/** When the idle timer will next check the session; absent whenever it has none armed for it. */
 export type IdleNextCheck = {
   /** Epoch milliseconds. */
   at: number;
@@ -72,8 +70,8 @@ export type IdleNextCheck = {
 };
 
 /**
- * The last idle check of the session and what became of it. Absent until the
- * timer and its compaction (tasks 4.1 and 4.2) are built.
+ * The last idle check of the session and what became of it, kept in the
+ * gateway's memory: absent before the first check since it started.
  */
 export type IdleLastCheck = {
   /** Epoch milliseconds. */

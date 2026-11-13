@@ -80,11 +80,18 @@ export type CompactionIdleRead = {
   /** That route's cache lifetime in milliseconds, or "unknown" or "none". */
   cacheLifetime: PromptCacheLifetime;
   minimumCacheLifetimeMs: number;
+  /**
+   * The size past which the session is compacted while idle, on that route's
+   * window and base: the last request was measured there and idle compacts
+   * there. The same as `onModel.idleThresholdTokens` unless the model was
+   * changed after the last request. Absent with no route.
+   */
+  thresholdTokens?: number;
   /** The session's last measured request as its row stores it; absent before the first, or after a reset. */
   lastRequest?: Pick<SessionLastRequest, "startedAt" | "provider" | "model" | "promptTokens">;
-  /** Filled by the idle timer (task 4.1); absent until it is built. */
+  /** When the idle timer checks the session next (gateway/idle-compaction.ts); absent with no check armed. */
   nextCheck?: IdleNextCheck;
-  /** Filled by the idle timer (tasks 4.1 and 4.2); absent until it is built. */
+  /** The timer's last check of the session since the gateway started, and what became of it. */
   lastCheck?: IdleLastCheck;
 };
 
@@ -124,6 +131,9 @@ export type CompactionSettingsReadInputs = {
   keepRecentTokens: number;
   reserveTokens: number;
   idleRoute?: CompactionIdleRead["route"];
+  /** The idle route's window after the operator's cap, and the measured base in its tokens (absent where none is measured). */
+  idleRouteContextWindowTokens?: number;
+  idleRouteBasePromptTokens?: number;
   idleCacheLifetime: PromptCacheLifetime;
   lastRequest?: SessionLastRequest;
 };
@@ -257,6 +267,15 @@ export function describeCompactionSettings(inputs: CompactionSettingsReadInputs)
       ...(inputs.idleRoute ? { route: inputs.idleRoute } : {}),
       cacheLifetime: inputs.idleCacheLifetime,
       minimumCacheLifetimeMs: IDLE_MINIMUM_CACHE_LIFETIME_MS,
+      ...(inputs.idleRouteContextWindowTokens !== undefined
+        ? {
+            thresholdTokens: /* secret-scan-ok -- token count */ compactionThresholdTokens({
+              percent: effective.idle.percent,
+              contextWindowTokens: inputs.idleRouteContextWindowTokens, // secret-scan-ok -- token count
+              basePromptTokens: inputs.idleRouteBasePromptTokens, // secret-scan-ok -- token count
+            }),
+          }
+        : {}),
       ...(lastRequest
         ? {
             lastRequest: {

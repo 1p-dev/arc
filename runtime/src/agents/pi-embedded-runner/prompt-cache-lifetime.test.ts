@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue, type ModelHandle } from "../../../test/helpers/models.js";
 import type { CuratedModel } from "../../catalog/catalogue-format.js";
 import { curatedModelParams } from "../../catalog/curated-models.js";
-import { resolvePromptCacheLifetime, type PromptCacheRoute } from "./prompt-cache-lifetime.js";
+import {
+  LONGEST_PROMPT_CACHE_LIFETIME_MS,
+  resolvePromptCacheLifetime,
+  type PromptCacheRoute,
+} from "./prompt-cache-lifetime.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -158,6 +162,11 @@ describe("resolvePromptCacheLifetime", () => {
   it("gives Groq's cached models two hours, and its other models none", () => {
     expect(uncurated("groq", "openai/gpt-oss-120b", "openai-completions")).toBe(2 * HOUR);
     expect(uncurated("groq", "llama-4-maverick", "openai-completions")).toBe("none");
+  });
+
+  it("answers no lifetime longer than the longest it names, Groq's two hours, which bounds idle's re-arm after a restart", () => {
+    expect(LONGEST_PROMPT_CACHE_LIFETIME_MS).toBe(2 * HOUR);
+    expect(uncurated("groq", "openai/gpt-oss-120b", "openai-completions")).toBe(LONGEST_PROMPT_CACHE_LIFETIME_MS);
   });
 
   it("gives Moonshot's open platform five minutes", () => {

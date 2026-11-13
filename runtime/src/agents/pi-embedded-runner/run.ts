@@ -48,6 +48,7 @@ import {
 } from "../auth-profiles/runtime-credential-updates.js";
 import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
+import { noteIdleTurnEnded, noteIdleTurnQueued } from "../compaction-idle-turns.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
 import type { CompactionRoute } from "../compaction-request.js";
 import {
@@ -421,6 +422,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
   // What shaped this turn's request, for a run that only compacts to repeat
   // (run/session-last-turn.ts).
   recordSessionLastTurn(params);
+  // A turn queued cancels the session's idle check; its end arms it again
+  // from the row (agents/compaction-idle-turns.ts).
+  noteIdleTurnQueued(params);
   let terminalLifecycleObserved = false;
   let lastAttemptError: string | undefined;
   const trackedOnAgentEvent: EmbeddedAgentEventCallback = (event) => {
@@ -3099,6 +3103,6 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
       // (cron/isolated-agent/run.ts).
       signal: params.withdrawSignal,
     },
-  );
+  ).finally(() => noteIdleTurnEnded(params));
   return result;
 }

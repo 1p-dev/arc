@@ -86,6 +86,21 @@ const MOONSHOT_LIFETIME_MS = 5 * MINUTE_MS;
 // that holds for every model: Azure's rows are not curated, so nothing says which family a deployment serves.
 const AZURE_OPENAI_LIFETIME_MS = 5 * MINUTE_MS;
 
+/**
+ * The longest lifetime the resolver answers, on any route: a request older
+ * than this is in no provider's cache. The idle timer re-arms after a restart
+ * only for sessions active within it (gateway/idle-compaction.ts).
+ */
+export const LONGEST_PROMPT_CACHE_LIFETIME_MS = Math.max(
+  ...Object.values(CLAUDE_TTL_MS),
+  ...Object.values(OPENAI_TTL_MS),
+  OPENAI_IN_MEMORY_MS,
+  OPENAI_EXTENDED_MS,
+  GROQ_LIFETIME_MS,
+  MOONSHOT_LIFETIME_MS,
+  AZURE_OPENAI_LIFETIME_MS,
+);
+
 // Researched and found to publish no lifetime, so "unknown" like any provider not listed here: google (implicit
 // caching, https://aistudio.google.com/docs/caching), google-vertex (Gemini on Vertex, implicit caching:
 // https://docs.cloud.google.com/vertex-ai/generative-ai/docs/context-cache/context-cache-overview, read 2026-11-12, "A

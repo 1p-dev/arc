@@ -168,6 +168,7 @@ import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from ".
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
+import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 import { writeManagerStopNotice } from "./manager-stop-notice.js";
@@ -2356,6 +2357,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Seat keys: wired with the lock pool below, so a non-minimal boot refuses no
   // live seat key it can check and a minimal one refuses every seat key.
   let stopSeatKeys: (() => void) | undefined;
+  let stopIdleCompaction: (() => void) | undefined;
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
@@ -2406,6 +2408,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     // Cron catch-up may immediately emit a durable session callback, so start
     // it only after the session-input runtime is bound and draining.
     void cron.start().catch((err) => logCron.error(`failed to start: ${String(err)}`));
+    // Idle compaction's timer: armed at each turn's end, and again from the
+    // rows of the sessions active within the longest cache lifetime, since the
+    // timers were in the process that stopped (gateway/idle-compaction.ts).
+    stopIdleCompaction = startIdleCompaction({ bootJobs });
   }
 
   // What a WebSocket connection reaches beyond the core methods. One map, so
@@ -2772,6 +2778,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     },
     foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {
+      stopIdleCompaction?.();
       stopLockService();
       stopSeatKeys?.();
       sessionInputService?.stop();

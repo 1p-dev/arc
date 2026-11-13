@@ -1,5 +1,6 @@
 import type { CompactionSettingsRead } from "../../agents/compaction-settings-read.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readIdleCompactionChecks } from "../idle-compaction.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { readSessionCompactionSettings } from "../session-compaction-read.js";
 import { loadSessionEntry } from "../session-utils.js";
@@ -38,13 +39,16 @@ export const sessionsCompactionHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      const { cfg, entry, canonicalKey } = loadSessionEntry(requestedKey);
+      const { cfg, entry, canonicalKey, legacyKey } = loadSessionEntry(requestedKey);
       const agentId = resolveSessionStoreAgentId(cfg, canonicalKey);
+      const read = readSessionCompactionSettings({ cfg, sessionKey: canonicalKey, entry, agentId });
       const answer: SessionsCompactionGetAnswer = {
         ok: true,
         key: canonicalKey,
         ...(entry?.sessionId ? { sessionId: entry.sessionId } : {}),
-        ...readSessionCompactionSettings({ cfg, sessionKey: canonicalKey, entry, agentId }),
+        ...read,
+        // The idle timer's next and last check, kept in memory by the gateway.
+        idle: { ...read.idle, ...readIdleCompactionChecks(legacyKey ? [canonicalKey, legacyKey] : [canonicalKey]) },
       };
       respond(true, answer);
     } catch (error) {

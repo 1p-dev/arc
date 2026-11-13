@@ -137,6 +137,26 @@ export function readSessionCompactionSettings(params: {
     : current
       ? { ...current, api: resolveModelApi(cfg, current.provider, current.model), source: "current_model" }
       : undefined;
+  // The threshold idle arms against is on that route's window and base.
+  const idleRouteContextWindowTokens = /* secret-scan-ok -- token count */ idleRoute
+    ? idleRoute.source === "current_model" && model
+      ? model.contextWindowTokens
+      : (resolveContextTokensForModel({
+          cfg,
+          provider: idleRoute.provider,
+          model: idleRoute.model,
+          contextTokensCap: cfg.agents?.defaults?.contextTokens,
+        }) ?? DEFAULT_CONTEXT_TOKENS)
+    : undefined;
+  const idleRouteBasePromptTokens =
+    /* secret-scan-ok -- token count */
+    idleRoute && isMeasuredBasePrompt(recordedBase)
+      ? basePromptTokensOn(
+          recordedBase,
+          { provider: idleRoute.provider, id: idleRoute.model },
+          resolveCompactionCharsPerToken,
+        )
+      : undefined;
   const idleCacheLifetime = idleRoute
     ? resolvePromptCacheLifetime({
         provider: idleRoute.provider,
@@ -163,6 +183,8 @@ export function readSessionCompactionSettings(params: {
       resolveCompactionReserveTokensFloor(cfg),
     ),
     ...(idleRoute ? { idleRoute } : {}),
+    ...(idleRouteContextWindowTokens !== undefined ? { idleRouteContextWindowTokens } : {}),
+    ...(idleRouteBasePromptTokens !== undefined ? { idleRouteBasePromptTokens } : {}),
     idleCacheLifetime,
     ...(lastRequest ? { lastRequest } : {}),
   });
