@@ -81,7 +81,11 @@ describe("the journal prune in the background", () => {
     const deps = arcServiceDeps(store, () => Date.now());
     for (let index = 0; index < 5; index += 1) {
       const result = await appendJournalEntry(
-        { sessionKey: ARC.worker1.sessionKey, raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: `step ${index}` }, idemKey: null },
+        {
+          sessionKey: ARC.worker1.sessionKey,
+          raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: `step ${index}` },
+          idemKey: null,
+        },
         deps,
       );
       expect(result.ok).toBe(true);

@@ -38,7 +38,10 @@ describe("persisting a run's lifecycle", () => {
 
   it("asks for nothing for a session the store does not hold, or a phase that is not a start, end or error", async () => {
     mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:subagent:w1", entry: undefined });
-    await persistGatewaySessionLifecycleEvent({ sessionKey: "agent:main:subagent:w1", event: { ts: 1, data: { phase: "end" } } });
+    await persistGatewaySessionLifecycleEvent({
+      sessionKey: "agent:main:subagent:w1",
+      event: { ts: 1, data: { phase: "end" } },
+    });
     mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:subagent:w1", entry: ENTRY });
     await persistGatewaySessionLifecycleEvent({
       sessionKey: "agent:main:subagent:w1",

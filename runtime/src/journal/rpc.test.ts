@@ -67,7 +67,14 @@ describe("journal.append and journal.query", () => {
     // Review of arc teams, S3: team ids are kept apart within an arc only, so
     // two arcs that each found team-build would be read as one.
     const call = harness();
-    await call(M.append, { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" });
+    await call(M.append, {
+      sessionKey: ARC.worker1.sessionKey,
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status: "active",
+      note: "x",
+    });
     const refused = await call(M.query, { team: "team-build" });
     expect(refused).toMatchObject({ ok: false, error: { message: expect.stringContaining("scope all") } });
     expect((await call(M.query, { team: "team-build", scope: "all" })).result).toMatchObject({
@@ -91,29 +98,80 @@ describe("journal.append and journal.query", () => {
       { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", urgency: "routine", status: "active" },
       /^note is required/,
     ],
-    ["a missing kind", { sessionKey: ARC.worker1.sessionKey, scale: "task", urgency: "routine", status: "active", note: "x" }, /^kind is required/],
-    ["a missing scale", { sessionKey: ARC.worker1.sessionKey, kind: "status", urgency: "routine", status: "active", note: "x" }, /^scale is required/],
-    ["a missing urgency", { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", status: "active", note: "x" }, /^urgency is required/],
-    ["a missing session", { kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" }, /sessionKey is required/],
+    [
+      "a missing kind",
+      { sessionKey: ARC.worker1.sessionKey, scale: "task", urgency: "routine", status: "active", note: "x" },
+      /^kind is required/,
+    ],
+    [
+      "a missing scale",
+      { sessionKey: ARC.worker1.sessionKey, kind: "status", urgency: "routine", status: "active", note: "x" },
+      /^scale is required/,
+    ],
+    [
+      "a missing urgency",
+      { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", status: "active", note: "x" },
+      /^urgency is required/,
+    ],
+    [
+      "a missing session",
+      { kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" },
+      /sessionKey is required/,
+    ],
     [
       "a status outside the five",
-      { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", urgency: "routine", status: "paused", note: "x" },
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        status: "paused",
+        note: "x",
+      },
       /^status must be one of/,
     ],
     [
       "a forged manager",
-      { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", urgency: "routine", status: "active", note: "x", managerKey: ARC.stranger.sessionKey },
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        status: "active",
+        note: "x",
+        managerKey: ARC.stranger.sessionKey,
+      },
       /does not take one of the parameters/,
     ],
     [
       "a forged writer",
-      { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", urgency: "routine", status: "active", note: "x", who: "main" },
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        status: "active",
+        note: "x",
+        who: "main",
+      },
       /does not take one of the parameters/,
     ],
-    ["a malformed session", { sessionKey: "agent::x", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" }, /sessionKey must name a session/],
+    [
+      "a malformed session",
+      { sessionKey: "agent::x", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" },
+      /sessionKey must name a session/,
+    ],
     [
       "a control character in the idempotency key",
-      { sessionKey: ARC.worker1.sessionKey, kind: "status", scale: "task", urgency: "routine", status: "active", note: "x", idempotencyKey: "a\nb" },
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        status: "active",
+        note: "x",
+        idempotencyKey: "a\nb",
+      },
       /idempotencyKey/,
     ],
   ])("append refuses %s with an error frame naming the field", async (_name, params, message) => {
@@ -126,7 +184,14 @@ describe("journal.append and journal.query", () => {
 
   it("append for a session nobody knows is answered, not written", async () => {
     const call = harness();
-    const answer = await call(M.append, { sessionKey: "agent:main:subagent:ghost", kind: "status", scale: "task", urgency: "routine", status: "active", note: "x" });
+    const answer = await call(M.append, {
+      sessionKey: "agent:main:subagent:ghost",
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status: "active",
+      note: "x",
+    });
     expect(answer.result).toMatchObject({ ok: false, code: "unknown_session" });
     expect((await call(M.query, {})).result).toMatchObject({ entries: [] });
   });
@@ -134,7 +199,14 @@ describe("journal.append and journal.query", () => {
   it("query without a session reads everything; with one, its branch; and pages with a cursor", async () => {
     const call = harness();
     for (const who of [ARC.worker1, ARC.worker2, ARC.stranger, ARC.worker1]) {
-      await call(M.append, { sessionKey: who.sessionKey, kind: "status", scale: "task", urgency: "routine", status: "active", note: `from ${who.who}` });
+      await call(M.append, {
+        sessionKey: who.sessionKey,
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        status: "active",
+        note: `from ${who.who}`,
+      });
     }
     expect((await call(M.query, {})).result?.entries).toHaveLength(4);
     const first = await call(M.query, { sessionKey: ARC.worker1.sessionKey, limit: 1 });

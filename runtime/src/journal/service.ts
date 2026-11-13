@@ -67,7 +67,17 @@ function duplicateKey(callerKey: string | null, fields: JournalWriteFields): str
     return null;
   }
   const digest = createHash("sha256")
-    .update(JSON.stringify([fields.kind, fields.scale, fields.urgency, fields.status, fields.note, fields.taskId, fields.files]))
+    .update(
+      JSON.stringify([
+        fields.kind,
+        fields.scale,
+        fields.urgency,
+        fields.status,
+        fields.note,
+        fields.taskId,
+        fields.files,
+      ]),
+    )
     .digest("base64url")
     .slice(0, 22);
   return `${callerKey}#${digest}`;

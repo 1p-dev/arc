@@ -90,7 +90,11 @@ describe("the journal's writer identity and reader branch, both real", () => {
         [STRANGER, "Elsewhere"],
       ]) {
         const written = await appendJournalEntry(
-          { sessionKey: key, raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note }, idemKey: null },
+          {
+            sessionKey: key,
+            raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note },
+            idemKey: null,
+          },
           deps,
         );
         expect(written.ok, JSON.stringify(written)).toBe(true);

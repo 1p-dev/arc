@@ -67,7 +67,10 @@ describe("reading by kind, scale, urgency and arc", () => {
   async function seeded(): Promise<JournalServiceDeps> {
     const deps = arcServiceDeps(memoryJournal().store);
     const put = async (who: { sessionKey: string }, fields: Record<string, unknown>) => {
-      const result = await appendJournalEntry({ sessionKey: who.sessionKey, raw: { ...WRITE, ...fields }, idemKey: null }, deps);
+      const result = await appendJournalEntry(
+        { sessionKey: who.sessionKey, raw: { ...WRITE, ...fields }, idemKey: null },
+        deps,
+      );
       if (!result.ok) {
         throw new Error(result.message);
       }

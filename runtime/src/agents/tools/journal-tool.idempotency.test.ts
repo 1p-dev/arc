@@ -30,12 +30,26 @@ function setup(runId?: string) {
 describe("the journal's duplicate key", () => {
   it("a new entry sent under a call id used before is written, not taken for a repeat", async () => {
     const { call } = setup();
-    expect(await call("call_0", { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "Starting the build" })).not.toHaveProperty(
-      "duplicate",
-    );
-    expect(await call("call_0", { action: "write", kind: "status", scale: "task", urgency: "routine", status: "completed", note: "Build done" })).not.toHaveProperty(
-      "duplicate",
-    );
+    expect(
+      await call("call_0", {
+        action: "write",
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        status: "active",
+        note: "Starting the build",
+      }),
+    ).not.toHaveProperty("duplicate");
+    expect(
+      await call("call_0", {
+        action: "write",
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        status: "completed",
+        note: "Build done",
+      }),
+    ).not.toHaveProperty("duplicate");
     const read = await call("call_1", { action: "read" });
     expect((read.entries as Array<{ note: string }>).map((entry) => entry.note)).toEqual([
       "Build done",
@@ -45,7 +59,16 @@ describe("the journal's duplicate key", () => {
 
   it("the same entry replayed under its own call id within seconds is written once", async () => {
     const { call, advance } = setup();
-    const params = { action: "write", kind: "status", scale: "task", urgency: "routine", status: "active", note: "Once", files: ["a.ts"], taskId: "t-1" };
+    const params = {
+      action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status: "active",
+      note: "Once",
+      files: ["a.ts"],
+      taskId: "t-1",
+    };
     const first = await call("call_7", params);
     advance(5_000);
     const again = await call("call_7", params);
@@ -54,7 +77,14 @@ describe("the journal's duplicate key", () => {
 
   it("an identical note under the same call id minutes later is a new entry: both are stored", async () => {
     const { call, advance } = setup();
-    const params = { action: "write", kind: "status", scale: "task", urgency: "routine", status: "waiting", note: "Still waiting on the review" };
+    const params = {
+      action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status: "waiting",
+      note: "Still waiting on the review",
+    };
     const first = await call("call_0", params);
     advance(5 * 60_000);
     const later = await call("call_0", params);
@@ -69,7 +99,14 @@ describe("the journal's duplicate key", () => {
 
   it("the same call id in another run is another call, even within seconds", async () => {
     const deps = arcServiceDeps(memoryJournal().store, () => Date.parse("2026-11-10T09:00:00Z"));
-    const params = { action: "write", kind: "status", scale: "task", urgency: "routine", status: "waiting", note: "Still waiting on the review" };
+    const params = {
+      action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status: "waiting",
+      note: "Still waiting on the review",
+    };
     const inRun = (runId: string) =>
       createJournalTool({ sessionKey: ARC.worker1.sessionKey, runId }, () => deps).execute("call_0", params);
     const text = (result: unknown) => (result as { content: Array<{ text: string }> }).content[0].text;

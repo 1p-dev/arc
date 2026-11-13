@@ -15,9 +15,21 @@ describe("what a run's lifecycle means for the task", () => {
   it.each([
     ["a start", { data: { phase: "start" } }, "Started a task.", "routine", "active"],
     ["a clean end", END(), "Finished the task.", "routine", "completed"],
-    ["a yield", END({ aborted: true, abortReason: "sessions_yield" }), "Handed off: paused for another task.", "routine", "waiting"],
+    [
+      "a yield",
+      END({ aborted: true, abortReason: "sessions_yield" }),
+      "Handed off: paused for another task.",
+      "routine",
+      "waiting",
+    ],
     ["a manager's stop", END({ aborted: true, abortReason: "manager_stop" }), "Stopped.", "routine", "waiting"],
-    ["a timeout", END({ aborted: true, abortReason: "request_timeout" }), "Stuck: the run timed out.", "notable", "blocked"],
+    [
+      "a timeout",
+      END({ aborted: true, abortReason: "request_timeout" }),
+      "Stuck: the run timed out.",
+      "notable",
+      "blocked",
+    ],
     ["an error", { data: { phase: "error" } }, "Stuck: the run failed.", "notable", "failed"],
   ])("%s", (_name, event, note, urgency, status) => {
     expect(taskEventOf(event)).toEqual({ note, urgency, status });
@@ -36,13 +48,22 @@ describe("writing the event", () => {
   it("records an event at scale task, with the writer's identity, team and arc from its row", async () => {
     const { store } = memoryJournal();
     const deps = arcServiceDeps(store);
-    await writeLifecycleTaskEvent({ sessionKey: ARC.worker1.sessionKey, entry: placed, event: { data: { phase: "start" } } }, deps);
     await writeLifecycleTaskEvent(
-      { sessionKey: ARC.worker1.sessionKey, entry: placed, event: END({ aborted: true, abortReason: "request_timeout" }) },
+      { sessionKey: ARC.worker1.sessionKey, entry: placed, event: { data: { phase: "start" } } },
+      deps,
+    );
+    await writeLifecycleTaskEvent(
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        entry: placed,
+        event: END({ aborted: true, abortReason: "request_timeout" }),
+      },
       deps,
     );
     const result = queryJournal({ readerSessionKey: null, raw: {}, maxBytes: 100_000 }, deps);
-    expect(result.ok && result.page.entries.map((e) => [e.kind, e.scale, e.urgency, e.status, e.who, e.arc, e.teams])).toEqual([
+    expect(
+      result.ok && result.page.entries.map((e) => [e.kind, e.scale, e.urgency, e.status, e.who, e.arc, e.teams]),
+    ).toEqual([
       ["event", "task", "notable", "blocked", "worker-one", ARC.worker1.arc, ["team-build"]],
       ["event", "task", "routine", "active", "worker-one", ARC.worker1.arc, ["team-build"]],
     ]);
@@ -51,9 +72,18 @@ describe("writing the event", () => {
   it("writes nothing for the main chat, a helper or an ordinary chat, so the main chat never reads as a heartbeat", async () => {
     const { store } = memoryJournal();
     const deps = arcServiceDeps(store);
-    for (const entry of [undefined, {}, { arcTeam: "team-build" }, { role: "worker" }, { arcTeam: " ", role: "worker" }]) {
+    for (const entry of [
+      undefined,
+      {},
+      { arcTeam: "team-build" },
+      { role: "worker" },
+      { arcTeam: " ", role: "worker" },
+    ]) {
       expect(isPlacedTeammate(entry)).toBe(false);
-      await writeLifecycleTaskEvent({ sessionKey: ARC.main.sessionKey, entry, event: { data: { phase: "start" } } }, deps);
+      await writeLifecycleTaskEvent(
+        { sessionKey: ARC.main.sessionKey, entry, event: { data: { phase: "start" } } },
+        deps,
+      );
     }
     const result = queryJournal({ readerSessionKey: null, raw: {}, maxBytes: 100_000 }, deps);
     expect(result.ok && result.page.entries).toEqual([]);
@@ -62,7 +92,10 @@ describe("writing the event", () => {
   it("is read by the same scopes as any entry: a sibling's branch never sees it", async () => {
     const { store } = memoryJournal();
     const deps = arcServiceDeps(store);
-    await writeLifecycleTaskEvent({ sessionKey: ARC.worker1.sessionKey, entry: placed, event: { data: { phase: "start" } } }, deps);
+    await writeLifecycleTaskEvent(
+      { sessionKey: ARC.worker1.sessionKey, entry: placed, event: { data: { phase: "start" } } },
+      deps,
+    );
     const read = (reader: string) => {
       const result = queryJournal({ readerSessionKey: reader, raw: { kind: "event" }, maxBytes: 100_000 }, deps);
       return result.ok ? result.page.entries.length : -1;
@@ -78,7 +111,10 @@ describe("writing the event", () => {
       throw new Error("disk full");
     };
     await expect(
-      writeLifecycleTaskEvent({ sessionKey: ARC.worker1.sessionKey, entry: placed, event: { data: { phase: "start" } } }, deps),
+      writeLifecycleTaskEvent(
+        { sessionKey: ARC.worker1.sessionKey, entry: placed, event: { data: { phase: "start" } } },
+        deps,
+      ),
     ).resolves.toBeUndefined();
   });
 });

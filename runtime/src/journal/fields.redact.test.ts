@@ -17,7 +17,13 @@ const TOKEN = ["sk", "journal", "PLANTED0for0the0mask0test"].join("-");
 
 describe("a note that carries a secret", () => {
   it("is masked when it is parsed, exactly as the history read path masks it", () => {
-    const parsed = parseJournalWrite({ kind: "status", scale: "task", urgency: "routine", status: "blocked", note: `Deploy failed with ${TOKEN} in the header` });
+    const parsed = parseJournalWrite({
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status: "blocked",
+      note: `Deploy failed with ${TOKEN} in the header`,
+    });
     expect(parsed.ok).toBe(true);
     const note = parsed.ok ? parsed.value.note : "";
     expect(note).not.toContain(TOKEN);
@@ -27,7 +33,11 @@ describe("a note that carries a secret", () => {
   it("is never stored or served whole, whatever the scope of the read", async () => {
     const deps = arcServiceDeps(memoryJournal().store);
     await appendJournalEntry(
-      { sessionKey: ARC.worker1.sessionKey, raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: `using ${TOKEN}` }, idemKey: null },
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        raw: { kind: "status", scale: "task", urgency: "routine", status: "active", note: `using ${TOKEN}` },
+        idemKey: null,
+      },
       deps,
     );
     const read = queryJournal(

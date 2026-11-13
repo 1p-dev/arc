@@ -74,7 +74,13 @@ export async function writeLifecycleTaskEvent(
     const written = await appendJournalEntry(
       {
         sessionKey: params.sessionKey,
-        raw: { kind: "event", scale: "task", urgency: taskEvent.urgency, status: taskEvent.status, note: taskEvent.note },
+        raw: {
+          kind: "event",
+          scale: "task",
+          urgency: taskEvent.urgency,
+          status: taskEvent.status,
+          note: taskEvent.note,
+        },
         idemKey: null,
       },
       deps,
