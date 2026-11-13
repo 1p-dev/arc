@@ -21,7 +21,7 @@ const OPTIONS: ReadonlyArray<{ value: SummaryMode; label: string }> = [
 
 /**
  * How long the summary that replaces the older conversation is asked to be: a number of tokens, or a quick
- * pick of 10, 20 or 30% of the window, or another share of it.
+ * pick of 2, 5 or 10% of the window, or another share of it.
  */
 export function SummarySettingRow({
   read,

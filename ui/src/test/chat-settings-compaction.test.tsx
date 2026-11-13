@@ -149,7 +149,7 @@ describe("the compaction tab's settings", () => {
   });
 
   it("shows the chat's own values over the defaults, with a way back to each default", async () => {
-    stored = { trigger: { percent: 50 }, summary: { percent: 20 }, idle: { enabled: false } };
+    stored = { trigger: { percent: 50 }, summary: { percent: 5 }, idle: { enabled: false } };
     await renderTab();
 
     const trigger = region("When to compact");
@@ -159,7 +159,7 @@ describe("the compaction tab's settings", () => {
     expect(trigger).not.toHaveTextContent("This chat uses it");
     expect(within(trigger).getByRole("button", { name: "Use default" })).toBeInTheDocument();
 
-    expect(within(region("Summary size")).getByRole("radio", { name: "20%" })).toBeChecked();
+    expect(within(region("Summary size")).getByRole("radio", { name: "5%" })).toBeChecked();
     expect(within(region("While idle")).getByRole("switch")).not.toBeChecked();
   });
 
@@ -260,9 +260,9 @@ describe("the compaction tab's settings", () => {
 
       // Another share than the picks: Other opens its box on the share the chat has.
       fireEvent.click(within(summary).getByRole("radio", { name: "Other %" }));
-      await waitFor(() => expect(patches.at(-1)).toEqual({ summary: { percent: 10 } }));
+      await waitFor(() => expect(patches.at(-1)).toEqual({ summary: { percent: 5 } }));
       const share = await within(summary).findByRole("textbox", { name: "Summary size as a percentage of the window" });
-      expect(share).toHaveValue("10");
+      expect(share).toHaveValue("5");
       fireEvent.change(share, { target: { value: "35" } });
       fireEvent.blur(share);
       await waitFor(() => expect(patches.at(-1)).toEqual({ summary: { percent: 35 } }));
@@ -360,12 +360,12 @@ describe("the compaction tab's settings", () => {
       expect(within(trigger).queryAllByRole("button")).toEqual([]);
     });
 
-    it("offers tokens, 10, 20 and 30%, and Other % for the summary size, every choice the same size", async () => {
+    it("offers tokens, 2, 5 and 10%, and Other % for the summary size, every choice the same size", async () => {
       await renderTab();
       const summary = region("Summary size");
 
       const choices = within(summary).getAllByRole("radio");
-      expect(choices.map((choice) => choice.textContent)).toEqual(["Tokens", "10%", "20%", "30%", "Other %"]);
+      expect(choices.map((choice) => choice.textContent)).toEqual(["Tokens", "2%", "5%", "10%", "Other %"]);
       expect(new Set(choices.map((choice) => choice.className)).size).toBe(1);
       expect(within(summary).getByRole("radio", { name: "Tokens" })).toBeChecked();
       expect(within(summary).queryAllByRole("button")).toEqual([]);
@@ -382,7 +382,7 @@ describe("the compaction tab's settings", () => {
       expect(within(trigger).queryByRole("textbox")).not.toBeInTheDocument();
     });
 
-    it.each([10, 20, 30])("saves %i%% of the window for the summary size in one press, with no box", async (percent) => {
+    it.each([2, 5, 10])("saves %i%% of the window for the summary size in one press, with no box", async (percent) => {
       await renderTab();
       const summary = region("Summary size");
 
@@ -394,7 +394,7 @@ describe("the compaction tab's settings", () => {
     });
 
     it("goes back to tokens from a share, starting from the default size", async () => {
-      stored = { summary: { percent: 20 } };
+      stored = { summary: { percent: 5 } };
       await renderTab();
       const summary = region("Summary size");
 
