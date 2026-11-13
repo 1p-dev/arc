@@ -9,6 +9,7 @@ import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-m
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TeamChatRecord } from "../../../sessions/team-chat.js";
+import { makeAbortReason } from "../../abort-reason.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { __testingArmedSteers } from "../../steering-armed.js";
 import {
@@ -827,5 +828,57 @@ describe("an ordinary prompt run stopped while a user's message is queued for it
     expect(turn.calls).toHaveLength(1);
     expect(run.transcriptHas("USER_DURING_TOOL")).toBe(false);
     expect(run.session.agent.hasQueuedMessages()).toBe(false);
+  });
+});
+
+/**
+ * A browser voice call's turn whose caller left. A barge-in cancels the voice
+ * tunnel's request, the endpoint's disconnect handler aborts the run with
+ * connection_lost (gateway/openai-http.ts), and the attempt stops it with
+ * stopEmbeddedRun. The voice-bot sends only the newest utterance, so a
+ * sentence split by a pause reaches the model whole only through the
+ * transcript: the caller's words must stay there (mai, 2026-11-13). These
+ * drive the real pi session behind the guard the attempt installs.
+ */
+describe("a voice turn whose caller left", () => {
+  const callerLeft = () => makeAbortReason("connection_lost", "caller disconnected before the turn finished");
+
+  it("keeps the caller's words when the turn is stopped mid-call, so the next turn's model sees both halves", async () => {
+    const turn = createHeldCallTurn();
+    const sessionManager = SessionManager.inMemory("voice-caller-left-mid-call");
+    const session = await createSession(turn, sessionManager);
+    const first = new AbortController();
+    session.agent.streamFunction = guardStreamAfterRunAbort(turn.streamFn, first.signal);
+    const firstRun = session.prompt("FIRST_HALF");
+    await turn.callStarted;
+    stopEmbeddedRun({ session, runAbortController: first, reason: callerLeft() });
+    await firstRun;
+
+    // The caller's next turn runs on an attempt of its own.
+    const second = new AbortController();
+    session.agent.streamFunction = guardStreamAfterRunAbort(turn.streamFn, second.signal);
+    await session.prompt("SECOND_HALF");
+
+    expect(turn.calls).toHaveLength(2);
+    expect(turn.calls[1]).toEqual(expect.arrayContaining(["FIRST_HALF", "SECOND_HALF"]));
+    expect(JSON.stringify(sessionManager.getEntries())).toContain("FIRST_HALF");
+  });
+
+  it("writes the caller's words and never reaches the provider when its prompt runs after the stop", async () => {
+    // A turn whose caller left while it waited in the session lane starts with
+    // its abort signal already fired: the attempt stops the run, then prompts.
+    const turn = createHeldCallTurn();
+    const sessionManager = SessionManager.inMemory("voice-caller-left-queued");
+    const session = await createSession(turn, sessionManager);
+    const runAbortController = new AbortController();
+    session.agent.streamFunction = guardStreamAfterRunAbort(turn.streamFn, runAbortController.signal);
+    stopEmbeddedRun({ session, runAbortController, reason: callerLeft() });
+
+    await session.prompt("QUEUED_WORDS");
+
+    expect(turn.calls).toHaveLength(0);
+    expect(session.messages.map(messageText)).toContain("QUEUED_WORDS");
+    expect(session.messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "aborted" });
+    expect(JSON.stringify(sessionManager.getEntries())).toContain("QUEUED_WORDS");
   });
 });

@@ -10,7 +10,8 @@ import { ROUTING_SURFACE_HEADER, pickWireHeaders } from "../canon/wire-headers.j
  * voice-bot drives calls over it: `llm.*`
  * requests are proxied to this runtime's own OpenAI-compatible endpoint and
  * streamed back, and `control.*` requests start, acknowledge, end and configure
- * calls through the same registry the `voice.*` RPCs use.
+ * calls through the same registry the `voice.*` RPCs use. A `cancel` stops one
+ * model request when the caller abandons its reply (`tunnel-requests.ts`).
  */
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { setAgentVoiceConfig } from "./config.js";
@@ -26,6 +27,7 @@ import {
   recordVoiceCallEnded,
   startVoiceSession,
 } from "./sessions.js";
+import { TunnelRequestsInFlight } from "./tunnel-requests.js";
 
 type Logger = {
   info: (msg: string, ...args: any[]) => void;
@@ -63,6 +65,7 @@ export class VoiceTunnelClient {
   private voiceBotVersion: string | null = null;
   private readonly capabilities = new Set<string>();
   private authenticated = false;
+  private readonly requestsInFlight = new TunnelRequestsInFlight();
 
   constructor(opts: {
     voiceBotUrl: string;
@@ -124,6 +127,7 @@ export class VoiceTunnelClient {
       this.authenticated = false;
       this.capabilities.clear();
       this.ws = null;
+      this.abortRequestsInFlight("voice tunnel closed");
       this.scheduleReconnect();
     });
 
@@ -144,6 +148,7 @@ export class VoiceTunnelClient {
       this.ws.close(1000, "shutdown");
       this.ws = null;
     }
+    this.abortRequestsInFlight("voice tunnel destroyed");
   }
 
   getGatewayId(): string {
@@ -277,6 +282,22 @@ export class VoiceTunnelClient {
       void this.handleRequest(msg as TunnelRequest);
       return;
     }
+
+    if (msg.type === "cancel") {
+      // The caller abandoned the reply. An unknown or finished id is ignored.
+      if (typeof msg.id === "string" && this.requestsInFlight.cancel(msg.id, "cancelled by the voice-bot")) {
+        this.logger.info(`[voice-tunnel] request ${msg.id} cancelled by the voice-bot`);
+      }
+      return;
+    }
+    // Any other type is ignored, which is how an older runtime treats `cancel`.
+  }
+
+  private abortRequestsInFlight(reason: string): void {
+    const aborted = this.requestsInFlight.abortAll(reason);
+    if (aborted > 0) {
+      this.logger.info(`[voice-tunnel] ${reason}: aborted ${aborted} request(s) in flight`);
+    }
   }
 
   private async handleRequest(msg: TunnelRequest): Promise<void> {
@@ -320,40 +341,59 @@ export class VoiceTunnelClient {
     // the "voice" surface (latency-sensitive chains, post-call revert).
     headers[ROUTING_SURFACE_HEADER] = "voice";
 
-    const response = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(reqBody),
-    });
-
-    if (!response.ok || !isStreaming) {
-      const text = await response.text();
-      this.sendResponse(correlationId, response.status, text);
-      return;
-    }
-
-    // Stream SSE chunks back through the tunnel.
-    const reader = response.body?.getReader();
-    if (!reader) {
-      this.sendResponse(correlationId, 500, { error: "no response body" });
-      return;
-    }
-
-    const decoder = new TextDecoder();
+    // Aborted by a cancel or by the tunnel going away (tunnel-requests.ts).
+    // That is the expected end of a reply nobody hears: nothing more is sent
+    // for the request and no error is logged.
+    const request = this.requestsInFlight.begin(correlationId);
+    const aborted = () => request.signal.aborted;
     try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          break;
+      const response = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(reqBody),
+        signal: request.signal,
+      });
+
+      if (!response.ok || !isStreaming) {
+        const text = await response.text();
+        this.sendResponse(correlationId, response.status, text);
+        return;
+      }
+
+      // Stream SSE chunks back through the tunnel.
+      const reader = response.body?.getReader();
+      if (!reader) {
+        this.sendResponse(correlationId, 500, { error: "no response body" });
+        return;
+      }
+
+      const decoder = new TextDecoder();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) {
+            break;
+          }
+          const chunk = decoder.decode(value, { stream: true });
+          this.send({ type: "stream_chunk", id: correlationId, data: chunk });
         }
-        const chunk = decoder.decode(value, { stream: true });
-        this.send({ type: "stream_chunk", id: correlationId, data: chunk });
+      } catch (err) {
+        if (!aborted()) {
+          this.logger.warn(`[voice-tunnel] stream read error: ${textFromUnknown(err)}`);
+        }
+      } finally {
+        reader.releaseLock();
+        if (!aborted()) {
+          this.send({ type: "stream_end", id: correlationId });
+        }
       }
     } catch (err) {
-      this.logger.warn(`[voice-tunnel] stream read error: ${textFromUnknown(err)}`);
+      if (aborted()) {
+        return;
+      }
+      throw err;
     } finally {
-      reader.releaseLock();
-      this.send({ type: "stream_end", id: correlationId });
+      this.requestsInFlight.settle(correlationId, request);
     }
   }
 
