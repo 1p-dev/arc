@@ -65,6 +65,9 @@ describe("the say tag, one table for every reader", () => {
     expect(names).toMatch(/split across chunks/);
     expect(names).toMatch(/no say block/);
     expect(names).toMatch(/ordinary brackets/);
+    expect(names).toMatch(/inline code/);
+    expect(names).toMatch(/fenced block/);
+    expect(names).toMatch(/real block after a code span/);
   });
 
   for (const c of cases) {

@@ -282,6 +282,7 @@ const VOICE_INTERRUPT_MARKER = "[[e:voice-interrupt]]";
 // The single-bracket spelling ([e:say] ... [/e:say]) opens and closes a block
 // too, in any pairing: a model sometimes writes it, and the voice-bot and the
 // telephony filter read both. The double form stays the canonical one written.
+// A tag inside inline code or a fenced block is text about the tag, not an open.
 // The voice-bot speaks only that; on screen it renders as a "voice quote"
 // widget while the rest renders as normal markdown. An unclosed block runs to
 // the end of the text (matches the bot, which treats it as closing at end of
@@ -293,6 +294,42 @@ export const SAY_BLOCK_OPEN = "[[e:say]]";
 export const SAY_BLOCK_CLOSE = "[[/e:say]]";
 const SAY_OPENS = [SAY_BLOCK_OPEN, "[e:say]"] as const;
 const SAY_CLOSES = [SAY_BLOCK_CLOSE, "[/e:say]"] as const;
+
+/** Where a code span that opened with `ticks` backticks ends, looking from `from`: at the next run of exactly that many, and for an inline span (fewer than three) at the line end too. */
+function endOfCodeSpan(text: string, from: number, ticks: number): number {
+  let i = from;
+  while (i < text.length) {
+    if (text[i] === "\n" && ticks < 3) return i + 1;
+    if (text[i] === "`") {
+      let end = i;
+      while (text[end] === "`") end++;
+      if (end - i === ticks) return end;
+      i = end;
+      continue;
+    }
+    i++;
+  }
+  return text.length;
+}
+
+/** The first say open at or after `from` that is not inside inline code or a fenced block: such a tag is text about the tag, as the voice-bot and the telephony filter read it. */
+function findSayOpen(text: string, from: number): { index: number; length: number } | null {
+  let i = from;
+  while (i < text.length) {
+    if (text[i] === "`") {
+      let end = i;
+      while (text[end] === "`") end++;
+      i = endOfCodeSpan(text, end, end - i);
+      continue;
+    }
+    if (text[i] === "[") {
+      const open = SAY_OPENS.find((marker) => text.startsWith(marker, i));
+      if (open) return { index: i, length: open.length };
+    }
+    i++;
+  }
+  return null;
+}
 
 /** The leftmost marker at or after `from`, as its index and length. */
 function findSayMarker(text: string, markers: readonly string[], from: number): { index: number; length: number } | null {
@@ -324,12 +361,12 @@ export function stripVoiceControlTagsForDisplay(text: string): string {
 }
 
 export function parseSayBlocks(text: string): { parts: SayPart[]; hasSay: boolean } {
-  if (!findSayMarker(text, SAY_OPENS, 0)) return { parts: [{ type: "text", content: text }], hasSay: false };
+  if (!findSayOpen(text, 0)) return { parts: [{ type: "text", content: text }], hasSay: false };
 
   const parts: SayPart[] = [];
   let i = 0;
   while (i < text.length) {
-    const open = findSayMarker(text, SAY_OPENS, i);
+    const open = findSayOpen(text, i);
     if (!open) {
       if (i < text.length) parts.push({ type: "text", content: text.slice(i) });
       break;

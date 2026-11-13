@@ -14,6 +14,14 @@
     { "name": "tag names are case sensitive", "chunks": ["[E:say]Nope[/E:say] [[E:SAY]]Nope[[/E:SAY]]"], "spoken": "", "sawSay": false },
     { "name": "ordinary brackets inside a block", "chunks": ["[e:say]Item [1] is [ready].[/e:say]"], "spoken": "Item [1] is [ready].", "sawSay": true },
     { "name": "an open tag inside a block is text", "chunks": ["[e:say]a [e:say] b[/e:say]"], "spoken": "a [e:say] b", "sawSay": true },
-    { "name": "a stray bracket before a single open", "chunks": ["[ [e:say]Hi[/e:say]"], "spoken": "Hi", "sawSay": true }
+    { "name": "a stray bracket before a single open", "chunks": ["[ [e:say]Hi[/e:say]"], "spoken": "Hi", "sawSay": true },
+    { "name": "a tag in inline code is literal", "chunks": ["The `[[e:say]]` rule and `[e:say]` too, nothing more."], "spoken": "", "sawSay": false },
+    { "name": "a tag in a fenced block is literal", "chunks": ["Example:\n```\n[[e:say]]Hello[[/e:say]]\n```\nDone."], "spoken": "", "sawSay": false },
+    { "name": "a real block after a code span", "chunks": ["Use `[[e:say]]` to speak. [e:say]Real.[/e:say]"], "spoken": "Real.", "sawSay": true },
+    { "name": "a real block after a fenced block", "chunks": ["```md\n[e:say]x[/e:say]\n```\n[[e:say]]Real.[[/e:say]]"], "spoken": "Real.", "sawSay": true },
+    { "name": "a double-backtick span holds a single backtick", "chunks": ["``a ` [[e:say]] b`` then [e:say]ok[/e:say]"], "spoken": "ok", "sawSay": true },
+    { "name": "an inline span ends at the line end", "chunks": ["it`s odd\n[e:say]Hi[/e:say]"], "spoken": "Hi", "sawSay": true },
+    { "name": "backticks inside a block are speech", "chunks": ["[e:say]Use the `tick` word[/e:say]"], "spoken": "Use the `tick` word", "sawSay": true },
+    { "name": "a real unclosed open after a code span speaks to the end", "chunks": ["`x` [e:say]Hello", " there"], "spoken": "Hello there", "sawSay": true }
   ]
 }

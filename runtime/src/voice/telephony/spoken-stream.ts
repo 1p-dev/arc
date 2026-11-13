@@ -6,7 +6,12 @@
  * `[[e:say]] ... [[/e:say]]` is spoken. The single-bracket spelling
  * (`[e:say]` ... `[/e:say]`) opens and closes a block too, in any pairing: a
  * model sometimes writes it, and the double one stays what skills teach. The
- * UI (parsing.ts) and the voice-bot read the same two spellings. Everything outside a say block is
+ * UI (parsing.ts) and the voice-bot read the same two spellings, and the same
+ * code rule: a tag inside inline code or a fenced block is text about the tag.
+ * Outside a say block, a run of N backticks opens a code span that the next run
+ * of exactly N closes (an inline span, N < 3, also ends at the line end); the
+ * span's text is chat-only, `[hangup]` and `[speed:X]` in it included. Inside a
+ * say block backticks are plain speech. Everything outside a say block is
  * chat-only: it stays in the transcript (the runner stores the whole reply)
  * and never reaches the provider. A reply with no say block speaks nothing.
  * An unclosed block closes at the end of the reply. `[hangup]` anywhere ends
@@ -70,6 +75,25 @@ export type SpokenStreamFilter = {
   readonly state: SpokenStreamState;
 };
 
+/** The end of the run of backticks that starts at `from`. */
+function tickRunEnd(text: string, from: number): number {
+  let end = from;
+  while (text[end] === "`") {
+    end++;
+  }
+  return end;
+}
+
+/** The next `[` at or after `from`, or outside a say block also the next backtick; -1 when there is none. */
+function nextStop(text: string, from: number, inside: boolean): number {
+  for (let i = from; i < text.length; i++) {
+    if (text[i] === "[" || (!inside && text[i] === "`")) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 /** Could this text still grow into one of the markers or tags we act on? */
 function isMarkerPrefix(text: string, markers: readonly string[]): boolean {
   if (text.length === 0) {
@@ -94,6 +118,33 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
   let pending = "";
   /** Whether the open block has spoken anything yet; a block that spoke nothing gets no flush token. */
   let blockSpoke = false;
+  /** The backtick count of the code span we are in outside a say block, else 0. */
+  let codeTicks = 0;
+
+  /** Where the code span ends: the index to resume at, and whether to hold the rest (a backtick run touching the buffer's end may still grow). */
+  const scanCode = (buffer: string, from: number, flush: boolean): { next: number; hold: boolean } => {
+    let i = from;
+    while (i < buffer.length) {
+      if (buffer[i] === "\n" && codeTicks < 3) {
+        codeTicks = 0;
+        return { next: i + 1, hold: false };
+      }
+      if (buffer[i] === "`") {
+        const end = tickRunEnd(buffer, i);
+        if (end === buffer.length && !flush) {
+          return { next: i, hold: true };
+        }
+        if (end - i === codeTicks) {
+          codeTicks = 0;
+          return { next: end, hold: false };
+        }
+        i = end;
+        continue;
+      }
+      i++;
+    }
+    return { next: i, hold: false };
+  };
 
   /** Strip a control tag at the head of `text`, recording it. Returns its length, or 0. */
   const consumeTag = (text: string): number => {
@@ -125,7 +176,16 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
       blockSpoke = true;
     };
     while (cursor < buffer.length) {
-      const open = buffer.indexOf("[", cursor);
+      if (!inside && codeTicks > 0) {
+        const code = scanCode(buffer, cursor, flush);
+        state.chatOnlyChars += code.next - cursor;
+        cursor = code.next;
+        if (code.hold) {
+          return { wire, spoken, rest: buffer.slice(cursor) };
+        }
+        continue;
+      }
+      const open = nextStop(buffer, cursor, inside);
       const plain = open === -1 ? buffer.slice(cursor) : buffer.slice(cursor, open);
       if (inside) {
         speak(plain);
@@ -135,6 +195,17 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
       if (open === -1) {
         cursor = buffer.length;
         break;
+      }
+      if (buffer[open] === "`") {
+        const end = tickRunEnd(buffer, open);
+        if (end === buffer.length && !flush) {
+          // The run may still grow: hold it.
+          return { wire, spoken, rest: buffer.slice(open) };
+        }
+        codeTicks = end - open;
+        state.chatOnlyChars += end - open;
+        cursor = end;
+        continue;
       }
       const candidate = buffer.slice(open);
       const tagLength = consumeTag(candidate);

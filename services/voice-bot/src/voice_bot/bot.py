@@ -1392,6 +1392,11 @@ class SpeedCommandProcessor(FrameProcessor):
 # as unspoken), so both spellings open and close a block, in any pairing. The
 # same rule is in ui/.../thread/parsing.ts and runtime/src/voice/telephony/
 # spoken-stream.ts; services/voice-bot/tests/say_tag_cases.json pins all three.
+#
+# A say tag inside inline code or a fenced block is text about the tag, not a
+# tag: outside a say block, a run of N backticks opens a code span that the next
+# run of exactly N backticks closes (an inline span, N < 3, also ends at the line
+# end). Inside a say block backticks are plain speech.
 _SAY_OPENS = ("[[e:say]]", "[e:say]")
 _SAY_CLOSES = ("[[/e:say]]", "[/e:say]")
 
@@ -1480,6 +1485,7 @@ class SayFilterProcessor(FrameProcessor):
         self._dropped = False  # diagnostic: a non-speech chunk was dropped
         self._emitted_spoken = False
         self._saw_say = False  # this reply opened a say block
+        self._code = 0         # backtick count of the code span we are in, else 0
 
     def _reset(self) -> None:
         self._inside = False
@@ -1489,6 +1495,7 @@ class SayFilterProcessor(FrameProcessor):
         self._dropped = False
         self._emitted_spoken = False
         self._saw_say = False
+        self._code = 0
 
     async def _emit_spoken(self, direction: FrameDirection, flush_tail: bool) -> None:
         """Stream the spoken buffer to TTS as AggregatedTextFrames, fast.
@@ -1541,18 +1548,62 @@ class SayFilterProcessor(FrameProcessor):
             self._spoken = ""
             await _push(tail)
 
+    def _skip_code(self) -> bool:
+        """Drop code text up to the end of the span. True when the buffer has
+        more to read, False when it needs the next frame (a backtick run that
+        touches its end may still grow, so it is held)."""
+        buf = self._buf
+        i = 0
+        while i < len(buf):
+            if buf[i] == "\n" and self._code < 3:
+                self._code = 0
+                self._buf = buf[i + 1:]
+                return True
+            if buf[i] == "`":
+                end = i
+                while end < len(buf) and buf[end] == "`":
+                    end += 1
+                if end == len(buf):
+                    self._buf = buf[i:]
+                    return False
+                if end - i == self._code:
+                    self._code = 0
+                    self._buf = buf[end:]
+                    return True
+                i = end
+                continue
+            i += 1
+        self._buf = ""
+        return False
+
     def _consume(self, text: str) -> str:
         """Feed streamed text; return the spoken (inner) text to forward now."""
         self._buf += text
         out: list[str] = []
         while self._buf:
             if not self._inside:
+                if self._code:
+                    if self._skip_code():
+                        continue
+                    break
                 found = _find_marker(self._buf, _SAY_OPENS)
-                if found:
+                tick = self._buf.find("`")
+                if found and (tick < 0 or found[0] < tick):
                     idx, size = found
                     self._buf = self._buf[idx + size:]
                     self._inside = True
                     self._saw_say = True
+                    continue
+                if tick >= 0:
+                    end = tick
+                    while end < len(self._buf) and self._buf[end] == "`":
+                        end += 1
+                    if end == len(self._buf):
+                        # The run may still grow: hold it.
+                        self._buf = self._buf[tick:]
+                        break
+                    self._code = end - tick
+                    self._buf = self._buf[end:]
                     continue
                 # No full open marker: outside text is never spoken. Keep only a
                 # possible partial-open tail for the next frame.
