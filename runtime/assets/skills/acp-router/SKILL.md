@@ -105,6 +105,8 @@ Every harness runs as the gateway user and reads that user's own on-disk logins 
 
 An expired, revoked or invalid provider token is account state, not an isolation failure. Report the provider's exact error and ask for reconnection.
 
+When Claude Code hits its account's usage limit, Player One moves its shared login to the next connected Anthropic account in the routing order and sends the failed turns again on their own; you get one line saying which account it moved to. Do not respawn or resend that work. If every account is resting, the turn fails with a message naming the accounts that are out and the earliest reset: wait for it or tell the operator, and do not retry before then.
+
 ## Setup, diagnostics and recovery
 
 For Claude, Codex, Gemini, Kimi or OpenCode setup, load `oc_acpx_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup safely enables the runtime, removes stale global command/version overrides, and prepares the harness-specific authentication path (for Kimi and OpenCode the login is native to the harness, so the smoke test is the auth check).

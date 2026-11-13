@@ -412,7 +412,9 @@ export class ProviderUsageOrchestrator {
    * A manual refresh clears the floors WE chose: the poll cadence, the minimum
    * interval, our own exponential rate-limit backoff. The operator is standing
    * in front of the panel asking for a reading now, and is the one who carries
-   * the cost of asking. `force` reaches here from nothing but that button.
+   * the cost of asking. `force` reaches here from that button, and from the
+   * one confirm a burst of harness usage-limit failures makes before it
+   * switches the harness login (`agents/harness-login/failover.ts`).
    *
    * Two things it does not clear. A provider's own retryAt, read from its
    * Retry-After: when a provider has said "come back at T", ignoring it is how

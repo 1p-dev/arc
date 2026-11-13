@@ -1,3 +1,4 @@
+import type { HarnessLoginFailover, HarnessTurnFailure } from "../../agents/harness-login/failover.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type {
   SessionAcpIdentity,
@@ -145,6 +146,8 @@ export type AcpSessionManagerDeps = {
   readSessionEntry: typeof readAcpSessionEntry;
   upsertSessionMeta: typeof upsertAcpSessionMeta;
   requireRuntimeBackend: typeof requireAcpRuntimeBackend;
+  /** A harness turn that hit its account's usage limit: resend it on the next account, or stop it. */
+  failOverHarnessLogin: (failure: HarnessTurnFailure) => Promise<HarnessLoginFailover | null>;
 };
 
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {
@@ -152,6 +155,10 @@ export const DEFAULT_DEPS: AcpSessionManagerDeps = {
   readSessionEntry: readAcpSessionEntry,
   upsertSessionMeta: upsertAcpSessionMeta,
   requireRuntimeBackend: requireAcpRuntimeBackend,
+  // Loaded on the first failed turn only: it reaches the usage meters and the
+  // credential projection, which no healthy turn needs.
+  failOverHarnessLogin: async (failure) =>
+    (await import("../../agents/harness-login/failover.js")).failOverHarnessLogin(failure),
 };
 
 export type { AcpSessionRuntimeOptions, SessionAcpIdentityReconcile, SessionAcpMeta, SessionEntry };

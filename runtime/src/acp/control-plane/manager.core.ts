@@ -6,6 +6,7 @@ import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { withTimeout } from "../../infra/timeout.js";
+import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
@@ -107,6 +108,14 @@ const ACP_TURN_TIMEOUT_REASON = "turn-timeout";
 export const ACP_STOPPED_TURN_GRACE_MS = 15_000;
 
 const ACP_POST_TURN_GRACE_MS = 10_000;
+
+/**
+ * How many times one turn is resent after its harness login moved to another
+ * account (`agents/harness-login/failover.ts`). Each move rests one more
+ * account, so the operator's account count ends a chain first; this is the
+ * backstop.
+ */
+const ACP_LOGIN_SWITCH_RESENDS_MAX = 3;
 
 /** The value, or undefined when it has not arrived within the post-turn grace (the call keeps going). */
 async function withPostTurnGrace<T>(promise: Promise<T>): Promise<T | undefined> {
@@ -857,7 +866,9 @@ export class AcpSessionManager {
     }
     const turnStartedAt = Date.now();
     const actorKey = normalizeActorKey(sessionKey);
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    let loginSwitchResends = 0;
+    for (let attempt = 0; attempt < 2 + loginSwitchResends; attempt += 1) {
+      const attemptStartedAt = Date.now();
       const resolution = this.resolveSession({
         cfg: input.cfg,
         sessionKey,
@@ -1071,13 +1082,42 @@ export class AcpSessionManager {
         });
         return;
       } catch (error) {
-        const acpError = toAcpRuntimeError({
+        let acpError = toAcpRuntimeError({
           error,
           fallbackCode: activeTurnStarted ? "ACP_TURN_FAILED" : "ACP_SESSION_INIT_FAILED",
           fallbackMessage: activeTurnStarted
             ? "ACP turn failed before completion."
             : "Could not initialize ACP session runtime.",
         });
+        // The harness's account hit its usage limit: its login moves to the
+        // next account and this turn is sent again, or it stops saying no
+        // account is left. The same handle serves: each prompt starts the
+        // harness afresh, and it reads the login as it starts.
+        const loginFailover =
+          activeTurnStarted && loginSwitchResends < ACP_LOGIN_SWITCH_RESENDS_MAX
+            ? await this.deps
+                .failOverHarnessLogin({
+                  cfg: input.cfg,
+                  agent: meta?.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
+                  sessionKey,
+                  starterSessionKey: harnessSessionStarter(
+                    this.deps.readSessionEntry({ cfg: input.cfg, sessionKey })?.entry,
+                  ),
+                  message: acpError.message,
+                  attemptStartedAt,
+                  signal: internalAbortController?.signal,
+                })
+                .catch(() => null)
+            : null;
+        if (loginFailover?.kind === "resend") {
+          loginSwitchResends += 1;
+          skipPostTurnCleanup = true;
+          logVerbose(`acp-manager: resending ${sessionKey} after its harness login moved to another account`);
+          continue;
+        }
+        if (loginFailover?.kind === "stop") {
+          acpError = new AcpRuntimeError("ACP_TURN_FAILED", loginFailover.message);
+        }
         retryFreshHandle = this.shouldRetryTurnWithFreshHandle({
           attempt,
           sessionKey,

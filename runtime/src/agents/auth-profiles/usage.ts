@@ -240,6 +240,16 @@ export type ActiveUsageCooldown = {
   reason?: string;
 };
 
+/** Operator display name, else the signed-in email, else the profile slot name. */
+export function usageAccountLabel(
+  store: AuthProfileStore,
+  profileId: string,
+  accounts: ReturnType<typeof readStoredAccounts> = readStoredAccounts(store),
+): string {
+  const slotName = profileId.split(":").slice(1).join(":");
+  return authProfileDisplayName(store.profiles[profileId]) ?? accounts[profileId]?.email ?? (slotName || profileId);
+}
+
 /**
  * The active DELIBERATE usage cooldowns (`usageCooldownUntil`) among the given
  * profiles, soonest reset first, each labeled with the most user-recognizable
@@ -259,12 +269,9 @@ export function listActiveUsageCooldowns(
     if (!stats || !isActiveUnusableWindow(stats.usageCooldownUntil, ts)) {
       continue;
     }
-    const slotName = profileId.split(":").slice(1).join(":");
-    const accountLabel =
-      authProfileDisplayName(store.profiles[profileId]) ?? accounts[profileId]?.email ?? (slotName || profileId);
     rows.push({
       profileId,
-      accountLabel,
+      accountLabel: usageAccountLabel(store, profileId, accounts),
       until: stats.usageCooldownUntil as number,
       reason: stats.usageCooldownReason,
     });
@@ -321,9 +328,7 @@ export function listReconnectNeededAccounts(store: AuthProfileStore, profileIds:
     if (!hasTerminalOAuthRefreshEvidence(store.usageStats?.[profileId]?.oauthRefreshFailure)) {
       continue;
     }
-    const slotName = profileId.split(":").slice(1).join(":");
-    const accountLabel =
-      authProfileDisplayName(store.profiles[profileId]) ?? accounts[profileId]?.email ?? (slotName || profileId);
+    const accountLabel = usageAccountLabel(store, profileId, accounts);
     const expires = credentialExpiryOf(store.profiles[profileId]);
     const until = expires !== undefined && expires > Date.now() ? expires : undefined;
     rows.push(until !== undefined ? { profileId, accountLabel, until } : { profileId, accountLabel });

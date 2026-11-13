@@ -85,6 +85,11 @@ export interface CooldownStrategy {
  * provider's usage endpoint, whoever calls it.
  */
 export interface UsageProvider {
-  /** Freshest usage for this provider, or null when it cannot be read. */
-  getUsageNow(now: number): Promise<ProviderUsageSnapshot | null>;
+  /**
+   * Freshest usage for this provider, or null when it cannot be read. `force`
+   * asks the orchestrator for a new reading inside its poll cadence, as the
+   * panel's refresh does: once per burst, from a confirm that must not trust a
+   * reading taken before the limit was hit (`harness-login/failover.ts`).
+   */
+  getUsageNow(now: number, options?: { force?: boolean }): Promise<ProviderUsageSnapshot | null>;
 }

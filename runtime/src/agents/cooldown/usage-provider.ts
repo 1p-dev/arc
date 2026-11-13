@@ -30,9 +30,9 @@ export type UsageSummaryLoader = typeof loadProviderUsageSummary;
  */
 export function createUsageProvider(usageId: UsageProviderId, load: UsageSummaryLoader): UsageProvider {
   return {
-    async getUsageNow(now) {
+    async getUsageNow(now, options) {
       try {
-        const summary = await load({ providers: [usageId], now });
+        const summary = await load({ providers: [usageId], now, ...(options?.force ? { force: true } : {}) });
         return summary.providers.find((p) => resolveUsageProviderId(p.provider) === usageId) ?? null;
       } catch {
         // Fail-open: an unreadable meter must never cool a provider down.
@@ -155,6 +155,7 @@ function accountUsageLoader(usageId: UsageProviderId, params: AccountUsageParams
     return load({
       providers: [usageId],
       now: opts?.now,
+      ...(opts?.force ? { force: true } : {}),
       auth: [auth],
       config: params.cfg,
       agentDir: params.agentDir,
