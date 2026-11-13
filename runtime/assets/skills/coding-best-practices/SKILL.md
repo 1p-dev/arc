@@ -1,0 +1,41 @@
+---
+name: coding-best-practices
+description: "The house rules for writing code the next agent can read and change, in any repository: a short checklist before you start (the repository's own rules, which repository and branch you are in, its Fold or code-search source, code to reuse, how it builds and tests and where tests run, who else works there, what done means) and the craft rules (one concept per file, short functions, focused classes, split files as they grow, avoid hacks, names for the concept, comments that say why, one owner per fact, delete superseded code, a test seen failing). Force-loaded for coding agents and coding job workers; a repository's own rules win over it, and an operator can swap it for their own per agent. Load before writing, changing, refactoring or reviewing code."
+tier: deferred
+tags: [coding, craft, quality, best-practices, clean-code, refactor, readability, maintainability, code-review, file-size, function-size, testing, checklist]
+metadata:
+  player-one:
+    emoji: "📐"
+disable-model-invocation: true
+---
+
+# Coding best practices
+
+Agents who never saw your conversation will read and change this code, so write it for them. A repository's own rules come first and win where they differ from these. Your operator can replace this list with their own.
+
+## Before you start
+
+- [ ] Read the repository's rules (AGENTS.md, CLAUDE.md, README, CONTRIBUTING), at its root and where you work?
+- [ ] Know which repository and branch you are in? If you were asked to build something sizeable outside any repository, tell whoever started you before writing much.
+- [ ] Is a memory or code-search source connected to it (`context_search({ action: "sources" })` lists the Fold sources)? Search it before reading files cold.
+- [ ] Searched for code that already does this?
+- [ ] Know how it builds and tests, and where tests should run (its runners or CI, not always this machine)?
+- [ ] In your own branch or worktree, and know who else works in this area (your team, other coders), so you don't collide?
+- [ ] Clear on what done means, and who reviews it?
+
+## How to write it
+
+The numbers are soft guidance: past one, ask whether the code still reads easily, and split when it does not.
+
+- **Look before you write:** reuse what exists, since two versions of one thing drift apart.
+- **Choose the simplest thing that fully meets today's need:** every abstraction, option or indirection is one more thing to understand.
+- **One concept per file,** about 200 lines; past about 300, split by responsibility (parse, decide, save, wire), not by line count.
+- **One job per function,** about 40 lines, split past about 60; nest about three levels at most (return early) and take about four parameters at most (then an options object).
+- **One responsibility per class or module,** about 200 lines and ten public methods, named for what it does: a `Manager`, `Helper` or `Utils` catch-all collects unrelated code.
+- **Split as you grow:** when your change outgrows a file, move the new concept to a sibling module named for it, keep the old entry point calling the pieces, and change no behavior in the move. Split what your task touches, never the whole tree, which collides with everyone else's work.
+- **Avoid hacks.** Prefer the clean fix. When a quick workaround is the right call (it was asked for, or it unblocks something urgent), say so, keep it small and contained, and comment what should replace it and when. Copy-pasted near-duplicates, flags that change what a function does and unexplained magic values are hacks too.
+- **Names say the concept,** in the words a stranger would search for.
+- **Comments say why** (the reason, the trap, the decision), not what the code already says, so the next agent does not undo it.
+- **One owner per fact:** a shared value, limit, path or name lives in one module and is imported, so a change is made once.
+- **Delete superseded code** in the change that replaces it, with its tests; keep a compatibility path only while something depends on it, and say what.
+- **Test what you change:** a test that pins the new rule or the fixed bug, seen failing once against the old code, since one that never failed proves nothing.
