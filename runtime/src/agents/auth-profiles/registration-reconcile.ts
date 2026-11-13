@@ -22,7 +22,8 @@ type Registration = { provider: string; mode: "token" | "oauth" | "api_key" };
 
 function registrationsInStore(): Map<string, Registration> {
   const found = new Map<string, Registration>();
-  for (const [id, credential] of Object.entries(loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles)) {
+  const { profiles } = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+  for (const [id, credential] of Object.entries(profiles)) {
     const provider = typeof credential?.provider === "string" ? credential.provider.trim() : "";
     const mode = credential?.type;
     // The platform's own voice key is never an operator's connection and was never registered.

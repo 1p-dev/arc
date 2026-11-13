@@ -18,8 +18,13 @@ import { setRoutingDbPathForTests } from "../agents/routing/store.js";
 import { clearConfigRecoveryAttempted } from "./io-recovery.js";
 import { withEnvOverride, withTempHome, writePlayerOneConfig } from "./test-helpers.js";
 
-const { migrateLegacyConfig, readConfigFileSnapshotForWrite, readGatewayBootConfigSnapshot, writeConfigFile } =
-  await vi.importActual<typeof import("./config.js")>("./config.js");
+const {
+  loadConfig,
+  migrateLegacyConfig,
+  readConfigFileSnapshotForWrite,
+  readGatewayBootConfigSnapshot,
+  writeConfigFile,
+} = await vi.importActual<typeof import("./config.js")>("./config.js");
 
 const SIGN_IN = { "anthropic:default": { provider: "anthropic", mode: "oauth" } };
 
@@ -75,7 +80,7 @@ describe("booting on a config with a retired key and an Anthropic sign-in", () =
 
         // No decision model, no routing table: the natural routing names the
         // Anthropic sign-in's model, which is what a new chat and onboarding show.
-        const model = resolveConfiguredModelRef({ cfg: booted.config });
+        const model = resolveConfiguredModelRef({ cfg: loadConfig() });
         expect(model?.provider).toBe("anthropic");
         expect(model?.model).toBeTruthy();
       });
