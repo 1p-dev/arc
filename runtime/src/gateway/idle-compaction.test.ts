@@ -55,8 +55,10 @@ const CONFIG = {
   },
 } as unknown as PlayerOneConfig;
 
-function row(over: { startedAt?: number; promptTokens?: number } & Partial<SessionEntry> = {}): SessionEntry {
-  const { startedAt = STARTED_AT, promptTokens = 150_000, ...rest } = over; // secret-scan-ok -- token count
+function row(
+  over: { startedAt?: number; promptTokens?: number; turn?: Record<string, unknown> } & Partial<SessionEntry> = {},
+): SessionEntry {
+  const { startedAt = STARTED_AT, promptTokens = 150_000, turn = {}, ...rest } = over; // secret-scan-ok -- token count
   return {
     sessionId: "s-1",
     updatedAt: startedAt,
@@ -66,7 +68,16 @@ function row(over: { startedAt?: number; promptTokens?: number } & Partial<Sessi
     measuredBasePrompt: { tokens: 20_000, provider: "anthropic", model: "claude-test" },
     lastTurn: {
       sessionId: "s-1",
-      turn: { sessionId: "s-1", sessionFile: "/sessions/s-1.jsonl", workspaceDir: "/workspace", trigger: "user" },
+      // The operator's own turn in the web chat, which is what has idle on by default.
+      turn: {
+        sessionId: "s-1",
+        sessionFile: "/sessions/s-1.jsonl",
+        workspaceDir: "/workspace",
+        trigger: "user",
+        senderIsOwner: true,
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
+        ...turn,
+      },
       request: {
         startedAt,
         provider: "anthropic",
@@ -163,6 +174,19 @@ describe("arming the idle check", () => {
       expect(timer.arm({ sessionKey })).toEqual({ arm: false, reason: "chat_kind" });
     }
     expect(timer.checks("agent:main:subagent:worker-1")).toEqual({});
+  });
+
+  it("arms nothing by default for a chat an app on the HTTP API, a hook or a channel contact drives", () => {
+    const { timer } = harness({
+      "agent:main:openai:5f7c": row({
+        turn: { inputProvenance: { kind: "external_user", sourceChannel: "openai-http" } },
+      }),
+      "agent:main:hook:2c9e": row({ turn: { trigger: "cron" } }),
+      "agent:main:telegram:direct:77": row({ turn: { senderIsOwner: false } }),
+    });
+    for (const sessionKey of ["agent:main:openai:5f7c", "agent:main:hook:2c9e", "agent:main:telegram:direct:77"]) {
+      expect(timer.arm({ sessionKey })).toEqual({ arm: false, reason: "chat_kind" });
+    }
   });
 
   it("arms a sub-agent's session whose own setting turns idle on", () => {

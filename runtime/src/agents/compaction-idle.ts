@@ -18,7 +18,12 @@ export const IDLE_MINIMUM_CACHE_LIFETIME_MS = 30 * 60_000;
 export type IdleNotApplicableReason =
   /** The provider compacts on its own server, so no setting here applies. */
   | "server_compaction"
-  /** Off by the built-in default for this kind of chat: a sub-agent's, an ACP harness's, a scheduled task's, a flow's or an API chat. */
+  /**
+   * Off by the built-in default for this kind of chat: any but the operator's
+   * own (compaction-settings.ts, isCompactionIdleOnByDefault), such as a
+   * sub-agent's, a scheduled task's, an app's on the HTTP API, a hook's,
+   * another instance's, or a contact's DM or a group on a channel.
+   */
   | "chat_kind"
   /** Turned off by the session's own setting or by the configuration's default. */
   | "off"

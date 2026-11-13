@@ -64,10 +64,14 @@ const ENTRY = {
   measuredBasePrompt: { tokens: 30_000, provider: "test-provider", model: "small-model" },
   lastTurn: {
     sessionId: "session-1",
+    // The operator's own turn in the web chat, which is what has idle on by default.
     turn: {
       sessionId: "session-1",
       sessionFile: "/sessions/session-1.jsonl",
       workspaceDir: "/workspace",
+      trigger: "user",
+      senderIsOwner: true,
+      inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
     },
     request: {
       startedAt: 1_700_000_000_000,
@@ -186,7 +190,8 @@ describe("sessions.compaction.get", () => {
     const answer = call({ key: SESSION_KEY }).mock.calls[0]?.[1];
     expect(answer.idle).toMatchObject({
       applies: false,
-      reason: "cache_unknown",
+      // With no last turn nothing shows the chat is the operator's, so idle is off by default.
+      reason: "chat_kind",
       route: {
         provider: "test-provider",
         model: "small-model",

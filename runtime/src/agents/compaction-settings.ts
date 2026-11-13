@@ -11,6 +11,7 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { isAcpSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
 import { deriveChatKind } from "../sessions/session-kind.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
+import { type IdleOwnerEntry, isOperatorsOwnLastTurn } from "./compaction-idle-owner.js";
 
 // The one resolver of a session's compaction settings
 // (private-repo/1p/plans/session-compaction-strategies/sections/02-settings.md).
@@ -34,18 +35,27 @@ export type EffectiveCompactionSettings = {
   };
 };
 
-/** The session fields the resolver reads: its own settings, and the lineage that says whether it is a sub-agent's. */
+/**
+ * The session fields the resolver reads: its own settings, the lineage that
+ * says whether it is a sub-agent's, and its stored last turn, which says
+ * whose chat it is.
+ */
 export type CompactionSettingsEntry = Pick<
   SessionEntry,
   "compaction" | "spawnedBy" | "parentSessionKey" | "spawnDepth"
->;
+> &
+  IdleOwnerEntry;
 
 /**
- * Whether idle compaction is on by default: for a chat the operator uses
- * directly, whatever its channel, and not for a sub-agent's session, an ACP
- * harness's, a scheduled task's, a flow run's or one an outside app made
- * through the API. Those run to a schedule or a manager's direction, not to a
- * person who may come back hours later.
+ * Whether idle compaction is on by default: only for the operator's own
+ * chat, the web chat or the owner's own direct chat on a channel, as its last
+ * turn shows (compaction-idle-owner.ts). Not for a sub-agent's session, an
+ * ACP harness's, a scheduled task's or a flow run's, which run to a schedule
+ * or a manager's direction, and not for a chat driven from outside: an app on
+ * the HTTP API, a hook, another instance, or a contact's DM or a group on a
+ * channel. Each of those can be made a session per call, and is not a person
+ * who may come back to it hours later. Their own setting or the
+ * configuration's can still turn it on.
  */
 export function isCompactionIdleOnByDefault(
   sessionKey: string | undefined,
@@ -57,7 +67,7 @@ export function isCompactionIdleOnByDefault(
   if (isSubagentSessionKey(sessionKey) || isAcpSessionKey(sessionKey) || leadKeyOf(entry) !== null) {
     return false;
   }
-  return deriveChatKind(sessionKey, entry?.spawnDepth) === "chat";
+  return deriveChatKind(sessionKey, entry?.spawnDepth) === "chat" && isOperatorsOwnLastTurn(entry);
 }
 
 function pick<T>(

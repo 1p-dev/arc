@@ -10,11 +10,25 @@ import { type CompactionSettingsReadInputs, describeCompactionSettings } from ".
 const CHAT = "agent:main:chat:one";
 const HOUR_MS = 60 * 60_000;
 
+/** The operator's own last turn, typed in the web chat: what turns idle on by default (compaction-idle-owner.ts). */
+const OPERATOR_LAST_TURN = {
+  sessionId: "s1",
+  turn: {
+    sessionId: "s1",
+    sessionFile: "/sessions/s1.jsonl",
+    workspaceDir: "/w",
+    trigger: "user",
+    senderIsOwner: true,
+    inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
+  },
+  request: { startedAt: 1, provider: "anthropic", model: "claude-test", promptTokens: 1 },
+} satisfies SessionEntry["lastTurn"];
+
 function inputs(overrides: Partial<CompactionSettingsReadInputs> = {}): CompactionSettingsReadInputs {
   return {
     config: undefined,
     sessionKey: CHAT,
-    entry: { sessionId: "s1", updatedAt: 1 } as SessionEntry,
+    entry: { sessionId: "s1", updatedAt: 1, lastTurn: OPERATOR_LAST_TURN } as SessionEntry,
     model: { provider: "anthropic", model: "claude-test", contextWindowTokens: 200_000, maxOutputTokens: 128_000 },
     managed: true,
     memorySession: false,
@@ -28,7 +42,7 @@ function inputs(overrides: Partial<CompactionSettingsReadInputs> = {}): Compacti
 }
 
 function entryWith(compaction: SessionEntry["compaction"]): SessionEntry {
-  return { sessionId: "s1", updatedAt: 1, compaction } as SessionEntry;
+  return { sessionId: "s1", updatedAt: 1, lastTurn: OPERATOR_LAST_TURN, compaction } as SessionEntry;
 }
 
 describe("describeCompactionSettings: the settings, their defaults and the values in force", () => {
