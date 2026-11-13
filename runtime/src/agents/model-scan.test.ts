@@ -65,16 +65,20 @@ describe("scanOpenRouterModels", () => {
     expect(byPricing.image.skipped).toBe(true);
   });
 
-  it("requires an API key when probing", async () => {
+  it("requires the OpenRouter connection's key when probing, never OPENROUTER_API_KEY", async () => {
     const fetchImpl = createFetchFixture({ data: [] });
-    await withEnvAsync({ OPENROUTER_API_KEY: undefined }, async () => {
+    // A key in the environment is never used to call a provider (plan
+    // one-provider-connection, phase 7): without the connection's key the scan
+    // refuses, even with OPENROUTER_API_KEY set.
+    const environment = { OPENROUTER_API_KEY: "sk-or-env-fixture" }; // secret-scan-ok: inert fixture
+    await withEnvAsync(environment, async () => {
       await expect(
         scanOpenRouterModels({
           fetchImpl,
           probe: true,
-          apiKey: "",
+          apiKey: "", // secret-scan-ok: inert fixture
         }),
-      ).rejects.toThrow(/Missing OpenRouter API key/);
+      ).rejects.toThrow("OpenRouter is not connected. Connect it on the Providers page to run models scan.");
     });
   });
 });

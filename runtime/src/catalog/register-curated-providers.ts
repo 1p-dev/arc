@@ -91,12 +91,12 @@ const CURATED_REGISTRY_PROVIDERS: readonly CuratedRegistryProvider[] = [
 // The boot injector matches this -- it only writes google rows when a credential
 // is present, and only reconciles cloud-ollama when the operator added it.
 //
-// cloud-ollama: the caller passes the operator key as cloudOllamaApiKey. New
-// connects read it from auth-profiles; older tenants may still use the
-// credentials file the retired scrub created, or the config key itself, which
-// the gate reads last. It is registered as the provider's real
-// apiKey, so the authStorage fallback resolver uses it for dispatch.
-// google: a pi-ai bundled provider; auth resolves via auth-profiles / env, so
+// cloud-ollama: the caller passes the connection's key (its auth profile) as
+// cloudOllamaApiKey; the retired credentials file and the config's inline key
+// are not read (plan one-provider-connection, phase 7). It is registered as the
+// provider's real apiKey, so the authStorage fallback resolver uses it for
+// dispatch.
+// google: a pi-ai bundled provider; auth resolves via auth-profiles, so
 // its registered apiKey stays the inert sentinel. toRegistryModels filters to
 // api+cost rows, so google's display-only specialists (image / live-translate)
 // are dropped automatically.

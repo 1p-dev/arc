@@ -1,7 +1,15 @@
+// The auth single-store auto-detects ON from the dev box's real
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
+// reads the canonical HOME store and its seeded profiles never resolve. The
+// decision is memoised per process, so this must run before the first path
+// resolution -- module scope, above the imports.
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { saveAuthProfileStore } from "../../src/agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../src/agents/auth-profiles/types.js";
 import { resolveEnvApiKey } from "../../src/agents/model-auth-env.js";
 import { resolveApiKeyForProvider } from "../../src/agents/model-auth.js";
@@ -85,15 +93,29 @@ describe("an OpenRouter key never becomes a Perplexity chat credential", () => {
     expect(resolveEnvApiKey("openrouter", BOTH)?.apiKey).toBe(OPENROUTER_KEY);
   });
 
-  it("does not register Perplexity's models, so no request is built, on an OpenRouter key alone", () => {
+  it("does not register Perplexity's models, so no request is built, on an OpenRouter key or account alone", () => {
     vi.stubEnv("OPENROUTER_API_KEY", OPENROUTER_KEY);
     const agentDir = path.join(root, "agent");
+    saveAuthProfileStore(structuredClone(OPENROUTER_ACCOUNT_ONLY), agentDir);
+    const gatedIds = () => resolveCuratedProviderGates(agentDir).gatedProviders.map((provider) => provider.id);
 
-    expect(resolveCuratedProviderGates(agentDir).gatedProviders.map((provider) => provider.id)).not.toContain(
-      "perplexity",
-    );
+    expect(gatedIds()).not.toContain("perplexity");
 
+    // Perplexity's own key in the environment is no connection either (plan
+    // one-provider-connection, phase 7): only its own connection registers it.
     vi.stubEnv("PERPLEXITY_API_KEY", PERPLEXITY_KEY);
+    expect(gatedIds()).not.toContain("perplexity");
+
+    saveAuthProfileStore(
+      {
+        version: 1,
+        profiles: {
+          ...structuredClone(OPENROUTER_ACCOUNT_ONLY.profiles),
+          "perplexity:default": { type: "api_key", provider: "perplexity", key: PERPLEXITY_KEY }, // secret-scan-ok: inert fixture
+        },
+      },
+      agentDir,
+    );
     expect(resolveCuratedProviderGates(agentDir).gatedProviders).toContainEqual(
       expect.objectContaining({ id: "perplexity", baseUrl: PERPLEXITY_BASE_URL, api: "openai-responses" }),
     );

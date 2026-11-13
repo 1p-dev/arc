@@ -24,7 +24,7 @@ describe("collectConfigVaultGrantTargets", () => {
             },
           },
         },
-        models: { providers: { tavily: { apiKey: vaultRef("item-tavily") } } },
+        models: { providers: { tavily: { headers: { Authorization: vaultRef("item-tavily") } } } },
         channels: {
           slack: {
             botToken: vaultRef("item-bot"),
@@ -48,7 +48,7 @@ describe("collectConfigVaultGrantTargets", () => {
       {
         itemId: "item-tavily",
         principalId: "provider:tavily",
-        configPath: "models.providers.tavily.apiKey",
+        configPath: "models.providers.tavily.headers.Authorization",
       },
       {
         itemId: "item-voice-call",
@@ -92,7 +92,7 @@ describe("collectConfigVaultGrantTargets", () => {
 
 describe("reconcileConfigVaultGrants", () => {
   const config = asConfig({
-    models: { providers: { tavily: { apiKey: vaultRef("item-tavily") } } },
+    models: { providers: { tavily: { headers: { Authorization: vaultRef("item-tavily") } } } },
   });
 
   it("does not initialize Vault when config has no native refs", async () => {

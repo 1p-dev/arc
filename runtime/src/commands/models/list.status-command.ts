@@ -11,7 +11,6 @@ import {
   resolveAuthStorePathForDisplay,
   resolveProfileUnusableUntilForDisplay,
 } from "../../agents/auth-profiles.js";
-import { resolveEnvApiKey } from "../../agents/model-auth.js";
 import {
   buildModelAliasIndex,
   parseModelRef,
@@ -122,44 +121,7 @@ export async function modelsStatusCommand(
     }
   }
 
-  const providersFromEnv = new Set<string>();
-  // Keep in sync with resolveEnvApiKey() mappings (we want visibility even when
-  // a provider isn't currently selected in config/models).
-  const envProbeProviders = [
-    "anthropic",
-    "github-copilot",
-    "google-vertex",
-    "openai",
-    "google",
-    "groq",
-    "cerebras",
-    "xai",
-    "openrouter",
-    "zai",
-    "moonshot",
-    "kimi",
-    "mistral",
-    "perplexity",
-    "synthetic",
-    "xiaomi",
-    "xiaomi-token-plan",
-    "modelstudio",
-    "modelstudio-api",
-    "volcengine-plan",
-    "minimax",
-    "minimax-portal",
-    "qianfan-token-plan",
-    "amazon-bedrock",
-  ];
-  for (const provider of envProbeProviders) {
-    if (resolveEnvApiKey(provider)) {
-      providersFromEnv.add(provider);
-    }
-  }
-
-  const providers = Array.from(
-    new Set([...providersFromStore, ...providersFromConfig, ...providersFromModels, ...providersFromEnv]),
-  )
+  const providers = Array.from(new Set([...providersFromStore, ...providersFromConfig, ...providersFromModels]))
     .map((p) => (typeof p === "string" ? p.trim() : ""))
     .filter(Boolean)
     .toSorted((a, b) => a.localeCompare(b));
@@ -169,10 +131,7 @@ export async function modelsStatusCommand(
 
   const providerAuth = providers
     .map((provider) => resolveProviderAuthOverview({ provider, cfg, store, modelsPath }))
-    .filter((entry) => {
-      const hasAny = entry.profiles.count > 0 || Boolean(entry.env) || Boolean(entry.modelsJson);
-      return hasAny;
-    });
+    .filter((entry) => entry.effective.kind !== "missing");
   const providerAuthMap = new Map(providerAuth.map((entry) => [entry.provider, entry]));
   const missingProvidersInUse = Array.from(providersInUse)
     .filter((provider) => !providerAuthMap.has(provider))
@@ -240,9 +199,9 @@ export async function modelsStatusCommand(
   }
 
   const providersWithOauth = providerAuth
-    .filter((entry) => entry.profiles.oauth > 0 || entry.profiles.token > 0 || entry.env?.value === "OAuth (env)")
+    .filter((entry) => entry.profiles.oauth > 0 || entry.profiles.token > 0)
     .map((entry) => {
-      const count = entry.profiles.oauth + entry.profiles.token + (entry.env?.value === "OAuth (env)" ? 1 : 0);
+      const count = entry.profiles.oauth + entry.profiles.token;
       return `${entry.provider} (${count})`;
     });
 
@@ -472,17 +431,6 @@ export async function modelsStatusCommand(
         bits.push(colorize(rich, theme.info, entry.profiles.labels.join(", ")));
       }
     }
-    if (entry.env) {
-      bits.push(formatKeyValue("env", `${entry.env.value}${separator}${formatKeyValue("source", entry.env.source)}`));
-    }
-    if (entry.modelsJson) {
-      bits.push(
-        formatKeyValue(
-          "models.json",
-          `${entry.modelsJson.value}${separator}${formatKeyValue("source", entry.modelsJson.source)}`,
-        ),
-      );
-    }
     runtime.log(`- ${theme.heading(entry.provider)} ${bits.join(separator)}`);
   }
 
@@ -493,7 +441,6 @@ export async function modelsStatusCommand(
       const hint = buildProviderAuthRecoveryHint({
         provider,
         config: cfg,
-        includeEnvVar: true,
       });
       runtime.log(`- ${theme.heading(provider)} ${hint}`);
     }

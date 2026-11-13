@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PluginManifestRecord } from "../plugins/manifest-registry.js";
 
 // The models.json build loads only the provider plugins it can use (#824):
-// a bundled plugin whose declared providers have an auth profile, a key in the
-// environment or a `models.providers` entry; a bundled plugin flagged
-// `providerCatalogWithoutAuth`; and every plugin that is not bundled.
+// a bundled plugin whose declared providers have an auth profile or a
+// `models.providers` entry; a bundled plugin flagged
+// `providerCatalogWithoutAuth`; and every plugin that is not bundled. A key in
+// the environment is not an input (plan one-provider-connection, phase 7).
 
 const resolvePluginDiscoveryProviders = vi.hoisted(() => vi.fn((_params: { onlyPluginIds?: string[] }) => []));
 const manifestPlugins = vi.hoisted(() => ({ current: [] as Array<Partial<PluginManifestRecord>> }));
@@ -45,7 +46,7 @@ describe("the models.json build's provider plugin scope", () => {
     manifestPlugins.current = [
       bundled("unused", ["unused-provider"]),
       // The env names come from the real manifests, so this fake plugin
-      // declares a real provider id to be found by its key.
+      // declares a real provider id whose key could be in the environment.
       bundled("keyed-by-env", ["openrouter"]),
       bundled("signed-in", ["signed-in-provider"]),
       bundled("configured", ["configured-provider"]),
@@ -66,7 +67,18 @@ describe("the models.json build's provider plugin scope", () => {
       },
     });
 
-    expect(scope?.toSorted()).toEqual(["configured", "keyed-by-env", "local-probe", "signed-in", "workspace-plugin"]);
+    expect(scope?.toSorted()).toEqual(["configured", "local-probe", "signed-in", "workspace-plugin"]);
+  });
+
+  it("leaves out a bundled plugin keyed only by the environment: an env key is no connection", async () => {
+    manifestPlugins.current = [bundled("keyed-by-env", ["openrouter"])];
+
+    const scope = await scopeFor({
+      agentDir: "/nonexistent-agent-dir",
+      env: { OPENROUTER_API_KEY: "test-openrouter-key" }, // secret-scan-ok: inert fixture
+    });
+
+    expect(scope).toEqual([]);
   });
 
   it("counts an explicit provider the caller passes as config", async () => {

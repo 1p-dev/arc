@@ -17,10 +17,10 @@ function resolveFirstGithubToken(params: { agentDir?: string; env: NodeJS.Proces
     allowKeychainPrompt: false,
   });
   const hasProfile = listProfilesForProvider(authStore, PROVIDER_ID).length > 0;
-  const envToken = params.env.COPILOT_GITHUB_TOKEN ?? params.env.GH_TOKEN ?? params.env.GITHUB_TOKEN ?? "";
-  const githubToken = envToken.trim();
-  if (githubToken || !hasProfile) {
-    return { githubToken, hasProfile };
+  // The connection's token only: a token in the environment (COPILOT_GITHUB_TOKEN,
+  // GH_TOKEN, GITHUB_TOKEN) never calls a provider (plan one-provider-connection, phase 7).
+  if (!hasProfile) {
+    return { githubToken: "", hasProfile };
   }
 
   const profileId = listProfilesForProvider(authStore, PROVIDER_ID)[0];

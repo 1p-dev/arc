@@ -3,14 +3,36 @@ import { INVALID_EXEC_SECRET_REF_IDS, VALID_EXEC_SECRET_REF_IDS } from "../test-
 import { isSecretsApplyPlan, resolveValidatedPlanTarget } from "./plan.js";
 
 describe("secrets plan validation", () => {
-  it("accepts legacy provider target types", () => {
-    const resolved = resolveValidatedPlanTarget({
-      type: "models.providers.apiKey",
-      path: "models.providers.openai.apiKey",
-      pathSegments: ["models", "providers", "openai", "apiKey"],
-      providerId: "openai",
-    });
-    expect(resolved?.pathSegments).toEqual(["models", "providers", "openai", "apiKey"]);
+  it("refuses the retired provider apiKey target, so no plan can write a provider's key into the config", () => {
+    // A provider's key is its connection's (plan one-provider-connection,
+    // phase 7): the type and its alias are unknown, and no other provider
+    // target type matches the path.
+    for (const type of ["models.providers.apiKey", "models.providers.*.apiKey", "models.providers.headers"]) {
+      const resolved = resolveValidatedPlanTarget({
+        type,
+        path: "models.providers.openai.apiKey",
+        pathSegments: ["models", "providers", "openai", "apiKey"],
+        providerId: "openai",
+      });
+      expect(resolved, type).toBeNull();
+    }
+    expect(
+      isSecretsApplyPlan({
+        version: 1,
+        protocolVersion: 1,
+        generatedAt: "2026-11-13T00:00:00.000Z",
+        generatedBy: "manual",
+        targets: [
+          {
+            type: "models.providers.apiKey",
+            path: "models.providers.openai.apiKey",
+            pathSegments: ["models", "providers", "openai", "apiKey"],
+            providerId: "openai",
+            ref: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+          },
+        ],
+      }),
+    ).toBe(false);
   });
 
   it("accepts expanded target types beyond legacy surface", () => {

@@ -3,23 +3,17 @@ import { streamSimpleOpenAICompletions } from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withFetchPreconnect } from "../test-utils/fetch-mock.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
-import {
-  CUSTOM_LOCAL_AUTH_MARKER,
-  GCP_VERTEX_CREDENTIALS_MARKER,
-  NON_ENV_SECRETREF_MARKER,
-} from "./model-auth-markers.js";
+import { CUSTOM_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import {
   applyLocalNoAuthHeaderOverride,
   getApiKeyForModel,
   hasAvailableAuthForProvider,
   hasStaticProviderAuth,
   hasVaultCutoverForProvider,
-  hasUsableCustomProviderApiKey,
   requireApiKey,
   requireApiKeyUnlessAwsSdk,
   resolveApiKeyForProvider,
   resolveModelAuthMode,
-  resolveUsableCustomProviderApiKey,
 } from "./model-auth.js";
 import { TEST_HARNESS_API_KEY, TEST_HARNESS_PROVIDER_ID } from "./test-harness/catalog.js";
 
@@ -158,10 +152,10 @@ describe("resolveModelAuthMode", () => {
     ).toBe("aws-sdk");
   });
 
-  it("reads a Bedrock API key in the environment as an API key", () => {
+  it("reads a Bedrock API key in the environment as the host's AWS credentials, which the AWS SDK reads, never as a key Player One sends", () => {
     vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "fixture-bedrock-key"); // secret-scan-ok: fake fixture
     try {
-      expect(resolveModelAuthMode("amazon-bedrock", undefined, { version: 1, profiles: {} })).toBe("api-key");
+      expect(resolveModelAuthMode("amazon-bedrock", undefined, { version: 1, profiles: {} })).toBe("aws-sdk");
     } finally {
       vi.unstubAllEnvs();
     }
@@ -218,9 +212,12 @@ describe("Amazon Bedrock auth", () => {
     expect(resolveModelAuthMode("amazon-bedrock", cfg, store)).toBe("unknown");
     await expect(hasAvailableAuthForProvider({ provider: "amazon-bedrock", cfg, store })).resolves.toBe(false);
     await expect(resolveApiKeyForProvider({ provider: "amazon-bedrock", cfg, store })).rejects.toThrow();
-    // Unset, the same key authenticates as an API key.
+    // Unset, the host's AWS credentials serve, through the AWS SDK's own chain: Player One hands out no key.
     expect(hasStaticProviderAuth({ provider: "amazon-bedrock" })).toBe(true);
-    expect(resolveModelAuthMode("amazon-bedrock", undefined, store)).toBe("api-key");
+    expect(resolveModelAuthMode("amazon-bedrock", undefined, store)).toBe("aws-sdk");
+    const auth = await resolveApiKeyForProvider({ provider: "amazon-bedrock", store });
+    expect(auth.mode).toBe("aws-sdk");
+    expect(auth.apiKey).toBeUndefined();
   });
 
   it("prefers a connected Bedrock API key over the host's own credentials", async () => {
@@ -305,13 +302,13 @@ describe("getApiKeyForModel: a Bedrock key goes only to Bedrock", () => {
     await expect(getApiKeyForModel({ model: shaped, store })).resolves.toMatchObject({ apiKey: PROFILE_KEY });
   });
 
-  it("refuses the stored key, and the environment's, when a config block gives the row another API", async () => {
+  it("refuses the stored key when a config block gives the row another API, and never hands out the environment's", async () => {
     const switched = bedrockModel({ api: "openai-completions", baseUrl: "http://127.0.0.1:9/v1" } as never);
     await expect(getApiKeyForModel({ model: switched, store })).rejects.toThrow("refusing to send a Bedrock API key");
     vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", ENV_KEY);
-    await expect(getApiKeyForModel({ model: switched, store: { version: 1, profiles: {} } })).rejects.toThrow(
-      "Converse API",
-    );
+    // A key in the environment is never one Player One sends (one-provider-connection, phase 7).
+    const fromHost = await getApiKeyForModel({ model: switched, store: { version: 1, profiles: {} } });
+    expect(fromHost.apiKey).toBeUndefined();
   });
 
   it("holds an alias of the provider id (bedrock, aws-bedrock) to the same rule", async () => {
@@ -371,43 +368,6 @@ describe("requireApiKey", () => {
         "openai",
       ),
     ).toThrow('No API key resolved for provider "openai"');
-  });
-});
-
-describe("resolveApiKeyForProvider unresolved refs", () => {
-  it("names the configured environment variable in the per-request error", async () => {
-    await expect(
-      resolveApiKeyForProvider({
-        provider: "incident-provider",
-        store: { version: 1, profiles: {} },
-        cfg: {
-          models: {
-            providers: {
-              "incident-provider": {
-                baseUrl: "https://incident-provider.example.com/v1",
-                apiKey: {
-                  source: "env",
-                  provider: "default",
-                  id: "MISSING_INCIDENT_PROVIDER_KEY",
-                },
-                api: "openai-completions",
-                models: [
-                  {
-                    id: "incident-model",
-                    name: "Incident model",
-                    reasoning: false,
-                    input: ["text"],
-                    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-                    contextWindow: 8192,
-                    maxTokens: 4096,
-                  },
-                ],
-              },
-            },
-          },
-        },
-      }),
-    ).rejects.toThrow('Configured API key environment variable "MISSING_INCIDENT_PROVIDER_KEY" is missing or empty.');
   });
 });
 
@@ -484,7 +444,8 @@ describe("resolveApiKeyForProvider API-key-only boundary", () => {
     vi.stubEnv("HF_TOKEN", "hf-runtime-token");
     const store: AuthProfileStore = { version: 1, profiles: {} };
 
-    expect(resolveModelAuthMode("huggingface", undefined, store)).toBe("token");
+    // A token in the environment is no connection: no mode (one-provider-connection, phase 7).
+    expect(resolveModelAuthMode("huggingface", undefined, store)).toBe("unknown");
     await expect(
       resolveApiKeyForProvider({
         provider: "huggingface",
@@ -520,123 +481,6 @@ describe("resolveApiKeyForProvider API-key-only boundary", () => {
         allowProviderPlugins: false,
       }),
     ).rejects.toThrow('Provider "custom" does not use an API-key credential.');
-  });
-});
-
-describe("resolveUsableCustomProviderApiKey", () => {
-  it("returns literal custom provider keys", () => {
-    const resolved = resolveUsableCustomProviderApiKey({
-      cfg: {
-        models: {
-          providers: {
-            custom: {
-              baseUrl: "https://example.com/v1",
-              apiKey: "sk-custom-runtime", // pragma: allowlist secret
-              models: [],
-            },
-          },
-        },
-      },
-      provider: "custom",
-    });
-    expect(resolved).toEqual({
-      apiKey: "sk-custom-runtime",
-      source: "models.json",
-    });
-  });
-
-  it("does not treat non-env markers as usable credentials", () => {
-    const resolved = resolveUsableCustomProviderApiKey({
-      cfg: {
-        models: {
-          providers: {
-            custom: {
-              baseUrl: "https://example.com/v1",
-              apiKey: NON_ENV_SECRETREF_MARKER,
-              models: [],
-            },
-          },
-        },
-      },
-      provider: "custom",
-    });
-    expect(resolved).toBeNull();
-  });
-
-  it("does not treat the Vertex ADC marker as a usable models.json credential", () => {
-    const resolved = resolveUsableCustomProviderApiKey({
-      cfg: {
-        models: {
-          providers: {
-            "anthropic-vertex": {
-              baseUrl: "https://us-central1-aiplatform.googleapis.com",
-              apiKey: GCP_VERTEX_CREDENTIALS_MARKER,
-              models: [],
-            },
-          },
-        },
-      },
-      provider: "anthropic-vertex",
-    });
-    expect(resolved).toBeNull();
-  });
-
-  it("resolves known env marker names from process env for custom providers", () => {
-    const previous = process.env.OPENAI_API_KEY;
-    process.env.OPENAI_API_KEY = "sk-from-env"; // pragma: allowlist secret
-    try {
-      const resolved = resolveUsableCustomProviderApiKey({
-        cfg: {
-          models: {
-            providers: {
-              custom: {
-                baseUrl: "https://example.com/v1",
-                apiKey: "OPENAI_API_KEY",
-                models: [],
-              },
-            },
-          },
-        },
-        provider: "custom",
-      });
-      expect(resolved?.apiKey).toBe("sk-from-env");
-      expect(resolved?.source).toContain("OPENAI_API_KEY");
-    } finally {
-      if (previous === undefined) {
-        delete process.env.OPENAI_API_KEY;
-      } else {
-        process.env.OPENAI_API_KEY = previous;
-      }
-    }
-  });
-
-  it("does not treat known env marker names as usable when env value is missing", () => {
-    const previous = process.env.OPENAI_API_KEY;
-    delete process.env.OPENAI_API_KEY;
-    try {
-      expect(
-        hasUsableCustomProviderApiKey(
-          {
-            models: {
-              providers: {
-                custom: {
-                  baseUrl: "https://example.com/v1",
-                  apiKey: "OPENAI_API_KEY",
-                  models: [],
-                },
-              },
-            },
-          },
-          "custom",
-        ),
-      ).toBe(false);
-    } finally {
-      if (previous === undefined) {
-        delete process.env.OPENAI_API_KEY;
-      } else {
-        process.env.OPENAI_API_KEY = previous;
-      }
-    }
   });
 });
 
@@ -811,7 +655,7 @@ describe("resolveApiKeyForProvider – synthetic local auth for custom providers
     ).rejects.toThrow("No API key found");
   });
 
-  it("does not synthesize local auth when apiKey is explicitly configured but unresolved", async () => {
+  it("still synthesizes local auth when a retired inline apiKey names an unset variable: the config key is never read", async () => {
     const previous = process.env.OPENAI_API_KEY;
     delete process.env.OPENAI_API_KEY;
     try {
@@ -841,7 +685,7 @@ describe("resolveApiKeyForProvider – synthetic local auth for custom providers
             },
           },
         }),
-      ).rejects.toThrow('No API key found for provider "custom"');
+      ).resolves.toMatchObject({ apiKey: CUSTOM_LOCAL_AUTH_MARKER }); // secret-scan-ok: inert fixture
     } finally {
       if (previous === undefined) {
         delete process.env.OPENAI_API_KEY;
@@ -993,5 +837,82 @@ describe("requireApiKeyUnlessAwsSdk", () => {
       expect(() => requireApiKeyUnlessAwsSdk({ mode, source: "none" }, "openai"), mode).toThrow(/No API key resolved/);
     }
     expect(requireApiKeyUnlessAwsSdk({ mode: "api-key", source: "env", apiKey: "k" }, "openai")).toBe("k");
+  });
+});
+
+describe("a provider key in the environment or the config never calls a provider", () => {
+  // Operator, 2026-11-12; plan one-provider-connection, phase 7. Chat's
+  // dispatch reads the provider's connection (its accounts) and nothing else;
+  // the Providers page imports an environment key with one click.
+  const ENV_KEY = "fixture-openai-env-key"; // secret-scan-ok: inert fixture
+  const INLINE_KEY = "fixture-openai-inline-key"; // secret-scan-ok: inert fixture
+  const emptyStore = (): AuthProfileStore => ({ version: 1, profiles: {} });
+  const inlineConfig = {
+    models: {
+      providers: {
+        openai: { baseUrl: "https://api.openai.com/v1", apiKey: INLINE_KEY, models: [] },
+        litellm: { baseUrl: "https://litellm.example/v1", api: "openai-completions", apiKey: INLINE_KEY, models: [] },
+      },
+    },
+  } as never;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("refuses a provider whose only key is in the environment, naming the Providers page", async () => {
+    vi.stubEnv("OPENAI_API_KEY", ENV_KEY);
+    const refusal = resolveApiKeyForProvider({ provider: "openai", store: emptyStore() });
+    await expect(refusal).rejects.toThrow(/No API key found for provider "openai"/);
+    await expect(refusal).rejects.toThrow(/Providers page/);
+    await expect(refusal).rejects.not.toThrow(new RegExp(ENV_KEY));
+  });
+
+  it("refuses a provider whose only key is inline in the config, built-in or custom", async () => {
+    for (const provider of ["openai", "litellm"]) {
+      await expect(resolveApiKeyForProvider({ provider, cfg: inlineConfig, store: emptyStore() })).rejects.toThrow(
+        new RegExp(`No API key found for provider "${provider}"`),
+      );
+    }
+  });
+
+  it("counts neither as auth in the cheap checks the pages and the router read", async () => {
+    vi.stubEnv("OPENAI_API_KEY", ENV_KEY);
+    expect(hasStaticProviderAuth({ provider: "openai", cfg: inlineConfig })).toBe(false);
+    expect(hasStaticProviderAuth({ provider: "litellm", cfg: inlineConfig })).toBe(false);
+    expect(await hasAvailableAuthForProvider({ provider: "openai", cfg: inlineConfig, store: emptyStore() })).toBe(
+      false,
+    );
+    expect(resolveModelAuthMode("openai", inlineConfig, emptyStore())).toBe("unknown");
+  });
+
+  it("serves the connection's account, with an environment key present and unused", async () => {
+    vi.stubEnv("OPENAI_API_KEY", ENV_KEY);
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: { "openai:default": { type: "api_key", provider: "openai", key: "fixture-connection-key" } }, // secret-scan-ok: inert fixture
+    };
+    const auth = await resolveApiKeyForProvider({ provider: "openai", cfg: inlineConfig, store });
+    expect(auth).toMatchObject({ apiKey: "fixture-connection-key", profileId: "openai:default", mode: "api-key" }); // secret-scan-ok: inert fixture
+  });
+
+  it("still gives a keyless local server its marker, which is no key", async () => {
+    vi.stubEnv("OPENAI_API_KEY", ENV_KEY);
+    const auth = await resolveApiKeyForProvider({
+      provider: "local-llama",
+      cfg: {
+        models: {
+          providers: {
+            "local-llama": {
+              baseUrl: "http://127.0.0.1:8080/v1",
+              api: "openai-completions",
+              models: [{ id: "fixture", name: "fixture" }],
+            },
+          },
+        },
+      } as never,
+      store: emptyStore(),
+    });
+    expect(auth.apiKey).toBe(CUSTOM_LOCAL_AUTH_MARKER);
   });
 });

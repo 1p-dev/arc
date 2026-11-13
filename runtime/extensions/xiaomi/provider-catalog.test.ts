@@ -153,13 +153,13 @@ describe("xiaomi onboarding", () => {
     expect(connected.models?.providers?.[XIAOMI_TOKEN_PLAN_PROVIDER_ID]?.baseUrl).toBe(XIAOMI_TOKEN_PLAN_BASE_URLS.ams);
   });
 
-  it("keeps an operator's own rows and key, and adds none", () => {
+  it("keeps an operator's own rows, drops the retired inline key, and adds none", () => {
     const cfg = applyXiaomiProviderConfig({
       models: {
         providers: {
           xiaomi: {
             baseUrl: "https://old.example.com",
-            apiKey: "old-key", // pragma: allowlist secret
+            apiKey: "old-key", // secret-scan-ok: inert fixture
             api: "openai-completions",
             models: [
               {
@@ -177,7 +177,9 @@ describe("xiaomi onboarding", () => {
       },
     });
     expect(cfg.models?.providers?.xiaomi?.baseUrl).toBe(XIAOMI_BASE_URL);
-    expect(cfg.models?.providers?.xiaomi?.apiKey).toBe("old-key");
+    // An inline config key is retired: a provider's key is its connection's
+    // (plan one-provider-connection, phase 7), so an older entry's is not carried forward.
+    expect(cfg.models?.providers?.xiaomi?.apiKey).toBeUndefined();
     expect(cfg.models?.providers?.xiaomi?.models.map((model) => model.id)).toEqual(["operator-model"]);
   });
 

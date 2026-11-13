@@ -1,3 +1,10 @@
+// The auth single-store auto-detects ON from the dev box's real
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
+// reads the canonical HOME store and its seeded profiles never resolve. The
+// decision is memoised per process, so this must run before the first path
+// resolution -- module scope, above the imports.
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -5,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
+import { saveAuthProfileStore } from "../auth-profiles.js";
 import {
   coercePdfAssistantText,
   coercePdfModelConfig,
@@ -40,6 +48,19 @@ async function withTempAgentDir<T>(run: (agentDir: string) => Promise<T>): Promi
   }
 }
 
+// A provider is connected only through the credential store (plan
+// one-provider-connection, phase 7): an api_key profile in the agent dir. A
+// key in the environment is no connection.
+function connectWithApiKeys(agentDir: string, providers: string[]): void {
+  const profiles = Object.fromEntries(
+    providers.map((provider) => [
+      `${provider}:default`,
+      { type: "api_key" as const, provider, key: `fixture-${provider}-key` }, // secret-scan-ok: inert fixture
+    ]),
+  );
+  saveAuthProfileStore({ version: 1, profiles }, agentDir);
+}
+
 // Catalogue-derived refs — never pin model ids in tests; the curated catalogue
 // is the only source of model truth and these follow it automatically.
 function pdfChainRef(provider: string): string {
@@ -71,7 +92,7 @@ type PdfToolInstance = ReturnType<typeof requirePdfTool>;
 
 async function withAnthropicPdfTool(run: (tool: PdfToolInstance, agentDir: string) => Promise<void>) {
   await withTempAgentDir(async (agentDir) => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+    connectWithApiKeys(agentDir, ["anthropic"]);
     const cfg = withDefaultModel(ANTHROPIC_PDF_MODEL);
     const tool = requirePdfTool(createPdfTool({ config: cfg, agentDir }));
     await run(tool, agentDir);
@@ -314,10 +335,18 @@ describe("resolvePdfModelConfigForTool", () => {
     });
   });
 
+  it("returns null on provider env keys alone: a key in the environment is no connection", async () => {
+    await withTempAgentDir(async (agentDir) => {
+      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test"); // secret-scan-ok: inert fixture
+      vi.stubEnv("OPENAI_API_KEY", "openai-test"); // secret-scan-ok: inert fixture
+      const cfg = withDefaultModel("openai/gpt-5.4");
+      expect(resolvePdfModelConfigForTool({ cfg, agentDir })).toBeNull();
+    });
+  });
+
   it("prefers anthropic when available for native PDF support", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
+      connectWithApiKeys(agentDir, ["anthropic", "openai"]);
       const cfg = withDefaultModel("openai/gpt-5.4");
       const config = resolvePdfModelConfigForTool({ cfg, agentDir });
       expect(config).not.toBeNull();
@@ -328,7 +357,7 @@ describe("resolvePdfModelConfigForTool", () => {
 
   it("uses anthropic primary when provider is anthropic", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      connectWithApiKeys(agentDir, ["anthropic"]);
       const cfg = withDefaultModel(ANTHROPIC_PDF_MODEL);
       const config = resolvePdfModelConfigForTool({ cfg, agentDir });
       expect(config?.primary).toBe(ANTHROPIC_PDF_MODEL);
@@ -399,7 +428,7 @@ describe("createPdfTool", () => {
 
   it("respects fsPolicy.workspaceOnly for non-sandbox pdf paths", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      connectWithApiKeys(agentDir, ["anthropic"]);
       const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pdf-ws-"));
       const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pdf-out-"));
       try {
@@ -548,7 +577,7 @@ describe("createPdfTool", () => {
 
   it("says where this chat's attachments are when a guessed attachment path is missing", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      connectWithApiKeys(agentDir, ["anthropic"]);
       const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-pdf-ws-"));
       try {
         const tool = requirePdfTool(

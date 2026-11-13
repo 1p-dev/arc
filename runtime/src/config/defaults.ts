@@ -93,12 +93,7 @@ function resolveAnthropicDefaultAuthMode(cfg: PlayerOneConfig): AnthropicAuthDef
     return "oauth";
   }
 
-  if (process.env.ANTHROPIC_OAUTH_TOKEN?.trim()) {
-    return "oauth";
-  }
-  if (process.env.ANTHROPIC_API_KEY?.trim()) {
-    return "api_key";
-  }
+  // A key in the environment is no connection: it never calls a provider (plan one-provider-connection, phase 7).
   return null;
 }
 

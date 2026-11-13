@@ -81,7 +81,7 @@ describe("player-one-models provider auth state", () => {
   ])("recognises a named xAI profile backed by %s", (_kind, credential) => {
     writeProfiles({ "xai:secondary": credential });
 
-    expect(providerAuthState(["xai"], ["XAI_API_KEY"])).toBe("present");
+    expect(providerAuthState(["xai"])).toBe("present");
   });
 
   it("matches the Z.AI provider alias and non-default profile labels", () => {
@@ -93,9 +93,7 @@ describe("player-one-models provider auth state", () => {
       },
     });
 
-    expect(providerAuthState(["zai", "z-ai"], ["ZAI_API_KEY", "Z_AI_API_KEY"])).toBe(
-      "present",
-    );
+    expect(providerAuthState(["zai", "z-ai"])).toBe("present");
   });
 
   it("returns absent only when a readable store has no eligible matching profile", () => {
@@ -107,7 +105,7 @@ describe("player-one-models provider auth state", () => {
       },
     });
 
-    expect(providerAuthState(["xai"], ["XAI_API_KEY"])).toBe("absent");
+    expect(providerAuthState(["xai"])).toBe("absent");
   });
 
   it("compares provider ids through the normaliser it is given, on both sides", () => {
@@ -123,12 +121,12 @@ describe("player-one-models provider auth state", () => {
       },
     });
 
-    expect(providerAuthState(["player-one-fixture-plan"], [], normalize)).toBe("present");
+    expect(providerAuthState(["player-one-fixture-plan"], normalize)).toBe("present");
     // Without the normaliser the ids are only lowercased, so the plan has no key.
-    expect(providerAuthState(["player-one-fixture-plan"], [])).toBe("absent");
+    expect(providerAuthState(["player-one-fixture-plan"])).toBe("absent");
   });
 
   it("fails open when no auth store can be read", () => {
-    expect(providerAuthState(["xai"], ["XAI_API_KEY"])).toBe("unknown");
+    expect(providerAuthState(["xai"])).toBe("unknown");
   });
 });

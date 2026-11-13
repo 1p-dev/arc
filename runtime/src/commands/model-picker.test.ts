@@ -34,11 +34,9 @@ vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
   upsertAuthProfile,
 }));
 
-const resolveEnvApiKey = vi.hoisted(() => vi.fn(() => undefined));
-const hasUsableCustomProviderApiKey = vi.hoisted(() => vi.fn(() => false));
+const hasStaticProviderAuth = vi.hoisted(() => vi.fn(() => false));
 vi.mock("../agents/model-auth.js", () => ({
-  resolveEnvApiKey,
-  hasUsableCustomProviderApiKey,
+  hasStaticProviderAuth,
 }));
 
 const resolveProviderModelPickerEntries = vi.hoisted(() => vi.fn(() => []));

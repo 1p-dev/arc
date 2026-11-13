@@ -1,6 +1,6 @@
 ---
 name: sherpa-onnx-tts
-description: "Offline, local text-to-speech with sherpa-onnx, with no cloud call. For a request to speak or read aloud without the cloud, or to set up sherpa TTS; ElevenLabs speech is `sag` and narration with delivery control is `voiceover`."
+description: "Offline, local text-to-speech with sherpa-onnx, with no cloud call. For a request to speak or read aloud without the cloud, or to set up sherpa TTS; speech on ElevenLabs or OpenAI is the `audio_say` tool, on the provider's connection, and narration with delivery control is `voiceover`."
 tier: deferred
 tags: [tts, speech, sherpa, offline, local, voice, onnx]
 metadata:

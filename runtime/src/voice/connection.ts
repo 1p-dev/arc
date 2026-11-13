@@ -68,6 +68,20 @@ export function voiceApiRoot(baseUrl: string | undefined): string | undefined {
   return trimmed ? trimmed.replace(/\/v1$/, "") : undefined;
 }
 
+/**
+ * The endpoint a voice provider's HTTP calls are built on, one rule per
+ * provider, so every voice path builds the same URL from one connection.
+ * OpenAI's endpoint is its API base, version included, as the OpenAI SDK and
+ * `KNOWN_PROVIDERS` have it (`https://api.openai.com/v1`), and its paths name
+ * none (`/audio/speech`): the endpoint is kept as the connection gives it, as
+ * the OpenAI speech plugin (`tts-core.ts` `openaiTTS`) reads it. ElevenLabs'
+ * is its host root and its paths name their version (`/v1/text-to-speech`),
+ * so a trailing `/v1` on an endpoint of its own is the root's.
+ */
+export function voiceEndpoint(provider: string, baseUrl: string | undefined): string | undefined {
+  return provider === "openai" ? baseUrl?.trim().replace(/\/+$/, "") || undefined : voiceApiRoot(baseUrl);
+}
+
 /** Whether `provider`'s connection can serve voice, without reading its key. */
 export function voiceConnectionStatus(
   provider: string,
@@ -126,7 +140,7 @@ export async function resolveVoiceConnection(
   if (!access.ok) {
     throw new VoiceConnectionError(access.provider, access.reason);
   }
-  const baseUrl = voiceApiRoot(access.baseUrl);
+  const baseUrl = voiceEndpoint(access.provider, access.baseUrl);
   return {
     provider: access.provider,
     apiKey: access.apiKey, // secret-scan-ok: the seam's key passed on, no literal
@@ -153,7 +167,7 @@ const LIVE_CALL_ROOTS: Readonly<Record<string, string>> = {
  */
 function requireLiveCallEndpoint(connection: VoiceConnection): VoiceConnection {
   const root = LIVE_CALL_ROOTS[connection.provider];
-  if (!root || !connection.baseUrl || connection.baseUrl === root) {
+  if (!root || !connection.baseUrl || voiceApiRoot(connection.baseUrl) === root) {
     return connection;
   }
   const name = connectionProviderName(connection.provider);

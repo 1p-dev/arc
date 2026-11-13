@@ -2,22 +2,10 @@
   "id": "memory-lancedb",
   "kind": "memory",
   "uiHints": {
-    "embedding.apiKey": {
-      "label": "OpenAI API Key",
-      "sensitive": true,
-      "placeholder": "sk-proj-...",
-      "help": "API key for OpenAI embeddings (or use ${OPENAI_API_KEY})"
-    },
     "embedding.model": {
       "label": "Embedding Model",
       "placeholder": "the model catalogue's OpenAI default",
       "help": "OpenAI embedding model to use. Leave unset for the model catalogue's OpenAI embedding default."
-    },
-    "embedding.baseUrl": {
-      "label": "Base URL",
-      "placeholder": "https://api.openai.com/v1",
-      "help": "Base URL for compatible providers (e.g. http://localhost:11434/v1)",
-      "advanced": true
     },
     "embedding.dimensions": {
       "label": "Dimensions",
@@ -53,20 +41,13 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "apiKey": {
-            "type": "string"
-          },
           "model": {
-            "type": "string"
-          },
-          "baseUrl": {
             "type": "string"
           },
           "dimensions": {
             "type": "number"
           }
-        },
-        "required": ["apiKey"]
+        }
       },
       "dbPath": {
         "type": "string"
@@ -82,7 +63,6 @@
         "minimum": 100,
         "maximum": 10000
       }
-    },
-    "required": ["embedding"]
+    }
   }
 }

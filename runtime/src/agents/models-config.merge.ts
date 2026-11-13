@@ -221,23 +221,22 @@ function resolveProviderApiSurface(entry: ExistingProviderConfig | ProviderConfi
   return resolveProviderApi(entry) ?? resolveModelApiSurface(entry);
 }
 
-function shouldPreserveExistingApiKey(params: {
-  providerKey: string;
-  existing: ExistingProviderConfig;
-  nextEntry: ProviderConfig;
-  secretRefManagedProviders: ReadonlySet<string>;
-}): boolean {
-  const { providerKey, existing, nextEntry, secretRefManagedProviders } = params;
-  const nextApiKey = typeof nextEntry.apiKey === "string" ? nextEntry.apiKey : "";
-  if (nextApiKey && isNonSecretApiKeyMarker(nextApiKey)) {
-    return false;
+/**
+ * A provider entry with no key held in `models.json` itself: a key is the
+ * provider's connection's, written fresh from its account on every build, and a
+ * literal left from an older build (a retired inline config key, an old
+ * plaintext account) is never carried forward, so nothing that reads
+ * `models.json` can call a provider on it (plan one-provider-connection, phase
+ * 7). An environment variable's name goes too: pi reads that variable for the
+ * entry, and a provider key in the environment never calls a provider. A
+ * non-secret marker that is no name (local, ADC, AWS, SecretRef) stays.
+ */
+function withoutLiteralApiKey<T extends { apiKey?: unknown }>(entry: T): T {
+  if (typeof entry.apiKey !== "string" || isNonSecretApiKeyMarker(entry.apiKey, { includeEnvVarName: false })) {
+    return entry;
   }
-  return (
-    !secretRefManagedProviders.has(providerKey) &&
-    typeof existing.apiKey === "string" &&
-    existing.apiKey.length > 0 &&
-    !isNonSecretApiKeyMarker(existing.apiKey, { includeEnvVarName: false })
-  );
+  const { apiKey: _literal, ...rest } = entry; // secret-scan-ok: variable, not a literal
+  return rest as T;
 }
 
 function shouldPreserveExistingBaseUrl(params: {
@@ -272,13 +271,14 @@ export function mergeWithExistingProviderSecrets(params: {
   /** Collector, same shape as secretRefManagedProviders: filled with every row the prune drops. */
   prunedRows?: PrunedModelRow[];
 }): Record<string, ProviderConfig> {
-  const { nextProviders, existingProviders, secretRefManagedProviders, explicitBaseUrlProviders } = params;
+  const { nextProviders, existingProviders, explicitBaseUrlProviders } = params;
   const mergedProviders: Record<string, ProviderConfig> = {};
   for (const [key, entry] of Object.entries(existingProviders)) {
     // Carried forward only when config no longer mentions the provider (the
     // loop below replaces every key config does define), so this is the seam
     // where an injected-and-retired row would otherwise live forever.
-    mergedProviders[key] = key in nextProviders ? entry : pruneRetiredCuratedSnapshots(key, entry, params.prunedRows);
+    mergedProviders[key] =
+      key in nextProviders ? entry : withoutLiteralApiKey(pruneRetiredCuratedSnapshots(key, entry, params.prunedRows));
   }
   for (const [key, newEntry] of Object.entries(nextProviders)) {
     const existing = existingProviders[key];
@@ -287,16 +287,6 @@ export function mergeWithExistingProviderSecrets(params: {
       continue;
     }
     const preserved: Record<string, unknown> = {};
-    if (
-      shouldPreserveExistingApiKey({
-        providerKey: key,
-        existing,
-        nextEntry: newEntry,
-        secretRefManagedProviders,
-      })
-    ) {
-      preserved.apiKey = existing.apiKey;
-    }
     if (
       shouldPreserveExistingBaseUrl({
         providerKey: key,

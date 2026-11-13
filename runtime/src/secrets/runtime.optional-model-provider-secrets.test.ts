@@ -28,27 +28,28 @@ describe("prepareSecretsRuntimeSnapshot - optional model-provider secrets", () =
           providers: {
             unavailable: {
               baseUrl: "https://unavailable.example.com/v1",
-              apiKey: envRef("MISSING_PROVIDER_API_KEY"),
+              headers: { Authorization: envRef("MISSING_PROVIDER_AUTH_HEADER") },
               models: [],
             },
             working: {
               baseUrl: "https://working.example.com/v1",
-              apiKey: envRef("WORKING_PROVIDER_API_KEY"),
+              headers: { Authorization: envRef("WORKING_SIBLING_AUTH_HEADER") },
               models: [],
             },
           },
         },
       }),
-      env: { WORKING_PROVIDER_API_KEY: "working-provider-key" }, // secret-scan-ok
+      env: { WORKING_SIBLING_AUTH_HEADER: "working-sibling-header" },
       loadAuthStore: emptyAuthStore,
     });
 
     const warning = snapshot.warnings.find(
-      (entry) => entry.code === MODEL_PROVIDER_DEGRADED && entry.path === "models.providers.unavailable.apiKey",
+      (entry) =>
+        entry.code === MODEL_PROVIDER_DEGRADED && entry.path === "models.providers.unavailable.headers.Authorization",
     );
-    expect(warning?.message).toContain("MISSING_PROVIDER_API_KEY");
-    expect(snapshot.config.models?.providers?.unavailable?.apiKey).toBeUndefined();
-    expect(snapshot.config.models?.providers?.working?.apiKey).toBe("working-provider-key");
+    expect(warning?.message).toContain("MISSING_PROVIDER_AUTH_HEADER");
+    expect(snapshot.config.models?.providers?.unavailable?.headers?.Authorization).toBeUndefined();
+    expect(snapshot.config.models?.providers?.working?.headers?.Authorization).toBe("working-sibling-header");
   });
 
   it("degrades an unavailable provider header without affecting resolved headers", async () => {
@@ -58,7 +59,6 @@ describe("prepareSecretsRuntimeSnapshot - optional model-provider secrets", () =
           providers: {
             custom: {
               baseUrl: "https://custom.example.com/v1",
-              apiKey: "static-test-key", // secret-scan-ok
               headers: {
                 Authorization: envRef("MISSING_PROVIDER_AUTH_HEADER"),
                 "X-Working": envRef("WORKING_PROVIDER_HEADER"),
@@ -86,7 +86,7 @@ describe("prepareSecretsRuntimeSnapshot - optional model-provider secrets", () =
   });
 
   it("does not resolve refs belonging to a disabled provider", async () => {
-    const ref = envRef("DISABLED_PROVIDER_API_KEY");
+    const ref = envRef("DISABLED_PROVIDER_AUTH_HEADER");
     const snapshot = await prepareSecretsRuntimeSnapshot({
       config: asConfig({
         models: {
@@ -94,7 +94,7 @@ describe("prepareSecretsRuntimeSnapshot - optional model-provider secrets", () =
             disabled: {
               enabled: false,
               baseUrl: "https://disabled.example.com/v1",
-              apiKey: ref,
+              headers: { Authorization: ref },
               models: [],
             },
           },
@@ -104,7 +104,7 @@ describe("prepareSecretsRuntimeSnapshot - optional model-provider secrets", () =
       loadAuthStore: emptyAuthStore,
     });
 
-    expect(snapshot.config.models?.providers?.disabled?.apiKey).toEqual(ref);
+    expect(snapshot.config.models?.providers?.disabled?.headers?.Authorization).toEqual(ref);
     expect(snapshot.warnings.some((entry) => entry.code === MODEL_PROVIDER_DEGRADED)).toBe(false);
   });
 });

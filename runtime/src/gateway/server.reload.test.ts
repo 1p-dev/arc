@@ -275,7 +275,7 @@ describe("gateway hot reload", () => {
         providers: {
           openai: {
             baseUrl: "https://api.openai.com/v1",
-            apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+            headers: { "x-api-key": { source: "env", provider: "default", id: "OPENAI_API_KEY" } },
             models: [],
           },
         },
@@ -667,7 +667,7 @@ process.stdin.on("end", () => {
         models: {
           providers: {
             openai: {
-              apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+              headers: { "x-api-key": { source: "env", provider: "default", id: "OPENAI_API_KEY" } },
             },
           },
         },
@@ -675,9 +675,9 @@ process.stdin.on("end", () => {
       expect(
         (
           options!.initialSourceConfig as {
-            models?: { providers?: { openai?: { apiKey?: unknown } } };
+            models?: { providers?: { openai?: { headers?: Record<string, unknown> } } };
           }
-        ).models?.providers?.openai?.apiKey,
+        ).models?.providers?.openai?.headers?.["x-api-key"],
       ).not.toBe("runtime-resolved-value");
     });
   });
@@ -1027,10 +1027,10 @@ process.stdin.on("end", () => {
       expect(onHotReload).toBeTypeOf("function");
       const sessionKey = resolveMainSessionKeyFromConfig();
       const plan = {
-        changedPaths: ["models.providers.openai.apiKey"],
+        changedPaths: ["models.providers.openai.headers.x-api-key"],
         restartGateway: false,
         restartReasons: [],
-        hotReasons: ["models.providers.openai.apiKey"],
+        hotReasons: ["models.providers.openai.headers.x-api-key"],
         reloadHooks: false,
         restartGmailWatcher: false,
         restartBrowserControl: false,
@@ -1044,7 +1044,7 @@ process.stdin.on("end", () => {
           providers: {
             openai: {
               baseUrl: "https://api.openai.com/v1",
-              apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+              headers: { "x-api-key": { source: "env", provider: "default", id: "OPENAI_API_KEY" } },
               models: [],
             },
           },

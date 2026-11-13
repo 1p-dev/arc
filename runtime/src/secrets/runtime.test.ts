@@ -57,12 +57,16 @@ let clearSecretsRuntimeSnapshot: typeof import("./runtime.js").clearSecretsRunti
 let getActiveRuntimeWebToolsMetadata: typeof import("./runtime.js").getActiveRuntimeWebToolsMetadata;
 let prepareSecretsRuntimeSnapshot: typeof import("./runtime.js").prepareSecretsRuntimeSnapshot;
 
+// A provider's inline apiKey is retired (one-provider-connection, phase 7):
+// its header is the model-provider secret target these cases resolve.
 function createOpenAiFileModelsConfig(): NonNullable<PlayerOneConfig["models"]> {
   return {
     providers: {
       openai: {
         baseUrl: "https://api.openai.com/v1",
-        apiKey: { source: "file", provider: "default", id: "/providers/openai/apiKey" },
+        headers: {
+          Authorization: { source: "file", provider: "default", id: "/providers/openai/authHeader" },
+        },
         models: [],
       },
     },
@@ -111,8 +115,8 @@ describe("secrets runtime snapshot", () => {
       models: {
         providers: {
           openai: {
+            // The inline apiKey is retired (phase 7): the header is the provider's secret target.
             baseUrl: "https://api.openai.com/v1",
-            apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
             headers: {
               Authorization: {
                 source: "env",
@@ -221,7 +225,6 @@ describe("secrets runtime snapshot", () => {
         }),
     });
 
-    expect(snapshot.config.models?.providers?.openai?.apiKey).toBe("sk-env-openai");
     expect(snapshot.config.models?.providers?.openai?.headers?.Authorization).toBe("Bearer sk-env-header");
     expect(snapshot.config.skills?.entries?.["review-pr"]?.apiKey).toBe("sk-skill-ref");
     expect(snapshot.config.skills?.entries?.["review-pr"]?.env).toEqual({
@@ -450,7 +453,7 @@ describe("secrets runtime snapshot", () => {
           {
             providers: {
               openai: {
-                apiKey: "sk-from-file-provider", // pragma: allowlist secret
+                authHeader: "Bearer sk-from-file-provider", // secret-scan-ok: inert fixture
               },
             },
           },
@@ -474,15 +477,7 @@ describe("secrets runtime snapshot", () => {
             file: "default",
           },
         },
-        models: {
-          providers: {
-            openai: {
-              baseUrl: "https://api.openai.com/v1",
-              apiKey: { source: "file", provider: "default", id: "/providers/openai/apiKey" },
-              models: [],
-            },
-          },
-        },
+        models: createOpenAiFileModelsConfig(),
       });
 
       const snapshot = await prepareSecretsRuntimeSnapshot({
@@ -491,7 +486,7 @@ describe("secrets runtime snapshot", () => {
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
 
-      expect(snapshot.config.models?.providers?.openai?.apiKey).toBe("sk-from-file-provider");
+      expect(snapshot.config.models?.providers?.openai?.headers?.Authorization).toBe("Bearer sk-from-file-provider");
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -526,12 +521,12 @@ describe("secrets runtime snapshot", () => {
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
 
-      expect(snapshot.config.models?.providers?.openai?.apiKey).toBeUndefined();
+      expect(snapshot.config.models?.providers?.openai?.headers?.Authorization).toBeUndefined();
       expect(snapshot.warnings).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             code: "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED",
-            path: "models.providers.openai.apiKey",
+            path: "models.providers.openai.headers.Authorization",
           }),
         ]),
       );

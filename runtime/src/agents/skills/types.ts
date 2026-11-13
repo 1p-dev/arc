@@ -32,6 +32,12 @@ export type PlayerOneSkillMetadata = {
     anyBins?: string[];
     env?: string[];
     config?: string[];
+    /**
+     * Provider ids whose connection must serve (the provider access seam's
+     * status), so a provider's skill (Tavily's) is available exactly while
+     * its provider is connected on the Providers page.
+     */
+    providers?: string[];
   };
   install?: SkillInstallSpec[];
 };

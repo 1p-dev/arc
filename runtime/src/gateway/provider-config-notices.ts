@@ -27,9 +27,9 @@ const log = createSubsystemLogger("gateway/provider-config-notices");
 //    legacy `agents.defaults.model` / `agents.list[].model` keys get no notice
 //    (schema-accepted, unread, and cleanup-legacy-model-keys still removes
 //    them), and neither does an ordinary `models.providers.<id>` connection
-//    block: it is read, it works, and dispatch auth has always read an inline
-//    config credential as its last source, so retiring the scrub took nothing
-//    away from it.
+//    block. Its inline `apiKey` is retired and removed on load (plan
+//    one-provider-connection, phase 7; config/retired-provider-keys.ts), and the
+//    re-add notice names it, so a key here is one the migration could not reach.
 //
 // The two findings below are the ones where the config content and the platform
 // disagree about something the operator would want to know.
@@ -198,14 +198,13 @@ export function findProviderConfigIssues(parsed: unknown): ProviderConfigFinding
  */
 const RECONNECT_REMEDY =
   "Connecting the provider again under Settings > Providers (the providers.connect RPC) " +
-  "stores the key in the encrypted vault and stamps the account's cutover marker, after " +
-  "which the config copy is no longer read and can be removed.";
+  "stores the key in the encrypted vault, and the config copy can then be removed.";
 
 export function formatCloudOllamaConfigKeyNotice(): string {
   return (
     `Cloud Ollama's API key is stored in plain text in 1p.json, at ${CLOUD_OLLAMA_KEY_PATH}. ` +
-    "It still works -- registration reads it as its last source -- but anything that can read " +
-    "the config file can read the key, and the gateway no longer copies it out of there. " +
+    "It is not read: a provider's key in the config is retired, and Cloud Ollama runs only on " +
+    "its connection. Anything that can read the config file can read the key. " +
     RECONNECT_REMEDY
   );
 }

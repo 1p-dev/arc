@@ -22,8 +22,7 @@ import type { AuthProfileStore } from "./auth-profiles.js";
 import { checkOnboardStatus } from "./auth-profiles/onboard-status.js";
 import { collectProviderApiKeys } from "./live-test-keys.js";
 import { resolveEnvApiKey } from "./model-auth-env.js";
-import { resolveApiKeyForProvider, resolveUsableCustomProviderApiKey } from "./model-auth.js";
-import { getEnvApiKey } from "./pi-api-registry.js";
+import { resolveApiKeyForProvider } from "./model-auth.js";
 
 // Inert fixtures: neither looks like a real key.
 const PLATFORM_KEY = "zq9fold-embedding-key"; // secret-scan-ok: inert fixture
@@ -53,17 +52,15 @@ describe("no model request authenticates with the platform's Google key", () => 
   it("finds no Google key in the environment: not for a turn, not at stream time", async () => {
     platformKeyOnly();
     expect(resolveEnvApiKey("google")).toBeNull();
-    expect(getEnvApiKey("google")).toBeUndefined();
     await expect(resolveApiKeyForProvider({ provider: "google", store: emptyStore() })).rejects.toThrow(
       /No API key found for provider "google"/,
     );
   });
 
-  it("still reads the operator's own GEMINI_API_KEY", () => {
+  it("still offers the operator's own GEMINI_API_KEY for import", () => {
     vi.stubEnv("GOOGLE_API_KEY", PLATFORM_KEY);
     vi.stubEnv("GEMINI_API_KEY", OPERATOR_KEY);
     expect(resolveEnvApiKey("google")?.apiKey).toBe(OPERATOR_KEY);
-    expect(getEnvApiKey("google")).toBe(OPERATOR_KEY);
   });
 
   it("is never a live test's key either", () => {
@@ -79,27 +76,6 @@ describe("no model request authenticates with the platform's Google key", () => 
     vi.stubEnv("GOOGLE_API_KEY", PLATFORM_KEY);
     vi.stubEnv("GEMINI_API_KEY", OPERATOR_KEY);
     expect(collectProviderApiKeys("google")).toEqual([OPERATOR_KEY]);
-  });
-
-  it("a models.json marker naming it reads nothing, and one naming GEMINI_API_KEY still reads the operator's", () => {
-    const withMarker = (marker: string): PlayerOneConfig =>
-      ({
-        models: { providers: { google: { baseUrl: "https://example.invalid", apiKey: marker, models: [] } } },
-      }) as unknown as PlayerOneConfig;
-    expect(
-      resolveUsableCustomProviderApiKey({
-        cfg: withMarker("GOOGLE_API_KEY"),
-        provider: "google",
-        env: { GOOGLE_API_KEY: PLATFORM_KEY }, // secret-scan-ok: inert fixture
-      }),
-    ).toBeNull();
-    expect(
-      resolveUsableCustomProviderApiKey({
-        cfg: withMarker("GEMINI_API_KEY"),
-        provider: "google",
-        env: { GEMINI_API_KEY: OPERATOR_KEY }, // secret-scan-ok: inert fixture
-      })?.apiKey,
-    ).toBe(OPERATOR_KEY);
   });
 });
 
@@ -166,12 +142,14 @@ describe("the operator's provider list never shows the platform's Google key", (
     expect(JSON.stringify(status)).not.toContain(PLATFORM_KEY.slice(0, 6));
   });
 
-  it("still lists the operator's own GEMINI_API_KEY as a Google account", () => {
+  it("still lists the operator's own GEMINI_API_KEY, ready to import, and counts it as no connection", () => {
     vi.stubEnv("GOOGLE_API_KEY", PLATFORM_KEY);
     vi.stubEnv("GEMINI_API_KEY", OPERATOR_KEY);
     const status = checkOnboardStatus(stateDir);
     const googleRows = status.providers.filter((row) => row.canonicalProvider === "google");
     expect(googleRows.map((row) => row.id)).toEqual(["env:GEMINI_API_KEY"]);
-    expect(status.hasCredentials).toBe(true);
+    expect(googleRows[0]?.migratable).toBe(true);
+    // A key in the environment never calls a provider (one-provider-connection, phase 7): the gate stays.
+    expect(status.hasCredentials).toBe(false);
   });
 });

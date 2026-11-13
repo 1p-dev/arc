@@ -93,6 +93,13 @@ export type ModelDefinitionConfig = {
 
 export type ModelProviderConfig = {
   baseUrl: string;
+  /**
+   * In the generated `models.json` only: the registration marker pi's model
+   * registry needs for a provider with models (an environment variable's name
+   * or a non-secret marker, filled from the provider's connection). Retired in
+   * `1p.json`, where the schema refuses it and the boot removes it
+   * (retired-provider-keys.ts): a provider's key is its connection's.
+   */
   apiKey?: SecretInput;
   auth?: ModelProviderAuthMode;
   api?: ModelApi;

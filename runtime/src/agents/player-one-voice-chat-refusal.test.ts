@@ -26,7 +26,6 @@ import type { AuthProfileStore } from "./auth-profiles.js";
 import { resolveEnvApiKey } from "./model-auth-env.js";
 import { getApiKeyForModel, resolveApiKeyForProvider } from "./model-auth.js";
 import { resolveAllowedModelRef } from "./model-selection.js";
-import { getEnvApiKey } from "./pi-api-registry.js";
 import { resolveModel, resolveModelAsync } from "./pi-embedded-runner/model.js";
 
 const PLATFORM_KEY = "gsk_platform-voice-key"; // secret-scan-ok: inert fixture
@@ -79,14 +78,12 @@ describe("an explicit groq/<model> chat pick cannot reach the platform key", () 
     await expect(resolveApiKeyForProvider({ provider: "groq", store })).rejects.toThrow(
       /No API key found for provider "groq"/,
     );
-    // Nor at stream time, where a request with no key of its own reads the environment.
-    expect(getEnvApiKey("groq")).toBeUndefined();
+    // Nor offered for import from the environment.
     expect(resolveEnvApiKey("groq")).toBeNull();
   });
 
-  it("still reads an ordinary provider key from the environment", () => {
+  it("still offers an ordinary provider key in the environment for import", () => {
     vi.stubEnv("MISTRAL_API_KEY", "mistral-env-key"); // secret-scan-ok: inert fixture
-    expect(getEnvApiKey("mistral")).toBe("mistral-env-key");
     expect(resolveEnvApiKey("mistral")?.apiKey).toBe("mistral-env-key");
   });
 });

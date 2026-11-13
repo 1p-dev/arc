@@ -274,7 +274,8 @@ export const ModelDefinitionSchema = z
 export const ModelProviderSchema = z
   .object({
     baseUrl: z.string().min(1),
-    apiKey: SecretInputSchema.optional().register(sensitive),
+    // apiKey is retired and removed on load (retired-provider-keys.ts): a
+    // provider's key is its connection's, never the config's.
     auth: z.union([z.literal("api-key"), z.literal("aws-sdk"), z.literal("oauth"), z.literal("token")]).optional(),
     api: ModelApiSchema.optional(),
     injectNumCtxForOpenAICompat: z.boolean().optional(),

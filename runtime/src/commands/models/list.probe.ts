@@ -7,7 +7,6 @@ import {
   resolveAuthProfileEligibility,
   resolveAuthProfileOrder,
 } from "../../agents/auth-profiles.js";
-import { hasUsableCustomProviderApiKey, resolveEnvApiKey } from "../../agents/model-auth.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import { findNormalizedProviderValue, normalizeProviderId, parseModelRef } from "../../agents/model-selection.js";
 import {
@@ -321,41 +320,8 @@ export async function buildProbeTargets(params: {
       continue;
     }
 
-    if (profileFilter.size > 0) {
-      continue;
-    }
-
-    const envKey = resolveEnvApiKey(providerKey);
-    const hasUsableModelsJsonKey = hasUsableCustomProviderApiKey(cfg, providerKey);
-    if (!envKey && !hasUsableModelsJsonKey) {
-      continue;
-    }
-
-    const label = envKey ? "env" : "models.json";
-    const source = envKey ? "env" : "models.json";
-    const mode = envKey?.source.includes("OAUTH_TOKEN") ? "oauth" : "api_key";
-
-    if (!model) {
-      results.push({
-        provider: providerKey,
-        model: undefined,
-        label,
-        source,
-        mode,
-        status: "no_model",
-        reasonCode: "no_model",
-        error: "No model available for probe",
-      });
-      continue;
-    }
-
-    targets.push({
-      provider: providerKey,
-      model,
-      label,
-      source,
-      mode,
-    });
+    // Only a connection is probed: an environment or inline config key is never
+    // used to call a provider (plan one-provider-connection, phase 7).
   }
 
   return { targets, results };

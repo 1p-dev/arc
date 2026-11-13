@@ -30,4 +30,15 @@ describe("copilot-proxy provider plugin", () => {
       .models.providers["copilot-proxy"]?.models;
     expect(models?.map((model) => model.id)).toEqual(["player-one-fixture-proxy-a", "player-one-fixture-proxy-b"]);
   });
+
+  // models.providers.<id>.apiKey is retired (plan one-provider-connection, phase 7):
+  // the connection carries the proxy's placeholder, and the config entry has no key.
+  it("writes no key into the config: the copilot-proxy:local connection carries it", async () => {
+    const { result } = await connect("player-one-fixture-proxy-a");
+    const entry = (result.configPatch as { models: { providers: Record<string, Record<string, unknown>> } }).models
+      .providers["copilot-proxy"];
+    expect(entry).toBeDefined();
+    expect(entry).not.toHaveProperty("apiKey");
+    expect(result.profiles.map((profile) => profile.profileId)).toEqual(["copilot-proxy:local"]);
+  });
 });

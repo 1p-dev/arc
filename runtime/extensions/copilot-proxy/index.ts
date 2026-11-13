@@ -102,8 +102,9 @@ export default definePluginEntry({
                 models: {
                   providers: {
                     "copilot-proxy": {
+                      // No key here: the copilot-proxy:local connection above carries
+                      // the placeholder (plan one-provider-connection, phase 7).
                       baseUrl,
-                      apiKey: DEFAULT_API_KEY,
                       api: "openai-completions",
                       authHeader: false,
                       models: modelIds.map((modelId) => buildModelDefinition(modelId)),

@@ -1,9 +1,18 @@
+// The auth single-store auto-detects ON from the dev box's real
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
+// reads and writes the canonical HOME store: seeded profiles never resolve and
+// the real store accumulates leaks. The decision is memoised per process, so
+// this must run before the first path resolution -- module scope, above the
+// imports.
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { saveAuthProfileStore } from "./auth-profiles.js";
 import { resolveModel } from "./pi-embedded-runner/model.js";
 import { AuthProfilesCredentialStore, discoverModels } from "./pi-model-discovery.js";
 
@@ -18,6 +27,7 @@ import { AuthProfilesCredentialStore, discoverModels } from "./pi-model-discover
  */
 
 const ENV_KEYS = ["KIMI_API_KEY", "MODELSTUDIO_API_KEY"] as const;
+const FIXTURE_KEY = "fixture-key-never-sent"; // secret-scan-ok: inert fixture
 
 let agentDir: string;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
@@ -26,7 +36,7 @@ beforeEach(() => {
   agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "stored-endpoint-"));
   for (const key of ENV_KEYS) {
     saved[key] = process.env[key];
-    process.env[key] = "fixture-key-never-sent";
+    process.env[key] = FIXTURE_KEY;
   }
 });
 
@@ -46,10 +56,14 @@ function storedConnection(provider: string, baseUrl: string, api: string): Playe
   return { models: { providers: { [provider]: { baseUrl, api, models: [] } } } } as unknown as PlayerOneConfig;
 }
 
-async function dispatchHost(provider: string, cfg: PlayerOneConfig | undefined): Promise<string | undefined> {
+async function resolveRecommended(provider: string, cfg: PlayerOneConfig | undefined) {
   const modelRegistry = await discoverModels(new AuthProfilesCredentialStore({}), agentDir);
   const { id } = realCatalogue.recommended(provider);
-  const { model, error } = resolveModel(provider, id, agentDir, cfg, { modelRegistry });
+  return { id, ...resolveModel(provider, id, agentDir, cfg, { modelRegistry }) };
+}
+
+async function dispatchHost(provider: string, cfg: PlayerOneConfig | undefined): Promise<string | undefined> {
+  const { id, model, error } = await resolveRecommended(provider, cfg);
   expect(error, `${provider}/${id}`).toBeUndefined();
   return model?.baseUrl;
 }
@@ -64,8 +78,17 @@ describe("the host a curated provider's turn is sent to", () => {
     ).toBe("https://api.kimi.com/coding/");
   });
 
-  it("is Kimi Code's China service for a key with no stored connection (an env-only key keeps today's host)", async () => {
+  it("is Kimi Code's China service for a stored key with no stored endpoint", async () => {
+    saveAuthProfileStore(
+      { version: 1, profiles: { "kimi:default": { type: "api_key", provider: "kimi", key: FIXTURE_KEY } } },
+      agentDir,
+    );
     expect(await dispatchHost("kimi", undefined)).toBe("https://api.kimi.com/coding/");
+  });
+
+  it("is none for an env-only key: a key in the environment is no connection", async () => {
+    const { error } = await resolveRecommended("kimi", undefined);
+    expect(error).toMatch(/Unknown model/);
   });
 
   it("is the Model Studio region the connection stored", async () => {

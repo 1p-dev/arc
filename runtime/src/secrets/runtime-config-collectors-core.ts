@@ -4,7 +4,6 @@ import { collectSecretInputAssignment, type ResolverContext, type SecretDefaults
 import { isRecord } from "./shared.js";
 
 type ProviderLike = {
-  apiKey?: unknown;
   headers?: unknown;
   enabled?: unknown;
 };
@@ -20,20 +19,10 @@ function collectModelProviderAssignments(params: {
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
+  // A provider's inline apiKey is retired (config/retired-provider-keys.ts):
+  // its key is its connection's, so only the headers are secret inputs here.
   for (const [providerId, provider] of Object.entries(params.providers)) {
     const providerIsActive = provider.enabled !== false;
-    collectSecretInputAssignment({
-      value: provider.apiKey,
-      path: `models.providers.${providerId}.apiKey`,
-      expected: "string",
-      defaults: params.defaults,
-      context: params.context,
-      active: providerIsActive,
-      inactiveReason: "provider is disabled.",
-      apply: (value) => {
-        provider.apiKey = value;
-      },
-    });
     const headers = isRecord(provider.headers) ? provider.headers : undefined;
     if (!headers) {
       continue;

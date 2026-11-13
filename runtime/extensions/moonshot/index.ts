@@ -51,7 +51,6 @@ export default defineSingleProviderPluginEntry({
     resolveUsageAuth: (ctx) => {
       const apiKey = ctx.resolveApiKeyFromConfigAndStore({
         providerIds: [PROVIDER_ID],
-        envDirect: [ctx.env.MOONSHOT_API_KEY],
       });
       return apiKey ? { token: apiKey } : null;
     },

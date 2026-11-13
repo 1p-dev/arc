@@ -1,6 +1,7 @@
 import type { LegacyConfigRule } from "./legacy.shared.js";
 import { RETIRED_MEDIA_KEYS_NOTE, retiredMediaBlockKeys, retiredProviderImageKeys } from "./retired-media-keys.js";
 import { retiredMemorySearchKeysIn } from "./retired-memory-search-keys.js";
+import { RETIRED_PROVIDER_KEYS_NOTE, retiredProviderKeyPathsUnder } from "./retired-provider-keys.js";
 import { RETIRED_VOICE_KEYS_NOTE, retiredVoiceKeyPathsUnder } from "./retired-voice-keys.js";
 import { RETIRED_WEB_SEARCH_KEY_PATHS, RETIRED_WEB_SEARCH_KEYS_NOTE } from "./retired-web-search-keys.js";
 
@@ -109,6 +110,30 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     message: `models.providers.*.imageBaseUrl was retired (${RETIRED_MEDIA_KEYS_NOTE}; a custom connection generates images at its own endpoint) and is removed automatically on load.`,
     match: (value) => retiredProviderImageKeys(value).length > 0,
   },
+  // The last own keys, endpoints and provider choices (phase 7). The inline
+  // keys sit under provider ids, so their rule matches the providers block; the
+  // strict provider schema names each key on its own should the migration not
+  // reach it. The plugins' keys are not in the core schema, so each is a rule
+  // of its own, and a retired skill's entry is one rule each.
+  {
+    path: ["models", "providers"],
+    message: `models.providers.*.apiKey was retired (${RETIRED_PROVIDER_KEYS_NOTE}) and is removed automatically on load.`,
+    match: (value) => retiredProviderKeyPathsUnder("models", { providers: value }).length > 0,
+  },
+  ...[
+    ["memory-lancedb", "embedding", "apiKey"],
+    ["memory-lancedb", "embedding", "baseUrl"],
+    ["llm-task", "defaultProvider"],
+    ["llm-task", "defaultModel"],
+    ["llm-task", "defaultAuthProfileId"],
+  ].map(([plugin, ...key]) => ({
+    path: ["plugins", "entries", plugin, "config", ...key],
+    message: `plugins.entries.${plugin}.config.${key.join(".")} was retired (${RETIRED_PROVIDER_KEYS_NOTE}) and is removed automatically on load.`,
+  })),
+  ...["sag", "openai-whisper-api"].map((skill) => ({
+    path: ["skills", "entries", skill],
+    message: `skills.entries.${skill} was retired with its skill (${RETIRED_PROVIDER_KEYS_NOTE}) and is removed automatically on load.`,
+  })),
   // Voice's own key and endpoint settings (phase 6). Each rule matches the
   // smallest block it can name; the strict speech and Talk schemas name each
   // key on its own should the migration not reach it.

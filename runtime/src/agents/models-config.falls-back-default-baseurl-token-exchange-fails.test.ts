@@ -10,7 +10,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_COPILOT_API_BASE_URL } from "../../extensions/github-copilot/token.js";
-import { withEnvAsync } from "../test-utils/env.js";
+import { saveAuthProfileStore } from "./auth-profiles.js";
 import {
   installModelsConfigTestHooks,
   mockCopilotTokenExchangeSuccess,
@@ -20,6 +20,8 @@ import {
 import { ensurePlayerOneModelsJson } from "./models-config.js";
 
 installModelsConfigTestHooks({ restoreFetch: true });
+
+const PROFILE_TOKEN = "gh-token"; // secret-scan-ok: inert fixture
 
 async function readCopilotBaseUrl(agentDir: string) {
   const raw = await fs.readFile(path.join(agentDir, "models.json"), "utf8");
@@ -31,16 +33,28 @@ async function readCopilotBaseUrl(agentDir: string) {
 
 describe("models-config", () => {
   it("falls back to default baseUrl when token exchange fails", async () => {
-    await withTempHome(async () => {
-      await withEnvAsync({ COPILOT_GITHUB_TOKEN: "gh-token" }, async () => {
+    await withTempHome(async (home) => {
+      await withUnsetCopilotTokenEnv(async () => {
         const fetchMock = vi.fn().mockResolvedValue({
           ok: false,
           status: 500,
           json: async () => ({ message: "boom" }),
         });
         globalThis.fetch = fetchMock as unknown as typeof fetch;
+        // The catalog's GitHub token is the stored token profile's, never one in
+        // the environment (plan one-provider-connection, phase 7).
+        const agentDir = path.join(home, "agent-exchange-fails");
+        await fs.mkdir(agentDir, { recursive: true });
+        saveAuthProfileStore(
+          {
+            version: 1,
+            profiles: { "github-copilot:default": { type: "token", provider: "github-copilot", token: PROFILE_TOKEN } }, // secret-scan-ok: inert fixture
+          },
+          agentDir,
+        );
 
-        const { agentDir } = await ensurePlayerOneModelsJson({ models: { providers: {} } });
+        await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);
+        expect(fetchMock).toHaveBeenCalled();
         expect(await readCopilotBaseUrl(agentDir)).toBe(DEFAULT_COPILOT_API_BASE_URL);
       });
     });

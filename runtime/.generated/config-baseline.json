@@ -45097,55 +45097,6 @@
       "hasChildren": false
     },
     {
-      "path": "models.providers.*.apiKey",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "models",
-        "security"
-      ],
-      "label": "Model Provider API Key",
-      "help": "Provider credential used for API-key based authentication when the provider requires direct key auth. Use secret/env substitution and avoid storing real keys in committed config files.",
-      "hasChildren": true
-    },
-    {
-      "path": "models.providers.*.apiKey.id",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "models.providers.*.apiKey.provider",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "models.providers.*.apiKey.source",
-      "kind": "core",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "models.providers.*.auth",
       "kind": "core",
       "type": "string",
@@ -50481,36 +50432,6 @@
       "hasChildren": false
     },
     {
-      "path": "plugins.entries.llm-task.config.defaultAuthProfileId",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "plugins.entries.llm-task.config.defaultModel",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "plugins.entries.llm-task.config.defaultProvider",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
       "path": "plugins.entries.llm-task.config.maxTokens",
       "kind": "plugin",
       "type": "number",
@@ -51318,42 +51239,11 @@
       "path": "plugins.entries.memory-lancedb.config.embedding",
       "kind": "plugin",
       "type": "object",
-      "required": true,
+      "required": false,
       "deprecated": false,
       "sensitive": false,
       "tags": [],
       "hasChildren": true
-    },
-    {
-      "path": "plugins.entries.memory-lancedb.config.embedding.apiKey",
-      "kind": "plugin",
-      "type": "string",
-      "required": true,
-      "deprecated": false,
-      "sensitive": true,
-      "tags": [
-        "auth",
-        "security",
-        "storage"
-      ],
-      "label": "OpenAI API Key",
-      "help": "API key for OpenAI embeddings (or use ${OPENAI_API_KEY})",
-      "hasChildren": false
-    },
-    {
-      "path": "plugins.entries.memory-lancedb.config.embedding.baseUrl",
-      "kind": "plugin",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "advanced",
-        "storage"
-      ],
-      "label": "Base URL",
-      "help": "Base URL for compatible providers (e.g. http://localhost:11434/v1)",
-      "hasChildren": false
     },
     {
       "path": "plugins.entries.memory-lancedb.config.embedding.dimensions",

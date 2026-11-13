@@ -1,8 +1,7 @@
-import { resolveEnvApiKey } from "../agents/model-auth.js";
 import { resolveOllamaApiBase } from "../agents/ollama-models.js";
+import { resolveProviderAccess } from "../agents/providers/provider-access.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
-import { normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
 import { resolveEmbeddingModel } from "./embedding-catalogue.js";
 import { sanitizeAndNormalizeEmbedding } from "./embedding-vectors.js";
 import type { EmbeddingProvider, EmbeddingProviderOptions } from "./embeddings.js";
@@ -26,19 +25,17 @@ function normalizeOllamaModel(model: string): string {
 }
 
 /**
- * A local Ollama's optional key, from its own `models.providers.ollama` block
- * or its environment, as chat reads it: a local model has no connection in the
- * credential store to share (plan one-provider-connection, out of scope).
+ * A local Ollama usually takes no key. One behind a key (Ollama connected on
+ * the Providers page with one) is called with its connection's key, through
+ * the provider access seam, as chat calls it; an environment key or the
+ * config's inline key is never read (plan one-provider-connection, phase 7).
  */
-function resolveOllamaApiKey(options: EmbeddingProviderOptions): string | undefined {
-  const providerApiKey = normalizeOptionalSecretInput(options.config.models?.providers?.ollama?.apiKey);
-  if (providerApiKey) {
-    return providerApiKey;
-  }
-  return resolveEnvApiKey("ollama")?.apiKey;
+async function resolveOllamaApiKey(options: EmbeddingProviderOptions): Promise<string | undefined> {
+  const access = await resolveProviderAccess({ provider: "ollama", cfg: options.config, agentDir: options.agentDir });
+  return access.ok ? access.apiKey : undefined;
 }
 
-function resolveOllamaEmbeddingClient(options: EmbeddingProviderOptions): OllamaEmbeddingClientConfig {
+async function resolveOllamaEmbeddingClient(options: EmbeddingProviderOptions): Promise<OllamaEmbeddingClientConfig> {
   const providerConfig = options.config.models?.providers?.ollama;
   const rawBaseUrl = providerConfig?.baseUrl?.trim();
   const baseUrl = resolveOllamaApiBase(rawBaseUrl);
@@ -48,7 +45,7 @@ function resolveOllamaEmbeddingClient(options: EmbeddingProviderOptions): Ollama
     "Content-Type": "application/json",
     ...headerOverrides,
   };
-  const apiKey = resolveOllamaApiKey(options);
+  const apiKey = await resolveOllamaApiKey(options);
   if (apiKey) {
     headers.Authorization = `Bearer ${apiKey}`;
   }
@@ -63,7 +60,7 @@ function resolveOllamaEmbeddingClient(options: EmbeddingProviderOptions): Ollama
 export async function createOllamaEmbeddingProvider(
   options: EmbeddingProviderOptions,
 ): Promise<{ provider: EmbeddingProvider; client: OllamaEmbeddingClient }> {
-  const client = resolveOllamaEmbeddingClient(options);
+  const client = await resolveOllamaEmbeddingClient(options);
   const embedUrl = `${client.baseUrl.replace(/\/$/, "")}/api/embeddings`;
 
   const embedOne = async (text: string): Promise<number[]> => {

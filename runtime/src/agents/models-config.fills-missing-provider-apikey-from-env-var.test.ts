@@ -15,6 +15,7 @@ import { CURATED } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { validateConfigObject } from "../config/validation.js";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
+import { saveAuthProfileStore } from "./auth-profiles.js";
 import { NON_ENV_SECRETREF_MARKER } from "./model-auth-markers.js";
 import {
   CUSTOM_PROXY_MODELS_CONFIG,
@@ -27,6 +28,7 @@ import { readGeneratedModelsJson } from "./models-config.test-utils.js";
 installModelsConfigTestHooks();
 
 const MODELS_JSON_NAME = "models.json";
+const CONNECTION_KEY = "fixture-connection-key"; // secret-scan-ok: inert fixture
 
 async function withEnvVar(name: string, value: string, run: () => Promise<void>) {
   const previous = process.env[name];
@@ -42,16 +44,28 @@ async function withEnvVar(name: string, value: string, run: () => Promise<void>)
   }
 }
 
+// A provider is connected only through the credential store (plan
+// one-provider-connection, phase 7): an api_key profile in the agent dir.
+async function connectWithApiKey(provider: string): Promise<void> {
+  const agentDir = resolvePlayerOneCodingAgentDir();
+  await fs.mkdir(agentDir, { recursive: true });
+  saveAuthProfileStore(
+    { version: 1, profiles: { [`${provider}:default`]: { type: "api_key", provider, key: CONNECTION_KEY } } },
+    agentDir,
+  );
+}
+
 async function writeAgentModelsJson(content: unknown): Promise<void> {
   const agentDir = resolvePlayerOneCodingAgentDir();
   await fs.mkdir(agentDir, { recursive: true });
   await fs.writeFile(path.join(agentDir, MODELS_JSON_NAME), JSON.stringify(content, null, 2), "utf8");
 }
 
+// No inline apiKey: `models.providers.<id>.apiKey` is retired (plan // secret-scan-ok: inert fixture
+// one-provider-connection, phase 7).
 function createMergeConfigProvider() {
   return {
     baseUrl: "https://config.example/v1",
-    apiKey: "CONFIG_KEY", // pragma: allowlist secret
     api: "openai-responses" as const,
     models: [
       {
@@ -115,7 +129,6 @@ async function expectCustomProviderMergeResult(params: {
   seedProvider?: MergeSeedProvider;
   existingProviderKey?: string;
   configProviderKey?: string;
-  expectedApiKey: string;
   expectedBaseUrl: string;
 }) {
   await withTempHome(async () => {
@@ -124,7 +137,8 @@ async function expectCustomProviderMergeResult(params: {
       existingProviderKey: params.existingProviderKey,
       configProviderKey: params.configProviderKey,
     });
-    expect(parsed.providers.custom?.apiKey).toBe(params.expectedApiKey);
+    // The older models.json's literal key is never carried forward.
+    expect(parsed.providers.custom?.apiKey).toBeUndefined();
     expect(parsed.providers.custom?.baseUrl).toBe(params.expectedBaseUrl);
   });
 }
@@ -183,6 +197,30 @@ const MOONSHOT_REFRESH_MODEL = (() => {
 // moonshot plugin builds from the curated row minus "document".
 const MOONSHOT_REFRESH_MODEL_INPUT = MOONSHOT_REFRESH_MODEL.input.filter((value) => value !== "document");
 
+function createMinimaxConfig(): PlayerOneConfig {
+  return {
+    models: {
+      providers: {
+        minimax: {
+          baseUrl: "https://api.minimax.io/anthropic",
+          api: "anthropic-messages",
+          models: [
+            {
+              id: "MiniMax-M2.7",
+              name: "MiniMax M2.7",
+              reasoning: false,
+              input: ["text"],
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              contextWindow: 200000,
+              maxTokens: 8192,
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
 function createMoonshotConfig(overrides: { contextWindow: number; maxTokens: number }): PlayerOneConfig {
   return {
     models: {
@@ -198,64 +236,13 @@ function createMoonshotConfig(overrides: { contextWindow: number; maxTokens: num
               input: ["text"],
               cost: { input: 123, output: 456, cacheRead: 0, cacheWrite: 0 },
               contextWindow: overrides.contextWindow,
-              maxTokens: overrides.maxTokens,
+              maxTokens: overrides.maxTokens, // secret-scan-ok: inert fixture
             },
           ],
         },
       },
     },
   };
-}
-
-function createOpenAiConfigWithResolvedApiKey(mergeMode = false): PlayerOneConfig {
-  return {
-    models: {
-      ...(mergeMode ? { mode: "merge" as const } : {}),
-      providers: {
-        openai: {
-          baseUrl: "https://api.openai.com/v1",
-          apiKey: "sk-plaintext-should-not-appear", // pragma: allowlist secret; simulates resolved ${OPENAI_API_KEY}
-          api: "openai-completions",
-          models: [
-            {
-              id: "gpt-4.1",
-              name: "GPT-4.1",
-              input: ["text"],
-              reasoning: false,
-              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-              contextWindow: 128000,
-              maxTokens: 16384,
-            },
-          ],
-        },
-      },
-    },
-  };
-}
-
-async function expectOpenAiEnvMarkerApiKey(options?: { seedMergedProvider?: boolean }) {
-  await withEnvVar("OPENAI_API_KEY", "sk-plaintext-should-not-appear", async () => {
-    await withTempHome(async () => {
-      if (options?.seedMergedProvider) {
-        await writeAgentModelsJson({
-          providers: {
-            openai: {
-              baseUrl: "https://api.openai.com/v1",
-              apiKey: "STALE_AGENT_KEY", // pragma: allowlist secret
-              api: "openai-completions",
-              models: [{ id: "gpt-4.1", name: "GPT-4.1", input: ["text"] }],
-            },
-          },
-        });
-      }
-
-      await ensurePlayerOneModelsJson(createOpenAiConfigWithResolvedApiKey(options?.seedMergedProvider));
-      const result = await readGeneratedModelsJson<{
-        providers: Record<string, { apiKey?: string }>;
-      }>();
-      expect(result.providers.openai?.apiKey).toBe("OPENAI_API_KEY"); // pragma: allowlist secret
-    });
-  });
 }
 
 async function expectMoonshotTokenLimits(params: {
@@ -265,29 +252,28 @@ async function expectMoonshotTokenLimits(params: {
   expectedMaxTokens: number;
 }) {
   await withTempHome(async () => {
-    await withEnvVar("MOONSHOT_API_KEY", "sk-moonshot-test", async () => {
-      await ensurePlayerOneModelsJson(
-        createMoonshotConfig({
-          contextWindow: params.contextWindow,
-          maxTokens: params.maxTokens,
-        }),
-      );
-      const parsed = await readGeneratedModelsJson<{
-        providers: Record<
-          string,
-          {
-            models?: Array<{
-              id: string;
-              contextWindow?: number;
-              maxTokens?: number;
-            }>;
-          }
-        >;
-      }>();
-      const kimi = parsed.providers.moonshot?.models?.find((model) => model.id === MOONSHOT_REFRESH_MODEL.id);
-      expect(kimi?.contextWindow).toBe(params.expectedContextWindow);
-      expect(kimi?.maxTokens).toBe(params.expectedMaxTokens);
-    });
+    await connectWithApiKey("moonshot");
+    await ensurePlayerOneModelsJson(
+      createMoonshotConfig({
+        contextWindow: params.contextWindow,
+        maxTokens: params.maxTokens, // secret-scan-ok: inert fixture
+      }),
+    );
+    const parsed = await readGeneratedModelsJson<{
+      providers: Record<
+        string,
+        {
+          models?: Array<{
+            id: string;
+            contextWindow?: number;
+            maxTokens?: number;
+          }>;
+        }
+      >;
+    }>();
+    const kimi = parsed.providers.moonshot?.models?.find((model) => model.id === MOONSHOT_REFRESH_MODEL.id);
+    expect(kimi?.contextWindow).toBe(params.expectedContextWindow);
+    expect(kimi?.maxTokens).toBe(params.expectedMaxTokens);
   });
 }
 
@@ -299,7 +285,6 @@ describe("models-config", () => {
           providers: {
             anthropic: {
               baseUrl: "https://relay.example.com/api",
-              apiKey: "cr_xxxx", // pragma: allowlist secret
               models: [{ id: "claude-opus-4-6", name: "Claude Opus 4.6" }],
             },
           },
@@ -321,39 +306,30 @@ describe("models-config", () => {
     });
   });
 
-  it("fills missing provider.apiKey from env var name when models exist", async () => {
+  it("fills missing provider.apiKey from the provider's connection when models exist", async () => {
+    await withTempHome(async () => {
+      await connectWithApiKey("minimax");
+      await ensurePlayerOneModelsJson(createMinimaxConfig());
+
+      const parsed = await readGeneratedModelsJson<{
+        providers: Record<string, { apiKey?: string; models?: Array<{ id: string }> }>;
+      }>();
+      expect(parsed.providers.minimax?.apiKey).toBe(CONNECTION_KEY);
+      const ids = parsed.providers.minimax?.models?.map((model) => model.id);
+      expect(ids).toContain(realCatalogue.recommended("minimax").id);
+    });
+  });
+
+  it("does not fill a missing provider.apiKey from an env var: a key in the environment is no connection", async () => {
     await withTempHome(async () => {
       await withEnvVar("MINIMAX_API_KEY", "sk-minimax-test", async () => {
-        const cfg: PlayerOneConfig = {
-          models: {
-            providers: {
-              minimax: {
-                baseUrl: "https://api.minimax.io/anthropic",
-                api: "anthropic-messages",
-                models: [
-                  {
-                    id: "MiniMax-M2.7",
-                    name: "MiniMax M2.7",
-                    reasoning: false,
-                    input: ["text"],
-                    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-                    contextWindow: 200000,
-                    maxTokens: 8192,
-                  },
-                ],
-              },
-            },
-          },
-        };
-
-        await ensurePlayerOneModelsJson(cfg);
+        // secret-scan-ok: inert fixture
+        await ensurePlayerOneModelsJson(createMinimaxConfig());
 
         const parsed = await readGeneratedModelsJson<{
-          providers: Record<string, { apiKey?: string; models?: Array<{ id: string }> }>;
+          providers: Record<string, { apiKey?: string }>;
         }>();
-        expect(parsed.providers.minimax?.apiKey).toBe("MINIMAX_API_KEY"); // pragma: allowlist secret
-        const ids = parsed.providers.minimax?.models?.map((model) => model.id);
-        expect(ids).toContain(realCatalogue.recommended("minimax").id);
+        expect(parsed.providers.minimax?.apiKey).toBeUndefined();
       });
     });
   });
@@ -439,9 +415,8 @@ describe("models-config", () => {
     });
   });
 
-  it("preserves non-empty agent apiKey but lets explicit config baseUrl win in merge mode", async () => {
+  it("drops an older models.json's literal apiKey and lets explicit config baseUrl win in merge mode", async () => {
     await expectCustomProviderMergeResult({
-      expectedApiKey: "AGENT_KEY",
       expectedBaseUrl: "https://config.example/v1",
     });
   });
@@ -450,7 +425,6 @@ describe("models-config", () => {
     await expectCustomProviderMergeResult({
       existingProviderKey: "custom",
       configProviderKey: " custom ",
-      expectedApiKey: "AGENT_KEY",
       expectedBaseUrl: "https://config.example/v1",
     });
   });
@@ -458,7 +432,6 @@ describe("models-config", () => {
   it("replaces stale merged baseUrl when the provider api changes", async () => {
     await expectCustomProviderMergeResult({
       seedProvider: createAgentSeedProvider({ api: "openai-completions" }),
-      expectedApiKey: "AGENT_KEY",
       expectedBaseUrl: "https://config.example/v1",
     });
   });
@@ -480,7 +453,7 @@ describe("models-config", () => {
           ],
         },
       });
-      expect(parsed.providers.custom?.apiKey).toBe("AGENT_KEY");
+      expect(parsed.providers.custom?.apiKey).toBeUndefined();
       expect(parsed.providers.custom?.baseUrl).toBe("https://config.example/v1");
     });
   });
@@ -552,7 +525,7 @@ describe("models-config", () => {
     });
   });
 
-  it("uses config apiKey/baseUrl when existing agent values are empty", async () => {
+  it("uses config baseUrl when existing agent values are empty", async () => {
     await withTempHome(async () => {
       const parsed = await runCustomProviderMergeTest({
         seedProvider: {
@@ -562,51 +535,42 @@ describe("models-config", () => {
           models: [{ id: "agent-model", name: "Agent model", input: ["text"] }],
         },
       });
-      expect(parsed.providers.custom?.apiKey).toBe("CONFIG_KEY");
+      expect(parsed.providers.custom?.apiKey).toBeUndefined();
       expect(parsed.providers.custom?.baseUrl).toBe("https://config.example/v1");
     });
   });
 
   it("refreshes moonshot capabilities while preserving explicit token limits", async () => {
     await withTempHome(async () => {
-      await withEnvVar("MOONSHOT_API_KEY", "sk-moonshot-test", async () => {
-        const cfg = createMoonshotConfig({ contextWindow: 1024, maxTokens: 256 });
+      await connectWithApiKey("moonshot");
+      const cfg = createMoonshotConfig({ contextWindow: 1024, maxTokens: 256 });
 
-        await ensurePlayerOneModelsJson(cfg);
+      await ensurePlayerOneModelsJson(cfg);
 
-        const parsed = await readGeneratedModelsJson<{
-          providers: Record<
-            string,
-            {
-              models?: Array<{
-                id: string;
-                input?: string[];
-                reasoning?: boolean;
-                contextWindow?: number;
-                maxTokens?: number;
-                cost?: { input?: number; output?: number };
-              }>;
-            }
-          >;
-        }>();
-        const kimi = parsed.providers.moonshot?.models?.find((model) => model.id === MOONSHOT_REFRESH_MODEL.id);
-        expect(kimi?.input).toEqual(MOONSHOT_REFRESH_MODEL_INPUT);
-        expect(kimi?.reasoning).toBe(false);
-        expect(kimi?.contextWindow).toBe(1024);
-        expect(kimi?.maxTokens).toBe(256);
-        // Preserve explicit user pricing overrides when refreshing capabilities.
-        expect(kimi?.cost?.input).toBe(123);
-        expect(kimi?.cost?.output).toBe(456);
-      });
+      const parsed = await readGeneratedModelsJson<{
+        providers: Record<
+          string,
+          {
+            models?: Array<{
+              id: string;
+              input?: string[];
+              reasoning?: boolean;
+              contextWindow?: number;
+              maxTokens?: number;
+              cost?: { input?: number; output?: number };
+            }>;
+          }
+        >;
+      }>();
+      const kimi = parsed.providers.moonshot?.models?.find((model) => model.id === MOONSHOT_REFRESH_MODEL.id);
+      expect(kimi?.input).toEqual(MOONSHOT_REFRESH_MODEL_INPUT);
+      expect(kimi?.reasoning).toBe(false);
+      expect(kimi?.contextWindow).toBe(1024);
+      expect(kimi?.maxTokens).toBe(256);
+      // Preserve explicit user pricing overrides when refreshing capabilities.
+      expect(kimi?.cost?.input).toBe(123);
+      expect(kimi?.cost?.output).toBe(456);
     });
-  });
-
-  it("does not persist resolved env var value as plaintext in models.json", async () => {
-    await expectOpenAiEnvMarkerApiKey();
-  });
-
-  it("replaces stale merged apiKey when config key normalizes to a known env marker", async () => {
-    await expectOpenAiEnvMarkerApiKey({ seedMergedProvider: true });
   });
 
   it("preserves explicit larger token limits when they exceed implicit catalog defaults", async () => {

@@ -28,6 +28,7 @@ import {
   resolvePluginDiscoveryProviders,
   runProviderCatalog,
 } from "../plugins/provider-discovery.js";
+import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import {
   AWS_SDK_CREDENTIALS_MARKER,
   isNonSecretApiKeyMarker,
@@ -35,7 +36,6 @@ import {
   resolveNonEnvSecretRefHeaderValueMarker,
   resolveEnvSecretRefHeaderValueMarker,
 } from "./model-auth-markers.js";
-import { resolveEnvApiKey } from "./model-auth.js";
 export { resolveOllamaApiBase } from "./models-config.providers.discovery.js";
 export { normalizeGoogleModelId, normalizeXaiModelId };
 
@@ -48,8 +48,6 @@ type SecretDefaults = {
 };
 
 const MOONSHOT_NATIVE_BASE_URLS = new Set(["https://api.moonshot.ai/v1", "https://api.moonshot.cn/v1"]);
-
-const ENV_VAR_NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
 
 function normalizeApiKeyConfig(value: string): string {
   const trimmed = value.trim();
@@ -112,15 +110,6 @@ export function applyNativeStreamingUsageCompat(
   }
 
   return changed ? nextProviders : providers;
-}
-
-function resolveEnvApiKeyVarName(provider: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const resolved = resolveEnvApiKey(provider, env);
-  if (!resolved) {
-    return undefined;
-  }
-  const match = /^(?:env: |shell env: )([A-Z0-9_]+)$/.exec(resolved.source);
-  return match ? match[1] : undefined;
 }
 
 function normalizeHeaderValues(params: {
@@ -483,22 +472,11 @@ export function normalizeProviders(params: {
       }
     }
 
-    // Reverse-lookup: if apiKey looks like a resolved secret value (not an env
-    // var name), check whether it matches the canonical env var for this provider.
-    // This prevents resolveConfigEnvVars()-resolved secrets from being persisted
-    // to models.json as plaintext. (Fixes #38757)
-    const currentApiKey = normalizedProvider.apiKey;
-    if (typeof currentApiKey === "string" && currentApiKey.trim() && !ENV_VAR_NAME_RE.test(currentApiKey.trim())) {
-      const envVarName = resolveEnvApiKeyVarName(normalizedKey, env);
-      if (envVarName && env[envVarName] === currentApiKey) {
-        mutated = true;
-        normalizedProvider = { ...normalizedProvider, apiKey: envVarName };
-        params.secretRefManagedProviders?.add(normalizedKey);
-      }
-    }
-
     // If a provider defines models, pi's ModelRegistry requires apiKey to be set.
-    // Fill it from the environment or auth profiles when possible.
+    // Fill it from the provider's connection (its auth profiles) when it has one,
+    // never from the environment: an environment key never calls a provider
+    // (plan one-provider-connection, phase 7). Vertex's marker stands for the
+    // host's own Google credentials.
     const hasModels = Array.isArray(normalizedProvider.models) && normalizedProvider.models.length > 0;
     const normalizedApiKey = normalizeOptionalSecretInput(normalizedProvider.apiKey);
     const hasConfiguredApiKey = Boolean(normalizedApiKey || normalizedProvider.apiKey);
@@ -512,11 +490,8 @@ export function normalizeProviders(params: {
         mutated = true;
         normalizedProvider = { ...normalizedProvider, apiKey: AWS_SDK_CREDENTIALS_MARKER }; // secret-scan-ok: marker
       } else {
-        const fromEnv =
-          normalizedKey === "anthropic-vertex"
-            ? resolveEnvApiKey(normalizedKey, env)?.apiKey
-            : resolveEnvApiKeyVarName(normalizedKey, env);
-        const apiKey = fromEnv ?? profileApiKey?.apiKey;
+        const hostCloud = normalizedKey === "anthropic-vertex" ? resolveHostCloudCredential(normalizedKey, env) : null;
+        const apiKey = hostCloud?.apiKey ?? profileApiKey?.apiKey; // secret-scan-ok: variable, not a literal
         if (apiKey?.trim()) {
           if (profileApiKey && profileApiKey.source !== "plaintext") {
             params.secretRefManagedProviders?.add(normalizedKey);
@@ -609,8 +584,8 @@ type DiscoveryProvidersByOrder = ReturnType<typeof groupPluginDiscoveryProviders
  * plugin to run its catalog hook held a 1-CPU tenant's event loop for seconds
  * at boot, and nearly every hook answers nothing: a bundled hook contributes
  * only when one of the providers its manifest declares has an auth profile of
- * any type, a key in the environment (the manifest's env names), or a
- * `models.providers` entry. Those are all readable without loading the plugin.
+ * any type or a `models.providers` entry. A key in the environment is not an
+ * input: it never calls a provider (plan one-provider-connection, phase 7). Those are all readable without loading the plugin.
  * A manifest that sets `providerCatalogWithoutAuth` (a local server probe)
  * loads regardless, and so does every plugin that is not bundled.
  * `catalog-without-auth.contract.test.ts` pins the premise for every bundled
@@ -622,8 +597,7 @@ function resolveCatalogPluginScope(ctx: ImplicitProviderContext, catalogConfig: 
   );
   const hasInput = (providerId: string) =>
     configured.has(normalizeProviderIdForAuth(providerId)) ||
-    listProfilesForProvider(ctx.authStore, providerId).length > 0 ||
-    resolveEnvApiKey(providerId, ctx.env) !== null;
+    listProfilesForProvider(ctx.authStore, providerId).length > 0;
   return loadPluginManifestRegistry({ config: ctx.config, workspaceDir: ctx.workspaceDir, env: ctx.env })
     .plugins.filter(
       (plugin) =>
@@ -693,13 +667,7 @@ export async function resolveImplicitProviders(params: ImplicitProviderParams): 
         discoveryApiKey: fromProfiles.discoveryApiKey, // secret-scan-ok
       };
     }
-    const envVar = resolveEnvApiKeyVarName(provider, env);
-    if (envVar) {
-      return {
-        apiKey: envVar,
-        discoveryApiKey: toDiscoveryApiKey(env[envVar]),
-      };
-    }
+    // An environment key is never one (plan one-provider-connection, phase 7).
     return { apiKey: undefined, discoveryApiKey: undefined };
   };
   const resolveProviderAuth: ProviderAuthResolver = (provider: string, options?: { oauthMarker?: string }) => {
@@ -744,16 +712,7 @@ export async function resolveImplicitProviders(params: ImplicitProviderParams): 
       return oauthCandidate;
     }
 
-    const envVar = resolveEnvApiKeyVarName(provider, env);
-    if (envVar) {
-      return {
-        apiKey: envVar,
-        discoveryApiKey: toDiscoveryApiKey(env[envVar]), // secret-scan-ok
-        mode: "api_key",
-        source: "env",
-      };
-    }
-
+    // An environment key is never one (plan one-provider-connection, phase 7).
     return {
       apiKey: undefined,
       discoveryApiKey: undefined,

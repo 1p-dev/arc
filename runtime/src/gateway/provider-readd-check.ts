@@ -56,11 +56,12 @@ export const READD_PURPOSES = [
 
 /**
  * The features a finding names: the purposes `models.purposes` answers, and
- * two it does not list, whose retired settings are named under them (phase
- * 5): image generation, and media understanding's video description. The
+ * three it does not list, whose retired settings are named under them: image
+ * generation and media understanding's video description (phase 5), and chat
+ * (phase 7: its inline keys, and an environment key it no longer reads). The
  * record's reader holds the full list (provider-readd-record.ts).
  */
-export const READD_EXTRA_FEATURES = ["image-generation", "video-description"] as const;
+export const READD_EXTRA_FEATURES = ["image-generation", "video-description", "chat"] as const;
 export type ReaddFeature = ModelPurpose | (typeof READD_EXTRA_FEATURES)[number];
 
 /** The seam's reasons that mean the provider has to be connected (again) for the feature to work. */

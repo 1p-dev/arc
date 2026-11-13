@@ -54,6 +54,7 @@ import { parseAccountNotes, type ProviderAccountNotes } from "@/lib/providerConn
 import type { AccountKind } from "@/lib/accountKind";
 import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
+import { configEntryRunsWithoutKey } from "@/lib/keyless-config-provider";
 import { kindsServedByAccount, parseProviderOfferKinds, type ProviderOfferKind } from "@/lib/provider-kinds";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
@@ -705,19 +706,18 @@ export function ProvidersSection({
         // entries on every boot so the curated default models stay dispatchable.
         // They are NOT user-managed providers: listing them here makes them look
         // removable, but the next boot re-injects them -- the "I deleted ChatGPT
-        // and it came back" bug. Skip the keyless curated ids. Operator-configured
-        // providers (real apiKey) and keyless local providers (e.g. ollama) still
-        // show. Mirrors checkOnboardStatus + useConnectedModels.
+        // and it came back" bug. Skip the curated ids. A config entry holds no
+        // key (an inline key is retired, plan one-provider-connection, phase 7):
+        // a keyed endpoint is listed through its connection's row above, and a
+        // config-only entry is listed only when it runs with no key, as
+        // checkOnboardStatus counts it.
         const curatedProviderIds = new Set(["anthropic", "openai", "openai-codex"]);
         for (const [id, entry] of Object.entries(customProviders)) {
           if (!known.has(id) && entry && typeof entry === "object") {
-            const e = entry as { apiKey?: string };
-            const hasKey = typeof e.apiKey === "string" && e.apiKey.trim().length > 0;
-            if (!hasKey && curatedProviderIds.has(id)) continue;
-            const preview = e.apiKey ? `${e.apiKey.slice(0, 4)}...${e.apiKey.slice(-4)}` : "";
-            const row = { provider: id, source: "env" as const, type: "api_key", ...(hasKey ? {} : { keyless: true as const }) };
+            if (curatedProviderIds.has(id) || !configEntryRunsWithoutKey(id, entry)) continue;
+            const row = { provider: id, source: "env" as const, type: "api_key", keyless: true as const };
             const accountKind = accountKindFor(row);
-            list.push({ ...row, preview, id: `${id}:config`, ...(accountKind ? { accountKind } : {}) });
+            list.push({ ...row, preview: "", id: `${id}:config`, ...(accountKind ? { accountKind } : {}) });
           }
         }
       }

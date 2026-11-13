@@ -30,7 +30,6 @@ describe("Kimi provider usage contracts", () => {
     ).toEqual({ token: "kimi-code-key" });
     expect(resolveApiKeyFromConfigAndStore).toHaveBeenCalledWith({
       providerIds: ["kimi", "kimi-code", "kimi-coding"],
-      envDirect: ["env-kimi-key", "legacy-env-key"],
     });
     expect(provider.fetchUsageSnapshot).toBeTypeOf("function");
   });
@@ -123,7 +122,6 @@ describe("Kimi provider usage contracts", () => {
     ).toEqual({ token: "moonshot-key" });
     expect(resolveApiKeyFromConfigAndStore).toHaveBeenCalledWith({
       providerIds: ["moonshot"],
-      envDirect: ["env-moonshot-key"],
     });
     expect(provider.fetchUsageSnapshot).toBeTypeOf("function");
   });

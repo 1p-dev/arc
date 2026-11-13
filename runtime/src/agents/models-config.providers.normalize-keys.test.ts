@@ -74,7 +74,7 @@ describe("normalizeProviders", () => {
       await fs.rm(agentDir, { recursive: true, force: true });
     }
   });
-  it("replaces resolved env var value with env var name to prevent plaintext persistence", async () => {
+  it("does not map an apiKey equal to an env value to the env var's name: the environment is never read", async () => {
     const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-agent-"));
     const original = process.env.OPENAI_API_KEY;
     process.env.OPENAI_API_KEY = "sk-test-secret-value-12345"; // pragma: allowlist secret
@@ -99,8 +99,11 @@ describe("normalizeProviders", () => {
         },
       };
       const normalized = normalizeProviders({ providers, agentDir, secretRefManagedProviders });
-      expect(normalized?.openai?.apiKey).toBe("OPENAI_API_KEY");
-      expect(secretRefManagedProviders.has("openai")).toBe(true);
+      // No env-derived apiKey (plan one-provider-connection, phase 7): the
+      // value is not reverse-mapped to OPENAI_API_KEY, and the provider does
+      // not become env-managed.
+      expect(normalized?.openai?.apiKey).not.toBe("OPENAI_API_KEY");
+      expect(secretRefManagedProviders.has("openai")).toBe(false);
     } finally {
       if (original === undefined) {
         delete process.env.OPENAI_API_KEY;

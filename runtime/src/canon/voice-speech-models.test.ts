@@ -251,26 +251,6 @@ describe("one owner", () => {
     expect(source).toContain(`os.getenv("VOICE_DEFAULT_TTS_MODEL", ELEVENLABS_REPLY_TTS)`);
   });
 
-  it("the bundled OpenAI transcription skill defaults to the catalogue's OpenAI file transcription model", () => {
-    // A shell script cannot read the catalogue, so its default is pinned
-    // here, and neither it nor its SKILL.md may name an id the catalogue has
-    // superseded: OpenAI removes those from the API (#819).
-    const skill = ["runtime", "assets", "skills", "openai-whisper-api"];
-    const script = read(...skill, "scripts", "transcribe.sh");
-    expect(script.match(/^model="([^"]+)"$/m)?.[1]).toBe(
-      realCatalogue.kindDefault("transcription", "openai", "transcription").id,
-    );
-    const superseded = Object.keys(
-      bundledCatalogue().providers.find((entry) => entry.id === "openai")?.kinds?.transcription?.superseded ?? {},
-    );
-    expect(superseded.length).toBeGreaterThan(0);
-    for (const source of [script, read(...skill, "SKILL.md")]) {
-      for (const id of superseded) {
-        expect(source).not.toContain(id);
-      }
-    }
-  });
-
   it("the voice-bot's speech_models holds the catalogue's defaults, by purpose, and is its only home for them", () => {
     // voice_bot/speech_models.py is the one module in the voice-bot that spells
     // a model id (its own test_speech_models.py pins that). Here each value is

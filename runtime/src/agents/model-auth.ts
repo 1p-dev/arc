@@ -1,17 +1,15 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import { formatCliCommand } from "../cli/command-format.js";
-import { getRuntimeConfigSourceSnapshot, type PlayerOneConfig } from "../config/config.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderAuthMode, ModelProviderConfig } from "../config/types.js";
-import { coerceSecretRef } from "../config/types.secrets.js";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { buildProviderMissingAuthMessageWithPlugin } from "../plugins/provider-runtime.js";
 import { resolveOwningPluginIdsForProvider } from "../plugins/providers.js";
-import { normalizeOptionalSecretInput, normalizeSecretInput } from "../utils/normalize-secret-input.js";
+import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
-import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 import {
   AMAZON_BEDROCK_PROVIDER_ID,
   BedrockEndpointRefusedError,
@@ -27,14 +25,9 @@ import {
   resolveAuthProfileOrder,
   resolveAuthStorePathForDisplay,
 } from "./auth-profiles.js";
-import { AWS_BEARER_TOKEN_ENV, bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
-import { resolveEnvApiKey } from "./model-auth-env.js";
-import {
-  CUSTOM_LOCAL_AUTH_MARKER,
-  isKnownEnvApiKeyMarker,
-  isNonSecretApiKeyMarker,
-  OLLAMA_LOCAL_AUTH_MARKER,
-} from "./model-auth-markers.js";
+import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
+import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
+import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId } from "./model-selection.js";
 import {
   TEST_HARNESS_API_KEY,
@@ -45,18 +38,6 @@ import {
 export { ensureAuthProfileStore, resolveAuthProfileOrder } from "./auth-profiles.js";
 
 const log = createSubsystemLogger("model-auth");
-
-function resolveEnvCredentialMode(source: string): "api-key" | "oauth" | "token" {
-  const upper = source.toUpperCase();
-  // A Bedrock API key is an API key, whatever its variable is called.
-  if (upper.includes(AWS_BEARER_TOKEN_ENV)) {
-    return "api-key";
-  }
-  if (upper.includes("OAUTH_TOKEN")) {
-    return "oauth";
-  }
-  return upper.includes("TOKEN") ? "token" : "api-key";
-}
 
 function resolveProviderConfig(cfg: PlayerOneConfig | undefined, provider: string): ModelProviderConfig | undefined {
   const providers = cfg?.models?.providers ?? {};
@@ -75,81 +56,19 @@ function resolveProviderConfig(cfg: PlayerOneConfig | undefined, provider: strin
   );
 }
 
-function describeUnresolvedProviderApiKeyRef(cfg: PlayerOneConfig | undefined, provider: string): string | undefined {
-  const runtimeSource = getRuntimeConfigSourceSnapshot();
-  const sourceConfig = resolveProviderConfig(runtimeSource ?? undefined, provider) ? (runtimeSource ?? undefined) : cfg;
-  const sourceProvider = resolveProviderConfig(sourceConfig, provider);
-  const ref = coerceSecretRef(sourceProvider?.apiKey, sourceConfig?.secrets?.defaults);
-  if (!ref) {
-    return undefined;
-  }
-  if (ref.source === "env") {
-    return `Configured API key environment variable "${ref.id}" is missing or empty.`;
-  }
-  return `Configured API key secret reference "${ref.source}:${ref.provider}:${ref.id}" is unresolved.`;
-}
-
-export function getCustomProviderApiKey(cfg: PlayerOneConfig | undefined, provider: string): string | undefined {
-  const entry = resolveProviderConfig(cfg, provider);
-  return normalizeOptionalSecretInput(entry?.apiKey);
-}
-
-type ResolvedCustomProviderApiKey = {
-  apiKey: string;
-  source: string;
-};
-
-export function resolveUsableCustomProviderApiKey(params: {
-  cfg: PlayerOneConfig | undefined;
-  provider: string;
-  env?: NodeJS.ProcessEnv;
-}): ResolvedCustomProviderApiKey | null {
-  const customKey = getCustomProviderApiKey(params.cfg, params.provider);
-  if (!customKey) {
-    return null;
-  }
-  if (!isNonSecretApiKeyMarker(customKey)) {
-    return { apiKey: customKey, source: "models.json" };
-  }
-  // A marker naming a platform credential (an older models.json can carry
-  // "GOOGLE_API_KEY" or "GROQ_API_KEY") never reads the platform's key.
-  if (!isKnownEnvApiKeyMarker(customKey) || isPlatformCredentialEnvironmentKey(customKey)) {
-    return null;
-  }
-  const envValue = normalizeOptionalSecretInput((params.env ?? process.env)[customKey]);
-  if (!envValue) {
-    return null;
-  }
-  const applied = new Set(getShellEnvAppliedKeys());
-  return {
-    apiKey: envValue,
-    source: resolveEnvSourceLabel({
-      applied,
-      envVars: [customKey],
-      label: `${customKey} (models.json marker)`,
-    }),
-  };
-}
-
-export function hasUsableCustomProviderApiKey(
-  cfg: PlayerOneConfig | undefined,
-  provider: string,
-  env?: NodeJS.ProcessEnv,
-): boolean {
-  return Boolean(resolveUsableCustomProviderApiKey({ cfg, provider, env }));
-}
-
 /**
- * Cheap availability check: does `provider` have SOME static credential source
- * (env var, inline config key, keyless local/aws-sdk auth, or an auth
- * profile)? Unlike resolveApiKeyForProvider this never refreshes OAuth tokens,
- * never prompts a keychain, and only consults the auth-profile store when an
- * agentDir is provided -- callers without one (tool factories, tests) stay
- * env/config-only and deterministic. "Has auth" is not "auth works": a
- * present-but-broken profile still counts here; real resolution decides at
- * request time. Note profiles are matched by this provider id, so e.g. Codex
- * OAuth (stored under "openai-codex") correctly does NOT count as auth for
- * "openai".
+ * Cheap availability check: does `provider` have SOME credential source chat
+ * dispatch would use (an auth profile, keyless local or host cloud auth)? An
+ * environment key or an inline config key is never one (operator, 2026-11-12:
+ * a provider key in the environment is never used to call a provider, and
+ * neither is an inline key in the config; plan one-provider-connection, phase
+ * 7). Unlike resolveApiKeyForProvider this never refreshes OAuth tokens, never
+ * prompts a keychain, and only consults the auth-profile store when an
+ * agentDir is provided -- callers without one (tool factories, tests) see only
+ * the keyless sources. "Has auth" is not "auth works": a present-but-broken
+ * profile still counts here; real resolution decides at request time. Note
+ * profiles are matched by this provider id, so e.g. Codex OAuth (stored under
+ * "openai-codex") correctly does NOT count as auth for "openai".
  */
 export function hasStaticProviderAuth(params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string }): boolean {
   if (params.provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
@@ -159,10 +78,7 @@ export function hasStaticProviderAuth(params: { provider: string; cfg?: PlayerOn
   if (authOverride === "aws-sdk") {
     return true;
   }
-  if (resolveProviderEnvApiKey(params.provider, params.cfg)?.apiKey) {
-    return true;
-  }
-  if (resolveUsableCustomProviderApiKey({ cfg: params.cfg, provider: params.provider })) {
+  if (resolveHostCloudCredential(params.provider)) {
     return true;
   }
   // Keyless-but-usable providers: local custom connections (llama.cpp, vLLM,
@@ -209,12 +125,6 @@ function isLocalBaseUrl(baseUrl: string): boolean {
   }
 }
 
-function hasExplicitProviderApiKeyConfig(providerConfig: ModelProviderConfig): boolean {
-  return (
-    normalizeOptionalSecretInput(providerConfig.apiKey) !== undefined || coerceSecretRef(providerConfig.apiKey) !== null
-  );
-}
-
 function isCustomLocalProviderConfig(providerConfig: ModelProviderConfig): boolean {
   return (
     typeof providerConfig.baseUrl === "string" &&
@@ -259,9 +169,6 @@ function resolveSyntheticLocalProviderAuth(params: {
   if (!isCustomLocalProviderConfig(providerConfig)) {
     return null;
   }
-  if (hasExplicitProviderApiKeyConfig(providerConfig)) {
-    return null;
-  }
 
   // Custom providers pointing at a local server (e.g. llama.cpp, vLLM, LocalAI)
   // typically don't require auth. Synthesize a local key so the auth resolver
@@ -299,22 +206,12 @@ function resolveAwsSdkAuthInfo(): { mode: "aws-sdk"; source: string } {
 }
 
 /**
- * The provider's key from the environment, except Amazon Bedrock's
- * AWS_BEARER_TOKEN_BEDROCK when `models.bedrockDiscovery.enabled: false` turns
- * the host's own AWS credentials off: that variable is one of them
- * (aws-credentials.ts), so it is off with the rest.
- */
-function resolveProviderEnvApiKey(provider: string, cfg: PlayerOneConfig | undefined) {
-  if (normalizeProviderId(provider) === "amazon-bedrock" && !bedrockHostCredentialsEnabled(cfg)) {
-    return null;
-  }
-  return resolveEnvApiKey(provider);
-}
-
-/**
  * Amazon Bedrock's ambient fallback: the host's own AWS credentials
- * (aws-credentials.ts), when no profile or key answered first. Not a blanket
- * yes: a host with no credential and no opt-in has no Bedrock auth.
+ * (aws-credentials.ts), when no profile answered first. Not a blanket yes: a
+ * host with no credential and no opt-in has no Bedrock auth. Player One reads
+ * none of them: pi-ai's Bedrock adapter takes them from the AWS SDK's chain
+ * in `aws-sdk` mode, `AWS_BEARER_TOKEN_BEDROCK` included, so
+ * `models.bedrockDiscovery.enabled: false` turns that token off with the rest.
  */
 function hasBedrockHostAuth(provider: string, cfg: PlayerOneConfig | undefined): boolean {
   return normalizeProviderId(provider) === "amazon-bedrock" && bedrockHostCredentialsEnabled(cfg);
@@ -325,7 +222,6 @@ export type ResolvedProviderAuth = {
   profileId?: string;
   source: string;
   mode: "api-key" | "oauth" | "token" | "aws-sdk";
-  environmentFallbacksDisabled?: true;
 };
 
 export function hasVaultCutoverForProvider(
@@ -351,9 +247,14 @@ export function hasVaultCutoverForProvider(
 // THE ONE PATH (auth side). CREDENTIALS resolve here, SEPARATELY from the model
 // registry: model resolution (model.ts / pi-model-discovery.ts) decides WHAT to
 // run from curated-models.ts + the providers store; this decides HOW to
-// authenticate it (auth-profiles -> env -> inline -> synthetic/aws). The curated
-// registration uses an inert key precisely because real auth is layered here.
-// A connection's credential lives in auth-profiles, never in curated-models.ts.
+// authenticate it: the provider's connection (its auth profiles), then, with no
+// key at all, a keyless local server's synthetic marker or the host's own cloud
+// identity (Vertex ADC, Bedrock's AWS chain). An environment key or an inline
+// config key is never read (operator, 2026-11-12; plan one-provider-connection,
+// phase 7): the Providers page imports an environment key with one click, which
+// makes it a connection. The curated registration uses an inert key precisely
+// because real auth is layered here. A connection's credential lives in
+// auth-profiles, never in curated-models.ts.
 export async function resolveApiKeyForProvider(params: {
   provider: string;
   cfg?: PlayerOneConfig;
@@ -400,7 +301,6 @@ export async function resolveApiKeyForProvider(params: {
       profileId,
       source: `profile:${profileId}`,
       mode: mode === "oauth" ? "oauth" : mode === "token" ? "token" : "api-key",
-      ...(vaultCutover ? { environmentFallbacksDisabled: true as const } : {}),
     };
   }
 
@@ -432,7 +332,6 @@ export async function resolveApiKeyForProvider(params: {
           profileId: candidate,
           source: `profile:${candidate}`,
           mode: mode === "oauth" ? "oauth" : mode === "token" ? "token" : "api-key",
-          ...(vaultCutover ? { environmentFallbacksDisabled: true as const } : {}),
         };
       }
     } catch (err) {
@@ -440,54 +339,34 @@ export async function resolveApiKeyForProvider(params: {
     }
   }
 
-  if (!vaultCutover) {
-    const envResolved = resolveProviderEnvApiKey(provider, cfg);
-    if (
-      envResolved &&
-      (!params.apiKeyOnly || resolveEnvCredentialMode(envResolved.source) === "api-key") &&
-      (!params.apiKeyOnly || !isNonSecretApiKeyMarker(envResolved.apiKey))
-    ) {
-      return {
-        apiKey: envResolved.apiKey, // secret-scan-ok
-        source: envResolved.source,
-        mode: resolveEnvCredentialMode(envResolved.source),
-      };
-    }
+  if (vaultCutover) {
+    throw new Error(`Vault-backed credentials for provider "${provider}" are unavailable.`);
+  }
 
-    const customKey = resolveUsableCustomProviderApiKey({ cfg, provider });
-    if (customKey && (!params.apiKeyOnly || resolveEnvCredentialMode(customKey.source) === "api-key")) {
-      return { apiKey: customKey.apiKey, source: customKey.source, mode: "api-key" }; // secret-scan-ok
+  if (!params.apiKeyOnly) {
+    const hostCloud = resolveHostCloudCredential(provider);
+    if (hostCloud) {
+      return { apiKey: hostCloud.apiKey, source: hostCloud.source, mode: "api-key" }; // secret-scan-ok: marker
     }
-
-    const syntheticLocalAuth = params.apiKeyOnly ? null : resolveSyntheticLocalProviderAuth({ cfg, provider });
+    const syntheticLocalAuth = resolveSyntheticLocalProviderAuth({ cfg, provider });
     if (syntheticLocalAuth) {
       return syntheticLocalAuth;
     }
-
-    if (!params.apiKeyOnly && authOverride === undefined && hasBedrockHostAuth(provider, cfg)) {
+    if (authOverride === undefined && hasBedrockHostAuth(provider, cfg)) {
       return resolveAwsSdkAuthInfo();
     }
   }
 
-  if (vaultCutover) {
-    throw new Error(
-      `Vault-backed credentials for provider "${provider}" are unavailable; legacy environment and inline fallbacks are disabled after cutover.`,
-    );
-  }
-
-  // Nothing resolved from the auth store, env, inline config, or a local synth.
-  // If the canonical auth store is present-but-unreadable, THAT -- not a missing
-  // key -- is why. Surface the real (file/permission or corruption) cause so the
-  // operator fixes the file instead of chasing a phantom per-provider "no key".
-  // Note this only fires for providers with no env/inline fallback; providers
-  // that resolve from an env var or inline config (e.g. google) are unaffected,
-  // which is the point: a broken store fails only what truly depends on it.
+  // Nothing resolved from the auth store or a keyless source. If the canonical
+  // auth store is present-but-unreadable, THAT -- not a missing key -- is why.
+  // Surface the real (file/permission or corruption) cause so the operator
+  // fixes the file instead of chasing a phantom per-provider "no key".
   const authLoadError = getAuthStoreLoadError(params.agentDir);
   if (authLoadError) {
     throw new Error(
       [
         `Auth store unreadable at ${authLoadError.path} (${authLoadError.code}).`,
-        `Provider "${provider}" has no env or inline key to fall back on and the credential store could not be read,`,
+        `Provider "${provider}" has no connection to fall back on and the credential store could not be read,`,
         `so its API key cannot be loaded. This is a file/permission or corruption problem, not a missing key --`,
         `the file was left untouched. Fix it (e.g. restore ownership/permissions) and reload the gateway.`,
       ].join(" "),
@@ -523,11 +402,10 @@ export async function resolveApiKeyForProvider(params: {
 
   const authStorePath = resolveAuthStorePathForDisplay(params.agentDir);
   const resolvedAgentDir = path.dirname(authStorePath);
-  const configuredRefProblem = describeUnresolvedProviderApiKeyRef(cfg, provider);
   throw new Error(
     [
       `No API key found for provider "${provider}".`,
-      ...(configuredRefProblem ? [configuredRefProblem] : []),
+      "Connect it on the Providers page; a key in the environment or the config is not used.",
       `Auth store: ${authStorePath} (agentDir: ${resolvedAgentDir}).`,
       `Configure auth for this agent (${formatCliCommand("1p agents add <id>")}) or copy auth-profiles.json from the main agentDir.`,
     ].join(" "),
@@ -535,9 +413,6 @@ export async function resolveApiKeyForProvider(params: {
 }
 
 export type ModelAuthMode = "api-key" | "oauth" | "token" | "mixed" | "aws-sdk" | "unknown";
-
-export { resolveEnvApiKey } from "./model-auth-env.js";
-export type { EnvApiKeyResult } from "./model-auth-env.js";
 
 export function resolveModelAuthMode(
   provider?: string,
@@ -581,17 +456,12 @@ export function resolveModelAuthMode(
     }
   }
 
-  const envKey = resolveProviderEnvApiKey(resolved, cfg);
-  if (envKey?.apiKey) {
-    return resolveEnvCredentialMode(envKey.source);
+  if (resolveHostCloudCredential(resolved)) {
+    return "api-key";
   }
 
   if (authOverride === undefined && hasBedrockHostAuth(resolved, cfg)) {
     return "aws-sdk";
-  }
-
-  if (hasUsableCustomProviderApiKey(cfg, resolved)) {
-    return "api-key";
   }
 
   return "unknown";
@@ -638,10 +508,7 @@ export async function hasAvailableAuthForProvider(params: {
   }
 
   if (!hasVaultCutoverForProvider(store, provider)) {
-    if (resolveProviderEnvApiKey(provider, cfg)) {
-      return true;
-    }
-    if (resolveUsableCustomProviderApiKey({ cfg, provider })) {
+    if (resolveHostCloudCredential(provider)) {
       return true;
     }
     if (resolveSyntheticLocalProviderAuth({ cfg, provider })) {
@@ -677,8 +544,7 @@ export async function getApiKeyForModel(params: {
 }
 
 /**
- * An Amazon Bedrock key (a stored connection's, AWS_BEARER_TOKEN_BEDROCK, or
- * an inline one) is handed out only for a model it can reach Bedrock on: the
+ * An Amazon Bedrock key (a stored connection's) is handed out only for a model it can reach Bedrock on: the
  * Converse API (directly, or through a one-shot completion's shaped
  * registration over it) at a standard Bedrock runtime endpoint. The guard sits on the
  * credential, not the wire API, because a config block can give a Bedrock row

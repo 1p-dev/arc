@@ -5,6 +5,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.models.js";
 import { isSecretRef, type SecretInput } from "../config/types.secrets.js";
 import { withTimeout } from "../infra/timeout.js";
+import { setCustomEndpointApiKey } from "../plugins/provider-auth-storage.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { normalizeSecretInput, normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
@@ -101,6 +102,8 @@ export type CustomApiResult = {
   providerId?: string;
   modelId?: string;
   providerIdRenamedFrom?: string;
+  /** The endpoint's key, for the caller to store as its connection's account (setCustomEndpointApiKey). */
+  customEndpointKey?: SecretInput;
 };
 
 export type ApplyCustomApiConfigParams = {
@@ -644,9 +647,10 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
           : model,
       )
     : [...existingModels, nextModel];
-  const { apiKey: existingApiKey, ...existingProviderRest } = existingProvider ?? {};
-  const normalizedApiKey =
-    normalizeOptionalProviderApiKey(params.apiKey) ?? normalizeOptionalProviderApiKey(existingApiKey);
+  // An older config's inline key is dropped: the endpoint's key is its
+  // connection's account, written by the caller (`customEndpointKey` below).
+  const { apiKey: _retiredApiKey, ...existingProviderRest } = existingProvider ?? {}; // secret-scan-ok: variable, not a literal
+  const normalizedApiKey = normalizeOptionalProviderApiKey(params.apiKey); // secret-scan-ok: variable, not a literal
 
   const providerApi = isAzureOpenAi ? ("openai-responses" as const) : resolveProviderApi(params.compatibility);
   const azureHeaders = isAzure && normalizedApiKey ? { "api-key": normalizedApiKey } : undefined;
@@ -662,7 +666,6 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
           ...existingProviderRest,
           baseUrl: resolvedBaseUrl,
           api: providerApi,
-          ...(normalizedApiKey ? { apiKey: normalizedApiKey } : {}),
           ...(isAzure ? { authHeader: false } : {}),
           ...(azureHeaders ? { headers: azureHeaders } : {}),
           models: mergedModels.length > 0 ? mergedModels : [nextModel],
@@ -722,6 +725,7 @@ export function applyCustomApiConfig(params: ApplyCustomApiConfigParams): Custom
     ...(providerIdResult.providerIdRenamedFrom
       ? { providerIdRenamedFrom: providerIdResult.providerIdRenamedFrom }
       : {}),
+    ...(normalizedApiKey ? { customEndpointKey: normalizedApiKey } : {}),
   };
 }
 
@@ -875,6 +879,9 @@ export async function promptCustomApiConfig(params: {
     );
   }
 
+  if (result.customEndpointKey && result.providerId) {
+    await setCustomEndpointApiKey(result.providerId, result.customEndpointKey);
+  }
   runtime.log(`Configured custom provider: ${result.providerId}/${result.modelId}`);
   return result;
 }

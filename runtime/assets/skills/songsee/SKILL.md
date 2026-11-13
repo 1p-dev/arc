@@ -1,6 +1,6 @@
 ---
 name: songsee
-description: "Generating spectrograms and audio feature-panel images with the songsee CLI. For a request to visualize or analyze the sound of an audio file (mel, chroma, loudness, tempo panels, a time slice); transcribing speech is `openai-whisper` or `openai-whisper-api`."
+description: "Generating spectrograms and audio feature-panel images with the songsee CLI. For a request to visualize or analyze the sound of an audio file (mel, chroma, loudness, tempo panels, a time slice); transcribing speech is `openai-whisper`."
 tier: deferred
 tags: [audio, spectrogram, visualisation, analysis, sound]
 homepage: https://github.com/steipete/songsee

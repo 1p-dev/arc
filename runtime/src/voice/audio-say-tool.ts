@@ -308,8 +308,10 @@ async function synthesizeOpenAI(input: {
   baseUrl?: string;
   timeoutMs: number;
 }): Promise<Buffer> {
-  const base = (input.baseUrl ?? "https://api.openai.com").replace(/\/+$/, "");
-  const url = `${base}/v1/audio/speech`;
+  // The connection's endpoint is OpenAI's API base, version included (voiceEndpoint in connection.ts), as
+  // the OpenAI speech plugin builds it: one URL for one connection on every voice path.
+  const base = (input.baseUrl ?? "https://api.openai.com/v1").replace(/\/+$/, "");
+  const url = `${base}/audio/speech`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), input.timeoutMs);
   try {

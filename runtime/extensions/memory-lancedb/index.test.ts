@@ -13,14 +13,13 @@ import os from "node:os";
 import path from "node:path";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY ?? "test-key";
+// The live tests' own key, handed to the plugin as its OpenAI connection's: the plugin reads no key itself.
 const HAS_OPENAI_KEY = Boolean(process.env.OPENAI_API_KEY);
 const liveEnabled = HAS_OPENAI_KEY && process.env.PLAYER_ONE_LIVE_TEST === "1";
 const describeLive = liveEnabled ? describe : describe.skip;
 
 type MemoryPluginTestConfig = {
   embedding?: {
-    apiKey?: string;
     model?: string;
     dimensions?: number;
   };
@@ -58,7 +57,6 @@ describe("memory plugin e2e", () => {
     const { default: memoryPlugin } = await import("./index.js");
     return memoryPlugin.configSchema?.parse?.({
       embedding: {
-        apiKey: OPENAI_API_KEY,
         model: "text-embedding-3-small",
       },
       dbPath: getDbPath(),
@@ -80,38 +78,23 @@ describe("memory plugin e2e", () => {
       autoRecall: true,
     });
 
-    expect(config?.embedding?.apiKey).toBe(OPENAI_API_KEY);
+    expect(config?.embedding).toEqual({ provider: "openai", model: "text-embedding-3-small" });
     expect(config?.dbPath).toBe(getDbPath());
     expect(config?.captureMaxChars).toBe(500);
   });
 
-  test("config schema resolves env vars", async () => {
+  test("config schema holds no key or endpoint of its own: the OpenAI connection gives them", async () => {
+    // embedding.apiKey and .baseUrl are retired and removed on load (config/retired-provider-keys.ts),
+    // so one that reaches the plugin is an unknown key, never a key it reads.
     const { default: memoryPlugin } = await import("./index.js");
-
-    // Set a test env var
-    process.env.TEST_MEMORY_API_KEY = "test-key-123";
-
-    const config = memoryPlugin.configSchema?.parse?.({
-      embedding: {
-        apiKey: "${TEST_MEMORY_API_KEY}",
-      },
-      dbPath: getDbPath(),
-    }) as MemoryPluginTestConfig | undefined;
-
-    expect(config?.embedding?.apiKey).toBe("test-key-123");
-
-    delete process.env.TEST_MEMORY_API_KEY;
-  });
-
-  test("config schema rejects missing apiKey", async () => {
-    const { default: memoryPlugin } = await import("./index.js");
-
-    expect(() => {
-      memoryPlugin.configSchema?.parse?.({
-        embedding: {},
-        dbPath: getDbPath(),
-      });
-    }).toThrow("embedding.apiKey is required");
+    for (const retired of [{ apiKey: "fixture-key" }, { baseUrl: "https://embeddings-proxy.example/v1" }]) {
+      expect(() => memoryPlugin.configSchema?.parse?.({ embedding: retired, dbPath: getDbPath() })).toThrow(
+        "embedding config has unknown keys",
+      );
+    }
+    // With no embedding block at all, the model is the catalogue's OpenAI embedding default.
+    const config = memoryPlugin.configSchema?.parse?.({ dbPath: getDbPath() }) as MemoryPluginTestConfig | undefined;
+    expect(config?.embedding?.model).toBeTruthy();
   });
 
   test("config schema validates captureMaxChars range", async () => {
@@ -119,7 +102,6 @@ describe("memory plugin e2e", () => {
 
     expect(() => {
       memoryPlugin.configSchema?.parse?.({
-        embedding: { apiKey: OPENAI_API_KEY },
         dbPath: getDbPath(),
         captureMaxChars: 99,
       });
@@ -160,11 +142,25 @@ describe("memory plugin e2e", () => {
       })),
     }));
 
+    const constructed: Array<{ apiKey?: string; baseURL?: string }> = [];
     vi.resetModules();
     vi.doMock("openai", () => ({
       default: class MockOpenAI {
         embeddings = { create: embeddingsCreate };
+        constructor(options: { apiKey?: string; baseURL?: string }) {
+          constructed.push(options);
+        }
       },
+    }));
+    vi.doMock("player-one/plugin-sdk/provider-auth", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      resolveProviderAccess: async () => ({
+        ok: true,
+        provider: "openai",
+        apiKey: "openai-connection-key", // secret-scan-ok: inert fixture
+        baseUrl: "https://api.openai.com/v1",
+        profileId: "openai:default",
+      }),
     }));
     vi.doMock("./lancedb-runtime.js", () => ({
       loadLanceDbModule,
@@ -181,7 +177,6 @@ describe("memory plugin e2e", () => {
         config: {},
         pluginConfig: {
           embedding: {
-            apiKey: OPENAI_API_KEY,
             model: "text-embedding-3-small",
             dimensions: 1024,
           },
@@ -223,7 +218,10 @@ describe("memory plugin e2e", () => {
         input: "hello dimensions",
         dimensions: 1024,
       });
+      // The OpenAI connection's key and endpoint, through the seam.
+      expect(constructed).toEqual([{ apiKey: "openai-connection-key", baseURL: "https://api.openai.com/v1" }]); // secret-scan-ok: inert fixture
     } finally {
+      vi.doUnmock("player-one/plugin-sdk/provider-auth");
       vi.doUnmock("openai");
       vi.doUnmock("./lancedb-runtime.js");
       vi.resetModules();
@@ -292,8 +290,19 @@ describeLive("memory plugin live tests", () => {
   const { getDbPath } = installTmpDirHarness({ prefix: "player-one-memory-live-" });
 
   test("memory tools work end-to-end", async () => {
-    const { default: memoryPlugin } = await import("./index.js");
     const liveApiKey = process.env.OPENAI_API_KEY ?? "";
+    // The live key stands in as the OpenAI connection's: the plugin reads no key of its own.
+    vi.resetModules();
+    vi.doMock("player-one/plugin-sdk/provider-auth", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      resolveProviderAccess: async () => ({
+        ok: true,
+        provider: "openai",
+        apiKey: liveApiKey,
+        profileId: "openai:live",
+      }),
+    }));
+    const { default: memoryPlugin } = await import("./index.js");
 
     // Mock plugin API
     // oxlint-disable-next-line typescript/no-explicit-any
@@ -313,7 +322,6 @@ describeLive("memory plugin live tests", () => {
       config: {},
       pluginConfig: {
         embedding: {
-          apiKey: liveApiKey,
           model: "text-embedding-3-small",
         },
         dbPath: getDbPath(),

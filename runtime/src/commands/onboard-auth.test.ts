@@ -384,7 +384,7 @@ describe("applyMinimaxApiConfig", () => {
     });
   });
 
-  it("merges existing minimax provider models", () => {
+  it("merges existing minimax provider models and drops the retired inline key", () => {
     const cfg = applyMinimaxApiConfig(
       createLegacyProviderConfig({
         providerId: "minimax",
@@ -394,7 +394,8 @@ describe("applyMinimaxApiConfig", () => {
     expect(cfg.models?.providers?.minimax?.baseUrl).toBe("https://api.minimax.io/anthropic");
     expect(cfg.models?.providers?.minimax?.api).toBe("anthropic-messages");
     expect(cfg.models?.providers?.minimax?.authHeader).toBe(true);
-    expect(cfg.models?.providers?.minimax?.apiKey).toBe("old-key");
+    // An older entry's inline key is retired: the provider's key is its connection's.
+    expect(cfg.models?.providers?.minimax).not.toHaveProperty("apiKey");
     expect(cfg.models?.providers?.minimax?.models.map((m) => m.id)).toEqual(["old-model"]);
   });
 
@@ -512,7 +513,7 @@ describe("applyXaiConfig", () => {
 });
 
 describe("applyXaiProviderConfig", () => {
-  it("keeps existing provider overrides and copies no catalogue row into config", () => {
+  it("keeps existing provider overrides, drops the retired inline key and copies no catalogue row into config", () => {
     const cfg = applyXaiProviderConfig(
       createLegacyProviderConfig({
         providerId: "xai",
@@ -524,7 +525,7 @@ describe("applyXaiProviderConfig", () => {
 
     expect(cfg.models?.providers?.xai?.baseUrl).toBe("https://api.x.ai/v1");
     expect(cfg.models?.providers?.xai?.api).toBe("openai-completions");
-    expect(cfg.models?.providers?.xai?.apiKey).toBe("old-key");
+    expect(cfg.models?.providers?.xai).not.toHaveProperty("apiKey");
     // The catalogue is xAI's model source: an inline copy of a row would win
     // resolution and freeze its price and window against every refresh.
     expect(cfg.models?.providers?.xai?.models.map((m) => m.id)).toEqual(["custom-model"]);
@@ -543,7 +544,7 @@ describe("applyMistralConfig", () => {
 });
 
 describe("applyMistralProviderConfig", () => {
-  it("keeps existing provider overrides and copies no catalogue row into config", () => {
+  it("keeps existing provider overrides, drops the retired inline key and copies no catalogue row into config", () => {
     const cfg = applyMistralProviderConfig(
       createLegacyProviderConfig({
         providerId: "mistral",
@@ -555,7 +556,7 @@ describe("applyMistralProviderConfig", () => {
 
     expect(cfg.models?.providers?.mistral?.baseUrl).toBe("https://api.mistral.ai/v1");
     expect(cfg.models?.providers?.mistral?.api).toBe("openai-completions");
-    expect(cfg.models?.providers?.mistral?.apiKey).toBe("old-key");
+    expect(cfg.models?.providers?.mistral).not.toHaveProperty("apiKey");
     // The catalogue is Mistral's model source: an inline copy of a row would
     // win resolution and freeze its price and window against every refresh.
     expect(cfg.models?.providers?.mistral?.models.map((m) => m.id)).toEqual(["custom-model"]);
@@ -649,7 +650,7 @@ describe("allowlist provider helpers", () => {
 });
 
 describe("applyLitellmProviderConfig", () => {
-  it("preserves existing baseUrl, api key and models, and seeds no default model", () => {
+  it("preserves existing baseUrl and models, drops the retired inline key, and seeds no default model", () => {
     const cfg = applyLitellmProviderConfig(
       createLegacyProviderConfig({
         providerId: "litellm",
@@ -657,13 +658,13 @@ describe("applyLitellmProviderConfig", () => {
         modelId: "custom-model",
         modelName: "Custom",
         baseUrl: "https://litellm.example/v1",
-        apiKey: "  old-key  ",
+        apiKey: "  old-key  ", // secret-scan-ok: inert fixture
       }),
     );
 
     expect(cfg.models?.providers?.litellm?.baseUrl).toBe("https://litellm.example/v1");
     expect(cfg.models?.providers?.litellm?.api).toBe("openai-completions");
-    expect(cfg.models?.providers?.litellm?.apiKey).toBe("old-key");
+    expect(cfg.models?.providers?.litellm).not.toHaveProperty("apiKey");
     expect(cfg.models?.providers?.litellm?.models.map((m) => m.id)).toEqual(["custom-model"]);
     expect(cfg.agents?.defaults?.model).toBeUndefined();
   });

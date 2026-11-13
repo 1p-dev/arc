@@ -60,11 +60,15 @@ const CONNECTION_ONLY_SCRUB_PROVIDERS = [
 ] as const;
 
 /**
- * Provider auth env candidates used by generic auth resolution.
+ * The names a provider's key may sit under in the environment, from each
+ * plugin manifest's `providerAuthEnvVars` and the core list above: names to
+ * IMPORT (the Providers page's one-click import, onboarding, the Vault's
+ * migration) and to scrub from child processes, never a source of a key to
+ * call a provider with (operator, 2026-11-12; plan one-provider-connection,
+ * phase 7). ClawHub's token is here only to be scrubbed and read by its own
+ * client (infra/clawhub.ts): ClawHub is the skills hub, not a model provider.
  *
- * Order matters: the first non-empty value wins for helpers such as
- * `resolveEnvApiKey()`. Bundled providers source this from plugin manifest
- * metadata so auth probes do not need to load plugin runtime.
+ * Order matters: the first non-empty value wins for `resolveEnvApiKey()`.
  */
 export const PROVIDER_AUTH_ENV_VAR_CANDIDATES: Record<string, readonly string[]> = {
   ...BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES,

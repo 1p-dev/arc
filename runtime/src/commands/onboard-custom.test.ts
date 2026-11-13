@@ -322,7 +322,7 @@ describe("promptCustomApiConfig", () => {
     expect(prompter.text).toHaveBeenCalledTimes(6);
   });
 
-  it("stores env SecretRef for custom provider when selected", async () => {
+  it("stores an env SecretRef as the custom endpoint's account when selected, never in the config", async () => {
     vi.stubEnv("CUSTOM_PROVIDER_API_KEY", "test-env-key");
     const prompter = createTestPrompter({
       text: ["https://example.com/v1", "CUSTOM_PROVIDER_API_KEY", "detected-model", "custom", ""],
@@ -332,7 +332,9 @@ describe("promptCustomApiConfig", () => {
 
     const result = await runPromptCustomApi(prompter);
 
-    expect(result.config.models?.providers?.custom?.apiKey).toEqual({
+    // The key is the endpoint's account, never the config's (one-provider-connection, phase 7).
+    expect(result.config.models?.providers?.custom).not.toHaveProperty("apiKey");
+    expect(result.customEndpointKey).toEqual({
       source: "env",
       provider: "default",
       id: "CUSTOM_PROVIDER_API_KEY",
@@ -372,7 +374,9 @@ describe("promptCustomApiConfig", () => {
       expect.stringContaining("Could not validate provider reference"),
       "Reference check failed",
     );
-    expect(result.config.models?.providers?.custom?.apiKey).toEqual({
+    // The key is the endpoint's account, never the config's (one-provider-connection, phase 7).
+    expect(result.config.models?.providers?.custom).not.toHaveProperty("apiKey");
+    expect(result.customEndpointKey).toEqual({
       source: "env",
       provider: "default",
       id: "CUSTOM_PROVIDER_API_KEY",

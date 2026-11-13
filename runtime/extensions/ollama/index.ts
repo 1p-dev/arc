@@ -66,6 +66,8 @@ export default definePluginEntry({
         run: async (ctx: ProviderDiscoveryContext) => {
           const explicit = ctx.config.models?.providers?.ollama;
           const hasExplicitModels = Array.isArray(explicit?.models) && explicit.models.length > 0;
+          // The connection's key, when Ollama is connected with one; never an inline config key
+          // (retired, plan one-provider-connection, phase 7). A local server needs none.
           const ollamaKey = ctx.resolveProviderApiKey(PROVIDER_ID).apiKey;
           if (hasExplicitModels && explicit) {
             return {
@@ -76,7 +78,7 @@ export default definePluginEntry({
                     ? resolveOllamaApiBase(explicit.baseUrl)
                     : OLLAMA_DEFAULT_BASE_URL,
                 api: explicit.api ?? "ollama",
-                apiKey: ollamaKey ?? explicit.apiKey ?? DEFAULT_API_KEY,
+                apiKey: ollamaKey ?? DEFAULT_API_KEY,
               },
             };
           }
@@ -85,13 +87,13 @@ export default definePluginEntry({
           const provider = await providerSetup.buildOllamaProvider(explicit?.baseUrl, {
             quiet: !ollamaKey && !explicit,
           });
-          if (provider.models.length === 0 && !ollamaKey && !explicit?.apiKey) {
+          if (provider.models.length === 0 && !ollamaKey) {
             return null;
           }
           return {
             provider: {
               ...provider,
-              apiKey: ollamaKey ?? explicit?.apiKey ?? DEFAULT_API_KEY,
+              apiKey: ollamaKey ?? DEFAULT_API_KEY,
             },
           };
         },

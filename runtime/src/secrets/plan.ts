@@ -15,14 +15,14 @@ export type SecretsPlanTarget = {
   /**
    * Dot path in the target config surface for operator readability.
    * Examples:
-   * - "models.providers.openai.apiKey"
+   * - "skills.entries.weather.apiKey"
    * - "profiles.openai.key"
    */
   path: string;
   /**
    * Canonical path segments used for safe mutation.
    * Examples:
-   * - ["models", "providers", "openai", "apiKey"]
+   * - ["skills", "entries", "weather", "apiKey"]
    * - ["profiles", "openai", "key"]
    */
   pathSegments?: string[];

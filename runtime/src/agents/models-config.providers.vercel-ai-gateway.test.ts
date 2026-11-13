@@ -15,36 +15,50 @@ import { VERCEL_AI_GATEWAY_BASE_URL } from "../../extensions/vercel-ai-gateway/p
 import { realCatalogue } from "../../test/helpers/models.js";
 import { isCuratedChatUnsupported } from "../catalog/curated-models.js";
 import { captureEnv } from "../test-utils/env.js";
+import { saveAuthProfileStore } from "./auth-profiles.js";
 import { NON_ENV_SECRETREF_MARKER } from "./model-auth-markers.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 
+const CONNECTION_KEY = "fixture-vercel-gateway-key"; // secret-scan-ok: inert fixture
+
 describe("vercel-ai-gateway provider resolution", () => {
-  it("adds the provider with the catalogue's Vercel rows when AI_GATEWAY_API_KEY is present", async () => {
+  it("adds the provider with the catalogue's Vercel rows when it is connected with an auth profile", async () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
+    saveAuthProfileStore(
+      {
+        version: 1,
+        profiles: {
+          "vercel-ai-gateway:default": { type: "api_key", provider: "vercel-ai-gateway", key: CONNECTION_KEY },
+        },
+      },
+      agentDir,
+    );
+    const providers = await resolveImplicitProvidersForTest({ agentDir });
+    const provider = providers?.["vercel-ai-gateway"];
+    expect(provider?.apiKey).toBe(CONNECTION_KEY);
+    expect(provider?.api).toBe("anthropic-messages");
+    expect(provider?.baseUrl).toBe(VERCEL_AI_GATEWAY_BASE_URL);
+    // The gateway's decision models (judgement-only rows, chat "unsupported") are the
+    // judge's, not the chat provider's: they never appear among its chat models.
+    const rows = realCatalogue
+      .all()
+      .filter((model) => model.provider === "vercel-ai-gateway" && !isCuratedChatUnsupported(model.provider, model.id));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(
+      realCatalogue
+        .all()
+        .some((model) => model.provider === "vercel-ai-gateway" && isCuratedChatUnsupported(model.provider, model.id)),
+    ).toBe(true);
+    expect(provider?.models?.map((model) => model.id)).toEqual(rows.map((model) => model.id));
+  });
+
+  it("does not add the provider on AI_GATEWAY_API_KEY alone: a key in the environment is no connection", async () => {
     const envSnapshot = captureEnv(["AI_GATEWAY_API_KEY"]);
-    process.env.AI_GATEWAY_API_KEY = "vercel-gateway-test-key"; // pragma: allowlist secret
+    process.env.AI_GATEWAY_API_KEY = "vercel-gateway-test-key"; // secret-scan-ok: inert fixture
     try {
       const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
       const providers = await resolveImplicitProvidersForTest({ agentDir });
-      const provider = providers?.["vercel-ai-gateway"];
-      expect(provider?.apiKey).toBe("AI_GATEWAY_API_KEY");
-      expect(provider?.api).toBe("anthropic-messages");
-      expect(provider?.baseUrl).toBe(VERCEL_AI_GATEWAY_BASE_URL);
-      // The gateway's decision models (judgement-only rows, chat "unsupported") are the
-      // judge's, not the chat provider's: they never appear among its chat models.
-      const rows = realCatalogue
-        .all()
-        .filter(
-          (model) => model.provider === "vercel-ai-gateway" && !isCuratedChatUnsupported(model.provider, model.id),
-        );
-      expect(rows.length).toBeGreaterThan(0);
-      expect(
-        realCatalogue
-          .all()
-          .some(
-            (model) => model.provider === "vercel-ai-gateway" && isCuratedChatUnsupported(model.provider, model.id),
-          ),
-      ).toBe(true);
-      expect(provider?.models?.map((model) => model.id)).toEqual(rows.map((model) => model.id));
+      expect(providers?.["vercel-ai-gateway"]).toBeUndefined();
     } finally {
       envSnapshot.restore();
     }

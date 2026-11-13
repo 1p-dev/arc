@@ -115,7 +115,6 @@ export default definePluginEntry({
       resolveUsageAuth: (ctx) => {
         const apiKey = ctx.resolveApiKeyFromConfigAndStore({
           providerIds: [PROVIDER_ID, "kimi-code", "kimi-coding"],
-          envDirect: [ctx.env.KIMI_API_KEY, ctx.env.KIMICODE_API_KEY],
         });
         return apiKey ? { token: apiKey } : null;
       },

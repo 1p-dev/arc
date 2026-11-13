@@ -14,6 +14,25 @@ const resolveAuthAgentDir = (agentDir?: string) => agentDir ?? resolvePlayerOneC
 export { KILOCODE_DEFAULT_MODEL_REF };
 export { buildApiKeyCredential, type ApiKeyStorageOptions, writeOAuthCredentials, type WriteOAuthCredentialsOptions };
 
+/**
+ * A custom endpoint's key, as its connection's account (`<id>:default`): a
+ * provider's key is its connection's and never the config's, where
+ * `models.providers.<id>.apiKey` is retired (plan one-provider-connection,
+ * phase 7).
+ */
+export async function setCustomEndpointApiKey(
+  providerId: string,
+  key: SecretInput,
+  agentDir?: string,
+  options?: ApiKeyStorageOptions,
+) {
+  await upsertAuthProfileVaultBacked({
+    profileId: `${providerId}:default`,
+    credential: buildApiKeyCredential(providerId, key, undefined, options), // secret-scan-ok: variable, not a literal
+    agentDir: resolveAuthAgentDir(agentDir),
+  });
+}
+
 export async function setAnthropicApiKey(key: SecretInput, agentDir?: string, options?: ApiKeyStorageOptions) {
   await upsertAuthProfileVaultBacked({
     profileId: "anthropic:default",

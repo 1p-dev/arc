@@ -150,6 +150,19 @@ async function removeCanonicalAuthProfiles() {
   await fs.rm(canonicalAuthStorePath(), { force: true });
 }
 
+// A provider is connected only through the credential store (plan
+// one-provider-connection, phase 7): an api_key profile per provider, beside
+// any other profiles a test needs. A key in the environment is no connection.
+async function connectWithApiKeys(agentDir: string, providers: string[], profiles: Record<string, unknown> = {}) {
+  const apiKeyProfiles = Object.fromEntries(
+    providers.map((provider) => [
+      `${provider}:default`,
+      { type: "api_key", provider, key: `fixture-${provider}-key` }, // secret-scan-ok: inert fixture
+    ]),
+  );
+  await writeAuthProfiles(agentDir, { version: 1, profiles: { ...profiles, ...apiKeyProfiles } });
+}
+
 async function createPlayerOneCodingToolsWithFreshModules(options?: CreatePlayerOneCodingToolsArgs) {
   vi.resetModules();
   const { createPlayerOneCodingTools } = await import("../pi-tools.js");
@@ -545,7 +558,7 @@ describe("image tool implicit imageModel config", () => {
 
   it("leads a provider with its image-description model, the one Image Models marks as the default", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
+      await connectWithApiKeys(agentDir, ["openai"]);
       const marked = realCatalogue.where("openai's image-description default", (row) =>
         Boolean(row.provider === "openai" && row.defaultFor?.includes("image-description")),
       );
@@ -564,11 +577,22 @@ describe("image tool implicit imageModel config", () => {
     });
   });
 
+  it("stays disabled on provider env keys alone: a key in the environment is no connection", async () => {
+    await withTempAgentDir(async (agentDir) => {
+      vi.stubEnv("OPENAI_API_KEY", "openai-test"); // secret-scan-ok: inert fixture
+      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test"); // secret-scan-ok: inert fixture
+      vi.stubEnv("MINIMAX_API_KEY", "minimax-test"); // secret-scan-ok: inert fixture
+      const cfg: PlayerOneConfig = {
+        agents: { defaults: { model: { primary: minimaxTextOnlyRow("minimax").ref } } },
+      };
+      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toBeNull();
+      expect(createImageTool({ config: cfg, agentDir })).toBeNull();
+    });
+  });
+
   it("pairs a text-only minimax primary with MiniMax's own image row (and fallbacks) when auth exists", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("MINIMAX_API_KEY", "minimax-test");
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      await connectWithApiKeys(agentDir, ["minimax", "openai", "anthropic"]);
       const text = minimaxTextOnlyRow("minimax");
       const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: text.ref } } },
@@ -590,20 +614,15 @@ describe("image tool implicit imageModel config", () => {
 
   it("pairs a text-only minimax-portal primary with the plan's own image row (and fallbacks) when auth exists", async () => {
     await withTempAgentDir(async (agentDir) => {
-      await writeAuthProfiles(agentDir, {
-        version: 1,
-        profiles: {
-          "minimax-portal:default": {
-            type: "oauth",
-            provider: "minimax-portal",
-            access: "oauth-test",
-            refresh: "refresh-test",
-            expires: Date.now() + 60_000,
-          },
+      await connectWithApiKeys(agentDir, ["openai", "anthropic"], {
+        "minimax-portal:default": {
+          type: "oauth",
+          provider: "minimax-portal",
+          access: "oauth-test",
+          refresh: "refresh-test",
+          expires: Date.now() + 60_000,
         },
       });
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
       const text = minimaxTextOnlyRow("minimax-portal");
       const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: text.ref } } },
@@ -629,9 +648,7 @@ describe("image tool implicit imageModel config", () => {
 
   it("zai primary pairs with the curated zai vision row when one exists", async () => {
     await withTempAgentDir(async (agentDir) => {
-      vi.stubEnv("ZAI_API_KEY", "zai-test");
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
-      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      await connectWithApiKeys(agentDir, ["zai", "openai", "anthropic"]);
       const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: "zai/glm-4.7" } } },
         models: {
@@ -963,7 +980,7 @@ describe("image tool implicit imageModel config", () => {
       await fs.writeFile(path.join(sandboxRoot, "img.png"), "fake", "utf8");
       const sandbox = { root: sandboxRoot, bridge: createHostSandboxFsBridge(sandboxRoot) };
 
-      vi.stubEnv("OPENAI_API_KEY", "openai-test");
+      await connectWithApiKeys(agentDir, ["openai"]);
       const cfg: PlayerOneConfig = {
         agents: { defaults: { model: { primary: "minimax/MiniMax-M2.7" } } },
       };

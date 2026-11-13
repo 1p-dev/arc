@@ -11,7 +11,6 @@ import {
   complete,
   completeSimple,
   getBuiltInApiProvider,
-  getEnvApiKey,
   getApiProvider,
   getApiProviders,
   registerApiProvider,
@@ -184,7 +183,7 @@ describe("Player One Pi API registry", () => {
     );
   });
 
-  it("prefers an options environment override, while an explicit API key wins", () => {
+  it("never fills a key from the environment: a call carries its connection's key or none", () => {
     const seenOptions: Array<StreamOptions | undefined> = [];
     const response = testStream(testMessage());
     registerApiProvider({
@@ -204,11 +203,12 @@ describe("Player One Pi API registry", () => {
     stream(model, context, { env: { OPENAI_API_KEY: "override-key" } }); // secret-scan-ok: test fixture
     streamSimple(model, context, { apiKey: "explicit-key", env: { OPENAI_API_KEY: "ignored" } }); // secret-scan-ok: test fixture
 
-    expect(seenOptions[0]?.apiKey).toBe("override-key");
+    // A key in the environment is never used to call a provider (one-provider-connection, phase 7).
+    expect(seenOptions[0]?.apiKey).toBeUndefined();
     expect(seenOptions[1]?.apiKey).toBe("explicit-key");
   });
 
-  it("uses the ambient-auth marker for discovery without injecting it into stream options", () => {
+  it("passes the ambient-auth marker through without injecting a key into stream options", () => {
     const seenOptions: Array<StreamOptions | undefined> = [];
     const env = { AWS_PROFILE: "test" };
     registerApiProvider({
@@ -220,7 +220,6 @@ describe("Player One Pi API registry", () => {
       streamSimple: () => testStream(testMessage()),
     });
 
-    expect(getEnvApiKey("amazon-bedrock", env)).toBe("<authenticated>");
     stream(testModel("test-api", "amazon-bedrock"), context, { env });
     stream(testModel("test-api", "amazon-bedrock"), context, {
       apiKey: "<authenticated>",

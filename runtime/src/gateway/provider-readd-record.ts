@@ -2,6 +2,7 @@ import { playerOneStatePath } from "../canon/paths.js";
 import { agentFilesEnabled, listAgentEntryFiles } from "../config/agent-files.js";
 import { retiredMediaSettingsInConfig } from "../config/retired-media-keys.js";
 import { retiredMemorySearchSettingsInConfig } from "../config/retired-memory-search-keys.js";
+import { retiredProviderKeySettingsInConfig } from "../config/retired-provider-keys.js";
 import { retiredVoiceSettingsInConfig } from "../config/retired-voice-keys.js";
 import { retiredWebSearchKeysIn } from "../config/retired-web-search-keys.js";
 import { formatErrorMessage } from "../infra/errors.js";
@@ -13,6 +14,7 @@ import {
   type ReaddRecord,
   type RetiredSetting,
 } from "./provider-readd-check.js";
+import { productionEnvKeysWithoutConnection } from "./provider-readd-env-keys.js";
 import { MODEL_PURPOSES } from "./server-methods/model-purposes.js";
 
 /**
@@ -38,6 +40,12 @@ const RETIRED_SETTING_READERS: ReadonlyArray<{ purpose: ReaddFeature; inConfig: 
   // Talk and the telephony plugin's speech under speech, its Realtime transcription key under realtime-transcription.
   { purpose: "speech", inConfig: (raw) => retiredVoiceSettingsInConfig(raw, "speech") },
   { purpose: "realtime-transcription", inConfig: (raw) => retiredVoiceSettingsInConfig(raw, "realtime-transcription") },
+  // Phase 7: chat's inline keys and the LLM task tool's defaults, the LanceDB memory's embedding key and endpoint,
+  // and the retired sag and openai-whisper-api skills' entries (config/retired-provider-keys.ts).
+  { purpose: "chat", inConfig: (raw) => retiredProviderKeySettingsInConfig(raw, "chat") },
+  { purpose: "embedding", inConfig: (raw) => retiredProviderKeySettingsInConfig(raw, "embedding") },
+  { purpose: "speech", inConfig: (raw) => retiredProviderKeySettingsInConfig(raw, "speech") },
+  { purpose: "transcription", inConfig: (raw) => retiredProviderKeySettingsInConfig(raw, "transcription") },
 ];
 
 /** The retired settings a raw config (`1p.json` as read, before its migration) carries, with the feature each served. */
@@ -99,6 +107,8 @@ export function readdRecordStore(): ReaddRecordStore {
 export type CaptureDeps = ReaddRecordStore & {
   /** Retired settings still in an agent's own file (it keeps them until that agent is next written). */
   retiredInAgentFiles: () => RetiredSetting[];
+  /** Provider keys in the environment whose provider is not connected (phase 7: never used to call one). */
+  envKeysWithoutConnection?: (raw: unknown) => RetiredSetting[];
 };
 
 function productionCaptureDeps(): CaptureDeps {
@@ -108,6 +118,7 @@ function productionCaptureDeps(): CaptureDeps {
       agentFilesEnabled()
         ? listAgentEntryFiles().retired.map((setting) => ({ purpose: "embedding" as const, setting }))
         : [],
+    envKeysWithoutConnection: productionEnvKeysWithoutConnection,
   };
 }
 
@@ -125,7 +136,11 @@ export async function captureRetiredProviderSettings(
 ): Promise<RetiredSetting[]> {
   const found: RetiredSetting[] = [];
   try {
-    for (const setting of [...retiredProviderSettingsInConfig(raw), ...deps.retiredInAgentFiles()]) {
+    for (const setting of [
+      ...retiredProviderSettingsInConfig(raw),
+      ...deps.retiredInAgentFiles(),
+      ...(deps.envKeysWithoutConnection?.(raw) ?? []),
+    ]) {
       if (!found.some((seen) => seen.setting === setting.setting)) {
         found.push(setting);
       }

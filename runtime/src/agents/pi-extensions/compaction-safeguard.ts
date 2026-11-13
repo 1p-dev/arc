@@ -43,6 +43,8 @@ import {
   warnIfCompactionArtifactExceedsSoftTarget,
 } from "../compaction.js";
 import { collectTextContentBlocks } from "../content-blocks.js";
+import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
+import { resolveApiKeyForProvider } from "../model-auth.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import {
   canonicalizeAssistantContent,
@@ -1200,6 +1202,37 @@ function withMinimumKeptPart(params: {
   return moved.preparation;
 }
 
+/**
+ * Where pi's registry found the provider's auth ("environment" when pi read a
+ * variable itself), or undefined when the registry cannot say.
+ */
+function registryAuthSource(registry: unknown, provider: string): string | undefined {
+  const status = (registry as { getProviderAuthStatus?: (id: string) => { source?: unknown } } | undefined)
+    ?.getProviderAuthStatus;
+  if (typeof status !== "function") {
+    return undefined;
+  }
+  try {
+    const source = status.call(registry, provider)?.source;
+    return typeof source === "string" ? source : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The provider's connection as chat's dispatch resolves it, or undefined when it has none. */
+async function resolveConnectionAuth(
+  provider: string,
+  cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"],
+  agentDir: string | undefined,
+): Promise<Awaited<ReturnType<typeof resolveApiKeyForProvider>> | undefined> {
+  try {
+    return await resolveApiKeyForProvider({ provider, cfg, agentDir });
+  } catch {
+    return undefined;
+  }
+}
+
 export default function compactionSafeguardExtension(api: ExtensionAPI): void {
   api.on("session_before_compact", async (event, ctx) => {
     const { customInstructions: eventInstructions, signal } = event;
@@ -1312,8 +1345,8 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     }
 
     const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
-    const apiKey = auth.ok ? auth.apiKey : undefined;
-    if (!apiKey) {
+    const registryKey = auth.ok ? auth.apiKey : undefined;
+    if (!registryKey) {
       log.warn("Compaction safeguard: no API key available; cancelling compaction to preserve history.");
       recordCompactionRefusal({
         operationId: runtime?.activeOperationId,
@@ -1322,6 +1355,34 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       });
       return { cancel: true };
     }
+    // pi's registry falls back to a key in the environment for a provider with
+    // no credential it holds, under names of its own as well as ours, and a
+    // provider key in the environment never calls a provider (plan
+    // one-provider-connection, phase 7). When pi says its key came from the
+    // environment, or the key is one the environment holds, the call takes
+    // the connection's key from chat's dispatch instead, and with no
+    // connection it is refused. Bedrock on the host's AWS chain keeps pi's
+    // ambient marker: the AWS SDK signs the call.
+    let connectionKey: string | undefined;
+    if (
+      registryAuthSource(ctx.modelRegistry, model.provider) === "environment" ||
+      isProviderKeyFromEnvironment(registryKey)
+    ) {
+      const connection = await resolveConnectionAuth(model.provider, runtime?.cfg, runtime?.agentDir);
+      if (!connection) {
+        log.warn("Compaction safeguard: the compaction model's provider is not connected; cancelling compaction.");
+        recordCompactionRefusal({
+          operationId: runtime?.activeOperationId,
+          outcome: "skipped",
+          reason: "the compaction model's provider is not connected",
+        });
+        return { cancel: true };
+      }
+      if (connection.mode !== "aws-sdk" && connection.apiKey) {
+        connectionKey = connection.apiKey;
+      }
+    }
+    const apiKey: string = connectionKey ?? registryKey;
 
     try {
       const modelContextWindow = resolveContextWindowTokens(model);

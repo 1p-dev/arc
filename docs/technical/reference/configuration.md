@@ -825,7 +825,6 @@ The provider catalogue and model definitions still expressed in config. Connecti
 | `models.providers` | record of object |  | Provider map keyed by provider ID containing connection/auth settings and concrete model definitions. | hot |
 | `models.providers.*` | object |  |  | hot |
 | `models.providers.*.api` | `openai-completions` \| `openai-responses` \| `openai-codex-responses` \| `anthropic-messages` \| `google-generative-ai` \| `github-copilot` \| `bedrock-converse-stream` \| `ollama` |  | Provider API adapter selection controlling request/response compatibility handling for model calls. | hot |
-| `models.providers.*.apiKey` | string \| SecretRef |  | Provider credential used for API-key based authentication when the provider requires direct key auth. | hot |
 | `models.providers.*.auth` | `api-key` \| `aws-sdk` \| `oauth` \| `token` |  | Selects provider auth style: "api-key" for API key auth, "token" for bearer token auth, "oauth" for OAuth credentials, and "aws-sdk" for AWS credential resolution. | hot |
 | `models.providers.*.authHeader` | boolean |  | When true, credentials are sent via the HTTP Authorization header even if alternate auth is possible. | hot |
 | `models.providers.*.baseUrl` | string |  | Base URL for the provider endpoint used to serve model requests for that provider entry. | hot |

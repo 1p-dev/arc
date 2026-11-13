@@ -184,7 +184,6 @@ describe("provider auth-profile vault cutover", () => {
     await expect(resolveApiKeyForProvider({ provider: "openai", cfg: {}, store: authStore })).resolves.toMatchObject({
       apiKey: "vault-backed-openai-key", // secret-scan-ok
       source: `profile:${applied.records[0].profileId}`,
-      environmentFallbacksDisabled: true,
     });
     await expect(
       resolveStoredProviderApiKey({

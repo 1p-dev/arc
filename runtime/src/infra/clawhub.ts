@@ -243,11 +243,20 @@ function resolveClawHubConfigPaths(): string[] {
   return [xdgPath];
 }
 
+/**
+ * ClawHub's token: its stored account, else (before the Vault's cutover) its
+ * own environment token, else the ClawHub CLI's own config. ClawHub is the
+ * skills hub, not a model provider, so the rule that a provider key in the
+ * environment is never used (plan one-provider-connection, phase 7) does not
+ * reach it, and it reads its environment token here, itself.
+ */
 export async function resolveClawHubAuthToken(): Promise<string | undefined> {
-  const [{ ensureAuthProfileStore }, { hasVaultCutoverForProvider, resolveApiKeyForProvider }] = await Promise.all([
-    import("../agents/auth-profiles.js"),
-    import("../agents/model-auth.js"),
-  ]);
+  const [{ ensureAuthProfileStore }, { hasVaultCutoverForProvider, resolveApiKeyForProvider }, { resolveEnvApiKey }] =
+    await Promise.all([
+      import("../agents/auth-profiles.js"),
+      import("../agents/model-auth.js"),
+      import("../agents/model-auth-env.js"),
+    ]);
   const authStore = ensureAuthProfileStore(undefined, {
     allowKeychainPrompt: false,
   });
@@ -263,6 +272,10 @@ export async function resolveClawHubAuthToken(): Promise<string | undefined> {
     if (vaultCutover) {
       throw error;
     }
+  }
+  const envToken = resolveEnvApiKey("clawhub")?.apiKey; // secret-scan-ok: variable, not a literal
+  if (envToken) {
+    return envToken;
   }
 
   for (const configPath of resolveClawHubConfigPaths()) {

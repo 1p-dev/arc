@@ -35,6 +35,7 @@ import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-for
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
+import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
@@ -323,9 +324,12 @@ export type ProviderInfo = {
 };
 
 export type OnboardStatus = {
-  /** True if at least one LLM credential source exists (auth profile or env var). */
+  /** True if at least one LLM connection exists (an auth profile, or a keyless
+   *  local endpoint). An environment key is never one: it is listed as an env
+   *  row, ready to import, and calls no provider until it is (plan
+   *  one-provider-connection, phase 7). */
   hasCredentials: boolean;
-  /** Which sources were found. */
+  /** Which connections were found. */
   sources: string[];
   /** Structured info about each configured provider. */
   providers: ProviderInfo[];
@@ -423,6 +427,45 @@ function readEnabledStoreProviderIds(stateDir: string): string[] {
  */
 function readOperatorDisabledProviders(stateDir: string): ReadonlySet<string> {
   return resolveOperatorDisabledProviderIds(readStoreProviderRows(stateDir), normalizeProviderIdForAuth);
+}
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "[::ffff:7f00:1]", "[::ffff:127.0.0.1]"]);
+
+function isLoopbackUrl(value: unknown): boolean {
+  if (typeof value !== "string" || !value.trim()) {
+    return false;
+  }
+  try {
+    return LOOPBACK_HOSTS.has(new URL(value.trim()).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a models.providers entry runs with no key, by the keyless sources
+ * chat's dispatch accepts (model-auth.ts), read here without loading it:
+ * Ollama (its local models are found without an entry's key), Bedrock on the
+ * host's AWS chain, Vertex on the host's Google credentials, and a custom
+ * endpoint on this machine with an API and models of its own and no other
+ * auth mode, which dispatch gives its local marker.
+ */
+function runsWithoutKey(id: string, entry: Record<string, unknown>): boolean {
+  const provider = normalizeProviderIdForAuth(id);
+  if (provider === "ollama" || provider === "amazon-bedrock" || entry.auth === "aws-sdk") {
+    return true;
+  }
+  if (resolveHostCloudCredential(provider)) {
+    return true;
+  }
+  return (
+    (entry.auth === undefined || entry.auth === "api-key") &&
+    isLoopbackUrl(entry.baseUrl) &&
+    typeof entry.api === "string" &&
+    entry.api.trim().length > 0 &&
+    Array.isArray(entry.models) &&
+    entry.models.length > 0
+  );
 }
 
 /**
@@ -620,7 +663,9 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       continue;
     }
     const canonical = ENV_VAR_CANONICAL_PROVIDER[envVar] ?? envVar.toLowerCase();
-    sources.push(`env:${envVar}`);
+    // Listed, never counted: an environment key calls no provider (operator,
+    // 2026-11-12), so a first boot with only one shows the onboarding gate,
+    // whose Providers list offers it for one-click import.
     providers.push({
       id: `env:${envVar}`,
       provider: ENV_VAR_PROVIDER[envVar] ?? envVar.toLowerCase(),
@@ -634,13 +679,10 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   }
 
   // 3. Check config-level model providers (models.providers in 1p.json).
-  // Operators configure providers (API key or secret/env ref) via the settings
-  // UI / config.patch -- these live in the CONFIG, not auth-profiles.json, and
-  // are what the runtime actually uses for inference. Without this, a fully
-  // configured tenant (e.g. running on OpenRouter) is wrongly reported as having
-  // no credentials, which falsely triggers the onboarding screen. Mirrors the
-  // merge ProvidersSection.loadProviders does in the UI (which calls itself a
-  // workaround for this exact gap).
+  // An entry carries an endpoint, never a key (an inline key is retired, plan
+  // one-provider-connection, phase 7): a keyed endpoint is counted through its
+  // connection in step 1, and an entry counts here only when it runs with no
+  // key (a local server, Ollama, Bedrock on the host's AWS chain).
   // configProviders was read above (alongside env.vars) so step 2 and step 3
   // share a single config read.
 
@@ -653,9 +695,11 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // (never a credential), so each overlaid entry is keyless and the curated-
   // keyless skip below still applies: a scrubbed keyless ollama counts (it is
   // non-curated and genuinely runnable), a keyless curated catalogue id does not.
+  const storeOnlyProviderIds = new Set<string>();
   for (const id of readEnabledStoreProviderIds(stateDir)) {
     if (!Object.prototype.hasOwnProperty.call(configProviders, id)) {
       configProviders[id] = {};
+      storeOnlyProviderIds.add(id);
     }
   }
 
@@ -676,13 +720,19 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     if (!entry || typeof entry !== "object" || seenProviders.has(id)) {
       continue;
     }
-    const e = entry as { apiKey?: unknown; apiKeyRef?: unknown; secretRef?: unknown };
-    const hasInlineKey = typeof e.apiKey === "string" && e.apiKey.trim().length > 0;
-    const hasKeyRef = (e.apiKey !== null && typeof e.apiKey === "object") || !!e.apiKeyRef || !!e.secretRef;
-    if (!hasInlineKey && !hasKeyRef && curatedProviderIds.has(id)) {
+    // An inline key in the config is retired and never used (plan
+    // one-provider-connection, phase 7; config/retired-provider-keys.ts), so a
+    // config entry is a keyless endpoint: it counts only when it is not one of
+    // the curated catalogue ids above, and, when it came from 1p.json, only when
+    // it runs without a key (a local server, Ollama, the host's AWS chain). A
+    // remote endpoint whose inline key was removed has no connection: it does
+    // not suppress the onboarding gate, and the re-add notice names it.
+    if (curatedProviderIds.has(id)) {
       continue;
     }
-    const preview = hasInlineKey ? formatKeyPreview(e.apiKey as string) : "configured";
+    if (!storeOnlyProviderIds.has(id) && !runsWithoutKey(id, entry as Record<string, unknown>)) {
+      continue;
+    }
     sources.push(`config:${id}`);
     providers.push({
       id: `${id}:config`,
@@ -690,8 +740,8 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       providerSwitchedOff: isProviderSwitchedOff(id, disabledProviders, normalizeProviderIdForAuth),
       source: "config",
       type: "api_key",
-      ...(hasInlineKey || hasKeyRef ? {} : { keyless: true as const }),
-      preview,
+      keyless: true as const,
+      preview: "configured",
     });
   }
 

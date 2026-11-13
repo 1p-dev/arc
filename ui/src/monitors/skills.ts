@@ -11,6 +11,8 @@ export interface SkillRequirements {
   env: string[];
   config: string[];
   os: string[];
+  /** Providers whose connection the skill needs (connect them on the Providers page); absent from older runtimes. */
+  providers?: string[];
 }
 
 export interface SkillInstallSpec {

@@ -44,36 +44,11 @@ describe("resolveProviderAuthOverview", () => {
     expect(overview.profiles.labels[0]).toContain("token:ref(env:GITHUB_TOKEN)");
   });
 
-  it("renders marker-backed models.json auth as marker detail", () => {
-    const overview = withEnv({ OPENAI_API_KEY: undefined }, () => resolveOpenAiOverview(NON_ENV_SECRETREF_MARKER));
-
-    expect(overview.effective.kind).toBe("missing");
-    expect(overview.effective.detail).toBe("missing");
-    expect(overview.modelsJson?.value).toContain(`marker(${NON_ENV_SECRETREF_MARKER})`);
-  });
-
-  it("keeps env-var-shaped models.json values masked to avoid accidental plaintext exposure", () => {
-    const overview = withEnv({ OPENAI_API_KEY: undefined }, () => resolveOpenAiOverview("OPENAI_API_KEY"));
-
-    expect(overview.effective.kind).toBe("missing");
-    expect(overview.effective.detail).toBe("missing");
-    expect(overview.modelsJson?.value).not.toContain("marker(");
-    expect(overview.modelsJson?.value).not.toContain("OPENAI_API_KEY");
-  });
-
-  it("treats env-var marker as usable only when the env key is currently resolvable", () => {
-    const prior = process.env.OPENAI_API_KEY;
-    process.env.OPENAI_API_KEY = "sk-openai-from-env"; // pragma: allowlist secret
-    try {
-      const overview = resolveOpenAiOverview("OPENAI_API_KEY");
-      expect(overview.effective.kind).toBe("env");
-      expect(overview.effective.detail).not.toContain("OPENAI_API_KEY");
-    } finally {
-      if (prior === undefined) {
-        delete process.env.OPENAI_API_KEY;
-      } else {
-        process.env.OPENAI_API_KEY = prior;
-      }
-    }
+  it("counts neither an environment key nor an inline config key as auth", () => {
+    // A key in the environment or the config never calls a provider (one-provider-connection, phase 7).
+    const environment = { OPENAI_API_KEY: "sk-openai-from-env" }; // secret-scan-ok: inert fixture
+    const overview = withEnv(environment, () => resolveOpenAiOverview(NON_ENV_SECRETREF_MARKER));
+    expect(overview.effective).toEqual({ kind: "missing", detail: "missing" });
+    expect(JSON.stringify(overview)).not.toContain("sk-openai-from-env");
   });
 });

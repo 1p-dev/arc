@@ -19,6 +19,7 @@ import { DEFAULT_GATEWAY_PORT } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
 import { RETIRED_MEDIA_KEYS_NOTE, stripRetiredMediaKeys } from "./retired-media-keys.js";
 import { RETIRED_MEMORY_SEARCH_KEYS_NOTE, stripRetiredMemorySearchKeys } from "./retired-memory-search-keys.js";
+import { RETIRED_PROVIDER_KEYS_NOTE, stripRetiredProviderKeys } from "./retired-provider-keys.js";
 import { RETIRED_VOICE_KEYS_NOTE, stripRetiredVoiceKeys } from "./retired-voice-keys.js";
 import { RETIRED_WEB_SEARCH_KEYS_NOTE, stripRetiredWebSearchKeys } from "./retired-web-search-keys.js";
 
@@ -581,6 +582,21 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
     apply: (raw, changes) => {
       for (const path of stripRetiredVoiceKeys(raw)) {
         changes.push(`Removed retired ${path}: ${RETIRED_VOICE_KEYS_NOTE}.`);
+      }
+    },
+  },
+  {
+    id: "remove-provider-own-keys",
+    describe:
+      "Remove chat's inline provider keys and the last plugin and skill settings with a key or provider of their own, retired for the provider's connection",
+    // Operator, 2026-11-12: a provider key in the environment is never used to
+    // call a provider, and neither is an inline key in the config. Chat, the
+    // LanceDB memory and the LLM task tool run on their provider's connection;
+    // no value is moved there and none is logged (plan one-provider-connection,
+    // phase 7, no migration).
+    apply: (raw, changes) => {
+      for (const path of stripRetiredProviderKeys(raw)) {
+        changes.push(`Removed retired ${path}: ${RETIRED_PROVIDER_KEYS_NOTE}.`);
       }
     },
   },

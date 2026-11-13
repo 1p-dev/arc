@@ -2,7 +2,7 @@ import type { Context, Model, OpenAICompletionsOptions, Tool } from "@earendil-w
 import { Type } from "@sinclair/typebox";
 import { withTimeout } from "../infra/timeout.js";
 import { inferParamBFromIdOrName } from "../shared/model-param-b.js";
-import { complete, getEnvApiKey } from "./pi-api-registry.js";
+import { complete } from "./pi-api-registry.js";
 
 const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -378,9 +378,10 @@ async function mapWithConcurrency<T, R>(
 export async function scanOpenRouterModels(options: OpenRouterScanOptions = {}): Promise<ModelScanResult[]> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const probe = options.probe ?? true;
-  const apiKey = options.apiKey?.trim() || getEnvApiKey("openrouter") || "";
+  // The caller passes the OpenRouter connection's key; an environment key is never used (plan one-provider-connection, phase 7).
+  const apiKey = options.apiKey?.trim() || ""; // secret-scan-ok: variable, not a literal
   if (probe && !apiKey) {
-    throw new Error("Missing OpenRouter API key. Set OPENROUTER_API_KEY to run models scan.");
+    throw new Error("OpenRouter is not connected. Connect it on the Providers page to run models scan.");
   }
 
   const timeoutMs = Math.max(1, Math.floor(options.timeoutMs ?? DEFAULT_TIMEOUT_MS));

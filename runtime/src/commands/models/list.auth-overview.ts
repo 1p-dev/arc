@@ -7,11 +7,7 @@ import {
   resolveProfileUnusableUntilForDisplay,
 } from "../../agents/auth-profiles.js";
 import { isNonSecretApiKeyMarker } from "../../agents/model-auth-markers.js";
-import {
-  getCustomProviderApiKey,
-  resolveEnvApiKey,
-  resolveUsableCustomProviderApiKey,
-} from "../../agents/model-auth.js";
+import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { shortenHomePath } from "../../utils.js";
 import { maskApiKey } from "./list.format.js";
@@ -99,29 +95,14 @@ export function resolveProviderAuthOverview(params: {
   const tokenCount = profiles.filter((id) => store.profiles[id]?.type === "token").length;
   const apiKeyCount = profiles.filter((id) => store.profiles[id]?.type === "api_key").length;
 
-  const envKey = resolveEnvApiKey(provider);
-  const customKey = getCustomProviderApiKey(cfg, provider);
-  const usableCustomKey = resolveUsableCustomProviderApiKey({ cfg, provider });
-
-  const effective: ProviderAuthOverview["effective"] = (() => {
-    if (profiles.length > 0) {
-      return {
-        kind: "profiles",
-        detail: shortenHomePath(resolveAuthStorePathForDisplay()),
-      };
-    }
-    if (envKey) {
-      const isOAuthEnv = envKey.source.includes("OAUTH_TOKEN") || envKey.source.toLowerCase().includes("oauth");
-      return {
-        kind: "env",
-        detail: isOAuthEnv ? "OAuth (env)" : maskApiKey(envKey.apiKey),
-      };
-    }
-    if (usableCustomKey) {
-      return { kind: "models.json", detail: formatMarkerOrSecret(usableCustomKey.apiKey) };
-    }
-    return { kind: "missing", detail: "missing" };
-  })();
+  // A connection (an auth profile) is the only auth chat dispatch uses: an
+  // environment or inline config key is never one (plan one-provider-connection, phase 7).
+  const effective: ProviderAuthOverview["effective"] =
+    profiles.length > 0
+      ? { kind: "profiles", detail: shortenHomePath(resolveAuthStorePathForDisplay()) }
+      : hasStaticProviderAuth({ provider, cfg })
+        ? { kind: "keyless", detail: "local server or host credentials" }
+        : { kind: "missing", detail: "missing" };
 
   return {
     provider,
@@ -133,24 +114,5 @@ export function resolveProviderAuthOverview(params: {
       apiKey: apiKeyCount,
       labels,
     },
-    ...(envKey
-      ? {
-          env: {
-            value:
-              envKey.source.includes("OAUTH_TOKEN") || envKey.source.toLowerCase().includes("oauth")
-                ? "OAuth (env)"
-                : maskApiKey(envKey.apiKey),
-            source: envKey.source,
-          },
-        }
-      : {}),
-    ...(customKey
-      ? {
-          modelsJson: {
-            value: formatMarkerOrSecret(customKey),
-            source: `models.json: ${shortenHomePath(params.modelsPath)}`,
-          },
-        }
-      : {}),
   };
 }

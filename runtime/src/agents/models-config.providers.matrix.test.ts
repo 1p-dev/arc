@@ -33,24 +33,43 @@ async function writeAuthProfiles(agentDir: string, profiles: Record<string, unkn
   await writeFile(join(agentDir, "auth-profiles.json"), JSON.stringify({ version: 1, profiles }, null, 2), "utf8");
 }
 
+const CONNECTION_KEY = "fixture-connection-key"; // secret-scan-ok: inert fixture
+
 const MATRIX_CASES: MatrixCase[] = [
   {
-    name: "env api key injects a simple provider",
-    env: { NVIDIA_API_KEY: "test-nvidia-key" }, // pragma: allowlist secret
+    name: "api_key profile injects a simple provider",
+    env: {},
+    authProfiles: {
+      "nvidia:default": { type: "api_key", provider: "nvidia", key: CONNECTION_KEY },
+    },
     assertProviders(providers) {
-      expect(providers?.nvidia?.apiKey).toBe("NVIDIA_API_KEY");
+      expect(providers?.nvidia?.apiKey).toBe(CONNECTION_KEY);
       expect(providers?.nvidia?.baseUrl).toBe("https://integrate.api.nvidia.com/v1");
       expect(providers?.nvidia?.models?.length).toBeGreaterThan(0);
     },
   },
   {
-    name: "env api key injects paired plan providers",
-    env: { VOLCANO_ENGINE_API_KEY: "test-volcengine-key" }, // pragma: allowlist secret
+    name: "api_key profile injects paired plan providers",
+    env: {},
+    authProfiles: {
+      "volcengine:default": { type: "api_key", provider: "volcengine", key: CONNECTION_KEY },
+    },
     assertProviders(providers) {
       // Per-token Ark has no curated rows until the catalogue carries CNY prices, so only the Coding Plan is listed.
       expect(providers?.volcengine).toBeUndefined();
-      expect(providers?.["volcengine-plan"]?.apiKey).toBe("VOLCANO_ENGINE_API_KEY");
+      expect(providers?.["volcengine-plan"]?.apiKey).toBe(CONNECTION_KEY);
       expect(providers?.["volcengine-plan"]?.api).toBe("openai-completions");
+    },
+  },
+  {
+    name: "env api keys alone inject nothing: a key in the environment is no connection",
+    env: {
+      NVIDIA_API_KEY: "test-nvidia-key", // secret-scan-ok: inert fixture
+      VOLCANO_ENGINE_API_KEY: "test-volcengine-key", // secret-scan-ok: inert fixture
+    },
+    assertProviders(providers) {
+      expect(providers?.nvidia).toBeUndefined();
+      expect(providers?.["volcengine-plan"]).toBeUndefined();
     },
   },
   {
@@ -114,7 +133,10 @@ const MATRIX_CASES: MatrixCase[] = [
   },
   {
     name: "explicit vllm config suppresses implicit vllm injection",
-    env: { VLLM_API_KEY: "test-vllm-key" }, // pragma: allowlist secret
+    env: {},
+    authProfiles: {
+      "vllm:default": { type: "api_key", provider: "vllm", key: CONNECTION_KEY },
+    },
     explicitProviders: {
       vllm: {
         baseUrl: "http://127.0.0.1:8000/v1",

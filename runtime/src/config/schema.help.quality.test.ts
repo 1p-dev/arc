@@ -358,7 +358,6 @@ const TARGET_KEYS = [
   "models",
   "models.providers",
   "models.providers.*.baseUrl",
-  "models.providers.*.apiKey",
   "models.providers.*.api",
   "models.providers.*.headers",
   "models.providers.*.models",
@@ -776,8 +775,8 @@ describe("config help copy quality", () => {
   });
 
   it("documents auth/model root semantics and provider secret handling", () => {
-    const providerKey = FIELD_HELP["models.providers.*.apiKey"];
-    expect(/secret|env|credential/i.test(providerKey)).toBe(true);
+    // models.providers.*.apiKey is retired (config/retired-provider-keys.ts): no field, no help.
+    expect(FIELD_HELP["models.providers.*.apiKey"]).toBeUndefined();
     const modelsMode = FIELD_HELP["models.mode"];
     expect(modelsMode.includes("SecretRef-managed")).toBe(true);
     expect(modelsMode.includes("preserve")).toBe(true);

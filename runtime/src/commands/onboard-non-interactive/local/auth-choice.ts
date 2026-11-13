@@ -2,7 +2,7 @@ import type { ApiKeyCredential } from "../../../agents/auth-profiles/types.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import type { SecretInput } from "../../../config/types.secrets.js";
 import { applyAuthProfileConfig } from "../../../plugins/provider-auth-helpers.js";
-import { setCloudflareAiGatewayConfig } from "../../../plugins/provider-auth-storage.js";
+import { setCloudflareAiGatewayConfig, setCustomEndpointApiKey } from "../../../plugins/provider-auth-storage.js";
 import type { RuntimeEnv } from "../../../runtime.js";
 import { resolveDefaultSecretProviderAlias } from "../../../secrets/ref-contract.js";
 import { normalizeSecretInputModeInput } from "../../auth-choice.apply-helpers.js";
@@ -290,6 +290,9 @@ export async function applyNonInteractiveAuthChoice(params: {
         runtime.log(
           `Custom provider ID "${result.providerIdRenamedFrom}" already exists for a different base URL. Using "${result.providerId}".`,
         );
+      }
+      if (result.customEndpointKey && result.providerId) {
+        await setCustomEndpointApiKey(result.providerId, result.customEndpointKey, undefined, apiKeyStorageOptions);
       }
       return result.config;
     } catch (err) {

@@ -412,10 +412,8 @@ export type ProviderResolveUsageAuthContext = {
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
   provider: string;
-  resolveApiKeyFromConfigAndStore: (params?: {
-    providerIds?: string[];
-    envDirect?: Array<string | undefined>;
-  }) => string | undefined;
+  /** The provider's usage key from its connection (its stored account); never the environment or the config. */
+  resolveApiKeyFromConfigAndStore: (params?: { providerIds?: string[] }) => string | undefined;
   resolveOAuthToken: () => Promise<ProviderResolvedUsageAuth | null>;
 };
 

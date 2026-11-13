@@ -18,6 +18,7 @@ import {
   voiceCallKeys,
   VoiceConnectionError,
   voiceConnectionStatuses,
+  voiceEndpoint,
 } from "./connection.js";
 
 // Inert fixture values, never real keys.
@@ -70,10 +71,10 @@ describe("voice on the provider's connection", () => {
       profileId: "elevenlabs:default",
       baseUrl: "https://api.elevenlabs.io",
     });
-    // OpenAI's connection names `/v1`; the voice paths name it themselves.
+    // OpenAI's endpoint is its API base, version included, as the OpenAI speech plugin reads it.
     await expect(resolveVoiceConnection("openai", {}, connected)).resolves.toMatchObject({
       apiKey: OPENAI_KEY, // secret-scan-ok: inert fixture
-      baseUrl: "https://api.openai.com",
+      baseUrl: "https://api.openai.com/v1",
     });
   });
 
@@ -169,7 +170,8 @@ describe("voice on the provider's connection", () => {
     const proxied = deps({ "openai:default": apiKey("openai", OPENAI_KEY) });
     // Its HTTP voice paths (audio_say, spoken replies) run on that endpoint.
     await expect(resolveVoiceConnection("openai", {}, proxied)).resolves.toMatchObject({
-      baseUrl: "https://gateway.example/openai",
+      // OpenAI's endpoint is its API base, version included (voiceEndpoint).
+      baseUrl: "https://gateway.example/openai/v1",
     });
     // A live call's sockets go to api.openai.com, so the call is refused, saying why.
     const refused = await resolveVoiceCallConnections({ sttProvider: "openai", ttsProvider: "openai" }, proxied).catch(
@@ -185,6 +187,15 @@ describe("voice on the provider's connection", () => {
     await expect(
       resolveVoiceCallConnections({ sttProvider: "openai" }, deps({ "openai:default": apiKey("openai", OPENAI_KEY) })),
     ).resolves.toMatchObject({ stt: { profileId: "openai:default" } });
+  });
+
+  it("builds one endpoint per provider, so every voice path reaches the same URL on one connection", () => {
+    // OpenAI: the API base as the connection gives it; its paths (`/audio/speech`) name no version.
+    expect(voiceEndpoint("openai", "https://api.openai.com/v1/")).toBe("https://api.openai.com/v1");
+    expect(voiceEndpoint("openai", "https://proxy.example")).toBe("https://proxy.example");
+    // ElevenLabs: the host root; its paths (`/v1/text-to-speech`) name their version.
+    expect(voiceEndpoint("elevenlabs", "https://api.elevenlabs.io/v1")).toBe("https://api.elevenlabs.io");
+    expect(voiceEndpoint("openai", " ")).toBeUndefined();
   });
 
   it("strips only a trailing version from an endpoint, and keeps a connection's own host", () => {

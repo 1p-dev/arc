@@ -1,8 +1,17 @@
+// The auth single-store auto-detects ON from the dev box's real
+// ~/.1p auth-profiles.json, so a test using a temp agentDir silently
+// reads and writes the canonical HOME store: seeded profiles never resolve and
+// the real store accumulates leaks. The decision is memoised per process, so
+// this must run before the first path resolution -- module scope, above the
+// imports.
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import { resolvePlayerOneCodingAgentDir } from "./agent-paths.js";
+import { saveAuthProfileStore } from "./auth-profiles.js";
 import {
   CUSTOM_PROXY_MODELS_CONFIG,
   installModelsConfigTestHooks,
@@ -15,41 +24,43 @@ import { ensurePlayerOneModelsJson } from "./models-config.js";
 
 installModelsConfigTestHooks();
 
+const CONNECTION_KEY = "fixture-connection-key"; // secret-scan-ok: inert fixture
+
 type ProviderConfig = {
   baseUrl?: string;
   apiKey?: string;
   models?: Array<{ id: string }>;
 };
 
-async function runEnvProviderCase(params: {
-  envVar: "MINIMAX_API_KEY" | "SYNTHETIC_API_KEY";
-  envValue: string;
+// A provider is connected only through the credential store (plan
+// one-provider-connection, phase 7): an api_key profile in the agent dir.
+async function runConnectedProviderCase(params: {
   providerKey: "minimax" | "synthetic";
   expectedBaseUrl: string;
-  expectedApiKeyRef: string;
   expectedModelIds: string[];
 }) {
-  const previousValue = process.env[params.envVar];
-  process.env[params.envVar] = params.envValue;
-  try {
-    await ensurePlayerOneModelsJson({});
+  const agentDir = resolvePlayerOneCodingAgentDir();
+  await fs.mkdir(agentDir, { recursive: true });
+  saveAuthProfileStore(
+    {
+      version: 1,
+      profiles: {
+        [`${params.providerKey}:default`]: { type: "api_key", provider: params.providerKey, key: CONNECTION_KEY },
+      },
+    },
+    agentDir,
+  );
+  await ensurePlayerOneModelsJson({});
 
-    const modelPath = path.join(resolvePlayerOneCodingAgentDir(), "models.json");
-    const raw = await fs.readFile(modelPath, "utf8");
-    const parsed = JSON.parse(raw) as { providers: Record<string, ProviderConfig> };
-    const provider = parsed.providers[params.providerKey];
-    expect(provider?.baseUrl).toBe(params.expectedBaseUrl);
-    expect(provider?.apiKey).toBe(params.expectedApiKeyRef);
-    const ids = provider?.models?.map((model) => model.id) ?? [];
-    for (const expectedId of params.expectedModelIds) {
-      expect(ids).toContain(expectedId);
-    }
-  } finally {
-    if (previousValue === undefined) {
-      delete process.env[params.envVar];
-    } else {
-      process.env[params.envVar] = previousValue;
-    }
+  const modelPath = path.join(agentDir, "models.json");
+  const raw = await fs.readFile(modelPath, "utf8");
+  const parsed = JSON.parse(raw) as { providers: Record<string, ProviderConfig> };
+  const provider = parsed.providers[params.providerKey];
+  expect(provider?.baseUrl).toBe(params.expectedBaseUrl);
+  expect(provider?.apiKey).toBe(CONNECTION_KEY);
+  const ids = provider?.models?.map((model) => model.id) ?? [];
+  for (const expectedId of params.expectedModelIds) {
+    expect(ids).toContain(expectedId);
   }
 }
 
@@ -70,6 +81,26 @@ describe("models-config", () => {
           },
           agentDir,
         );
+
+        await expect(fs.stat(path.join(agentDir, "models.json"))).rejects.toThrow();
+        expect(result.wrote).toBe(false);
+      });
+    });
+  });
+
+  it("skips writing models.json on env keys alone: a key in the environment is no connection", async () => {
+    await withTempHome(async (home) => {
+      await withTempEnv([...MODELS_CONFIG_IMPLICIT_ENV_VARS, "KIMI_API_KEY"], async () => {
+        unsetEnv([...MODELS_CONFIG_IMPLICIT_ENV_VARS, "KIMI_API_KEY"]);
+        process.env.MINIMAX_API_KEY = "sk-minimax-test"; // secret-scan-ok: inert fixture
+        process.env.SYNTHETIC_API_KEY = "sk-synthetic-test"; // secret-scan-ok: inert fixture
+
+        const agentDir = path.join(home, "agent-env-only");
+        // ensureAuthProfileStore merges the main auth store into non-main dirs; point main at our temp dir.
+        process.env.PLAYER_ONE_AGENT_DIR = agentDir;
+        process.env.PI_CODING_AGENT_DIR = agentDir;
+
+        const result = await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);
 
         await expect(fs.stat(path.join(agentDir, "models.json"))).rejects.toThrow();
         expect(result.wrote).toBe(false);
@@ -104,27 +135,21 @@ describe("models-config", () => {
     });
   });
 
-  it("adds minimax provider when MINIMAX_API_KEY is set", async () => {
+  it("adds minimax provider when minimax is connected with an auth profile", async () => {
     await withTempHome(async () => {
-      await runEnvProviderCase({
-        envVar: "MINIMAX_API_KEY",
-        envValue: "sk-minimax-test",
+      await runConnectedProviderCase({
         providerKey: "minimax",
         expectedBaseUrl: "https://api.minimax.io/anthropic",
-        expectedApiKeyRef: "MINIMAX_API_KEY", // pragma: allowlist secret
         expectedModelIds: curatedRowsForProvider("minimax").map((row) => row.id),
       });
     });
   });
 
-  it("adds synthetic provider when SYNTHETIC_API_KEY is set", async () => {
+  it("adds synthetic provider when synthetic is connected with an auth profile", async () => {
     await withTempHome(async () => {
-      await runEnvProviderCase({
-        envVar: "SYNTHETIC_API_KEY",
-        envValue: "sk-synthetic-test",
+      await runConnectedProviderCase({
         providerKey: "synthetic",
         expectedBaseUrl: "https://api.synthetic.new/openai/v1",
-        expectedApiKeyRef: "SYNTHETIC_API_KEY", // pragma: allowlist secret
         expectedModelIds: curatedRowsForProvider("synthetic").map((row) => row.id),
       });
     });

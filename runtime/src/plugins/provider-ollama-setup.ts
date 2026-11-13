@@ -279,7 +279,7 @@ function applyOllamaProviderConfig(
         ollama: {
           baseUrl,
           api: "ollama",
-          apiKey: "OLLAMA_API_KEY", // pragma: allowlist secret
+          // No key in the config (retired, plan one-provider-connection, phase 7): Ollama's account is stored below.
           models: buildOllamaModelsConfig(modelNames, discoveredModelsByName),
         },
       },
