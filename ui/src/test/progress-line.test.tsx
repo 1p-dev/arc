@@ -628,7 +628,7 @@ describe("a backlog of steps", () => {
     expect(progressHoldFor(entry, 3)).toBe(PROGRESS_HOLD_LONG_MS / 3);
     // Never below the floor, however long the queue.
     expect(progressHoldFor(tool("a", "A"), 50)).toBe(PROGRESS_HOLD_MIN_MS);
-    expect(progressHoldFor(tool("a", "A"), PROGRESS_QUEUE_LIMIT)).toBe(PROGRESS_HOLD_MIN_MS);
+    expect(progressHoldFor(tool("a", "A"), PROGRESS_QUEUE_LIMIT)).toBe(PROGRESS_HOLD_SHORT_MS / PROGRESS_QUEUE_LIMIT);
   });
 
   it("cuts a rest short when a queue forms behind the words on show", async () => {
