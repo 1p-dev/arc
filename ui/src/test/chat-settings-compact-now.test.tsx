@@ -259,6 +259,36 @@ describe("a press", () => {
     expect(status()).toHaveTextContent("Try again in a moment");
   });
 
+  it.each([
+    ["declined with no benign, as the runtime ended it (roll 35)", { completed: false, declined: true, reason: "nothing to compact" }],
+    ["declined and benign, as the runtime is moving to end it", { completed: false, declined: true, benign: true, reason: "nothing to compact" }],
+    ["the underscored spelling", { completed: false, declined: true, reason: "nothing_to_compact" }],
+    ["the words the thread gives for no conversation yet", { completed: false, declined: true, reason: "no real conversation messages" }],
+    ["no_real_history, with or without benign", { completed: false, declined: true, reason: "no_real_history" }],
+  ])("says there was nothing to compact for an end that is %s, as the thread says it was not needed", async (_label, over) => {
+    await renderSection();
+
+    pressCompact();
+    await busyButton();
+    end("ep-1", over);
+    await idleButton();
+
+    expect(status()).toHaveTextContent("There was nothing to compact yet.");
+    expect(status()).not.toHaveTextContent("could not be compacted");
+    expect(status()).not.toHaveTextContent("Try again in a moment");
+  });
+
+  it("still says a refusal that is not a needless skip could not be compacted, or says why", async () => {
+    await renderSection();
+
+    pressCompact();
+    await busyButton();
+    end("ep-1", { completed: false, declined: true, reason: "marker preparation failed" });
+    await idleButton();
+
+    expect(status()).toHaveTextContent("The chat could not be compacted. Try again in a moment.");
+  });
+
   it("reads the list again when a compaction ends without making anything", async () => {
     await renderSection();
     await waitFor(() => expect(rowsShown()).toHaveLength(3));

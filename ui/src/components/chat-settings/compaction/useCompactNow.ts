@@ -46,7 +46,7 @@ async function readActivity(
  * skip, a failure and a run that made nothing. Both carry the chat's key as the
  * entity and in the payload. The tab shows the compaction from the answer or from
  * the start event until its end, and for a press says "nothing to compact" or
- * "could not be compacted" from the end's own `completed` and `benign`, worded by
+ * "could not be compacted" from the end's own `completed` and `benign` (or a needless-skip reason, `readCompactEnd`), worded by
  * its `reason` when that is a refusal no retry changes (`compactFailedText`). An
  * end belongs to one episode, so one for another is ignored (`compact-progress.ts`
  * holds the rules). A compaction the trigger, idle or an agent started shows the

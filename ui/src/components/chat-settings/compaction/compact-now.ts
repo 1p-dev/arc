@@ -59,13 +59,27 @@ export type CompactEnd = {
   reason: string | null;
 };
 
+/**
+ * The reasons an end gives when nothing needed compacting: the runtime's own needless skips, which the chat's thread words as
+ * "Compaction not needed" (`isNeedlessCompactionSkip`, runtime/src/agents/compaction-status.ts). An end that gives one is
+ * "nothing to compact" whether or not it also says `benign`: a refusal ending `declined` with one of these reasons used to
+ * read as a failure to try again, while the thread said it was not needed (roll 35), and the runtime is moving to mark it
+ * benign, so both shapes are read.
+ */
+const NEEDLESS_REASONS: ReadonlySet<string> = new Set([
+  "nothing to compact",
+  "nothing_to_compact",
+  "no real conversation messages",
+  "no_real_history",
+]);
+
 /** `payload` of a `chat.compaction.end` event. A payload that does not say it failed reads as completed. */
 export function readCompactEnd(payload: Record<string, unknown> | undefined): CompactEnd {
   const reason = typeof payload?.reason === "string" ? payload.reason : null;
   return {
     episodeId: episodeOf(payload?.episodeId),
     completed: payload?.completed !== false,
-    benign: payload?.benign === true,
+    benign: payload?.benign === true || (reason !== null && NEEDLESS_REASONS.has(reason.trim())),
     reason,
   };
 }

@@ -77,6 +77,20 @@ describe("the chat's own events", () => {
     });
   });
 
+  it.each(["nothing to compact", "nothing_to_compact", "no real conversation messages", "no_real_history"])(
+    "takes the needless reason %s for benign whether or not the end says so",
+    (reason) => {
+      expect(readCompactEnd({ episodeId: "ep-1", completed: false, declined: true, reason }).benign).toBe(true);
+      expect(readCompactEnd({ episodeId: "ep-1", completed: false, declined: true, benign: true, reason }).benign).toBe(true);
+    },
+  );
+
+  it("does not take a refusal that is not a needless skip for benign", () => {
+    for (const reason of ["base_prompt_exceeds_model_window", "keep_recent_consumed_history", "marker preparation failed"]) {
+      expect(readCompactEnd({ episodeId: "ep-1", completed: false, declined: true, reason }).benign, reason).toBe(false);
+    }
+  });
+
   it("takes an end as benign only when it says so, and a payload that does not say it failed for completed", () => {
     expect(readCompactEnd({ episodeId: "ep-1", completed: false, reason: "provider_failed" }).benign).toBe(false);
     expect(readCompactEnd({ episodeId: "ep-1", completed: false, benign: true, reason: "no_real_history" }).benign).toBe(true);
