@@ -784,11 +784,8 @@ export function sessionIndexMarkAllRead(opts?: {
     conditions.push("projectId = ?");
     bindings.push(opts.projectId);
   }
-  if (opts?.agentId) {
-    conditions.push("agentId = ?");
-    bindings.push(opts.agentId);
-  }
   const kinds = (opts?.kinds ?? []).filter((kind) => (CHAT_KINDS as readonly string[]).includes(kind));
+  appendAgentScopeCondition(conditions, bindings, opts?.agentId, kinds);
   if (kinds.length > 0) {
     conditions.push(`chatKind IN (${kinds.map(() => "?").join(", ")})`);
     bindings.push(...kinds);
@@ -1559,6 +1556,41 @@ function escapeSessionKeyLikeFragment(fragment: string): string {
   return `%${fragment.replace(/%/g, "\\%").replace(/_/g, "\\_")}%`;
 }
 
+function knownChatKinds(kinds: readonly string[] | undefined): string[] {
+  return (kinds ?? []).filter((kind) => (CHAT_KINDS as readonly string[]).includes(kind));
+}
+
+/**
+ * The agent scope of a listing.
+ *
+ * A chat is the agent's when its key names the agent. The Helpers view adds the
+ * helpers the agent's own chats started: a helper is listed under the agent
+ * whose chat led it, as well as under its own. Without that, the chats an
+ * external coding harness (`agent:claude:acp:*`, `agent:codex:acp:*`) runs for
+ * an agent were listed nowhere the operator could scope to: every one is a
+ * helper (the Lead view hides them) and `claude` and `codex` are not agents
+ * the sidebar can select, so the Helpers view of the agent that started them
+ * never held them (operator, 2026-11-13).
+ */
+function appendAgentScopeCondition(
+  conditions: string[],
+  bindings: unknown[],
+  agentId: string | undefined,
+  kinds: readonly string[] | undefined,
+): void {
+  if (!agentId) {
+    return;
+  }
+  const helpersOnly = (kinds ?? []).length > 0 && (kinds ?? []).every((kind) => kind === "helper");
+  if (!helpersOnly) {
+    conditions.push("agentId = ?");
+    bindings.push(agentId);
+    return;
+  }
+  conditions.push("(agentId = ? OR rootKey LIKE ? ESCAPE '\\')");
+  bindings.push(agentId, `${`agent:${agentId}:`.replace(/[\\%_]/g, "\\$&")}%`);
+}
+
 function appendSessionKeyVisibilityCondition(
   conditions: string[],
   bindings: unknown[],
@@ -1638,10 +1670,7 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
   const bindings: unknown[] = [];
 
   appendDeletedStateCondition(conditions, opts);
-  if (opts?.agentId) {
-    conditions.push("agentId = ?");
-    bindings.push(opts.agentId);
-  }
+  appendAgentScopeCondition(conditions, bindings, opts?.agentId, knownChatKinds(opts?.kinds));
   if (opts?.projectId) {
     conditions.push("projectId = ?");
     bindings.push(opts.projectId);
@@ -1902,10 +1931,7 @@ export function sessionIndexCount(
   const bindings: unknown[] = [];
 
   appendDeletedStateCondition(conditions, opts);
-  if (opts?.agentId) {
-    conditions.push("agentId = ?");
-    bindings.push(opts.agentId);
-  }
+  appendAgentScopeCondition(conditions, bindings, opts?.agentId, knownChatKinds(opts?.kinds));
   if (opts?.projectId) {
     conditions.push("projectId = ?");
     bindings.push(opts.projectId);
@@ -2338,10 +2364,7 @@ export function sessionIndexSearch(query: string, opts?: SessionIndexListOptions
   bindings.push(pattern, pattern, pattern);
 
   appendDeletedStateCondition(conditions, opts);
-  if (opts?.agentId) {
-    conditions.push("agentId = ?");
-    bindings.push(opts.agentId);
-  }
+  appendAgentScopeCondition(conditions, bindings, opts?.agentId, knownChatKinds(opts?.kinds));
   if (opts?.projectId) {
     conditions.push("projectId = ?");
     bindings.push(opts.projectId);
