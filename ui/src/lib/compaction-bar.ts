@@ -12,6 +12,7 @@
 
 import { formatTokenCount } from "@/components/assistant-ui/thread/utils";
 import type { CompactionEpisode, CompactionStatusState } from "./compaction-episode";
+import { readNeedless } from "./compaction-needless";
 
 /** The three presentation states of the card. Names from the design, not from the runtime. */
 export type CompactionBarState = "requested" | "working" | "result";
@@ -40,33 +41,14 @@ export const COMPACTION_CARD_STAGES = [
 ] as const satisfies readonly CompactionStatusState[];
 
 /**
- * The reasons a skipped compaction gives when the compactor refused it with the history intact: the chat's prompt is
- * larger than the model's window, the newest turn is too large to keep, nothing older is left once the recent part is
- * kept, the summary request does not fit, nothing to compact with, or a step that can pass on a retry. Not "nothing to
- * compact": those are the runtime's needless skips. Matched by the start of the reason, since some carry detail after it.
- */
-const REFUSAL_REASON_PREFIXES: readonly string[] = [
-  "base_prompt_exceeds_model_window",
-  "newest_turn_exceeds_model_window",
-  "keep_recent_consumed_history",
-  "summary_request_overflow",
-  "no compaction model resolved",
-  "no API key for the compaction model",
-  "forced cut not atomic",
-  "marker preparation failed",
-  "missing active operation id",
-];
-
-/**
- * Whether a skipped compaction was a refusal and not a need that was not there. The runtime marks a needless skip
- * (`needless: true`) and says so for a refusal when it writes one (`needless: false`). An entry that carries no mark, from
- * before the runtime marked them or a refusal it did not mark, is told by its reason: a refusal's own, else it reads as it
- * always did, "not needed".
+ * Whether a skipped compaction was a refusal and not a need that was not there. The runtime marks what it writes
+ * (`needless: true` for a skip that needed nothing compacted, `needless: false` for one that could not reduce the thread),
+ * and the mark is read first, whichever way it says. An entry that carries none, from before the runtime marked them, is
+ * told by its reason with the runtime's own rule (`lib/compaction-needless.ts`): a refusal is any reason that is not one
+ * of its needless ones.
  */
 export function isRefusedSkip(episode: Pick<CompactionEpisode, "needless" | "reason">): boolean {
-  if (episode.needless !== undefined) return !episode.needless;
-  const reason = episode.reason?.trim();
-  return reason !== undefined && REFUSAL_REASON_PREFIXES.some((prefix) => reason.startsWith(prefix));
+  return !readNeedless(episode.needless, episode.reason);
 }
 
 export function compactionBarTitle(episode: Pick<CompactionEpisode, "state"> & Partial<Pick<CompactionEpisode, "needless" | "reason">>): string {

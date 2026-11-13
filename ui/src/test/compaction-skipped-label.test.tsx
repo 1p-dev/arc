@@ -16,8 +16,8 @@ import { convertToThreadMessages, type RawChatMessage } from "@/lib/message-conv
 // The chat's card labelled every skip "Compaction not needed", refusals included, so on a chat whose prompt is bigger
 // than the window the card said "not needed" while the settings modal said it was refused. The runtime now marks a
 // needless skip's status entry (`data.needless: true`); the card says "not needed" for that, words a refusal as one, and
-// reads an entry that carries no mark (one from before, or a refusal the runtime did not mark) as it always did unless
-// the reason is a refusal's own.
+// reads an entry that carries no mark (one from before) by its reason with the runtime's rule, which the settings modal
+// uses too (lib/compaction-needless.ts).
 
 afterEach(cleanup);
 
@@ -43,11 +43,18 @@ describe("the label of a skipped compaction", () => {
     expect(compactionBarTitle(skipped({ needless: false, reason: "nothing to compact" }))).toBe("Compaction not possible");
   });
 
-  it("reads an entry with no mark as it always did, for no reason or a needless one", () => {
+  it("reads an entry with no mark by the runtime's rule: no reason, or a needless one, is not needed", () => {
     expect(compactionBarTitle(skipped())).toBe("Compaction not needed");
     expect(compactionBarTitle(skipped({ reason: "no real conversation messages" }))).toBe("Compaction not needed");
     expect(compactionBarTitle(skipped({ reason: "no_real_history" }))).toBe("Compaction not needed");
-    expect(compactionBarTitle(skipped({ reason: "a reason it does not know" }))).toBe("Compaction not needed");
+    expect(compactionBarTitle(skipped({ reason: "nothing to compact" }))).toBe("Compaction not needed");
+    expect(compactionBarTitle(skipped({ reason: "Nothing_To_Compact" }))).toBe("Compaction not needed");
+    expect(compactionBarTitle(skipped({ reason: "context already compacted recently" }))).toBe("Compaction not needed");
+  });
+
+  it("reads an unmarked skip whose reason the rule does not call needless as a refusal, as the runtime's own card does", () => {
+    // The runtime's words for such a skip are "did not reduce the thread": not a need that was not there.
+    expect(compactionBarTitle(skipped({ reason: "a reason it does not know" }))).toBe("Compaction not possible");
   });
 
   it.each([
