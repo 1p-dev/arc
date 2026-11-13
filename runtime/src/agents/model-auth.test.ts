@@ -309,9 +309,9 @@ describe("getApiKeyForModel: a Bedrock key goes only to Bedrock", () => {
     const switched = bedrockModel({ api: "openai-completions", baseUrl: "http://127.0.0.1:9/v1" } as never);
     await expect(getApiKeyForModel({ model: switched, store })).rejects.toThrow("refusing to send a Bedrock API key");
     vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", ENV_KEY);
-    // A key in the environment is never one Player One sends (one-provider-connection, phase 7).
-    const fromHost = await getApiKeyForModel({ model: switched, store: { version: 1, profiles: {} } });
-    expect(fromHost.apiKey).toBeUndefined();
+    // A key in the environment is never one Player One sends (one-provider-connection, phase 7),
+    // and Bedrock's is no host credential either (2026-11-13): with no connection, nothing serves.
+    await expect(getApiKeyForModel({ model: switched, store: { version: 1, profiles: {} } })).rejects.toThrow();
   });
 
   it("holds an alias of the provider id (bedrock, aws-bedrock) to the same rule", async () => {

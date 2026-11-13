@@ -110,18 +110,19 @@ describe("secrets runtime snapshot", () => {
     vi.resetModules();
   });
 
-  it("resolves env refs for config and auth profiles", async () => {
+  it("resolves env refs in the config, and drops auth profiles that only reference the environment", async () => {
     const config = asConfig({
       models: {
         providers: {
           openai: {
-            // The inline apiKey is retired (phase 7): the header is the provider's secret target.
+            // The inline apiKey, and a header named for a credential, are retired:
+            // a behaviour header is the provider's secret target here.
             baseUrl: "https://api.openai.com/v1",
             headers: {
-              Authorization: {
+              "X-Tenant-Route": {
                 source: "env",
                 provider: "default",
-                id: "OPENAI_PROVIDER_AUTH_HEADER",
+                id: "OPENAI_TENANT_ROUTE",
               },
             },
             models: [],
@@ -188,7 +189,7 @@ describe("secrets runtime snapshot", () => {
       config,
       env: {
         OPENAI_API_KEY: "sk-env-openai", // pragma: allowlist secret
-        OPENAI_PROVIDER_AUTH_HEADER: "Bearer sk-env-header", // pragma: allowlist secret
+        OPENAI_TENANT_ROUTE: "tenant-route-env",
         GITHUB_TOKEN: "ghp-env-token", // pragma: allowlist secret
         REVIEW_SKILL_API_KEY: "sk-skill-ref", // pragma: allowlist secret
         REVIEW_SERVICE_TOKEN_REF: "review-service-ref", // pragma: allowlist secret
@@ -222,10 +223,11 @@ describe("secrets runtime snapshot", () => {
             provider: "openai",
             key: "${OPENAI_API_KEY}",
           },
+          "openai:stored": { type: "api_key", provider: "openai", key: "sk-stored-openai" },
         }),
     });
 
-    expect(snapshot.config.models?.providers?.openai?.headers?.Authorization).toBe("Bearer sk-env-header");
+    expect(snapshot.config.models?.providers?.openai?.headers?.["X-Tenant-Route"]).toBe("tenant-route-env");
     expect(snapshot.config.skills?.entries?.["review-pr"]?.apiKey).toBe("sk-skill-ref");
     expect(snapshot.config.skills?.entries?.["review-pr"]?.env).toEqual({
       REVIEW_SERVICE_TOKEN: "review-service-ref",
@@ -251,24 +253,14 @@ describe("secrets runtime snapshot", () => {
     expect(snapshot.warnings.map((warning) => warning.path)).toEqual(
       expect.arrayContaining(["channels.slack.accounts.work.appToken"]),
     );
-    expect(snapshot.authStores[0]?.store.profiles["openai:default"]).toMatchObject({
-      type: "api_key",
-      key: "sk-env-openai",
-    });
-    expect(snapshot.authStores[0]?.store.profiles["github-copilot:default"]).toMatchObject({
-      type: "token",
-      token: "ghp-env-token",
-    });
-    expect(snapshot.authStores[0]?.store.profiles["openai:inline"]).toMatchObject({
-      type: "api_key",
-      key: "sk-env-openai",
-    });
-    // After normalization, inline SecretRef string should be promoted to keyRef
-    expect((snapshot.authStores[0].store.profiles["openai:inline"] as Record<string, unknown>).keyRef).toEqual({
-      source: "env",
-      provider: "default",
-      id: "OPENAI_API_KEY",
-    });
+    // A profile whose key only references the environment is no connection
+    // (operator, 2026-11-13): never resolved, and gone from the runtime store,
+    // however the reference is written; a key the profile holds stays.
+    const profiles = snapshot.authStores[0]?.store.profiles ?? {};
+    expect(profiles["openai:default"]).toBeUndefined();
+    expect(profiles["github-copilot:default"]).toBeUndefined();
+    expect(profiles["openai:inline"]).toBeUndefined();
+    expect(profiles["openai:stored"]).toMatchObject({ type: "api_key", key: "sk-stored-openai" });
   });
 
   it("resolves sandbox ssh secret refs for active ssh backends", async () => {
@@ -344,78 +336,111 @@ describe("secrets runtime snapshot", () => {
     );
   });
 
-  it("normalizes inline SecretRef object on token to tokenRef", async () => {
-    const config: PlayerOneConfig = { models: {}, secrets: {} };
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config,
-      env: { MY_TOKEN: "resolved-token-value" },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () =>
-        loadAuthStoreWithProfiles({
-          "custom:inline-token": {
-            type: "token",
-            provider: "custom",
-            token: { source: "env", provider: "default", id: "MY_TOKEN" } as unknown as string,
+  // File references: one to the environment is no connection, and the
+  // collector drops such a profile (operator, 2026-11-13).
+  async function withFileSecrets<T>(
+    values: Record<string, string>,
+    run: (
+      config: PlayerOneConfig,
+      ref: (name: string) => { source: "file"; provider: string; id: string },
+    ) => Promise<T>,
+  ): Promise<T> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-secrets-inline-"));
+    try {
+      const file = path.join(dir, "secrets.json");
+      await fs.writeFile(file, `${JSON.stringify(values)}\n`, { encoding: "utf8", mode: 0o600 });
+      const config = asConfig({
+        models: {},
+        secrets: {
+          providers: {
+            default: {
+              source: "file",
+              path: file,
+              mode: "json",
+              ...(process.platform === "win32" ? { allowInsecurePath: true } : {}),
+            },
           },
-        }),
-    });
+        },
+      });
+      return await run(config, (name) => ({ source: "file", provider: "default", id: `/${name}` }));
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  }
 
-    const profile = snapshot.authStores[0]?.store.profiles["custom:inline-token"] as Record<string, unknown>;
-    // tokenRef should be set from the inline SecretRef
-    expect(profile.tokenRef).toEqual({ source: "env", provider: "default", id: "MY_TOKEN" });
-    // token should be resolved to the actual value after activation
-    activateSecretsRuntimeSnapshot(snapshot);
-    expect(profile.token).toBe("resolved-token-value");
+  it("normalizes inline SecretRef object on token to tokenRef", async () => {
+    const secrets = { MY_TOKEN: "resolved-token-value" }; // secret-scan-ok: fake fixture
+    await withFileSecrets(secrets, async (config, ref) => {
+      const snapshot = await prepareSecretsRuntimeSnapshot({
+        config,
+        env: {},
+        agentDirs: ["/tmp/player-one-agent-main"],
+        loadAuthStore: () =>
+          loadAuthStoreWithProfiles({
+            "custom:inline-token": {
+              type: "token",
+              provider: "custom",
+              token: ref("MY_TOKEN") as unknown as string,
+            },
+          }),
+      });
+
+      const profile = snapshot.authStores[0]?.store.profiles["custom:inline-token"] as Record<string, unknown>;
+      // tokenRef should be set from the inline SecretRef
+      expect(profile.tokenRef).toEqual(ref("MY_TOKEN"));
+      // token should be resolved to the actual value after activation
+      activateSecretsRuntimeSnapshot(snapshot);
+      expect(profile.token).toBe("resolved-token-value");
+    });
   });
 
   it("normalizes inline SecretRef object on key to keyRef", async () => {
-    const config: PlayerOneConfig = { models: {}, secrets: {} };
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config,
-      env: { MY_KEY: "resolved-key-value" },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () =>
-        loadAuthStoreWithProfiles({
-          "custom:inline-key": {
-            type: "api_key",
-            provider: "custom",
-            key: { source: "env", provider: "default", id: "MY_KEY" } as unknown as string,
-          },
-        }),
-    });
+    await withFileSecrets({ MY_KEY: "resolved-key-value" }, async (config, ref) => {
+      const snapshot = await prepareSecretsRuntimeSnapshot({
+        config,
+        env: {},
+        agentDirs: ["/tmp/player-one-agent-main"],
+        loadAuthStore: () =>
+          loadAuthStoreWithProfiles({
+            "custom:inline-key": {
+              type: "api_key",
+              provider: "custom",
+              key: ref("MY_KEY") as unknown as string,
+            },
+          }),
+      });
 
-    const profile = snapshot.authStores[0]?.store.profiles["custom:inline-key"] as Record<string, unknown>;
-    // keyRef should be set from the inline SecretRef
-    expect(profile.keyRef).toEqual({ source: "env", provider: "default", id: "MY_KEY" });
-    // key should be resolved to the actual value after activation
-    activateSecretsRuntimeSnapshot(snapshot);
-    expect(profile.key).toBe("resolved-key-value");
+      const profile = snapshot.authStores[0]?.store.profiles["custom:inline-key"] as Record<string, unknown>;
+      // keyRef should be set from the inline SecretRef
+      expect(profile.keyRef).toEqual(ref("MY_KEY"));
+      // key should be resolved to the actual value after activation
+      activateSecretsRuntimeSnapshot(snapshot);
+      expect(profile.key).toBe("resolved-key-value");
+    });
   });
 
   it("keeps explicit keyRef when inline key SecretRef is also present", async () => {
-    const config: PlayerOneConfig = { models: {}, secrets: {} };
-    const snapshot = await prepareSecretsRuntimeSnapshot({
-      config,
-      env: {
-        PRIMARY_KEY: "primary-key-value",
-        SHADOW_KEY: "shadow-key-value",
-      },
-      agentDirs: ["/tmp/player-one-agent-main"],
-      loadAuthStore: () =>
-        loadAuthStoreWithProfiles({
-          "custom:explicit-keyref": {
-            type: "api_key",
-            provider: "custom",
-            keyRef: { source: "env", provider: "default", id: "PRIMARY_KEY" },
-            key: { source: "env", provider: "default", id: "SHADOW_KEY" } as unknown as string,
-          },
-        }),
-    });
+    await withFileSecrets({ PRIMARY_KEY: "primary-key-value", SHADOW_KEY: "shadow-key-value" }, async (config, ref) => {
+      const snapshot = await prepareSecretsRuntimeSnapshot({
+        config,
+        env: {},
+        agentDirs: ["/tmp/player-one-agent-main"],
+        loadAuthStore: () =>
+          loadAuthStoreWithProfiles({
+            "custom:explicit-keyref": {
+              type: "api_key",
+              provider: "custom",
+              keyRef: ref("PRIMARY_KEY"),
+              key: ref("SHADOW_KEY") as unknown as string,
+            },
+          }),
+      });
 
-    const profile = snapshot.authStores[0]?.store.profiles["custom:explicit-keyref"] as Record<string, unknown>;
-    expect(profile.keyRef).toEqual({ source: "env", provider: "default", id: "PRIMARY_KEY" });
-    activateSecretsRuntimeSnapshot(snapshot);
-    expect(profile.key).toBe("primary-key-value");
+      const profile = snapshot.authStores[0]?.store.profiles["custom:explicit-keyref"] as Record<string, unknown>;
+      expect(profile.keyRef).toEqual(ref("PRIMARY_KEY"));
+      activateSecretsRuntimeSnapshot(snapshot);
+      expect(profile.key).toBe("primary-key-value");
+    });
   });
 
   it("exposes active runtime web tool metadata as a defensive clone", async () => {

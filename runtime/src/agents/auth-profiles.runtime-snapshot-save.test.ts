@@ -22,8 +22,21 @@ describe("auth profile runtime snapshot persistence", () => {
     const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-auth-runtime-save-"));
     const agentDir = path.join(stateDir, "agents", "main", "agent");
     const authPath = path.join(agentDir, "auth-profiles.json");
+    // A file reference: one to the environment is no connection, and the store
+    // drops it on load (operator, 2026-11-13).
+    const secretFile = path.join(stateDir, "secrets.json");
+    const keyRef = { source: "file", provider: "default", id: "/providers/openai/apiKey" } as const;
     try {
       await fs.mkdir(agentDir, { recursive: true });
+      await fs.chmod(stateDir, 0o700);
+      await fs.writeFile(
+        secretFile,
+        `${JSON.stringify({ providers: { openai: { apiKey: "sk-runtime-openai" } } })}\n`, // secret-scan-ok: fake fixture
+        {
+          encoding: "utf8",
+          mode: 0o600,
+        },
+      ); // pragma: allowlist secret
       await fs.writeFile(
         authPath,
         `${JSON.stringify(
@@ -33,7 +46,7 @@ describe("auth profile runtime snapshot persistence", () => {
               "openai:default": {
                 type: "api_key",
                 provider: "openai",
-                keyRef: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+                keyRef,
               },
             },
           },
@@ -44,8 +57,18 @@ describe("auth profile runtime snapshot persistence", () => {
       );
 
       const snapshot = await prepareSecretsRuntimeSnapshot({
-        config: {},
-        env: { OPENAI_API_KEY: "sk-runtime-openai" }, // pragma: allowlist secret
+        config: {
+          secrets: {
+            providers: {
+              default: {
+                source: "file",
+                path: secretFile,
+                mode: "json",
+                ...(process.platform === "win32" ? { allowInsecurePath: true } : {}),
+              },
+            },
+          },
+        },
         agentDirs: [agentDir],
       });
       activateSecretsRuntimeSnapshot(snapshot);
@@ -54,7 +77,7 @@ describe("auth profile runtime snapshot persistence", () => {
       expect(runtimeStore.profiles["openai:default"]).toMatchObject({
         type: "api_key",
         key: "sk-runtime-openai",
-        keyRef: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+        keyRef,
       });
 
       await markAuthProfileUsed({
@@ -67,11 +90,7 @@ describe("auth profile runtime snapshot persistence", () => {
         profiles: Record<string, { key?: string; keyRef?: unknown }>;
       };
       expect(persisted.profiles["openai:default"]?.key).toBeUndefined();
-      expect(persisted.profiles["openai:default"]?.keyRef).toEqual({
-        source: "env",
-        provider: "default",
-        id: "OPENAI_API_KEY",
-      });
+      expect(persisted.profiles["openai:default"]?.keyRef).toEqual(keyRef);
     } finally {
       clearSecretsRuntimeSnapshot();
       await fs.rm(stateDir, { recursive: true, force: true });

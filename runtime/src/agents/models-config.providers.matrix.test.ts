@@ -73,7 +73,8 @@ const MATRIX_CASES: MatrixCase[] = [
     },
   },
   {
-    name: "env-backed auth profiles persist env markers",
+    // Operator, 2026-11-13: a profile that only references the environment is no connection.
+    name: "profiles that only reference the environment register nothing",
     env: {},
     authProfiles: {
       "together:default": {
@@ -83,7 +84,7 @@ const MATRIX_CASES: MatrixCase[] = [
       },
     },
     assertProviders(providers) {
-      expect(providers?.together?.apiKey).toBe("TOGETHER_API_KEY");
+      expect(providers?.together).toBeUndefined();
     },
   },
   {

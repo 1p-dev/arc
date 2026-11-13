@@ -147,7 +147,10 @@ describe("onboard auth credentials secret refs", () => {
     });
   });
 
-  it("stores env-backed moonshot key as keyRef when secret-input-mode=ref", async () => {
+  // A profile that only references the environment is no connection
+  // (operator, 2026-11-13): ref mode, and a ${NAME} input, import the key the
+  // variable holds into the Vault instead.
+  it("imports an env-backed moonshot key into the Vault when secret-input-mode=ref", async () => {
     await expectStoredAuthKey({
       prefix: "player-one-onboard-auth-credentials-ref-",
       envVar: "MOONSHOT_API_KEY",
@@ -156,24 +159,26 @@ describe("onboard auth credentials secret refs", () => {
       apply: async (agentDir) => {
         await setMoonshotApiKey("sk-moonshot-env", agentDir, { secretInputMode: "ref" }); // pragma: allowlist secret
       },
-      expected: {
-        keyRef: { source: "env", provider: "default", id: "MOONSHOT_API_KEY" },
-      },
-      absent: ["key"],
+      expectedMaterial: "sk-moonshot-env",
     });
   });
 
-  it("stores ${ENV} moonshot input as keyRef even when env value is unset", async () => {
+  it("imports a ${ENV} moonshot input, and refuses one whose variable is unset", async () => {
     await expectStoredAuthKey({
       prefix: "player-one-onboard-auth-credentials-inline-ref-",
+      envVar: "MOONSHOT_API_KEY",
+      envValue: "sk-moonshot-inline",
       profileId: "moonshot:default",
       apply: async () => {
         await setMoonshotApiKey("${MOONSHOT_API_KEY}");
       },
-      expected: {
-        keyRef: { source: "env", provider: "default", id: "MOONSHOT_API_KEY" },
-      },
-      absent: ["key"],
+      expectedMaterial: "sk-moonshot-inline",
+    });
+    await withAuthEnv("player-one-onboard-auth-credentials-inline-unset-", async (env) => {
+      delete process.env.MOONSHOT_API_KEY;
+      await expect(setMoonshotApiKey("${MOONSHOT_API_KEY}", env.agentDir)).rejects.toThrow(/MOONSHOT_API_KEY/);
+      // No profile is written (the store file may not exist at all).
+      expect(await readProfile(env.agentDir, "moonshot:default").catch(() => undefined)).toBeUndefined();
     });
   });
 
@@ -190,7 +195,7 @@ describe("onboard auth credentials secret refs", () => {
     });
   });
 
-  it("preserves cloudflare metadata when storing keyRef", async () => {
+  it("preserves cloudflare metadata when importing the key in ref mode", async () => {
     const env = await setupAuthTestEnv("player-one-onboard-auth-credentials-cloudflare-");
     lifecycle.setStateDir(env.stateDir);
     process.env.CLOUDFLARE_AI_GATEWAY_API_KEY = "cf-secret"; // pragma: allowlist secret
@@ -203,7 +208,7 @@ describe("onboard auth credentials secret refs", () => {
       profiles?: Record<string, { key?: string; keyRef?: unknown; metadata?: unknown }>;
     }>(env.agentDir);
     expect(parsed.profiles?.["cloudflare-ai-gateway:default"]).toMatchObject({
-      keyRef: { source: "env", provider: "default", id: "CLOUDFLARE_AI_GATEWAY_API_KEY" },
+      keyRef: { source: "vault", provider: "player-one" },
       metadata: { accountId: "account-1", gatewayId: "gateway-1" },
     });
     expect(parsed.profiles?.["cloudflare-ai-gateway:default"]?.key).toBeUndefined();
@@ -222,7 +227,7 @@ describe("onboard auth credentials secret refs", () => {
     });
   });
 
-  it("stores env-backed openai key as keyRef in ref mode", async () => {
+  it("imports an env-backed openai key into the Vault in ref mode", async () => {
     await expectStoredAuthKey({
       prefix: "player-one-onboard-auth-credentials-openai-ref-",
       envVar: "OPENAI_API_KEY",
@@ -231,14 +236,11 @@ describe("onboard auth credentials secret refs", () => {
       apply: async (agentDir) => {
         await setOpenaiApiKey("sk-openai-env", agentDir, { secretInputMode: "ref" }); // pragma: allowlist secret
       },
-      expected: {
-        keyRef: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
-      },
-      absent: ["key"],
+      expectedMaterial: "sk-openai-env",
     });
   });
 
-  it("stores env-backed volcengine and byteplus keys as keyRef in ref mode", async () => {
+  it("imports env-backed volcengine and byteplus keys into the Vault in ref mode", async () => {
     const env = await setupAuthTestEnv("player-one-onboard-auth-credentials-volc-byte-");
     lifecycle.setStateDir(env.stateDir);
     process.env.VOLCANO_ENGINE_API_KEY = "volcengine-secret"; // pragma: allowlist secret
@@ -251,15 +253,15 @@ describe("onboard auth credentials secret refs", () => {
       profiles?: Record<string, { key?: string; keyRef?: unknown }>;
     }>(env.agentDir);
 
-    expect(parsed.profiles?.["volcengine:default"]).toMatchObject({
-      keyRef: { source: "env", provider: "default", id: "VOLCANO_ENGINE_API_KEY" },
-    });
-    expect(parsed.profiles?.["volcengine:default"]?.key).toBeUndefined();
-
-    expect(parsed.profiles?.["byteplus:default"]).toMatchObject({
-      keyRef: { source: "env", provider: "default", id: "BYTEPLUS_API_KEY" },
-    });
-    expect(parsed.profiles?.["byteplus:default"]?.key).toBeUndefined();
+    for (const [profileId, provider, material] of [
+      ["volcengine:default", "volcengine", "volcengine-secret"],
+      ["byteplus:default", "byteplus", "byteplus-secret"],
+    ] as const) {
+      const profile = parsed.profiles?.[profileId];
+      expect(profile, profileId).toMatchObject({ keyRef: { source: "vault", provider: "player-one" } });
+      expect(profile?.key).toBeUndefined();
+      expect(await resolveVaultBackedKey({ ...profile, provider })).toBe(material);
+    }
   });
 
   it("stores shared OpenCode credentials for both runtime providers", async () => {
@@ -275,11 +277,11 @@ describe("onboard auth credentials secret refs", () => {
       profiles?: Record<string, { key?: string; keyRef?: unknown }>;
     }>(env.agentDir);
 
-    expect(parsed.profiles?.["opencode:default"]).toMatchObject({
-      keyRef: { source: "env", provider: "default", id: "OPENCODE_API_KEY" },
-    });
-    expect(parsed.profiles?.["opencode-go:default"]).toMatchObject({
-      keyRef: { source: "env", provider: "default", id: "OPENCODE_API_KEY" },
-    });
+    for (const profileId of ["opencode:default", "opencode-go:default"]) {
+      expect(parsed.profiles?.[profileId], profileId).toMatchObject({
+        keyRef: { source: "vault", provider: "player-one" },
+      });
+      expect(parsed.profiles?.[profileId]?.key).toBeUndefined();
+    }
   });
 });

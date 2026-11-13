@@ -64,7 +64,9 @@ describe("vercel-ai-gateway provider resolution", () => {
     }
   });
 
-  it("prefers env keyRef marker over runtime plaintext for persistence", async () => {
+  it("registers nothing on a profile whose key only references the environment, plaintext beside it or not", async () => {
+    // Operator, 2026-11-13: the reference wins over the plain value, and such a
+    // profile is no connection, so the store drops it on load.
     const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["AI_GATEWAY_API_KEY"]);
     delete process.env.AI_GATEWAY_API_KEY;
@@ -91,7 +93,7 @@ describe("vercel-ai-gateway provider resolution", () => {
 
     try {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
-      expect(providers?.["vercel-ai-gateway"]?.apiKey).toBe("AI_GATEWAY_API_KEY");
+      expect(providers?.["vercel-ai-gateway"]).toBeUndefined();
     } finally {
       envSnapshot.restore();
     }

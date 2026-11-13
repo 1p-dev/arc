@@ -208,17 +208,18 @@ async function runCustomLocalNonInteractive(
   });
 }
 
-async function readCustomLocalProviderApiKey(configPath: string): Promise<string | undefined> {
+/**
+ * A custom endpoint's key is its connection's (`<id>:default`), never the
+ * config's: the config entry carries no key.
+ */
+async function expectCustomLocalKey(configPath: string, key: string): Promise<void> {
   const cfg = await readJsonFile<ProviderAuthConfigSnapshot>(configPath);
-  const apiKey = cfg.models?.providers?.[CUSTOM_LOCAL_PROVIDER_ID]?.apiKey;
-  return typeof apiKey === "string" ? apiKey : undefined;
-}
-
-async function readCustomLocalProviderApiKeyInput(
-  configPath: string,
-): Promise<string | { source?: string; id?: string } | undefined> {
-  const cfg = await readJsonFile<ProviderAuthConfigSnapshot>(configPath);
-  return cfg.models?.providers?.[CUSTOM_LOCAL_PROVIDER_ID]?.apiKey;
+  expect(cfg.models?.providers?.[CUSTOM_LOCAL_PROVIDER_ID]?.apiKey).toBeUndefined();
+  await expectApiKeyProfile({
+    profileId: `${CUSTOM_LOCAL_PROVIDER_ID}:default`,
+    provider: CUSTOM_LOCAL_PROVIDER_ID,
+    key,
+  });
 }
 
 /**
@@ -593,7 +594,9 @@ describe("onboard (non-interactive): provider auth", () => {
     },
   );
 
-  it("stores the detected env alias as keyRef for both OpenCode runtime providers", async () => {
+  // A profile that only references the environment is no connection
+  // (operator, 2026-11-13): ref mode imports the detected variable's key.
+  it("imports the detected env alias's key for both OpenCode runtime providers", async () => {
     await withOnboardEnv("player-one-onboard-ref-opencode-alias-", async ({ runtime }) => {
       await withEnvAsync(
         {
@@ -607,18 +610,8 @@ describe("onboard (non-interactive): provider auth", () => {
             skipSkills: true,
           });
 
-          const store = ensureAuthProfileStore();
-          for (const profileId of ["opencode:default", "opencode-go:default"]) {
-            const profile = store.profiles[profileId];
-            expect(profile?.type).toBe("api_key");
-            if (profile?.type === "api_key") {
-              expect(profile.key).toBeUndefined();
-              expect(profile.keyRef).toEqual({
-                source: "env",
-                provider: "default",
-                id: "OPENCODE_ZEN_API_KEY",
-              });
-            }
+          for (const provider of ["opencode", "opencode-go"]) {
+            await expectApiKeyProfile({ profileId: `${provider}:default`, provider, key: "opencode-zen-env-key" });
           }
         },
       );
@@ -639,7 +632,6 @@ describe("onboard (non-interactive): provider auth", () => {
       expect(cfg.models?.providers?.vllm).toEqual({
         baseUrl: "http://127.0.0.1:8100/v1",
         api: "openai-completions",
-        apiKey: "VLLM_API_KEY",
         models: [
           expect.objectContaining({
             id: "Qwen/Qwen3-8B",
@@ -669,7 +661,6 @@ describe("onboard (non-interactive): provider auth", () => {
       expect(cfg.models?.providers?.sglang).toEqual({
         baseUrl: "http://127.0.0.1:31000/v1",
         api: "openai-completions",
-        apiKey: "SGLANG_API_KEY",
         models: [
           expect.objectContaining({
             id: "Qwen/Qwen3-32B",
@@ -816,9 +807,14 @@ describe("onboard (non-interactive): provider auth", () => {
       const provider = cfg.models?.providers?.["custom-llm-example-com"];
       expect(provider?.baseUrl).toBe("https://llm.example.com/v1");
       expect(provider?.api).toBe("anthropic-messages");
-      expect(provider?.apiKey).toBe("custom-test-key");
+      expect(provider?.apiKey).toBeUndefined();
       expect(provider?.models?.some((model) => model.id === "foo-large")).toBe(true);
       expect(cfg.agents?.defaults?.model?.primary).toBe("custom-llm-example-com/foo-large");
+      await expectApiKeyProfile({
+        profileId: "custom-llm-example-com:default",
+        provider: "custom-llm-example-com",
+        key: "custom-test-key",
+      });
     });
   });
 
@@ -843,21 +839,19 @@ describe("onboard (non-interactive): provider auth", () => {
     await withOnboardEnv("player-one-onboard-custom-provider-env-fallback-", async ({ configPath, runtime }) => {
       process.env.CUSTOM_API_KEY = "custom-env-key"; // pragma: allowlist secret
       await runCustomLocalNonInteractive(runtime);
-      expect(await readCustomLocalProviderApiKey(configPath)).toBe("custom-env-key");
+      await expectCustomLocalKey(configPath, "custom-env-key");
     });
   });
 
-  it("stores CUSTOM_API_KEY env ref for non-interactive custom provider auth in ref mode", async () => {
+  it("imports CUSTOM_API_KEY's key for non-interactive custom provider auth in ref mode", async () => {
     await withOnboardEnv("player-one-onboard-custom-provider-env-ref-", async ({ configPath, runtime }) => {
       process.env.CUSTOM_API_KEY = "custom-env-key"; // pragma: allowlist secret
       await runCustomLocalNonInteractive(runtime, {
         secretInputMode: "ref", // pragma: allowlist secret
       });
-      expect(await readCustomLocalProviderApiKeyInput(configPath)).toEqual({
-        source: "env",
-        provider: "default",
-        id: "CUSTOM_API_KEY",
-      });
+      // A profile that only references the environment is no connection
+      // (operator, 2026-11-13): the variable's key is imported.
+      await expectCustomLocalKey(configPath, "custom-env-key");
     });
   });
 
@@ -898,7 +892,7 @@ describe("onboard (non-interactive): provider auth", () => {
         },
       });
       await runCustomLocalNonInteractive(runtime);
-      expect(await readCustomLocalProviderApiKey(configPath)).toBe("custom-profile-key");
+      await expectCustomLocalKey(configPath, "custom-profile-key");
     });
   });
 

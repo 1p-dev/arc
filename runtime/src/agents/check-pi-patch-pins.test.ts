@@ -156,8 +156,9 @@ describe("check-pi-patch-pins verifyTargetHashes", () => {
       const filePath = path.join(tmp, target.relativePath);
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
       fs.writeFileSync(filePath, unpatched);
+      // Only the one file is in the temporary tree, so only it is checked.
       const result = verifyTargetHashes(piAiPatch, {
-        targets: piAi.targets,
+        targets: [target],
         piRoot: tmp,
         downstreamTolerant: true,
       });

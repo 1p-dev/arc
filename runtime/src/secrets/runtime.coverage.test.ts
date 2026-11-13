@@ -1,3 +1,6 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -109,7 +112,12 @@ function buildConfigForPlayerOneTarget(entry: SecretRegistryEntry, envId: string
   return config;
 }
 
-function buildAuthStoreForTarget(entry: SecretRegistryEntry, envId: string): AuthProfileStore {
+/**
+ * A file reference: one to the environment is no connection, and the
+ * collector drops such a profile (operator, 2026-11-13).
+ */
+function buildAuthStoreForTarget(entry: SecretRegistryEntry, secretId: string): AuthProfileStore {
+  const ref = { source: "file" as const, provider: "default", id: `/${secretId}` };
   if (entry.authProfileType === "token") {
     return {
       version: 1 as const,
@@ -118,11 +126,7 @@ function buildAuthStoreForTarget(entry: SecretRegistryEntry, envId: string): Aut
           type: "token" as const,
           provider: "sample-provider",
           token: "legacy-token",
-          tokenRef: {
-            source: "env" as const,
-            provider: "default",
-            id: envId,
-          },
+          tokenRef: ref,
         },
       },
     };
@@ -134,11 +138,7 @@ function buildAuthStoreForTarget(entry: SecretRegistryEntry, envId: string): Aut
         type: "api_key" as const,
         provider: "sample-provider",
         key: "legacy-key",
-        keyRef: {
-          source: "env" as const,
-          provider: "default",
-          id: envId,
-        },
+        keyRef: ref,
       },
     },
   };
@@ -183,19 +183,37 @@ describe("secrets runtime target coverage", () => {
 
   it("handles every auth-profiles registry target", async () => {
     const entries = listSecretTargetRegistryEntries().filter((entry) => entry.configFile === "auth-profiles.json");
-    for (const [index, entry] of entries.entries()) {
-      const envId = `PLAYER_ONE_AUTH_SECRET_TARGET_${index}`;
-      const expectedValue = `resolved-${entry.id}`;
-      const snapshot = await prepareSecretsRuntimeSnapshot({
-        config: {} as PlayerOneConfig,
-        env: { [envId]: expectedValue },
-        agentDirs: ["/tmp/player-one-agent-main"],
-        loadAuthStore: () => buildAuthStoreForTarget(entry, envId),
-      });
-      const store = snapshot.authStores[0]?.store;
-      expect(store).toBeDefined();
-      const resolved = getPath(store, toConcretePathSegments(entry.pathPattern));
-      expect(resolved).toBe(expectedValue);
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-auth-targets-"));
+    try {
+      for (const [index, entry] of entries.entries()) {
+        const secretId = `PLAYER_ONE_AUTH_SECRET_TARGET_${index}`;
+        const expectedValue = `resolved-${entry.id}`;
+        const file = path.join(dir, `secrets-${index}.json`);
+        await fs.writeFile(file, `${JSON.stringify({ [secretId]: expectedValue })}\n`, { mode: 0o600 });
+        const snapshot = await prepareSecretsRuntimeSnapshot({
+          config: {
+            secrets: {
+              providers: {
+                default: {
+                  source: "file",
+                  path: file,
+                  mode: "json",
+                  ...(process.platform === "win32" ? { allowInsecurePath: true } : {}),
+                },
+              },
+            },
+          } as PlayerOneConfig,
+          env: {},
+          agentDirs: ["/tmp/player-one-agent-main"],
+          loadAuthStore: () => buildAuthStoreForTarget(entry, secretId),
+        });
+        const store = snapshot.authStores[0]?.store;
+        expect(store).toBeDefined();
+        const resolved = getPath(store, toConcretePathSegments(entry.pathPattern));
+        expect(resolved).toBe(expectedValue);
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
     }
   });
 });

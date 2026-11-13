@@ -62,7 +62,8 @@ describe("Volcengine and BytePlus providers", () => {
     }
   });
 
-  it("includes providers when auth profiles are env keyRef-only", async () => {
+  it("registers no provider when its only profiles reference the environment", async () => {
+    // Operator, 2026-11-13: such a profile is no connection; the store drops it on load.
     const agentDir = mkdtempSync(join(tmpdir(), "player-one-test-"));
     const envSnapshot = captureEnv(["VOLCANO_ENGINE_API_KEY", "BYTEPLUS_API_KEY"]);
     delete process.env.VOLCANO_ENGINE_API_KEY;
@@ -90,9 +91,9 @@ describe("Volcengine and BytePlus providers", () => {
     try {
       const providers = await resolveImplicitProvidersForTest({ agentDir });
       expect(providers?.volcengine).toBeUndefined();
-      expect(providers?.["volcengine-plan"]?.apiKey).toBe("VOLCANO_ENGINE_API_KEY");
-      expect(providers?.byteplus?.apiKey).toBe("BYTEPLUS_API_KEY");
-      expect(providers?.["byteplus-plan"]?.apiKey).toBe("BYTEPLUS_API_KEY");
+      expect(providers?.["volcengine-plan"]).toBeUndefined();
+      expect(providers?.byteplus).toBeUndefined();
+      expect(providers?.["byteplus-plan"]).toBeUndefined();
     } finally {
       envSnapshot.restore();
     }

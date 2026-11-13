@@ -891,7 +891,6 @@ describe("applyAuthChoice", () => {
       expectEnvPrompt: boolean;
       expectedTextCalls: number;
       expectedKey?: string;
-      expectedKeyRef?: { source: "env"; provider: string; id: string };
       expectedModel?: string;
       expectedModelPrefix?: string;
     }> = [
@@ -937,7 +936,9 @@ describe("applyAuthChoice", () => {
         opts: { secretInputMode: "ref" }, // pragma: allowlist secret
         expectEnvPrompt: false,
         expectedTextCalls: 1,
-        expectedKeyRef: { source: "env", provider: "default", id: "AI_GATEWAY_API_KEY" },
+        // Ref mode imports the variable's key: a profile that only references
+        // the environment is no connection (operator, 2026-11-13).
+        expectedKey: "gateway-ref-key",
         expectedModel: realCatalogue.recommended("vercel-ai-gateway").ref,
       },
     ];
@@ -985,21 +986,16 @@ describe("applyAuthChoice", () => {
           ),
         ).toBe(true);
       }
+      // The key is captured into the vault, so the file holds a native
+      // VaultRef and no plaintext; the material must still round-trip.
       const profile = await readAuthProfile(scenario.profileId);
-      if (scenario.expectedKeyRef) {
-        expect(profile?.keyRef).toEqual(scenario.expectedKeyRef);
-        expect(profile?.key).toBeUndefined();
-      } else {
-        // A literal key is captured into the vault, so the file holds a native
-        // VaultRef and no plaintext; the material must still round-trip.
-        expect(profile?.key).toBeUndefined();
-        expect(profile?.keyRef?.source).toBe("vault");
-        expect(await resolveStoredApiKey(profile)).toBe(scenario.expectedKey);
-      }
+      expect(profile?.key).toBeUndefined();
+      expect(profile?.keyRef?.source).toBe("vault");
+      expect(await resolveStoredApiKey(profile)).toBe(scenario.expectedKey);
     }
   });
 
-  it("retries ref setup when provider preflight fails and can switch to env ref", async () => {
+  it("retries ref setup when provider preflight fails and can switch to importing from the environment", async () => {
     await setupTempState();
     process.env.OPENAI_API_KEY = "sk-openai-env"; // pragma: allowlist secret
 
@@ -1057,9 +1053,11 @@ describe("applyAuthChoice", () => {
       expect.stringContaining("Validated environment variable OPENAI_API_KEY."),
       "Reference validated",
     );
-    expect(await readAuthProfile("openai:default")).toMatchObject({
-      keyRef: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
-    });
+    // The variable's key is imported, not referenced (operator, 2026-11-13).
+    const profile = await readAuthProfile("openai:default");
+    expect(profile?.keyRef?.source).toBe("vault");
+    expect(profile?.key).toBeUndefined();
+    expect(await resolveStoredApiKey(profile)).toBe("sk-openai-env");
   });
 
   it("keeps existing default model for explicit provider keys when setDefaultModel=false", async () => {
@@ -1332,8 +1330,7 @@ describe("applyAuthChoice", () => {
       };
       expectEnvPrompt: boolean;
       expectedTextCalls: number;
-      expectedKey?: string;
-      expectedKeyRef?: { source: string; provider: string; id: string };
+      expectedKey: string;
       expectedMetadata: { accountId: string; gatewayId: string };
     }> = [
       {
@@ -1357,7 +1354,8 @@ describe("applyAuthChoice", () => {
         },
         expectEnvPrompt: false,
         expectedTextCalls: 3,
-        expectedKeyRef: { source: "env", provider: "default", id: "CLOUDFLARE_AI_GATEWAY_API_KEY" },
+        // Ref mode imports the variable's key (operator, 2026-11-13).
+        expectedKey: "cf-gateway-ref-key",
         expectedMetadata: {
           accountId: "cf-account-id-ref",
           gatewayId: "cf-gateway-id-ref",
@@ -1426,12 +1424,9 @@ describe("applyAuthChoice", () => {
         models: [],
       });
 
+      // An environment reference would resolve to nothing here.
       const profile = await readAuthProfile("cloudflare-ai-gateway:default");
-      if (scenario.expectedKeyRef) {
-        expect(profile?.keyRef).toEqual(scenario.expectedKeyRef);
-      } else {
-        expect(await resolveStoredApiKey(profile)).toBe(scenario.expectedKey);
-      }
+      expect(await resolveStoredApiKey(profile)).toBe(scenario.expectedKey);
       // Vault-backed writes stamp their own bookkeeping keys onto metadata;
       // assert on the provider-owned entries the wizard is responsible for.
       expect(stripVaultMetadata(profile?.metadata)).toEqual(scenario.expectedMetadata);
