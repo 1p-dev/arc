@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { X } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Toaster as Sonner, toast, type ExternalToast } from "sonner";
@@ -161,13 +162,22 @@ function dismissCloseableToastFromSurface(event: MouseEvent<HTMLDivElement>): vo
  * The stack's inset, measured when a toast arrives or leaves and when the
  * window resizes, so it clears the pinned sidebar and sits above the composer
  * and the phone's tab bar. The observer watches only Sonner's own output.
+ *
+ * A toast arrives with the inset last measured, which is stale whenever the
+ * page changed since (the first toast after a load, a sidebar hidden or
+ * pinned, a composer come or gone). The observer runs before the browser
+ * paints the new toast, so the measure commits there and then (`flushSync`):
+ * as an ordinary update it rendered a task later, and the toast's first frame
+ * stood where the last one did (x 16 beside a pinned sidebar) before it jumped.
  */
 function useToastInset() {
   const hostRef = useRef<HTMLDivElement>(null);
   const [inset, setInset] = useState<ToastInset>({ left: TOAST_EDGE_PX, bottom: TOAST_EDGE_PX });
   const measure = useCallback(() => {
     const next = measureToastInset();
-    setInset((prev) => (prev.left === next.left && prev.bottom === next.bottom ? prev : next));
+    flushSync(() => {
+      setInset((prev) => (prev.left === next.left && prev.bottom === next.bottom ? prev : next));
+    });
   }, []);
   useEffect(() => {
     const host = hostRef.current;

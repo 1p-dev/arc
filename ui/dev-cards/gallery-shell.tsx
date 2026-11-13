@@ -32,7 +32,8 @@
  *
  * The control strip at the bottom right sets the same five states live and switches the page (a reload with
  * `?page=`). "Peeking" lasts until the pointer moves off the sidebar's box, as the real controller decides (the strip
- * itself is off it).
+ * itself is off it). "Toast" raises an ordinary toast in the app's Toaster, which stands in the bottom-left corner
+ * clear of the sidebar and the composer (`ui/e2e/toast-first-frame.spec.ts` drives it).
  *
  * The gateway is a stand-in (`createShellGateway` in gallery-shell-gateway.ts, shared with the phone gallery's
  * drawer): the agents, projects, project members, the chat pages, Trash's count, the operator's card, the site's
@@ -53,6 +54,7 @@ import { ShellSearch } from "../src/components/shell/ShellSearch";
 import { useShellSearch } from "../src/components/shell/useShellSearch";
 import { ShellCorner } from "../src/components/shell/ShellCorner";
 import { isFullCornerRoute } from "../src/components/shell/useShellCorner";
+import { Toaster, toast } from "../src/components/ui/sonner";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { GatewayContext } from "../src/gateway/store";
 import { agentsMonitor } from "../src/monitors/instances";
@@ -271,6 +273,10 @@ function StateControls() {
       {button("Corner menu", false, () => {
         window.setTimeout(openCornerMenu, 0);
       })}
+      <span aria-hidden="true" style={{ width: 6 }} />
+      {button("Toast", false, () => {
+        toast.success("Settings saved");
+      })}
     </div>
   );
 }
@@ -289,6 +295,8 @@ function Shell() {
         <PageColumn>{page === "chat" ? <ChatPage /> : <Landing />}</PageColumn>
       </div>
       <StateControls />
+      {/* The app's Toaster, as App.tsx mounts it. */}
+      <Toaster />
     </div>
   );
 }
