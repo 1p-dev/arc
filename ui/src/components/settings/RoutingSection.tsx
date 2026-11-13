@@ -612,9 +612,26 @@ function RuleEditModal(props: {
   );
 }
 
+/**
+ * What the page says of the default route. A route with no model (no provider
+ * is connected) has no `primary`: it names none and says why, never reads one.
+ */
+export function describeDefaultRoute(route: ResolvedRoute | null): {
+  implicitDefault: string | null;
+  noProviderConnected: boolean;
+  effectiveDefaultChainLength: number | null;
+} {
+  const primary = route?.primary;
+  return {
+    implicitDefault: primary ? `${primary.provider}/${primary.model}` : null,
+    noProviderConnected: route !== null && !primary,
+    effectiveDefaultChainLength: route && primary ? route.fallbacks.length + 1 : null,
+  };
+}
+
 // ── Simulate box ────────────────────────────────────────────────────────────
 
-function SimulateBox(props: {
+export function SimulateBox(props: {
   agents: { id: string }[];
   /** The kind of account behind a chain entry's provider, for the label beside it. */
   accountKindOf: (raw: string) => AccountKind | undefined;
@@ -772,11 +789,19 @@ function SimulateBox(props: {
           <div className="flex items-baseline gap-2">
             <span className="text-xs text-muted-foreground w-20 shrink-0">Model</span>
             <span className="text-sm font-semibold text-foreground font-mono">
-              {result.primary.provider}/{result.primary.model}
-              <AccountKindLabel
-                kind={props.accountKindOf(`${result.primary.provider}/${result.primary.model}`)}
-                className="ml-1.5 font-sans align-middle"
-              />
+              {result.primary ? (
+                <>
+                  {result.primary.provider}/{result.primary.model}
+                  <AccountKindLabel
+                    kind={props.accountKindOf(`${result.primary.provider}/${result.primary.model}`)}
+                    className="ml-1.5 font-sans align-middle"
+                  />
+                </>
+              ) : (
+                <span className="font-sans font-normal text-muted-foreground">
+                  None: no provider is connected (Settings → Providers)
+                </span>
+              )}
             </span>
           </div>
           {result.fallbacks.length > 0 && (
@@ -1234,10 +1259,7 @@ export function RoutingSection() {
       unsub();
     };
   }, [status, routing, gw]);
-  const implicitDefault = defaultRoute
-    ? `${defaultRoute.primary.provider}/${defaultRoute.primary.model}`
-    : null;
-  const effectiveDefaultChainLength = defaultRoute ? defaultRoute.fallbacks.length + 1 : null;
+  const { implicitDefault, noProviderConnected, effectiveDefaultChainLength } = describeDefaultRoute(defaultRoute);
   // What the operator can SEE on the rows below, counted through the same
   // derivation those rows render from. The old banner counted only the route
   // resolution's compile drops, so a chain with two ignored models and two
@@ -1360,6 +1382,8 @@ export function RoutingSection() {
                 Nothing selected — your first provider's first model is used:
                 {implicitDefault ? (
                   <span className="font-mono font-semibold"> {implicitDefault}</span>
+                ) : noProviderConnected ? (
+                  " none yet, because no provider is connected. Connect one under Settings → Providers."
                 ) : (
                   " resolving…"
                 )}

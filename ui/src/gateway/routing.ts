@@ -76,11 +76,12 @@ export type RouteDroppedModel = {
 };
 
 export type ResolvedRoute = {
-  primary: { provider: string; model: string };
+  /** Absent when the route has no model: no provider is connected (runtime NoRoute, source "none"). */
+  primary?: { provider: string; model: string };
   fallbacks: string[];
   role?: string;
   /** Which tier decided (runtime RoutedRoute.source). `need`: a background job's pick by need (cheap or fast). */
-  source: "activation" | "session" | "rule" | "need" | "capability" | "default" | "platform";
+  source: "activation" | "session" | "rule" | "need" | "capability" | "default" | "platform" | "none";
   matchedRuleId?: string;
   /** Configured entries the winning chain lost at compile time (absent when none). */
   dropped?: RouteDroppedModel[];

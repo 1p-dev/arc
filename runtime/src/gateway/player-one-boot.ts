@@ -34,6 +34,7 @@ import { readPluginStateFile, updatePluginStateFile } from "../agents/agent-reco
 import { listAgentIds } from "../agents/agent-scope.js";
 import { startAuthHealthCheck } from "../agents/auth-profiles/auth-health.js";
 import { prepareAuthProfilesForBoot } from "../agents/auth-profiles/boot-prepare.js";
+import { reconcileAuthProfileRegistrations } from "../agents/auth-profiles/registration-reconcile.js";
 import { resolveDefaultAgentId, resolveDefaultAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
 import type { AgentProfile } from "../agents/registry/builtin-profiles.js";
 import { loadPreloadSkillsFromConfig, profilesForRegisteredAgents } from "../agents/registry/profiles.js";
@@ -666,10 +667,15 @@ export function runPlayerOneBootSequence({
     try {
       await bootRun("auth-profile:prepare", async () => {
         signal.throwIfAborted();
-        return prepareAuthProfilesForBoot({
+        const prepared = await prepareAuthProfilesForBoot({
           logger: log,
           afterPreparation: () => startAuthHealthCheck(log),
         });
+        // A credential whose registration the config lost is put back, so the
+        // router sees the provider as connected (see registration-reconcile.ts).
+        const { flushRouterCaches } = await import("../agents/routing/router.js");
+        await reconcileAuthProfileRegistrations(log, flushRouterCaches);
+        return prepared;
       });
     } catch (err: unknown) {
       if (signal.aborted) {
