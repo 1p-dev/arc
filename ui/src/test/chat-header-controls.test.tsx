@@ -67,6 +67,20 @@ const state = vi.hoisted(() => ({
   teamMessagesOffered: false,
   teamDisplayMode: "show" as "show" | "compact" | "hide",
   setTeamDisplayMode: vi.fn(async (_mode: string) => true),
+  // The modal's tab list: empty in production until a tab is added, so a test that
+  // wants the gear gives it placeholder tabs here.
+  settingsTabs: [] as Array<{
+    id: string;
+    label: string;
+    component: () => unknown;
+    appliesTo: () => boolean;
+  }>,
+}));
+
+vi.mock("@/components/chat-settings/tabs", () => ({
+  get CHAT_SETTINGS_TABS() {
+    return state.settingsTabs;
+  },
 }));
 
 vi.mock("@/contexts/SessionContext", () => ({
@@ -147,14 +161,23 @@ function LocationProbe() {
   return <output aria-label="Location">{location.pathname}</output>;
 }
 
+function AddressProbe() {
+  const location = useLocation();
+  return <output aria-label="Address">{`${location.pathname}${location.search}`}</output>;
+}
+
 function renderControls({
   withLocation = false,
+  withAddress = false,
+  entry = "/chat/agent/researcher/thread-1",
   readOnly = false,
   onOpenPreview,
   sessionKey = SESSION_KEY,
   flat = false,
 }: {
   withLocation?: boolean;
+  withAddress?: boolean;
+  entry?: string;
   readOnly?: boolean;
   onOpenPreview?: () => void;
   sessionKey?: string;
@@ -162,7 +185,7 @@ function renderControls({
 } = {}) {
   return render(
     <MemoryRouter
-      initialEntries={["/chat/agent/researcher/thread-1"]}
+      initialEntries={[entry]}
       future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
     >
       <NowContext.Provider value={NOW}>
@@ -173,6 +196,7 @@ function renderControls({
           flat={flat}
         />
         {withLocation && <LocationProbe />}
+        {withAddress && <AddressProbe />}
       </NowContext.Provider>
     </MemoryRouter>,
   );
@@ -203,6 +227,7 @@ beforeEach(() => {
   state.showInline = false;
   state.teamMessagesOffered = false;
   state.teamDisplayMode = "show";
+  state.settingsTabs = [];
   state.setTeamDisplayMode.mockImplementation(async () => true);
   state.projectScope = {
     enabled: true,
@@ -854,5 +879,151 @@ describe("Share", () => {
     openShareFromPill();
     const ordinary = await screen.findByRole("dialog", { name: "Share" });
     expect(ordinary.querySelector("[data-share-chat-invite]")).toBeNull();
+  });
+});
+
+// The gear, the actions menu's item and the information panel's link all open one "Chat settings" modal
+// (private-repo/1p/plans/session-compaction-strategies/decisions/2026-nov/08-the-session-modal.md).
+describe("Chat settings", () => {
+  function withTabs() {
+    state.settingsTabs = [
+      { id: "alpha", label: "Alpha", component: () => <p>Alpha body</p>, appliesTo: () => true },
+      { id: "beta", label: "Beta", component: () => <p>Beta body</p>, appliesTo: () => true },
+    ];
+  }
+
+  it("offers nothing while no tab is in the list: no gear, no menu item, no link", async () => {
+    renderControls();
+    await waitForSessionMeta();
+
+    const controls = screen.getByTestId("chat-header-controls");
+    expect(within(controls).queryByRole("button", { name: "Chat settings" })).not.toBeInTheDocument();
+    fireEvent.click(within(controls).getByRole("button", { name: "Chat information" }));
+    await screen.findByRole("heading", { name: "Roadmap review" });
+    expect(screen.queryByRole("link", { name: "Chat settings" })).not.toBeInTheDocument();
+    await openActions();
+    expect(screen.queryByRole("menuitem", { name: "Chat settings…" })).not.toBeInTheDocument();
+  });
+
+  it("puts the gear after the information button and before the actions menu, with the bar's own look", async () => {
+    withTabs();
+    renderControls();
+    await waitForSessionMeta();
+
+    const controls = screen.getByTestId("chat-header-controls");
+    const buttons = within(controls).getAllByRole("button");
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Share",
+      "Chat information",
+      "Chat settings",
+      "Chat actions",
+    ]);
+    const gear = buttons[2];
+    expect(gear).toHaveAttribute("title", "Chat settings");
+    expect(gear.querySelector("svg")).toHaveClass("lucide-settings", "h-4", "w-4");
+    expect(gear.querySelector("svg")).toHaveAttribute("stroke-width", "1.75");
+    for (const cls of ["relative", "h-[26px]", "w-[26px]", "rounded-full", "text-muted-foreground", "hover:bg-accent"]) {
+      expect(gear, cls).toHaveClass(cls);
+    }
+    expect(gear.querySelector("[data-shell-touch-reach]")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("keeps the Sidekick bar's own sizes for the gear when flat", async () => {
+    withTabs();
+    renderControls({ flat: true });
+    await waitForSessionMeta();
+
+    const gear = screen.getByRole("button", { name: "Chat settings" });
+    expect(gear).toHaveClass("h-9", "w-9", "md:h-8", "md:w-8");
+    expect(gear.querySelector("[data-shell-touch-reach]")).toBeNull();
+  });
+
+  it("opens the modal from the gear and puts it in the address", async () => {
+    withTabs();
+    renderControls({ withAddress: true });
+    await waitForSessionMeta();
+
+    fireEvent.click(screen.getByRole("button", { name: "Chat settings" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
+    expect(within(dialog).getByRole("tabpanel", { name: "Alpha" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Address").textContent).toBe("/chat/agent/researcher/thread-1?settings=alpha");
+  });
+
+  it("opens the modal from an item of the actions menu, which closes, and gives focus back to the dots", async () => {
+    withTabs();
+    renderControls();
+    await waitForSessionMeta();
+    await openActions();
+
+    const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items).toContain("Chat settings…");
+    // After the moves and before the chat-wide switches.
+    expect(items.indexOf("Chat settings…")).toBeGreaterThan(items.indexOf("Move to project…"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Chat settings…" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Chat actions" })).toHaveFocus());
+  });
+
+  it("links to the modal from the information panel, as a real link to the chat's own address", async () => {
+    withTabs();
+    renderControls({ withAddress: true });
+    await waitForSessionMeta();
+    const info = screen.getByRole("button", { name: "Chat information" });
+    fireEvent.click(info);
+    await screen.findByRole("heading", { name: "Roadmap review" });
+
+    const link = screen.getByRole("link", { name: "Chat settings" });
+    expect(link).toHaveAttribute("href", "/chat/agent/researcher/thread-1?settings=alpha");
+    fireEvent.click(link);
+
+    const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
+    expect(within(dialog).getByRole("tabpanel", { name: "Alpha" })).toBeInTheDocument();
+    // The panel closed behind the modal.
+    expect(screen.queryByRole("heading", { name: "Roadmap review" })).not.toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(info).toHaveFocus());
+    expect(screen.getByLabelText("Address").textContent).toBe("/chat/agent/researcher/thread-1");
+  });
+
+  it("keeps the rest of the chat's query in the link", async () => {
+    withTabs();
+    renderControls({ entry: "/chat/agent/researcher/thread-1?presentation=compact" });
+    await waitForSessionMeta();
+    fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
+    await screen.findByRole("heading", { name: "Roadmap review" });
+
+    expect(screen.getByRole("link", { name: "Chat settings" })).toHaveAttribute(
+      "href",
+      "/chat/agent/researcher/thread-1?presentation=compact&settings=alpha",
+    );
+  });
+
+  it("opens on the tab an address names", async () => {
+    withTabs();
+    renderControls({ entry: "/chat/agent/researcher/thread-1?settings=beta" });
+
+    const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
+    expect(within(dialog).getByRole("tabpanel", { name: "Beta" })).toHaveTextContent("Beta body");
+  });
+
+  it("is on a read-only transcript too: the gear and the panel's link, and no actions menu to carry an item", async () => {
+    withTabs();
+    renderControls({ readOnly: true });
+    await waitForSessionMeta();
+
+    const controls = screen.getByTestId("chat-header-controls");
+    expect(within(controls).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Chat information",
+      "Chat settings",
+    ]);
+    fireEvent.click(within(controls).getByRole("button", { name: "Chat information" }));
+    await screen.findByRole("heading", { name: "Roadmap review" });
+    expect(screen.getByRole("link", { name: "Chat settings" })).toBeInTheDocument();
   });
 });

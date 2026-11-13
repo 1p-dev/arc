@@ -40,6 +40,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { SharePillButton } from "@/components/sharing/SharePillButton";
+import { ChatSettingsButton } from "@/components/chat-settings/ChatSettingsButton";
+import { ChatSettingsLink } from "@/components/chat-settings/ChatSettingsLink";
+import { ChatSettingsMenuItem } from "@/components/chat-settings/ChatSettingsMenuItem";
+import { useChatSettingsRoute } from "@/components/chat-settings/useChatSettingsRoute";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
 import { SEGMENT_ICON_STROKE, ShellTouchReach } from "@/components/shell/corner-segments";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
@@ -163,6 +167,10 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const group = useSessionGroup(sessionKey);
   const meta = useSessionIndexEntry(sessionKey);
   const liveCall = useLiveTelephoneCall(sessionKey);
+  // The "Chat settings" modal is the gear's own; the menu item and the panel's
+  // link below open it through the chat's address. This only says whether any
+  // tab applies, so the panel draws no empty footer.
+  const chatSettingsAvailable = useChatSettingsRoute({ sessionKey, readOnly }).available;
 
   const [infoOpen, setInfoOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -545,21 +553,37 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               </>
             )}
           </dl>
-          {readOnly && onOpenPreview && (
+          {(chatSettingsAvailable || (readOnly && onOpenPreview)) && (
             <div className="border-t border-border p-1">
-              <Button
-                type="button"
-                variant="ghost"
-                className="h-8 w-full justify-start px-3 text-sm font-normal"
-                onClick={openFiles}
-              >
-                <FolderOpen className="mr-2 h-4 w-4" />
-                Files
-              </Button>
+              <ChatSettingsLink
+                sessionKey={sessionKey}
+                readOnly={readOnly}
+                returnFocusTo={infoTriggerRef}
+                onNavigate={() => setInfoOpen(false)}
+              />
+              {readOnly && onOpenPreview && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-8 w-full justify-start px-3 text-sm font-normal"
+                  onClick={openFiles}
+                >
+                  <FolderOpen className="mr-2 h-4 w-4" />
+                  Files
+                </Button>
+              )}
             </div>
           )}
         </PopoverContent>
       </Popover>
+
+      <ChatSettingsButton
+        sessionKey={sessionKey}
+        readOnly={readOnly}
+        className={triggerClass}
+        iconStroke={iconStroke}
+        reach={reach}
+      />
 
       {!readOnly && (
         <DropdownMenu
@@ -680,6 +704,16 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               {projectPicker(() => setActionsOpen(false))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          )}
+          {chatSettingsAvailable && (
+            <>
+              <DropdownMenuSeparator />
+              <ChatSettingsMenuItem
+                sessionKey={sessionKey}
+                readOnly={readOnly}
+                returnFocusTo={actionsTriggerRef}
+              />
+            </>
           )}
           {hasSubagentChats && (
             <>
