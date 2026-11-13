@@ -201,6 +201,20 @@ describe("FoldSourcesPanel", () => {
     expect(JSON.stringify(state.gateway.request.mock.calls)).not.toContain("secret-value");
   });
 
+  it("draws both Kind radios as circles, the one not chosen as well as the one chosen", async () => {
+    // The unchosen Fold Space radio was a rounded square beside the chosen, round Fold server one (roll 33).
+    renderPanel();
+    await screen.findByText("No standalone Fold sources");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Add Fold Source" })[0]!);
+    const editor = screen.getByRole("dialog");
+    const server = within(editor).getByRole("radio", { name: "Fold server" });
+    const space = within(editor).getByRole("radio", { name: "Fold Space" });
+    expect(server).toBeChecked();
+    expect(space).not.toBeChecked();
+    for (const radio of [server, space]) expect(radio).toHaveClass("rounded-full", "[corner-shape:round]");
+  });
+
   it("connects a Fold Space by its query address, space id and a token it will not save without", async () => {
     renderPanel();
     await screen.findByText("No standalone Fold sources");
