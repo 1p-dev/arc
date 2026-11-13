@@ -70,6 +70,7 @@ import {
 } from "../chat-trash-permanent-delete.js";
 import { captureChatTrashProof, verifyCapturedChatTrashGenerationsAbsent } from "../chat-trash-proof.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
+import { ADMIN_SCOPE } from "../method-scopes.js";
 import { isControlUiClientId } from "../protocol/client-info.js";
 import {
   ErrorCodes,
@@ -1342,6 +1343,13 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // caller, never from a parameter.
     const callerIdentity = resolveCallerIdentity(client);
     const startedBy = callerIdentity.kind === "api-key" ? mcpHarnessPeerId(callerIdentity.caller.keyId) : undefined;
+    const label = typeof p.label === "string" ? p.label.trim() : undefined;
+    const model = typeof p.model === "string" ? p.model.trim() : undefined;
+    // A chat that exists is renamed or moved to another model by
+    // sessions.patch, at its scope; this method names and places only the chat
+    // it makes. `sessions.patch`'s scope lets a caller do either here too.
+    const holdsPatchScope = (Array.isArray(client?.connect?.scopes) ? client.connect.scopes : []).includes(ADMIN_SCOPE);
+    const patchOnlyFields = [...(label !== undefined ? ["label"] : []), ...(model !== undefined ? ["model"] : [])];
     // Bounded, not whole-map (#735). The patch applier's only whole-map need was
     // the label-uniqueness scan, and it answers that from `idx_sessions_label`
     // when it is told which store it is patching.
@@ -1352,6 +1360,16 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       mutate: async (store) => {
         if (p.failIfExists === true && store[target.canonicalKey]) {
           return { ok: false as const, error: sessionExistsRefusal(target.canonicalKey) };
+        }
+        if (store[target.canonicalKey] && patchOnlyFields.length > 0 && !holdsPatchScope) {
+          return {
+            ok: false as const,
+            error: errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              `${patchOnlyFields.join(" and ")} ${patchOnlyFields.length === 1 ? "is" : "are"} only for a new session: ` +
+                `${target.canonicalKey} already exists. Change ${patchOnlyFields.length === 1 ? "it" : "them"} with sessions.patch.`,
+            ),
+          };
         }
         // A chat's parent is named when the chat is made. Naming one for a
         // chat that exists would place it under another lead at this
@@ -1378,8 +1396,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           storeKey: target.canonicalKey,
           patch: {
             key: target.canonicalKey,
-            label: typeof p.label === "string" ? p.label.trim() : undefined,
-            model: typeof p.model === "string" ? p.model.trim() : undefined,
+            label,
+            model,
           },
           ...(canonicalParentSessionKey ? { parentSessionKey: canonicalParentSessionKey } : {}),
           loadGatewayModelCatalog: context.loadGatewayModelCatalog,
