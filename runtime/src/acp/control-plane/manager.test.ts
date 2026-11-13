@@ -1402,6 +1402,105 @@ describe("AcpSessionManager", () => {
     );
   });
 
+  it("cancels a running turn when a new prompt arrives, and runs the new prompt next in the same session", async () => {
+    // Operator, 2026-11-13: a message to a running harness turn, from the
+    // operator, a teammate or a manager, cancels that turn and is sent at once.
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:claude:acp:session-1",
+      storeSessionKey: "agent:claude:acp:session-1",
+      acp: readySessionMeta({ agent: "claude" }),
+    });
+    const turnOrder: string[] = [];
+    let firstEntered = false;
+    runtimeState.runTurn.mockImplementation(async function* (input: { text?: string; signal?: AbortSignal }) {
+      turnOrder.push(input.text ?? "");
+      if (input.text === "long task") {
+        firstEntered = true;
+        await new Promise<void>((resolve) => {
+          if (input.signal?.aborted) {
+            resolve();
+            return;
+          }
+          input.signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        yield { type: "done" as const, stopReason: "cancelled" };
+        return;
+      }
+      yield { type: "done" as const, stopReason: "end_turn" };
+    });
+
+    const manager = new AcpSessionManager();
+    const first = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:claude:acp:session-1",
+      text: "long task",
+      mode: "prompt",
+      requestId: "run-1",
+    });
+    await vi.waitFor(() => expect(firstEntered).toBe(true));
+    const second = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:claude:acp:session-1",
+      text: "change of plan",
+      mode: "prompt",
+      requestId: "run-2",
+    });
+    await Promise.all([first, second]);
+
+    expect(runtimeState.cancel).toHaveBeenCalledTimes(1);
+    expect(runtimeState.cancel).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "superseded by a new message" }),
+    );
+    expect(turnOrder).toEqual(["long task", "change of plan"]);
+    // The cancelled turn ends as a cancelled turn, not a failed one.
+    expect(extractStatesFromUpserts()).not.toContain("error");
+  });
+
+  it("does not cancel a running turn for a steer", async () => {
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+    });
+    let firstEntered = false;
+    let releaseFirst: () => void = () => {};
+    runtimeState.runTurn.mockImplementation(async function* (input: { text?: string }) {
+      if (input.text === "long task") {
+        firstEntered = true;
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      yield { type: "done" as const };
+    });
+
+    const manager = new AcpSessionManager();
+    const first = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "long task",
+      mode: "prompt",
+      requestId: "run-1",
+    });
+    await vi.waitFor(() => expect(firstEntered).toBe(true));
+    const steer = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "also check the tests",
+      mode: "steer",
+      requestId: "run-2",
+    });
+    await sleep(10);
+    expect(runtimeState.cancel).not.toHaveBeenCalled();
+    releaseFirst();
+    await Promise.all([first, steer]);
+    expect(runtimeState.cancel).not.toHaveBeenCalled();
+  });
+
   it("preempts an active turn on cancel and returns to idle state", async () => {
     const runtimeState = createRuntime();
     hoisted.requireAcpRuntimeBackendMock.mockReturnValue({

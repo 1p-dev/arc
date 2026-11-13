@@ -767,6 +767,9 @@ export class AcpSessionManager {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP session key is required.");
     }
     await this.evictIdleRuntimeHandles({ cfg: input.cfg });
+    if (input.mode === "prompt") {
+      await this.cancelTurnForNewPrompt(sessionKey);
+    }
     await this.withSessionActor(
       sessionKey,
       async () => {
@@ -1138,6 +1141,40 @@ export class AcpSessionManager {
         `acp-manager: timed-out turn ${params.label} cleanup exceeded ${ACP_TURN_TIMEOUT_CLEANUP_GRACE_MS}ms for ${params.sessionKey}`,
       );
       return false;
+    }
+  }
+
+  /**
+   * Cancel and send: a new prompt to a session whose turn is running cancels
+   * that turn, and the new prompt runs as the next turn at once, in the same
+   * harness session, so the harness keeps its context. Whoever sends it (the
+   * operator typing in the chat, a teammate or a manager) gets it the same way,
+   * and so does every harness, since every one runs its turns here (operator,
+   * 2026-11-13: "the teammate questions from the manager and all of ours
+   * should just cancel and send then ... automatically ... this should apply
+   * to all harnesses"). The cancelled turn ends as a cancelled turn (its
+   * caller sees the harness's stop, not a failure), and the new prompt waits
+   * for it on the session's actor queue, as any next turn does. A steer is not
+   * a new prompt and cancels nothing.
+   */
+  private async cancelTurnForNewPrompt(sessionKey: string): Promise<void> {
+    const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
+    if (!activeTurn || activeTurn.abortController.signal.aborted) {
+      return;
+    }
+    logVerbose(`acp-manager: a new prompt cancels the running turn: session=${sessionKey}`);
+    activeTurn.abortController.abort(makeAbortReason("superseded"));
+    if (!activeTurn.cancelPromise) {
+      activeTurn.cancelPromise = activeTurn.runtime.cancel({
+        handle: activeTurn.handle,
+        reason: "superseded by a new message",
+      });
+    }
+    try {
+      await activeTurn.cancelPromise;
+    } catch (error) {
+      // The turn still ends on its abort; the new prompt runs after it either way.
+      logVerbose(`acp-manager: cancel for a new prompt failed: session=${sessionKey} error=${String(error)}`);
     }
   }
 
