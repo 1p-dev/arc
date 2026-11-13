@@ -8,12 +8,14 @@
  *   its members, the member sheet and the agent pickers in it) at `/manage/teams/research`.
  * - `team=platform`: the team page of Platform, sixteen members six levels deep under Morgan, its manager: a chart
  *   wider and taller than its panel, which `ui/e2e/team-chart-pan.spec.ts` pans. Its agents join the roster only then.
+ * - `team=<id>`: the team page of another team, such as `writers`, which has no members and so no manager.
  * - `project=<id>`: the project the browser had selected (`project-garden` is the shell fixtures' Garden, which has
  *   no teams, so the list shows its empty state). Without it, the Default Project.
  *
  * The gateway is the shell galleries' stand-in (`createShellGateway`, which answers the projects, the site's settings
- * and the rest), with the agents, the teams and `project.link` answered here. Two teams, Research (led by Lead) and
- * Writers, both in the Default Project; `project.link` puts a team in another project, and the reads follow. The
+ * and the rest), with the agents, the teams and `project.link` answered here. Two teams, Research (led by Lead, with
+ * a description in markdown: the notes agents read) and Writers, both in the Default Project; `project.link` puts a
+ * team in another project, and the reads follow. The
  * agents that may join are named on their contact cards, as a live instance's are, so a name need not hold the id:
  * `general` is called Atlas. Each has a model, which is the line its picker row shows under the name. Under the page,
  * `[data-gallery-scope]` says which project is selected ("all" for All projects), for a test to read.
@@ -39,7 +41,7 @@ import { createShellGateway } from "./gallery-shell-gateway";
 
 const params = new URLSearchParams(window.location.search);
 const PLATFORM = params.get("team") === "platform";
-const INITIAL_ENTRY = params.get("page") === "teams" ? "/manage/teams" : `/manage/teams/${PLATFORM ? "platform" : "research"}`;
+const INITIAL_ENTRY = params.get("page") === "teams" ? "/manage/teams" : `/manage/teams/${params.get("team") ?? "research"}`;
 const seededProject = params.get("project");
 if (seededProject) {
   try {
@@ -62,12 +64,13 @@ function team(
   name: string,
   summary: string,
   members: Array<{ agentId: string; role: string; title: string; reportsTo?: string }>,
+  description = "",
 ) {
   return {
     id,
     name,
     summary,
-    description: "",
+    description,
     createdAt: "2026-11-12T09:00:00.000Z",
     updatedAt: "2026-11-12T09:00:00.000Z",
     members: members.map((m, position) => ({ ...m, summary: "", description: "", reportsTo: m.reportsTo ?? null, position })),
@@ -76,7 +79,13 @@ function team(
 }
 
 const TEAMS = [
-  team("research", "Research", "Finds things out", [{ agentId: "lead", role: "manager", title: "Lead" }]),
+  team(
+    "research",
+    "Research",
+    "Finds things out",
+    [{ agentId: "lead", role: "manager", title: "Lead" }],
+    "## The work it takes on\n\n- Briefs that need sources found and read\n- **Fact checks** before anything is published\n\nLead places each brief; ask Lead first.",
+  ),
   team("writers", "Writers", "Drafts and edits", []),
 ];
 
