@@ -20,8 +20,8 @@ import {
   type HelperKind,
   type HelperStep,
 } from "../agents/routing/helper-model.js";
-import { fenceExternalLines } from "../security/external-content.js";
 import type { JudgementQuestions, JudgementResult } from "../canon/judgement-contract.js";
+import { fenceExternalLines } from "../security/external-content.js";
 import type { Candidate, CandidateKind } from "./context-search-candidates.js";
 
 // ---------------------------------------------------------------------------
