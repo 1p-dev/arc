@@ -1,9 +1,11 @@
 import { useNavigate } from "react-router-dom";
+import { acpHarnessDisplayName, acpHarnessIdFromSessionKey } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
 import type { AgentEntry } from "@/monitors/agents";
+import { HarnessBadge } from "./row-parts";
 
 /**
  * The team of the selected chat, slid open in place under a row.
@@ -83,6 +85,8 @@ function TeamRow({
   const name = teamRowTitle(row);
   // The opener is one line: the label takes the room a description would.
   const description = opener ? undefined : row.description?.trim() || undefined;
+  // A coding-harness chat is named by its harness, as on its list row.
+  const harnessId = acpHarnessIdFromSessionKey(row.key);
   return (
     <button
       type="button"
@@ -158,6 +162,7 @@ function TeamRow({
           </span>
         ) : null}
       </span>
+      {harnessId ? <HarnessBadge name={acpHarnessDisplayName(harnessId)} active={current} /> : null}
     </button>
   );
 }

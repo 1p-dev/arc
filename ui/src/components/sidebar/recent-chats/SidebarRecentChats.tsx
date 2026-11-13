@@ -46,6 +46,7 @@ import { SIDEBAR_GROUP_HEADER, SIDEBAR_GROUP_HEADING, SIDEBAR_GROUP_TOGGLE } fro
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import { SidebarScopeRow } from "./SidebarScopeRow";
 import { SidebarAgentPicker } from "./SidebarAgentPicker";
+import { nestedHarnessKeys, withoutNestedHarnessRows } from "./nested-harness";
 import { SidebarTeamRows } from "./SidebarTeamRows";
 import { togglesLeadHelpers, useLeadHelperCollapse } from "./lead-helper-collapse";
 import { useSessionTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
@@ -448,10 +449,22 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     prefetching: loading,
     prefetchFolders: folderPrefetchFolders,
   });
-  const sessions = useMemo(() => {
+  const mergedSessions = useMemo(() => {
     if (!projectOrganisation) return recentSessions;
     return mergeUniqueSidebarSessions(recentSessions, folderSessions);
   }, [folderSessions, projectOrganisation, recentSessions]);
+  // A harness chat an open team draws under its starter is listed there only
+  // (nested-harness.ts); under the Helpers filter the flat list is the point.
+  const listsChats = chatFilter.chats === "lead" || chatFilter.chats === "all";
+  const sessions = useMemo(
+    () => listsChats
+      ? withoutNestedHarnessRows(
+        mergedSessions,
+        nestedHarnessKeys([activeTeam, activeRootTeam, activeLeadTeam]),
+      )
+      : mergedSessions,
+    [activeLeadTeam, activeRootTeam, activeTeam, listsChats, mergedSessions],
+  );
   const folderStats = useMemo(
     () => projectOrganisation
       ? aggregateFolderStats(folders.folders, directFolderStats)
