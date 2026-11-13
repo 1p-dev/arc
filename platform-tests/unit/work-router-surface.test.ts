@@ -215,8 +215,11 @@ describe("work router surface", () => {
     // in vault-router ties it with connect-credentials-router on "save my key".
     const vault = skill("skills/vault-router");
     expect(descriptionOf(vault)).toContain("finding, using, granting, replacing or deleting");
-    expect(descriptionOf(vault)).toContain("A new credential to keep, or an account to connect, is `connect-credentials-router`.");
-    expect(`${descriptionOf(vault)} ${tagsOf(vault)}`).not.toMatch(/\b(stor|sav)(e|es|ed|ing)\b/i);
+    expect(descriptionOf(vault)).toContain("A credential not yet in the Vault goes to `connect-credentials-router`.");
+    expect(`${descriptionOf(vault)} ${tagsOf(vault)}`).not.toMatch(/\b(stor|sav)(e|es|ed|ing)\b|\bkeep\b/i);
+    // Its own verbs are tags, so "use my saved API key" still finds it first.
+    expect(tagsOf(vault)).toContain("use, replace, revoke");
+    expect(tagsOf(skill("skills/connect-credentials-router"))).toContain("keep");
 
     // Under the job rule nobody asks an operator who has said they are away.
     const coding = skill("skills/coding-router");

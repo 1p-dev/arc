@@ -2,7 +2,7 @@
 name: connect-credentials-router
 description: "Router for connecting an account or service and storing a credential: connect Gmail or an email inbox, WhatsApp, a cloud drive, the Google Sheets, Docs or Calendar APIs, X or Twitter, an MCP server, 1Password, or any other named business service (Notion and the like) through the connections catalogue; save an API key, secret, token or password in the Vault. Names the skill for each; a model-provider or TypeSafe key goes through models-providers so the vault stores and binds it."
 tier: core
-tags: [credentials, connect, secret, api-key, vault, auth, account, oauth, routing, map, password, token, hook-up, authenticate, link]
+tags: [credentials, connect, secret, api-key, vault, auth, account, oauth, routing, map, password, token, hook-up, authenticate, link, keep]
 metadata:
   player-one:
     emoji: "🔑"
