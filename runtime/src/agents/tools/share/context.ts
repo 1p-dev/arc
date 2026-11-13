@@ -23,6 +23,7 @@ import { listShareRoster } from "../../../sharing/store-roster.js";
 import type { ShareRecord, ShareRosterMember } from "../../../sharing/store-rows.js";
 import { listSharesForSession } from "../../../sharing/store.js";
 import { SHARE_INPUT_CHANNEL } from "../../../sharing/types.js";
+import { readRunTurnOrigin } from "../../turn-origin.js";
 import type { OperatorDeviceTurn } from "../policy/operator-devices.js";
 
 export type ShareToolContext = {
@@ -137,7 +138,12 @@ export function chainForSend(
   ctx: ShareToolContext,
   sessionKey: string,
 ): { ok: true; chain: { id: string; hop: number } } | { ok: false; hop: number } {
-  const prompted = promptedByOfRun(ctx.runId) !== null || ctx.operatorDeviceTurn?.senderIsOwner === false;
+  // Somebody outside this instance's own doors started the turn: a contact,
+  // another instance, or a turn with no origin to name (`sessions/message-origin.ts`).
+  const origin = (ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? ctx.runId))
+    .origin;
+  const fromOutside = origin === undefined || origin === "contact" || origin === "remote";
+  const prompted = promptedByOfRun(ctx.runId) !== null || fromOutside;
   if (!prompted) {
     return { ok: true, chain: { id: randomUUID(), hop: 0 } };
   }

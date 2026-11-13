@@ -92,6 +92,13 @@ function lineagePatch(): Record<string, unknown> | undefined {
   return (call?.[0] as { params?: Record<string, unknown> } | undefined)?.params;
 }
 
+function firstTask(): Record<string, unknown> | undefined {
+  const call = hoisted.callGatewayMock.mock.calls.find(
+    ([request]) => (request as { method?: string }).method === "agent",
+  );
+  return (call?.[0] as { params?: Record<string, unknown> } | undefined)?.params;
+}
+
 async function spawnFrom(operatorDeviceTurn: Record<string, unknown> | undefined) {
   const { spawnSubagentDirect } = await import("./subagent-spawn.js");
   return spawnSubagentDirect({ task: "look at the PC", agentId: "main" }, {
@@ -103,12 +110,13 @@ async function spawnFrom(operatorDeviceTurn: Record<string, unknown> | undefined
 }
 
 /**
- * A helper started by a turn that may not reach the operator's paired devices
- * inherits that for good: the spawn stamps the child's session on the same
- * patch that records its parentage (`agents/tools/policy/operator-devices.ts`).
+ * A helper keeps the origin of the turn that started it (`sessions/message-origin.ts`):
+ * the spawn records it on the same patch that records its parentage, and the
+ * helper's first task carries it, so a contact's turn reaches nothing through
+ * a helper that it could not reach itself.
  */
-describe("spawnSubagentDirect and the operator's paired devices", () => {
-  beforeEach(() => {
+describe("spawnSubagentDirect and the origin of the turn that spawns", () => {
+  beforeEach(async () => {
     vi.resetModules();
     hoisted.callGatewayMock.mockClear();
     hoisted.loadConfigMock.mockReset();
@@ -120,16 +128,33 @@ describe("spawnSubagentDirect and the operator's paired devices", () => {
     installAcceptedSubagentGatewayMock(hoisted.callGatewayMock);
   });
 
-  it("stamps a helper a channel stranger's turn starts", async () => {
-    const result = await spawnFrom({ sessionKey: "agent:main:main", messageChannel: "whatsapp", senderIsOwner: false });
+  it("starts a helper a contact's turn spawns outside: its row and its first task carry the contact's origin", async () => {
+    const result = await spawnFrom({ sessionKey: "agent:main:main", origin: { origin: "contact", passedOn: false } });
     expect(result.status, JSON.stringify(result)).toBe("accepted");
-    expect(lineagePatch()).toMatchObject({ spawnedBy: "agent:main:main", operatorDeviceDenial: "channel-stranger" });
+    expect(lineagePatch()).toMatchObject({ spawnedBy: "agent:main:main", messageOrigin: "contact" });
+    expect(firstTask()?.inputProvenance).toMatchObject({ kind: "inter_session", origin: "contact" });
   });
 
-  it("leaves a helper the operator's own turn starts unstamped", async () => {
-    const result = await spawnFrom({ sessionKey: "agent:main:main", messageChannel: "whatsapp", senderIsOwner: true });
+  it("reads the origin the spawning run holds", async () => {
+    const { holdRunTurnOrigin } = await import("./turn-origin.js");
+    holdRunTurnOrigin("run-spawning", { origin: "remote", passedOn: true });
+    const result = await spawnFrom({ sessionKey: "agent:main:main", runId: "run-spawning" });
     expect(result.status, JSON.stringify(result)).toBe("accepted");
-    expect(lineagePatch()).toMatchObject({ spawnedBy: "agent:main:main" });
-    expect(lineagePatch()).not.toHaveProperty("operatorDeviceDenial");
+    expect(lineagePatch()).toMatchObject({ messageOrigin: "remote" });
+    expect(firstTask()?.inputProvenance).toMatchObject({ origin: "remote" });
+  });
+
+  it("starts a helper the operator's own turn spawns inside", async () => {
+    const result = await spawnFrom({ sessionKey: "agent:main:main", origin: { origin: "operator", passedOn: false } });
+    expect(result.status, JSON.stringify(result)).toBe("accepted");
+    expect(lineagePatch()).toMatchObject({ spawnedBy: "agent:main:main", messageOrigin: "operator" });
+    expect(firstTask()?.inputProvenance).toMatchObject({ origin: "operator" });
+  });
+
+  it("starts a helper a turn with no origin spawns outside, and its first task unstamped", async () => {
+    const result = await spawnFrom({ sessionKey: "agent:main:main", runId: "run-nobody-holds" });
+    expect(result.status, JSON.stringify(result)).toBe("accepted");
+    expect(lineagePatch()).toMatchObject({ messageOrigin: "contact" });
+    expect(firstTask()?.inputProvenance).not.toHaveProperty("origin");
   });
 });

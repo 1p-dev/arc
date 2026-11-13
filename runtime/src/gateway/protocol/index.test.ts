@@ -193,7 +193,21 @@ describe("validateAgentParams", () => {
   // A send from a turn that may not reach the operator's paired devices marks
   // its chain, and every waking delivery carries the chain; undeclared, the
   // delivery was accepted by the tool and refused at dispatch.
-  it("accepts the device mark a waking delivery's chain carries, and nothing beside it", () => {
+  it("accepts the origin a message's provenance carries, and no other value", () => {
+    const message = (origin: unknown) => ({
+      message: "Hello",
+      sessionKey: "agent:general:subagent:a2a-test",
+      idempotencyKey: "delivery-1",
+      inputProvenance: { kind: "inter_session", sourceTool: "teammate", origin },
+    });
+    for (const origin of ["operator", "contact", "hook", "cron", "api", "remote"]) {
+      expect(validateAgentParams(message(origin)), origin).toBe(true);
+    }
+    expect(validateAgentParams(message("hosted-chat"))).toBe(false);
+    expect(validateAgentParams(message(""))).toBe(false);
+  });
+
+  it("accepts the device mark an older build put on a queued delivery's chain, and nothing beside it", () => {
     const delivery = (chain: Record<string, unknown>) => ({
       message: "Hello",
       sessionKey: "agent:general:subagent:a2a-test",

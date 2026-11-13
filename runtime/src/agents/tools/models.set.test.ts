@@ -83,7 +83,7 @@ function run(sessionKey: string, params: Record<string, unknown>): Promise<ToolR
   return (
     createModelsTool({
       sessionKey,
-      operatorDeviceTurn: { sessionKey, agentId, senderIsOwner: true },
+      operatorDeviceTurn: { sessionKey, agentId, origin: { origin: "operator", passedOn: false } },
     }).execute as (id: string, params: Record<string, unknown>) => Promise<ToolResult>
   )("call", { action: "set", ...params });
 }
@@ -209,7 +209,7 @@ describe("permission_request and a model default", () => {
     const tool = createPermissionRequestTool({
       agentId: "helper",
       sessionKey: HELPER,
-      operatorDeviceTurn: { sessionKey: HELPER, agentId: "helper", senderIsOwner: true },
+      operatorDeviceTurn: { sessionKey: HELPER, agentId: "helper", origin: { origin: "operator", passedOn: false } },
     });
     const result = (await tool.execute("call", {
       kind: "model-default",

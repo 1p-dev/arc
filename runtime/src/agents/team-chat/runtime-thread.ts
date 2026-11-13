@@ -11,6 +11,7 @@ import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { findArcTeamLeadInTree, recordArcTeamLed, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { decideArcStartTeam, readArcTeamPlace, type ArcTeamEntryReader } from "../../sessions/arc-team.js";
+import { originToRecord, originStamp, type MessageOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
@@ -20,7 +21,6 @@ import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
-import { isOperatorDeviceDenial } from "../tools/policy/operator-device-denials.js";
 import type { claimLabelFromHolder, LabelTakeoverPlan, planLabelTakeover } from "./label-takeover.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
@@ -354,11 +354,8 @@ function buildRunContext(record: TeamChatRecord): TeamChatRunContext {
 async function createTeamChatSession(params: {
   oriented: OrientedThread;
   deps: TeamChatRuntimeDeps;
-  /**
-   * The mark on the chain that starts this chat, when a turn that may not reach
-   * the operator's paired devices started it: the chat keeps it for good.
-   */
-  deviceDenial?: string;
+  /** Where the turn that starts this chat came from: the chat keeps it for good. */
+  origin: MessageOrigin;
   /** The model and effort `action=start` named for this new session, already checked. */
   pin?: TeamChatSessionPin;
   /** Its own compaction settings, already checked; written as the agent's with its parentage. */
@@ -480,13 +477,10 @@ async function createTeamChatSession(params: {
       params: {
         key: params.oriented.recipientSessionKey,
         spawnedBy: parentKey,
-        // Stamped with its parentage, so every later turn of the new chat is
-        // refused the operator's devices, not only the one this message wakes.
-        ...(params.deviceDenial
-          ? {
-              operatorDeviceDenial: isOperatorDeviceDenial(params.deviceDenial) ? params.deviceDenial : "passed-on",
-            }
-          : {}),
+        // Where the turn that starts it came from, with its parentage, so every
+        // later turn of the new chat is judged by it, not only the one this
+        // message wakes.
+        messageOrigin: params.origin,
         // The starter's model and effort, written as a session pin on the
         // same call that records the parentage -- the SAME field and the same
         // handler the dashboard picker writes (`gateway/sessions-patch.ts`),
@@ -649,6 +643,8 @@ export async function startTeamChatExchange(params: {
   options: AgentChatRuntimeOptions;
   deps: TeamChatRuntimeDeps;
   chain: TeamChatCausalChain;
+  /** Where the sending turn came from: the message carries it, and a session it starts keeps it. */
+  senderOrigin: TurnOrigin;
   replyTo?: string[];
   idempotencyKey?: string;
   jobId?: string;
@@ -706,6 +702,7 @@ export async function startTeamChatExchange(params: {
       sourceSessionKey: oriented.senderSessionKey,
       sourceChannel: params.options.agentChannel,
       sourceTool: "teammate",
+      ...originStamp(params.senderOrigin.origin),
     };
 
     try {
@@ -718,7 +715,7 @@ export async function startTeamChatExchange(params: {
             identity: params.identity,
             handOver: params.handOver,
             cfg: params.context.cfg,
-            deviceDenial: params.chain.deviceDenial,
+            origin: originToRecord(params.senderOrigin),
             reach: resolveSubagentReach({
               sessionKey: oriented.senderSessionKey,
               sandboxed: params.options.sandboxed,
@@ -796,6 +793,8 @@ export async function queueTeamChatPost(params: {
   context: AgentChatToolContext;
   postId?: string;
   chain?: TeamChatCausalChain;
+  /** Where the sending turn came from: the queued message carries it. */
+  senderOrigin?: TurnOrigin;
   jobId?: string;
   taskId?: string;
 }): Promise<
@@ -891,6 +890,7 @@ export async function queueTeamChatPost(params: {
             kind: "inter_session",
             sourceSessionKey: oriented.senderSessionKey,
             sourceTool: "teammate",
+            ...originStamp(params.senderOrigin?.origin),
           },
         },
       });

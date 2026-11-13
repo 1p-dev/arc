@@ -1,5 +1,4 @@
-import { getAgentRunContext } from "../../infra/agent-events.js";
-import { isTurnFromInside, readTurnProvenance } from "../pins/turn-from-inside.js";
+import { isTurnFromInside } from "../pins/turn-from-inside.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import { resolveSubagentReach } from "../subagent-reach.js";
 
@@ -11,11 +10,13 @@ import { resolveSubagentReach } from "../subagent-reach.js";
  *   instance opened, and a tool built without its run's facts (the HTTP
  *   `/tools/invoke` route), which cannot show it is none of those
  *   (`agents/subagent-reach.ts`).
- * - `outside`: a turn from outside this installation: a channel contact, a
- *   hook or cron run, or an app on the HTTP API (`pins/turn-from-inside.ts`).
+ * - `outside`: a turn whose origin is not the operator's
+ *   (`pins/turn-from-inside.ts`): one a channel contact, a hook, a scheduled
+ *   job, an app on the API or another instance started, through however many
+ *   sessions, and one that carries no origin.
  *
- * Undefined when the turn may: the operator, a timer, a notice, a flow or a
- * teammate's message.
+ * Undefined when the turn may: the operator's, and work the operator's turns
+ * passed on.
  */
 export type InsideTurnRefusal = "reach" | "outside";
 
@@ -32,8 +33,7 @@ export function readInsideTurnRefusal(caller: InsideTurnCaller): InsideTurnRefus
   if (resolveSubagentReach({ sessionKey, sandboxed, runId, senderIsOwner }) !== "descendants") {
     return "reach";
   }
-  const run = runId ? getAgentRunContext(runId) : undefined;
-  if (!isTurnFromInside({ ...caller, provenance: run ? readTurnProvenance(run) : undefined })) {
+  if (!isTurnFromInside(runId)) {
     return "outside";
   }
   return undefined;

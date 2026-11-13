@@ -436,10 +436,8 @@ export function createPlayerOneCodingTools(options?: {
     sessionKey: options?.sessionKey,
     agentId,
     spawnedBy: options?.spawnedBy,
-    senderIsOwner: options?.senderIsOwner,
-    messageChannel: options?.messageProvider,
+    runId: options?.runId,
     telephonyTurn: options?.telephonyTurn,
-    teamChatChain: options?.teamChatChain,
   };
   const execTool = createExecTool({
     ...execDefaults,

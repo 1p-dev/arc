@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type InputProvenance, runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
+import { noticeOriginForSession } from "../../sessions/session-origin.js";
 import { terminationStateFromStops, type TerminationState } from "../model/termination-state.js";
 import {
   queueJobCancellationTurn,
@@ -303,7 +304,11 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
         deliver: false,
         idempotencyKey: `job-cancel:${jobId}:${worker.workerSessionKey}:${Date.now()}`,
         message: `[[oc:job-cancelled]]\n${stopText}`,
-        inputProvenance: runtimeNoticeInputProvenance("job_cancel"),
+        inputProvenance: runtimeNoticeInputProvenance(
+          "job_cancel",
+          undefined,
+          noticeOriginForSession(worker.workerSessionKey),
+        ),
       });
       stopMessages.push({ workerSessionKey: worker.workerSessionKey, runId: result.runId });
     } catch (err) {

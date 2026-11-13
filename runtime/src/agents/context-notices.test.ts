@@ -10,6 +10,7 @@ import {
   turnMayPin,
   type ContextNoticeActions,
 } from "./context-notices.js";
+import { holdRunTurnOrigin } from "./turn-origin.js";
 
 // The notices at 60/80/90% (private-repo/1p/plans/compaction/sections/
 // 03-the-warning.md#context-notices, operator 2026-11-10), and how they sit
@@ -194,14 +195,16 @@ Compaction is due: it starts in about 18,000 more.`);
       expect(saveOnly).not.toContain(absent);
     }
 
-    // `pins` acts on a turn from inside: a teammate, the system, the operator.
-    expect(turnMayPin({ inputProvenance: { kind: "inter_session" } })).toBe(true);
-    expect(turnMayPin({ inputProvenance: { kind: "internal_system" } })).toBe(true);
-    // A timer's turn starts with a system entry and records no provenance.
-    expect(turnMayPin({ inputSystemEntry: { type: "timer" } })).toBe(true);
-    expect(turnMayPin({ senderIsOwner: true, ownerAuthoritySource: "connection" })).toBe(true);
-    expect(turnMayPin({ senderIsOwner: false })).toBe(false);
-    expect(turnMayPin({ senderIsOwner: true, ownerAuthoritySource: "none" })).toBe(false);
+    // `pins` acts on a turn whose origin the run holds as the operator's
+    // (`agents/turn-origin.ts`), and on no other.
+    const releaseOperator = holdRunTurnOrigin("run-operator", { origin: "operator", passedOn: true });
+    const releaseContact = holdRunTurnOrigin("run-contact", { origin: "contact", passedOn: true });
+    expect(turnMayPin({ runId: "run-operator" })).toBe(true);
+    expect(turnMayPin({ runId: "run-contact" })).toBe(false);
+    expect(turnMayPin({ runId: "run-nobody-holds" })).toBe(false);
+    expect(turnMayPin({})).toBe(false);
+    releaseOperator();
+    releaseContact();
   });
 
   it("marks follow the point where compaction starts, so an early trigger or a context cap keeps the ladder", () => {

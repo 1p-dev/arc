@@ -446,12 +446,11 @@ describe("loadGatewayPlugins", () => {
     );
   });
 
-  test("hands the spawning turn's device facts to the spawn, so a denied turn's worker is stamped", async () => {
+  test("hands the spawning turn and its origin to the spawn, so a worker an outside turn starts keeps it", async () => {
     const runtime = await createSubagentRuntime(serverPluginsModule);
     const requesterDeviceTurn = {
       sessionKey: "agent:main:whatsapp:group:1",
-      messageChannel: "whatsapp",
-      senderIsOwner: false,
+      origin: { origin: "contact" as const, passedOn: false },
     };
     await runtime.spawn({
       requesterSessionKey: "agent:main:whatsapp:group:1",

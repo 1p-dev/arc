@@ -53,6 +53,7 @@ export const STORED_LAST_TURN_FIELDS = [
   "disableMessageTool",
   "allowGatewaySubagentBinding",
   "inputProvenance",
+  "messageOrigin",
   "teamChat",
   "ownerNumbers",
   "attended",

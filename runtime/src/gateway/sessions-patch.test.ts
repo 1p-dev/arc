@@ -697,32 +697,45 @@ describe("gateway sessions patch", () => {
     expectPatchError(result, "spawnDepth is only supported");
   });
 
-  test("stamps a helper that may not reach the operator's paired devices, for good", async () => {
+  test("records the origin of the turn that started a helper, for good", async () => {
     const key = "agent:main:subagent:child";
-    const entry = expectPatchOk(
-      await runPatch({ storeKey: key, patch: { key, operatorDeviceDenial: "channel-stranger" } }),
-    );
-    expect(entry.operatorDeviceDenial).toBe("channel-stranger");
+    const entry = expectPatchOk(await runPatch({ storeKey: key, patch: { key, messageOrigin: "contact" } }));
+    expect(entry.messageOrigin).toBe("contact");
+    // The same origin again is no change.
+    expectPatchOk(await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, messageOrigin: "contact" } }));
 
     expectPatchError(
-      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, operatorDeviceDenial: null } }),
-      "operatorDeviceDenial cannot be cleared once set",
+      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, messageOrigin: null } }),
+      "messageOrigin cannot be cleared once set",
     );
     expectPatchError(
-      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, operatorDeviceDenial: "hosted-chat" } }),
-      "operatorDeviceDenial cannot be changed once set",
+      await runPatch({ storeKey: key, store: { [key]: entry }, patch: { key, messageOrigin: "operator" } }),
+      "messageOrigin cannot be changed once set",
     );
   });
 
-  test("refuses an operator-device stamp on an ordinary chat, or one naming no known reason", async () => {
+  test("keeps a helper an older build stamped as outside: its origin cannot be set inside", async () => {
+    const key = "agent:main:subagent:child";
+    const legacy = { sessionId: "s-legacy", updatedAt: 1, operatorDeviceDenial: "channel-stranger" } as SessionEntry;
     expectPatchError(
-      await runPatch({ patch: { key: MAIN_SESSION_KEY, operatorDeviceDenial: "hosted-chat" } }),
-      "operatorDeviceDenial is only supported",
+      await runPatch({ storeKey: key, store: { [key]: legacy }, patch: { key, messageOrigin: "operator" } }),
+      "messageOrigin cannot be changed once set",
+    );
+    expectPatchError(
+      await runPatch({ storeKey: key, store: { [key]: legacy }, patch: { key, messageOrigin: null } }),
+      "messageOrigin cannot be cleared once set",
+    );
+  });
+
+  test("refuses an origin on an ordinary chat, or one that names no origin", async () => {
+    expectPatchError(
+      await runPatch({ patch: { key: MAIN_SESSION_KEY, messageOrigin: "contact" } }),
+      "messageOrigin is only supported",
     );
     const key = "agent:main:subagent:child";
     expectPatchError(
-      await runPatch({ storeKey: key, patch: { key, operatorDeviceDenial: "because" } }),
-      "invalid operatorDeviceDenial",
+      await runPatch({ storeKey: key, patch: { key, messageOrigin: "because" as never } }),
+      "invalid messageOrigin",
     );
   });
 

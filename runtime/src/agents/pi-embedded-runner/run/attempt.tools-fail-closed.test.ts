@@ -43,6 +43,13 @@ vi.mock("../../pi-agent-session.runtime.js", () => ({
   createHeadlessAgentSession: (...args: unknown[]) => sessionSeam.createHeadlessAgentSession(...args),
 }));
 
+// No chat here records an origin of its own (`sessions/session-origin.ts`):
+// a turn's origin is its message's.
+vi.mock("../../../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../sessions/session-origin.js")>()),
+  readSessionOrigin: () => undefined,
+}));
+
 async function loadDependencies() {
   const [admission, correlation, returnRoute, openHelpers, visitorIds, contexts, hooks, hookHelpers] =
     await Promise.all([
@@ -108,6 +115,20 @@ async function attemptParams(sessionKey: string, turn: Turn) {
   const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-fail-closed-workspace-"));
   const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-fail-closed-agent-"));
   tempPaths.push(workspaceDir, agentDir);
+  // The origin the run holds from its start, read from these facts as
+  // `runEmbeddedPiAgent` reads them before it runs an attempt (`agents/turn-origin.ts`).
+  const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } = await import("../../turn-origin.js");
+  resetRunTurnOriginsForTest();
+  holdRunTurnOrigin(
+    "run-fail-closed",
+    readTurnOrigin({
+      sessionKey,
+      inputProvenance: turn.inputProvenance,
+      inputSystemEntry: turn.inputSystemEntry,
+      senderIsOwner: turn.senderIsOwner ?? false,
+      ownerAuthoritySource: turn.ownerAuthoritySource,
+    }),
+  );
   return {
     sessionId: "fail-closed",
     sessionKey,
@@ -294,9 +315,17 @@ describe("runEmbeddedAttempt when the decider answers with no tool", () => {
   it("builds a teammate session's turn on the kernel too: it came from inside", async () => {
     expect(
       await toolsBuiltFor("agent:main:main", {
-        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:lead:main" },
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:lead:main", origin: "operator" },
       }),
     ).toEqual([BUNDLE_TOOL]);
+  });
+
+  it("builds a teammate's message that carries no origin with no tool", async () => {
+    expect(
+      await toolsBuiltFor("agent:main:main", {
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:lead:main" },
+      }),
+    ).toEqual([]);
   });
 
   it("builds a timer's turn on the kernel too: a system entry with no provenance is the installation's own", async () => {

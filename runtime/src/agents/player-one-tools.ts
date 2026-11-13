@@ -310,9 +310,7 @@ export function createPlayerOneTools(
   const operatorDeviceTurn: OperatorDeviceTurn = options?.operatorDeviceTurn ?? {
     sessionKey: options?.agentSessionKey,
     agentId: options?.requesterAgentIdOverride,
-    senderIsOwner: options?.senderIsOwner,
-    messageChannel: options?.agentChannel,
-    teamChatChain: options?.teamChatChain,
+    runId: options?.runId,
   };
   // Every action of `nodes` is on one of the operator's paired devices, so a
   // turn that may not reach them is not given the tool at all.

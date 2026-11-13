@@ -7,6 +7,7 @@ import {
   SECRET_PROVIDER_ALIAS_PATTERN,
 } from "../../../secrets/ref-contract.js";
 import { INPUT_PROVENANCE_KIND_VALUES } from "../../../sessions/input-provenance.js";
+import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
 import { SESSION_LABEL_MAX_LENGTH } from "../../../sessions/session-label.js";
 import { TEAM_CHAT_DELIVERY_MODES, TEAM_CHAT_DIRECTIONS } from "../../../sessions/team-chat.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES, type GatewayClientId } from "../client-info.js";
@@ -84,6 +85,9 @@ export const InputProvenanceSchema = Type.Object(
     remoteAuthor: Type.Optional(RemoteAuthorSchema),
     localAuthor: Type.Optional(HostedChatLocalAuthorSchema),
     flow: Type.Optional(FlowInputSourceSchema),
+    // Where the message came from, set once where it entered
+    // (`sessions/message-origin.ts`); a hop copies its sender's.
+    origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
   },
   { additionalProperties: false },
 );
@@ -112,10 +116,10 @@ export const TeamChatRecordSchema = Type.Object(
         {
           id: NonEmptyString,
           hop: Type.Integer({ minimum: 1 }),
-          // The mark a chain keeps once a turn that may not reach the
-          // operator's paired devices sent on it (`team-chat/runtime.ts`,
-          // `nextWakeChain`). Declared for the reason `team` is below: the
-          // durable queue's dispatch is validated against this schema.
+          // Accepted, and no longer read: a mark an older build put on a
+          // chain, which a queued row may still carry when its dispatch is
+          // validated against this schema. Where a message came from now
+          // rides its provenance (`origin`).
           deviceDenial: Type.Optional(NonEmptyString),
         },
         { additionalProperties: false },

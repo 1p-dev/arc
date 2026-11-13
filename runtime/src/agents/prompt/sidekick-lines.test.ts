@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { setSidekickPromptNodeSource } from "../../infra/sidekick-node-prompt.js";
 import { sidekickModeRollupKey } from "../../infra/sidekick-session-lines.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
 import {
   execReachesSidekickComputer,
@@ -44,6 +45,42 @@ vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   resolveA2aHostedTurn: (sessionKey: string | null | undefined) =>
     sessionKey?.includes(":a2a:") ? { context: null } : null,
 }));
+// No chat here records an origin of its own (`sessions/session-origin.ts`).
+vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
+  readSessionOrigin: () => undefined,
+}));
+vi.mock("../../jobs/store/job-origin.js", () => ({ readJobOriginForSession: () => undefined }));
+
+const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
+
+let runs = 0;
+
+/** A turn's facts, and the run holding the origin they give when it starts (`agents/turn-origin.ts`). */
+function turnRun<T extends SidekickTurnFacts>(facts: T): Omit<T, "provenance"> & { runId: string } {
+  const { provenance, ...turn } = facts;
+  const runId = `run-sidekick-${(runs += 1)}`;
+  holdRunTurnOrigin(
+    runId,
+    readTurnOrigin({
+      sessionKey: facts.sessionKey,
+      inputProvenance: provenance,
+      senderIsOwner: facts.senderIsOwner,
+      ownerAuthoritySource: facts.senderIsOwner ? "connection" : undefined,
+      telephonyTurn: facts.telephonyTurn,
+      messageChannel: facts.channelId,
+    }),
+  );
+  return { ...turn, runId };
+}
+
+type SidekickTurnFacts = {
+  sessionKey: string;
+  senderIsOwner?: boolean;
+  channelId?: string;
+  telephonyTurn?: boolean;
+  provenance?: InputProvenance;
+};
 
 const CHAT = "agent:main:aa:0b0e4a52-2f8c-4b4c-9d56-1a3c3c1d8f00";
 const PC_LINE = "[Sidekick on Frank's PC: Full access, PowerShell 7]";
@@ -67,6 +104,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setSidekickPromptNodeSource(null);
+  resetRunTurnOriginsForTest();
 });
 
 function texts(entries: ReturnType<typeof resolveSidekickLineEntries>): string[] {
@@ -191,10 +229,8 @@ describe("the operator-device decider decides who is told (#810 follow-up)", () 
     const stranger = resolveSidekickLineEntries({
       transcriptMessages: [],
       agentId: "main",
-      sessionKey: GROUP,
-      channelId: "telegram",
+      ...turnRun({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: false }),
       messageProvider: "telegram",
-      senderIsOwner: false,
       reach: BOTH,
     });
     expect(stranger).toEqual([]);
@@ -202,10 +238,8 @@ describe("the operator-device decider decides who is told (#810 follow-up)", () 
     const owner = resolveSidekickLineEntries({
       transcriptMessages: [],
       agentId: "main",
-      sessionKey: GROUP,
-      channelId: "telegram",
+      ...turnRun({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: true }),
       messageProvider: "telegram",
-      senderIsOwner: true,
       reach: BOTH,
     });
     expect(texts(owner).toSorted()).toEqual([BRAVE_LINE, PC_LINE].toSorted());
@@ -236,8 +270,10 @@ describe("sidekickEntriesHiddenFrom: whose model does not read the entries a cha
   const GROUP = "agent:main:telegram:acct:group:-100123";
 
   it("hides them from every turn the decider denies", () => {
-    expect(sidekickEntriesHiddenFrom({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: false })).toBe(true);
-    expect(sidekickEntriesHiddenFrom({ sessionKey: "agent:main:a2a:9ea5b8", senderIsOwner: true })).toBe(true);
+    expect(sidekickEntriesHiddenFrom(turnRun({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: false }))).toBe(
+      true,
+    );
+    expect(sidekickEntriesHiddenFrom(turnRun({ sessionKey: "agent:main:a2a:9ea5b8", senderIsOwner: true }))).toBe(true);
     expect(
       sidekickEntriesHiddenFrom({ sessionKey: "agent:general:subagent:h1", spawnedBy: "agent:main:a2a:9ea5b8" }),
     ).toBe(true);
@@ -248,31 +284,36 @@ describe("sidekickEntriesHiddenFrom: whose model does not read the entries a cha
     // A phone line bound to the operator's chat: the owner's turns wrote the
     // lines there, and a stranger calling the same line must not hear them.
     state.voiceCalls.add(CHAT);
-    expect(sidekickEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: false })).toBe(true);
-    expect(sidekickEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true })).toBe(false);
+    expect(sidekickEntriesHiddenFrom(turnRun({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: false }))).toBe(
+      true,
+    );
+    expect(sidekickEntriesHiddenFrom(turnRun({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true }))).toBe(
+      false,
+    );
   });
 
-  it("hides them from a turn a message passed on from a denied turn started, and from a phone caller by the decider", () => {
-    const relayed = { id: "chain-1", hop: 2, deviceDenial: "hosted-chat" };
-    expect(
-      sidekickEntriesHiddenFrom({
-        sessionKey: CHAT,
-        channelId: "webchat",
-        senderIsOwner: true,
-        teamChatChain: relayed,
-      }),
-    ).toBe(true);
-    expect(
-      sidekickLinesWithheld({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: true, teamChatChain: relayed }),
-    ).toBe(true);
+  it("hides them from a turn a message passed on from an outside turn started, and from a phone caller by the decider", () => {
+    // A teammate's message carrying another instance's origin, landing in the operator's chat.
+    const relayed: SidekickTurnFacts = {
+      sessionKey: CHAT,
+      channelId: "webchat",
+      senderIsOwner: true,
+      provenance: { kind: "inter_session", sourceTool: "teammate", origin: "remote" },
+    };
+    expect(sidekickEntriesHiddenFrom(turnRun(relayed))).toBe(true);
+    expect(sidekickLinesWithheld(turnRun(relayed))).toBe(true);
     // No live call registered: the telephony turn itself says it is a phone call.
     expect(
-      sidekickLinesWithheld({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: false, telephonyTurn: true }),
+      sidekickLinesWithheld(
+        turnRun({ sessionKey: CHAT, channelId: "webchat", senderIsOwner: false, telephonyTurn: true }),
+      ),
     ).toBe(true);
   });
 
   it("shows them to the owner's own turns", () => {
-    expect(sidekickEntriesHiddenFrom({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: true })).toBe(false);
+    expect(sidekickEntriesHiddenFrom(turnRun({ sessionKey: GROUP, channelId: "telegram", senderIsOwner: true }))).toBe(
+      false,
+    );
     expect(sidekickEntriesHiddenFrom({ sessionKey: CHAT, channelId: "webchat" })).toBe(false);
   });
 });

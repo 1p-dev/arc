@@ -1452,16 +1452,16 @@ export type PluginHookAgentContext = {
   /** Channel identifier (e.g. "telegram", "discord", "whatsapp"). */
   channelId?: string;
   /**
-   * The run's owner verdict and a helper's parent chat, as the device tools
-   * receive them: the prompt build asks the operator-device decider
-   * (`agents/tools/policy/operator-devices.ts`) the same question they do.
-   * With them, whether this is a phone call's turn, and the causal chain of the
-   * team-chat message that started it.
+   * A helper's parent chat, whether this is a phone call's turn and the run
+   * the turn executes in, as the device tools receive them: the prompt build
+   * asks the operator-device decider (`agents/tools/policy/operator-devices.ts`)
+   * the same question they do, on the origin the run holds. The run's owner
+   * verdict rides beside them for a voice turn.
    */
   senderIsOwner?: boolean;
   spawnedBy?: string;
   telephonyTurn?: boolean;
-  teamChatChain?: { id: string; hop: number; deviceDenial?: string };
+  runId?: string;
   /**
    * The kind of the input this run answers (`sessions/input-provenance.ts`):
    * `external_user` when a person sent it. The prompt build reads which

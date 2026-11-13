@@ -213,6 +213,7 @@ export async function handleInlineActions(params: {
         resolveGatewayMessageChannel(ctx.Surface) ?? resolveGatewayMessageChannel(ctx.Provider) ?? undefined;
 
       const { createPlayerOneTools } = await import("../../agents/player-one-tools.runtime.js");
+      const { readTurnOrigin } = await import("../../agents/turn-origin.js");
       const tools = createPlayerOneTools({
         agentSessionKey: sessionKey,
         agentChannel: channel,
@@ -224,6 +225,17 @@ export async function handleInlineActions(params: {
         config: cfg,
         allowGatewaySubagentBinding: true,
         senderIsOwner: command.senderIsOwner,
+        // The command is a message entering here, with no run: its tools read
+        // the origin it gives this turn, as a run reads its own.
+        operatorDeviceTurn: {
+          sessionKey,
+          origin: readTurnOrigin({
+            sessionKey,
+            senderIsOwner: command.senderIsOwner,
+            ownerAuthoritySource: command.ownerAuthoritySource,
+            messageChannel: channel,
+          }),
+        },
       });
       const authorizedTools = applyOwnerOnlyToolPolicy(tools, command.senderIsOwner);
 

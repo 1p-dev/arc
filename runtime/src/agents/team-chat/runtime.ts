@@ -12,7 +12,9 @@ import {
   writeArcTeam,
 } from "../../sessions/arc-team-store.js";
 import { parseArcStart, readArcTeamPlace, refuseArcStartWithoutAgent } from "../../sessions/arc-team.js";
+import { originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
+import { noticeOriginForSession } from "../../sessions/session-origin.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import {
@@ -25,7 +27,7 @@ import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
-import { resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
+import { readRunTurnOrigin } from "../turn-origin.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { claimLabelFromHolder, planLabelTakeover } from "./label-takeover.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
@@ -114,21 +116,11 @@ function gatewaySessionInput(): ReturnType<typeof createPluginRuntime>["sessionI
 }
 let agentProjectScopeResolver = resolveAgentProjectScope;
 
-/**
- * The chain a waking send carries. A chain that began in, or passed through, a
- * turn that may not reach the operator's paired devices keeps its mark on
- * every hop, with the first reason; a denied sender marks a chain that had
- * none (`tools/policy/operator-devices.ts`).
- */
-function nextWakeChain(
-  current: TeamChatCausalChain | undefined,
-  senderDeviceDenial: string | undefined,
-): TeamChatCausalChain {
-  const deviceDenial = current?.deviceDenial ?? senderDeviceDenial;
+/** The chain a waking send carries: the same chain, one hop further. */
+function nextWakeChain(current: TeamChatCausalChain | undefined): TeamChatCausalChain {
   return {
     id: current?.id ?? crypto.randomUUID(),
     hop: (current?.hop ?? 0) + 1,
-    ...(deviceDenial ? { deviceDenial } : {}),
   };
 }
 
@@ -217,15 +209,17 @@ export function createAgentChatRuntime(
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
     }
     const parentChain = normalizeTeamChatCausalChain(options.teamChatChain);
-    // Whether the sending turn may reach the operator's paired devices. A
-    // message it sends must not get a local agent to do it on its behalf.
-    const senderDeviceDenial = resolveOperatorDeviceDenial(
-      options.operatorDeviceTurn ?? {
-        sessionKey: options.agentSessionKey,
-        messageChannel: options.agentChannel,
-        teamChatChain: parentChain,
-      },
-    );
+    // Where the sending turn came from (`sessions/message-origin.ts`): every
+    // message it sends carries it, and a session it starts keeps it for good,
+    // so a local agent it reaches is judged as that turn is. A send made
+    // outside a known turn (a job tool's, through the plugin runtime) carries
+    // the sending session's own origin, as a runtime notice does.
+    const senderRunId = options.operatorDeviceTurn?.runId ?? options.runId;
+    const senderOrigin: TurnOrigin =
+      options.operatorDeviceTurn?.origin ??
+      (senderRunId
+        ? readRunTurnOrigin(senderRunId)
+        : { ...originStamp(noticeOriginForSession(options.agentSessionKey)), passedOn: true });
     if ((action === "start" || action === "send") && parentChain && parentChain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS) {
       return jsonResult({
         status: "error",
@@ -479,6 +473,7 @@ export function createAgentChatRuntime(
         message,
         context,
         chain: parentChain,
+        senderOrigin,
         postId: typeof args.idempotencyKey === "string" ? args.idempotencyKey : undefined,
         jobId: typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined,
         taskId: typeof args.taskId === "string" ? args.taskId.trim() || undefined : undefined,
@@ -501,6 +496,7 @@ export function createAgentChatRuntime(
               kind: "inter_session",
               sourceSessionKey: posted.exchange.outgoing.fromSessionKey,
               sourceTool: "teammate",
+              ...originStamp(senderOrigin.origin),
             },
           },
         ],
@@ -537,7 +533,7 @@ export function createAgentChatRuntime(
         }
       }
     }
-    const chain = nextWakeChain(parentChain, senderDeviceDenial);
+    const chain = nextWakeChain(parentChain);
     const started = await startTeamChatExchange({
       // What the new chat is called and what it is for, in the starter's own
       // words. Only `start` creates a session, so only `start` carries them;
@@ -563,6 +559,7 @@ export function createAgentChatRuntime(
       options,
       deps,
       chain,
+      senderOrigin,
       replyTo: normalizeReplyTo(args.replyTo),
       idempotencyKey:
         typeof args.__deliveryIdempotencyKey === "string"
@@ -586,6 +583,7 @@ export function createAgentChatRuntime(
         kind: "inter_session",
         sourceSessionKey: exchange.outgoing.fromSessionKey,
         sourceTool: "teammate",
+        ...originStamp(senderOrigin.origin),
       },
     };
 

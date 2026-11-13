@@ -402,6 +402,7 @@ import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../runtime
 import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
 import { flowEditorSessions } from "../../runtime/src/agents/session-directives/flow-editor.js";
 import { setSidekickPromptNodeSource } from "../../runtime/src/infra/sidekick-node-prompt.js";
+import { holdRunTurnOrigin } from "../../runtime/src/agents/turn-origin.js";
 import { voiceTunnelSlot } from "../../runtime/src/voice/tunnel-slot.js";
 import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
 import {
@@ -2244,21 +2245,36 @@ describe("the Sidekick standing line", () => {
     // The decider (`agents/tools/policy/operator-devices.ts`) is what refuses
     // exec, the nodes tool and the browser tool on the operator's devices; a
     // turn it denies is not told about them either. The runner hands the prompt
-    // build the facts it reads: the owner verdict and the parent chat.
+    // build its run, whose origin the run holds from its start
+    // (`agents/turn-origin.ts`): a channel contact's, then the operator's.
     reachingFixture();
     const GROUP = "agent:assistant:telegram:acct:group:-100123";
+    const releaseStranger = holdRunTurnOrigin("run-sidekick-stranger", { origin: "contact", passedOn: false });
+    const releaseOwner = holdRunTurnOrigin("run-sidekick-owner", { origin: "operator", passedOn: false });
 
     const stranger = await installHandler().handler(
       TOLD_NOTHING,
-      ctxFor("assistant", GROUP, { channelId: "telegram", messageProvider: "telegram", senderIsOwner: false }),
+      ctxFor("assistant", GROUP, {
+        channelId: "telegram",
+        messageProvider: "telegram",
+        senderIsOwner: false,
+        runId: "run-sidekick-stranger",
+      }),
     );
     expect(stranger.transcriptSystemEntries).toBeUndefined();
 
     const owner = await installHandler().handler(
       TOLD_NOTHING,
-      ctxFor("assistant", GROUP, { channelId: "telegram", messageProvider: "telegram", senderIsOwner: true }),
+      ctxFor("assistant", GROUP, {
+        channelId: "telegram",
+        messageProvider: "telegram",
+        senderIsOwner: true,
+        runId: "run-sidekick-owner",
+      }),
     );
     expect(entryTexts(owner)).toEqual([MAC_LINE, PC_LINE]);
+    releaseStranger();
+    releaseOwner();
   });
 
   it("stays out of a turn that gets only the operator's name: a sandboxed agent's, and a chat somebody on another instance started", async () => {

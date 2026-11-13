@@ -529,7 +529,7 @@ describe("spawnAcpDirect", () => {
     });
   });
 
-  it("stamps a coding-harness session a turn that may not reach the operator's paired devices starts", async () => {
+  it("records on a coding-harness session the origin of the turn that started it", async () => {
     const lineagePatch = () =>
       hoisted.callGatewayMock.mock.calls
         .map((call: unknown[]) => call[0] as { method?: string; params?: Record<string, unknown> })
@@ -542,15 +542,14 @@ describe("spawnAcpDirect", () => {
         agentChannel: "webchat",
         operatorDeviceTurn: {
           sessionKey: "agent:main:aa:webchat-parent",
-          messageChannel: "whatsapp",
-          senderIsOwner: false,
+          origin: { origin: "contact", passedOn: false },
         },
       },
     );
     expect(stranger.status).toBe("accepted");
     expect(lineagePatch()).toMatchObject({
       spawnedBy: "agent:main:aa:webchat-parent",
-      operatorDeviceDenial: "channel-stranger",
+      messageOrigin: "contact",
     });
 
     hoisted.callGatewayMock.mockClear();
@@ -561,13 +560,25 @@ describe("spawnAcpDirect", () => {
         agentChannel: "webchat",
         operatorDeviceTurn: {
           sessionKey: "agent:main:aa:webchat-parent",
-          messageChannel: "webchat",
-          senderIsOwner: true,
+          origin: { origin: "operator", passedOn: false },
         },
       },
     );
     expect(operator.status).toBe("accepted");
-    expect(lineagePatch()).not.toHaveProperty("operatorDeviceDenial");
+    expect(lineagePatch()).toMatchObject({ messageOrigin: "operator" });
+
+    // A turn whose run holds no origin starts it outside.
+    hoisted.callGatewayMock.mockClear();
+    const unknown = await spawnAcpDirect(
+      { task: "Build it", agentId: "codex", mode: "session", thread: true },
+      {
+        agentSessionKey: "agent:main:aa:webchat-parent",
+        agentChannel: "webchat",
+        operatorDeviceTurn: { sessionKey: "agent:main:aa:webchat-parent", runId: "run-nobody-holds" },
+      },
+    );
+    expect(unknown.status).toBe("accepted");
+    expect(lineagePatch()).toMatchObject({ messageOrigin: "contact" });
   });
 
   it("spawns Matrix thread-bound ACP sessions from top-level room targets", async () => {

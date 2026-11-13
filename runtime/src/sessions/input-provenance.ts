@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { isMessageOrigin, type MessageOrigin } from "./message-origin.js";
 import {
   buildFlowModelMarker,
   buildHttpApiModelMarker,
@@ -87,7 +88,28 @@ export type InputProvenance = {
    * handlers write it, in-process.
    */
   app?: HttpApiApp;
+  /**
+   * Where the message came from (`sessions/message-origin.ts`), set once where
+   * it entered and copied, never recomputed, onto every message one session
+   * sends another on its behalf. Persisted on the user message with the rest,
+   * so a stored turn replays with it.
+   */
+  origin?: MessageOrigin;
 };
+
+/**
+ * The provenance with its origin stamped, unless it already carries one: a
+ * stamp is set once and never rewritten.
+ */
+export function stampInputProvenanceOrigin(
+  provenance: InputProvenance,
+  origin: MessageOrigin | undefined,
+): InputProvenance {
+  if (provenance.origin !== undefined || origin === undefined) {
+    return provenance;
+  }
+  return { ...provenance, origin };
+}
 
 function normalizeOptionalString(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -128,6 +150,7 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
       record.kind === "external_user" && isHttpApiSourceChannel(record.sourceChannel)
         ? normalizeHttpApiApp(record.app)
         : undefined,
+    ...(isMessageOrigin(record.origin) ? { origin: record.origin } : {}),
   };
 }
 
@@ -154,8 +177,17 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
  * (`gateway/session-lifecycle-state.ts`): a helper's first task, never a stop
  * or a reminder.
  */
-export function runtimeNoticeInputProvenance(sourceTool: string, sourceSessionKey?: string): InputProvenance {
-  return { kind: "inter_session", ...(sourceSessionKey ? { sourceSessionKey } : {}), sourceTool };
+export function runtimeNoticeInputProvenance(
+  sourceTool: string,
+  sourceSessionKey?: string,
+  origin?: MessageOrigin,
+): InputProvenance {
+  return {
+    kind: "inter_session",
+    ...(sourceSessionKey ? { sourceSessionKey } : {}),
+    sourceTool,
+    ...(origin ? { origin } : {}),
+  };
 }
 
 export function applyInputProvenanceToUserMessage(

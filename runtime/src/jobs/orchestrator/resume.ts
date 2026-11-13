@@ -9,6 +9,7 @@ import { randomUUID } from "crypto";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job } from "../../orchestration/types.js";
 import { runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
+import { noticeOriginForSession } from "../../sessions/session-origin.js";
 import { ensureJobWorkspace, makeCoordinationSessionKey } from "../model/coordination-context.js";
 import { buildJobResumePrompt } from "../model/prompt.js";
 import { resolveMaxResumeAttempts, resumeBudgetExhausted } from "../model/safety.js";
@@ -434,7 +435,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       message: resumePrompt,
       ...(agentId ? { agentId } : {}),
       idempotencyKey: randomUUID(),
-      inputProvenance: runtimeNoticeInputProvenance("job_resume"),
+      inputProvenance: runtimeNoticeInputProvenance("job_resume", undefined, noticeOriginForSession(targetSessionKey)),
     });
   } catch (err: any) {
     // Give the attempt back: before the reservation a dispatch that threw cost

@@ -8,6 +8,7 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/session
 import { loadSessionEntry, resolveGatewaySessionStoreTarget } from "../../gateway/session-utils.js";
 import { clearAgentRunContext, registerAgentRunContext } from "../../infra/agent-events.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 
 /**
  * The `pins` tool end to end on a real (tiny) store: who may pin, what each
@@ -108,6 +109,7 @@ afterEach(() => {
   for (const runId of runs.splice(0)) {
     clearAgentRunContext(runId);
   }
+  resetRunTurnOriginsForTest();
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   clearConfigCache();
@@ -135,6 +137,16 @@ async function call(sessionKey: string, args: Record<string, unknown>, turn: Tur
   const runId = turn.runId ?? `run-${runs.length}-${Math.random().toString(16).slice(2)}`;
   runs.push(runId);
   registerAgentRunContext(runId, { sessionKey, ...(turn.provenance ? { inputProvenance: turn.provenance } : {}) });
+  // The origin the run holds, read as `runEmbeddedPiAgent` reads it.
+  holdRunTurnOrigin(
+    runId,
+    readTurnOrigin({
+      sessionKey,
+      inputProvenance: turn.provenance,
+      senderIsOwner: turn.senderIsOwner,
+      ownerAuthoritySource: turn.ownerAuthoritySource,
+    }),
+  );
   const tool = createPinsTool({ sessionKey, sandboxed: false, ...turn, runId, config: cfg });
   const result = await tool.execute("call", args);
   return { details: result.details as Record<string, any>, result: result as Record<string, unknown> };
@@ -422,7 +434,10 @@ describe("who may pin", () => {
 
   it.each([
     ["a timer", { senderIsOwner: false, provenance: { kind: "internal_system" } }],
-    ["a teammate's message", { senderIsOwner: false, provenance: { kind: "inter_session" } }],
+    [
+      "a teammate's message an operator's turn sent on",
+      { senderIsOwner: false, provenance: { kind: "inter_session", origin: "operator" } },
+    ],
   ] as Array<[string, Turn]>)("a root chat the operator never typed in pins for itself on %s", async (_case, turn) => {
     const result = await call(QUIET_ROOT, { action: "add", kind: "text", value: "Mine." }, turn);
     expect(result.details).toMatchObject({ status: "ok", sessionKey: QUIET_ROOT });
@@ -463,6 +478,22 @@ describe("who may pin", () => {
       },
     ],
     ["a remote peer's turn", MAIN, { senderIsOwner: false, provenance: { kind: "remote_peer" } }],
+    // Descended from outside, across sessions: the message carries the origin of the turn that sent it.
+    [
+      "a teammate's message a contact's turn sent on",
+      MAIN,
+      { senderIsOwner: false, provenance: { kind: "inter_session", origin: "contact" } },
+    ],
+    [
+      "an announce from a helper an app on the API started",
+      MAIN,
+      { senderIsOwner: false, provenance: { kind: "inter_session", origin: "api" } },
+    ],
+    [
+      "a message from another session that carries no origin",
+      MAIN,
+      { senderIsOwner: false, provenance: { kind: "inter_session" } },
+    ],
     ["a chat another instance opened", "agent:main:a2a:peer-chat", OPERATOR],
     ["a sandboxed session", WORKER, { ...TIMER, sandboxed: true }],
   ] as Array<[string, string, Turn]>)("an outside-facing turn is held back: %s", async (_case, key, turn) => {

@@ -481,12 +481,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       sessionKey,
       messageProvider: typeof ctx.messageProvider === "string" ? ctx.messageProvider : undefined,
       channelId: typeof ctx.channelId === "string" ? ctx.channelId : undefined,
-      // The operator-device decider's facts: without an owner verdict a
-      // channel's turn is judged a stranger's, so this fails closed.
       senderIsOwner: typeof ctx.senderIsOwner === "boolean" ? ctx.senderIsOwner : undefined,
+      // The operator-device decider's facts: the origin the run holds.
       spawnedBy: typeof ctx.spawnedBy === "string" ? ctx.spawnedBy : undefined,
       telephonyTurn: ctx.telephonyTurn === true ? true : undefined,
-      teamChatChain: ctx.teamChatChain,
+      runId: typeof ctx.runId === "string" ? ctx.runId : undefined,
       reach: resolveSidekickReach({
         toolNames: new Set(
           [...toolsVisibility.forceLoaded, ...toolsVisibility.hinted, ...toolsVisibility.discoverable].map(

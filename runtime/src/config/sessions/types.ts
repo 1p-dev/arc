@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Skill } from "@earendil-works/pi-coding-agent/core/skills";
 import type { ChatType } from "../../channels/chat-type.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
 import type { CompactionSettings } from "../compaction-settings.js";
 import type { TtsAutoMode } from "../types.tts.js";
@@ -229,9 +230,16 @@ export type SessionEntry = {
   /** Workspace inherited by spawned sessions and reused on later turns for the same child session. */
   spawnedWorkspaceDir?: string;
   /**
-   * Set on a helper chat started by a turn that may not reach the operator's
-   * paired devices, with that turn's reason; immutable once set. The helper
-   * inherits the refusal for good (`agents/tools/policy/operator-devices.ts`).
+   * Where the turn that started this helper chat came from
+   * (`sessions/message-origin.ts`); immutable once set. Every later turn of the
+   * chat is judged by it when it is outside (`sessions/session-origin.ts`).
+   * Not `origin`, which is where the chat delivers its replies.
+   */
+  messageOrigin?: MessageOrigin;
+  /**
+   * Written by an older build on a helper chat started by a turn that could
+   * not reach the operator's paired devices, with that turn's reason. No
+   * longer written; read as an outside origin (`sessions/session-origin.ts`).
    */
   operatorDeviceDenial?: string;
   /** Explicit parent session linkage for dashboard-created child sessions. */

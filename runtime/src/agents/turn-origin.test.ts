@@ -1,0 +1,221 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
+import {
+  isInsideOrigin,
+  MESSAGE_ORIGINS,
+  originReachesOperatorDevices,
+  type TurnOrigin,
+} from "../sessions/message-origin.js";
+
+// A turn's origin is read once when its run starts and held for the run
+// (`agents/turn-origin.ts`); the inside-turn rule and the device denial both
+// read the one answer. Nothing later in the run, and no hop, changes it.
+
+const rows = vi.hoisted(() => ({ session: new Map<string, string>(), job: new Map<string, string>(), throws: false }));
+
+vi.mock("../sessions/session-origin.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../sessions/session-origin.js")>();
+  return {
+    ...actual,
+    readSessionOrigin: (sessionKey: string) => {
+      if (rows.throws) {
+        throw new Error("store unavailable");
+      }
+      return rows.session.get(sessionKey);
+    },
+  };
+});
+
+vi.mock("../jobs/store/job-origin.js", () => ({
+  readJobOriginForSession: (sessionKey: string) => rows.job.get(sessionKey),
+}));
+
+const { holdRunTurnOrigin, readRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } =
+  await import("./turn-origin.js");
+const { deviceDenialForOrigin } = await import("./tools/policy/operator-devices.js");
+const { isTurnFromInside } = await import("./pins/turn-from-inside.js");
+
+const ROOT = "agent:main:main";
+const HELPER = "agent:main:subagent:helper";
+const OPERATOR_TURN = { senderIsOwner: true, ownerAuthoritySource: "connection" };
+
+beforeEach(() => {
+  rows.session.clear();
+  rows.job.clear();
+  rows.throws = false;
+});
+
+afterEach(() => {
+  resetRunTurnOriginsForTest();
+});
+
+describe("a turn's origin, read when its run starts", () => {
+  it("is the operator's for the operator typing in their chat, and the message is stamped with it", () => {
+    const read = readTurnOrigin({
+      sessionKey: ROOT,
+      inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
+      ...OPERATOR_TURN,
+    });
+
+    expect(read).toEqual({ origin: "operator", passedOn: false, messageOrigin: "operator" });
+  });
+
+  it("keeps a contact's turn outside in the helper it started, and in the helper's later turns", () => {
+    rows.session.set(HELPER, "contact");
+
+    // The helper's first task, which carries the spawning turn's origin.
+    expect(
+      readTurnOrigin({ sessionKey: HELPER, inputProvenance: { kind: "inter_session", origin: "contact" } }),
+    ).toMatchObject({ origin: "contact", passedOn: true });
+    // The operator steering it later does not bring it inside.
+    expect(
+      readTurnOrigin({ sessionKey: HELPER, inputProvenance: { kind: "inter_session", origin: "operator" } }),
+    ).toMatchObject({ origin: "contact", passedOn: true });
+    // Nor does a timer of its own.
+    expect(readTurnOrigin({ sessionKey: HELPER, inputSystemEntry: { type: "timer" } })).toMatchObject({
+      origin: "contact",
+    });
+  });
+
+  it("keeps the announce back into the parent outside", () => {
+    expect(
+      readTurnOrigin({
+        sessionKey: ROOT,
+        inputProvenance: { kind: "inter_session", sourceTool: "subagent_announce", origin: "contact" },
+        ...OPERATOR_TURN,
+      }),
+    ).toMatchObject({ origin: "contact", passedOn: true, messageOrigin: "contact" });
+  });
+
+  it("carries a steer's and a teammate send's origin to the turn it starts", () => {
+    for (const sourceTool of ["subagents", "teammate"]) {
+      for (const origin of MESSAGE_ORIGINS) {
+        expect(
+          readTurnOrigin({ sessionKey: ROOT, inputProvenance: { kind: "inter_session", sourceTool, origin } }).origin,
+        ).toBe(origin);
+      }
+    }
+  });
+
+  it("keeps an operator's chain inside", () => {
+    rows.session.set(HELPER, "operator");
+
+    expect(
+      readTurnOrigin({ sessionKey: HELPER, inputProvenance: { kind: "inter_session", origin: "operator" } }).origin,
+    ).toBe("operator");
+  });
+
+  it("leaves an unstamped message from another session outside", () => {
+    expect(readTurnOrigin({ sessionKey: ROOT, inputProvenance: { kind: "inter_session" }, ...OPERATOR_TURN })).toEqual({
+      passedOn: true,
+    });
+  });
+
+  it("keeps a job an outside turn created outside for every session that works for it", () => {
+    rows.session.set(HELPER, "operator");
+    rows.job.set(HELPER, "hook");
+
+    expect(
+      readTurnOrigin({ sessionKey: HELPER, inputProvenance: { kind: "inter_session", origin: "operator" } }).origin,
+    ).toBe("hook");
+  });
+
+  it("is outside when the session store cannot be read", () => {
+    rows.throws = true;
+
+    const read = readTurnOrigin({ sessionKey: HELPER, inputProvenance: { kind: "external_user" }, ...OPERATOR_TURN });
+    expect(read.origin).toBeUndefined();
+    expect(read.passedOn).toBe(true);
+  });
+});
+
+describe("the origin a run holds", () => {
+  it("is set once: a second hold under the same run keeps the first", () => {
+    const releaseFirst = holdRunTurnOrigin("run-1", { origin: "contact", passedOn: true });
+    const releaseSecond = holdRunTurnOrigin("run-1", { origin: "operator", passedOn: false });
+
+    expect(readRunTurnOrigin("run-1")).toEqual({ origin: "contact", passedOn: true });
+    expect(isTurnFromInside("run-1")).toBe(false);
+
+    releaseSecond();
+    expect(readRunTurnOrigin("run-1")).toEqual({ origin: "contact", passedOn: true });
+    releaseFirst();
+    expect(readRunTurnOrigin("run-1")).toEqual({ passedOn: true });
+  });
+
+  it("cannot be changed through the copy a reader gets", () => {
+    holdRunTurnOrigin("run-2", { origin: "contact", passedOn: true });
+    const copy = readRunTurnOrigin("run-2");
+    copy.origin = "operator";
+
+    expect(readRunTurnOrigin("run-2").origin).toBe("contact");
+  });
+
+  it("is outside for a run this process does not hold", () => {
+    expect(readRunTurnOrigin("run-unknown")).toEqual({ passedOn: true });
+    expect(readRunTurnOrigin(undefined)).toEqual({ passedOn: true });
+    expect(isTurnFromInside("run-unknown")).toBe(false);
+  });
+
+  it("is never rewritten on a message that already carries one", () => {
+    expect(stampInputProvenanceOrigin({ kind: "inter_session", origin: "contact" }, "operator")).toEqual({
+      kind: "inter_session",
+      origin: "contact",
+    });
+    expect(stampInputProvenanceOrigin({ kind: "external_user" }, "operator")).toEqual({
+      kind: "external_user",
+      origin: "operator",
+    });
+  });
+});
+
+describe("the two rules, from one stamp", () => {
+  const turns: TurnOrigin[] = [
+    { passedOn: false },
+    { passedOn: true },
+    ...MESSAGE_ORIGINS.flatMap((origin) => [
+      { origin, passedOn: false },
+      { origin, passedOn: true },
+    ]),
+  ];
+
+  it("agree: inside reaches the devices; a contact's, another instance's and an unstamped turn do neither", () => {
+    for (const each of turns) {
+      const inside = isInsideOrigin(each.origin);
+      const reaches = deviceDenialForOrigin(each) === undefined;
+      expect(reaches).toBe(originReachesOperatorDevices(each.origin));
+      if (inside) {
+        expect(reaches).toBe(true);
+      }
+      if (each.origin === undefined || each.origin === "contact" || each.origin === "remote") {
+        expect(inside).toBe(false);
+        expect(reaches).toBe(false);
+      }
+    }
+  });
+
+  it("let hooks, scheduled jobs and API clients keep the devices, and not the inside rule", () => {
+    for (const origin of ["hook", "cron", "api"] as const) {
+      expect(isInsideOrigin(origin)).toBe(false);
+      expect(deviceDenialForOrigin({ origin, passedOn: true })).toBeUndefined();
+    }
+  });
+
+  it("read the run's held origin", () => {
+    holdRunTurnOrigin("run-3", { origin: "contact", passedOn: true });
+    holdRunTurnOrigin("run-4", { origin: "operator", passedOn: true });
+
+    expect(isTurnFromInside("run-3")).toBe(false);
+    expect(deviceDenialForOrigin(readRunTurnOrigin("run-3"))).toBe("passed-on");
+    expect(isTurnFromInside("run-4")).toBe(true);
+    expect(deviceDenialForOrigin(readRunTurnOrigin("run-4"))).toBeUndefined();
+  });
+
+  it("name why a turn may not reach the devices", () => {
+    expect(deviceDenialForOrigin({ origin: "contact", passedOn: false })).toBe("channel-stranger");
+    expect(deviceDenialForOrigin({ origin: "contact", passedOn: false }, true)).toBe("phone-caller");
+    expect(deviceDenialForOrigin({ origin: "remote", passedOn: false })).toBe("hosted-chat");
+    expect(deviceDenialForOrigin({ origin: "contact", passedOn: true })).toBe("passed-on");
+    expect(deviceDenialForOrigin({ passedOn: true })).toBe("passed-on");
+  });
+});

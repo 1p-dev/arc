@@ -15,10 +15,10 @@ import { listJobs } from "../../runtime/src/jobs/store/jobs.js";
 import { createJobCreateTool } from "../../runtime/src/agents/tools/jobs/job-create.js";
 
 /**
- * A job a turn that may not reach the operator's paired devices creates carries
- * that mark on its record, so its coordinator and every worker are refused them
- * whoever runs the job later; the coordinator this call starts is handed the
- * creating turn as well (`runtime/src/agents/tools/policy/operator-devices.ts`).
+ * A job carries the origin of the turn that created it on its record
+ * (`runtime/src/sessions/message-origin.ts`), so when that turn was outside,
+ * its coordinator and every worker are judged as outside whoever runs the job
+ * later; the coordinator this call starts is handed the creating turn as well.
  */
 
 let directory: string;
@@ -32,7 +32,7 @@ function startCoordinatorStub() {
 }
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "job-create-device-mark-"));
+  directory = mkdtempSync(join(tmpdir(), "job-create-origin-"));
   previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
   process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
   setPlayerOneDbPathForTests(join(directory, "1p.db"));
@@ -71,26 +71,27 @@ async function createFrom(callerDeviceTurn: Record<string, unknown>) {
   return { job, startCoordinator };
 }
 
-describe("job_create and the operator's paired devices", () => {
-  it("marks a job a channel stranger's turn creates, and hands its coordinator the creating turn", async () => {
+describe("job_create and the origin of the turn that creates the job", () => {
+  it("records a contact's turn's origin on the job, and hands its coordinator the creating turn", async () => {
     const turn = {
       sessionKey: "agent:main:whatsapp:group:123",
-      messageChannel: "whatsapp",
-      senderIsOwner: false,
+      origin: { origin: "contact" as const, passedOn: false },
     };
     const { job, startCoordinator } = await createFrom(turn);
-    expect(job.operatorDeviceDenial).toBe("channel-stranger");
-    expect(startCoordinator).toHaveBeenCalledWith(
-      expect.objectContaining({ requesterDeviceTurn: turn }),
-    );
+    expect(job.origin).toBe("contact");
+    expect(startCoordinator).toHaveBeenCalledWith(expect.objectContaining({ requesterDeviceTurn: turn }));
   });
 
-  it("leaves a job the operator's own turn creates unmarked", async () => {
+  it("records the operator's turn's origin on a job the operator's turn creates", async () => {
     const { job } = await createFrom({
       sessionKey: "agent:main:whatsapp:group:123",
-      messageChannel: "whatsapp",
-      senderIsOwner: true,
+      origin: { origin: "operator", passedOn: false },
     });
-    expect(job.operatorDeviceDenial).toBeUndefined();
+    expect(job.origin).toBe("operator");
+  });
+
+  it("records a job a turn with no origin creates as outside", async () => {
+    const { job } = await createFrom({ sessionKey: "agent:main:whatsapp:group:123", runId: "run-nobody-holds" });
+    expect(job.origin).toBe("contact");
   });
 });

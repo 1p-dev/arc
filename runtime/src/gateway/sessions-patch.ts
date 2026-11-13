@@ -17,7 +17,6 @@ import {
   resolveAgentProviderConnectedRefusal,
   resolveAgentModelCatalogueRefusal,
 } from "../agents/session-model-authority.js";
-import { isOperatorDeviceDenial } from "../agents/tools/policy/operator-device-denials.js";
 import { normalizeGroupActivation } from "../auto-reply/group-activation.js";
 import {
   formatThinkingLevels,
@@ -39,6 +38,7 @@ import {
   parseAgentSessionKey,
 } from "../routing/session-key.js";
 import { applyVerboseOverride, parseVerboseOverride } from "../sessions/level-overrides.js";
+import { isMessageOrigin } from "../sessions/message-origin.js";
 import { assertSessionFitsCandidateModel, type ModelFitRefusal } from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
@@ -270,27 +270,27 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
-  // A helper chat started by a turn that may not reach the operator's paired
-  // devices keeps that for good: set with its parentage, never cleared or
-  // changed (`agents/tools/policy/operator-devices.ts`).
-  if ("operatorDeviceDenial" in patch) {
-    const raw = patch.operatorDeviceDenial;
+  // The origin of the turn that started a helper chat (`sessions/message-origin.ts`):
+  // set with its parentage, never cleared or changed, and read for every later
+  // turn of it. A row an older build stamped with a device denial has its
+  // origin already.
+  if ("messageOrigin" in patch) {
+    const raw = patch.messageOrigin;
     if (raw === null) {
-      if (existing?.operatorDeviceDenial) {
-        return invalid("operatorDeviceDenial cannot be cleared once set");
+      if (existing?.messageOrigin || existing?.operatorDeviceDenial) {
+        return invalid("messageOrigin cannot be cleared once set");
       }
     } else if (raw !== undefined) {
       if (!supportsSpawnLineage(storeKey)) {
-        return invalid("operatorDeviceDenial is only supported for subagent:* or acp:* sessions");
+        return invalid("messageOrigin is only supported for subagent:* or acp:* sessions");
       }
-      const trimmed = raw.trim();
-      if (!isOperatorDeviceDenial(trimmed)) {
-        return invalid(`invalid operatorDeviceDenial: ${trimmed || "empty"}`);
+      if (!isMessageOrigin(raw)) {
+        return invalid(`invalid messageOrigin: ${String(raw) || "empty"}`);
       }
-      if (existing?.operatorDeviceDenial && existing.operatorDeviceDenial !== trimmed) {
-        return invalid("operatorDeviceDenial cannot be changed once set");
+      if ((existing?.messageOrigin && existing.messageOrigin !== raw) || existing?.operatorDeviceDenial) {
+        return invalid("messageOrigin cannot be changed once set");
       }
-      next.operatorDeviceDenial = trimmed;
+      next.messageOrigin = raw;
     }
   }
 

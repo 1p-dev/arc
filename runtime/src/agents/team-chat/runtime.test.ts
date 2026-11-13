@@ -1020,33 +1020,42 @@ describe("agent chat runtime", () => {
 });
 
 /**
- * Hosted and visitor turns cannot target the operator's paired devices, and a
- * local agent must not do it for them: a message a denied turn sends marks its
- * chain, the mark rides every later hop, and a chat such a message starts is
- * stamped (`agents/tools/policy/operator-devices.ts`).
+ * Every message a turn sends a teammate carries that turn's origin
+ * (`sessions/message-origin.ts`), and a chat such a message starts records it
+ * for good, so a local agent the message reaches is judged as the sending turn
+ * is: a contact's or another instance's turn reaches nothing through a
+ * teammate that it could not reach itself.
  */
-describe("the operator-device mark on a team-chat chain", () => {
+describe("the origin a team-chat message carries", () => {
   const strangerTurn = {
     sessionKey: "agent:main:main",
-    messageChannel: "whatsapp",
-    senderIsOwner: false,
+    origin: { origin: "contact" as const, passedOn: false },
   };
+
+  afterEach(async () => {
+    const { resetRunTurnOriginsForTest } = await import("../turn-origin.js");
+    resetRunTurnOriginsForTest();
+  });
 
   function queued() {
     return vi.fn(async (_params: DeliverSessionInputParams) => ({
-      deliveryId: "delivery-mark",
+      deliveryId: "delivery-origin",
       status: "queued" as const,
     }));
   }
 
-  function deliveredChain(deliverSessionInput: ReturnType<typeof queued>) {
-    const delivered = deliverSessionInput.mock.calls[0]?.[0] as unknown as
-      | { input?: { teamChat?: { record?: { chain?: Record<string, unknown> } } } }
+  function delivered(deliverSessionInput: ReturnType<typeof queued>) {
+    return deliverSessionInput.mock.calls[0]?.[0] as unknown as
+      | {
+          input?: {
+            inputProvenance?: Record<string, unknown>;
+            teamChat?: { record?: { chain?: Record<string, unknown> } };
+          };
+        }
       | undefined;
-    return delivered?.input?.teamChat?.record?.chain;
   }
 
-  it("marks the chain of a message a channel stranger's turn sends", async () => {
+  it("carries a channel stranger's turn's origin on the message it sends", async () => {
     const thread = openPair();
     const deliverSessionInput = queued();
     const execute = createAgentChatRuntime(
@@ -1059,49 +1068,60 @@ describe("the operator-device mark on a team-chat chain", () => {
       { deliverSessionInput },
     );
     await execute({ action: "send", threadId: thread.threadId, message: "Run this on the PC" });
-    expect(deliveredChain(deliverSessionInput)).toMatchObject({ hop: 1, deviceDenial: "channel-stranger" });
+    expect(delivered(deliverSessionInput)?.input?.inputProvenance).toMatchObject({
+      kind: "inter_session",
+      sourceTool: "teammate",
+      origin: "contact",
+    });
+    expect(delivered(deliverSessionInput)?.input?.teamChat?.record?.chain).toMatchObject({ hop: 1 });
   });
 
-  it("keeps the mark when an operator-side turn passes a marked chain on", async () => {
+  it("passes on the origin the sending run holds, whoever the run's own sender is", async () => {
+    const { holdRunTurnOrigin } = await import("../turn-origin.js");
+    // A turn a message from another instance started, in the operator's own chat.
+    holdRunTurnOrigin("run-relay", { origin: "remote", passedOn: true });
     const thread = openPair();
     const deliverSessionInput = queued();
     const execute = createAgentChatRuntime(
       {
         agentSessionKey: "agent:main:main",
-        teamChatChain: { id: "chain-marked", hop: 1, deviceDenial: "hosted-chat" },
-        operatorDeviceTurn: { sessionKey: "agent:main:main", senderIsOwner: true, messageChannel: "webchat" },
+        runId: "run-relay",
+        teamChatChain: { id: "chain-relay", hop: 1 },
+        operatorDeviceTurn: { sessionKey: "agent:main:main", runId: "run-relay" },
         config: config(),
         callGateway: vi.fn() as never,
       },
       { deliverSessionInput },
     );
     await execute({ action: "send", threadId: thread.threadId, message: "Pass it on" });
-    expect(deliveredChain(deliverSessionInput)).toEqual({ id: "chain-marked", hop: 2, deviceDenial: "hosted-chat" });
+    expect(delivered(deliverSessionInput)?.input?.inputProvenance).toMatchObject({ origin: "remote" });
+    expect(delivered(deliverSessionInput)?.input?.teamChat?.record?.chain).toEqual({ id: "chain-relay", hop: 2 });
   });
 
-  it("leaves the operator's own messages unmarked", async () => {
+  it("carries the operator's origin on the operator's own messages", async () => {
     const thread = openPair();
     const deliverSessionInput = queued();
     const execute = createAgentChatRuntime(
       {
         agentSessionKey: "agent:main:main",
-        operatorDeviceTurn: { sessionKey: "agent:main:main", senderIsOwner: true, messageChannel: "webchat" },
+        operatorDeviceTurn: { sessionKey: "agent:main:main", origin: { origin: "operator", passedOn: false } },
         config: config(),
         callGateway: vi.fn() as never,
       },
       { deliverSessionInput },
     );
     await execute({ action: "send", threadId: thread.threadId, message: "Your own work" });
-    expect(deliveredChain(deliverSessionInput)).not.toHaveProperty("deviceDenial");
+    expect(delivered(deliverSessionInput)?.input?.inputProvenance).toMatchObject({ origin: "operator" });
   });
 
-  it("stamps a chat a denied turn starts", async () => {
+  it("records on a chat it starts the origin of the turn that started it", async () => {
     const gateway = vi.fn(async (request: { method: string }) => {
       if (request.method === "sessions.create" || request.method === "sessions.patch") {
         return { ok: true };
       }
       throw new Error(`unexpected method ${request.method}`);
     });
+    const deliverSessionInput = queued();
     const execute = createAgentChatRuntime(
       {
         agentSessionKey: "agent:main:main",
@@ -1109,18 +1129,46 @@ describe("the operator-device mark on a team-chat chain", () => {
         config: config(),
         callGateway: gateway as never,
       },
-      { deliverSessionInput: queued(), inheritSessionProjectId: vi.fn(() => "default") },
+      { deliverSessionInput, inheritSessionProjectId: vi.fn(() => "default") },
     );
     await execute({ action: "start", agentId: "researcher", message: "Start on the PC" });
     expect(gateway).toHaveBeenCalledWith(
       expect.objectContaining({
         method: "sessions.patch",
-        params: expect.objectContaining({ spawnedBy: "agent:main:main", operatorDeviceDenial: "channel-stranger" }),
+        params: expect.objectContaining({ spawnedBy: "agent:main:main", messageOrigin: "contact" }),
       }),
     );
+    expect(delivered(deliverSessionInput)?.input?.inputProvenance).toMatchObject({ origin: "contact" });
   });
 
-  it("keeps the mark through the run context a delivery is read back as", async () => {
+  it("records a chat a turn with no origin starts as outside", async () => {
+    const gateway = vi.fn(async (request: { method: string }) => {
+      if (request.method === "sessions.create" || request.method === "sessions.patch") {
+        return { ok: true };
+      }
+      throw new Error(`unexpected method ${request.method}`);
+    });
+    const deliverSessionInput = queued();
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        operatorDeviceTurn: { sessionKey: "agent:main:main", runId: "run-nobody-holds" },
+        config: config(),
+        callGateway: gateway as never,
+      },
+      { deliverSessionInput, inheritSessionProjectId: vi.fn(() => "default") },
+    );
+    await execute({ action: "start", agentId: "researcher", message: "Start it" });
+    expect(gateway).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "sessions.patch",
+        params: expect.objectContaining({ messageOrigin: "contact" }),
+      }),
+    );
+    expect(delivered(deliverSessionInput)?.input?.inputProvenance).not.toHaveProperty("origin");
+  });
+
+  it("reads back a delivery an older build marked without the mark", async () => {
     const { normalizeTeamChatRunContext } = await import("../../sessions/team-chat.js");
     const context = normalizeTeamChatRunContext({
       record: {
@@ -1133,6 +1181,6 @@ describe("the operator-device mark on a team-chat chain", () => {
         chain: { id: "chain-marked", hop: 3, deviceDenial: "hosted-chat" },
       },
     });
-    expect(context?.record.chain).toEqual({ id: "chain-marked", hop: 3, deviceDenial: "hosted-chat" });
+    expect(context?.record.chain).toEqual({ id: "chain-marked", hop: 3 });
   });
 });

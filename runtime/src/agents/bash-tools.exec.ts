@@ -681,7 +681,6 @@ export function createExecTool(
           defaults?.operatorDeviceTurn ?? {
             sessionKey: defaults?.sessionKey,
             agentId: defaults?.agentId,
-            messageChannel: defaults?.messageProvider,
           },
           "computer",
         );

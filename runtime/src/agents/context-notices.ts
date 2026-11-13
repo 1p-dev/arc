@@ -1,12 +1,10 @@
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import type { InputProvenance } from "../sessions/input-provenance.js";
 import type { CompactionBoundaries } from "./compaction-boundaries.js";
 import type { CompactionGenerationScan } from "./compaction-generation.js";
 import { readLatestCompletedCompactionMarker } from "./compaction-status.js";
 import { compactionPoint, describeContextFill, formatTokens } from "./compaction-warning.js";
-import { isTurnFromInside, readTurnProvenance } from "./pins/turn-from-inside.js";
+import { isTurnFromInside } from "./pins/turn-from-inside.js";
 import type { PassiveEntryDeps } from "./session-input/passive-entry.js";
-import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 
 /**
  * Context notices: the session is told, as a hidden typed system entry, when
@@ -105,17 +103,11 @@ export type ContextNoticeActions = { compact: boolean; save: boolean; pin: boole
 
 /**
  * Whether `pins` acts on this turn, so the notice may suggest it: the pins
- * rule itself (`agents/pins/turn-from-inside.ts`), with the run's
- * `inputProvenance` read as pins reads it, so a timer's turn, started by a
- * system entry with no provenance, counts as from inside.
+ * rule itself (`agents/pins/turn-from-inside.ts`), on the origin the turn's
+ * run holds.
  */
-export function turnMayPin(turn: {
-  senderIsOwner?: boolean;
-  ownerAuthoritySource?: SessionOwnerAuthoritySource;
-  inputProvenance?: InputProvenance;
-  inputSystemEntry?: unknown;
-}): boolean {
-  return isTurnFromInside({ ...turn, provenance: readTurnProvenance(turn) });
+export function turnMayPin(turn: { runId?: string }): boolean {
+  return isTurnFromInside(turn.runId);
 }
 
 /**

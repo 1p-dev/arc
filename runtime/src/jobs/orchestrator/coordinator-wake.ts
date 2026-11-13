@@ -37,6 +37,8 @@ import { randomUUID } from "node:crypto";
 import { markAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
 import { type TaggedLogger } from "../../logging/tagged-log.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { originStamp } from "../../sessions/message-origin.js";
+import { noticeOriginForSession } from "../../sessions/session-origin.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
@@ -286,6 +288,8 @@ export function wakeCoordinatorForTaskEvent(input: {
             kind: "inter_session",
             sourceSessionKey,
             sourceTool: "task_event",
+            // The coordinator's own origin, the job's work it continues.
+            ...originStamp(noticeOriginForSession(coordinatorSessionKey)),
           },
           teamChat: {
             record: {

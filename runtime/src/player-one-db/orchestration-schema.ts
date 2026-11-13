@@ -41,7 +41,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       operatorSession TEXT,
       plan             TEXT,
       planUpdatedAt    TEXT,
-      operatorDeviceDenial TEXT
+      operatorDeviceDenial TEXT,
+      origin           TEXT
     );
 
     -- Back the view-path classification + active-order paging (listJobsView).
@@ -1053,9 +1054,13 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "jobs", "shortDescription", "TEXT");
   migrateAddColumn(db, "jobs", "plan", "TEXT");
   migrateAddColumn(db, "jobs", "planUpdatedAt", "TEXT");
-  // Why the turn that created the job may not reach the operator's paired
-  // devices; written once (agents/tools/policy/operator-devices.ts).
+  // Why the turn that created the job could not reach the operator's paired
+  // devices, as an older build wrote it; read as an outside origin
+  // (jobs/store/job-origin.ts).
   migrateAddColumn(db, "jobs", "operatorDeviceDenial", "TEXT");
+  // Where the turn that created the job came from; written once
+  // (jobs/store/job-origin.ts).
+  migrateAddColumn(db, "jobs", "origin", "TEXT");
 
   migrateAddColumn(db, "runs", "dependsOn", "TEXT NOT NULL DEFAULT '[]'");
   if (!hasColumn(db, "runs", "dependsOn")) {

@@ -33,6 +33,7 @@ import { areSentryEnabled } from "../infra/sentry-wake.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
+import { originToRecord } from "../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
@@ -51,8 +52,9 @@ import {
 import { resolveAgentConfig, resolveDefaultAgentId } from "./agent-scope.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
-import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
+import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";
+import { readRunTurnOrigin } from "./turn-origin.js";
 
 const log = createSubsystemLogger("agents/acp-spawn");
 
@@ -920,18 +922,16 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
   try {
-    // A session a turn that may not reach the operator's paired devices
-    // starts keeps that for good, stamped with its parentage (mirrors
-    // subagent-spawn).
-    const operatorDeviceDenial = resolveOperatorDeviceDenial(
-      ctx.operatorDeviceTurn ?? { sessionKey: requesterInternalKey, messageChannel: ctx.agentChannel },
-    );
+    // Where the turn that starts it came from, for good, stamped with its
+    // parentage (mirrors subagent-spawn).
+    const spawningTurnOrigin =
+      ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? undefined);
     await callGateway({
       method: "sessions.patch",
       params: {
         key: sessionKey,
         spawnedBy: requesterInternalKey,
-        ...(operatorDeviceDenial ? { operatorDeviceDenial } : {}),
+        messageOrigin: originToRecord(spawningTurnOrigin),
         // The team this chat belongs to, stamped at creation so the
         // helper-chat surfaces read a whole team with one indexed query
         // instead of walking the spawn chain (mirrors subagent-spawn).

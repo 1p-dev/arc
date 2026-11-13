@@ -115,7 +115,7 @@ async function ask(agentId: string = ASKER) {
   const tool = createShareTool({
     agentId,
     sessionKey: CHAT,
-    operatorDeviceTurn: { sessionKey: CHAT, agentId, senderIsOwner: true },
+    operatorDeviceTurn: { sessionKey: CHAT, agentId, origin: { origin: "operator", passedOn: false } },
   });
   const result = await tool.execute("call-1", {
     action: "ask",

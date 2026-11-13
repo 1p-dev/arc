@@ -30,7 +30,7 @@ import { createHookRunner } from "../../../plugins/hooks.js";
 import { createMockPluginRegistry } from "../../../plugins/hooks.test-helpers.js";
 import type { PluginHookBeforePromptBuildResult } from "../../../plugins/types.js";
 import type { InputProvenance, InputProvenanceKind } from "../../../sessions/input-provenance.js";
-import { isTurnFromInside, readTurnProvenance } from "../../pins/turn-from-inside.js";
+import { isTurnFromInside } from "../../pins/turn-from-inside.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
 import { LEAN_TOOL_KERNEL } from "../../tools/policy/lean-tool-kernel.js";
@@ -41,6 +41,7 @@ import {
   OPEN_TURN_WITHHELD_TOOLS,
   resolveTurnToolDispatch,
 } from "../../tools/policy/turn-allow-list.js";
+import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../../turn-origin.js";
 import { resolvePromptBuildHookResult } from "./attempt.js";
 import {
   applyTurnToolsFilter,
@@ -260,18 +261,31 @@ describe("a decider that answers with no tool", () => {
       inputProvenanceKind: turn.provenance?.kind,
       senderIsOwner: turn.senderIsOwner,
     });
-    const provenance = readTurnProvenance({
-      inputProvenance: turn.provenance,
-      inputSystemEntry: turn.systemEntry ? { type: "system-notice" } : undefined,
-    });
+    // The origin the run holds, read from the turn's facts when it starts.
+    const runId = `run-empty-decision-${(runs += 1)}`;
+    holdRunTurnOrigin(
+      runId,
+      readTurnOrigin({
+        sessionKey: turn.sessionKey,
+        inputProvenance: turn.provenance,
+        inputSystemEntry: turn.systemEntry ? { type: "system-notice" } : undefined,
+        senderIsOwner: turn.senderIsOwner,
+        ownerAuthoritySource: turn.ownerAuthoritySource,
+      }),
+    );
     const filter = resolveTurnToolsFilter({
       toolsPhaseResult: { toolVisibilityInputs: { agentId: turn.agentId, isSandbox: turn.isSandbox } as never },
       decidedAllow: [],
       failClosed,
-      fromInside: isTurnFromInside({ ...turn, provenance }),
+      fromInside: isTurnFromInside(runId),
     });
     return applyTurnToolsFilter(turn.built, filter).tools.map((tool) => tool.name);
   }
+
+  let runs = 0;
+  afterEach(() => {
+    resetRunTurnOriginsForTest();
+  });
 
   it("gives a visitor's turn on a public link no tool at all, jailed or not", async () => {
     const chat = await hostedChat(link.grantId);
@@ -348,6 +362,23 @@ describe("a decider that answers with no tool", () => {
       },
       // A sender nothing vouched for.
       { sessionKey: "agent:pip:main", agentId: "pip", isSandbox: false, built: ORDINARY_BUILT },
+      // A teammate's message carrying a contact's origin, and one carrying none.
+      {
+        sessionKey: "agent:pip:main",
+        agentId: "pip",
+        isSandbox: false,
+        built: ORDINARY_BUILT,
+        provenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "contact" },
+        ...OPERATOR,
+      },
+      {
+        sessionKey: "agent:pip:main",
+        agentId: "pip",
+        isSandbox: false,
+        built: ORDINARY_BUILT,
+        provenance: { kind: "inter_session", sourceSessionKey: "agent:main:main" },
+        ...OPERATOR,
+      },
     ];
     for (const turn of outsiders) {
       expect(toolsForEmptyDecision(turn), JSON.stringify(turn.provenance ?? "none")).toEqual([]);
@@ -376,7 +407,8 @@ describe("a decider that answers with no tool", () => {
         senderIsOwner: true,
         ownerAuthoritySource: "delegated",
       },
-      { provenance: { kind: "inter_session", sourceSessionKey: "agent:main:main" } },
+      // A teammate's message, carrying the operator's turn's origin.
+      { provenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "operator" } },
       // A timer, a notice or a job's callback: a system entry and no
       // provenance, whatever the owner fields say.
       { systemEntry: true },

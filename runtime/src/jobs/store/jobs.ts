@@ -310,8 +310,8 @@ export function persistJobRecord(job: Job): void {
   // narrow appendJobRunId/deleteRun operations, so a full save from an older
   // Job snapshot cannot erase a run appended in the meantime.
   db.prepare(
-    `INSERT INTO jobs (id, slug, title, shortDescription, description, status, createdAt, updatedAt, workspaces, team, orchestrator, runs, createdByAgent, createdBySession, operatorSession, plan, planUpdatedAt, operatorDeviceDenial)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO jobs (id, slug, title, shortDescription, description, status, createdAt, updatedAt, workspaces, team, orchestrator, runs, createdByAgent, createdBySession, operatorSession, plan, planUpdatedAt, operatorDeviceDenial, origin)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        slug = excluded.slug,
        title = excluded.title,
@@ -328,8 +328,9 @@ export function persistJobRecord(job: Job): void {
        operatorSession = excluded.operatorSession,
        plan = excluded.plan,
        planUpdatedAt = excluded.planUpdatedAt,
-       -- Written once: a save from a snapshot that does not carry it never clears it.
-       operatorDeviceDenial = COALESCE(jobs.operatorDeviceDenial, excluded.operatorDeviceDenial)`,
+       -- Written once: a save from a snapshot that does not carry them never clears them.
+       operatorDeviceDenial = COALESCE(jobs.operatorDeviceDenial, excluded.operatorDeviceDenial),
+       origin = COALESCE(jobs.origin, excluded.origin)`,
   ).run(
     sql(job.id),
     sql(job.slug),
@@ -349,6 +350,7 @@ export function persistJobRecord(job: Job): void {
     sql(job.plan),
     sql(job.planUpdatedAt),
     sql(job.operatorDeviceDenial),
+    sql(job.origin),
   );
 }
 

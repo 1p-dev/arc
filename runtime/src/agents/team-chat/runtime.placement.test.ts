@@ -201,21 +201,25 @@ describe("a start that names no agent", () => {
   // The durable queue hands each delivery to the `agent` method, which refuses
   // a property its schema does not declare: a record the start writes must be
   // one it accepts, or the start is accepted and its message never runs.
-  it("delivers a first message the agent method accepts, with its team and a chain a denied turn marked", async () => {
-    const { execute, record } = harness({
+  it("delivers a first message the agent method accepts, with its team, its chain and its origin", async () => {
+    const { execute, record, delivered } = harness({
       starter: { team: LEGAL.id },
-      chain: { id: "chain-1", hop: 1, deviceDenial: "hosted-chat" },
+      chain: { id: "chain-1", hop: 1 },
     });
     await execute(start());
 
-    expect(record()?.chain).toEqual({ id: "chain-1", hop: 2, deviceDenial: "hosted-chat" });
+    expect(record()?.chain).toEqual({ id: "chain-1", hop: 2 });
     expect(record()?.team).toEqual({ id: LEGAL.id, name: "Legal", role: "reviewer" });
+    const input = delivered[0]?.input;
+    const provenance = input?.kind === "user" ? input.inputProvenance : undefined;
+    expect(provenance).toMatchObject({ kind: "inter_session", sourceTool: "teammate" });
     expect(
       validateAgentParams({
         message: "Review the attached NDA for risks.",
         sessionKey: record()?.toSessionKey,
         idempotencyKey: "delivery-1",
         teamChat: { record: record() },
+        inputProvenance: { ...provenance, origin: "contact" },
       }),
     ).toBe(true);
   });

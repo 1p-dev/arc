@@ -5,6 +5,7 @@ import type { PlayerOneConfig } from "../../../config/config.js";
 import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { enqueueCommand } from "../../../process/command-queue.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
+import type { MessageOrigin } from "../../../sessions/message-origin.js";
 import type { InboundSystemEntry, InputSystemEntry } from "../../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../../sessions/team-chat.js";
 import type { UiResponseStamp } from "../../../ui-cards/stamp.js";
@@ -240,6 +241,12 @@ export type RunEmbeddedPiAgentParams = {
   enqueue?: typeof enqueueCommand;
   extraSystemPrompt?: string;
   inputProvenance?: InputProvenance;
+  /**
+   * Where the message that starts this turn came from, for a door whose
+   * message has no provenance to carry it (a webhook's run). A message with
+   * provenance carries its origin there (`sessions/message-origin.ts`).
+   */
+  messageOrigin?: MessageOrigin;
   teamChat?: TeamChatRunContext;
   streamParams?: AgentStreamParams;
   ownerNumbers?: string[];

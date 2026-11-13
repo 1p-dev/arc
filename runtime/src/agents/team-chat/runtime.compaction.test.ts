@@ -16,10 +16,16 @@ import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js"
 
 const { __testing, createAgentChatRuntime } = await import("./runtime.js");
 const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./thread-store.js");
+const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
 
 let tempDir = "";
 
 beforeEach(() => {
+  // The operator's turn and a channel contact's, as their runs hold them from
+  // the start (`agents/turn-origin.ts`).
+  resetRunTurnOriginsForTest();
+  holdRunTurnOrigin("run-start", { origin: "operator", passedOn: false });
+  holdRunTurnOrigin("run-contact", { origin: "contact", passedOn: false });
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "team-chat-compaction-"));
   setTeamChatDbPathForTests(path.join(tempDir, "team-chat.db"));
   __testing.setAgentProjectScopeResolver(({ cfg, requesterAgentId }) => ({
@@ -176,7 +182,7 @@ describe("teammate action=start with compaction settings", () => {
   it("refuses them for a turn from outside this installation, before any session exists", async () => {
     // A channel contact's turn: not the owner's, by the owner-authority resolver.
     const { gateway, deliverSessionInput, execute } = harness({
-      turn: { senderIsOwner: false, ownerAuthoritySource: "none" },
+      turn: { runId: "run-contact", senderIsOwner: false, ownerAuthoritySource: "none" },
     });
 
     const result = await execute({

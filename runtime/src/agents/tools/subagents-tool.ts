@@ -116,6 +116,7 @@ export function createSubagentsTool(opts?: {
       const resolvedController = resolveSubagentController({
         cfg,
         agentSessionKey: opts?.agentSessionKey,
+        callerRunId: opts?.runId,
       });
       if (action === "compact") {
         const self = resolvedController.callerSessionKey;

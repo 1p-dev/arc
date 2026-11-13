@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { InputProvenance } from "../sessions/input-provenance.js";
 import "./test-helpers/fast-coding-tools.js";
 
 /**
@@ -11,16 +12,17 @@ import "./test-helpers/fast-coding-tools.js";
  */
 
 const hostedKeys = new Set<string>();
-const stampOf = new Map<string, string>();
-const jobMarkOf = new Map<string, string>();
+const sessionOriginOf = new Map<string, string>();
+const jobOriginOf = new Map<string, string>();
 
-vi.mock("../jobs/store/job-device-mark.js", () => ({
-  readJobDeviceMarkForSession: (sessionKey: string) => jobMarkOf.get(sessionKey),
+vi.mock("../jobs/store/job-origin.js", () => ({
+  readJobOriginForSession: (sessionKey: string) => jobOriginOf.get(sessionKey),
 }));
 const listNodes = vi.fn(async () => [] as unknown[]);
 
-vi.mock("../sessions/operator-device-stamp.js", () => ({
-  readOperatorDeviceStamp: (sessionKey: string) => stampOf.get(sessionKey),
+vi.mock("../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readSessionOrigin: (sessionKey: string) => sessionOriginOf.get(sessionKey),
 }));
 
 vi.mock("../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
@@ -36,16 +38,37 @@ vi.mock("./tools/nodes-utils.js", async (importOriginal) => ({
 
 const { createPlayerOneCodingTools } = await import("./pi-tools.js");
 const { __testing: browserToolTesting } = await import("./tools/browser-tool.js");
+const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } = await import("./turn-origin.js");
 
 const HOSTED = "agent:main:a2a:0123456789abcdef";
 const OWN_CHAT = "agent:main:main";
 const REFUSED_COMPUTER = /^Refused: the operator's paired computer is out of reach here/;
 const REFUSED_BROWSER = /^Refused: the operator's own browser is out of reach here/;
 
-type Turn = Parameters<typeof createPlayerOneCodingTools>[0];
+type Turn = NonNullable<Parameters<typeof createPlayerOneCodingTools>[0]> & { provenance?: InputProvenance };
+
+let runs = 0;
+
+/** The tools a run builds, with the origin it holds read from the turn's facts as `runEmbeddedPiAgent` reads it. */
+function toolsOf(turn: Turn) {
+  const { provenance, ...options } = turn;
+  const runId = `run-devices-${(runs += 1)}`;
+  holdRunTurnOrigin(
+    runId,
+    readTurnOrigin({
+      sessionKey: options.sessionKey,
+      inputProvenance: provenance,
+      senderIsOwner: options.senderIsOwner,
+      ownerAuthoritySource: options.ownerAuthoritySource,
+      telephonyTurn: options.telephonyTurn,
+      messageProvider: options.messageProvider,
+    }),
+  );
+  return createPlayerOneCodingTools({ ...options, runId });
+}
 
 function toolNamed(turn: Turn, ...names: string[]) {
-  const tool = createPlayerOneCodingTools(turn).find((candidate) => names.includes(candidate.name));
+  const tool = toolsOf(turn).find((candidate) => names.includes(candidate.name));
   if (!tool) {
     throw new Error(`no ${names.join("/")} tool in this turn`);
   }
@@ -53,13 +76,17 @@ function toolNamed(turn: Turn, ...names: string[]) {
 }
 
 function toolNames(turn: Turn): string[] {
-  return createPlayerOneCodingTools(turn).map((tool) => tool.name);
+  return toolsOf(turn).map((tool) => tool.name);
 }
+
+afterEach(() => {
+  resetRunTurnOriginsForTest();
+});
 
 beforeEach(() => {
   hostedKeys.clear();
-  stampOf.clear();
-  jobMarkOf.clear();
+  sessionOriginOf.clear();
+  jobOriginOf.clear();
   hostedKeys.add(HOSTED);
   listNodes.mockClear();
   listNodes.mockResolvedValue([]);
@@ -173,8 +200,15 @@ describe("route: a phone caller who is not the operator", () => {
   });
 
   it("still reaches the computer when the operator calls from their own number", async () => {
+    // The agent method resolves the caller's owner authority for a call, as for any turn.
     const exec = toolNamed(
-      { sessionKey: OWN_CHAT, messageProvider: "webchat", senderIsOwner: true, telephonyTurn: true },
+      {
+        sessionKey: OWN_CHAT,
+        messageProvider: "webchat",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        telephonyTurn: true,
+      },
       "exec",
     );
     await expect(exec.execute("operator-call-node", { command: "echo hi", host: "node" })).rejects.toThrow(
@@ -187,9 +221,13 @@ describe("route: a phone caller who is not the operator", () => {
 describe("route: a helper started by a channel stranger's turn", () => {
   const HELPER = "agent:main:subagent:a2a-thread-1";
 
-  it("is refused by the stamp its chat was created with", async () => {
-    stampOf.set(HELPER, "channel-stranger");
-    const turn: Turn = { sessionKey: HELPER, spawnedBy: "agent:main:whatsapp:group:123", messageProvider: "webchat" };
+  it("is refused by the origin its first message carries", async () => {
+    const turn: Turn = {
+      sessionKey: HELPER,
+      spawnedBy: "agent:main:whatsapp:group:123",
+      messageProvider: "webchat",
+      provenance: { kind: "inter_session", sourceTool: "sessions_spawn", origin: "contact" },
+    };
     const exec = toolNamed(turn, "exec");
     await expect(exec.execute("stranger-helper-node", { command: "echo hi", host: "node" })).rejects.toThrow(
       /passed on from a turn/,
@@ -198,11 +236,46 @@ describe("route: a helper started by a channel stranger's turn", () => {
     expect(toolNames(turn)).not.toContain("oc_nodes");
   });
 
+  it("is refused on its later turns by the origin its chat was started with, whoever's message starts them", async () => {
+    sessionOriginOf.set(HELPER, "contact");
+    const turn: Turn = {
+      sessionKey: HELPER,
+      spawnedBy: "agent:main:whatsapp:group:123",
+      messageProvider: "webchat",
+      provenance: { kind: "inter_session", sourceTool: "subagents", origin: "operator" },
+    };
+    const exec = toolNamed(turn, "exec");
+    await expect(exec.execute("stranger-helper-later-node", { command: "echo hi", host: "node" })).rejects.toThrow(
+      /passed on from a turn/,
+    );
+    expect(listNodes).not.toHaveBeenCalled();
+  });
+
   it("is allowed for a helper the operator's own turn started", async () => {
-    const exec = toolNamed({ sessionKey: HELPER, spawnedBy: OWN_CHAT, messageProvider: "webchat" }, "exec");
+    sessionOriginOf.set(HELPER, "operator");
+    const exec = toolNamed(
+      {
+        sessionKey: HELPER,
+        spawnedBy: OWN_CHAT,
+        messageProvider: "webchat",
+        provenance: { kind: "inter_session", sourceTool: "sessions_spawn", origin: "operator" },
+      },
+      "exec",
+    );
     await expect(exec.execute("own-helper-node", { command: "echo hi", host: "node" })).rejects.toThrow(
       /the node registry is empty/,
     );
+  });
+
+  it("is refused for a message from another session that carries no origin", async () => {
+    const exec = toolNamed(
+      { sessionKey: HELPER, spawnedBy: OWN_CHAT, messageProvider: "webchat", provenance: { kind: "inter_session" } },
+      "exec",
+    );
+    await expect(exec.execute("unstamped-helper-node", { command: "echo hi", host: "node" })).rejects.toThrow(
+      /passed on from a turn/,
+    );
+    expect(listNodes).not.toHaveBeenCalled();
   });
 });
 
@@ -212,7 +285,8 @@ describe("route: a hosted chat relaying through a local agent by team chat", () 
     sessionKey: LOCAL_CHAT,
     messageProvider: "webchat",
     senderIsOwner: true,
-    teamChatChain: { id: "chain-1", hop: 2, deviceDenial: "hosted-chat" } as never,
+    ownerAuthoritySource: "connection",
+    provenance: { kind: "inter_session", sourceTool: "teammate", origin: "remote" },
   };
 
   it("refuses exec host=node, the nodes tool and the person's browser in the relayed turn", async () => {
@@ -229,7 +303,10 @@ describe("route: a hosted chat relaying through a local agent by team chat", () 
   });
 
   it("leaves the same agent's own turns alone when the chain began with the operator", async () => {
-    const exec = toolNamed({ ...relayed, teamChatChain: { id: "chain-2", hop: 1 } }, "exec");
+    const exec = toolNamed(
+      { ...relayed, provenance: { kind: "inter_session", sourceTool: "teammate", origin: "operator" } },
+      "exec",
+    );
     await expect(exec.execute("own-chain-node", { command: "echo hi", host: "node" })).rejects.toThrow(
       /the node registry is empty/,
     );
@@ -241,10 +318,15 @@ describe("route: a job a denied turn created, run later by the coordinator's own
   const WORKER = "agent:worker:subagent:job-j1-r2-w1";
 
   it("refuses the coordinator and its workers, though the operator started this run", async () => {
-    jobMarkOf.set(COORDINATOR, "hosted-chat");
-    jobMarkOf.set(WORKER, "hosted-chat");
+    jobOriginOf.set(COORDINATOR, "remote");
+    jobOriginOf.set(WORKER, "remote");
     for (const sessionKey of [COORDINATOR, WORKER]) {
-      const turn: Turn = { sessionKey, spawnedBy: OWN_CHAT, messageProvider: "webchat", senderIsOwner: true };
+      const turn: Turn = {
+        sessionKey,
+        spawnedBy: OWN_CHAT,
+        messageProvider: "webchat",
+        provenance: { kind: "inter_session", sourceTool: "sessions_spawn", origin: "operator" },
+      };
       const exec = toolNamed(turn, "exec");
       await expect(exec.execute(`job-node-${sessionKey}`, { command: "echo hi", host: "node" })).rejects.toThrow(
         /passed on from a turn/,
@@ -254,8 +336,17 @@ describe("route: a job a denied turn created, run later by the coordinator's own
     expect(listNodes).not.toHaveBeenCalled();
   });
 
-  it("leaves an unmarked job's coordinator alone", async () => {
-    const exec = toolNamed({ sessionKey: COORDINATOR, spawnedBy: OWN_CHAT, messageProvider: "webchat" }, "exec");
+  it("leaves the coordinator of a job the operator's turn created alone", async () => {
+    jobOriginOf.set(COORDINATOR, "operator");
+    const exec = toolNamed(
+      {
+        sessionKey: COORDINATOR,
+        spawnedBy: OWN_CHAT,
+        messageProvider: "webchat",
+        provenance: { kind: "inter_session", sourceTool: "sessions_spawn", origin: "operator" },
+      },
+      "exec",
+    );
     await expect(exec.execute("unmarked-job-node", { command: "echo hi", host: "node" })).rejects.toThrow(
       /the node registry is empty/,
     );

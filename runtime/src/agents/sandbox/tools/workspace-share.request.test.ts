@@ -82,7 +82,11 @@ describe("sandbox_workspace_share", () => {
   it("asks the operator on the agent's behalf instead of sharing", async () => {
     const tool = createSandboxWorkspaceShareTool("main", {
       sessionKey: "agent:main:main",
-      operatorDeviceTurn: { sessionKey: "agent:main:main", agentId: "main", senderIsOwner: true },
+      operatorDeviceTurn: {
+        sessionKey: "agent:main:main",
+        agentId: "main",
+        origin: { origin: "operator", passedOn: false },
+      },
     });
 
     const result = reply(await tool.execute("call", { agentId: "jailed", workspaceId: "docs" }));

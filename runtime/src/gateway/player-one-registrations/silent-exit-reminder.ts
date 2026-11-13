@@ -36,6 +36,7 @@ import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { extractGatewayChannelFromSessionKey } from "../../routing/session-key-channel.js";
 import { type InputProvenance, runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
 import { isOperatorEngaged } from "../../sessions/operator-engagement.js";
+import { noticeOriginForSession } from "../../sessions/session-origin.js";
 
 /**
  * Marker prefix for the reminder message. Mirrors `[[oc:tools-loaded]]`
@@ -214,7 +215,12 @@ Do NOT silently end again -- the coordinator will retry the task on the next exi
         ...(channel ? { channel } : {}),
         // The runtime's reminder, never a person's message: undeclared, it
         // marked the worker's chat as one a person had written in.
-        inputProvenance: runtimeNoticeInputProvenance("silent_exit_reminder"),
+        // It carries the worker's own origin, the work it continues.
+        inputProvenance: runtimeNoticeInputProvenance(
+          "silent_exit_reminder",
+          undefined,
+          noticeOriginForSession(sessionKey),
+        ),
       })
       .catch((err) => {
         deps.logger.warn(

@@ -5,6 +5,7 @@ import {
   COMPACTION_SUMMARY_TOKENS_RANGE,
   COMPACTION_TRIGGER_PERCENT_RANGE,
 } from "../../../config/compaction-settings.js";
+import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
 import { NonEmptyString, SessionLabelString } from "./primitives.js";
 
 export const SessionsListParamsSchema = Type.Object(
@@ -247,8 +248,11 @@ export const SessionsPatchParamsSchema = Type.Object(
     /** Append a child session key to this session's forward children index. */
     appendChildSessionKey: Type.Optional(NonEmptyString),
     spawnedWorkspaceDir: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
-    /** A helper chat's operator-device stamp: why it may not reach the operator's paired devices. Immutable. */
-    operatorDeviceDenial: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
+    /**
+     * A helper chat's origin: where the turn that started it came from
+     * (`sessions/message-origin.ts`). Set with its parentage; immutable.
+     */
+    messageOrigin: Type.Optional(Type.Union([Type.String({ enum: [...MESSAGE_ORIGINS] }), Type.Null()])),
     spawnDepth: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
     rootSessionKey: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     subagentRole: Type.Optional(Type.Union([Type.Literal("orchestrator"), Type.Literal("leaf"), Type.Null()])),

@@ -20,6 +20,7 @@ import {
 } from "../routing/session-key.js";
 import { endSeatKeysOfSession } from "../seat-keys/end.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import { originStamp } from "../sessions/message-origin.js";
 import { isSessionAncestor } from "../sessions/session-subtree.js";
 import {
   formatDurationCompact,
@@ -53,6 +54,7 @@ import {
   resolveMainSessionAlias,
   stripToolMessages,
 } from "./tools/sessions-helpers.js";
+import { readRunTurnOrigin } from "./turn-origin.js";
 
 export const DEFAULT_RECENT_MINUTES = 30;
 export const MAX_RECENT_MINUTES = 24 * 60;
@@ -92,6 +94,8 @@ export type ResolvedSubagentController = {
    * spawned itself, the rule before arc (subagent-reach.ts says who keeps it).
    */
   reach?: SubagentReach;
+  /** The run the caller's turn executes in: what the controller sends carries its origin. */
+  callerRunId?: string;
 };
 
 export type SubagentListItem = {
@@ -159,6 +163,8 @@ export function resolveSubagentController(params: {
   agentSessionKey?: string;
   /** Absent keeps the rule before arc: only the sessions this one spawned. */
   reach?: SubagentReach;
+  /** The run the caller's turn executes in. */
+  callerRunId?: string;
 }): ResolvedSubagentController {
   const { mainKey, alias } = resolveMainSessionAlias(params.cfg);
   const callerRaw = params.agentSessionKey?.trim() || alias;
@@ -167,7 +173,10 @@ export function resolveSubagentController(params: {
     alias,
     mainKey,
   });
-  const reach = params.reach ? { reach: params.reach } : {};
+  const reach = {
+    ...(params.reach ? { reach: params.reach } : {}),
+    ...(params.callerRunId ? { callerRunId: params.callerRunId } : {}),
+  };
   if (!isSubagentSessionKey(callerSessionKey)) {
     return {
       controllerSessionKey: callerSessionKey,
@@ -1234,6 +1243,8 @@ function controllerInputProvenance(controller: ResolvedSubagentController): Inpu
     sourceSessionKey: controller.callerSessionKey,
     sourceChannel: INTERNAL_MESSAGE_CHANNEL,
     sourceTool: "subagents",
+    // Where the controller's turn came from, carried to the turn it starts.
+    ...originStamp(readRunTurnOrigin(controller.callerRunId).origin),
   };
 }
 

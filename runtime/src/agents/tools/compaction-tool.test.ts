@@ -11,6 +11,7 @@ import { applySessionsPatchToStore } from "../../gateway/sessions-patch.js";
 import { clearAgentRunContext, registerAgentRunContext } from "../../infra/agent-events.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 import { prepareCheckedToolArguments } from "./tool-arguments.js";
 
 /**
@@ -36,6 +37,8 @@ const MANAGER = "agent:main:subagent:manager";
 const WORKER = "agent:worker:subagent:worker-1";
 const SIBLING = "agent:main:subagent:sibling";
 const HARNESS = "agent:main:acp:harness-1";
+/** A helper a channel contact's turn started: its row records that origin. */
+const CONTACT_HELPER = "agent:main:subagent:contact-helper";
 const DM = "agent:main:telegram:default:direct:4242";
 
 let tempRoot = "";
@@ -111,6 +114,7 @@ beforeEach(async () => {
     [SIBLING]: { sessionId: "s-sibling", updatedAt: 1, spawnedBy: MAIN, label: "other-lead" },
     [HARNESS]: { sessionId: "s-harness", updatedAt: 1, spawnedBy: MANAGER },
     [DM]: { sessionId: "s-dm", updatedAt: 1 },
+    [CONTACT_HELPER]: { sessionId: "s-contact-helper", updatedAt: 1, spawnedBy: MAIN, messageOrigin: "contact" },
   });
   seed(stateDir, "worker", {
     [WORKER]: {
@@ -134,6 +138,7 @@ afterEach(() => {
   for (const runId of runs.splice(0)) {
     clearAgentRunContext(runId);
   }
+  resetRunTurnOriginsForTest();
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   clearConfigCache();
@@ -161,6 +166,16 @@ async function call(sessionKey: string, args: Record<string, unknown>, turn: Tur
   const runId = `run-${runs.length}-${Math.random().toString(16).slice(2)}`;
   runs.push(runId);
   registerAgentRunContext(runId, { sessionKey, ...(turn.provenance ? { inputProvenance: turn.provenance } : {}) });
+  // The origin the run holds, read as `runEmbeddedPiAgent` reads it.
+  holdRunTurnOrigin(
+    runId,
+    readTurnOrigin({
+      sessionKey,
+      inputProvenance: turn.provenance,
+      senderIsOwner: turn.senderIsOwner,
+      ownerAuthoritySource: turn.ownerAuthoritySource,
+    }),
+  );
   const tool = createCompactionTool({ sessionKey, sandboxed: false, ...turn, runId, config: cfg });
   const result = await tool.execute("call", args);
   return result.details as Record<string, any>;
@@ -343,10 +358,45 @@ describe("which turns may use it", () => {
 
   it.each([
     ["a timer", TIMER],
-    ["a teammate's message", { senderIsOwner: false, provenance: { kind: "inter_session" } }],
+    [
+      "a teammate's message an operator's turn sent on",
+      { senderIsOwner: false, provenance: { kind: "inter_session", origin: "operator" } },
+    ],
     ["the operator", OPERATOR],
   ] as Array<[string, Turn]>)("lets a turn from inside change settings: %s", async (_case, turn) => {
     expect(await call(MAIN, { action: "set", trigger: "full" }, turn)).toMatchObject({ status: "ok" });
+  });
+
+  // One origin per message, carried across every session the work passed
+  // through (`sessions/message-origin.ts`): a turn descended from an outside
+  // turn is outside, wherever it lands.
+  it.each([
+    [
+      "a teammate's message a contact's turn sent on",
+      MAIN,
+      { senderIsOwner: false, provenance: { kind: "inter_session", origin: "contact" } },
+    ],
+    [
+      "an announce from a helper a hook's run started",
+      MAIN,
+      { senderIsOwner: false, provenance: { kind: "inter_session", origin: "hook" } },
+    ],
+    [
+      "a message from another session that carries no origin",
+      MAIN,
+      { senderIsOwner: false, provenance: { kind: "inter_session" } },
+    ],
+    ["a timer in a helper a contact's turn started", CONTACT_HELPER, TIMER],
+    [
+      "the operator's steer into a helper a contact's turn started",
+      CONTACT_HELPER,
+      { senderIsOwner: false, provenance: { kind: "inter_session", origin: "operator" } },
+    ],
+  ] as Array<[string, string, Turn]>)("refuses a turn descended from outside: %s", async (_case, key, turn) => {
+    const before = row(key)?.compaction;
+    expect(await call(key, { action: "set", trigger: "full" }, turn)).toMatchObject({ status: "forbidden" });
+    expect(row(key)?.compaction).toEqual(before);
+    expect(callGatewayMock).not.toHaveBeenCalled();
   });
 });
 
@@ -401,6 +451,7 @@ describe("the forms models send", () => {
     const runId = `run-model-${runs.length}`;
     runs.push(runId);
     registerAgentRunContext(runId, { sessionKey: MAIN });
+    holdRunTurnOrigin(runId, readTurnOrigin({ sessionKey: MAIN, ...OPERATOR }));
     const built = createCompactionTool({ sessionKey: MAIN, sandboxed: false, ...OPERATOR, runId, config: cfg });
     const tool = options.ownPreparation === false ? { ...built, prepareArguments: undefined } : built;
     const prepared = prepareCheckedToolArguments(tool, args) as Record<string, unknown>;

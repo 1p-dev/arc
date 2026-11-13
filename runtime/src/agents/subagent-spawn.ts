@@ -15,9 +15,15 @@ import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { getTurnBudgetSnapshot } from "../process/turn-budget.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import { isValidAgentId, isCronSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
-import { type InputProvenance, runtimeNoticeInputProvenance } from "../sessions/input-provenance.js";
+import {
+  type InputProvenance,
+  runtimeNoticeInputProvenance,
+  stampInputProvenanceOrigin,
+} from "../sessions/input-provenance.js";
+import { originStamp, originToRecord, type TurnOrigin } from "../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
+import { noticeOriginForSession } from "../sessions/session-origin.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
 import { normalizeDeliveryContext } from "../utils/delivery-context.js";
@@ -45,12 +51,13 @@ import { countActiveRunsForSession, registerSubagentRun } from "./subagent-regis
 import { readStringParam } from "./tools/common.js";
 import { compactionSettingsTurnRefusal } from "./tools/compaction-settings-param.js";
 import type { InsideTurnCaller } from "./tools/inside-turn.js";
-import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
+import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import {
   resolveDisplaySessionKey,
   resolveInternalSessionKey,
   resolveMainSessionAlias,
 } from "./tools/sessions-helpers.js";
+import { readRunTurnOrigin } from "./turn-origin.js";
 
 const log = createSubsystemLogger("agents/subagent-spawn");
 
@@ -516,6 +523,17 @@ export async function spawnSubagentDirect(
     alias,
     mainKey,
   });
+  // Where the spawning turn came from (`sessions/message-origin.ts`): the
+  // origin its run holds, or the one its caller already holds. The helper is
+  // started with it, and its first task and its announce back carry it.
+  // A spawn made outside a known turn carries the requesting session's own
+  // origin, as a runtime notice does.
+  const spawningRunId = ctx.operatorDeviceTurn?.runId ?? ctx.compactionTurn?.runId ?? undefined;
+  const spawningTurnOrigin: TurnOrigin =
+    ctx.operatorDeviceTurn?.origin ??
+    (spawningRunId
+      ? readRunTurnOrigin(spawningRunId)
+      : { ...originStamp(noticeOriginForSession(requesterInternalKey)), passedOn: true });
   // What the child costs is decided only by a turn from inside this
   // installation, by the `compaction` tool's rule; refused before anything
   // exists.
@@ -990,20 +1008,11 @@ export async function spawnSubagentDirect(
       explicitWorkspaceDir: targetAgentId !== requesterAgentId ? undefined : toolSpawnMetadata.workspaceDir,
     }),
   });
-  // A helper started by a turn that may not reach the operator's paired
-  // devices keeps that for good, stamped with its parentage. The spawning
-  // turn's verdict already folds in its own chain and stamp.
-  const operatorDeviceDenial = resolveOperatorDeviceDenial(
-    ctx.operatorDeviceTurn ?? {
-      sessionKey: spawnedByKey,
-      agentId: requesterAgentId,
-      messageChannel: ctx.agentChannel,
-      teamChatChain: params.teamChat?.record.chain,
-    },
-  );
   const spawnLineagePatchError = await patchChildSession({
     spawnedBy: spawnedByKey,
-    ...(operatorDeviceDenial ? { operatorDeviceDenial } : {}),
+    // Where the turn that starts it came from, for good: every later turn of
+    // the helper is judged by it when it is outside.
+    messageOrigin: originToRecord(spawningTurnOrigin),
     // The team this chat belongs to, stamped at creation so the helper-chat
     // surfaces read a whole team with one indexed query instead of walking the
     // spawn chain. The lead's own row usually carries a root already, in which
@@ -1098,8 +1107,11 @@ export async function spawnSubagentDirect(
         // caller that names nothing (the native tool, the `/subagents spawn`
         // command, a plugin) used to leave it undeclared, and the helper's
         // chat was then recorded as one a person had written in.
-        inputProvenance:
+        // It carries the spawning turn's origin.
+        inputProvenance: stampInputProvenanceOrigin(
           params.inputProvenance ?? runtimeNoticeInputProvenance(SUBAGENT_SPAWN_SOURCE_TOOL, requesterInternalKey),
+          spawningTurnOrigin.origin,
+        ),
         teamChat: params.teamChat,
         ...publicSpawnedMetadata,
       },

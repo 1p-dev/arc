@@ -138,7 +138,7 @@ import { applyPiAutoCompactionGuard, isPlayerOneManagedCompactionMode } from "..
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createPlayerOneCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
-import { isTurnFromInside, readTurnProvenance } from "../../pins/turn-from-inside.js";
+import { isTurnFromInside } from "../../pins/turn-from-inside.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
@@ -1896,7 +1896,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       ...(params.senderIsOwner !== undefined ? { senderIsOwner: params.senderIsOwner } : {}),
       ...(params.spawnedBy ? { spawnedBy: params.spawnedBy } : {}),
       ...(params.telephonyTurn ? { telephonyTurn: true } : {}),
-      ...(params.teamChat?.record.chain ? { teamChatChain: params.teamChat.record.chain } : {}),
+      runId: params.runId,
       ...(params.inputProvenance?.kind ? { inputProvenanceKind: params.inputProvenance.kind } : {}),
     };
     // A turn that may not reach the operator's paired devices does not read
@@ -1910,7 +1910,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       messageProvider: params.messageProvider ?? undefined,
       channelId: params.messageChannel ?? params.messageProvider ?? undefined,
       telephonyTurn: params.telephonyTurn,
-      teamChatChain: params.teamChat?.record.chain,
+      runId: params.runId,
     });
     const hookRunner = getGlobalHookRunner();
     const engramPromptBuild = isEngramAgentId(sessionAgentId)
@@ -2123,18 +2123,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           `failing closed with no tool. agent=${sessionAgentId} run=${params.runId}`,
       );
     }
-    // Who sent the turn, by the rule pins uses, with the provenance read as
-    // pins reads it: a timer's or a notice's turn, started by a system entry
-    // with no provenance, is from inside. Asked only of an empty decision, and
-    // the answer to it unless a chat or the jail answered first.
-    const turnFromInside =
-      toolVisibilityInputs && decisionIsEmpty
-        ? isTurnFromInside({
-            senderIsOwner: params.senderIsOwner,
-            ownerAuthoritySource: params.ownerAuthoritySource,
-            provenance: readTurnProvenance(params),
-          })
-        : undefined;
+    // Who sent the turn, by the rule pins uses: the origin its run holds.
+    // Asked only of an empty decision, and the answer to it unless a chat or
+    // the jail answered first.
+    const turnFromInside = toolVisibilityInputs && decisionIsEmpty ? isTurnFromInside(params.runId) : undefined;
     const emptyToolDecision =
       toolVisibilityInputs && decisionIsEmpty && !engramPromptBuild && toolsEnabled
         ? classifyEmptyToolDecision({
@@ -3947,10 +3939,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           const modelContextWindow =
             params.modelRegistry.find(params.provider, params.modelId)?.contextWindow ?? params.model.contextWindow;
           const compactionReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
-          const compactionKeepRecentTokens =
-            /* secret-scan-ok -- token count */ managedCompactionSession
-              ? settingsManager.getCompactionKeepRecentTokens()
-              : undefined;
+          const compactionKeepRecentTokens = /* secret-scan-ok -- token count */ managedCompactionSession
+            ? settingsManager.getCompactionKeepRecentTokens()
+            : undefined;
           // The session's trigger on this window, from its measured base or the
           // default one. A base found unrecorded on the transcript, or measured
           // at this attempt's first reply, is recorded on the session once.
@@ -4023,11 +4014,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               openAIResponsesServerCompactionEnabled,
             });
           const compactionSystemPrompt = systemPromptText;
-          estimatedImmutablePromptTokens =
-            /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
-              systemPrompt: compactionSystemPrompt,
-              tools: activeSession.agent.state.tools,
-            });
+          estimatedImmutablePromptTokens = /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
+            systemPrompt: compactionSystemPrompt,
+            tools: activeSession.agent.state.tools,
+          });
           const boundaries = resolveAttemptCompactionBoundaries(estimatedImmutablePromptTokens);
           compactionBoundaries = boundaries;
           preflightImpossibleFitReason = managedCompactionSession ? boundaries.impossibleFitReason : undefined;
@@ -4106,7 +4096,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               const actions: ContextNoticeActions = {
                 compact: playerOneCompactionScheduler !== undefined && reachable("oc_subagents"),
                 save: reachable("save_memory"),
-                pin: reachable("pins") && turnMayPin(params),
+                pin: reachable("pins") && turnMayPin({ runId: params.runId }),
                 skill: reachable("write"),
               };
               log.info(

@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import {
+  originToRecord,
+  resolveEntryOrigin,
+  resolveTurnOrigin,
+  type MessageEntryFacts,
+  type MessageOrigin,
+  type TurnOriginFacts,
+} from "./message-origin.js";
+
+// Every message carries one origin, set where it enters and never rewritten
+// by a later hop (private-repo/1p/plans/session-compaction-strategies/
+// decisions/2026-nov/07-agents.md). A turn's origin is the stamp of the
+// message that started it, and both the inside-turn rule and the device
+// denial read it.
+
+const OPERATOR_DOOR: MessageEntryFacts = { senderIsOwner: true, ownerAuthoritySource: "connection" };
+
+function turn(over: Partial<TurnOriginFacts>): TurnOriginFacts {
+  return { fromAnotherSession: false, systemEntry: false, entry: {}, ...over };
+}
+
+describe("a message's origin, where it enters", () => {
+  it.each<[string, MessageEntryFacts, MessageOrigin]>([
+    ["the operator, by their own door", OPERATOR_DOOR, "operator"],
+    ["a session stamp's owner", { senderIsOwner: true, ownerAuthoritySource: "session-stamp" }, "operator"],
+    ["a channel sender who is not the owner", { senderIsOwner: false, externalChannel: true }, "contact"],
+    ["a phone caller who is not the operator", { senderIsOwner: false, telephonyTurn: true }, "contact"],
+    ["a scheduled job", { trigger: "cron", senderIsOwner: true }, "cron"],
+    ["an app on the API", { ...OPERATOR_DOOR, provenanceKind: "external_user", httpApi: true }, "api"],
+    ["a client that is not the owner", { senderIsOwner: false }, "api"],
+    ["the owner flag with no resolver behind it", { senderIsOwner: true }, "api"],
+    ["another instance", { provenanceKind: "remote_peer", senderIsOwner: false }, "remote"],
+    [
+      "the operator's own harness under a live owner switch",
+      { provenanceKind: "remote_peer", senderIsOwner: true, ownerAuthoritySource: "delegated" },
+      "operator",
+    ],
+  ])("%s", (_case, facts, origin) => {
+    expect(resolveEntryOrigin(facts)).toBe(origin);
+  });
+});
+
+describe("a turn's origin", () => {
+  it("is the stamp a message from another session carries, never recomputed from where it lands", () => {
+    expect(
+      resolveTurnOrigin(turn({ messageOrigin: "contact", fromAnotherSession: true, entry: OPERATOR_DOOR })),
+    ).toEqual({ origin: "contact", passedOn: true });
+  });
+
+  it("is outside for a message from another session that carries none", () => {
+    expect(resolveTurnOrigin(turn({ fromAnotherSession: true, entry: OPERATOR_DOOR }))).toEqual({ passedOn: true });
+  });
+
+  it("stays inside down an operator's chain", () => {
+    expect(
+      resolveTurnOrigin(turn({ sessionOrigin: "operator", messageOrigin: "operator", fromAnotherSession: true })),
+    ).toEqual({ origin: "operator", passedOn: true });
+  });
+
+  it("keeps a session an outside turn started outside, whoever's message starts its later turns", () => {
+    for (const messageOrigin of ["operator", "cron", undefined] as const) {
+      expect(resolveTurnOrigin(turn({ sessionOrigin: "contact", messageOrigin, fromAnotherSession: true }))).toEqual({
+        origin: "contact",
+        passedOn: true,
+      });
+    }
+    expect(resolveTurnOrigin(turn({ sessionOrigin: "remote", systemEntry: true }))).toEqual({
+      origin: "remote",
+      passedOn: true,
+    });
+  });
+
+  it("keeps a job an outside turn created outside, whoever runs it", () => {
+    expect(
+      resolveTurnOrigin(
+        turn({ sessionOrigin: "operator", jobOrigin: "hook", messageOrigin: "operator", fromAnotherSession: true }),
+      ),
+    ).toEqual({ origin: "hook", passedOn: true });
+  });
+
+  it("gives the runtime's own entry the session's origin, else its door's", () => {
+    expect(resolveTurnOrigin(turn({ sessionOrigin: "operator", systemEntry: true }))).toEqual({
+      origin: "operator",
+      passedOn: false,
+    });
+    expect(resolveTurnOrigin(turn({ systemEntry: true, entry: { senderIsOwner: false } }))).toEqual({
+      origin: "operator",
+      passedOn: false,
+    });
+    expect(
+      resolveTurnOrigin(turn({ systemEntry: true, entry: { senderIsOwner: false, externalChannel: true } })),
+    ).toEqual({ origin: "contact", passedOn: false });
+  });
+
+  it("is outside when the session or job record cannot be read", () => {
+    expect(resolveTurnOrigin(turn({ unreadable: true, messageOrigin: "operator", entry: OPERATOR_DOOR }))).toEqual({
+      passedOn: true,
+    });
+  });
+
+  it("records a turn with no origin as outside for good", () => {
+    expect(originToRecord({ passedOn: true })).toBe("contact");
+    expect(originToRecord({ origin: "operator", passedOn: false })).toBe("operator");
+  });
+});

@@ -15,7 +15,9 @@ import type { ConversationRef } from "../infra/outbound/session-binding-service.
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { normalizeAccountId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
+import { originStamp } from "../sessions/message-origin.js";
 import { isCronSessionKey } from "../sessions/session-key-utils.js";
+import { noticeOriginForSession } from "../sessions/session-origin.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
 import { extractTextFromChatContent } from "../shared/chat-content.js";
 import {
@@ -738,6 +740,8 @@ async function sendAnnounce(item: AnnounceQueueItem) {
         sourceSessionKey: item.sourceSessionKey,
         sourceChannel: item.sourceChannel ?? INTERNAL_MESSAGE_CHANNEL,
         sourceTool: item.sourceTool ?? "subagent_announce",
+        // The announcing session's origin, the work it reports on.
+        ...originStamp(noticeOriginForSession(item.sourceSessionKey)),
       },
       idempotencyKey,
     },
@@ -919,6 +923,7 @@ async function sendSubagentAnnounceDirectly(params: {
               sourceSessionKey: params.sourceSessionKey,
               sourceChannel: params.sourceChannel ?? INTERNAL_MESSAGE_CHANNEL,
               sourceTool: params.sourceTool ?? "subagent_announce",
+              ...originStamp(noticeOriginForSession(params.sourceSessionKey)),
             },
             idempotencyKey: params.directIdempotencyKey,
           },
@@ -1229,6 +1234,7 @@ async function wakeSubagentRunAfterDescendants(params: {
               sourceSessionKey: params.childSessionKey,
               sourceChannel: INTERNAL_MESSAGE_CHANNEL,
               sourceTool: "subagent_announce",
+              ...originStamp(noticeOriginForSession(params.childSessionKey)),
             },
             idempotencyKey: buildAnnounceIdempotencyKey(`${params.announceId}:wake`),
           },

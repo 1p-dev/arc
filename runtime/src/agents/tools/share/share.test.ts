@@ -93,7 +93,11 @@ function tool(runId?: string) {
     agentId: SHARE_AGENT,
     sessionKey: world.sessionKey,
     ...(runId ? { runId } : {}),
-    operatorDeviceTurn: { sessionKey: world.sessionKey, agentId: SHARE_AGENT, senderIsOwner: true },
+    operatorDeviceTurn: {
+      sessionKey: world.sessionKey,
+      agentId: SHARE_AGENT,
+      origin: { origin: "operator", passedOn: false },
+    },
   });
 }
 

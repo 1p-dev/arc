@@ -37,7 +37,11 @@ describe("permission_request", () => {
 
   afterEach(() => resetPermissionRequestsForTests());
 
-  const ownTurn = { sessionKey: "agent:main:main", agentId: "main", senderIsOwner: true };
+  const ownTurn = {
+    sessionKey: "agent:main:main",
+    agentId: "main",
+    origin: { origin: "operator" as const, passedOn: false },
+  };
 
   it("raises the request in the asking chat and tells the agent to wait for the answer", async () => {
     const tool = createPermissionRequestTool({
@@ -121,8 +125,7 @@ describe("permission_request", () => {
       operatorDeviceTurn: {
         sessionKey: "agent:main:telegram:direct:555",
         agentId: "main",
-        senderIsOwner: false,
-        messageChannel: "telegram",
+        origin: { origin: "contact", passedOn: false },
       },
     });
 

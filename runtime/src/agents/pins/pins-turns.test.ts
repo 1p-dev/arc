@@ -11,12 +11,14 @@ import type { PlayerOnePluginToolContext } from "../../plugins/types.js";
 /**
  * Who may pin, through the tool as production builds it: the core install's
  * own registration of `pins`, called with the plugin tool context a run hands
- * it, and the run context each ingress registers (review of pins, re-check
- * must-fix 1: the store tests handed the tool facts production never gave it).
+ * it, the run context each ingress registers and the origin the run holds from
+ * its start (review of pins, re-check must-fix 1: the store tests handed the
+ * tool facts production never gave it).
  */
 
 await import("../tools/core-tools-install.js");
 const { coreToolFactories } = await import("../../plugins/core-registrations.js");
+const { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
 
 const MAIN = "agent:main:main";
 const WORKER = "agent:main:subagent:worker";
@@ -53,6 +55,18 @@ async function turn(
   const runId = `run-${runs.length}`;
   runs.push(runId);
   registerAgentRunContext(runId, { sessionKey, ...run });
+  // The origin the run holds from its start, read from the facts the run is
+  // started with, as `runEmbeddedPiAgent` reads them (`agents/turn-origin.ts`).
+  holdRunTurnOrigin(
+    runId,
+    readTurnOrigin({
+      sessionKey,
+      inputProvenance: run.inputProvenance,
+      inputSystemEntry: run.inputSystemEntry,
+      senderIsOwner: owner.senderIsOwner,
+      ownerAuthoritySource: owner.ownerAuthoritySource,
+    }),
+  );
   const tool = pinsTool({ sessionKey, runId, sandboxed: false, config: cfg, ...owner });
   return (await tool.execute("call", { action: "list" })).details as { status: string };
 }
@@ -84,6 +98,7 @@ afterEach(() => {
   for (const runId of runs.splice(0)) {
     clearAgentRunContext(runId);
   }
+  resetRunTurnOriginsForTest();
   closeSessionsDb();
   setSessionsDbPathForTests(null);
   clearConfigCache();
@@ -123,10 +138,12 @@ describe("who may pin, as production calls the tool", () => {
     expect((await turn(key, TIMER_ENTRY, owner)).status).toBe("ok");
   });
 
-  it("a teammate's message", async () => {
+  it("a teammate's message, carrying the operator's turn's origin", async () => {
     const result = await turn(
       WORKER,
-      { inputProvenance: { kind: "inter_session", sourceSessionKey: MAIN, sourceTool: "teammate" } },
+      {
+        inputProvenance: { kind: "inter_session", sourceSessionKey: MAIN, sourceTool: "teammate", origin: "operator" },
+      },
       NOT_OWNER,
     );
     expect(result.status).toBe("ok");
@@ -143,6 +160,18 @@ describe("who may pin, as production calls the tool", () => {
       { senderIsOwner: true, ownerAuthoritySource: "connection" },
     ],
     ["a remote peer", MAIN, { inputProvenance: { kind: "remote_peer" } }, NOT_OWNER],
+    [
+      "a teammate's message carrying a contact's origin",
+      WORKER,
+      { inputProvenance: { kind: "inter_session", sourceSessionKey: MAIN, sourceTool: "teammate", origin: "contact" } },
+      NOT_OWNER,
+    ],
+    [
+      "a teammate's message carrying no origin",
+      WORKER,
+      { inputProvenance: { kind: "inter_session", sourceSessionKey: MAIN, sourceTool: "teammate" } },
+      NOT_OWNER,
+    ],
   ] as Array<
     [
       string,

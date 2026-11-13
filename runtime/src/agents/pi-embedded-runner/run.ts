@@ -23,6 +23,7 @@ import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
 import { CommandLaneWithdrawnError, enqueueCommandInLane } from "../../process/command-queue.js";
 import { withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
@@ -110,6 +111,7 @@ import {
 } from "../pi-embedded-helpers.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
+import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
@@ -414,11 +416,18 @@ function buildCompactionImpossibleFitRunResult(params: {
   };
 }
 
-export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Promise<EmbeddedPiRunResult> {
+export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promise<EmbeddedPiRunResult> {
   assertEngramExecutionAdmission({
-    agentId: params.agentId ?? (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined),
-    sessionKey: params.sessionKey,
+    agentId: input.agentId ?? (input.sessionKey ? resolveAgentIdFromSessionKey(input.sessionKey) : undefined),
+    sessionKey: input.sessionKey,
   });
+  // Where this turn came from, read once and held for the run
+  // (agents/turn-origin.ts). The message that starts it carries its own
+  // origin from here on, persisted with it, unless it already had one.
+  const turnOrigin = readTurnOrigin(input);
+  const params: RunEmbeddedPiAgentParams = input.inputProvenance
+    ? { ...input, inputProvenance: stampInputProvenanceOrigin(input.inputProvenance, turnOrigin.messageOrigin) }
+    : input;
   // What shaped this turn's request, for a run that only compacts to repeat
   // (run/session-last-turn.ts).
   recordSessionLastTurn(params);
@@ -460,6 +469,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
   // Every kind of agent work funnels through here — chat, subagent, worker,
   // teammate, cron, engram — so one budget bounds them all.
   const turnClass = turnClassForRun(params.lane, globalLane);
+  const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin);
   // The session lane is where a turn typed during another turn actually waits
   // (#481). Forward the lane's enqueue-time signal so the surface that sent it
   // can say so; the lane fires this only when the turn cannot start at once.
@@ -3121,6 +3131,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
       // (cron/isolated-agent/run.ts).
       signal: params.withdrawSignal,
     },
-  ).finally(() => noteIdleTurnEnded(params));
+  ).finally(() => {
+    noteIdleTurnEnded(params);
+    releaseTurnOrigin();
+  });
   return result;
 }

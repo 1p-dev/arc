@@ -148,6 +148,8 @@ export function createGatewayHooksRequestHandler(params: {
           sessionKey,
           lane: "cron",
           deliveryContract: "shared",
+          // A webhook's message, stamped where it enters.
+          messageOrigin: "hook",
         });
         const summary = result.summary?.trim() || result.error?.trim() || result.status;
         const prefix = result.status === "ok" ? `Hook ${value.name}` : `Hook ${value.name} (${result.status})`;

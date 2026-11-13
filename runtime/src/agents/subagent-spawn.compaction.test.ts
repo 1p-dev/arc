@@ -6,6 +6,7 @@ import { validateSessionsPatchParams } from "../gateway/protocol/index.js";
 import { applySessionsPatchToStore } from "../gateway/sessions-patch.js";
 import { resetSubagentRegistryForTests } from "./subagent-registry.js";
 import { spawnSubagentDirect } from "./subagent-spawn.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 
 // A sub-agent can be created with its compaction settings, idle included, and
 // has them before its first turn (session-compaction-strategies, task 5.3).
@@ -102,6 +103,9 @@ describe("spawnSubagentDirect with compaction settings", () => {
   beforeEach(() => {
     resetSubagentRegistryForTests();
     callGatewayMock.mockReset();
+    // The operator's turn, as its run holds it from the start (`agents/turn-origin.ts`).
+    resetRunTurnOriginsForTest();
+    holdRunTurnOrigin("run-spawn", { origin: "operator", passedOn: false });
   });
 
   it("gives a sub-agent created with idle on its settings before its first turn", async () => {
@@ -163,12 +167,18 @@ describe("spawnSubagentDirect with compaction settings", () => {
 
   it("refuses them from a turn from outside this installation, before any session exists", async () => {
     const gw = gateway();
+    holdRunTurnOrigin("run-contact", { origin: "contact", passedOn: false });
 
     const result = await spawnSubagentDirect(
       { task: "watch the queue", compaction: { idle: { enabled: true } } },
       {
         ...OPERATOR_CTX,
-        compactionTurn: { ...OPERATOR_CTX.compactionTurn, senderIsOwner: false, ownerAuthoritySource: "none" },
+        compactionTurn: {
+          ...OPERATOR_CTX.compactionTurn,
+          runId: "run-contact",
+          senderIsOwner: false,
+          ownerAuthoritySource: "none",
+        },
       },
     );
 

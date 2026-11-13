@@ -6,6 +6,7 @@ import { validateSessionsPatchParams } from "../gateway/protocol/index.js";
 import { applySessionsPatchToStore } from "../gateway/sessions-patch.js";
 import { resetSubagentRegistryForTests } from "./subagent-registry.js";
 import { spawnSubagentDirect } from "./subagent-spawn.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 
 // A spawn makes a new session and nothing else. A key that already has a row
 // is refused, and that row is left exactly as it was: never patched, never
@@ -119,6 +120,9 @@ function methods(): string[] {
 describe("spawnSubagentDirect with a named session key", () => {
   beforeEach(() => {
     resetSubagentRegistryForTests();
+    // The operator's turn, as its run holds it from the start (`agents/turn-origin.ts`).
+    resetRunTurnOriginsForTest();
+    holdRunTurnOrigin("run-spawn", { origin: "operator", passedOn: false });
     for (const key of Object.keys(store)) {
       delete store[key];
     }
