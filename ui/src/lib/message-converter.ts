@@ -2685,6 +2685,50 @@ export function compactionEdgeStatesFor(messages: readonly RawChatMessage[], ope
   return states;
 }
 
+/** The highest transcript sequence among the rows, 0 when none has one (an empty or still loading transcript). */
+export function maxTranscriptSeqOf(messages: readonly RawChatMessage[]): number {
+  let max = 0;
+  for (const message of messages) {
+    for (const seq of message.transcriptSeqs ?? []) if (seq > max) max = seq;
+  }
+  return max;
+}
+
+/**
+ * The states of the compaction status entries written after a position in the transcript (a transcript sequence above
+ * `afterSeq`), in order, whatever episode they belong to. A tab that began a live record at a position reads this for
+ * the entries its compaction wrote since, without having to know the id they carry: the runtime names an episode once
+ * for its announcement and may name it another way for the entries, and one compaction at a time runs in a chat.
+ */
+export function compactionStatesAfter(messages: readonly RawChatMessage[], afterSeq: number): string[] {
+  const states: string[] = [];
+  for (let index = messages.length - 1; index >= 0 && messages.length - index <= COMPACTION_EDGE_LOOKBACK; index--) {
+    const message = messages[index];
+    const state = readCompactionStatus(message);
+    if (!state) continue;
+    const seq = Math.max(0, ...(message.transcriptSeqs ?? []));
+    if (seq > afterSeq) states.unshift(state);
+  }
+  return states;
+}
+
+/**
+ * Whether the transcript already draws an open compaction: its newest status entry is `requested` or `running`, and no
+ * durable row stands after it, which is the fold's own test for an entry that is still live and not left behind by a
+ * process that died (see `foldCompactionStatusLifecycle`). The compaction's boundary marker is not such a row: it lands
+ * moments before the completed entry. A live record adds nothing beside one, so the converter draws only the entries.
+ */
+function transcriptHoldsOpenCompaction(messages: readonly RawChatMessage[]): boolean {
+  for (let index = messages.length - 1; index >= 0 && messages.length - index <= COMPACTION_EDGE_LOOKBACK; index--) {
+    const message = messages[index];
+    const state = readCompactionStatus(message);
+    if (state) return isOpenCompactionState(state);
+    if (message.compaction) continue;
+    if ((message.transcriptSeqs?.length ?? 0) > 0) return false;
+  }
+  return false;
+}
+
 /**
  * The status row that stands in for a compaction whose durable entries are not written yet (see
  * `LiveCompaction`): no transcript sequence, so it sorts after everything the transcript holds, and
@@ -2714,8 +2758,11 @@ function liveCompactionRow(live: LiveCompaction): RawChatMessage {
 export type ConvertOptions = {
   /**
    * The compaction the tab is showing from live signals: drawn as one more status row at the tail,
-   * and dropped the moment the transcript holds an entry with the same operation id, so the card
-   * is one component through one path whichever of the two knows the episode.
+   * and dropped the moment the transcript draws the compaction itself, so the card is one component
+   * through one path whichever of the two knows the episode. That is when the transcript holds an
+   * entry with the record's operation id, and also when it already draws an open compaction under
+   * any id: a chat compacts once at a time, so that is this compaction, however its entries are
+   * named (a record that was never named, or one the runtime announced under another id).
    */
   liveCompaction?: LiveCompaction | null;
 };
@@ -2727,7 +2774,9 @@ export function convertToThreadMessages(messages: RawChatMessage[], options: Con
   const withApprovals = foldApprovalLifecycles(messages.filter((message) => !isModelOnlySystemEntry(message)));
   const live = options.liveCompaction;
   const withLive =
-    live && !(live.operationId && compactionEdgeStatesFor(withApprovals, live.operationId).length > 0)
+    live &&
+    !(live.operationId && compactionEdgeStatesFor(withApprovals, live.operationId).length > 0) &&
+    !transcriptHoldsOpenCompaction(withApprovals)
       ? [...withApprovals, liveCompactionRow(live)]
       : withApprovals;
   const withCompactionStatus = foldCompactionStatusLifecycle(withLive);

@@ -102,7 +102,7 @@ describe("a live compaction is the same card, and the chat is not working for it
     // The chat's activity says compacting: adopted as active, with no placeholder reply.
     expect(sync).toContain("activity.compacting !== true && !compactSendInFlightRef.current");
     expect(sync).toContain("activity?.compacting !== true && !compactSendInFlightRef.current");
-    // A compacting frame sets the flag and the live record, and makes no running turn and no reply.
+    // A compacting frame feeds the live record, and makes no running turn and no reply.
     const frame = sync.slice(
       sync.indexOf('if (p.stream === "compaction")'),
       sync.indexOf("// Ignore events from runs we're not tracking"),
@@ -114,9 +114,20 @@ describe("a live compaction is the same card, and the chat is not working for it
 
   it("the live record lives in its own module, and useChatSync only feeds it", () => {
     const sync = read("hooks/useChatSync.ts");
-    expect(sync).toContain('import { useLiveCompaction } from "./useLiveCompaction";');
+    expect(sync).toContain('import { readCompactingActivity, useLiveCompaction } from "./useLiveCompaction";');
     // The rules (what makes it, what ends it) are the module's: none is repeated here.
     expect(sync).not.toContain("reduceLiveCompaction");
     expect(sync).not.toContain("LIVE_COMPACTION_CAP_MS");
+  });
+
+  it("the live record is the chat's only compacting flag, so Stop cannot stay disabled after it ends", () => {
+    // A flag beside the record that only ever got set (from the activity, in a tab opened during a compaction no run was
+    // in) never saw a run end and stuck a disabled "Compacting" Stop on the composer. It is the record or nothing.
+    const sync = read("hooks/useChatSync.ts");
+    expect(sync).not.toContain("setIsCompacting");
+    expect(sync).not.toContain("isCompactingRef");
+    expect(sync).toContain("isCompacting: liveCompactionState.compacting,");
+    // Both activity paths name the record from the episode the activity says is under way.
+    expect(sync.match(/liveCompactionSeen\(activity\.compactionEpisodeId\)/g)).toHaveLength(2);
   });
 });

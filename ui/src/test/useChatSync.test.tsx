@@ -5262,6 +5262,136 @@ describe("useChatSync", () => {
       }
     });
 
+    const statusRow = (state: string, seq: number, operationId: string) => ({
+      role: "system",
+      content: `[system] Conversation compaction ${state}.`,
+      timestamp: Date.now(),
+      playerOneSystem: {
+        type: "compaction",
+        severity: "info",
+        data: { source: "compaction", event: "status", state, operationId },
+      },
+      __playerOne: { id: `lc-${operationId}-${seq}`, seq },
+    });
+
+    async function syncRows(gateway: MockGatewayClient, sessionKey: string, extra: unknown[]) {
+      gateway.historyPayload = { messages: [...rows, ...extra], status: null, activeRunId: null };
+      gateway.orchestrationEvents.push({
+        type: "session_index.updated",
+        entityId: sessionKey,
+        payload: { action: "append_message" },
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_200);
+      });
+    }
+
+    it("a tab opened in the middle of one that the runtime names: the record carries the episode, so its entries hand over to it", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-reload-named";
+        const { gateway, result } = await openChat(sessionKey, {
+          sessionKey,
+          state: "idle",
+          active: false,
+          compacting: true,
+          compactionEpisodeId: "cmp-rn-1",
+          awaitingUser: false,
+          source: "idle",
+          updatedAt: Date.now(),
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+        expect(result.current.isCompacting).toBe(true);
+        expect(result.current.liveCompaction).toEqual({ operationId: "cmp-rn-1", stage: "running" });
+
+        // Its entries land under that id: the card is theirs from then on, with no second one.
+        await syncRows(gateway, sessionKey, [
+          statusRow("requested", 3, "cmp-rn-1"),
+          statusRow("running", 4, "cmp-rn-1"),
+          statusRow("completed", 5, "cmp-rn-1"),
+        ]);
+        expect(result.current.liveCompaction).toBeNull();
+        expect(result.current.isCompacting).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a tab opened during a compaction that no turn is in lets go of Stop when the chat stops saying it compacts", async () => {
+      // Compact now, idle and end-of-turn compactions run with the chat inactive: no run ever ends in this tab, so the
+      // flag the activity set used to stay set. It is the record's now, and the record reads the activity back.
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-sticky";
+        const { gateway, result } = await openChat(sessionKey, {
+          sessionKey,
+          state: "idle",
+          active: false,
+          compacting: true,
+          awaitingUser: false,
+          source: "idle",
+          updatedAt: Date.now(),
+        });
+        expect(result.current.isCompacting).toBe(true);
+
+        gateway.historyPayload = {
+          messages: rows,
+          status: null,
+          activeRunId: null,
+          sessionActivity: {
+            sessionKey,
+            state: "idle",
+            active: false,
+            compacting: false,
+            awaitingUser: false,
+            source: "idle",
+            updatedAt: Date.now(),
+          },
+        };
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(25_000);
+        });
+
+        expect(result.current.isCompacting).toBe(false);
+        expect(result.current.liveCompaction).toBeNull();
+        expect(result.current.isRunning).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a compaction announced under one id and written under another is one card, handed over when its entries end", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-ids-differ";
+        const { gateway, result } = await openChat(sessionKey);
+        await announce(gateway, sessionKey, "chat.compaction.start", { episodeId: "run-d:cache-call" });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+        expect(result.current.liveCompaction).toMatchObject({ operationId: "run-d:cache-call" });
+
+        // Open entries under the entries' own id: the record stays until they end; the converter draws only the entries.
+        await syncRows(gateway, sessionKey, [
+          statusRow("requested", 3, "run-d:local-1"),
+          statusRow("running", 4, "run-d:local-1"),
+        ]);
+        expect(result.current.isCompacting).toBe(true);
+
+        await syncRows(gateway, sessionKey, [
+          statusRow("requested", 3, "run-d:local-1"),
+          statusRow("running", 4, "run-d:local-1"),
+          statusRow("completed", 5, "run-d:local-1"),
+        ]);
+        expect(result.current.liveCompaction).toBeNull();
+        expect(result.current.isCompacting).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("a chat switch starts again", async () => {
       vi.useFakeTimers();
       try {

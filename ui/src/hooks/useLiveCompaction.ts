@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { GatewayClient } from "@/gateway/client";
 import {
   isCompactionAutoCause,
@@ -7,7 +7,12 @@ import {
   type CompactionRequestSource,
   type LiveCompaction,
 } from "@/lib/compaction-episode";
-import { compactionEdgeStatesFor, type RawChatMessage } from "@/lib/message-converter";
+import {
+  compactionEdgeStatesFor,
+  compactionStatesAfter,
+  maxTranscriptSeqOf,
+  type RawChatMessage,
+} from "@/lib/message-converter";
 
 /**
  * The tab's live record of a compaction, for the time its durable entries are late.
@@ -26,12 +31,17 @@ import { compactionEdgeStatesFor, type RawChatMessage } from "@/lib/message-conv
  * wrong has a way out:
  * - It is made by this tab's own `/compact` send (a "requested" stage, before anything is
  *   announced), by the announced start of an episode, by a compacting frame, and by the chat's
- *   activity saying it is compacting (a tab opened in the middle of one).
+ *   activity saying it is compacting (a tab opened in the middle of one), which names the
+ *   episode when the runtime says which.
  * - It is cleared by the end of its episode, whatever the outcome; by the send's final or error;
- *   by a durable entry of its episode that ends it; by a chat switch; by two quiet readings of
- *   the chat's activity in a row (the rule "Compact now" uses, since the activity reads "not
- *   compacting" a little before the end reaches the tab); and by an absolute cap above the
- *   runtime's own limits (15 minutes for the in-flight mark, 10 for a run that only compacts).
+ *   by a durable entry of its episode that ends it, or any compaction entry that ends one and was
+ *   written after the record began (the entries may carry another id than the announcement); by a
+ *   chat switch; by two quiet readings of the chat's activity in a row (the rule "Compact now"
+ *   uses, since the activity reads "not compacting" a little before the end reaches the tab); and
+ *   by an absolute cap above the runtime's own limits (35 minutes for the in-flight mark, 10 for
+ *   a run that only compacts).
+ * - It owns the chat's "compacting" flag, the one the composer's Stop and the working state read:
+ *   the flag is the record, so it cannot outlive it, whichever tab or run made it.
  * - The card is held back about 400 ms, so a compaction that is skipped at once (a chat with
  *   nothing to compact) never flashes one.
  *
@@ -40,8 +50,13 @@ import { compactionEdgeStatesFor, type RawChatMessage } from "@/lib/message-conv
 
 /** How long the card waits before it shows, so an instant skip does not flash it. */
 export const LIVE_COMPACTION_HOLD_MS = 400;
-/** The longest a live record stands, above the runtime's 15 minute in-flight mark and 10 minute compact-only run. */
-export const LIVE_COMPACTION_CAP_MS = 16 * 60_000;
+/**
+ * The longest a live record stands: a minute above the runtime's in-flight mark, which holds a chat "compacting" for 35
+ * minutes (`COMPACTING_ENTRY_MAX_AGE_MS`, runtime/src/gateway/session-activity.ts: the longest requested compaction,
+ * 25 minutes, and 10 more), and so above its 10 minute compact-only run and 15 minute separate compactor. A last resort:
+ * the end event and the quiet readings end a record long before.
+ */
+export const LIVE_COMPACTION_CAP_MS = 36 * 60_000;
 /** How often the chat's activity is read while an announced compaction is shown. */
 export const LIVE_COMPACTION_POLL_MS = 10_000;
 /**
@@ -83,8 +98,12 @@ export type LiveAction =
     }
   /** `chat.compaction.end`: an episode ended, in any way; `completed` says a compaction was made. */
   | { type: "end"; at: number; episodeId: string | null; completed: boolean }
-  /** A compacting frame, or an activity reading that says a compaction is under way. */
-  | { type: "compacting"; at: number }
+  /**
+   * A compacting frame, or an activity reading that says a compaction is under way. A reading names the episode when the
+   * runtime says which (`compactionEpisodeId`), which is how a tab opened in the middle of one draws the card its entries
+   * will draw, not a second one.
+   */
+  | { type: "compacting"; at: number; episodeId?: string | null }
   /** An activity reading that says nothing is compacting. */
   | { type: "quiet" }
   /** A durable entry of the record's episode ended it. */
@@ -136,12 +155,21 @@ export function reduceLiveCompaction(state: LiveState, action: LiveAction): Live
       return { ...state, live: next, quiet: 0 };
     }
 
-    case "compacting":
-      if (!live) return made({ stage: "running" }, "activity", action.at);
+    case "compacting": {
+      const episodeId = action.episodeId ?? undefined;
+      if (!live) return made({ ...(episodeId ? { operationId: episodeId } : {}), stage: "running" }, "activity", action.at);
+      // Another episode than the one on screen: that one ended without its end being heard, as for a start.
+      if (episodeId && live.operationId && live.operationId !== episodeId) {
+        return made({ operationId: episodeId, stage: "running" }, "activity", action.at);
+      }
       // A compaction whose end was heard is only waiting for its entries: a reading that is a moment old does not revive it.
       if (state.endedAt > 0) return state;
-      if (live.stage === "running" && state.quiet === 0) return state;
-      return { ...state, live: live.stage === "running" ? live : { ...live, stage: "running" }, quiet: 0 };
+      // A record that was never named learns its episode from the reading that names it.
+      const named: LiveCompaction = episodeId && !live.operationId ? { ...live, operationId: episodeId } : live;
+      const next: LiveCompaction = named.stage === "running" ? named : { ...named, stage: "running" };
+      if (next === live && state.quiet === 0) return state;
+      return { ...state, live: next, quiet: 0 };
+    }
 
     case "quiet": {
       // A send that has announced nothing yet is ended by its own final: the chat is idle until the runtime latches it.
@@ -189,14 +217,26 @@ export function reduceLiveCompaction(state: LiveState, action: LiveAction): Live
 /** The compaction entries' states that end an episode. */
 const TERMINAL_STATES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "skipped"]);
 
+/** What the chat's activity says of a compaction: whether one is under way and, when the runtime says, which. */
+export type CompactingReading = { compacting: boolean; episodeId: string | null };
+
+/** Reads the compaction part of an activity record, which the history snapshot, a push and `chat.activity` all carry. */
+export function readCompactingActivity(activity: Record<string, unknown> | null | undefined): CompactingReading {
+  const id = activity?.compactionEpisodeId;
+  return {
+    compacting: activity?.compacting === true,
+    episodeId: typeof id === "string" && id.trim() ? id.trim() : null,
+  };
+}
+
 /** The chat's activity, for the two quiet readings; null when it cannot be read. */
-async function readCompacting(gateway: GatewayClient, sessionKey: string): Promise<boolean | null> {
+async function readCompacting(gateway: GatewayClient, sessionKey: string): Promise<CompactingReading | null> {
   try {
     const response = await gateway.request("chat.activity", { sessionKey });
     if (!response.ok) return null;
     const payload = (response.payload ?? {}) as Record<string, unknown>;
     const activity = (payload.sessionActivity ?? payload.activity ?? payload) as Record<string, unknown>;
-    return activity.compacting === true;
+    return readCompactingActivity(activity);
   } catch {
     return null;
   }
@@ -258,9 +298,13 @@ export function useLiveCompaction(params: {
     if (!polling || !sessionKey) return;
     let alive = true;
     const timer = setInterval(() => {
-      void readCompacting(gateway, sessionKey).then((compacting) => {
-        if (!alive || compacting === null) return;
-        dispatch(compacting ? { type: "compacting", at: Date.now() } : { type: "quiet" });
+      void readCompacting(gateway, sessionKey).then((reading) => {
+        if (!alive || reading === null) return;
+        dispatch(
+          reading.compacting
+            ? { type: "compacting", at: Date.now(), episodeId: reading.episodeId }
+            : { type: "quiet" },
+        );
       });
     }, LIVE_COMPACTION_POLL_MS);
     return () => {
@@ -269,14 +313,39 @@ export function useLiveCompaction(params: {
     };
   }, [polling, gateway, sessionKey]);
 
+  // Where the transcript stood when the record began, so the entries written since are known as this compaction's
+  // whatever id they carry. Taken in the render the record first shows in, which holds the history that came with it
+  // (the sync sets both together); a transcript that has not loaded yet has none to take, and is taken at its first
+  // read, so the older compactions it holds are not mistaken for newer ones.
+  const baselineRef = useRef<number | null>(null);
+  const newestSeq = useMemo(() => (hasRecord ? maxTranscriptSeqOf(messages) : 0), [hasRecord, messages]);
+  if (!hasRecord) baselineRef.current = null;
+  else if (baselineRef.current === null && newestSeq > 0) baselineRef.current = newestSeq;
+  const baseline = baselineRef.current;
+
+  // The compaction entries written since the record began that end a compaction. The entries of one compaction are
+  // under the id the runtime announced for it once the runtime lane gives them one; until then they may carry another
+  // (the announcement's `:cache-call` id against the entries' own), and a chat compacts once at a time, so a
+  // compaction that ended after the record began is its end. Read in the render, not after it, so the card is never
+  // drawn for a render beside the entries that replace it.
+  const superseded = useMemo(
+    () =>
+      hasRecord && baseline !== null && compactionStatesAfter(messages, baseline).some((state) => TERMINAL_STATES.has(state)),
+    [hasRecord, baseline, messages],
+  );
+
   // A durable entry of the episode that ends it hands over to the entries, which draw the card from then on.
   const operationId = live?.operationId;
   useEffect(() => {
+    if (superseded) {
+      dispatch({ type: "durable" });
+      return;
+    }
     if (!operationId) return;
     if (compactionEdgeStatesFor(messages, operationId).some((edge) => TERMINAL_STATES.has(edge))) {
       dispatch({ type: "durable" });
     }
-  }, [messages, operationId]);
+  }, [messages, operationId, superseded]);
 
   /** This tab's own `/compact` was sent. */
   const begin = useCallback(() => dispatch({ type: "send", at: Date.now() }), []);
@@ -306,8 +375,11 @@ export function useLiveCompaction(params: {
       completed: payload?.completed === true,
     });
   }, []);
-  /** A compacting frame, or the chat's activity saying a compaction is under way. */
-  const onCompacting = useCallback(() => dispatch({ type: "compacting", at: Date.now() }), []);
+  /** A compacting frame, or the chat's activity saying a compaction is under way, and which one when it says. */
+  const onCompacting = useCallback(
+    (episodeId?: string | null) => dispatch({ type: "compacting", at: Date.now(), episodeId: textOf(episodeId) }),
+    [],
+  );
   /** A compacting frame ended, or the run it was in stopped. */
   const onStopped = useCallback(() => dispatch({ type: "stopped" }), []);
 
@@ -316,12 +388,16 @@ export function useLiveCompaction(params: {
   recordRef.current = live;
 
   return {
-    /** A compaction is live: the chat stands down its working state for it. False once it has ended, while its card waits for its entries. */
-    compacting: live !== null && state.endedAt === 0,
+    /**
+     * A compaction is live: the chat stands down its working state for it, and the composer's Stop reads it. This is the
+     * chat's only "compacting" flag, so it is false the moment the record is: once it has ended, while its card waits for
+     * its entries, and once its entries have ended it.
+     */
+    compacting: live !== null && state.endedAt === 0 && !superseded,
     /** The record, until it is cleared. */
     live,
-    /** The record the thread draws as a card, once it has waited out its hold. */
-    card: cardShown ? live : null,
+    /** The record the thread draws as a card, once it has waited out its hold and until its entries have ended it. */
+    card: cardShown && !superseded ? live : null,
     recordRef,
     begin,
     settle,

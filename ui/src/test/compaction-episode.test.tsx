@@ -17,7 +17,12 @@ import {
   type CompactionEpisode,
   type CompactionStatusEdge,
 } from "@/lib/compaction-episode";
-import { convertToThreadMessages, type RawChatMessage } from "@/lib/message-converter";
+import {
+  compactionStatesAfter,
+  convertToThreadMessages,
+  maxTranscriptSeqOf,
+  type RawChatMessage,
+} from "@/lib/message-converter";
 
 /**
  * One component per compaction episode, derived from the durable entries.
@@ -446,6 +451,72 @@ describe("the live compaction in the converter", () => {
       "op-earlier",
       "op-live-5",
     ]);
+  });
+
+  it("draws one card, the entries', when they hold an open compaction under another id than the record's", () => {
+    // The runtime announced the episode as the run's `:cache-call` and wrote its entries under the diagnostic's own id,
+    // until the runtime gives the two one id. A chat compacts once at a time: an open compaction in the transcript is the
+    // record's compaction, so it is drawn once, from the entries.
+    const rows = [
+      ...convo("lv8"),
+      statusRow({ entryId: "lv8-r", seq: 12, state: "requested", operationId: "run-8:local-3", requestSource: "user" }),
+      statusRow({ entryId: "lv8-g", seq: 13, state: "running", operationId: "run-8:local-3" }),
+    ];
+    for (const live of [
+      { operationId: "run-8:cache-call", stage: "running" as const },
+      { stage: "running" as const },
+      { stage: "requested" as const, requestSource: "user" as const },
+    ]) {
+      const slots = episodeSlots(slotsOf(rows, { liveCompaction: live }));
+      expect(slots).toHaveLength(1);
+      expect(slots[0].custom?.compactionEpisode).toMatchObject({ operationId: "run-8:local-3", state: "running" });
+    }
+  });
+
+  it("does not take a compaction's boundary marker for something after its open entries", () => {
+    const rows = [
+      ...convo("lv9"),
+      statusRow({ entryId: "lv9-r", seq: 12, state: "requested", operationId: "run-9:local-1" }),
+      statusRow({ entryId: "lv9-g", seq: 13, state: "running", operationId: "run-9:local-1" }),
+      markerRow({ entryId: "lv9-cmp", seq: 14 }),
+    ];
+    expect(episodeSlots(slotsOf(rows, { liveCompaction: { stage: "running" } }))).toHaveLength(1);
+  });
+
+  it("still draws the record when the open entries are stale, left by a process that died, with a durable row after them", () => {
+    const rows = [
+      ...convo("lv10"),
+      statusRow({ entryId: "lv10-r", seq: 12, state: "requested", operationId: "run-old:local-1" }),
+      statusRow({ entryId: "lv10-g", seq: 13, state: "running", operationId: "run-old:local-1" }),
+      { role: "user", content: "later message", messageId: "lv10-later", transcriptSeqs: [14] } as RawChatMessage,
+    ];
+    const slots = episodeSlots(slotsOf(rows, { liveCompaction: { operationId: "run-new:cache-call", stage: "running" } }));
+    // The stale episode is retired by the fold; the record is the one card.
+    expect(slots).toHaveLength(1);
+    expect(slots[0].custom?.compactionEpisode).toMatchObject({ operationId: "run-new:cache-call" });
+  });
+
+  it("still draws the record beside a compaction that has ended, since it is the hook that hands over", () => {
+    const rows = [
+      ...convo("lv11"),
+      statusRow({ entryId: "lv11-r", seq: 12, state: "requested", operationId: "op-earlier" }),
+      statusRow({ entryId: "lv11-c", seq: 13, state: "completed", operationId: "op-earlier", reductiveness: REDUCTION }),
+    ];
+    expect(episodeSlots(slotsOf(rows, { liveCompaction: { stage: "running" } }))).toHaveLength(2);
+  });
+
+  it("reads the newest transcript sequence, and the compaction states written after a position", () => {
+    const rows = [
+      ...convo("lv12"),
+      statusRow({ entryId: "lv12-r", seq: 12, state: "requested", operationId: "op-x" }),
+      statusRow({ entryId: "lv12-g", seq: 13, state: "running", operationId: "op-x" }),
+      statusRow({ entryId: "lv12-c", seq: 16, state: "completed", operationId: "op-x", reductiveness: REDUCTION }),
+    ];
+    expect(maxTranscriptSeqOf(rows)).toBe(16);
+    expect(maxTranscriptSeqOf([])).toBe(0);
+    expect(compactionStatesAfter(rows, 12)).toEqual(["running", "completed"]);
+    expect(compactionStatesAfter(rows, 16)).toEqual([]);
+    expect(compactionStatesAfter(rows, 0)).toEqual(["requested", "running", "completed"]);
   });
 
   it("keys the card by the episode's operation id, so the live row and its entries are one React node", () => {

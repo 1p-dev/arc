@@ -32,7 +32,11 @@ const start = (episodeId: string | null, over: Partial<Extract<LiveAction, { typ
   ...over,
 });
 const end = (episodeId: string | null, completed = false): LiveAction => ({ type: "end", at: 4_000, episodeId, completed });
-const compacting = (at = 3_000): LiveAction => ({ type: "compacting", at });
+const compacting = (at = 3_000, episodeId?: string | null): LiveAction => ({
+  type: "compacting",
+  at,
+  ...(episodeId === undefined ? {} : { episodeId }),
+});
 const quiet: LiveAction = { type: "quiet" };
 
 describe("the live record: what makes it", () => {
@@ -85,6 +89,33 @@ describe("the live record: what makes it", () => {
   it("goes to running when a frame or the activity says the compaction is under way, before the start is heard", () => {
     const state = run([sent(), compacting()]);
     expect(state.live).toEqual({ stage: "running", requestSource: "user" });
+  });
+
+  it("is named by the activity when the runtime says which episode is under way, for a tab opened in the middle of one", () => {
+    const state = run([compacting(3_000, "cmp-9")]);
+    expect(state.live).toEqual({ operationId: "cmp-9", stage: "running" });
+    expect(state.origin).toBe("activity");
+    // A reading that names no episode (an older runtime, a frame) is the same as before.
+    expect(run([compacting(3_000, null)]).live).toEqual({ stage: "running" });
+  });
+
+  it("is named by a reading after it was made unnamed, and keeps what it knew and where it came from", () => {
+    const frame = run([compacting()]);
+    expect(reduceLiveCompaction(frame, compacting(3_500, "cmp-9")).live).toEqual({ operationId: "cmp-9", stage: "running" });
+    const sentRecord = run([sent(), compacting(3_500, "cmp-9")]);
+    expect(sentRecord.live).toEqual({ operationId: "cmp-9", stage: "running", requestSource: "user" });
+    expect(sentRecord.origin).toBe("send");
+    // The same name again says nothing new.
+    const named = run([compacting(3_000, "cmp-9")]);
+    expect(reduceLiveCompaction(named, compacting(3_500, "cmp-9"))).toBe(named);
+  });
+
+  it("is replaced by a reading for another episode, as for a start, and a reading does not revive an ended one", () => {
+    const named = run([start("cmp-1")]);
+    expect(reduceLiveCompaction(named, compacting(3_500, "cmp-2")).live).toEqual({ operationId: "cmp-2", stage: "running" });
+    const ended = run([start("cmp-1"), end("cmp-1", true)]);
+    expect(reduceLiveCompaction(ended, compacting(4_500, "cmp-1"))).toBe(ended);
+    expect(reduceLiveCompaction(ended, compacting(4_500, "cmp-2")).live).toEqual({ operationId: "cmp-2", stage: "running" });
   });
 });
 
@@ -143,7 +174,8 @@ describe("the live record: what ends it", () => {
   });
 
   it("is ended by the cap, above the runtime's own limits", () => {
-    expect(LIVE_COMPACTION_CAP_MS).toBeGreaterThan(15 * 60_000);
+    // The runtime holds a chat "compacting" for 35 minutes (the in-flight mark), so the record outlasts it.
+    expect(LIVE_COMPACTION_CAP_MS).toBeGreaterThan(35 * 60_000);
     const shown = run([start("cmp-1", { at: 5_000 })]);
     expect(reduceLiveCompaction(shown, { type: "expire", at: 5_000 + LIVE_COMPACTION_CAP_MS })).toBe(shown);
     expect(reduceLiveCompaction(shown, { type: "expire", at: 5_001 + LIVE_COMPACTION_CAP_MS })).toBe(IDLE_LIVE_STATE);
@@ -375,6 +407,126 @@ describe("the hook", () => {
     act(() => result.current.onStart({ episodeId: "cmp-2" }));
     rerender({ messages: [row("completed", "cmp-1", 3)], sessionKey: "agent:main:chat-1" });
     expect(result.current.live).not.toBeNull();
+  });
+
+  describe("when the entries carry another id than the announcement", () => {
+    // The runtime announces an episode under one id and may write its entries under another (a seam compaction's start is
+    // the run's `:cache-call`, its entries the diagnostic's own), until the runtime gives the two one id. A chat compacts
+    // once at a time, so an entry that ends a compaction and was written after the record began is its end.
+    const earlier = [
+      { role: "user", content: "hello", messageId: "u1", transcriptSeqs: [1] } as RawChatMessage,
+      { role: "assistant", content: "hi", messageId: "a1", transcriptSeqs: [2] } as RawChatMessage,
+    ];
+    const key = "agent:main:chat-1";
+
+    it("hands over when a compaction ends that was written after the record began, whatever its id", () => {
+      const { result, rerender } = setup(earlier);
+      act(() => result.current.onStart({ episodeId: "run-1:cache-call" }));
+      act(() => {
+        vi.advanceTimersByTime(LIVE_COMPACTION_HOLD_MS + 1);
+      });
+      expect(result.current.card).not.toBeNull();
+
+      // Open entries under the entries' own id: the record stays (the converter draws only the entries, see its tests).
+      rerender({
+        messages: [...earlier, row("requested", "run-1:local-7", 3), row("running", "run-1:local-7", 4)],
+        sessionKey: key,
+      });
+      expect(result.current.live).not.toBeNull();
+      expect(result.current.compacting).toBe(true);
+
+      rerender({
+        messages: [
+          ...earlier,
+          row("requested", "run-1:local-7", 3),
+          row("running", "run-1:local-7", 4),
+          row("completed", "run-1:local-7", 6),
+        ],
+        sessionKey: key,
+      });
+      expect(result.current.live).toBeNull();
+      expect(result.current.card).toBeNull();
+      expect(result.current.compacting).toBe(false);
+    });
+
+    it("hands over for a skipped compaction too, which writes a request and its skip and no more", () => {
+      const { result, rerender } = setup(earlier);
+      act(() => result.current.begin());
+      rerender({
+        messages: [...earlier, row("requested", "run-2:local-1", 3), row("skipped", "run-2:local-1", 4)],
+        sessionKey: key,
+      });
+      expect(result.current.live).toBeNull();
+    });
+
+    it("does not take a compaction from before the record began for its end", () => {
+      const history = [...earlier, row("requested", "cmp-old", 3), row("completed", "cmp-old", 4)];
+      const { result, rerender } = setup(history);
+      act(() => result.current.onStart({ episodeId: "cmp-new" }));
+      rerender({ messages: [...history], sessionKey: key });
+      expect(result.current.live).toMatchObject({ operationId: "cmp-new" });
+      expect(result.current.compacting).toBe(true);
+    });
+
+    it("does not take the compactions of a history that was still loading for newer ones", () => {
+      // Activity came before the history: the record began over an empty transcript, and the history that then loads is
+      // the baseline, whatever compactions it holds.
+      const { result, rerender } = setup([]);
+      act(() => result.current.onCompacting());
+      rerender({
+        messages: [...earlier, row("requested", "cmp-old", 3), row("completed", "cmp-old", 4)],
+        sessionKey: key,
+      });
+      expect(result.current.live).toEqual({ stage: "running" });
+    });
+
+    it("ends a record opened in the middle of a compaction when that compaction's own entry ends it", () => {
+      // The history that came with the activity holds the open entries; the end that lands after is newer.
+      const open = [...earlier, row("requested", "run-3:local-1", 3), row("running", "run-3:local-1", 4)];
+      const { result, rerender } = setup(open);
+      act(() => result.current.onCompacting());
+      expect(result.current.live).toEqual({ stage: "running" });
+      rerender({ messages: [...open, row("completed", "run-3:local-1", 6)], sessionKey: key });
+      expect(result.current.live).toBeNull();
+    });
+  });
+
+  it("names a record from the activity's episode", () => {
+    const { result } = setup();
+    act(() => result.current.onCompacting("cmp-5"));
+    expect(result.current.live).toEqual({ operationId: "cmp-5", stage: "running" });
+    // An episode id that is blank names nothing.
+    const blank = setup();
+    act(() => blank.result.current.onCompacting("  "));
+    expect(blank.result.current.live).toEqual({ stage: "running" });
+  });
+
+  it("names an unnamed record from the poll's reading, which says which episode is under way", async () => {
+    const { result } = setup();
+    act(() => result.current.onCompacting());
+    expect(result.current.live).toEqual({ stage: "running" });
+    (gateway.request as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => ({
+      ok: true,
+      payload: { sessionActivity: { compacting: true, compactionEpisodeId: "cmp-6" } },
+    }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LIVE_COMPACTION_POLL_MS + 10);
+    });
+    expect(result.current.live).toEqual({ operationId: "cmp-6", stage: "running" });
+  });
+
+  it("is the chat's only compacting flag: it ends with the record, here by two quiet readings, for a chat no run is in", async () => {
+    // A tab that loads during a compaction that no turn is running in (Compact now, idle, end of turn) never hears a run
+    // end. The flag has no way to outlast the record, so Stop cannot stay disabled as "Compacting".
+    const { result } = setup();
+    act(() => result.current.onCompacting());
+    expect(result.current.compacting).toBe(true);
+    activity.compacting = false;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LIVE_COMPACTION_POLL_MS * 2 + 100);
+    });
+    expect(result.current.compacting).toBe(false);
+    expect(result.current.live).toBeNull();
   });
 
   it("starts again when the chat changes", () => {

@@ -48,7 +48,7 @@ import type { TransformAssistantText } from "@/components/assistant-ui/AgentRunt
 import type { LiveCompaction } from "@/lib/compaction-episode";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
-import { useLiveCompaction } from "./useLiveCompaction";
+import { readCompactingActivity, useLiveCompaction } from "./useLiveCompaction";
 import {
   appendAttachmentManifest,
   buildAttachmentManifestRefs,
@@ -383,18 +383,16 @@ export interface UseChatSyncResult {
   /**
    * A compaction is in flight for this session RIGHT NOW.
    *
-   * Driven by the runtime's live `compaction` stream rather than by the durable
-   * status entry. The durable entry is written to the transcript when
-   * compaction starts, but the browser typically only sees it in the post-run
-   * snapshot -- by which time its terminal pair has arrived too, so a
-   * compaction that took 79 seconds rendered as though it never happened. This
-   * flag is the live signal.
-   *
-   * It also holds while the tab has a live compaction record (`liveCompaction`):
-   * this tab's own `/compact` from the moment it is sent, and an episode the
-   * runtime has announced, until its end. The chat shows no working state for any
-   * of them (no running swarm, no progress line, no empty reply), and Stop reads
-   * "Compacting".
+   * Driven by the tab's live compaction record (`hooks/useLiveCompaction.ts`) rather
+   * than by the durable status entry. The durable entry is written to the transcript
+   * when compaction starts, but the browser typically only sees it in the post-run
+   * snapshot -- by which time its terminal pair has arrived too, so a compaction
+   * that took 79 seconds rendered as though it never happened. The record is the
+   * live signal: this tab's own `/compact` from the moment it is sent, an episode the
+   * runtime has announced, a compacting frame, or the chat's activity saying one is
+   * under way, until its end. It is the only flag, so it ends with the record. The
+   * chat shows no working state while it holds (no running swarm, no progress line,
+   * no empty reply), and Stop reads "Compacting".
    */
   isCompacting: boolean;
   /**
@@ -699,6 +697,9 @@ interface SessionActivityInfo {
    *  the live `compaction` stream only reaches clients that were already
    *  connected when it began. */
   compacting: boolean;
+  /** The episode that compaction is, when the runtime says: the `operationId` its entries carry, so the tab draws the
+   *  card the entries will draw and not a second one beside them. */
+  compactionEpisodeId?: string;
   state: SessionActivityState;
   active: boolean;
   awaitingUser: boolean;
@@ -823,6 +824,7 @@ function normalizeSessionActivity(raw: unknown): SessionActivityInfo | null {
     state,
     active,
     compacting: data.compacting === true,
+    compactionEpisodeId: readCompactingActivity(data).episodeId ?? undefined,
     awaitingUser: data.awaitingUser === true || state === "waiting_for_user",
     source: typeof data.source === "string" ? data.source : undefined,
     activeRunId: typeof data.activeRunId === "string" ? data.activeRunId : undefined,
@@ -2937,21 +2939,14 @@ export function useChatSync(
   // An end-of-run read asked to replace the notice and no fallback frame has
   // come since; a newer read that supersedes it inherits the request.
   const replaceFallbackOnReadRef = useRef(false);
-  // Live compaction flag. Set from the runtime's `compaction` stream and
-  // cleared both on its end phase and whenever the run stops, so a missed end
-  // event can never latch a permanent "compacting" indicator. Declared before
-  // setIsRunning because that is where the clear happens.
-  const [isCompacting, _setIsCompacting] = useState(false);
-  const isCompactingRef = useRef(false);
-  const setIsCompacting = useCallback((v: boolean) => {
-    if (isCompactingRef.current === v) return;
-    isCompactingRef.current = v;
-    _setIsCompacting(v);
-  }, []);
   // The compaction the tab shows from live signals while its durable entries are
   // late (hooks/useLiveCompaction.ts): this tab's own `/compact`, the runtime's
-  // announced start and end, and the chat's activity. It is a module of its own
-  // so this file does not grow by its rules.
+  // announced start and end, a compacting frame, and the chat's activity. It is a
+  // module of its own so this file does not grow by its rules. It also owns the
+  // chat's "compacting" flag: there is no flag beside the record that only ever
+  // got set (the activity paths) and stuck a disabled Stop on a tab that loaded
+  // during a compaction no run was in, so the flag ends when the record does,
+  // by its end event, its quiet readings, its entries or its cap.
   const liveCompactionState = useLiveCompaction({ gateway, sessionKey, messages: serverMessages });
   const {
     begin: liveCompactionBegin,
@@ -2982,13 +2977,12 @@ export function useChatSync(
     isRunningRef.current = v;
     if (v && !wasRunning) runAdoptedAtRef.current = Date.now();
     if (!v) {
-      setIsCompacting(false);
       // A compaction in the run that stopped, that no start has named, is over with it.
       liveCompactionStopped();
       setReplyStuck(false);
     }
     _setIsRunning(v);
-  }, [liveCompactionStopped, setIsCompacting, setReplyStuck]);
+  }, [liveCompactionStopped, setReplyStuck]);
   const streamTextRef = useRef("");           // Full target text from runtime
   const displayedTextRef = useRef("");        // Currently displayed (animated) text
   const streamToolsRef = useRef<ActiveTool[]>([]);
@@ -3840,14 +3834,13 @@ export function useChatSync(
       // server's in-flight flag is the only way it can know. Adopting here is
       // what stops a freshly loaded tab showing a frozen-looking chat until
       // the compaction ends.
-      // SET-ONLY, never clear. An activity snapshot can be older than a start
-      // frame this client already processed, and clearing on that stale false
-      // would blank the indicator for the rest of the compaction -- exactly
-      // the bug being fixed. Clearing is already guaranteed twice locally: the
-      // end frame, and setIsRunning(false).
+      // The reading starts the live record, never ends it: an activity snapshot can be older than a start frame this
+      // client already processed, and clearing on that stale false would blank the indicator for the rest of the
+      // compaction. The record ends itself (its end event, two quiet readings of the activity in a row, its entries,
+      // its cap), which is how a tab opened during a compaction no run was in lets go of Stop. It is named by the
+      // episode the activity says it is (`compactionEpisodeId`), so the card is the one its entries draw.
       if (activity?.compacting === true) {
-        setIsCompacting(true);
-        liveCompactionSeen();
+        liveCompactionSeen(activity.compactionEpisodeId);
       }
       const recentlyClearedRun = Date.now() - lastRunClearedAtRef.current < 5000;
       const serverRunning = activity ? activity.active : result.status === "running";
@@ -5045,7 +5038,6 @@ export function useChatSync(
       if (p.stream === "compaction") {
         const phase = p.data?.phase;
         if (phase === "start") {
-          setIsCompacting(true);
           // The compaction's card says what is happening (hooks/useLiveCompaction.ts), so this frame no
           // longer makes the chat look like it is working: no running turn and no empty reply for it. A
           // turn that is running (a compaction at its seam) already has its own.
@@ -5053,7 +5045,6 @@ export function useChatSync(
           chatDebug.log("state", "compaction-start", { sessionKey, runId: p.runId },
             `gen=${streamGenRef.current}`);
         } else if (phase === "end") {
-          setIsCompacting(false);
           liveCompactionStopped();
           // The call is over and the entries it wrote are in the transcript (the frame is a push; the announcer's end
           // is up to 2.5 s behind it). A turn that compacted at its seam goes on at once, so read them now: until
@@ -5683,10 +5674,9 @@ export function useChatSync(
         }
       }
 
-      // Set-only, for the same reason as the history path above.
+      // Starts the record, never ends it, for the same reason as the history path above.
       if (activity?.compacting === true) {
-        setIsCompacting(true);
-        liveCompactionSeen();
+        liveCompactionSeen(activity.compactionEpisodeId);
       }
       // The runtime accepts this tab's own `/compact` before it compacts, and a queued, active chat is how that
       // reads. It is not a reply being waited for: the card says what is happening, not a running turn.
@@ -7930,7 +7920,7 @@ export function useChatSync(
     queuedMessages,
     queuedCount,
     isRunning,
-    isCompacting: isCompacting || liveCompactionState.compacting,
+    isCompacting: liveCompactionState.compacting,
     liveCompaction: liveCompactionState.card,
     replyStuck,
     isLoadingHistory,
