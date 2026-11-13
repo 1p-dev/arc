@@ -1,3 +1,4 @@
+import type { AccountPlace } from "../../canon/account-routability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SecretRef } from "../../config/types.secrets.js";
 
@@ -203,6 +204,15 @@ export type AuthProfileStore = {
    * which write profiles directly.
    */
   operatorDisabled?: Record<string, OperatorDisable>;
+  /**
+   * Where the operator placed each account they placed (routable model lists
+   * plan, phase 1): `routable` is picked automatically and as failover,
+   * `not_routable` only when chosen on purpose. Kept with the credentials,
+   * beside the account order and the account switch. An account never placed
+   * has no entry and takes the default (canon/account-routability.ts). Not an
+   * off switch: a not-routable account still serves when named.
+   */
+  accountPlace?: Record<string, AccountPlace>;
 };
 
 export type AuthProfileIdRepairResult = {

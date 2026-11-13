@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
+import { isAccountPlace } from "../../canon/account-routability.js";
 import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
 import { resolveOAuthPath } from "../../config/paths.js";
 import { isValidEnvSecretRefId } from "../../config/types.secrets.js";
@@ -43,7 +44,7 @@ function shouldSyncExternalCliCredentials(options?: LoadAuthProfileStoreOptions)
 const AUTH_PROFILE_TYPES = new Set<AuthProfileCredential["type"]>(["api_key", "oauth", "token"]);
 
 /** Top-level auth-store keys the runtime owns and rewrites on save. */
-const GATEWAY_STORE_KEYS = new Set(["version", "profiles", "order", "lastGood", "usageStats", "operatorDisabled"]);
+const GATEWAY_STORE_KEYS = new Set(["version", "profiles", "order", "lastGood", "usageStats", "operatorDisabled", "accountPlace"]);
 
 /**
  * Top-level keys the runtime does not own -- e.g. the player-one plugin's
@@ -427,7 +428,22 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
         ? (record.usageStats as Record<string, ProfileUsageStats>)
         : undefined,
     operatorDisabled: coerceOperatorDisabled(record.operatorDisabled),
+    accountPlace: coerceAccountPlace(record.accountPlace),
   };
+}
+
+/** Keep only well-formed places; a malformed one degrades to "never placed", never a failed load. */
+function coerceAccountPlace(raw: unknown): AuthProfileStore["accountPlace"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const entries: NonNullable<AuthProfileStore["accountPlace"]> = {};
+  for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (isAccountPlace(value)) {
+      entries[profileId] = value;
+    }
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
 }
 
 /** Keep only well-formed operator-disable entries; a malformed one must
@@ -480,7 +496,8 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     !override.order &&
     !override.lastGood &&
     !override.usageStats &&
-    !override.operatorDisabled
+    !override.operatorDisabled &&
+    !override.accountPlace
   ) {
     reconcileAuthProfileStoreReferences(base);
     return base;
@@ -494,6 +511,7 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     lastGood: mergeRecord(base.lastGood, override.lastGood),
     usageStats: mergeRecord(base.usageStats, override.usageStats),
     operatorDisabled: mergeRecord(base.operatorDisabled, override.operatorDisabled),
+    accountPlace: mergeRecord(base.accountPlace, override.accountPlace),
   };
   reconcileAuthProfileStoreReferences(merged);
   return merged;
@@ -1018,6 +1036,9 @@ function overlayFreshAvailabilityState(
     }
     target.usageStats = fresh.usageStats;
     target.operatorDisabled = fresh.operatorDisabled;
+    // The account's place is changed from a page and a tool while the runtime
+    // runs; the frozen snapshot must not keep answering with the old one.
+    target.accountPlace = fresh.accountPlace;
   } catch {
     // Keep the snapshot's values on any read failure -- never blank cooldowns
     // or resurrect/drop a disable from a failed read.
@@ -1067,6 +1088,7 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     lastGood: store.lastGood ?? undefined,
     usageStats: store.usageStats ?? undefined,
     operatorDisabled: store.operatorDisabled ?? undefined,
+    accountPlace: store.accountPlace ?? undefined,
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);
   writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), payload);

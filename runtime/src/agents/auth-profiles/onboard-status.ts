@@ -31,7 +31,9 @@ import {
   resolvePlayerOneConfigPath as getConfigPath,
   resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
+import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
+import { curatedAutoModelRows } from "../../catalog/curated-models.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
@@ -40,8 +42,32 @@ import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
+import { chatRoutabilityOfProfile } from "./routability.js";
 import { isAuthSingleStore } from "./symlinks.js";
-import type { AuthProfileCredential as CoreAuthProfileCredential } from "./types.js";
+import type {
+  AuthProfileCredential as CoreAuthProfileCredential,
+  AuthProfileStore as CoreAuthProfileStore,
+} from "./types.js";
+
+/** The row's place, verdict and reason for chat. The store here is the loose projection of the real one. */
+function routabilityFields(
+  store: AuthProfileStore,
+  profileId: string,
+): Pick<ProviderInfo, "place" | "routable" | "notRoutableReason"> {
+  const answer = chatRoutabilityOfProfile({
+    store: store as unknown as CoreAuthProfileStore,
+    profileId,
+    servesChat: (provider) => !isVoiceOnlyProvider(provider) && curatedAutoModelRows(provider).length > 0,
+  });
+  if (!answer) {
+    return {};
+  }
+  return {
+    ...(answer.place ? { place: answer.place } : {}),
+    routable: answer.routable,
+    ...(answer.reason ? { notRoutableReason: answer.reason } : {}),
+  };
+}
 
 /** The plugin reached this through the seam's zero-arg alias; keep the shape. */
 const getCanonicalAuthDir = (): string => resolvePlayerOneCanonicalAuthDir();
@@ -128,6 +154,8 @@ export type AuthProfileStore = {
    *  `until` absent = permanent until re-enabled. Written by the runtime's
    *  providers.setAccountDisabled / clearAccountDisabled pair. */
   operatorDisabled?: Record<string, { setAt: number; until?: number; note?: string }>;
+  /** Where the operator placed each account they placed (routable model lists plan). */
+  accountPlace?: Record<string, "routable" | "not_routable">;
 };
 
 /**
@@ -268,6 +296,14 @@ export type ProviderInfo = {
    *  Expiry is read-side: a stale timed entry may still appear here briefly;
    *  the row should treat `until <= now` as not disabled. */
   disabled?: { until: number | null; setAt: number; note?: string };
+  /**
+   * Whether Player One may pick this account by itself for chat (canon/account-
+   * routability.ts): `place` is where the operator put it, when they did;
+   * `routable` the verdict; `notRoutableReason` why not, at the account's level.
+   */
+  place?: "routable" | "not_routable";
+  routable?: boolean;
+  notRoutableReason?: "placed_by_operator" | "key_beside_plan" | "plan_serves_kind";
   /** The operator switched this row's PROVIDER off (providers store
    *  `enabled: false`; #488). Provider-level intent, broader than the
    *  per-account `disabled` above: enforced at route compile and run-primary
@@ -626,6 +662,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
               ...(operatorDisable.note ? { note: operatorDisable.note } : {}),
             }
           : undefined,
+        ...routabilityFields(store, profileId),
       });
     }
   }

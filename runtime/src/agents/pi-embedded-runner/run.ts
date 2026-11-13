@@ -724,6 +724,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               cfg: params.config,
               store: authStore,
               provider,
+              // Chat picks an account by itself, so one kept out of automatic
+              // use leaves the order, unless the user named it for this chat.
+              routableFor: "chat",
+              ...(preferredProfileId && preferredSource === "user" ? { named: [preferredProfileId] } : {}),
             });
             const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && preferredProfileId);
             const profileCandidates = isIsolatedAuthProfileProbe
@@ -1262,6 +1266,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   preferredSource,
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,
+                  routableFor: "chat",
                 });
                 announceTerminalExclusions(sel.order);
                 if (sel.profileId === undefined) {

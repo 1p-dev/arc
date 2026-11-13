@@ -1,7 +1,9 @@
+import type { RoutableKind } from "../../canon/account-routability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
+import { partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
 
@@ -53,12 +55,38 @@ export function resolveAuthProfileEligibility(params: {
   };
 }
 
-export function resolveAuthProfileOrder(params: {
+export type AuthProfileOrderParams = {
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
   preferredProfile?: string;
-}): string[] {
+  /**
+   * The kind of use that is choosing by itself. When set, an account that is
+   * not routable for it (canon/account-routability.ts) leaves the order, unless
+   * `named` names it: an account named on purpose always serves. A call that
+   * leaves it unset (the usage meters, the account labels, every kind but chat
+   * until its phase) reads every account, as before.
+   */
+  routableFor?: RoutableKind;
+  /** Accounts chosen on purpose for this call: a pin, `provider/model@profile`. */
+  named?: readonly string[];
+};
+
+export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[] {
+  const order = resolveFullAuthProfileOrder(params);
+  if (!params.routableFor || order.length === 0) {
+    return order;
+  }
+  return partitionRoutableProfiles({
+    store: params.store,
+    provider: params.provider,
+    kind: params.routableFor,
+    order,
+    named: params.named,
+  }).routable;
+}
+
+function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   const { cfg, store, provider, preferredProfile } = params;
   const providerKey = normalizeProviderId(provider);
   const providerAuthKey = normalizeProviderIdForAuth(provider);

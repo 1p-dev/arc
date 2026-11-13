@@ -1,3 +1,4 @@
+import type { RoutableKind } from "../canon/account-routability.js";
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import { formatCliCommand } from "../cli/command-format.js";
@@ -267,6 +268,13 @@ export async function resolveApiKeyForProvider(params: {
   allowProviderPlugins?: boolean;
   /** Resolve only actual API-key credentials; never OAuth, tokens, ambient auth, or markers. */
   apiKeyOnly?: boolean;
+  /**
+   * The kind of use that is choosing the account by itself (chat): an account
+   * kept out of automatic use is not picked (canon/account-routability.ts).
+   * Unset for every other kind until its phase, which reads every account.
+   * Ignored when `profileId` names the account.
+   */
+  routableFor?: RoutableKind;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
@@ -314,6 +322,7 @@ export async function resolveApiKeyForProvider(params: {
     store,
     provider,
     preferredProfile,
+    ...(params.routableFor ? { routableFor: params.routableFor } : {}),
   });
   for (const candidate of order) {
     if (params.apiKeyOnly && store.profiles[candidate]?.type !== "api_key") {
@@ -529,6 +538,7 @@ export async function getApiKeyForModel(params: {
   agentDir?: string;
   allowProviderPlugins?: boolean;
   apiKeyOnly?: boolean;
+  routableFor?: RoutableKind;
 }): Promise<ResolvedProviderAuth> {
   const auth = await resolveApiKeyForProvider({
     provider: params.model.provider,
@@ -539,6 +549,7 @@ export async function getApiKeyForModel(params: {
     agentDir: params.agentDir,
     allowProviderPlugins: params.allowProviderPlugins,
     apiKeyOnly: params.apiKeyOnly,
+    routableFor: params.routableFor,
   });
   assertBedrockKeyDestination(params.model, auth);
   return auth;

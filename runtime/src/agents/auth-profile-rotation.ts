@@ -306,6 +306,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         preferredProfile: params.preferredProfileId,
         exclude: tried,
         allowCooldownProbe: probeAvailable,
+        routableFor: "chat",
         now: params.now?.(),
       });
       const selected = selection.profileId;
@@ -426,6 +427,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         preferredProfile: params.preferredProfileId,
         exclude: tried,
         allowCooldownProbe: probeAvailable,
+        routableFor: "chat",
         now: params.now?.(),
       });
       params.onEvent?.({
