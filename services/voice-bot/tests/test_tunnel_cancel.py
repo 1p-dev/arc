@@ -1,20 +1,27 @@
-"""A model reply the caller abandons is cancelled on the runtime too.
+"""A model reply the caller interrupts is cancelled on the runtime too.
 
 On mai on 2026-11-13 the caller paused for 0.3 s and carried on. The voice-bot
 cancelled its own model call, but nothing told the runtime: the run went on
 for 77 s, the caller's next turn waited 75 s behind it in the session lane,
 and the unheard reply added 8 assistant messages and 11 tool results to the
 chat. These pin the rule the connection owns (tunnel/connection.py): a
-streaming request abandoned before its stream_end sends one `cancel`, and
-one that ended or was dropped sends none.
+streaming request abandoned before its stream_end for an interruption sends
+one `cancel`, and one that ended, was dropped, or was abandoned for any other
+reason (the call ending) sends none, so its run finishes (operator,
+2026-11-13).
 """
 
 import asyncio
 import json
 import unittest
+import unittest.mock
 
 import httpx
 
+from pipecat.services.openai.base_llm import OpenAILLMSettings
+from pipecat.services.openai.llm import OpenAILLMService
+
+from voice_bot.chat.player_one import TunnelLLMService
 from voice_bot.tunnel.connection import TunnelConnection
 from voice_bot.tunnel.registry import TunnelRegistry
 from voice_bot.tunnel.transport import TunnelTransport
@@ -41,12 +48,13 @@ class FakeSocket:
         return [msg for msg in self.sent if msg.get("type") == "cancel"]
 
 
-def make_tunnel(**socket_options):
+def make_tunnel(*, interrupted=lambda: True, **socket_options):
+    """A tunnel whose transport reads `interrupted` as the LLM service's mark (an interruption by default)."""
     socket = FakeSocket(**socket_options)
     conn = TunnelConnection(GATEWAY_ID, socket, credential="test-credential")  # secret-scan-ok: test fixture
     registry = TunnelRegistry()
     registry.register(GATEWAY_ID, conn)
-    return socket, conn, TunnelTransport(GATEWAY_ID, registry)
+    return socket, conn, TunnelTransport(GATEWAY_ID, registry, interrupted=interrupted)
 
 
 async def settle():
@@ -76,7 +84,7 @@ def stream_end(request_id):
 
 
 class AbandonedReplyCancelTests(unittest.IsolatedAsyncioTestCase):
-    async def test_a_reply_abandoned_mid_stream_sends_the_runtime_one_cancel(self):
+    async def test_a_reply_interrupted_mid_stream_sends_the_runtime_one_cancel(self):
         socket, conn, transport = make_tunnel()
         response, request_id, received, reading = await open_reply(socket, transport)
         await conn.dispatch(chunk(request_id, "data: {}\n\n"))
@@ -94,6 +102,39 @@ class AbandonedReplyCancelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(socket.cancels(), [{"type": "cancel", "id": request_id}])
         self.assertEqual(conn._cancel_sends, set())
         self.assertEqual(conn.status_dict()["activeStreams"], 0)
+
+    async def test_a_reply_abandoned_without_an_interruption_sends_no_cancel(self):
+        # The call ended mid-reply: Pipecat cancels the LLM service's task the
+        # same way, but the service marks no interruption, so the run finishes.
+        socket, conn, transport = make_tunnel(interrupted=lambda: False)
+        response, request_id, _received, reading = await open_reply(socket, transport)
+        await settle()
+        reading.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await reading
+        await response.aclose()
+        await settle()
+
+        self.assertEqual(socket.cancels(), [])
+        self.assertEqual(conn.status_dict()["activeStreams"], 0)
+
+    async def test_the_llm_service_marks_an_interruption_only_while_pipecat_cancels_the_reply(self):
+        service = TunnelLLMService(
+            gateway_id=GATEWAY_ID,
+            api_key="tunnel",
+            base_url=f"http://tunnel.{GATEWAY_ID}/v1",
+            settings=OpenAILLMSettings(model="agent:main"),
+        )
+        seen = []
+
+        async def pipecat_cancels_the_reply(_self):
+            seen.append(service._is_interrupting())
+
+        self.assertFalse(service._is_interrupting())
+        with unittest.mock.patch.object(OpenAILLMService, "_start_interruption", pipecat_cancels_the_reply):
+            await service._start_interruption()
+        self.assertEqual(seen, [True])
+        self.assertFalse(service._is_interrupting())
 
     async def test_a_reply_that_ended_sends_no_cancel(self):
         socket, conn, transport = make_tunnel()
@@ -121,8 +162,8 @@ class AbandonedReplyCancelTests(unittest.IsolatedAsyncioTestCase):
     async def test_releasing_a_stream_twice_sends_one_cancel(self):
         socket, conn, _ = make_tunnel()
         request_id, _queue = await conn.request_stream("llm.completions", body={"stream": True})
-        conn.release_stream(request_id)
-        conn.release_stream(request_id)
+        conn.release_stream(request_id, interrupted=True)
+        conn.release_stream(request_id, interrupted=True)
         await settle()
 
         self.assertEqual(socket.cancels(), [{"type": "cancel", "id": request_id}])
@@ -130,7 +171,7 @@ class AbandonedReplyCancelTests(unittest.IsolatedAsyncioTestCase):
     async def test_chunks_after_the_cancel_are_dropped(self):
         socket, conn, _ = make_tunnel()
         request_id, queue = await conn.request_stream("llm.completions", body={"stream": True})
-        conn.release_stream(request_id)
+        conn.release_stream(request_id, interrupted=True)
         await conn.dispatch(chunk(request_id, "data: late\n\n"))
         await conn.dispatch(stream_end(request_id))
         await settle()
