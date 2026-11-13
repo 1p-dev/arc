@@ -266,6 +266,20 @@ describe("a ref written before the rename", () => {
     expect(seen).toEqual([{ action: "use", ref: { source: "vault", provider: "player-one", id: "item-1" } }]);
   });
 
+  it("is read inside JSON text too, once the text is an object", () => {
+    for (const provider of ["easy", "openclaw"]) {
+      const sent = JSON.stringify({ source: "vault", provider, id: "item-1" });
+      expect(prepareCheckedToolArguments(VAULT_TOOL, { action: "use", ref: sent })).toEqual({
+        action: "use",
+        ref: { source: "vault", provider: "player-one", id: "item-1" },
+      });
+    }
+    const never = JSON.stringify({ source: "vault", provider: "acme", id: "item-1" });
+    expect(refusalOf(() => prepareCheckedToolArguments(VAULT_TOOL, { action: "use", ref: never })).code).toBe(
+      TOOL_ARGUMENT_REFUSAL_CODE,
+    );
+  });
+
   it("keeps the schema strict for a provider that was never ours, and for a shape that is not a ref", () => {
     const unknown = refusalOf(() =>
       prepareCheckedToolArguments(VAULT_TOOL, { action: "use", ref: { source: "vault", provider: "acme", id: "i" } }),

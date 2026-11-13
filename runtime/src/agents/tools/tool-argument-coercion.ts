@@ -46,6 +46,9 @@ const MAX_DEPTH = 32;
 /** Longer than any number a field takes; longer text is left as sent, unread. */
 const MAX_NUMBER_TEXT = 64;
 
+/** A double holds every decimal of this many significant digits; more may round. */
+const MAX_SIGNIFICANT_DIGITS = 15;
+
 /** Linear on any input: one way to match each digit run. */
 const DECIMAL_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
@@ -53,7 +56,19 @@ function asRecord(value: unknown): JsonRecord | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonRecord) : undefined;
 }
 
-/** A decimal number sent as text as that number, as JSON would read it; anything else as it came. */
+/** The digits of a number's text that carry its value: no leading or trailing zeros, no point, no exponent. */
+function significantDigits(text: string): number {
+  const mantissa = text.replace(/^[+-]/, "").split(/e/i, 1)[0].replace(".", "");
+  return mantissa.replace(/^0+/, "").replace(/0+$/, "").length;
+}
+
+/**
+ * A decimal number sent as text as that number, as `Number` reads it (so
+ * `"+4"`, `".5"`, `"5."` and `"007"` are read, which JSON would refuse);
+ * anything else as it came. Text that would round is left as it came: more
+ * than 15 significant digits, or a nonzero number that reads as 0 (`"1e-400"`).
+ * `-0` is read as 0.
+ */
 function readNumberText(value: unknown, options: { integer?: boolean } = {}): unknown {
   if (typeof value !== "string") {
     return value;
@@ -62,9 +77,13 @@ function readNumberText(value: unknown, options: { integer?: boolean } = {}): un
   if (text.length > MAX_NUMBER_TEXT || !DECIMAL_TEXT.test(text)) {
     return value;
   }
+  const digits = significantDigits(text);
   const parsed = Number(text);
+  if (digits > MAX_SIGNIFICANT_DIGITS || (parsed === 0 && digits > 0)) {
+    return value;
+  }
   const exact = options.integer ? Number.isSafeInteger(parsed) : Number.isFinite(parsed);
-  return exact ? parsed : value;
+  return exact ? (parsed === 0 ? 0 : parsed) : value;
 }
 
 /** "true" or "false" sent as text, in any case, as the boolean; anything else as it came. */
@@ -275,7 +294,9 @@ function fitsShape(value: unknown, schema: unknown, depth: number): boolean {
 }
 
 function objectFits(schema: JsonRecord, value: JsonRecord, depth: number): boolean {
-  // `in`, as the validator checks it, so this is never the stricter of the two.
+  // `in` also finds an inherited key, so for `__proto__`, `constructor` and
+  // `prototype` (which the validator checks as own properties) this is the
+  // looser of the two, never the stricter.
   const required = Array.isArray(schema.required) ? schema.required : [];
   if (required.some((key) => typeof key === "string" && !(key in value))) {
     return false;

@@ -53,6 +53,28 @@ describe("exec called with a connection ref written before the rename", () => {
     });
   });
 
+  it("runs with the ref sent as JSON text too", async () => {
+    const { tool, calls } = recordingExec();
+    const result = await runOneToolCall(tool, {
+      command: "gws schema calendar.events.list",
+      connectionRef: JSON.stringify({
+        source: "connection",
+        provider: "easy",
+        adapter: "google-workspace",
+        id: CONNECTION_ID,
+      }),
+    });
+
+    expect(result.isError).toBe(false);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.connectionRef).toEqual({
+      source: "connection",
+      provider: "player-one",
+      adapter: "google-workspace",
+      id: CONNECTION_ID,
+    });
+  });
+
   it("reads a native vault ref under the old provider too", async () => {
     const { tool, calls } = recordingExec();
     const result = await runOneToolCall(tool, {

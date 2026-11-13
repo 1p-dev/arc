@@ -66,6 +66,38 @@ describe("a value sent as text is read as its field's type", () => {
   });
 });
 
+describe("a number that would round is left as text", () => {
+  it.each([
+    ["negative zero, number field", Type.Number(), "-0", 0],
+    ["negative zero, integer field", Type.Integer(), "-0", 0],
+    ["negative zero with decimals", Type.Number(), "-0.0", 0],
+    ["fifteen significant digits", Type.Number(), "123456789012345", 123456789012345],
+    ["a fraction of fifteen significant digits", Type.Number(), "0.123456789012345", 0.123456789012345],
+    ["trailing zeros past fifteen digits", Type.Number(), "1.00000000000000000000", 1],
+    ["leading zeros past fifteen digits", Type.Number(), "0000000000000000012", 12],
+    ["zero written long", Type.Number(), "0.00000000000000000000", 0],
+  ])("reads %s", (_case, field, sent, expected) => {
+    expect(Object.is(read(field, sent), expected)).toBe(true);
+  });
+
+  it.each([
+    ["sixteen significant digits", Type.Number(), "1234567890123456"],
+    ["sixteen significant digits in a fraction", Type.Number(), "0.1234567890123456"],
+    ["sixteen significant digits with an exponent", Type.Number(), "1.234567890123456e3"],
+    ["a nonzero number that underflows to zero", Type.Number(), "1e-400"],
+    ["a negative one", Type.Number(), "-1e-400"],
+    ["the same in an integer field", Type.Integer(), "1e-400"],
+  ])("leaves %s as text", (_case, field, sent) => {
+    expect(read(field, sent)).toBe(sent);
+  });
+
+  it("reads what Number reads, not only what JSON would", () => {
+    expect(read(Type.Number(), ".5")).toBe(0.5);
+    expect(read(Type.Number(), "5.")).toBe(5);
+    expect(read(Type.Integer(), "007")).toBe(7);
+  });
+});
+
 describe("anything else is left for the schema check to refuse", () => {
   it.each([
     ["a fraction in an integer field", Type.Integer(), "1.5"],
@@ -150,6 +182,13 @@ describe("the reading goes all the way down", () => {
     expect(read(field, sent)).toEqual(expected);
   });
 
+  it("holds a tuple's extra items to additionalItems, and leaves them as sent without it", () => {
+    const tuple = { type: "array", items: [{ type: "integer" }, { type: "boolean" }] };
+
+    expect(read({ ...tuple, additionalItems: { type: "integer" } }, ["1", "true", "3", "4"])).toEqual([1, true, 3, 4]);
+    expect(read(tuple, ["1", "true", "3"])).toEqual([1, true, "3"]);
+  });
+
   it("leaves a key two patterns take as it came, since which one holds it is unclear", () => {
     const field = { type: "object", patternProperties: { "^n": { type: "integer" }, "^.*$": { type: "boolean" } } };
 
@@ -184,6 +223,14 @@ describe("a union is read only when exactly one reading fits", () => {
     const sent = { a: "1", b: "true" };
 
     expect(read(field, sent)).toBe(sent);
+  });
+
+  it("leaves text as it came when two branches both read it into something too deep to compare", () => {
+    const field = { anyOf: [{ type: "array" }, { type: "array", items: {} }] };
+    const deep = "[".repeat(6000) + "]".repeat(6000);
+
+    expect(() => read(field, deep)).not.toThrow();
+    expect(read(field, deep)).toBe(deep);
   });
 
   it("leaves text no branch reads as it came", () => {
