@@ -164,7 +164,7 @@ describe("the key a limit card names", () => {
     model: "claude-opus-5",
     error: "rate limited",
     reason: "rate_limit" as const,
-    dispatched: true,
+    dispatched: true as const,
   };
 
   it("finds an eligible key that is kept out and is not cooling", () => {

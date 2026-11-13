@@ -6,6 +6,7 @@ import {
   parseRoutableKeysRecord,
   ROUTABLE_KEYS_DEDUPE_KEY,
   type RoutableKeysDeps,
+  type RoutableKeysRecord,
   redeemRoutableGrant,
   ROUTABLE_GRANT_TTL_MS,
   routableKeysMessage,
@@ -129,11 +130,11 @@ describe("the grant that only the notice's chat holds", () => {
   });
 
   function holder(at: number, now = at + 1000) {
-    let record = grantRecord(at);
+    let record: RoutableKeysRecord = grantRecord(at);
     return {
       deps: {
         readRecord: async () => record,
-        writeRecord: async (next: typeof record) => {
+        writeRecord: async (next: RoutableKeysRecord) => {
           record = next;
         },
         now: () => now,
