@@ -1,7 +1,7 @@
 /**
  * The chat settings gallery (private-repo/1p/plans/session-compaction-strategies/, tasks 5.5 to 5.7): the real chat page's
  * `Thread` with the real `ChatHeaderControls` in its top-left slot (information and the actions menu; Share and the
- * gear in the strip beside the input) and the real "Chat settings" modal with its Compaction and Pinned items tabs, over the shell gallery's fake
+ * gear in the strip beside the input) and the real "Chat settings" modal with its areas, sections and pages, over the shell gallery's fake
  * gateway and the stand-ins for the compaction runtime (gallery-chat-settings-runtime.ts) and the pins
  * (gallery-chat-settings-pins.ts). Nothing here ships; it sits outside the app's entry
  * graph and is served by `vite` from `ui/` at `/dev-cards/gallery-chat-settings.html`. `gallery-chat-settings.shoot.mjs`
@@ -11,8 +11,10 @@
  * - `theme=dark`.
  * - `scenario=default|clamped|idle|unknown|empty|turn|fresh|limited|native`: what the runtime answers (see the runtime stand-in).
  * - `readonly=1`: the chat is a transcript nobody can write in.
- * - `settings=compaction|pinned-items`: opens the modal on that tab, as a link to the chat's address does.
+ * - `settings=<section>` or `<section>/<page>` (`compaction`, `compaction/history`, `pinned`, `pinned/add`, and the
+ *   old `pinned-items`): opens the modal on that page, as a link to the chat's address does.
  * - `pins=default|empty|sandbox|harness|heavy`: what the chat has pinned (see the pins stand-in).
+ * - `text=small|large`: the chat's text size, as stored on the instance (see the ui.prefs stand-in).
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useMemo } from "react";
@@ -41,6 +43,9 @@ import { createShellGateway } from "./gallery-shell-gateway";
 import { GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
 import { installCompactionRuntime, type Scenario } from "./gallery-chat-settings-runtime";
 import { installPinsRuntime, type PinsScenario } from "./gallery-chat-settings-pins";
+import { installUiPrefs } from "./gallery-chat-settings-prefs";
+import { ChatTextSizeSync } from "../src/components/ChatTextSizeSync";
+import { applyChatTextSizeMirror } from "../src/lib/chat-text-size";
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
@@ -62,6 +67,9 @@ const gateway = createShellGateway();
 installCompactionRuntime(gateway, SESSION_KEY, scenario);
 const pins = (["default", "empty", "sandbox", "harness", "heavy"] as const).find((name) => name === params.get("pins"));
 installPinsRuntime(gateway, SESSION_KEY, pins ?? ("default" satisfies PinsScenario));
+installUiPrefs(gateway, params.get("text"));
+// As main.tsx does: the first paint at the size this browser last saw.
+applyChatTextSizeMirror();
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const THREADS = createGalleryThreads();
 const noop = () => {};
@@ -104,6 +112,7 @@ function Shell() {
         </div>
       </main>
       <Toaster />
+      <ChatTextSizeSync />
     </div>
   );
 }

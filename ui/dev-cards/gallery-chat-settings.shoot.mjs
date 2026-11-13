@@ -5,8 +5,8 @@
  *   node dev-cards/gallery-chat-settings.shoot.mjs http://127.0.0.1:3431 ../.local/chat-settings-shots
  *
  * It writes, light and dark where it says so: the bar with the gear, the actions menu with its item, the information
- * panel with its link, the modal on the Compaction tab (settings and past compactions), the modal on its Pinned items
- * tab (the rail on a desktop and the strip on a phone), a clamped value, idle not
+ * panel with its link, the modal's pages (This chat: Compaction › Settings and History, Pinned items › Pinned and Add;
+ * All chats › Display and Messages; the rail on a desktop and a row per section on a phone), a clamped value, idle not
  * applying, idle with the timer's checks, a brand-new chat, a channel that shows part of the history, a chat in a mode
  * that manages its own context, a past compaction opened, "Compact now" in progress, a read-only chat, the chat's own
  * compaction result opened for each thing that can start a compaction (gallery-compaction-result.tsx), and the phone's
@@ -54,10 +54,17 @@ async function open(context, query) {
 const dialogOf = (page) => page.locator("[data-chat-settings-dialog]");
 const panelOf = (page) => dialogOf(page).getByRole("tabpanel");
 
-async function openModal(context, query) {
-  const page = await open(context, { ...query, settings: "compaction" });
-  await dialogOf(page).getByRole("heading", { name: "When to compact" }).waitFor({ timeout: 30_000 });
-  await dialogOf(page).getByRole("heading", { name: /Past compactions/ }).waitFor({ timeout: 30_000 });
+/** Opens the modal on a page (`settings`, Compaction › Settings by default) and waits for its content. */
+async function openModal(context, query = {}) {
+  const settings = query.settings ?? "compaction";
+  const page = await open(context, { ...query, settings });
+  if (settings.startsWith("compaction/history")) {
+    await dialogOf(page).getByRole("heading", { name: /Past compactions/ }).waitFor({ timeout: 30_000 });
+  } else if (settings.startsWith("compaction")) {
+    await dialogOf(page).getByRole("heading", { name: "When to compact" }).waitFor({ timeout: 30_000 });
+  } else {
+    await panelOf(page).locator("h3").first().waitFor({ timeout: 30_000 });
+  }
   await sleep(500);
   // Opened from the address, focus lands on the open tab with no press before it, which a browser shows with the
   // keyboard ring. A person opens it with a press (the gear, a tap), which leaves no ring: press the title, which
@@ -105,24 +112,30 @@ try {
     await shoot(bar, `info-panel-link-${theme}`, { x: 0, y: 0, width: 460, height: 440 });
     await bar.close();
 
-    // The modal on the Compaction tab, settings first and then the past compactions.
+    // This chat: Compaction › Settings, the page the gear opens, then History with its list, one opened.
     const modal = await openModal(desktop, { theme });
     await shoot(modal, `modal-settings-${theme}`, "page");
-    await scrollPanelTo(modal, "Past compactions");
-    await shoot(modal, `modal-past-compactions-${theme}`, "page");
-    await modal.locator("[data-past-compaction]").first().getByRole("button").click();
-    await sleep(400);
-    await scrollPanelTo(modal, "Past compactions");
-    await shoot(modal, `modal-past-compaction-open-${theme}`, "page");
     await modal.close();
+    const history = await openModal(desktop, { theme, settings: "compaction/history" });
+    await shoot(history, `modal-history-${theme}`, "page");
+    await history.locator("[data-past-compaction]").first().getByRole("button").click();
+    await sleep(400);
+    await shoot(history, `modal-past-compaction-open-${theme}`, "page");
+    await history.close();
 
-    // A second tab: the rail with two rows, and the stand-in tab open.
-    const two = await openModal(desktop, { theme });
-    await shoot(two, `modal-two-tabs-${theme}`, "page");
-    await two.locator("[data-chat-settings-dialog]").getByRole("tab", { name: "Pinned items" }).click();
-    await sleep(300);
-    await shoot(two, `modal-two-tabs-second-${theme}`, "page");
-    await two.close();
+    // Pinned items › Pinned and › Add.
+    for (const [settings, name] of [["pinned/items", "pinned"], ["pinned/add", "pinned-add"]]) {
+      const pinned = await openModal(desktop, { theme, settings });
+      await shoot(pinned, `modal-${name}-${theme}`, "page");
+      await pinned.close();
+    }
+
+    // All chats › Display and › Messages.
+    for (const [settings, name] of [["all/display", "all-chats-display"], ["all/messages", "all-chats-messages"]]) {
+      const all = await openModal(desktop, { theme, settings });
+      await shoot(all, `modal-${name}-${theme}`, "page");
+      await all.close();
+    }
 
     if (theme === "light") {
       const clamped = await openModal(desktop, { theme, scenario: "clamped" });
@@ -155,27 +168,27 @@ try {
         await page.close();
       }
 
-      // "Compact now" stands at the top of the tab, so its progress is shot without scrolling.
-      const progress = await openModal(desktop, { theme });
+      // "Compact now" stands at the top of History, so its progress is shot without scrolling.
+      const progress = await openModal(desktop, { theme, settings: "compaction/history" });
       await progress.getByRole("button", { name: "Compact now" }).click();
       await progress.getByRole("button", { name: "Compacting…" }).waitFor();
       await sleep(300);
       await shoot(progress, `modal-compact-now-in-progress-${theme}`, "page");
       await progress.close();
 
-      const turn = await openModal(desktop, { theme, scenario: "turn" });
+      const turn = await openModal(desktop, { theme, scenario: "turn", settings: "compaction/history" });
       await turn.getByRole("button", { name: "Compact now" }).click();
       await turn.getByRole("button", { name: "Compacting…" }).waitFor();
       await sleep(300);
       await shoot(turn, `modal-compact-now-waiting-for-turn-${theme}`, "page");
       await turn.close();
 
+      // A read-only chat: This chat's Pinned items stands as one item, with no Add.
       const readOnly = await openModal(desktop, { theme, readonly: "1" });
       await shoot(readOnly, `modal-read-only-${theme}`, "page");
       await readOnly.close();
 
-      const empty = await openModal(desktop, { theme, scenario: "empty" });
-      await scrollPanelTo(empty, "Past compactions");
+      const empty = await openModal(desktop, { theme, scenario: "empty", settings: "compaction/history" });
       await shoot(empty, `modal-no-past-compactions-${theme}`, "page");
       await empty.close();
     }
@@ -192,14 +205,16 @@ try {
     const phoneBar = await open(phone, { theme });
     await shoot(phoneBar, `phone-bar-${theme}`, { x: 0, y: 0, width: 390, height: 72 });
     await phoneBar.close();
-    const phoneModal = await openModal(phone, { theme });
-    await shoot(phoneModal, `phone-modal-settings-${theme}`, "page");
-    await scrollPanelTo(phoneModal, "Past compactions");
-    await shoot(phoneModal, `phone-modal-past-compactions-${theme}`, "page");
-    await phoneModal.close();
-    const phoneTwo = await openModal(phone, { theme });
-    await shoot(phoneTwo, `phone-modal-two-tabs-${theme}`, "page");
-    await phoneTwo.close();
+    for (const [settings, name] of [
+      ["compaction", "settings"],
+      ["compaction/history", "history"],
+      ["pinned/items", "pinned"],
+      ["all/display", "all-chats-display"],
+    ]) {
+      const phoneModal = await openModal(phone, { theme, settings });
+      await shoot(phoneModal, `phone-modal-${name}-${theme}`, "page");
+      await phoneModal.close();
+    }
     await phone.close();
   }
 
@@ -269,17 +284,17 @@ try {
   await sleep(300);
   result.checks.escapeFromLinkReturnsFocusToTheInfoButton = (await focusedName(gear)) === "Chat information";
 
-  // The tab strip: labelled, and the open tab named.
+  // The menu: each section's pages a tab list named by its title, the open page selected and naming the panel.
   const strip = await openModal(keys, {});
   result.checks.tabsAreLabelled = await strip.evaluate(() => {
-    const list = document.querySelector("[data-chat-settings-dialog] [role=tablist]");
-    const tab = document.querySelector("[data-chat-settings-dialog] [role=tab]");
+    const lists = [...document.querySelectorAll("[data-chat-settings-dialog] [role=tablist]")];
+    const tab = document.querySelector("[data-chat-settings-dialog] [role=tab][aria-selected=true]");
     const panel = document.querySelector("[data-chat-settings-dialog] [role=tabpanel]");
     return {
-      listLabel: list?.getAttribute("aria-label") ?? null,
+      lists: lists.map((list) => document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent ?? list.getAttribute("aria-label")),
       tab: tab?.textContent ?? null,
-      selected: tab?.getAttribute("aria-selected") ?? null,
       panelLabelledBy: panel?.getAttribute("aria-labelledby") === tab?.id,
+      area: document.querySelector("[data-chat-settings-areas] [aria-checked=true]")?.textContent ?? null,
     };
   });
   result.checks.tabRailStyles = await strip.evaluate(() => {
@@ -309,18 +324,22 @@ try {
   });
   await strip.close();
 
-  // The rail of two tabs: the arrow keys move down and up it, and the pane follows.
+  // The rail: the arrow keys move through the pages of both sections, over the title between them, and the pane follows.
   const rail = await openModal(keys);
   const railDialog = rail.locator("[data-chat-settings-dialog]");
-  await railDialog.getByRole("tab", { name: "Compaction" }).focus();
+  await railDialog.getByRole("tab", { name: "History" }).focus();
   await rail.keyboard.press("ArrowDown");
   await sleep(200);
-  result.checks.arrowDownOpensTheSecondTab =
-    (await focusedName(rail)) === "Pinned items" &&
-    (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "Pinned items";
+  result.checks.arrowDownCrossesToPinnedItems =
+    (await focusedName(rail)) === "Pinned" &&
+    (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "Pinned itemsPinned";
   await rail.keyboard.press("ArrowUp");
   await sleep(200);
-  result.checks.arrowUpOpensTheFirstTab = (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "Compaction";
+  result.checks.arrowUpCrossesBack = (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "CompactionHistory";
+  // The choice of area: All chats opens its first page.
+  await railDialog.getByRole("radio", { name: "All chats" }).click();
+  await sleep(300);
+  result.checks.allChatsOpensDisplay = (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "Display";
   await rail.close();
   await keys.close();
 
