@@ -165,7 +165,16 @@ describe("work router surface", () => {
     const router = skill("skills/work-router");
 
     // One rule for asking before a job; the lines that contradicted it are gone.
-    expect(router).toMatch(/\*\*The job rule:\*\* create the job without asking when the operator asked for a job[^\n]*or said they will be away or offline[^\n]*; otherwise ask once\./);
+    // No question when they asked for the job, are away, or have a standing
+    // "get on with it"; a question only when the job is the agent's own unsure
+    // suggestion, and then first, before any work (Frank, 2026-11-13: people
+    // "leave and come back to find nothing is done").
+    expect(router).toMatch(/\*\*The job rule:\*\* no question when the operator asked for a job[^\n]*said they will be away or offline[^\n]*standing "just get on with it"[^\n]*Ask only when the job is your own suggestion and you are not sure\./);
+    expect(router).toContain("**Ask early:** a question is the first thing in your reply, before any long thinking, research or work");
+    expect(router).not.toContain("a job still follows its rule");
+    for (const home of ["skill-data/nano-follow-through", "skills/deep-research-pro"]) {
+      expect(skill(home), home).toMatch(/before you start|before any searching/);
+    }
     expect(router).toContain("Moving inline or orchestrated work to a job mid-task follows the same rule");
     expect(router).not.toContain("unambiguously big and clearly belongs in the background");
     expect(router).not.toContain("(INLINE -> JOB, CRON -> FLOW) without asking");

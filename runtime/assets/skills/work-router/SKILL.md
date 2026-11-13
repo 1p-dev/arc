@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 # Work Router
 
-Decide how a request runs, then hand it to the skill that runs it that way: the gate says whether it needs a structured mechanism at all, Step 0 whether something already owns it, Step 1 the mode, Step 2 whether to ask. Use it before creating or changing a job, flow, scheduled task or other structured mechanism.
+Decide how a request runs and hand it to the skill that runs it that way, before creating or changing a job, flow, scheduled task or other structured mechanism.
 
 ## First: the execution-shape gate
 
@@ -32,7 +32,7 @@ Load `work-router` for an explicit job, flow, routine, workflow, process, automa
 
 ## Step 0: Gather context first
 
-Reuse the results of `nano-loop`'s first `context_search`; search again only for different or fresher context, and in an older session reload `work-router` / `flow-router` rather than trust skill text from earlier results. Then check whether something already owns the work, since skipping this reinvents a codified process or throws away a warm session:
+Reuse `nano-loop`'s first `context_search` (search again only for something different or fresher; in an older session reload `work-router` / `flow-router` rather than trust old skill text). Then check whether something already owns the work, since skipping this reinvents a codified process or throws away a warm session:
 
 1. **A flow** matches (a `FLOW.md` in the results or in `flows/`): run it, execute it or change it → `flow-select`; related but not exact → mention it, they may reuse or extend it.
 2. **A skill** covers the domain: read it before choosing a mechanism; it may route on its own.
@@ -61,11 +61,13 @@ Take the first that applies; each mode names the skill that takes over.
   - **JOB**: the same work, to run WITHOUT them ("in the background", "I'm going out", "tell me when it's done", hours unattended, a durable plan with approval gates) → `job-create`. More work on a job that exists is not a new job: `job-create` resumes it.
 - **Changing what exists**: work that outgrew one conversation (context ran out, changes got lost, it needed the operator mid-way) → a job, now or next time; the same thing done before, a process ("every time X happens, do Y"), or work compliance needs done the same way each time → offer a flow; a one-off wanted on a clock → a scheduled task; a scheduled task past the FLOW line above → a scheduled flow (`cron-scheduling`); a job that runs the same way each time → a flow (`job-create`); a big, flexible flow step → `**RUN JOB:**` (`flowdown`).
 
-Two modes fit and you cannot pick: ask (Step 2). Bigger than it looked, mid-work: re-classify upward at once; a move to a job follows the job rule.
+Two modes fit and you cannot pick: ask (Step 2). Bigger than it looked, mid-work: re-classify upward at once; a move to a job follows the job rule, asked the moment you see it.
 
 ## Step 2: Ask or decide
 
-**The job rule:** create the job without asking when the operator asked for a job ("run it in the background" is asking, for the whole piece of work; one slice sent off while you carry on is DELEGATE), or said they will be away or offline ("I'm going out", "I'll check back tonight"); otherwise ask once. Moving inline or orchestrated work to a job mid-task follows the same rule. A scheduled task, a single prompt on a timer, whatever they called it and a one-off they want repeated included, you set up without asking which mechanism (`cron-scheduling` says what to tell them about its running cost). Ask first before building any flow, before META authoring of a skill, agent or flow or any new platform artifact (propose the workshop; one-shot mechanics such as an install you just do), before converting or upgrading an existing mechanism, for production, money, legal or irreversible actions, and when the notes about the operator say to. Otherwise decide: answers, clear low-stakes inline work, running a flow they asked to run, and anything once they have said "just get on with it" (a job still follows its rule). When unsure whether a flow already covers it, or of the stakes, ask; when you do not know how often it should run, ask that, and the FLOW line decides.
+**The job rule:** no question when the operator asked for a job ("run it in the background" is asking, for the whole piece of work; one slice sent off while you carry on is DELEGATE), said they will be away or offline ("I'm going out", "I'll check back tonight"), or has a standing "just get on with it" for this kind of work: create it. Ask only when the job is your own suggestion and you are not sure. Moving inline or orchestrated work to a job mid-task follows the same rule. A scheduled task, a single prompt on a timer, whatever they called it and a one-off they want repeated included, you set up without asking which mechanism (`cron-scheduling` says what to tell them about its running cost). Ask first before building any flow, before META authoring of a skill, agent or flow or any new platform artifact (propose the workshop; one-shot mechanics such as an install you just do), before converting or upgrading an existing mechanism, for production, money, legal or irreversible actions, and when the notes about the operator say to. Otherwise decide: answers, clear low-stakes inline work, running a flow they asked to run, and anything once they have said "just get on with it". Unsure whether a flow already covers it, or of the stakes: ask. Not knowing how often it should run: ask that, and the FLOW line decides.
+
+**Ask early:** a question is the first thing in your reply, before any long thinking, research or work; if you cannot tell yet, ask at once. Never work for a while and then stop to ask: the operator leaves and comes back to find nothing done.
 
 Ask with one card in the operator's words, not jargon ("job", "coordinator", "session", "cron", "trigger", "fires"): what the work is, what you recommend and why, and the alternative, decidable in ten seconds. For a job, a card from the `question` recipe: "Want me to run this as a background task, or do this here together?" Recommend; never ask them to classify it for you.
 
