@@ -4,7 +4,7 @@ import { useGateway } from "@/gateway/hooks";
 import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import {
-  COMPACT_FAILED_TEXT,
+  compactFailedText,
   NOTHING_TO_COMPACT_TEXT,
   readCompactAnswer,
   readCompactEnd,
@@ -46,12 +46,15 @@ async function readActivity(
  * skip, a failure and a run that made nothing. Both carry the chat's key as the
  * entity and in the payload. The tab shows the compaction from the answer or from
  * the start event until its end, and for a press says "nothing to compact" or
- * "could not be compacted" from the end's own `completed` and `benign`. An end
- * belongs to one episode, so one for another is ignored (`compact-progress.ts`
+ * "could not be compacted" from the end's own `completed` and `benign`, worded by
+ * its `reason` when that is a refusal no retry changes (`compactFailedText`). An
+ * end belongs to one episode, so one for another is ignored (`compact-progress.ts`
  * holds the rules). A compaction the trigger, idle or an agent started shows the
  * same way. After `joined_turn` the tab waits for a start for this chat.
- * `chat.activity` every few seconds is only a backstop for a missed end, and a
- * compaction already under way when the tab opens is read from it too.
+ * `chat.activity` every ten seconds is only a backstop for a missed end, and it
+ * finishes a compaction only after two quiet readings in a row, since it reads
+ * "not compacting" a little before the end reaches the tab. A compaction already
+ * under way when the tab opens is read from it too.
  *
  * `onEnded` runs when a compaction ends, so the list of past compactions can read
  * the row it added.
@@ -131,6 +134,10 @@ export function useCompactNow(sessionKey: string, onEnded: () => void) {
   }, [gateway, sessionKey]);
 
   const notice =
-    state.notice === "nothing" ? NOTHING_TO_COMPACT_TEXT : state.notice === "failed" ? COMPACT_FAILED_TEXT : null;
+    state.notice === "nothing"
+      ? NOTHING_TO_COMPACT_TEXT
+      : state.notice === "failed"
+        ? compactFailedText(state.noticeReason)
+        : null;
   return { phase: state.phase, notice, press };
 }

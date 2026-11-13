@@ -5,6 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  COMPACT_FAILED_TEXT,
+  compactFailedText,
   readCompactAnswer,
   readCompactEnd,
   readCompactStart,
@@ -86,6 +88,54 @@ describe("the chat's own events", () => {
     expect(readCompactStart({ episodeId: "ep-9" })).toBe("ep-9");
     expect(readCompactStart({})).toBeNull();
     expect(readCompactStart(undefined)).toBeNull();
+  });
+});
+
+describe("what a compaction that failed says", () => {
+  it("keeps the reason the end gave, for a press's own compaction", () => {
+    const base: CompactAction[] = [{ type: "press" }, { type: "answer", answer: started("ep-1") }];
+    expect(run([...base, ended("ep-1", { completed: false, reason: "keep_recent_consumed_history" })])).toMatchObject({
+      notice: "failed",
+      noticeReason: "keep_recent_consumed_history",
+    });
+    // A compaction that made nothing keeps no reason.
+    expect(run([...base, ended("ep-1", { completed: false, benign: true, reason: "no_real_history" })])).toMatchObject({
+      notice: "nothing",
+      noticeReason: null,
+    });
+  });
+
+  it.each([
+    ["a provider error", "401 Unauthorized from the provider"],
+    ["a failure", "failed"],
+    ["a cancellation", "cancelled"],
+    ["an interruption", "interrupted"],
+    ["no outcome", "ended_without_outcome"],
+    ["an invalid checkpoint", "checkpoint invalid: summary was empty"],
+    ["a refusal that can pass on a retry", "forced cut not atomic: tool result split"],
+    ["a refusal that can pass on a retry", "marker preparation failed"],
+    ["a refusal that can pass on a retry", "missing active operation id"],
+    ["a reason only idle or the trigger give", "route_unavailable"],
+    ["a reason it does not know", "something_new"],
+    ["a name every object has", "constructor"],
+    ["no reason", null],
+  ])("says to try again for %s", (_label, reason) => {
+    expect(compactFailedText(reason)).toBe(COMPACT_FAILED_TEXT);
+  });
+
+  it.each([
+    ["base_prompt_exceeds_model_window", /fixed part of the prompt.*larger than its context window.*Start a new chat or pick a model with a bigger window/],
+    ["newest_turn_exceeds_model_window", /too large to keep whole.*Start a new chat, or remove the large attachment or pasted text/],
+    ["keep_recent_consumed_history", /nothing older is left to compact/],
+    ["summary_request_overflow", /request to summarise.*does not fit the model that does the compacting/],
+    ["no compaction model resolved", /no compaction model is connected/],
+    ["no API key for the compaction model", /no API key connected/],
+  ])("words the refusal %s, which no retry changes, and never shows the reason", (reason, wording) => {
+    const text = compactFailedText(reason);
+    expect(text).toMatch(wording);
+    expect(text).not.toBe(COMPACT_FAILED_TEXT);
+    expect(text).not.toMatch(/try again in a moment/i);
+    expect(text).not.toContain(reason);
   });
 });
 
@@ -246,14 +296,30 @@ describe("a compaction the press did not start", () => {
     expect(done).toMatchObject({ phase: "idle", notice: "nothing", ended: 1 });
   });
 
-  it("is over at once when the turn's compaction both began and ended before the joined-turn answer arrived", () => {
+  it("does not take a start whose end came too, while the press waited, for the compaction a joined turn will make", () => {
+    // A compaction that began and ended before the answer arrived is an earlier one: it may have been another's, and
+    // the press still waits for the turn's.
     const asking = run([
       { type: "press" },
-      { type: "started", episodeId: "cmp-seam-1" },
-      ended("cmp-seam-1", { completed: false, reason: "provider_failed" }),
+      { type: "started", episodeId: "cmp-earlier" },
+      ended("cmp-earlier", { completed: true }),
     ]);
     const state = reduceCompact(asking, { type: "answer", answer: started(null, true) });
-    expect(state).toMatchObject({ phase: "idle", notice: "failed", ended: 1 });
+    expect(state).toMatchObject({ phase: "waiting_for_turn", episodeId: null, heldStarts: [], heldEnds: [], pressed: true });
+  });
+
+  it("takes the last start that has no end held with it, for a press that joined a running turn", () => {
+    const asking = run([
+      { type: "press" },
+      { type: "started", episodeId: "cmp-earlier" },
+      ended("cmp-earlier", { completed: true }),
+      { type: "started", episodeId: "cmp-seam-1" },
+    ]);
+    expect(reduceCompact(asking, { type: "answer", answer: started(null, true) })).toMatchObject({
+      phase: "running",
+      episodeId: "cmp-seam-1",
+      pressed: true,
+    });
   });
 
   it("keeps waiting for a turn when only an earlier compaction's end came while the press waited", () => {
@@ -273,9 +339,28 @@ describe("a compaction the press did not start", () => {
   });
 
   it("is replaced by a new compaction's start when the end of the one on screen was missed, which the press did not ask for", () => {
-    const running = run([{ type: "press" }, { type: "answer", answer: started("ep-1") }]);
+    const running = reduceCompact(IDLE_COMPACT_STATE, { type: "started", episodeId: "ep-1" });
     const next = reduceCompact(running, { type: "started", episodeId: "ep-2" });
     expect(next).toMatchObject({ phase: "running", episodeId: "ep-2", pressed: false });
+  });
+
+  it("does not take a pressed compaction's place when another's start comes, so its own end is still said", () => {
+    // A compaction that ended just before the press can announce late: its start and end arrive after the answer.
+    const running = run([{ type: "press" }, { type: "answer", answer: started("ep-2") }]);
+    const late = reduceCompact(running, { type: "started", episodeId: "ep-1" });
+    expect(late).toBe(running);
+    expect(reduceCompact(late, ended("ep-1"))).toBe(running);
+
+    const done = reduceCompact(late, ended("ep-2", { completed: false, reason: "provider_failed" }));
+    expect(done).toMatchObject({ phase: "idle", notice: "failed", noticeReason: "provider_failed", ended: 1 });
+  });
+
+  it("names a pressed compaction's episode from a start when the answer named none (a joined one)", () => {
+    const running = run([{ type: "press" }, { type: "answer", answer: started(null) }]);
+    expect(reduceCompact(running, { type: "started", episodeId: "ep-7" })).toMatchObject({
+      episodeId: "ep-7",
+      pressed: true,
+    });
   });
 
   it("does not move for the same compaction's start again", () => {
@@ -286,14 +371,30 @@ describe("a compaction the press did not start", () => {
 });
 
 describe("the backstop's reading of the chat's activity", () => {
-  it("leaves a compaction that is still under way, and ends one the chat says is over, with nothing to say", () => {
+  const quiet = { type: "activity", compacting: false, turnRunning: false } as const;
+
+  it("leaves a compaction that is still under way, and ends one the chat says is over twice in a row, with nothing to say", () => {
     const running = run([{ type: "press" }, { type: "answer", answer: started("ep-1") }]);
     expect(reduceCompact(running, { type: "activity", compacting: true, turnRunning: true })).toBe(running);
-    expect(reduceCompact(running, { type: "activity", compacting: false, turnRunning: false })).toMatchObject({
-      phase: "idle",
-      notice: null,
-      ended: 1,
-    });
+    const once = reduceCompact(running, quiet);
+    expect(once).toMatchObject({ phase: "running", episodeId: "ep-1", pressed: true, quiet: 1 });
+    expect(reduceCompact(once, quiet)).toMatchObject({ phase: "idle", notice: null, ended: 1, quiet: 0 });
+  });
+
+  it("does not end a compaction on a quiet reading that comes just before its end event, which then says how it ended", () => {
+    // The chat clears its compacting flag before the end is published, and the end can wait for the event poll.
+    const running = run([{ type: "press" }, { type: "answer", answer: started("ep-1") }]);
+    const gap = reduceCompact(running, quiet);
+    const done = reduceCompact(gap, ended("ep-1", { completed: false, benign: true }));
+    expect(done).toMatchObject({ phase: "idle", notice: "nothing", ended: 1 });
+  });
+
+  it("starts the count of quiet readings again whenever a compaction is seen", () => {
+    const running = run([{ type: "press" }, { type: "answer", answer: started("ep-1") }]);
+    const once = reduceCompact(running, quiet);
+    const seen = reduceCompact(once, { type: "activity", compacting: true, turnRunning: false });
+    expect(seen).toMatchObject({ phase: "running", quiet: 0 });
+    expect(reduceCompact(seen, quiet)).toMatchObject({ phase: "running", quiet: 1 });
   });
 
   it("does nothing when nothing is under way or the press is waiting for its answer", () => {

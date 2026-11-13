@@ -219,6 +219,39 @@ describe("a press", () => {
     expect(status()).toHaveTextContent("There was nothing to compact yet.");
   });
 
+  it("words a refusal that no retry changes by its reason, as the chat's own card does, and never shows the reason", async () => {
+    await renderSection();
+
+    // A refusal the compactor made with the history intact: `declined`, with a reason and no `benign`.
+    pressCompact();
+    await busyButton();
+    end("ep-1", { completed: false, declined: true, reason: "base_prompt_exceeds_model_window" });
+    await idleButton();
+    expect(status()).toHaveTextContent("Start a new chat or pick a model with a bigger window");
+    expect(status()).not.toHaveTextContent("Try again in a moment");
+    expect(screen.queryByText(/base_prompt_exceeds_model_window/)).not.toBeInTheDocument();
+
+    pressCompact();
+    await busyButton();
+    end("ep-1", { completed: false, declined: true, reason: "keep_recent_consumed_history" });
+    await idleButton();
+    expect(status()).toHaveTextContent("nothing older is left to compact");
+    expect(status()).not.toHaveTextContent("Try again in a moment");
+
+    // A refusal that can pass on a retry, and a failure, say to try again.
+    pressCompact();
+    await busyButton();
+    end("ep-1", { completed: false, declined: true, reason: "marker preparation failed" });
+    await idleButton();
+    expect(status()).toHaveTextContent("Try again in a moment");
+
+    pressCompact();
+    await busyButton();
+    end("ep-1", { completed: false, reason: "interrupted" });
+    await idleButton();
+    expect(status()).toHaveTextContent("Try again in a moment");
+  });
+
   it("reads the list again when a compaction ends without making anything", async () => {
     await renderSection();
     await waitFor(() => expect(rowsShown()).toHaveLength(3));
@@ -292,6 +325,23 @@ describe("an end for another compaction", () => {
     expect(await idleButton()).toBeInTheDocument();
     expect(status()).toHaveTextContent("The chat could not be compacted.");
     expect(reads()).toBeGreaterThan(readsBefore);
+  });
+
+  it("does not take the place of the press's own compaction when its start comes late, so its own end is still said", async () => {
+    // A compaction that ended just before the press announces its start and its end after the answer.
+    answer = { ok: true, key: KEY, status: "started", episodeId: "ep-2" };
+    await renderSection();
+    pressCompact();
+    await busyButton();
+
+    start("ep-1");
+    end("ep-1");
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Compacting…" })).toBeInTheDocument();
+
+    end("ep-2", { completed: false, reason: "provider_failed" });
+    expect(await idleButton()).toBeInTheDocument();
+    expect(status()).toHaveTextContent("The chat could not be compacted. Try again in a moment.");
   });
 
   it("is taken when its payload names the chat, as the runtime's events do", async () => {
@@ -467,10 +517,46 @@ describe("when the end is missed or a row is late", () => {
     await settle(10_000);
     expect(screen.getByRole("button", { name: "Compacting…" })).toBeInTheDocument();
 
-    // The end event never came, and the chat says it is not compacting.
+    // The end event never came, and the chat says it is not compacting: once is not enough, twice in a row is.
     activity = { compacting: false, active: false };
     await settle(10_000);
+    expect(screen.getByRole("button", { name: "Compacting…" })).toBeInTheDocument();
+    await settle(10_000);
     expect(screen.getByRole("button", { name: "Compact now" })).toBeInTheDocument();
+  });
+
+  it("does not finish a press on a quiet reading that comes just before its end, which then says how it ended", async () => {
+    render(<PastCompactions sessionKey={KEY} readOnly={false} />);
+    await settle();
+    pressCompact();
+    await settle();
+
+    // The chat has cleared its compacting flag, and the end is still on its way to the tab.
+    activity = { compacting: false, active: false };
+    await settle(10_000);
+    expect(screen.getByRole("button", { name: "Compacting…" })).toBeInTheDocument();
+
+    end("ep-1", { completed: false, benign: true, reason: "no_real_history" });
+    await settle();
+    expect(screen.getByRole("button", { name: "Compact now" })).toBeInTheDocument();
+    expect(status()).toHaveTextContent("There was nothing to compact yet.");
+  });
+
+  it("starts counting quiet readings again when the chat is seen compacting between them", async () => {
+    render(<PastCompactions sessionKey={KEY} readOnly={false} />);
+    await settle();
+    pressCompact();
+    await settle();
+
+    activity = { compacting: false, active: false };
+    await settle(10_000);
+    activity = { compacting: true, active: false };
+    await settle(10_000);
+    activity = { compacting: false, active: false };
+    await settle(10_000);
+
+    // Two readings apart, not two in a row: it is still shown.
+    expect(screen.getByRole("button", { name: "Compacting…" })).toBeInTheDocument();
   });
 
   it("keeps a compaction that waits for a turn until the turn is over", async () => {

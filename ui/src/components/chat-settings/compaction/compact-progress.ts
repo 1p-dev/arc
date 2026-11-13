@@ -16,6 +16,17 @@ import type { CompactAnswer, CompactEnd } from "./compact-now";
  *   before the answer arrived.
  * - How it ended is said only for a compaction the press asked for. One the
  *   trigger, idle or an agent started is shown while it runs and nothing more.
+ *
+ * A pressed compaction whose episode is known keeps it: a start for another id is
+ * another compaction's (one that ended just before the press can announce late),
+ * so it does not take the press's place and leave its own end unsaid.
+ *
+ * The chat's activity is only a backstop for an end that never came, and it reads
+ * "not compacting" a little before the end event reaches the tab (the flag is
+ * cleared before the request publishes the end, the end can wait for the event
+ * poll, and the cache call hands over to the separate compactor in between). So
+ * one quiet reading never finishes a compaction: two in a row do, and the count
+ * starts again whenever a compaction is seen.
  */
 export type CompactPhase = "idle" | "asking" | "running" | "waiting_for_turn";
 export type CompactNotice = "nothing" | "failed" | null;
@@ -31,9 +42,11 @@ export type CompactState = {
   /** Episodes that started while the press waited for its answer (null: a start that named none). */
   heldStarts: readonly (string | null)[];
   notice: CompactNotice;
+  /** With the notice "failed": the reason the chat gave, which words what to do. */
+  noticeReason: string | null;
   /** How many compactions have ended here: the list of past compactions reads again when it rises. */
   ended: number;
-  /** Readings in a row that found the turn a waiting compaction was waiting for over, and nothing compacting. */
+  /** Readings in a row that found nothing compacting (and, for a compaction waiting for a turn, the turn over). */
   quiet: number;
 };
 
@@ -54,18 +67,22 @@ export const IDLE_COMPACT_STATE: CompactState = {
   heldEnds: [],
   heldStarts: [],
   notice: null,
+  noticeReason: null,
   ended: 0,
   quiet: 0,
 };
 
+type Outcome = { notice: CompactNotice; reason: string | null };
+const NO_NOTICE: Outcome = { notice: null, reason: null };
+
 /** How an end reads for a compaction the press asked for: nothing to say when it completed. */
-function noticeFor(end: CompactEnd): CompactNotice {
-  if (end.completed) return null;
-  return end.benign ? "nothing" : "failed";
+function noticeFor(end: CompactEnd): Outcome {
+  if (end.completed) return NO_NOTICE;
+  return end.benign ? { notice: "nothing", reason: null } : { notice: "failed", reason: end.reason };
 }
 
-function finish(state: CompactState, notice: CompactNotice): CompactState {
-  return { ...IDLE_COMPACT_STATE, notice, ended: state.ended + 1 };
+function finish(state: CompactState, outcome: Outcome): CompactState {
+  return { ...IDLE_COMPACT_STATE, notice: outcome.notice, noticeReason: outcome.reason, ended: state.ended + 1 };
 }
 
 export function reduceCompact(state: CompactState, action: CompactAction): CompactState {
@@ -80,12 +97,14 @@ export function reduceCompact(state: CompactState, action: CompactAction): Compa
       if (answer.kind === "nothing") return { ...IDLE_COMPACT_STATE, notice: "nothing", ended: state.ended };
       const early = answer.episodeId ? state.heldEnds.find((end) => end.episodeId === answer.episodeId) : undefined;
       if (early) return finish(state, noticeFor(early));
-      if (answer.waitingForTurn && state.heldStarts.length > 0) {
-        // The turn's compaction began before this answer arrived, and its start named the episode.
-        const begun = state.heldStarts[state.heldStarts.length - 1];
-        const over = begun ? state.heldEnds.find((end) => end.episodeId === begun) : undefined;
-        if (over) return finish(state, noticeFor(over));
-        return { ...state, phase: "running", episodeId: begun, heldEnds: [], heldStarts: [] };
+      if (answer.waitingForTurn) {
+        // The turn's compaction may have begun before this answer arrived, and its start named the episode. A start
+        // whose end was held too is a compaction that is already over (an earlier one), not the one this press waits
+        // for, so only the last start with no held end is taken, and with none the press goes on waiting.
+        const open = state.heldStarts.filter((id) => id === null || !state.heldEnds.some((end) => end.episodeId === id));
+        if (open.length > 0) {
+          return { ...state, phase: "running", episodeId: open[open.length - 1], heldEnds: [], heldStarts: [] };
+        }
       }
       return {
         ...state,
@@ -105,8 +124,11 @@ export function reduceCompact(state: CompactState, action: CompactAction): Compa
       }
       // Running: the same compaction's start again, which changes nothing.
       if (!action.episodeId || action.episodeId === state.episodeId) return state;
-      // The episode was not known (the tab opened mid-compaction), so this names it; or it is a new one
-      // after one whose end was missed, which the press did not ask for.
+      // A pressed compaction with a known episode keeps it. Another id is another compaction's start (one that ended
+      // just before the press can announce late), and if its own end is missed the backstop finishes it.
+      if (state.pressed && state.episodeId !== null) return state;
+      // The episode was not known (the tab opened mid-compaction, or the answer named none), so this names it; or it
+      // is a new one after an unpressed one whose end was missed, which the press did not ask for.
       return { ...state, episodeId: action.episodeId, pressed: state.episodeId === null && state.pressed };
 
     case "ended": {
@@ -115,7 +137,7 @@ export function reduceCompact(state: CompactState, action: CompactAction): Compa
       // Nothing is under way, or the compaction waits for a turn and has not begun: this end is another's.
       if (state.phase === "idle" || state.phase === "waiting_for_turn") return state;
       if (end.episodeId && state.episodeId && end.episodeId !== state.episodeId) return state;
-      return finish(state, state.pressed ? noticeFor(end) : null);
+      return finish(state, state.pressed ? noticeFor(end) : NO_NOTICE);
     }
 
     case "under_way":
@@ -125,14 +147,13 @@ export function reduceCompact(state: CompactState, action: CompactAction): Compa
 
     case "activity": {
       if (state.phase === "idle" || state.phase === "asking") return state;
-      if (state.phase === "waiting_for_turn") {
-        // A compaction waiting for its turn has not begun. When the turn ends without serving it, the runtime queues
-        // a run that only compacts straight after the turn, whose start is a moment behind the turn's end: two quiet
-        // readings in a row, not one, mean it is not coming.
-        if (action.compacting || action.turnRunning) return state.quiet === 0 ? state : { ...state, quiet: 0 };
-        return state.quiet >= 1 ? finish(state, null) : { ...state, quiet: state.quiet + 1 };
-      }
-      return action.compacting ? state : finish(state, null);
+      // A compaction waiting for its turn has not begun: it is also kept while the turn runs. When the turn ends
+      // without serving it, the runtime queues a run that only compacts straight after the turn, whose start is a
+      // moment behind the turn's end. A compaction that runs is read "not compacting" a little before its end
+      // reaches the tab. Either way, two quiet readings in a row, not one, mean no end or start is coming.
+      const seen = action.compacting || (state.phase === "waiting_for_turn" && action.turnRunning);
+      if (seen) return state.quiet === 0 ? state : { ...state, quiet: 0 };
+      return state.quiet >= 1 ? finish(state, NO_NOTICE) : { ...state, quiet: state.quiet + 1 };
     }
   }
 }

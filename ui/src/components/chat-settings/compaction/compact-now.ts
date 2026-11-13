@@ -90,3 +90,40 @@ export function progressText(phase: "asking" | "running" | "waiting_for_turn"): 
 
 export const NOTHING_TO_COMPACT_TEXT = "There was nothing to compact yet.";
 export const COMPACT_FAILED_TEXT = "The chat could not be compacted. Try again in a moment.";
+
+/**
+ * What a compaction that ended without being made says, by the reason the end gave.
+ *
+ * The compactor can refuse with the history intact (the end says `declined`), and
+ * some refusals no retry changes for this chat on this model. Those are worded
+ * here, and the first three as the chat's own card words them
+ * (runtime/src/agents/compaction-status.ts, `skippedCompactionStatusText`), so
+ * the notice and the card agree. Every other reason gets the plain "try again":
+ * a failure (a provider error, `checkpoint invalid`, `failed`, `cancelled`,
+ * `interrupted`, `ended_without_outcome`), a refusal that can pass on a retry
+ * (`forced cut not atomic`, `marker preparation failed`, `missing active
+ * operation id`), and any reason this does not know. The reasons only idle and the
+ * trigger produce need no wording, since a press shows nothing for a compaction it
+ * did not start. A raw reason is never shown.
+ */
+const REFUSAL_TEXT: Readonly<Record<string, string>> = {
+  base_prompt_exceeds_model_window:
+    "This chat cannot be compacted on this model: the fixed part of the prompt (instructions and tools) is already larger than its context window. Start a new chat or pick a model with a bigger window.",
+  newest_turn_exceeds_model_window:
+    "This chat could not be compacted: the most recent message and its replies are too large to keep whole for this model. Start a new chat, or remove the large attachment or pasted text from the last message.",
+  keep_recent_consumed_history:
+    "This chat could not be compacted any further: once the recent part is kept, nothing older is left to compact.",
+  summary_request_overflow:
+    "This chat could not be compacted: the request to summarise it does not fit the model that does the compacting.",
+  "no compaction model resolved":
+    "Nothing can compact this chat yet: no compaction model is connected. Connect one, then try again.",
+  "no API key for the compaction model":
+    "Nothing can compact this chat yet: the compaction model has no API key connected. Connect one, then try again.",
+};
+
+export function compactFailedText(reason: string | null): string {
+  // Own keys only: a reason is the runtime's text, and `constructor` is not a refusal.
+  return reason !== null && Object.prototype.hasOwnProperty.call(REFUSAL_TEXT, reason)
+    ? REFUSAL_TEXT[reason]
+    : COMPACT_FAILED_TEXT;
+}
