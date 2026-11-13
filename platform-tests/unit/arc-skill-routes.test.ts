@@ -266,6 +266,51 @@ describe("arc skill routes", () => {
     expect(read("skill-data/arc-hand-down")).toContain("Each distinct role has an agent of its own");
   });
 
+  // Frank, 2026-11-13: managers set each agent's model and effort on purpose,
+  // from a model plan setup agrees with the operator; "obviously keep it small".
+  it("has setup ask about models and token use and write the answer as the model plan in managers.md", () => {
+    const setup = read("skill-data/arc-setup");
+    expect(setup).toContain("which models or providers they prefer (`models` lists them), how much they will spend and any limit on tokens");
+    expect(setup).toContain("then the model plan from the interview, which managers follow when they start an agent (`arc-hand-down`)");
+    expect(setup).toContain("the answer and the model plan in `managers.md`");
+    expect(read("skill-data/arc-overview")).toContain("The arc's model plan, which managers follow whenever they start an agent.");
+  });
+
+  it("has a manager set a started agent's model and effort from the plan, or by decide or a plan of its own, in the start call", () => {
+    const handDown = read("skill-data/arc-hand-down");
+    expect(handDown).toContain("**Set its model and effort on purpose, from the model plan** in `managers.md`");
+    // `teammate` tells a session to leave both to routing unless its instructions name them.
+    expect(handDown).toContain("in an arc the plan is that instruction: name `model` and `effort` in the start call");
+    expect(handDown).toContain("`auto` instead where the plan says so");
+    expect(handDown).toContain("Where the plan does not settle one, choose with `decide` or make a plan of your own, a few lines in your note on which work gets which model and effort, and follow it");
+    expect(handDown).toContain("its `model` and `effort`, set on purpose (below)");
+    // The parameters the skill names are the ones a `teammate` start takes.
+    const teammate = readFileSync(path.resolve(import.meta.dirname, "../../runtime/src/agents/tools/teammate-tool.ts"), "utf8");
+    for (const parameter of ["model", "effort", "auto"]) {
+      expect(teammate).toMatch(new RegExp(`\\n\\s+${parameter}: Type\\.Optional\\(`));
+    }
+  });
+
+  it("keeps one small Starting an agent checklist, with the model and effort one of its lines, that adding a manager points to instead of repeating", () => {
+    const handDown = read("skill-data/arc-hand-down");
+    const start = handDown.indexOf("Starting an agent\n");
+    const end = handDown.indexOf("A result arrives\n");
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const ticks = handDown.slice(start, end).split("\n").filter((line) => line.startsWith("- [ ] "));
+    expect(ticks.length).toBeGreaterThanOrEqual(5);
+    expect(ticks.length).toBeLessThanOrEqual(7);
+    expect(ticks).toContain("- [ ] Its model and effort set on purpose: from the model plan in `managers.md`, else `decide` or a plan of your own, recorded; applied in the start call");
+    expect(handDown).not.toContain("Starting a worker\n");
+    const newTeam = read("skill-data/arc-new-team");
+    expect(newTeam).toContain('- [ ] "Starting an agent" in `arc-hand-down` done for it');
+    expect(newTeam).toContain("Its model and effort come from the model plan in `managers.md` and are set in the start call (`arc-hand-down`).");
+    // One rule on the model, not two that disagree.
+    expect(newTeam).not.toContain("Leave the model to routing");
+    expect(newTeam).toContain("a manager stays on the stronger model the plan allows");
+    expect(read("skill-data/arc-clone-division")).toContain("its model and effort set from the model plan (`arc-hand-down`)");
+  });
+
   // Test arc of 2026-11-13 on the dev host (ombudsman, interview, divisions,
   // cloning, memory spaces): every check passed, with slips. The layout came in
   // the same message as the questions, the ombudsman acknowledged after it had
