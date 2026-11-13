@@ -1,4 +1,4 @@
-import type { CompactionSettings } from "../config/compaction-settings.js";
+import { type CompactionSettings, readCompactionSettings } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry, SessionLastRequest } from "../config/sessions/types.js";
 import { resolveCompactionBoundaries } from "./compaction-boundaries.js";
@@ -235,8 +235,11 @@ export function describeCompactionSettings(inputs: CompactionSettingsReadInputs)
     cacheLifetime: inputs.idleCacheLifetime,
   });
   const lastRequest = inputs.lastRequest;
+  // What the row stores, as the resolver reads it: each field checked, and
+  // nothing the row holds besides the three settings.
+  const stored = readCompactionSettings(entry?.compaction);
   return {
-    ...(entry?.compaction ? { stored: entry.compaction } : {}),
+    ...(stored ? { stored } : {}),
     defaults,
     effective,
     applies: notApplicable === undefined,

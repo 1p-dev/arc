@@ -1353,6 +1353,18 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         if (p.failIfExists === true && store[target.canonicalKey]) {
           return { ok: false as const, error: sessionExistsRefusal(target.canonicalKey) };
         }
+        // A chat's parent is named when the chat is made. Naming one for a
+        // chat that exists would place it under another lead at this
+        // method's scope, which sessions.patch does not allow without admin.
+        if (canonicalParentSessionKey && store[target.canonicalKey]) {
+          return {
+            ok: false as const,
+            error: errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              `parentSessionKey is only for a new session: ${target.canonicalKey} already exists`,
+            ),
+          };
+        }
         // Parentage goes THROUGH the applier, not merged in after it. Merging
         // it afterwards is what left a team chat's row with `parentSessionKey`
         // and no `spawnDepth` or `rootSessionKey`, and its catalogue row with
@@ -1474,13 +1486,16 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         cached: runMeta?.cached === true,
       });
 
+    // The row without the record of its last turn, which holds the run's
+    // sender, prompt additions and exec settings and is the runtime's own.
+    const { lastTurn: _lastTurn, ...entry } = created.entry;
     respond(
       true,
       {
         ok: true,
         key: target.canonicalKey,
         sessionId: created.entry.sessionId,
-        entry: created.entry,
+        entry,
         runStarted,
         ...(runPayload ? runPayload : {}),
         ...(runError ? { runError } : {}),

@@ -59,6 +59,19 @@ describe("describeCompactionSettings: the settings, their defaults and the value
     expect(read.defaults.idle.enabled).toBe(true);
     expect(read.defaults.source.idleEnabled).toBe("default");
   });
+
+  it("shows what is stored as the resolver reads it: a value out of range or a field it does not know is not echoed", () => {
+    const stored = {
+      trigger: { percent: 0 },
+      summary: { tokens: 12_000, note: "not a field" },
+      idle: { enabled: true },
+      extra: "<b>not a setting</b>",
+    } as unknown as SessionEntry["compaction"];
+
+    const read = describeCompactionSettings(inputs({ entry: entryWith(stored) }));
+
+    expect(read.stored).toEqual({ summary: { tokens: 12_000 }, idle: { enabled: true } });
+  });
 });
 
 describe("describeCompactionSettings: what the settings come to on the session's model", () => {
