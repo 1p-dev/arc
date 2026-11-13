@@ -3,7 +3,10 @@
  *
  * The rule is channel-voice's, the same one the browser call's voice-bot
  * enforces (services/voice-bot, SayFilterProcessor): only text inside
- * `[[e:say]] ... [[/e:say]]` is spoken. Everything outside a say block is
+ * `[[e:say]] ... [[/e:say]]` is spoken. The single-bracket spelling
+ * (`[e:say]` ... `[/e:say]`) opens and closes a block too, in any pairing: a
+ * model sometimes writes it, and the double one stays what skills teach. The
+ * UI (parsing.ts) and the voice-bot read the same two spellings. Everything outside a say block is
  * chat-only: it stays in the transcript (the runner stores the whole reply)
  * and never reaches the provider. A reply with no say block speaks nothing.
  * An unclosed block closes at the end of the reply. `[hangup]` anywhere ends
@@ -29,6 +32,10 @@
 
 export const SAY_OPEN = "[[e:say]]";
 export const SAY_CLOSE = "[[/e:say]]";
+const SAY_OPEN_SINGLE = "[e:say]";
+const SAY_CLOSE_SINGLE = "[/e:say]";
+const SAY_OPENS = [SAY_OPEN, SAY_OPEN_SINGLE] as const;
+const SAY_CLOSES = [SAY_CLOSE, SAY_CLOSE_SINGLE] as const;
 const HANGUP_TAG = "[hangup]";
 const SPEED_TAG_RE = /^\[speed:\s*([0-9]+(?:\.[0-9]+)?)\s*\]/;
 
@@ -135,8 +142,9 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
         cursor = open + tagLength;
         continue;
       }
-      const marker = inside ? SAY_CLOSE : SAY_OPEN;
-      if (candidate.startsWith(marker)) {
+      const markers = inside ? SAY_CLOSES : SAY_OPENS;
+      const marker = markers.find((m) => candidate.startsWith(m));
+      if (marker) {
         inside = !inside;
         if (inside) {
           state.sawSayBlock = true;
@@ -149,7 +157,7 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
         cursor = open + marker.length;
         continue;
       }
-      if (!flush && isMarkerPrefix(candidate, [marker, HANGUP_TAG])) {
+      if (!flush && isMarkerPrefix(candidate, [...markers, HANGUP_TAG])) {
         // Might be a marker or tag cut by the chunk boundary: hold it.
         return { wire, spoken, rest: candidate };
       }

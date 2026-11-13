@@ -1387,8 +1387,13 @@ class SpeedCommandProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-_SAY_OPEN = "[[e:say]]"
-_SAY_CLOSE = "[[/e:say]]"
+# The double form is the one the prompts and skills teach. A model sometimes
+# writes the single form (Haiku 5.5 did, on a call: the whole reply was dropped
+# as unspoken), so both spellings open and close a block, in any pairing. The
+# same rule is in ui/.../thread/parsing.ts and runtime/src/voice/telephony/
+# spoken-stream.ts; services/voice-bot/tests/say_tag_cases.json pins all three.
+_SAY_OPENS = ("[[e:say]]", "[e:say]")
+_SAY_CLOSES = ("[[/e:say]]", "[/e:say]")
 
 # The sentence is TTS's natural unit and sounds smoothest, so the say-filter
 # emits per sentence by default. This is only a SAFETY VALVE: a single sentence
@@ -1403,19 +1408,40 @@ from pipecat.utils.string import match_endofsentence as _match_endofsentence
 from pipecat.utils.text.base_text_aggregator import AggregationType as _AggregationType
 
 
-def _held_partial_len(buf: str, marker: str) -> int:
+def _held_partial_len(buf: str, markers: tuple[str, ...]) -> int:
     """Length of the longest suffix of buf that is a non-empty proper prefix
-    of marker -- the part to hold back because it might complete into the
+    of any marker -- the part to hold back because it might complete into the
     marker on the next streamed frame (e.g. buf ending '[[e:s' for '[[e:say]]')."""
-    maxk = min(len(buf), len(marker) - 1)
-    for k in range(maxk, 0, -1):
-        if buf[-k:] == marker[:k]:
-            return k
-    return 0
+    best = 0
+    for marker in markers:
+        maxk = min(len(buf), len(marker) - 1)
+        for k in range(maxk, best, -1):
+            if buf[-k:] == marker[:k]:
+                best = k
+                break
+    return best
+
+
+def _find_marker(buf: str, markers: tuple[str, ...]) -> tuple[int, int] | None:
+    """The leftmost marker in buf as (index, length), or None.
+
+    `markers` lists the double spelling first, the single last. A single marker
+    that ends the buffer right behind a '[' may be the tail of a double one
+    still streaming in ('[[e:say]' then ']'), so it is not a match yet: the
+    caller holds it back as a partial."""
+    best: tuple[int, int] | None = None
+    for marker in markers:
+        i = buf.find(marker)
+        if i >= 0 and (best is None or i < best[0]):
+            best = (i, len(marker))
+    if best and best[1] == len(markers[-1]) and best[0] > 0 and buf[best[0] - 1] == "[" and best[0] + best[1] == len(buf):
+        return None
+    return best
 
 
 class SayFilterProcessor(FrameProcessor):
-    """Speak only the text inside [[e:say]] ... [[/e:say]] blocks.
+    """Speak only the text inside [[e:say]] ... [[/e:say]] blocks (the single
+    [e:say] ... [/e:say] spelling opens and closes one too).
 
     The model's full reply (markers and all) still reaches the transcript and
     the web UI -- this only filters the copy bound for TTS. TTS starts the
@@ -1453,6 +1479,7 @@ class SayFilterProcessor(FrameProcessor):
         self._raw = ""        # diagnostic: full text received this response
         self._dropped = False  # diagnostic: a non-speech chunk was dropped
         self._emitted_spoken = False
+        self._saw_say = False  # this reply opened a say block
 
     def _reset(self) -> None:
         self._inside = False
@@ -1461,6 +1488,7 @@ class SayFilterProcessor(FrameProcessor):
         self._raw = ""
         self._dropped = False
         self._emitted_spoken = False
+        self._saw_say = False
 
     async def _emit_spoken(self, direction: FrameDirection, flush_tail: bool) -> None:
         """Stream the spoken buffer to TTS as AggregatedTextFrames, fast.
@@ -1519,26 +1547,29 @@ class SayFilterProcessor(FrameProcessor):
         out: list[str] = []
         while self._buf:
             if not self._inside:
-                idx = self._buf.find(_SAY_OPEN)
-                if idx >= 0:
-                    self._buf = self._buf[idx + len(_SAY_OPEN):]
+                found = _find_marker(self._buf, _SAY_OPENS)
+                if found:
+                    idx, size = found
+                    self._buf = self._buf[idx + size:]
                     self._inside = True
+                    self._saw_say = True
                     continue
                 # No full open marker: outside text is never spoken. Keep only a
                 # possible partial-open tail for the next frame.
-                keep = _held_partial_len(self._buf, _SAY_OPEN)
+                keep = _held_partial_len(self._buf, _SAY_OPENS)
                 self._buf = self._buf[len(self._buf) - keep:] if keep else ""
                 break
-            idx = self._buf.find(_SAY_CLOSE)
-            if idx >= 0:
+            found = _find_marker(self._buf, _SAY_CLOSES)
+            if found:
+                idx, size = found
                 if idx:
                     out.append(self._buf[:idx])
-                self._buf = self._buf[idx + len(_SAY_CLOSE):]
+                self._buf = self._buf[idx + size:]
                 self._inside = False
                 continue
             # Inside, no full close marker yet: emit the confirmed inner text,
             # holding back a possible partial-close tail.
-            keep = _held_partial_len(self._buf, _SAY_CLOSE)
+            keep = _held_partial_len(self._buf, _SAY_CLOSES)
             emit = self._buf[: len(self._buf) - keep] if keep else self._buf
             if emit:
                 out.append(emit)
@@ -1587,6 +1618,9 @@ class SayFilterProcessor(FrameProcessor):
                 # received so the stray fragment's origin (runtime delta stream,
                 # marker, continuation span) is visible in one line.
                 logger.info("say-filter: dropped a non-speech chunk; raw response was %r", self._raw)
+            if self._raw and not self._saw_say:
+                # Content-free on purpose: the length only, never the reply's text.
+                logger.warning("say-filter: reply of %d chars had no say block; nothing spoken", len(self._raw))
             if not self._emitted_spoken and self._assistant_activity:
                 self._assistant_activity.response_without_speech()
             self._reset()

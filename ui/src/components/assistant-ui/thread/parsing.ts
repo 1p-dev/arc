@@ -279,6 +279,9 @@ const VOICE_INTERRUPT_MARKER = "[[e:voice-interrupt]]";
 
 // ── Voice "say" block parsing ────────────────────────────────────────
 // Assistant voice replies wrap the spoken part in [[e:say]] ... [[/e:say]].
+// The single-bracket spelling ([e:say] ... [/e:say]) opens and closes a block
+// too, in any pairing: a model sometimes writes it, and the voice-bot and the
+// telephony filter read both. The double form stays the canonical one written.
 // The voice-bot speaks only that; on screen it renders as a "voice quote"
 // widget while the rest renders as normal markdown. An unclosed block runs to
 // the end of the text (matches the bot, which treats it as closing at end of
@@ -288,6 +291,18 @@ export type SayPart = { type: "text" | "say"; content: string };
 
 export const SAY_BLOCK_OPEN = "[[e:say]]";
 export const SAY_BLOCK_CLOSE = "[[/e:say]]";
+const SAY_OPENS = [SAY_BLOCK_OPEN, "[e:say]"] as const;
+const SAY_CLOSES = [SAY_BLOCK_CLOSE, "[/e:say]"] as const;
+
+/** The leftmost marker at or after `from`, as its index and length. */
+function findSayMarker(text: string, markers: readonly string[], from: number): { index: number; length: number } | null {
+  let best: { index: number; length: number } | null = null;
+  for (const marker of markers) {
+    const index = text.indexOf(marker, from);
+    if (index !== -1 && (!best || index < best.index)) best = { index, length: marker.length };
+  }
+  return best;
+}
 
 /** Wrap words that were spoken aloud so they render as the voice quote. */
 export function wrapSayBlock(spoken: string): string {
@@ -309,28 +324,26 @@ export function stripVoiceControlTagsForDisplay(text: string): string {
 }
 
 export function parseSayBlocks(text: string): { parts: SayPart[]; hasSay: boolean } {
-  const OPEN = SAY_BLOCK_OPEN;
-  const CLOSE = SAY_BLOCK_CLOSE;
-  if (!text.includes(OPEN)) return { parts: [{ type: "text", content: text }], hasSay: false };
+  if (!findSayMarker(text, SAY_OPENS, 0)) return { parts: [{ type: "text", content: text }], hasSay: false };
 
   const parts: SayPart[] = [];
   let i = 0;
   while (i < text.length) {
-    const open = text.indexOf(OPEN, i);
-    if (open === -1) {
+    const open = findSayMarker(text, SAY_OPENS, i);
+    if (!open) {
       if (i < text.length) parts.push({ type: "text", content: text.slice(i) });
       break;
     }
-    if (open > i) parts.push({ type: "text", content: text.slice(i, open) });
-    const innerStart = open + OPEN.length;
-    const close = text.indexOf(CLOSE, innerStart);
-    if (close === -1) {
+    if (open.index > i) parts.push({ type: "text", content: text.slice(i, open.index) });
+    const innerStart = open.index + open.length;
+    const close = findSayMarker(text, SAY_CLOSES, innerStart);
+    if (!close) {
       // Unclosed: the rest of the message is spoken content.
       parts.push({ type: "say", content: text.slice(innerStart) });
       break;
     }
-    parts.push({ type: "say", content: text.slice(innerStart, close) });
-    i = close + CLOSE.length;
+    parts.push({ type: "say", content: text.slice(innerStart, close.index) });
+    i = close.index + close.length;
   }
   // Drop empty fragments left by adjacent markers / whitespace-only gaps.
   const cleaned = parts.filter((p) => p.content.trim().length > 0);
