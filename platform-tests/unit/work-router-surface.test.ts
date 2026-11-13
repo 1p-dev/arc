@@ -132,7 +132,7 @@ describe("work router surface", () => {
     // The decision test keeps its deciding lines word for word.
     expect(router).toContain("take the first branch that applies");
     expect(router).toContain("the operator is HERE -- or they asked you to orchestrate, coordinate, lead it or \"get a few agents on this\"");
-    expect(router).toContain("it is used a lot / loops, where compiling the logic once beats re-running an agent every time -> **FLOW**");
+    expect(router).toContain("or it runs more often than every 15 minutes or loops -> **FLOW**: `flow-select`");
 
     // A job's how-to: one home, a child of the router, and the guide that
     // comes with job_create when the tool is loaded by name.
@@ -153,6 +153,37 @@ describe("work router surface", () => {
       expect(skill(home), home).toContain(fact);
       expect(router, fact).not.toContain(fact);
     }
+  });
+
+  // Frank's rulings, 2026-11-13 (v4.0.25), on the questions the split left open.
+  it("asks before a job by one rule, draws the scheduled-task line once, and sends a stored credential one way", () => {
+    const skill = (rel: string) => readFileSync(join(root, "runtime/assets", rel, "SKILL.md"), "utf8");
+    const router = skill("skills/work-router");
+
+    // One rule for asking before a job; the lines that contradicted it are gone.
+    expect(router).toContain("Create it without asking when the operator asked for a job, or said they will be away or offline");
+    expect(router).toContain("Moving inline or orchestrated work to a job mid-task follows the same rule");
+    expect(router).not.toContain("unambiguously big and clearly belongs in the background");
+    expect(router).not.toContain("(INLINE -> JOB, CRON -> FLOW) without asking");
+    // A single prompt on a timer is a scheduled task by its shape, whatever it is called.
+    expect(router).toContain("a single prompt on a timer, whatever they called it");
+    // The line between a scheduled task and a flow is stated once, in the router.
+    expect(router.split("more often than every 15 minutes").length - 1).toBe(1);
+    for (const home of ["skills/cron-scheduling", "skill-data/player-one-orchestration"]) {
+      expect(skill(home), home).toContain("`work-router` draws");
+    }
+    // Recurring work that needs several agents each run: a flow whose step runs a job.
+    expect(router).toContain("a FLOW whose step runs a job with `**RUN JOB:**` (`flowdown`)");
+    // Leaving mid-orchestration moves the work to a job without a question.
+    expect(skill("skills/orchestrating-parallel-agents")).toContain(
+      "When they say they are leaving or going offline, move the work to a job without asking",
+    );
+    // Storing a credential has one route, from the map and from META alike.
+    expect(router).toContain("storing or connecting a credential `connect-credentials-router`");
+    expect(skill("skills/common-router")).toContain("store an API key / secret → `connect-credentials-router`");
+    // job-create yields to an explicit request; delegate leaves the choice to the router.
+    expect(skill("skill-data/job-create")).toContain("a job is the wrong mechanism unless they asked for a job");
+    expect(skill("skills/delegate")).not.toContain("is a job (work-router)");
   });
 
   it("is searchable again, and still never hinted or preloaded", () => {

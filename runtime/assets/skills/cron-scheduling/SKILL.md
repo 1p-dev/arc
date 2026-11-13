@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 Read this whenever you create, edit, or advise on a scheduled task. It covers the parts of the `oc_cron` tool that bite: delivery, session targets, model pins, and how a run's outcome is reported.
 
-This is the **CRON tier** in `work-router`: one agent runs one self-contained prompt on a schedule, at low overhead, with no compile lifecycle. If the recurring work needs ordering, state across steps, approvals, branching, or multi-party steps -- or it runs often enough that building the logic once is cheaper than re-running an agent every time -- it is a flow, not a scheduled task. See `work-router` for the boundary. A scheduled task that grows into that later becomes a scheduled flow, a cron trigger that fires a `FLOW.md` (`flow-select`): propose it and let the operator decide.
+This is the **CRON tier** in `work-router`: one agent runs one self-contained prompt on a schedule, at low overhead, with no compile lifecycle. Recurring work with steps, waits or branches, or that runs more often than a scheduled task should, is a flow, not a scheduled task; `work-router` draws that line. A scheduled task that grows into that later becomes a scheduled flow, a cron trigger that fires a `FLOW.md` (`flow-select`): propose it and let the operator decide.
 
 Whether a deferred request belongs on this precise lane at all -- versus the approximate, coarse-interval Sentry lane ("remind me sometime later", recurring ambient checks) -- is decided in `schedule-router`. This skill is the contract for the precise lane once you are already here; it does not re-make that lane choice.
 

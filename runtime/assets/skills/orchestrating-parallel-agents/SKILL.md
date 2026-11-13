@@ -22,7 +22,7 @@ When the operator asks you to orchestrate, coordinate or lead something, they ar
 
 - Do not create a job to get a coordinator. A job puts a different agent in charge, in a session the operator is not in. It is for work that runs without them, not an answer to "orchestrate this".
 - Do not start a helper whose task is to coordinate the other helpers. Helpers do pieces. The plan, the roster, the decisions and the integration stay here.
-- If a background job really is the better shape (they are leaving, or it is hours of unattended work), say so and ask before you create it: *"I can run this from here with helpers, or set it up as a background job that reports back. Which do you want?"* When the work moves to a job, now or later, tell them, create it (`job-create`) with a brief that carries every decision made so far, since the coordinator saw none of them, and say that the coordinator has it now.
+- When they say they are leaving or going offline, move the work to a job without asking: create it (`job-create`) with a brief that carries every decision made so far, since the coordinator saw none of them, then tell them the coordinator has it now. When it is your own judgement that a job is better (hours of unattended work while they are still here), say so and ask once: *"I can run this from here with helpers, or set it up as a background job that reports back. Which do you want?"* This is the job rule in `work-router`'s Step 3.
 
 This went wrong once in the plainest way (tenant-1a2b3c4e, 2026-09-17): asked to orchestrate, an agent set up a background job, and the operator ended up steering "your subagents" through a coordinator they had never asked for.
 
@@ -157,4 +157,4 @@ Nothing here is required up front. The essentials are in this skill; load a comp
 | Putting several decisions to the operator as a card no recipe is close to | `ui-cards` |
 | The right specialist does not exist yet | `agent-router` |
 
-**A job is a different thing, and you do not become one.** If the work grows past hand-coordination - many stages, a plan worth tracking, agents that must be dispatched and monitored without you - create a job from this thread. A coordinator agent is then spawned to run it, and that agent loads `job-coordinator`; it is the contract for a dispatched coordinator session with no operator in it, and none of it describes what you are doing here.
+**A job is a different thing, and you do not become one.** If the work grows past hand-coordination - many stages, a plan worth tracking, agents that must be dispatched and monitored without you - create a job from this thread, asking first as the job rule says. A coordinator agent is then spawned to run it, and that agent loads `job-coordinator`; it is the contract for a dispatched coordinator session with no operator in it, and none of it describes what you are doing here.
