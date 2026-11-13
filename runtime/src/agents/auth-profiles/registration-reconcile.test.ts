@@ -21,7 +21,8 @@ import { reconcileAuthProfileRegistrations } from "./registration-reconcile.js";
 const store = vi.hoisted(() => ({
   profiles: {} as Record<string, { type: string; provider: string }>,
 }));
-vi.mock("./store.js", () => ({
+vi.mock("./store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./store.js")>()),
   loadAuthProfileStore: () => ({ version: 1, profiles: store.profiles }),
 }));
 
