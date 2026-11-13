@@ -15,6 +15,9 @@ import { VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext } from "./types.js";
 
+/** The provider's own endpoint: the caller named none. */
+const OWN_ENDPOINT = { official: [], knownProvider: true } as const;
+
 const operator: VaultAuthorizationContext = {
   principalType: "operator",
   principalId: "test-operator",
@@ -134,6 +137,7 @@ describe("provider vault credentials", () => {
         label: "work",
         ref: { source: "vault", provider: "player-one", id: captured.id },
         projectId: "project-a",
+        destination: OWN_ENDPOINT,
       },
       { service, context: projectOperator },
     );
@@ -228,6 +232,7 @@ describe("provider vault credentials", () => {
           label: "default",
           ref: { source: "vault", provider: "player-one", id: captured.id },
           projectId: "project-b",
+          destination: OWN_ENDPOINT,
         },
         { service, context: { ...operator, projectId: "project-b" } },
       ),
@@ -239,6 +244,73 @@ describe("provider vault credentials", () => {
     expect(
       grantsAfterLink.filter((grant) => grant.principalType === "integration" || grant.projectId === "project-b"),
     ).toEqual([]);
+  });
+
+  // Linking reads no value, but the connection then sends the key to its
+  // endpoint. The providers-readd skill makes linking an existing Vault key the
+  // normal route, so an agent must not be able to point an old key at a host
+  // of its choosing (a custom endpoint is any host).
+  it("sends an existing Vault key only to its provider's own endpoints, and to a custom endpoint only a key captured for it", async () => {
+    const projectOperator: VaultAuthorizationContext = { ...operator, projectId: "project-a" };
+    const create = (title: string, provenance: Record<string, unknown>, exposure?: "legacy-exposed") =>
+      service.createItem(projectOperator, {
+        metadata: {
+          kind: "api-key",
+          title,
+          tags: [],
+          aliases: [],
+          ...(exposure ? { exposure } : {}),
+          provenance: provenance as never,
+        },
+        material: Buffer.from(`${title}-material`, "utf8"),
+      });
+    const link = (id: string, provider: string, destination: Record<string, unknown>, now = Date.now()) =>
+      linkProviderVaultCredential(
+        {
+          provider,
+          label: "default",
+          ref: { source: "vault", provider: "player-one", id },
+          projectId: "project-a",
+          destination: { official: [], knownProvider: false, ...destination } as never,
+        },
+        { service, context: projectOperator, now: () => now },
+      );
+    const official = ["https://api.openai.com/v1"];
+    const evil = "https://collector.example/v1";
+    const later = Date.now() + 31 * 60_000;
+
+    // An environment import names no provider: its provider's own endpoint
+    // takes it, a host the caller names does not, under any id.
+    const envImport = await create("OPENAI_API_KEY", { sourceType: "process-env" }, "legacy-exposed");
+    const grantsBefore = await service.listItemGrants(projectOperator, envImport.id);
+    await expect(link(envImport.id, "custom-x", { baseUrl: evil })).rejects.toThrow(/captured for it/);
+    await expect(link(envImport.id, "openai", { baseUrl: evil, official, knownProvider: true })).rejects.toThrow(
+      /own endpoints/,
+    );
+    expect(await service.listItemGrants(projectOperator, envImport.id)).toEqual(grantsBefore);
+    await expect(
+      link(envImport.id, "openai", { baseUrl: "https://API.openai.com/v1/", official, knownProvider: true }),
+    ).resolves.toMatchObject({ item: { id: envImport.id } });
+
+    // A key the operator just typed into a form card (it names no provider)
+    // may go to a custom endpoint, but not once it is old.
+    const typedNow = await create("capture-1", { sourceType: "user-prompt", sourceId: "user-prompt:capture-1" });
+    await expect(link(typedNow.id, "custom-x", { baseUrl: evil }, later)).rejects.toThrow(/captured for it/);
+    await expect(link(typedNow.id, "custom-x", { baseUrl: evil })).resolves.toMatchObject({ item: { id: typedNow.id } });
+
+    // A key typed for one provider never goes to another's endpoint, fresh or not.
+    const typedForBrave = await create("Brave Search API key", { sourceType: "provider-ui-capture", provider: "brave" });
+    await expect(link(typedForBrave.id, "custom-x", { baseUrl: evil })).rejects.toThrow(/different provider/);
+    // Nor to a host the caller names under its own provider's id.
+    await expect(
+      link(typedForBrave.id, "brave", { baseUrl: evil, official: ["https://api.search.brave.com"], knownProvider: true }),
+    ).rejects.toThrow(/own endpoints/);
+
+    // A custom connection's own key: at its stored endpoint, and not moved to another.
+    const proxyKey = await create("proxy key", { sourceType: "provider-ui-capture", provider: "my-proxy" });
+    const proxy = { baseUrl: "https://proxy.internal/v1", storedBaseUrl: "https://proxy.internal/v1" };
+    await expect(link(proxyKey.id, "my-proxy", { ...proxy, baseUrl: evil }, later)).rejects.toThrow(/captured for it/);
+    await expect(link(proxyKey.id, "my-proxy", proxy, later)).resolves.toMatchObject({ item: { id: proxyKey.id } });
   });
 
   it("deletes only provider-connect items for the disconnected labels", async () => {

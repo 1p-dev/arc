@@ -8,6 +8,9 @@ import { VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext } from "./types.js";
 
+/** The provider's own endpoint: the caller named none. */
+const OWN_ENDPOINT = { official: [], knownProvider: true } as const;
+
 const projectOperator: VaultAuthorizationContext = {
   principalType: "operator",
   principalId: "test-operator",
@@ -66,6 +69,7 @@ describe("provider credential validation boundary", () => {
           label: "default",
           ref: { source: "vault", provider: "player-one", id: captured.id },
           projectId: "project-a",
+          destination: OWN_ENDPOINT,
         },
         async (credential) => {
           expect(credential).toBe("wrong-surface-key");
@@ -116,6 +120,7 @@ describe("provider credential validation boundary", () => {
           label: "default",
           ref: { source: "vault", provider: "player-one", id: captured.id },
           projectId: "project-a",
+          destination: OWN_ENDPOINT,
         },
         async (credential) => {
           expect(credential).toBe("validated-key");

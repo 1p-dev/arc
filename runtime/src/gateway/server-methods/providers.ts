@@ -63,6 +63,7 @@ import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-provider
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
+import type { ProviderCredentialDestination } from "../../vault/provider-credential-destination.js";
 import {
   deleteProviderVaultCredentials,
   linkProviderVaultCredential,
@@ -323,16 +324,36 @@ function storedKeyMayGoTo(resolved: { providerId: string; inline: boolean; targe
   if (!resolved.target.baseUrl?.trim()) {
     return false;
   }
-  const known = getKnownProvider(resolved.providerId);
-  const allowed = [
-    getProvider(resolved.providerId)?.baseUrl,
+  const allowed = [getProvider(resolved.providerId)?.baseUrl, ...officialProviderEndpoints(resolved.providerId)]
+    .filter((url): url is string => typeof url === "string" && url.length > 0)
+    .map(trimSlash);
+  return allowed.includes(trimSlash(resolved.target.baseUrl));
+}
+
+/** The endpoints a provider's known entry offers: its default, its per-API bases and its card regions. */
+function officialProviderEndpoints(providerId: string): string[] {
+  const known = getKnownProvider(providerId);
+  return [
     known?.baseUrl,
     ...Object.values(known?.baseUrlByApi ?? {}),
     ...(known?.card?.endpoints ?? []).map((endpoint) => endpoint.baseUrl),
   ]
     .filter((url): url is string => typeof url === "string" && url.length > 0)
     .map(trimSlash);
-  return allowed.includes(trimSlash(resolved.target.baseUrl));
+}
+
+/**
+ * Where a connection will send a Vault item linked by reference, for the check
+ * that keeps an existing key from going to a host the caller chose
+ * (vault/provider-credential-destination.ts).
+ */
+function providerCredentialDestination(providerId: string, baseUrl: string | undefined): ProviderCredentialDestination {
+  return {
+    ...(baseUrl?.trim() ? { baseUrl } : {}),
+    official: officialProviderEndpoints(providerId),
+    knownProvider: getKnownProvider(providerId) !== undefined,
+    ...(getProvider(providerId)?.baseUrl ? { storedBaseUrl: getProvider(providerId)?.baseUrl } : {}),
+  };
 }
 
 function resolveProviderTarget(p: {
@@ -806,6 +827,7 @@ export const providersHandlers: GatewayRequestHandlers = {
               label: "default",
               ref: credentialInput.credentialRef,
               projectId: credentialInput.projectId,
+              destination: providerCredentialDestination(resolved.providerId, resolved.target.baseUrl),
             },
             async (apiKey) => await discoverProviderModels(resolved.target, { apiKey }),
           )
@@ -902,6 +924,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         label,
         ref: credentialInput.credentialRef,
         projectId: credentialInput.projectId,
+        destination: providerCredentialDestination(providerId, parsed.value.baseUrl),
       };
       const storedCredential =
         providerId === "kimi" || providerId === "moonshot"

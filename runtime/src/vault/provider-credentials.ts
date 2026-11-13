@@ -1,4 +1,8 @@
 import { oauthVaultSourceId } from "./oauth-credentials.js";
+import {
+  type ProviderCredentialDestination,
+  providerCredentialDestinationProblem,
+} from "./provider-credential-destination.js";
 import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "./types.js";
@@ -85,14 +89,24 @@ type ProviderVaultCredentialInput = {
   ref: unknown;
   credentialType?: "api_key" | "token";
   projectId?: string;
+  /** Where the connection will send the key (provider-credential-destination.ts). */
+  destination: ProviderCredentialDestination;
+};
+
+type ProviderVaultCredentialDependencies = {
+  service?: VaultService;
+  context?: VaultAuthorizationContext;
+  now?: () => number;
 };
 
 async function inspectProviderVaultCredential(input: {
   provider: string;
   ref: unknown;
   projectId?: string;
+  destination: ProviderCredentialDestination;
   service: VaultService;
   context: VaultAuthorizationContext;
+  now: number;
 }): Promise<{ ref: VaultRef; item: VaultStoredItem }> {
   const ref = parseProviderVaultRef(input.ref);
   const item = await input.service.getManagedItem(input.context, ref.id);
@@ -114,6 +128,15 @@ async function inspectProviderVaultCredential(input: {
   }
   if (item.metadata.kind !== "api-key" && item.metadata.kind !== "secret-text") {
     throw new ProviderVaultCredentialInputError("credentialRef must reference an API key or captured secret item");
+  }
+  const destinationProblem = providerCredentialDestinationProblem({
+    provider: input.provider,
+    item,
+    destination: input.destination,
+    now: input.now,
+  });
+  if (destinationProblem) {
+    throw new ProviderVaultCredentialInputError(destinationProblem);
   }
   return { ref, item };
 }
@@ -186,16 +209,15 @@ async function ensureProviderIntegrationGrant(input: {
 }
 
 /**
- * Adopt a browser-captured vault item for a provider without receiving or
- * copying its material. The existing item remains the single credential owner;
- * this only adds provider metadata and the minimum server-side use grant.
+ * Adopt an existing vault item (an API key or a captured secret) for a provider
+ * without receiving or copying its material. The existing item remains the
+ * single credential owner; this only adds provider metadata and the minimum
+ * server-side use grant. Where the connection may send it is checked first
+ * (provider-credential-destination.ts).
  */
 export async function linkProviderVaultCredential(
   input: ProviderVaultCredentialInput,
-  dependencies: {
-    service?: VaultService;
-    context?: VaultAuthorizationContext;
-  } = {},
+  dependencies: ProviderVaultCredentialDependencies = {},
 ): Promise<StoredProviderVaultCredential> {
   const provider = normalizeProvider(input.provider);
   const label = normalizeLabel(input.label);
@@ -205,8 +227,10 @@ export async function linkProviderVaultCredential(
     provider,
     ref: input.ref,
     projectId: input.projectId,
+    destination: input.destination,
     service,
     context,
+    now: dependencies.now?.() ?? Date.now(),
   });
 
   const metadata = providerCredentialMetadata({
@@ -241,10 +265,7 @@ export async function linkProviderVaultCredential(
 export async function validateAndLinkProviderVaultCredential(
   input: ProviderVaultCredentialInput,
   validate: (credential: string) => Promise<void>,
-  dependencies: {
-    service?: VaultService;
-    context?: VaultAuthorizationContext;
-  } = {},
+  dependencies: ProviderVaultCredentialDependencies = {},
 ): Promise<StoredProviderVaultCredential> {
   const provider = normalizeProvider(input.provider);
   const label = normalizeLabel(input.label);
@@ -254,8 +275,10 @@ export async function validateAndLinkProviderVaultCredential(
     provider,
     ref: input.ref,
     projectId: input.projectId,
+    destination: input.destination,
     service,
     context,
+    now: dependencies.now?.() ?? Date.now(),
   });
 
   const material = await service.readManagedMaterialForValidation(context, item.id);
@@ -298,15 +321,12 @@ export async function validateAndLinkProviderVaultCredential(
 export async function withProviderVaultCredential<T>(
   input: ProviderVaultCredentialInput,
   use: (credential: string, linked: StoredProviderVaultCredential) => Promise<T>,
-  dependencies: {
-    service?: VaultService;
-    context?: VaultAuthorizationContext;
-  } = {},
+  dependencies: ProviderVaultCredentialDependencies = {},
 ): Promise<T> {
   const provider = normalizeProvider(input.provider);
   const context = dependencies.context ?? operatorContext(input.projectId);
   const service = dependencies.service ?? (await getVaultService());
-  const linked = await linkProviderVaultCredential({ ...input, provider }, { service, context });
+  const linked = await linkProviderVaultCredential({ ...input, provider }, { ...dependencies, service, context });
   const material = await service.resolveForIntegration(
     providerIntegrationContext(provider, linked.item.projectId ?? context.projectId),
     linked.ref.id,
