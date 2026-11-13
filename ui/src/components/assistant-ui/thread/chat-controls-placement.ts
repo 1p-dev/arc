@@ -2,27 +2,35 @@ import { createContext, useContext, useLayoutEffect, useState, type RefObject } 
 import { flushSync } from "react-dom";
 
 /**
- * Where the chat's own controls stand (Frank, 2026-11-13: "move this to a vertical strip on the right of the chat
- * input", "outside the chat input on the right of it"; private-repo/1p/tasks/chat-controls-strip-beside-the-input.md).
+ * Where Share and the Chat settings gear stand (Frank, 2026-11-13: "lets move the info and the 3 dots back to the top
+ * left bar, and leave this new control just for share and settings"; private-repo/1p/tasks/
+ * chat-controls-strip-beside-the-input.md). Information and the actions ⋮ always stand in the conversation's top-left
+ * bar (ChatHeaderControls in Thread's `topLeft`); only these two move with the width:
  *
- * - `strip`: one column just outside the input's right edge, its foot on the input's foot: information, the Chat
- *   settings gear, Share, then the actions menu, four of the shell's 32px round buttons.
- * - `fold`: where there is no room beside the input (a phone, the narrow chat beside tabs, a narrow window), one ⋮
- *   just above the input's right corner, in the room the "Start of reply" and jump pills keep, whose menu holds every
- *   control.
+ * - `strip`: one column just outside the input's right edge, its foot on the input's foot: Share above the gear, two
+ *   of the shell's 32px round buttons.
+ * - `menu`: where there is no room beside the input (a phone, the narrow chat beside tabs, a narrow window), "Share…"
+ *   and "Chat settings…" lead the top-left ⋮'s menu instead, and the ⋮ wears Share's red mark while the chat shares.
  *
- * Nothing of them floats over the top of the conversation any more. Thread decides which (it knows the input's
- * column and measures its own width) and says so through this context; ChatHeaderControls draws itself to match.
- * The input itself is untouched: the dock is laid over the composer's column, never inside it.
+ * Thread decides which (it knows the input's column and measures its own width), lays the strip's target over the
+ * composer's column (ChatControlsDock) and says both through this context; ChatHeaderControls, which stands in the
+ * top-left bar, portals the strip into that target, so one component keeps every control's state. The input itself
+ * is untouched: the dock is laid over the composer's column, never inside it.
  */
-export type ChatControlsPlacement = "strip" | "fold";
+export type ChatControlsPlacement = "strip" | "menu";
 
-/** Which form the dock gave the controls; outside a dock (a test, a gallery), the strip. */
-export const ChatControlsPlacementContext = createContext<ChatControlsPlacement>("strip");
+export type ChatControlsDockState = {
+  placement: ChatControlsPlacement;
+  /** The strip's box beside the input, once Thread has drawn it. */
+  target: HTMLElement | null;
+};
 
-/** Whether the chat's controls stand in the strip beside the input or fold into one ⋮ (ChatControlsDock). */
-export function useChatControlsPlacement(): ChatControlsPlacement {
-  return useContext(ChatControlsPlacementContext);
+/** The thread's dock for the strip; null outside a Thread (the Sidekick bar, a test, a gallery without one). */
+export const ChatControlsDockContext = createContext<ChatControlsDockState | null>(null);
+
+/** Where the strip stands, and whether there is one: null outside a Thread, where Share and the gear go in the ⋮. */
+export function useChatControlsDock(): ChatControlsDockState | null {
+  return useContext(ChatControlsDockContext);
 }
 
 /**
@@ -48,9 +56,11 @@ const CHAT_STRIP_CLEAR_PX = 12;
 /**
  * The narrowest thread with room for the strip: the composer's widest column, centred, plus on each side the strip
  * and its gap less the input's own inset, and the 12px it keeps from the thread's edge. Both sides count because the
- * input stays centred: 795 + 2 x (8 + 32 + 12 - 12) = 875px. A thread under it folds the controls (a 1024px window
- * with the sidebar pinned, the chat beside tabs, a phone); one at or over it (1280 with the sidebar, any width from
- * 875 with it hidden) has the strip.
+ * input stays centred: 795 + 2 x (8 + 32 + 12 - 12) = 875px. The strip is one button wide whatever it holds, so the
+ * line is the same for two buttons as it was for four; only its height changed (64px, inside the input's own 88px, so
+ * it no longer rises above the input). A thread under it puts Share and the gear in the ⋮ (a 1024px window with the
+ * sidebar pinned, the chat beside tabs, a phone); one at or over it (1280 with the sidebar, any width from 875 with it
+ * hidden) has the strip.
  */
 export const CHAT_STRIP_MIN_THREAD_PX =
   COMPOSER_COLUMN_MAX_PX + 2 * (CHAT_STRIP_GAP_PX + CHAT_STRIP_WIDTH_PX + CHAT_STRIP_CLEAR_PX - COMPOSER_INSET_PX);
@@ -83,17 +93,3 @@ export function useRoomForChatStrip(ref: RefObject<HTMLElement | null>): boolean
   }, [ref]);
   return room;
 }
-
-/**
- * The menu and the information panel hang above their trigger and run to its left, since nothing is below the input
- * and the strip stands at the thread's right: the panel's right edge 8px past the trigger's, so the nub on the
- * trigger lands on its flat edge rather than its rounded corner, and 8px inside the window (as the corner's popups,
- * CORNER_POPUP_PLACEMENT, mirrored upwards).
- */
-export const CHAT_CONTROLS_POPUP_PLACEMENT = {
-  side: "top",
-  align: "end",
-  alignOffset: -8,
-  collisionPadding: 8,
-  arrowPadding: 6,
-} as const;

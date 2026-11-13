@@ -2,7 +2,8 @@
  * The shell galleries' stand-in gateway (private-repo/1p/plans/ui-shell/, Phase 3, Phase 4 and B14): the agents, projects, project
  * members, the chat pages, Trash's count, the operator's card, the site's settings, today's usage, the resources
  * snapshot and the provider accounts are fixtures; everything else answers an empty object, which every reader of the
- * shell treats as "nothing yet". Shared by `gallery-shell.tsx` (the desktop sidebar, the corner and the chat page) and
+ * shell treats as "nothing yet". With `sharing`, one chat shares: `shares.list` answers one live share bound to it,
+ * with a member and the join requests waiting, so its Share control shows red (the galleries' `shared=1`). Shared by `gallery-shell.tsx` (the desktop sidebar, the corner and the chat page) and
  * `gallery-shell-phone.tsx` (the phone drawer's sidebar, `?drawer=1`).
  * Nothing here ships; it sits outside the app's entry graph.
  */
@@ -100,9 +101,57 @@ function resourceSnapshot() {
   };
 }
 
+/** A chat that shares (`createShellGateway({ sharing })`): its session key and the join requests waiting. */
+export type GallerySharing = { sessionKey: string; pendingRequests: number };
+
+/** One live share of the chat's files, as core's `shares.list` answers it, owned here with one member joined. */
+function shareRowFor({ sessionKey, pendingRequests }: GallerySharing) {
+  const member = (participantId: string, name: string, self: boolean) => ({
+    participantId,
+    senderKey: `key-${participantId}`,
+    displayName: name,
+    installation: `${name}'s Player One`,
+    agentName: self ? "Mai" : "Atlas",
+    host: self ? "mai.example" : "jake.example",
+    isOwner: self,
+    isSelf: self,
+    joinedAt: Date.now() - 86_400_000,
+    lastActiveAt: null,
+    presence: "idle",
+    avatarUrl: null,
+    reached: true,
+  });
+  return {
+    shareId: "11111111-1111-4111-8111-111111111111",
+    kind: "files",
+    role: "owner",
+    state: "active",
+    name: "Studio timetable",
+    sessionKey,
+    askedFromSessionKey: null,
+    agentId: "main",
+    ownerDisplayName: "Ada Example",
+    ownerInstallation: "Mai",
+    ownerHost: "mai.example",
+    expiresAt: null,
+    hasLink: true,
+    showPresence: true,
+    members: [member("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "Ada", true), member("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Jake", false)],
+    documents: [],
+    pendingRequests,
+    rev: 1,
+    createdAt: Date.now() - 86_400_000,
+  };
+}
+
 /** What each read answers over the chat list `CHATS`; anything else is `{}`. */
-function answer(method: string, params: Record<string, unknown>, CHATS: ChatRow[]): unknown {
+function answer(method: string, params: Record<string, unknown>, CHATS: ChatRow[], sharing: GallerySharing | null): unknown {
   switch (method) {
+    case "shares.list":
+      // Only the chat that shares has any; the store reads one chat at a time.
+      return { ok: true, shares: sharing && params.sessionKey === sharing.sessionKey ? [shareRowFor(sharing)] : [] };
+    case "shares.requests.list":
+      return { ok: true, requests: [] };
     case "agents.list":
       return { agents: AGENTS, defaultId: "main" };
     case "agents.profiles":
@@ -217,10 +266,13 @@ class FakeGateway {
   };
   private readonly subs = new Map<string, Set<(payload: unknown) => void>>();
 
-  constructor(private readonly chats: ChatRow[]) {}
+  constructor(
+    private readonly chats: ChatRow[],
+    private readonly sharing: GallerySharing | null,
+  ) {}
 
   async request(method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> {
-    return { type: "res", id: method, ok: true, payload: answer(method, params, this.chats) };
+    return { type: "res", id: method, ok: true, payload: answer(method, params, this.chats, this.sharing) };
   }
 
   on(event: string, handler: (payload: unknown) => void): () => void {
@@ -247,7 +299,9 @@ class FakeGateway {
   }
 }
 
-/** A connected stand-in gateway; `chats: false` gives the empty chat list (the first-run look). */
-export function createShellGateway({ chats = true }: { chats?: boolean } = {}): GatewayClient {
-  return new FakeGateway(chats ? ALL_CHATS : []) as unknown as GatewayClient;
+/** A connected stand-in gateway; `chats: false` gives the empty chat list (the first-run look), `sharing` one chat that shares. */
+export function createShellGateway(
+  { chats = true, sharing = null }: { chats?: boolean; sharing?: GallerySharing | null } = {},
+): GatewayClient {
+  return new FakeGateway(chats ? ALL_CHATS : [], sharing) as unknown as GatewayClient;
 }

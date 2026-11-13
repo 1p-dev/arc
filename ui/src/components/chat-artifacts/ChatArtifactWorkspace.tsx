@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { useJobsApi, type WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
 import { ChatHeaderControls } from "@/components/assistant-ui/thread/ChatHeaderControls";
-import { ChatLiveCallCorner } from "@/components/assistant-ui/thread/ChatLiveCallCorner";
 import { AgentSlider } from "@/components/chat/AgentSlider";
 import type { WorkspaceOpenTarget } from "@/components/assistant-ui/thread";
 import {
@@ -1307,10 +1306,6 @@ function ChatArtifactWorkspaceView({
       />
     )
     : undefined;
-  // The conversation's top left holds only the "Live call" badge, during a call: the controls stand beside the input
-  // (Thread's `chatControls`). Given whenever the controls are, so the thread keeps the same clear band at its top
-  // whether or not a call is live, and nothing moves when one starts.
-  const chatTopLeft = !hideChatHeaderControls && sessionKey ? <ChatLiveCallCorner sessionKey={sessionKey} /> : undefined;
 
   // Layout changes are instant and the motion is transform only (planning/
   // panels B7). The old expand and resize animated flex-basis, which laid out
@@ -1438,8 +1433,7 @@ function ChatArtifactWorkspaceView({
                     readOnly={readOnly}
                     readOnlyNotice={readOnlyNotice}
                     aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
-                    topLeft={chatTopLeft}
-                    chatControls={chatHeaderControls}
+                    topLeft={chatHeaderControls}
                     topRight={topRight}
                     hideScrollbar={hideTranscriptScrollbar}
                     welcomeMessage={welcomeMessage}
@@ -1485,8 +1479,7 @@ function ChatArtifactWorkspaceView({
                       readOnly={readOnly}
                       readOnlyNotice={readOnlyNotice}
                       aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
-                      topLeft={chatTopLeft}
-                      chatControls={chatHeaderControls}
+                      topLeft={chatHeaderControls}
                       topRight={topRight}
                       hideScrollbar={hideTranscriptScrollbar}
                       welcomeMessage={welcomeMessage}

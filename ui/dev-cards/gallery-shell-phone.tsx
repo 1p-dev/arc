@@ -11,7 +11,8 @@
  *   one exchange that fits.
  * - `theme=dark`.
  * - `controls=0`: no chat controls (a chat with no session key, the Bootstrap gate).
- * - `call=1`: a telephone call live on the chat, so the "Live call" badge stands in the lane's middle.
+ * - `call=1`: a telephone call live on the chat, so the "Live call" badge leads the controls in the lane's middle.
+ * - `shared=1`: the chat shares, so the ⋮ wears Share's red mark; `&requests=<n>` gives it n join requests waiting.
  * - `readonly=1`: the chat is a transcript nobody can write in (its note in place of the composer).
  * - `model=<provider/id>`: the replies' model (default `anthropic/claude-opus-4-6`), for a footer with a long name.
  * - `when=old`: every message three days old, so a footer's time carries its date ("9:41 AM (Oct 9)") and leaves the
@@ -32,9 +33,9 @@
  * Layout.tsx does) and shrink the window by the keyboard's height to emulate a phone with its keyboard up.
  *
  * The fixture thread and its runtime are shared with the desktop shell gallery's chat page (gallery-shell-thread.tsx).
- * The chat's controls are the real `ChatHeaderControls`, folded into one ⋮ above the input's right corner as on every
- * phone, and the lane's middle holds the real `ChatLiveCallCorner`, as ChatArtifactWorkspace hands them to the thread.
- * They read the session, project and folder stores, so they sit in the drawer's stand-in gateway and providers
+ * The chat's controls are the real `ChatHeaderControls` in the lane's middle (information and the actions ⋮, which on
+ * a phone also holds Share and the Chat settings gear), as ChatArtifactWorkspace hands them to the thread. They read
+ * the session, project, folder and share stores, so they sit in the drawer's stand-in gateway and providers
  * (GatewayScope); the thread keeps its own.
  */
 /* eslint-disable react-refresh/only-export-components */
@@ -68,8 +69,7 @@ import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { INSTALLED_APP_CLASS } from "../src/lib/installed-app";
 import { createShellGateway } from "./gallery-shell-gateway";
 import { ChatHeaderControls } from "../src/components/assistant-ui/thread/ChatHeaderControls";
-import { ChatLiveCallCorner } from "../src/components/assistant-ui/thread/ChatLiveCallCorner";
-import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads, publishGalleryCall } from "./gallery-shell-thread";
+import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads, gallerySharing, publishGalleryCall } from "./gallery-shell-thread";
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
@@ -117,7 +117,7 @@ function CornerStandIn() {
   );
 }
 
-const drawerGateway = createShellGateway();
+const drawerGateway = createShellGateway({ sharing: gallerySharing(params) });
 const drawerQueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 /** The stand-in gateway and the providers the sidebar and the chat's controls read (the shell gallery's stack). */
@@ -251,7 +251,6 @@ function Page() {
       : undefined),
     [],
   );
-  const corner = useMemo(() => (withControls ? <ChatLiveCallCorner sessionKey={GALLERY_SESSION_KEY} /> : undefined), []);
   return (
     <QueryClientProvider client={queryClient}>
     <VoiceSettingsProvider>
@@ -267,8 +266,7 @@ function Page() {
               {/* ChatArtifactWorkspace's two mounts: `compact` on a phone, the plain desktop thread otherwise. */}
               <Thread
                 compact={isMobile}
-                topLeft={corner}
-                chatControls={controls}
+                topLeft={controls}
                 readOnly={readOnly}
                 placeholder="Write to Mai..."
                 onForkAtMessage={noop}

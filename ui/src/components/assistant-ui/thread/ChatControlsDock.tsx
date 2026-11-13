@@ -1,51 +1,37 @@
-import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import {
-  COMPOSER_FOOT,
-  ChatControlsPlacementContext,
-  READ_ONLY_NOTE_FOOT,
-  type ChatControlsPlacement,
-} from "./chat-controls-placement";
+import { COMPOSER_FOOT, READ_ONLY_NOTE_FOOT, type ChatControlsPlacement } from "./chat-controls-placement";
 
 /**
- * Lays the chat's controls over the composer's column (`columnClass`, the composer's own width and place) inside
- * Thread's composer area, which is `relative` and ends where the composer ends. One tree for both forms, so when a
- * width crosses the line ChatHeaderControls stays mounted and keeps its state (a rename in progress, the share
- * dialog, the settings modal); only its buttons are drawn anew in the other form.
+ * The strip's place beside the input: laid over the composer's column (`columnClass`, the composer's own width and
+ * place) inside Thread's composer area, which is `relative` and ends where the composer ends, with its foot on the
+ * input's foot. It draws nothing itself: ChatHeaderControls, which stands in the conversation's top-left bar, portals
+ * Share and the Chat settings gear into `onTarget`'s element (chat-controls-placement.ts). It stays mounted in both
+ * placements, so the gear, which owns the Chat settings modal, keeps one place in the tree when a width crosses the
+ * line and an open modal stays open; in the `menu` placement it is not drawn (Share and the gear are the ⋮'s items).
  */
 export function ChatControlsDock({
   placement,
   columnClass,
   readOnly,
-  children,
+  onTarget,
 }: {
   placement: ChatControlsPlacement;
   /** The composer's column (or, read-only, the note's): its width, centring and inset to the input's edge. */
   columnClass: string;
   /** A read-only chat has its note where the composer would be. */
   readOnly: boolean;
-  children: ReactNode;
+  onTarget: (element: HTMLDivElement | null) => void;
 }) {
-  const strip = placement === "strip";
   return (
-    <ChatControlsPlacementContext.Provider value={placement}>
-      <div
-        data-chat-controls-dock={placement}
-        className={cn(
-          "pointer-events-none absolute inset-x-0",
-          columnClass,
-          // Folded: above the composer area, as the pills are (ThreadNavigationPills: bottom-full mb-2), at the right.
-          strip ? "z-30" : "bottom-full z-20 mb-2",
-        )}
-        style={strip ? { bottom: readOnly ? READ_ONLY_NOTE_FOOT : COMPOSER_FOOT } : undefined}
-      >
-        {/* The input's own box: the column less its inset. The strip stands just outside its right edge; the fold
-            stands over the input's last button (12px in, so a 32px ⋮ is centred on the send button's centre, or on
-            the phone composer's own ⋮); read-only, over the note's right edge. */}
-        <div className={cn("relative flex justify-end", !strip && !readOnly && "pr-3")}>
-          <div className={strip ? "absolute bottom-0 left-full ml-2" : undefined}>{children}</div>
-        </div>
+    <div
+      data-chat-controls-dock={placement}
+      className={cn("pointer-events-none absolute inset-x-0 z-30", columnClass, placement === "menu" && "hidden")}
+      style={{ bottom: readOnly ? READ_ONLY_NOTE_FOOT : COMPOSER_FOOT }}
+    >
+      {/* The input's own box: the column less its inset. The strip stands just outside its right edge. */}
+      <div className="relative flex justify-end">
+        <div ref={onTarget} data-chat-controls-dock-target className="absolute bottom-0 left-full ml-2" />
       </div>
-    </ChatControlsPlacementContext.Provider>
+    </div>
   );
 }

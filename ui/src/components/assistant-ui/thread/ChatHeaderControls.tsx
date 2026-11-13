@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
   Archive,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cleanTitle, formatAge } from "@/components/session-helpers";
+import { cn } from "@/lib/utils";
 import { useLiveTelephoneCall } from "@/lib/telephony-call-store";
 import {
   DropdownMenu,
@@ -41,7 +43,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { SharePillButton } from "@/components/sharing/SharePillButton";
-import { ShareMenuItem, ShareWaitingBadge } from "@/components/sharing/ShareMenuItem";
+import { ShareMenuItem, ShareMenuMark } from "@/components/sharing/ShareMenuItem";
 import { ChatSettingsButton } from "@/components/chat-settings/ChatSettingsButton";
 import { ChatSettingsLink } from "@/components/chat-settings/ChatSettingsLink";
 import { ChatSettingsMenuItem } from "@/components/chat-settings/ChatSettingsMenuItem";
@@ -53,7 +55,6 @@ import { RowActionSheet, useSubmenusAsSheets } from "@/components/RowActionsMenu
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import {
   Popover,
-  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
@@ -92,7 +93,7 @@ import {
   useSessionGroup,
 } from "@/monitors/hooks";
 import { NowContext } from "./contexts";
-import { CHAT_CONTROLS_POPUP_PLACEMENT, useChatControlsPlacement } from "./chat-controls-placement";
+import { useChatControlsDock } from "./chat-controls-placement";
 
 interface ChatHeaderControlsProps {
   sessionKey: string;
@@ -106,15 +107,26 @@ interface ChatHeaderControlsProps {
    *  desktop and nothing at all on mobile. */
   onOpenPreview?: () => void;
   /** No box of its own: the controls sit in a bar that already has one (the
-   *  Sidekick panel's chat bar, SidekickChatBar) rather than in the strip
-   *  beside the input. */
+   *  Sidekick panel's chat bar, SidekickChatBar) rather than floating over the
+   *  transcript, Share and the gear among them. */
   flat?: boolean;
 }
 
 /**
- * The strip's buttons (ChatControlsDock): the shell's 32px round icon button
- * in the muted tone, the hover tone under the pointer and while their panel is
- * open, the corner's 16px glyphs at its 1.75 stroke.
+ * The top-left bar's buttons, the mock's .chat-controls: 26px circles in the
+ * muted tone, the hover tone under the pointer and while their panel is open.
+ */
+const FLOATING_TRIGGER =
+  "relative h-[26px] w-[26px] rounded-full text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
+/**
+ * The floating triggers' touch reach: 9px above and below the 26px circle
+ * (44px tall), and only half the 4px gap to each side, so neighbours never
+ * take each other's presses.
+ */
+const FLOATING_REACH = "-bottom-[9px] -left-0.5 -right-0.5 -top-[9px]";
+/**
+ * The strip's buttons beside the input (Share and the gear): the shell's 32px
+ * round icon button in the same muted tone.
  */
 const STRIP_TRIGGER =
   "relative h-8 w-8 rounded-full text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
@@ -123,19 +135,9 @@ const STRIP_TRIGGER =
  * they touch: a neighbour never takes another's press.
  */
 const STRIP_REACH = "-left-1.5 -right-1.5 top-0 bottom-0";
-/**
- * The folded ⋮: the floating row's surface (.shell-float, B34) as one 32px
- * circle, as the corner's round items are.
- */
-const FOLD_TRIGGER =
-  "shell-float h-8 w-8 text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
-/**
- * Its touch reach: 6px out to each side (44px wide) and down into the 8px gap
- * above the composer (40px tall), never up, where the last reply's footer and
- * its actions trigger stand when the thread rests at its end: reaching up, the
- * ⋮ took the edge of that trigger's own press (mobile-thread-bands.spec.ts).
- */
-const FOLD_REACH = "-left-1.5 -right-1.5 top-0 -bottom-2";
+/** The Sidekick panel's chat bar keeps its own sizes (`flat`). */
+const BAR_TRIGGER =
+  "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8";
 
 const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
@@ -144,18 +146,23 @@ const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
 });
 
 /**
- * The chat's own controls: information, the Chat settings gear, Share and the
- * actions menu, in that order. Thread stands them beside the input
- * (ChatControlsDock): a vertical strip just outside its right edge where the
- * thread has room, or one ⋮ above its right corner that holds every control
- * where it has not. The Sidekick panel puts them in its chat bar (`flat`). The
- * "Live call" badge is not among them: it keeps the conversation's top left
- * (ChatLiveCallCorner), except in the Sidekick bar, where it leads the row.
+ * The chat's own controls. Thread puts them at the conversation's top left
+ * (its `topLeft`): the "Live call" badge during a call, information and the
+ * actions ⋮ on one floating pill. Share and the Chat settings gear stand in a
+ * strip just outside the input's right edge where the thread has room
+ * (ChatControlsDock, which these controls portal them into); where it has not,
+ * "Share…" and "Chat settings…" lead the ⋮'s menu, and the ⋮ wears Share's red
+ * mark while the chat shares (Frank, 2026-11-13). The Sidekick panel puts all
+ * of them in its chat bar (`flat`), Share first.
  */
 export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview, flat = false }: ChatHeaderControlsProps) {
-  const placement = useChatControlsPlacement();
-  const layout: "bar" | "strip" | "fold" = flat ? "bar" : placement;
-  const folded = layout === "fold";
+  const dock = useChatControlsDock();
+  // Where Share and the gear stand: in the Sidekick bar's row, in the strip
+  // beside the input, or as items of the ⋮ (also outside a Thread, which has
+  // no strip to give them).
+  const layout: "bar" | "strip" | "menu" = flat ? "bar" : dock?.placement === "strip" ? "strip" : "menu";
+  const inMenu = layout === "menu";
+  const dockTarget = flat ? null : dock?.target ?? null;
   const navigate = useNavigate();
   const gw = useGateway();
   const now = useContext(NowContext);
@@ -219,11 +226,9 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const infoTriggerRef = useRef<HTMLButtonElement>(null);
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const panelHandoffRef = useRef<"info" | "actions" | null>(null);
-  // Whether the information panel is closing because the person pressed or
-  // focused something outside it (Radix's own rule for giving focus back).
-  const infoLeftOutsideRef = useRef(false);
-  // The folded ⋮'s description: the share requests waiting, when there are any.
-  const waitingId = useId();
+  // The ⋮'s description while Share is in its menu: that the chat shares, and
+  // the requests waiting.
+  const shareMarkId = useId();
   const renameReturnFocusRef = useRef<HTMLElement | null>(null);
   // The title the dialog opened with. Saving it back is not a rename (#754):
   // it stamped a generated title as the operator's own.
@@ -416,25 +421,20 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
     }
   }, [continueSession, forkBusy, forkSession, navigate, sessionKey]);
 
-  // In the strip the buttons are the shell's 32px round icon buttons, four of
-  // one size (STRIP_TRIGGER); folded, the one ⋮ is a floating 32px circle
-  // (FOLD_TRIGGER). Flat, in the Player One Sidekick panel's chat bar, they
-  // keep that bar's sizes.
-  const triggerClass = flat
-    ? "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8"
-    : STRIP_TRIGGER;
+  // In the top-left bar the buttons are the mock's 26px circles (FLOATING_TRIGGER),
+  // with the corner's 16px glyphs at its 1.75 stroke (B34) and a finger's reach
+  // of about 44px tall on a touch screen; in the strip beside the input, the
+  // shell's 32px round buttons (STRIP_TRIGGER). Flat, in the Player One Sidekick
+  // panel's chat bar, they keep that bar's sizes.
+  const triggerClass = flat ? BAR_TRIGGER : FLOATING_TRIGGER;
   const iconStroke = flat ? undefined : SEGMENT_ICON_STROKE;
-  const reach = flat ? null : <ShellTouchReach className={STRIP_REACH} />;
-  // Where focus goes back to when the information panel, or something opened
-  // from it, closes: its own button, or folded, the ⋮ it opened from.
-  const infoReturnRef = folded ? actionsTriggerRef : infoTriggerRef;
-  // The panel and the menu hang above the strip and the ⋮ and run to their
-  // left; in the Sidekick bar they drop below it, as before.
-  const popupPlacement = layout === "bar" ? { align: "start" as const } : CHAT_CONTROLS_POPUP_PLACEMENT;
-  const menuPlacement = layout === "bar" ? { align: "start" as const, arrowPadding: 4 } : CHAT_CONTROLS_POPUP_PLACEMENT;
-  // A read-only chat has no actions menu of its own; folded, the ⋮ is how its
-  // information and settings are reached, and it holds only those.
-  const showMenu = !readOnly || folded;
+  const reach = flat ? null : <ShellTouchReach className={FLOATING_REACH} />;
+  const stripTriggerClass = flat ? BAR_TRIGGER : STRIP_TRIGGER;
+  const stripReach = flat ? null : <ShellTouchReach className={STRIP_REACH} />;
+  // A read-only chat has no actions menu of its own; while the gear is in the
+  // menu (no room beside the input) the ⋮ is how its settings are reached, and
+  // it holds only that.
+  const showMenu = !readOnly || (inMenu && chatSettingsAvailable);
   const openShare = () => {
     setInfoOpen(false);
     setActionsOpen(false);
@@ -443,35 +443,49 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const shareButton = (
     <SharePillButton
       sessionKey={sessionKey}
-      triggerClass={triggerClass}
+      triggerClass={stripTriggerClass}
       iconStroke={iconStroke}
-      reach={reach}
+      reach={stripReach}
       onOpen={openShare}
     />
   );
-  // The ⋮. Folded it is the one control drawn here, on its own floating
-  // surface, and wears the count of share requests waiting, as the strip's
-  // Share button does.
-  const actionsTrigger = (
-    <DropdownMenuTrigger asChild>
-      <Button
-        ref={actionsTriggerRef}
-        type="button"
-        variant="ghost"
-        size="icon"
-        className={folded ? FOLD_TRIGGER : triggerClass}
-        aria-label="Chat actions"
-        aria-describedby={folded && !readOnly ? waitingId : undefined}
-        onPointerDownCapture={() => {
-          if (infoOpen) panelHandoffRef.current = "actions";
-        }}
-      >
-        <MoreVertical className="h-4 w-4" strokeWidth={iconStroke} />
-        {folded && !readOnly ? <ShareWaitingBadge sessionKey={sessionKey} descriptionId={waitingId} /> : null}
-        {folded ? <ShellTouchReach className={FOLD_REACH} /> : reach}
-      </Button>
-    </DropdownMenuTrigger>
+  // The gear owns the "Chat settings" modal, which its menu item, the
+  // information panel's link and a `?settings=<tab>` address all open, so it is
+  // always mounted. In the strip it is drawn; while Share and the gear are the
+  // ⋮'s items it is not.
+  const gear = (
+    <ChatSettingsButton
+      sessionKey={sessionKey}
+      readOnly={readOnly}
+      className={inMenu ? "hidden" : stripTriggerClass}
+      iconStroke={iconStroke}
+      reach={stripReach}
+    />
   );
+  // The strip beside the input: Share above the gear, one column on the
+  // floating row's surface (.shell-float in index.css, B34: rounded-full,
+  // opaque bg-card on the raised tier with the inset square backing), its 32px
+  // buttons touching. It stays mounted in the dock while Share and the gear are
+  // the ⋮'s items (the dock is not drawn then), so the gear keeps its place in
+  // the tree, and an open modal stays open, when a width crosses the line. A
+  // read-only chat's strip is the gear alone, and none when no tab applies.
+  const strip = dockTarget
+    ? createPortal(
+      <div
+        data-chat-controls-strip
+        role="group"
+        aria-label="Share and chat settings"
+        className={cn(
+          "shell-float pointer-events-auto flex h-auto w-8 flex-col",
+          (inMenu || (readOnly && !chatSettingsAvailable)) && "hidden",
+        )}
+      >
+        {readOnly || inMenu ? null : shareButton}
+        {gear}
+      </div>,
+      dockTarget,
+    )
+    : null;
 
   // The chat's files, as a Files tab beside the chat (private-repo/1p/plans/panels/).
   // Operator 2026-11-13: not an icon in the bar; the first item of the actions menu,
@@ -526,21 +540,18 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
     <div
       data-testid="chat-header-controls"
       data-chat-controls={layout}
-      role={layout === "bar" ? undefined : "group"}
-      aria-label={layout === "bar" ? undefined : "Chat controls"}
-      // The strip is one column on the floating row's one surface (.shell-float
-      // in index.css, B34: rounded-full, opaque bg-card on the raised tier with
-      // the inset square backing), its four 32px buttons touching: one button
-      // wide, four tall. Folded, the one ⋮ is that surface itself.
-      className={layout === "bar"
+      // Floating, the pill is the floating row's one surface (.shell-float in
+      // index.css, B34): h-8, rounded-full, opaque bg-card on the raised tier
+      // with the inset square backing; 4px in at the sides, 4px between the
+      // buttons, as the mock's .chat-controls.
+      className={flat
         ? "pointer-events-auto flex items-center"
-        : layout === "strip"
-          ? "shell-float pointer-events-auto flex h-auto w-8 flex-col"
-          : "pointer-events-auto flex"}
+        : "shell-float pointer-events-auto flex items-center gap-1 px-1"}
     >
-      {layout === "bar" && liveCall ? <LiveCallBadge text="Live call" className="pl-2 pr-1.5" /> : null}
+      {liveCall ? <LiveCallBadge text="Live call" className="pl-2 pr-1.5" /> : null}
       {/* The Sidekick panel's bar keeps its own order, Share first. */}
       {layout === "bar" && !readOnly ? shareButton : null}
+
       <Popover
         open={infoOpen}
         onOpenChange={(open) => {
@@ -548,50 +559,31 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
           if (open) setActionsOpen(false);
         }}
       >
-        {/* Folded there is no information button: the ⋮'s "Chat information"
-            opens the panel on the ⋮ (its PopoverAnchor, below). */}
-        {folded ? null : (
-          <PopoverTrigger asChild>
-            <Button
-              ref={infoTriggerRef}
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={triggerClass}
-              aria-label="Chat information"
-              onPointerDownCapture={() => {
-                if (actionsOpen) panelHandoffRef.current = "info";
-              }}
-            >
-              <Info className="h-4 w-4" strokeWidth={iconStroke} />
-              {reach}
-            </Button>
-          </PopoverTrigger>
-        )}
+        <PopoverTrigger asChild>
+          <Button
+            ref={infoTriggerRef}
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={triggerClass}
+            aria-label="Chat information"
+            onPointerDownCapture={() => {
+              if (actionsOpen) panelHandoffRef.current = "info";
+            }}
+          >
+            <Info className="h-4 w-4" strokeWidth={iconStroke} />
+            {reach}
+          </Button>
+        </PopoverTrigger>
         <PopoverContent
           arrow
-          {...popupPlacement}
+          align="start"
           aria-label="Chat information"
           className="w-[min(19rem,calc(100vw-1.5rem))] p-0"
-          onInteractOutside={() => {
-            infoLeftOutsideRef.current = true;
-          }}
           onCloseAutoFocus={(event) => {
-            const leftOutside = infoLeftOutsideRef.current;
-            infoLeftOutsideRef.current = false;
-            if (panelHandoffRef.current === "actions") {
-              event.preventDefault();
-              panelHandoffRef.current = null;
-              return;
-            }
-            // Folded, the panel has no button of its own to give focus back
-            // to: the ⋮ it opened from takes it, unless the person closed it
-            // by going elsewhere (tapping the composer to type keeps focus
-            // there, as Radix's own rule does for a trigger).
-            if (folded) {
-              event.preventDefault();
-              if (!leftOutside) actionsTriggerRef.current?.focus();
-            }
+            if (panelHandoffRef.current !== "actions") return;
+            event.preventDefault();
+            panelHandoffRef.current = null;
           }}
         >
           <div className="flex items-start gap-1 border-b border-border py-3 pl-4 pr-2">
@@ -604,7 +596,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
                 variant="ghost"
                 size="icon"
                 className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
-                onClick={() => startRename(infoReturnRef.current)}
+                onClick={() => startRename(infoTriggerRef.current)}
                 aria-label="Rename chat"
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -654,7 +646,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               <ChatSettingsLink
                 sessionKey={sessionKey}
                 readOnly={readOnly}
-                returnFocusTo={infoReturnRef}
+                returnFocusTo={infoTriggerRef}
                 onNavigate={() => setInfoOpen(false)}
               />
               {readOnly && onOpenPreview && (
@@ -671,65 +663,61 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             </div>
           )}
         </PopoverContent>
+      </Popover>
 
-        <ChatSettingsButton
-          sessionKey={sessionKey}
-          readOnly={readOnly}
-          // Folded, the gear is not drawn but stays mounted: it owns the "Chat
-          // settings" modal, which the ⋮'s "Chat settings…", the information
-          // panel's link and a `?settings=<tab>` address all open.
-          className={folded ? "hidden" : triggerClass}
-          iconStroke={iconStroke}
-          reach={reach}
-        />
+      {layout === "bar" ? gear : null}
 
-        {layout === "strip" && !readOnly ? shareButton : null}
-
-        {showMenu && (
-          <DropdownMenu
-            modal={false}
-            open={actionsOpen}
-            onOpenChange={(open) => {
-              setActionsOpen(open);
-              if (open) setInfoOpen(false);
+      {showMenu && (
+        <DropdownMenu
+          modal={false}
+          open={actionsOpen}
+          onOpenChange={(open) => {
+            setActionsOpen(open);
+            if (open) setInfoOpen(false);
+          }}
+        >
+        <DropdownMenuTrigger asChild>
+          <Button
+            ref={actionsTriggerRef}
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={triggerClass}
+            aria-label="Chat actions"
+            // While Share is in the menu, the ⋮ says that the chat shares and
+            // the requests waiting, and keeps its own name.
+            aria-describedby={inMenu && !readOnly ? shareMarkId : undefined}
+            onPointerDownCapture={() => {
+              if (infoOpen) panelHandoffRef.current = "actions";
             }}
           >
-          {folded ? <PopoverAnchor asChild>{actionsTrigger}</PopoverAnchor> : actionsTrigger}
-          <DropdownMenuContent
-            arrow
-            {...menuPlacement}
-            className="w-[min(16rem,calc(100vw-1rem))]"
-            onCloseAutoFocus={(event) => {
-              if (panelHandoffRef.current !== "info") return;
-              event.preventDefault();
-              panelHandoffRef.current = null;
-            }}
-          >
-          {folded && (
-            // Folded, the strip's three buttons lead the menu, in the strip's
-            // order: every control is reachable from the one ⋮.
+            <MoreVertical className="h-4 w-4" strokeWidth={iconStroke} />
+            {inMenu && !readOnly ? <ShareMenuMark sessionKey={sessionKey} descriptionId={shareMarkId} /> : null}
+            {reach}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          arrow
+          arrowPadding={4}
+          align="start"
+          className="w-[min(16rem,calc(100vw-1rem))]"
+          onCloseAutoFocus={(event) => {
+            if (panelHandoffRef.current !== "info") return;
+            event.preventDefault();
+            panelHandoffRef.current = null;
+          }}
+        >
+          {inMenu && (
+            // No room beside the input: the strip's two buttons lead the menu,
+            // in the strip's order.
             <>
-              <DropdownMenuItem
-                onSelect={() => {
-                  panelHandoffRef.current = "info";
-                  infoLeftOutsideRef.current = false;
-                  setInfoOpen(true);
-                }}
-              >
-                <Info className="mr-2 h-4 w-4" />
-                Chat information
-              </DropdownMenuItem>
+              {!readOnly && <ShareMenuItem sessionKey={sessionKey} onOpen={openShare} />}
               <ChatSettingsMenuItem
                 sessionKey={sessionKey}
                 readOnly={readOnly}
                 returnFocusTo={actionsTriggerRef}
               />
-              {!readOnly && (
-                <>
-                  <ShareMenuItem sessionKey={sessionKey} onOpen={openShare} />
-                  <DropdownMenuSeparator />
-                </>
-              )}
+              {!readOnly && <DropdownMenuSeparator />}
             </>
           )}
           {!readOnly && (
@@ -818,7 +806,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             </DropdownMenuSubContent>
           </DropdownMenuSub>
           )}
-          {chatSettingsAvailable && !folded && (
+          {chatSettingsAvailable && !inMenu && (
             <>
               <DropdownMenuSeparator />
               <ChatSettingsMenuItem
@@ -870,10 +858,13 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
           )}
           </>
           )}
-          </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </Popover>
+        </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {strip}
+      {/* Outside a Thread there is no strip: the gear stays mounted here, unseen, for its modal. Inside one it waits
+          for the dock's target (the same commit), so it is never mounted twice. */}
+      {layout === "menu" && !dock ? gear : null}
 
       {!readOnly && (
         <Dialog open={renameOpen} onOpenChange={(open) => !renameBusy && setRenameOpen(open)}>
@@ -919,9 +910,9 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
           open={shareOpen}
           onOpenChange={setShareOpen}
           hostedChat={hostedChat}
-          // Folded, the dialog opened from a menu item that has gone: focus goes
-          // back to the ⋮. From the strip, to the Share button, Radix's default.
-          returnFocusTo={folded ? actionsTriggerRef : undefined}
+          // Opened from the ⋮'s item, which has gone, focus goes back to the ⋮.
+          // From the strip, to the Share button, Radix's default.
+          returnFocusTo={inMenu ? actionsTriggerRef : undefined}
         />
       )}
       <RowActionSheet

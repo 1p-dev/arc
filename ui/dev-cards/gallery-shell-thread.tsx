@@ -11,9 +11,11 @@
  * each footer reads as it does live.
  *
  * The chat's controls are the real `ChatHeaderControls` for `GALLERY_SESSION_KEY` (the fixture list's "Pottery studio
- * timetable"), beside the input since 2026-11-13, over the shell gallery's stand-in gateway; the copy of their old
- * floating pill that stood in for them is gone. `?call=1` in either gallery puts a telephone call live on that chat
- * (`publishGalleryCall`), so the "Live call" badge shows at the conversation's top left (ChatLiveCallCorner).
+ * timetable") in the thread's top-left slot, with Share and the Chat settings gear in the strip beside the input where
+ * the thread has room, over the shell gallery's stand-in gateway; the copy of their floating pill that once stood in
+ * for them is gone. `?call=1` in either gallery puts a telephone call live on that chat (`publishGalleryCall`), so the
+ * "Live call" badge leads the top-left pill; `?shared=1` makes the chat share (`gallerySharing`), so Share is red, and
+ * `&requests=<n>` gives it n join requests waiting.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { useState, type ReactNode } from "react";
@@ -21,6 +23,7 @@ import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLi
 import { AudioRecordingProvider } from "../src/contexts/AudioRecordingContext";
 import { publishTelephonyCalls } from "../src/lib/telephony-call-store";
 import type { TelephonyCallRecord } from "../src/lib/telephony-calls";
+import type { GallerySharing } from "./gallery-shell-gateway";
 
 /** The galleries' chat: the shell fixtures' "Pottery studio timetable" (gallery-shell-gateway.ts), the fixture thread. */
 export const GALLERY_SESSION_KEY = "agent:main:chat-2";
@@ -29,6 +32,12 @@ export const GALLERY_SESSION_KEY = "agent:main:chat-2";
 export function publishGalleryCall() {
   const live: TelephonyCallRecord = { callId: "gallery-call", direction: "inbound", provider: "vapi", ended: false };
   publishTelephonyCalls(GALLERY_SESSION_KEY, { calls: new Map([[live.callId, live]]), live });
+}
+
+/** `?shared=1`, with `&requests=<n>`: the gallery's chat shares, n join requests waiting (createShellGateway's `sharing`). */
+export function gallerySharing(params: URLSearchParams): GallerySharing | null {
+  if (params.get("shared") !== "1") return null;
+  return { sessionKey: GALLERY_SESSION_KEY, pendingRequests: Math.max(0, Number(params.get("requests") ?? 0) || 0) };
 }
 
 /** The replies' model unless a gallery names another (`?model=`). */

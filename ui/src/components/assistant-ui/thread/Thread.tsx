@@ -41,7 +41,7 @@ import { MIN_HOME_NOTICE_ROOM_PX, useRoomAboveTranscript } from "./home-notices-
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { ChatControlsDock } from "./ChatControlsDock";
-import { useRoomForChatStrip, type ChatControlsPlacement } from "./chat-controls-placement";
+import { ChatControlsDockContext, useRoomForChatStrip, type ChatControlsPlacement } from "./chat-controls-placement";
 import { LiveTelephoneCallBanner } from "@/components/chat/TelephoneCallCard";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
@@ -286,13 +286,10 @@ interface ThreadProps {
    *  right-side user avatar (keeps the name), and prevents horizontal scroll.
    *  Distinct from `compact` (mobile) so the other chat forms stay untouched. */
   squeezed?: boolean;
-  /** The conversation's top-left corner. In a chat, the "Live call" badge while a telephone call is live
-   *  (ChatLiveCallCorner); the chat's own controls are `chatControls`. */
+  /** The conversation's top-left corner: in a chat, its own controls (ChatHeaderControls), whose Share and Chat
+   *  settings gear stand in a strip beside the input where the thread has room (ChatControlsDockContext). */
   topLeft?: ReactNode;
   topRight?: ReactNode;
-  /** The chat's own controls (ChatHeaderControls): a strip just outside the input's right edge where the thread has
-   *  room, otherwise one ⋮ above the input's right corner (ChatControlsDock decides and tells them which). */
-  chatControls?: ReactNode;
   /** Keep the transcript scrollable without showing its persistent scrollbar. */
   hideScrollbar?: boolean;
   /** Reports whether the transcript is scrolled away from its top, i.e. whether
@@ -667,7 +664,6 @@ const Thread = ({
   squeezed,
   topLeft,
   topRight,
-  chatControls,
   hideScrollbar = false,
   onScrolledChange,
   scrollToBottomSignal,
@@ -1553,18 +1549,22 @@ const Thread = ({
   // above the composer and the chat's controls beside it stand in it, so they line up with the input.
   const composerFlat = sidebarHidden || !!squeezed || isMobile || (sidekickPanel && messageCount > 0);
   const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto";
-  // The chat's controls (ChatControlsDock): the strip beside the centred input where the thread is wide enough for it
-  // on both sides (CHAT_STRIP_MIN_THREAD_PX), the one ⋮ above the input's right corner wherever the input is edge to
-  // edge or the thread is narrower. A read-only chat's note stands in the same column as the input would.
+  // Share and the Chat settings gear (ChatControlsDock): in the strip beside the centred input where the thread is
+  // wide enough for it on both sides (CHAT_STRIP_MIN_THREAD_PX), in the top-left ⋮'s menu wherever the input is edge
+  // to edge or the thread is narrower. A read-only chat's note stands in the same column as the input would. The
+  // controls in `topLeft` read where through this context and portal the strip into the dock's target.
   const composerAreaRef = useRef<HTMLDivElement>(null);
   const roomForChatStrip = useRoomForChatStrip(composerAreaRef);
-  const chatControlsPlacement: ChatControlsPlacement = roomForChatStrip && !composerFlat && !compact ? "strip" : "fold";
-  // Folded, the ⋮ stands in the room the pills keep at the thread's end, which a phone and the narrow chat beside tabs
-  // already keep; a desktop thread keeps it too while its controls are folded, so at rest the ⋮ covers nothing.
-  const chatControlsFolded = chatControls != null && chatControlsPlacement === "fold";
+  const chatControlsPlacement: ChatControlsPlacement = roomForChatStrip && !composerFlat && !compact ? "strip" : "menu";
+  const [chatDockTarget, setChatDockTarget] = useState<HTMLDivElement | null>(null);
+  const chatDock = useMemo(
+    () => ({ placement: chatControlsPlacement, target: chatDockTarget }),
+    [chatControlsPlacement, chatDockTarget],
+  );
 
   return (
     <MessageCallbacksContext.Provider value={callbacks}>
+    <ChatControlsDockContext.Provider value={chatDock}>
     <CompactLayoutContext.Provider value={!!squeezed}>
     <OutboardAvatarsContext.Provider value={outboardAvatarRoom}>
     <HomeQuickActionsSlotContext.Provider value={homeQuickActionsSlot}>
@@ -1728,8 +1728,6 @@ const Thread = ({
                   : cn("p-4", !hideScrollbar && "[scrollbar-gutter:stable_both-edges]"),
             // The clear band under the floating corners (see floatingCorners).
             floatingCorners && "pt-16",
-            // The room the folded controls stand in at the thread's end (see chatControlsFolded).
-            chatControlsFolded && !centered && THREAD_PILL_ROOM_CLASS,
             // While an opened chat settles, nothing in the transcript shows:
             // the loading overlay above paints no fill of its own, so the
             // page's wash runs unbroken behind the transcript and the composer.
@@ -1891,17 +1889,14 @@ const Thread = ({
             <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
           </div>
         )}
-        {/* The chat's own controls, laid over the composer's column (or the read-only note's, the same centred
-            column) and never inside the composer: beside the input's right edge, or folded above its right corner. */}
-        {chatControls != null ? (
-          <ChatControlsDock
-            placement={chatControlsPlacement}
-            columnClass={readOnly ? "px-3 w-full max-w-[795px] mx-auto" : composerColumnClass}
-            readOnly={readOnly}
-          >
-            {chatControls}
-          </ChatControlsDock>
-        ) : null}
+        {/* The strip's place beside the input's right edge, laid over the composer's column (or the read-only note's,
+            the same centred column) and never inside the composer. Share and the gear come from the top-left controls. */}
+        <ChatControlsDock
+          placement={chatControlsPlacement}
+          columnClass={readOnly ? "px-3 w-full max-w-[795px] mx-auto" : composerColumnClass}
+          readOnly={readOnly}
+          onTarget={setChatDockTarget}
+        />
       </div>
       {!readOnly && centered && centerFooter}
 
@@ -1947,6 +1942,7 @@ const Thread = ({
     </HomeQuickActionsSlotContext.Provider>
     </OutboardAvatarsContext.Provider>
     </CompactLayoutContext.Provider>
+    </ChatControlsDockContext.Provider>
     </MessageCallbacksContext.Provider>
   );
 };
