@@ -20,9 +20,10 @@ import { getProvider, type ProviderRecord } from "./store.js";
  * part's own is ever read, whatever the Vault's cutover state (operator,
  * 2026-11-12: "providers are providers"; plan one-provider-connection).
  *
- * The account is chosen the way chat dispatch chooses it (`selectAuthProfile`
- * over the canon availability verdict, so an account the operator switched off
- * or one cooling down never serves), among the provider's API-key accounts:
+ * The account is chosen by chat dispatch's selector (`selectAuthProfile` over
+ * the canon availability verdict, so an account the operator switched off or
+ * one cooling down never serves), over the stored accounts alone and among the
+ * provider's API-key accounts:
  * a part that calls a provider's HTTP API needs a key, and a sign-in account
  * (an OAuth or token credential) is answered as `needs-api-key`. Resolving the
  * chosen account by its id goes straight to that account in
@@ -115,19 +116,26 @@ export function providerEndpoint(
 }
 
 /**
- * The account a call on `provider` would use, by the one rule chat dispatch
- * uses: `selectAuthProfile` over the canon availability verdict, so an account
- * the operator switched off (for a while or for good) is never chosen and its
- * key is never read. `exclude` leaves accounts out of the choice (the seam
- * leaves out those that are not API keys).
+ * The account a call on `provider` would use, by chat dispatch's selector over
+ * the stored accounts alone: `selectAuthProfile` over the canon availability
+ * verdict, so an account the operator switched off (for a while or for good) is
+ * never chosen and its key is never read. `exclude` leaves accounts out of the
+ * choice (the seam leaves out those that are not API keys). An order the
+ * operator stored (`store.order`) still sets the candidates.
+ *
+ * The config is deliberately not passed: `auth.profiles` (and the legacy
+ * `auth.order`) is a registry only the sign-in flows write, and the selector
+ * reads a non-empty one as the provider's complete account set, so an API key
+ * connected beside a sign-in (xAI's SuperGrok plus a key) was never a
+ * candidate and the part answered `unavailable`. The connection is the
+ * credential store and the providers row, and nothing else.
  */
 function accountFromStore(
   store: AuthProfileStore,
   provider: string,
-  params: { cfg?: PlayerOneConfig; exclude?: ReadonlySet<string>; preferredProfile?: string; now: number },
+  params: { exclude?: ReadonlySet<string>; preferredProfile?: string; now: number },
 ): ProviderAccount {
   const selection = selectAuthProfile({
-    cfg: params.cfg,
     store,
     provider,
     exclude: params.exclude,
@@ -185,7 +193,6 @@ export function providerAccessStatus(
     return refuse("needs-api-key");
   }
   const account = accountFromStore(store, provider, {
-    cfg: params.cfg,
     exclude: signIns,
     preferredProfile: params.preferredProfile?.trim() || undefined,
     now: deps.now(),
@@ -195,7 +202,9 @@ export function providerAccessStatus(
   }
   if (!account.profileId) {
     // API-key accounts exist, and none is eligible to be chosen (an expired or
-    // mismatched credential): none can serve now.
+    // mismatched credential, or a stored order that leaves the key out): none
+    // can serve now.
+    log.warn(`evt=provider_access_no_candidate provider=${provider} accounts=${accounts.length}`);
     return refuse("unavailable");
   }
   return { ok: true, provider, profileId: account.profileId };

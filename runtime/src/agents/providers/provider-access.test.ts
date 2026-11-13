@@ -220,6 +220,39 @@ describe("the provider access seam", () => {
     });
   });
 
+  // The config's `auth.profiles` is a registry only the sign-in flows write;
+  // `providers.connect` stores a key without registering it there. On mai the
+  // registry listed xAI's SuperGrok sign-in alone, so the key connected beside
+  // it was never a candidate and transcription answered `unavailable`.
+  it("chooses the API-key account beside a sign-in the config registers", async () => {
+    const XAI_KEY = "fixture-xai-key"; // secret-scan-ok: inert fixture
+    const signIn = {
+      type: "oauth",
+      provider: "xai",
+      access: "fixture-access", // secret-scan-ok: inert fixture
+      refresh: "fixture-refresh", // secret-scan-ok: inert fixture
+      expires: Date.now() + 3_600_000,
+    };
+    writeAuthStore({ profiles: { "xai:default": signIn, "xai:api-key": apiKey("xai", XAI_KEY) } });
+    const cfg = { auth: { profiles: { "xai:default": { provider: "xai", mode: "oauth" } } } } as PlayerOneConfig;
+    const served = { ok: true, provider: "xai", apiKey: XAI_KEY, profileId: "xai:api-key" };
+    await expect(resolveProviderAccess({ provider: "xai", cfg, agentDir }, deps)).resolves.toMatchObject(served);
+    await expect(
+      resolveProviderAccess({ provider: "xai", cfg, agentDir, preferredProfile: "xai:api-key" }, deps),
+    ).resolves.toMatchObject(served);
+
+    // An order the operator stored is still the complete set: one that leaves
+    // the key out keeps it out.
+    writeAuthStore({
+      profiles: { "xai:default": signIn, "xai:api-key": apiKey("xai", XAI_KEY) },
+      order: { xai: ["xai:default"] },
+    });
+    await expect(resolveProviderAccess({ provider: "xai", cfg, agentDir }, deps)).resolves.toMatchObject({
+      ok: false,
+      reason: "unavailable",
+    });
+  });
+
   it("answers unavailable, without throwing, when the chosen account's key cannot be read", async () => {
     deps.resolveKey = async () => {
       throw new Error("vault item missing");
