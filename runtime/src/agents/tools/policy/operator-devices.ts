@@ -48,6 +48,8 @@ import { isSubagentSessionKey } from "../../../sessions/session-key-utils.js";
 import { readSessionOrigin } from "../../../sessions/session-origin.js";
 import { resolveAgentLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 import { readRunTurnOrigin } from "../../turn-origin.js";
+import type { AnyAgentTool } from "../common.js";
+import { PlatformRefusalError } from "../tool-refusal.js";
 import type { OperatorDeviceDenial } from "./operator-device-denials.js";
 
 export {
@@ -189,4 +191,27 @@ export function resolveOperatorDeviceRefusal(
 ): string | undefined {
   const denial = resolveOperatorDeviceDenial(turn);
   return denial ? operatorDeviceRefusal(denial, surface) : undefined;
+}
+
+/**
+ * A device tool that asks this decider again on every call, as exec and the
+ * browser do, so a turn cannot call a device tool it was built with once it
+ * may not reach the devices. A call that names neither a session nor a run
+ * (nor an origin its caller holds) has no turn to judge, and is refused.
+ */
+export function withOperatorDeviceCheckAtCall(turn: OperatorDeviceTurn, tool: AnyAgentTool): AnyAgentTool {
+  const execute = tool.execute;
+  return {
+    ...tool,
+    execute: async (...args: Parameters<AnyAgentTool["execute"]>) => {
+      const noTurn = !turn.sessionKey?.trim() && !turn.runId?.trim() && !turn.origin;
+      const refusal = noTurn
+        ? operatorDeviceRefusal("passed-on", "computer")
+        : resolveOperatorDeviceRefusal(turn, "computer");
+      if (refusal) {
+        throw new PlatformRefusalError(refusal);
+      }
+      return await execute.apply(tool, args);
+    },
+  };
 }

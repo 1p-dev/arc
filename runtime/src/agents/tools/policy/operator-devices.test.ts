@@ -42,8 +42,12 @@ vi.mock("../../policy/local-resource-principal.js", async (importOriginal) => ({
     (agentId && principalOf.get(agentId)) || "local",
 }));
 
-const { operatorDeviceRefusal, resolveOperatorDeviceDenial, resolveOperatorDeviceRefusal } =
-  await import("./operator-devices.js");
+const {
+  operatorDeviceRefusal,
+  resolveOperatorDeviceDenial,
+  resolveOperatorDeviceRefusal,
+  withOperatorDeviceCheckAtCall,
+} = await import("./operator-devices.js");
 const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../../turn-origin.js");
 
 const HOSTED = "agent:main:a2a:0123456789abcdef";
@@ -160,6 +164,52 @@ describe("a session with no turn named", () => {
   it("leaves a tool set built for no session and no run as it was: there is no turn to judge", () => {
     expect(resolveOperatorDeviceDenial({})).toBeUndefined();
     expect(resolveOperatorDeviceDenial({ runId: "run-nobody-holds" })).toBe("passed-on");
+  });
+});
+
+describe("a device tool asked again on every call", () => {
+  const deviceTool = () => {
+    const execute = vi.fn(async () => ({ content: [], details: { ran: true } }));
+    return { tool: { name: "nodes", label: "nodes", description: "", parameters: {}, execute } as never, execute };
+  };
+
+  it("runs for a turn that may reach the devices, and refuses one that may not before anything runs", async () => {
+    holdRunTurnOrigin("run-operator-call", { origin: "operator", passedOn: false });
+    holdRunTurnOrigin("run-contact-call", { origin: "contact", passedOn: false });
+
+    const allowed = deviceTool();
+    await withOperatorDeviceCheckAtCall({ sessionKey: OWN_CHAT, runId: "run-operator-call" }, allowed.tool).execute(
+      "call-1",
+      {},
+    );
+    expect(allowed.execute).toHaveBeenCalledOnce();
+
+    const refused = deviceTool();
+    await expect(
+      withOperatorDeviceCheckAtCall({ sessionKey: OWN_CHAT, runId: "run-contact-call" }, refused.tool).execute(
+        "call-2",
+        {},
+      ),
+    ).rejects.toThrow(/somebody on a channel who is not the operator/);
+    expect(refused.execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses a call once the run it was built for has ended", async () => {
+    const release = holdRunTurnOrigin("run-ended-call", { origin: "operator", passedOn: false });
+    const wrapped = deviceTool();
+    const tool = withOperatorDeviceCheckAtCall({ sessionKey: OWN_CHAT, runId: "run-ended-call" }, wrapped.tool);
+    release();
+
+    await expect(tool.execute("call-3", {})).rejects.toThrow(/passed on from a turn/);
+    expect(wrapped.execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses a call that names neither a session nor a run", async () => {
+    const wrapped = deviceTool();
+    await expect(withOperatorDeviceCheckAtCall({}, wrapped.tool).execute("call-4", {})).rejects.toThrow(
+      /passed on from a turn/,
+    );
+    expect(wrapped.execute).not.toHaveBeenCalled();
   });
 });
 

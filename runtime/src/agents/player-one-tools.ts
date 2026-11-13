@@ -33,7 +33,11 @@ import { createNodesTool } from "./tools/nodes-tool.js";
 import { createPdfTool } from "./tools/pdf-tool.js";
 import { createPermissionRequestTool } from "./tools/permission-request-tool.js";
 import { createPhoneLineTool } from "./tools/phone-line-tool.js";
-import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
+import {
+  type OperatorDeviceTurn,
+  resolveOperatorDeviceDenial,
+  withOperatorDeviceCheckAtCall,
+} from "./tools/policy/operator-devices.js";
 import { TEAMMATE_SEND_TOOL_NAME } from "./tools/policy/teammate-tools.js";
 import { createRemoteSendTool } from "./tools/remote-send-tool.js";
 import { createResourceStatusTool } from "./tools/resource-status-tool.js";
@@ -315,19 +319,23 @@ export function createPlayerOneTools(
     runId: options?.runId,
   };
   // Every action of `nodes` is on one of the operator's paired devices, so a
-  // turn that may not reach them is not given the tool at all.
+  // turn that may not reach them is not given the tool at all, and each call
+  // asks again, as exec and the browser do.
   const nodesTool = resolveOperatorDeviceDenial(operatorDeviceTurn)
     ? null
-    : createNodesTool({
-        agentSessionKey: options?.agentSessionKey,
-        agentChannel: options?.agentChannel,
-        agentAccountId: options?.agentAccountId,
-        currentChannelId: options?.currentChannelId,
-        currentThreadTs: options?.currentThreadTs,
-        config: options?.config,
-        modelHasVision: options?.modelHasVision,
-        allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
-      });
+    : withOperatorDeviceCheckAtCall(
+        operatorDeviceTurn,
+        createNodesTool({
+          agentSessionKey: options?.agentSessionKey,
+          agentChannel: options?.agentChannel,
+          agentAccountId: options?.agentAccountId,
+          currentChannelId: options?.currentChannelId,
+          currentThreadTs: options?.currentThreadTs,
+          config: options?.config,
+          modelHasVision: options?.modelHasVision,
+          allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
+        }),
+      );
   // One set of options for `teammate` and its send-only form, which a coding
   // agent holds in its place (tools/teammate-send-tool.ts).
   const teammateOptions = {
