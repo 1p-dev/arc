@@ -96,12 +96,16 @@ describe("a live compaction is the same card, and the chat is not working for it
 
   it("no empty reply is made for a compaction: not for the send, the accepted push, the activity or a frame", () => {
     const sync = read("hooks/useChatSync.ts");
-    // The /compact send and the runtime's acceptance of it.
+    // The /compact send and the runtime's acceptance of it: told by the run the send's answer named, or by any run for
+    // the moment before the answer, so the next message the person sends is a reply to wait for like any other.
     expect(sync).toContain("compactSendInFlightRef");
-    expect(sync).toContain("!isRunningRef.current && !compactSendInFlightRef.current");
+    expect(sync).toContain("compactRunIdRef");
+    expect(sync).toContain("!isOwnCompactRun(compactSendInFlightRef.current, compactRunIdRef.current, activity.activeRunId ?? evt.runId)");
     // The chat's activity says compacting: adopted as active, with no placeholder reply.
-    expect(sync).toContain("activity.compacting !== true && !compactSendInFlightRef.current");
-    expect(sync).toContain("activity?.compacting !== true && !compactSendInFlightRef.current");
+    expect(sync).toContain("activity.compacting !== true &&");
+    expect(sync).toContain("activity?.compacting !== true &&");
+    expect(sync).toContain("!isOwnCompactRun(compactSendInFlightRef.current, compactRunIdRef.current, activity.activeRunId)");
+    expect(sync).toContain("!isOwnCompactRun(compactSendInFlightRef.current, compactRunIdRef.current, runId)");
     // A compacting frame feeds the live record, and makes no running turn and no reply.
     const frame = sync.slice(
       sync.indexOf('if (p.stream === "compaction")'),

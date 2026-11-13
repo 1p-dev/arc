@@ -835,6 +835,25 @@ function normalizeSessionActivity(raw: unknown): SessionActivityInfo | null {
   };
 }
 
+/**
+ * Whether a run is the `/compact` this tab sent, which makes no working state (no running turn, no empty reply). Any run
+ * is taken for it while the send's answer is on its way, since the run is not known yet and the answer is a moment; after
+ * that, only the run the answer named is, so a message sent next is a reply to wait for like any other. A reading that
+ * names no run cannot be told apart, and is taken for the compaction's while its send has not settled.
+ */
+function isOwnCompactRun(
+  answerPending: boolean,
+  compactRunId: string | null,
+  runId: string | null | undefined,
+): boolean {
+  return answerPending || (compactRunId !== null && (!runId || runId === compactRunId));
+}
+
+/** A reply placeholder that nothing has been streamed into: no text, no tool call, no reasoning. */
+function isEmptyReplyPlaceholder(message: RawChatMessage): boolean {
+  return message.role === "assistant" && Array.isArray(message.content) && message.content.length === 0;
+}
+
 function resultObject(value: unknown): Record<string, unknown> | null {
   if (!value) return null;
   if (typeof value === "object") return value as Record<string, unknown>;
@@ -2956,10 +2975,15 @@ export function useChatSync(
     onCompacting: liveCompactionSeen,
     onStopped: liveCompactionStopped,
   } = liveCompactionState;
-  // This tab's own `/compact` is on its way and has not come back. The runtime answers a chat.send at once
-  // ("accepted") and compacts after it, and the chat is not working in the way a reply is: nothing here
-  // makes the working state (a running turn, the empty reply placeholder) for it.
+  // This tab's own `/compact`. The runtime answers a chat.send at once ("accepted") and compacts after it, and the
+  // chat is not working in the way a reply is: nothing here makes the working state (a running turn, the empty reply
+  // placeholder) for it. While the send's answer is still on its way its run is not known, so any run is taken for it
+  // (`compactSendInFlightRef`, a moment); once the answer names the run, only that run is
+  // (`compactRunIdRef`, until the send settles), so the next message the person sends is a reply to wait for like any.
+  // A tab that did not send it knows neither: it adopts the accepted push as a running turn, and drops the empty reply
+  // that makes when the compaction's record begins (below, with the streaming message).
   const compactSendInFlightRef = useRef(false);
+  const compactRunIdRef = useRef<string | null>(null);
   // The runtime's stuck-turn notice (#778). The ref keeps the per-event clear
   // below to a comparison: a live delta must not cost a state update.
   const [replyStuck, _setReplyStuck] = useState(false);
@@ -2992,6 +3016,21 @@ export function useChatSync(
   const liveToolFramesRef = useRef<Set<string>>(new Set());
   const lastEmittedRef = useRef({ text: "", toolCount: 0, toolsDone: 0, reasoningLen: 0 });
   const [streamingMessage, setStreamingMessage] = useState<RawChatMessage | null>(null);
+  // A compaction's record begins while an empty reply placeholder stands: a tab that did not send the `/compact` and
+  // adopted its accepted push as a running turn, or a turn that compacts before its first words. The card says what is
+  // happening, and an empty reply beside it is the working state the chat shows for no compaction, so it goes. One that
+  // has begun to fill is the turn's own and stays.
+  const streamingMessageRef = useRef<RawChatMessage | null>(null);
+  streamingMessageRef.current = streamingMessage;
+  const liveCompactionOn = liveCompactionState.compacting;
+  useEffect(() => {
+    if (!liveCompactionOn) return;
+    const placeholder = streamingMessageRef.current;
+    if (!placeholder || !isEmptyReplyPlaceholder(placeholder)) return;
+    chatDebug.log("state", "compaction-placeholder-dropped", { sessionKey },
+      "an empty reply placeholder stood when the compaction's record began");
+    setStreamingMessage(null);
+  }, [liveCompactionOn, sessionKey]);
   const activeRunIdRef = useRef<string | null>(null);
   const cancelledRunIdsRef = useRef<Set<string>>(new Set());
   const streamGenRef = useRef(0);  // bumped on each new run; guards stale cleanup
@@ -3496,7 +3535,10 @@ export function useChatSync(
       setIsRunning(true);
       setReplyStuck(activity.stuck);
       // No empty reply for a compaction: its card says what is happening.
-      if (activity.compacting !== true && !compactSendInFlightRef.current) {
+      if (
+        activity.compacting !== true &&
+        !isOwnCompactRun(compactSendInFlightRef.current, compactRunIdRef.current, activity.activeRunId)
+      ) {
         setStreamingMessage((prev) => prev ?? {
           role: "assistant",
           content: [],
@@ -3912,7 +3954,10 @@ export function useChatSync(
         // Without this, isRunning=true but no message shows the animation.
         // Not for a compaction: the card says what is happening, and an empty
         // reply beside it is the "working" the chat must not show for one.
-        if (activity?.compacting !== true && !compactSendInFlightRef.current) {
+        if (
+          activity?.compacting !== true &&
+          !isOwnCompactRun(compactSendInFlightRef.current, compactRunIdRef.current, runId)
+        ) {
           setStreamingMessage({
             role: "assistant",
             content: [],
@@ -5680,7 +5725,12 @@ export function useChatSync(
       }
       // The runtime accepts this tab's own `/compact` before it compacts, and a queued, active chat is how that
       // reads. It is not a reply being waited for: the card says what is happening, not a running turn.
-      if (activity?.state === "queued" && activity.active && !isRunningRef.current && !compactSendInFlightRef.current) {
+      if (
+        activity?.state === "queued" &&
+        activity.active &&
+        !isRunningRef.current &&
+        !isOwnCompactRun(compactSendInFlightRef.current, compactRunIdRef.current, activity.activeRunId ?? evt.runId)
+      ) {
         activeRunIdRef.current = null;
         queuedSendGraceUntilRef.current = 0;
         streamGenRef.current += 1;
@@ -6031,6 +6081,8 @@ export function useChatSync(
         ...(attachments?.length ? { attachments } : {}),
         ...(pending.uiResponse ? { uiResponse: pending.uiResponse } : {}),
       });
+      // The answer is back, so the run is known: from here the compaction is told by its run id, not by any run.
+      if (isCompactCommand) compactSendInFlightRef.current = false;
       if (!res.ok) {
         if (handleInlineUserTurnRejection(pending, res)) {
           return;
@@ -6050,6 +6102,7 @@ export function useChatSync(
         restoreUnpersistedSend(pending, "invalid response: no runId");
         return;
       }
+      if (isCompactCommand) compactRunIdRef.current = runId;
       compactOutcome = await new Promise<"final" | "error" | "timeout">((resolve) => {
         let settled = false;
         const settle = (outcome: "final" | "error" | "timeout") => {
@@ -6080,6 +6133,7 @@ export function useChatSync(
       const synced = syncTranscriptDelta("slash-command-complete");
       if (isCompactCommand) {
         compactSendInFlightRef.current = false;
+        compactRunIdRef.current = null;
         // The card hands over to its entries once they are read, so it is not let go before them: a compaction that
         // made none (a skip, a refusal) is what is left for the send to end.
         void Promise.resolve(synced).then(

@@ -5262,6 +5262,101 @@ describe("useChatSync", () => {
       }
     });
 
+    const queuedPush = (sessionKey: string, activeRunId: string) => ({
+      sessionKey,
+      phase: "accepted",
+      sessionActivity: {
+        sessionKey,
+        state: "queued",
+        active: true,
+        compacting: false,
+        awaitingUser: false,
+        activeRunId,
+        source: "queued",
+        updatedAt: Date.now(),
+      },
+    });
+
+    // The empty reply placeholder is no row (a merge skips an empty overlay), so the working state it stands for is read
+    // from the lines the sync logs when it makes or drops one.
+    const loggedStates = (log: { mock: { calls: unknown[][] } }) =>
+      log.mock.calls.filter(([channel]) => channel === "state").map(([, name]) => String(name));
+
+    it("the compaction this tab sent is told by its run: a message sent next gets its working state, the compaction's run does not", async () => {
+      vi.useFakeTimers();
+      const log = vi.spyOn(chatDebug, "log");
+      try {
+        const sessionKey = "agent:test:aa:live-run-id";
+        const { gateway, result } = await openChat(sessionKey);
+
+        let send: Promise<void> | undefined;
+        act(() => {
+          send = result.current.sendMessage("/compact");
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(50);
+        });
+
+        // The run the send's answer named: no running turn and no empty reply for it.
+        act(() => {
+          gateway.emit("sessions.changed", queuedPush(sessionKey, "run-compact"));
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(result.current.isRunning).toBe(false);
+        expect(loggedStates(log)).not.toContain("session-event-queued");
+
+        // Another run, the reply to the next message: a reply to wait for, with its running turn, as ever.
+        act(() => {
+          gateway.emit("sessions.changed", queuedPush(sessionKey, "run-real"));
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(result.current.isRunning).toBe(true);
+        expect(loggedStates(log)).toContain("session-event-queued");
+
+        act(() => {
+          gateway.emit("chat", { sessionKey, runId: "run-compact", state: "final" });
+        });
+        await act(async () => {
+          await send;
+        });
+      } finally {
+        log.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+
+    it("a tab that did not send the /compact drops the empty reply it made for the accepted push when the compaction's record begins", async () => {
+      vi.useFakeTimers();
+      const log = vi.spyOn(chatDebug, "log");
+      try {
+        const sessionKey = "agent:test:aa:live-second-tab";
+        const { gateway, result } = await openChat(sessionKey);
+
+        // Another tab sent it: this one knows only that the chat is queued and active, and makes a running turn.
+        act(() => {
+          gateway.emit("sessions.changed", queuedPush(sessionKey, "run-other-tab"));
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(result.current.isRunning).toBe(true);
+        expect(loggedStates(log)).toContain("session-event-queued");
+        expect(loggedStates(log)).not.toContain("compaction-placeholder-dropped");
+
+        // The runtime announces the compaction: the card says what is happening, and the empty reply goes.
+        await announce(gateway, sessionKey, "chat.compaction.start", { episodeId: "cmp-second-1", requestSource: "user" });
+        expect(result.current.isCompacting).toBe(true);
+        expect(loggedStates(log)).toContain("compaction-placeholder-dropped");
+      } finally {
+        log.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+
     const statusRow = (state: string, seq: number, operationId: string) => ({
       role: "system",
       content: `[system] Conversation compaction ${state}.`,
