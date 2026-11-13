@@ -145,6 +145,36 @@ describe("oc_sessions_delete Trash modes", () => {
     });
   });
 
+  it("removes an orphaned empty chat row with no session id, without a transcript delete", async () => {
+    const key = "agent:main:aa:new-chat";
+    gateway.request.mockImplementation(async (method: string) => {
+      if (method === "chat.abort") return { aborted: false };
+      if (method === "session_group.get") return { activeKey: key, members: [] };
+      if (method === "session_index.get") return { session: { sessionId: "", agentId: "main", title: "New chat" } };
+      if (method === "trash.move") {
+        return {
+          moved: false,
+          alreadyAbsent: true,
+          alreadyAbsentKeys: [key],
+          alreadyAbsentItems: [{ key, parentKey: null, parentRelation: null, sessionId: "", agentId: "main", generationIds: [] }],
+        };
+      }
+      if (method === "trash.cleanupAbsent") return { cleaned: true, sessionKeys: [key] };
+      throw new Error(`Unexpected RPC: ${method}`);
+    });
+
+    const result = await createSessionsDeleteTool().execute("trash", { key });
+
+    expect(result).toMatchObject({ status: "ok", mode: "trash", trashed: false, alreadyAbsent: true });
+    expect(gateway.request).not.toHaveBeenCalledWith("sessions.delete", expect.anything());
+    expect(gateway.request).toHaveBeenCalledWith("trash.cleanupAbsent", {
+      type: "chat",
+      key,
+      items: [expect.objectContaining({ key, sessionId: "" })],
+      verifiedSessionKeys: [key],
+    });
+  });
+
   it("requires an explicit permanent mode before purging files and indexes", async () => {
     gateway.request.mockImplementation(async (method: string) => {
       if (method === "chat.abort") return { aborted: false };

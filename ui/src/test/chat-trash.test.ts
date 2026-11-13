@@ -137,6 +137,34 @@ describe("chat trash lifecycle", () => {
     });
   });
 
+  it("removes an orphaned empty chat row with no session id, without a transcript delete", async () => {
+    const key = "agent:main:aa:new-chat";
+    const request = vi.fn()
+      .mockResolvedValueOnce({ ok: true, payload: { aborted: false } })
+      .mockResolvedValueOnce({ ok: true, payload: { activeKey: key, members: [] } })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          moved: false,
+          alreadyAbsent: true,
+          alreadyAbsentKeys: [key],
+          alreadyAbsentItems: [{ key, sessionId: "", parentKey: null, parentRelation: null, title: "New chat" }],
+          items: [],
+        },
+      })
+      .mockResolvedValueOnce({ ok: true, payload: { cleaned: true, sessionKeys: [key] } });
+
+    await moveChatToTrash(gatewayWith(request), key);
+
+    expect(request.mock.calls.map(([method]) => method)).not.toContain("sessions.delete");
+    expect(request).toHaveBeenLastCalledWith("trash.cleanupAbsent", {
+      type: "chat",
+      key,
+      items: [expect.objectContaining({ key, sessionId: "" })],
+      verifiedSessionKeys: [key],
+    });
+  });
+
   it("restores a chat from trash", async () => {
     const request = vi.fn()
       .mockResolvedValueOnce({ ok: true, payload: { aborted: false } })

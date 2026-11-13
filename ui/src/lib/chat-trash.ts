@@ -321,6 +321,13 @@ async function syncChatTrashTree(
     });
     const verifiedSessionKeys: string[] = [];
     for (const item of [...tree.items].reverse()) {
+      if (item.sessionId === "") {
+        // A chat created and never run: the runtime proved it unbound, so no
+        // transcript exists to purge. trash.cleanupAbsent re-checks that and
+        // removes the catalogue row.
+        verifiedSessionKeys.push(item.key);
+        continue;
+      }
       if (!item.sessionId) {
         throw new Error(`The runtime identity for "${item.title?.trim() || item.key}" is missing, so stale chat cleanup could not be verified.`);
       }
