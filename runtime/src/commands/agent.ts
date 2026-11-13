@@ -1514,6 +1514,7 @@ async function agentCommandInternalAdmitted(
               sessionKey,
               agentId: acpAgent,
               teamChat: opts.teamChat,
+              origin: opts.inputProvenance?.origin,
             });
           } catch (relayError) {
             // The sender loses the reply, never the turn.

@@ -627,6 +627,7 @@ describe("agentCommand ACP runtime routing", () => {
             sessionKey: "agent:codex:acp:test",
             runId: "acp-team-run",
             teamChat: teamChat("agent:main:main"),
+            inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "contact" },
           },
           runtime,
         );
@@ -638,6 +639,7 @@ describe("agentCommand ACP runtime routing", () => {
           harnessAgentId: "codex",
           runId: "acp-team-run",
           text: "Rebased and pushed.",
+          origin: "contact",
         });
       });
     });

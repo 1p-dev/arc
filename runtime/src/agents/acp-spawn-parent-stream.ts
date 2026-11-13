@@ -101,9 +101,11 @@ export function startAcpSpawnParentStreamRelay(params: {
   /** Set when the run answers a teammate's team-chat message to a harness
    * session (acp-teammate-reply.ts) rather than a spawn's task: the harness's
    * answer is then handed to this, which sends it as a team-chat message, and
-   * the relay writes no completion entry of its own for it. A failure, and a
-   * turn that wrote no answer, still reach the parent as entries. */
-  deliverReply?: (text: string) => Promise<unknown>;
+   * the relay writes no completion entry of its own for it. It resolves to
+   * the entry to write when the answer was not delivered, else nothing. A
+   * failure, and a turn that wrote no answer, still reach the parent as
+   * entries. */
+  deliverReply?: (text: string) => Promise<string | undefined>;
   deps?: {
     deliverSystemSessionInput?: typeof deliverSystemSessionInput;
   };
@@ -418,9 +420,16 @@ export function startAcpSpawnParentStreamRelay(params: {
       const truncatedNote = finalTextTruncated ? "\n\n…(final message truncated)" : "";
       if (params.deliverReply && answer) {
         logEvent("team_chat_reply", { chars: answer.length });
-        void params.deliverReply(`${answer}${truncatedNote}`).catch((error) => {
-          logEvent("team_chat_reply_error", { error: error instanceof Error ? error.message : String(error) });
-        });
+        void params
+          .deliverReply(`${answer}${truncatedNote}`)
+          .then((notice) => {
+            if (notice) {
+              emit(notice, `${contextPrefix}:done`, "complete");
+            }
+          })
+          .catch((error) => {
+            logEvent("team_chat_reply_error", { error: error instanceof Error ? error.message : String(error) });
+          });
         dispose();
         return;
       }

@@ -104,6 +104,26 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
+  it("writes the entry the reply hook asks for when the answer was not delivered", async () => {
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "team-run-4",
+      parentSessionKey: "agent:main:main",
+      childSessionKey: "agent:claude:acp:child-1",
+      agentId: "claude",
+      emitStartNotice: false,
+      streamProgress: false,
+      deliverReply: async () => "The answer could not be delivered.",
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+    });
+
+    emitAgentEvent({ runId: "team-run-4", stream: "assistant", data: { delta: "Done." } });
+    emitAgentEvent({ runId: "team-run-4", stream: "lifecycle", data: { phase: "end" } });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(collectedTexts()).toEqual(["The answer could not be delivered."]);
+    relay.dispose();
+  });
+
   it("keeps a failed turn and a turn with no answer as entries when it answers a teammate", () => {
     const deliverReply = vi.fn(async (_text: string) => undefined);
     const start = (runId: string) =>
