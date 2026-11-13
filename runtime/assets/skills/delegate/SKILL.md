@@ -92,5 +92,5 @@ At the limit the send is refused and nothing is delivered. Stop there: write dow
 
 ## Keep it shallow, and who it is not for
 
-- A helper can be a specialist, but resist deep trees: when work needs planning, sequencing or several coordinated agents, it is a JOB, so route via `work-router`.
+- A helper can be a specialist, but resist deep trees: when work needs planning, sequencing or several coordinated agents, route via `work-router`, which decides between leading them from this chat and a job.
 - **Job workers:** inside a job the coordinator owns orchestration. Surface extra slices or parallel helpers through a task update or completion summary. `job-coordinator` and `job-worker` own the exceptional nested-job rule.

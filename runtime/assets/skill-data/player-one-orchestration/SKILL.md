@@ -32,7 +32,7 @@ Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks a
 
 ## How a job runs
 
-1. **Create.** The originating agent follows `work-router` and calls `job_create` with a `title`, the outcome brief in `description`, and `members: []`. The brief carries relevant context, deliverables, acceptance criteria and genuine constraints, including execution constraints the operator explicitly requested. `description` is what the coordinator is handed as its instruction; `shortDescription` is only a list label, and there is no `instruction` parameter. Within those constraints and any specialist workflow contract, the coordinator owns task breakdown, agent selection, sequencing, tools, synthesis and verification. The tool creates the initial Run, sends the brief and starts its coordinator atomically. The job is created in the current chat's project and there is no parameter to place it elsewhere; to run one in another project, move the chat with `project_current` first.
+1. **Create.** The originating agent follows `work-router`, then `job-create`, and calls `job_create` with a `title`, the outcome brief in `description`, and `members: []`. The brief carries relevant context, deliverables, acceptance criteria and genuine constraints, including execution constraints the operator explicitly requested. `description` is what the coordinator is handed as its instruction; `shortDescription` is only a list label, and there is no `instruction` parameter. Within those constraints and any specialist workflow contract, the coordinator owns task breakdown, agent selection, sequencing, tools, synthesis and verification. The tool creates the initial Run, sends the brief and starts its coordinator atomically. The job is created in the current chat's project and there is no parameter to place it elsewhere; to run one in another project, move the chat with `project_current` first.
 2. **Plan.** The coordinator breaks the job into runs and tasks using rolling-wave planning — next phase in detail, later phases sketched.
 3. **Approve (optional).** Irreversible or sensitive phases can be gated with `task_approve_plan` / `task_reject_plan` so the operator has the final say.
 4. **Delegate.** The coordinator picks an agent based on their **strengths** text (positive matching only; no anti-patterns), then calls `task_spawn_worker` so claim + spawn are recorded atomically.
@@ -63,6 +63,18 @@ Use a quick chat handoff or a Flowdown flow when the work is smaller or more rep
 | A one-off piece of coordinated multi-agent work with planning and approval gates | **Job** |
 | A short linear sequence you can do once in chat | Inline work in the current session |
 | A small hand-off from one agent to another | `teammate(action: "start", title)` — no job overhead |
+
+How the two differ:
+
+| | Job | Flow |
+|---|---|---|
+| **Structure** | Flexible plan, coordinator adapts on the fly | Readable source compiled into an accepted executable artifact |
+| **Repeatability** | One-off or infrequent | Designed to run many times |
+| **Control** | Coordinator owns the plan and adapts | Runtime starts the accepted artifact; the artifact follows the compiled process and calls agents only where needed |
+| **Audit** | Activity log per task | Run log, runtime events, saved result, and build/source traceability |
+| **Error handling** | Coordinator retries or escalates | Source-defined error, timeout, healing, and approval policy compiled into the artifact |
+| **Human interaction** | Messages to operator inbox | `ASK OPERATOR`, operator notifications, and provider activation approval |
+| **Cost model** | Coordinator session + worker sessions | Compile cost once per build, then artifact runtime work plus any explicit agent calls |
 
 Jobs and flows compose: a flow can call `**RUN JOB:**` to hand off a chunk to a coordinator-run job, then continue.
 
@@ -118,4 +130,4 @@ Here, **trusted caller** means main, coordinator or an ordinary worker. Support,
 - `player-one-agents` — who is on the team and how to forge a new agent
 - `player-one-workspaces` — workspaces the job team works inside
 - `player-one-flows` — Flowdown; how flows and jobs interoperate
-- `work-router` — the detailed classifier an originating agent uses before creating a job
+- `work-router` — the classifier an originating agent uses before creating a job, and its child `job-create` — how it creates one
