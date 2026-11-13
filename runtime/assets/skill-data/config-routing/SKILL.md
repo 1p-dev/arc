@@ -505,6 +505,22 @@ and explicitly confirmed the per-token cost.** The routing tool attaches a
 BILLING WARNING to any write that breaks subscription coverage -- relay it
 verbatim and treat it as a stop unless confirmation already happened.
 
+**What the runtime does about it (routable accounts, chat).** An account is
+routable or not. Player One picks only routable accounts by itself, and fails
+over only to routable ones: an API key beside a subscription on the same
+provider is not routable, and neither is a key while a subscription of another
+provider serves chat, unless a chain the operator wrote names its provider. So a
+subscription at its limit ends the turn with a card that names the key that
+could answer; it never spends the key on its own. Nothing here is a reason to
+route around that: a not-routable key still serves when chosen on purpose (a
+`/model provider/model@profile` pin, the first model of a chain). An instance
+with only API keys is unchanged. `models` marks such a provider's models
+`not-routable`; `routing` simulate lists what it passed over in `passedOver`,
+with the reason; the `providers` tool shows each account's `routable` verdict
+and `place`, and `set_place` makes one routable. Making a key routable spends per
+token whenever a subscription is at its limit, so do it only when the operator
+asked.
+
 ## Translating operator goals into routes (recipes)
 
 Operators state goals, not predicates. Work from FIRST PRINCIPLES each time:
