@@ -622,8 +622,10 @@ describe("a backlog of steps", () => {
   it("divides the hold by the steps waiting, down to the floor", () => {
     const entry = note("n", "Comparing every flight and hotel for the whole of October, then pricing them");
     expect(progressHoldFor(entry, 0)).toBe(PROGRESS_HOLD_LONG_MS);
-    expect(progressHoldFor(entry, 1)).toBe(PROGRESS_HOLD_LONG_MS / 2);
-    expect(progressHoldFor(entry, 2)).toBe(PROGRESS_HOLD_LONG_MS / 3);
+    // One waiting is just the next in line: the hold stays whole.
+    expect(progressHoldFor(entry, 1)).toBe(PROGRESS_HOLD_LONG_MS);
+    expect(progressHoldFor(entry, 2)).toBe(PROGRESS_HOLD_LONG_MS / 2);
+    expect(progressHoldFor(entry, 3)).toBe(PROGRESS_HOLD_LONG_MS / 3);
     // Never below the floor, however long the queue.
     expect(progressHoldFor(tool("a", "A"), 50)).toBe(PROGRESS_HOLD_MIN_MS);
     expect(progressHoldFor(tool("a", "A"), PROGRESS_QUEUE_LIMIT)).toBe(PROGRESS_HOLD_MIN_MS);
@@ -634,11 +636,11 @@ describe("a backlog of steps", () => {
     const controller = new ProgressLineController(stage);
     controller.offer([tool("a", "Reading file · a.md")]);
     await land();
-    // Two steps queue behind the one on show: the hold is a third of 2.5 s.
-    const third = Math.round(PROGRESS_HOLD_SHORT_MS / 3);
+    // Two steps queue behind the one on show: the hold is half of 2.5 s.
+    const half = PROGRESS_HOLD_SHORT_MS / 2;
     controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B"), tool("c", "C")]);
     act(() => {
-      vi.advanceTimersByTime(third - 1);
+      vi.advanceTimersByTime(half - 1);
     });
     expect(log.slice(3)).toEqual([]);
     act(() => {
@@ -647,20 +649,24 @@ describe("a backlog of steps", () => {
     expect(log.slice(3)).toEqual(["exit"]);
   });
 
-  it("holds the full time again once the queue has drained", async () => {
+  it("holds the whole time again once the queue is down to one", async () => {
     const { stage, log, land } = recordingStage();
     const controller = new ProgressLineController(stage);
     controller.offer([tool("a", "Reading file · a.md")]);
     await land();
     controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B")]);
-    // One waiting: half the hold.
+    // One waiting: the hold is whole.
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2);
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS - 1);
+    });
+    expect(log.slice(3)).toEqual([]);
+    act(() => {
+      vi.advanceTimersByTime(1);
     });
     expect(log.slice(3)).toEqual(["exit"]);
     await land();
     await land();
-    // B is on show with nothing behind it: the full hold.
+    // B is on show with one behind it: the full hold.
     controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B", "done"), tool("c", "C")]);
     act(() => {
       vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS - 1);
@@ -704,7 +710,7 @@ describe("skipping a deep backlog", () => {
     await land();
     const ids = ["b", "c", "d", "e", "f", "g", "h"];
     controller.offer([tool("a", "A", "done"), ...ids.map((id) => tool(id, id.toUpperCase()))]);
-    // B, C and D are skipped at once; four remain, so A leaves at the floor.
+    // B, C and D are skipped at once; four remain, so A leaves after a quarter of its hold.
     const shownOrder: string[] = [];
     for (let i = 0; i < 6; i += 1) {
       act(() => {
@@ -785,8 +791,8 @@ describe("a step stays on the line before Thinking", () => {
       await land();
     }
     expect(controller.shown?.id).toBe("c");
-    // Two waiting behind A (a third of the hold), one behind B (half): well under 2.5 s each.
-    expect(elapsed).toBeLessThan(PROGRESS_HOLD_SHORT_MS * 2);
+    // Two waiting behind A (half the hold), one behind B (whole, but the last): under 2.5 s each.
+    expect(elapsed).toBeLessThanOrEqual(PROGRESS_HOLD_SHORT_MS * 2);
   });
 
   it("says Thinking after a quiet gap, and a new step leaves it after its short hold", async () => {

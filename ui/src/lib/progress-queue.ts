@@ -26,18 +26,17 @@ export const PROGRESS_LONG_LABEL_CHARS = 60;
  */
 export const PROGRESS_FILLER_HOLD_MS = 500;
 /**
- * Queues shorten the hold so the line keeps up with the newest work: with
- * `n` steps waiting, a step holds its full time divided by `n + 1` (one
- * waiting halves it, three quarter it), and never less than this floor, so
- * even a fast burst stays readable.
+ * A queue shortens the hold so the line keeps up with the newest work. One
+ * step waiting is just the next in line and the hold stays whole; with `n`
+ * waiting (two or more) a step holds its full time divided by `n`, and never
+ * less than this floor, so even a fast burst stays readable.
  */
 export const PROGRESS_HOLD_MIN_MS = 500;
 /**
  * The most steps the line will ever have waiting. A deeper queue loses its
  * oldest steps at once: they are never shown on the line (the log still has
  * them), so the line jumps to the newest work and never trails far behind.
- * At this length the divided hold has already reached its floor, so skipping
- * only starts when shortening alone cannot catch up.
+ * Shortening alone is not enough by then, so skipping takes over.
  */
 export const PROGRESS_QUEUE_LIMIT = 4;
 /**
@@ -115,13 +114,13 @@ export function countQueued(
 /**
  * How long the entry on show must stay before the next may replace it: a
  * filler tail the short filler time; a real step its full time, divided by
- * one more than the steps waiting behind it, down to the floor.
+ * the steps waiting behind it (once there are two), down to the floor.
  */
 export function progressHoldFor(entry: ProgressEntry | null, queued = 0): number {
   if (!entry) return 0;
   if (entry.transient) return PROGRESS_FILLER_HOLD_MS;
   const hold = progressHoldForLabel(entry.label);
-  return Math.max(PROGRESS_HOLD_MIN_MS, Math.round(hold / (1 + Math.max(0, queued))));
+  return Math.max(PROGRESS_HOLD_MIN_MS, Math.round(hold / Math.max(1, queued)));
 }
 
 function progressHoldForLabel(label: string): number {
