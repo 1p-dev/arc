@@ -5,7 +5,7 @@
  * browser/goal/loop.test.ts.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GoalDeps, GoalOutcome } from "../../browser/goal/loop.js";
+import type { GoalOutcome } from "../../browser/goal/loop.js";
 import { GoalBrowserError } from "../../browser/goal/refusal.js";
 import { __testing, executeGoalAct, isGoalRequest, readGoalRequest } from "./browser-tool.goal.js";
 import { createGoalBrowser, type GoalBrowser, toGoalError } from "./browser-tool.goal.browser.js";

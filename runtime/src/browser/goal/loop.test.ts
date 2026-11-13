@@ -117,7 +117,8 @@ function harness(opts: {
       calls.ask.push(request);
       if ("commit" in request.questions) {
         const p = opts.commit === undefined ? 0.02 : opts.commit;
-        return { answers: p === null ? {} : { commit: { type: "noul", noul: p } } };
+        const answers: Answers = p === null ? {} : { commit: { type: "noul", noul: p } };
+        return { answers };
       }
       const round = script.shift();
       if (!round) {

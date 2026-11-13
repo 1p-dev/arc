@@ -226,7 +226,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
         return finish({ stop: "done", detail: "the page looks like what doneWhen describes; check it against the snapshot" });
       }
       if (decision.cause === "needs") {
-        const empty = round.fields.filter((field) => /\(empty\)$/.test(field.label)).map(labelOf).slice(0, 5);
+        const empty = round.fields.filter((field) => field.label.endsWith("(empty)")).map(labelOf).slice(0, 5);
         return finish({
           stop: "needs",
           detail: `the page asks for something that was not given${empty.length ? `; empty fields: ${empty.join(", ")}` : ""}`,
@@ -295,8 +295,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     // A click. The runner-up stands in for an element already tried without effect.
     const before = fingerprint(page.url, page.snapshot);
     let ref = decision.ref;
-    presses.set(`${before}|${ref}`, (presses.get(`${before}|${ref}`) ?? 0) + 1);
-    if ((presses.get(`${before}|${ref}`) ?? 0) > 2 || avoid.has(`${before}|${ref}`)) {
+    if ((presses.get(`${before}|${ref}`) ?? 0) >= 2 || avoid.has(`${before}|${ref}`)) {
       const alternative = decision.runnerUp;
       if (!alternative || avoid.has(`${before}|${alternative.ref}`)) {
         return finish({ stop: "same-element", detail: labelFor(ref) });
@@ -349,6 +348,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     }
     out.actions += 1;
     staleInARow = 0;
+    presses.set(`${before}|${ref}`, (presses.get(`${before}|${ref}`) ?? 0) + 1);
     const clicked = labelFor(ref);
     try {
       await deps.settle();
