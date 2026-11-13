@@ -93,9 +93,8 @@ describe("isInternalPassthroughSessionKey", () => {
     for (const scope of ["openai", "auto-title", "test", "prepared-task", "summarise-file", "flow-runtime"]) {
       expect(isInternalPassthroughSessionKey(`agent:passthrough:${scope}:run-1`)).toBe(true);
     }
-    expect(isInternalPassthroughSessionKey("agent:passthrough:openai:9f2b6c1e-0000-4000-8000-000000000001:proxy:x")).toBe(
-      true,
-    );
+    const proxied = "agent:passthrough:openai:9f2b6c1e-0000-4000-8000-000000000001:proxy:x";
+    expect(isInternalPassthroughSessionKey(proxied)).toBe(true);
     expect(isInternalPassthroughSessionKey("agent:passthrough:blank-catalogue")).toBe(true);
   });
 

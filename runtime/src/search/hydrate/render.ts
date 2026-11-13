@@ -219,7 +219,9 @@ export function renderHydratedResult(result: HydratedResult, fenceToken?: string
   }
 
   if (result.pointers.length > 0) {
-    line("", "## Also found", ...pointerLines(result.pointers));
+    line("", "## Also found");
+    // Already one line each, and the shared fence has its own line breaks.
+    lines.push(...pointerLines(result.pointers));
   }
 
   for (const note of result.footer) {

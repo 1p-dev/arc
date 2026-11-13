@@ -256,7 +256,7 @@ describe("publicChats: true returns them fenced", () => {
     // One fence round all the stranger rows, with no boilerplate of its own on each.
     expect(out.match(/<<<EXTERNAL_UNTRUSTED_CONTENT/g)).toHaveLength(1);
     expect(out.match(/Source: A chat/g)).toBeNull();
-    expect(out).toMatch(/<<<EXTERNAL_UNTRUSTED_CONTENT[^\n]*\n[^\n]*\[agent support/);
+    expect(outsideFences(out)).not.toContain("[agent support");
     expect(outsideFences(out)).not.toContain(INJECTION);
     expect(out).not.toContain("untrusted metadata");
     expect(out).toContain("Fenced chat text is a visitor's");

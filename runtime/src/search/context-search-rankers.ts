@@ -737,15 +737,14 @@ export function formatRankedRow(row: RankedRow, kindWidth: number): string {
 /**
  * The rows as lines. A row with a stranger's words in its label goes inside
  * ONE fence for the whole list, after the other rows, instead of carrying a
- * fence and its boilerplate of its own; each is kept to one line so it cannot
- * start a row or a header of its own. The meaning of the fence is said once,
+ * fence and its boilerplate of its own. Every row is kept to one line, so
+ * none can start a row or a header of its own. The meaning of the fence is said once,
  * outside it (`UNTRUSTED_CHAT_NOTICE`).
  */
 export function rankedRowLines(rows: readonly RankedRow[], kindWidth: number): string[] {
-  const own = rows.filter((row) => !row.untrusted).map((row) => formatRankedRow(row, kindWidth));
-  const strangers = rows
-    .filter((row) => row.untrusted)
-    .map((row) => formatRankedRow(row, kindWidth).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " "));
+  const oneLine = (row: RankedRow) => formatRankedRow(row, kindWidth).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ");
+  const own = rows.filter((row) => !row.untrusted).map(oneLine);
+  const strangers = rows.filter((row) => row.untrusted).map(oneLine);
   return strangers.length > 0 ? [...own, fenceExternalLines(strangers)] : own;
 }
 
