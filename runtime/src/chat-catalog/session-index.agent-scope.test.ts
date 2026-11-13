@@ -71,10 +71,11 @@ describe("the agent scope of the Helpers view", () => {
   });
 
   it("searches, counts and marks read the same scope", () => {
-    expect(sessionIndexSearch("coding", { agentId: "main", kinds: ["helper"] }).map((row) => row.sessionKey).toSorted()).toEqual([
-      "agent:claude:acp:one",
-      "agent:main:subagent:two",
-    ]);
+    expect(
+      sessionIndexSearch("coding", { agentId: "main", kinds: ["helper"] })
+        .map((row) => row.sessionKey)
+        .toSorted(),
+    ).toEqual(["agent:claude:acp:one", "agent:main:subagent:two"]);
     expect(sessionIndexMarkAllRead({ agentId: "main", kinds: ["helper"], dryRun: true }).count).toBe(2);
     expect(sessionIndexMarkAllRead({ agentId: "coder", kinds: ["helper"], dryRun: true }).count).toBe(1);
   });

@@ -92,7 +92,11 @@ describe("startAcpSpawnParentStreamRelay", () => {
     });
 
     emitAgentEvent({ runId: "team-run-1", stream: "assistant", data: { delta: "The branch is rebased." } });
-    emitAgentEvent({ runId: "team-run-1", stream: "lifecycle", data: { phase: "end", startedAt: 1_000, endedAt: 2_000 } });
+    emitAgentEvent({
+      runId: "team-run-1",
+      stream: "lifecycle",
+      data: { phase: "end", startedAt: 1_000, endedAt: 2_000 },
+    });
 
     expect(collectedTexts()).toEqual(["claude's reply to your team chat message:\n\nThe branch is rebased."]);
     expect(deliverSystemSessionInputMock).toHaveBeenCalledWith(

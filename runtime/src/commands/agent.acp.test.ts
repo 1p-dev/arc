@@ -605,7 +605,8 @@ describe("agentCommand ACP runtime routing", () => {
     });
     const deliveries = () =>
       deliverSystemSessionInputMock.mock.calls.map(
-        (call) => call[0] as { sessionKey: string; input: { type: string; text: string; data?: { threadId?: string } } },
+        (call) =>
+          call[0] as { sessionKey: string; input: { type: string; text: string; data?: { threadId?: string } } },
       );
 
     it("gets the turn's final reply back in the sender's chat", async () => {
@@ -613,7 +614,12 @@ describe("agentCommand ACP runtime routing", () => {
         const runTurn = createRunTurnFromTextDeltas(["Rebased ", "and pushed."]);
         mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
         await agentCommand(
-          { message: "Rebase it", sessionKey: "agent:codex:acp:test", runId: "acp-team-run", teamChat: teamChat("agent:main:main") },
+          {
+            message: "Rebase it",
+            sessionKey: "agent:codex:acp:test",
+            runId: "acp-team-run",
+            teamChat: teamChat("agent:main:main"),
+          },
           runtime,
         );
         expect(deliveries()).toHaveLength(1);
@@ -638,7 +644,12 @@ describe("agentCommand ACP runtime routing", () => {
           }),
         });
         await agentCommand(
-          { message: "First", sessionKey: "agent:codex:acp:test", runId: "acp-team-run", teamChat: teamChat("agent:main:main") },
+          {
+            message: "First",
+            sessionKey: "agent:codex:acp:test",
+            runId: "acp-team-run",
+            teamChat: teamChat("agent:main:main"),
+          },
           runtime,
         );
         expect(deliveries()).toEqual([]);
@@ -655,7 +666,12 @@ describe("agentCommand ACP runtime routing", () => {
         });
         await expect(
           agentCommand(
-            { message: "First", sessionKey: "agent:codex:acp:test", runId: "acp-team-run", teamChat: teamChat("agent:main:main") },
+            {
+              message: "First",
+              sessionKey: "agent:codex:acp:test",
+              runId: "acp-team-run",
+              teamChat: teamChat("agent:main:main"),
+            },
             runtime,
           ),
         ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
@@ -668,7 +684,12 @@ describe("agentCommand ACP runtime routing", () => {
         // Aborted before its prompt was spawned: no events at all, so no done event either.
         mockAcpManager({ cancelled: true, runTurn: async () => {} });
         await agentCommand(
-          { message: "First", sessionKey: "agent:codex:acp:test", runId: "acp-team-run", teamChat: teamChat("agent:main:main") },
+          {
+            message: "First",
+            sessionKey: "agent:codex:acp:test",
+            runId: "acp-team-run",
+            teamChat: teamChat("agent:main:main"),
+          },
           runtime,
         );
         expect(deliveries()).toEqual([]);
@@ -684,7 +705,12 @@ describe("agentCommand ACP runtime routing", () => {
         });
         await expect(
           agentCommand(
-            { message: "Go", sessionKey: "agent:codex:acp:test", runId: "acp-team-run", teamChat: teamChat("agent:main:main") },
+            {
+              message: "Go",
+              sessionKey: "agent:codex:acp:test",
+              runId: "acp-team-run",
+              teamChat: teamChat("agent:main:main"),
+            },
             runtime,
           ),
         ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });

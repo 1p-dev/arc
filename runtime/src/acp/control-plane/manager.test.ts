@@ -1444,7 +1444,8 @@ describe("AcpSessionManager", () => {
       mode: "prompt",
       requestId: "run-1",
       onTurnStart: () => void hooks.push("start run-1"),
-      onTurnSettled: ({ failed, cancelled }) => void hooks.push(`settled run-1 failed=${failed} cancelled=${cancelled}`),
+      onTurnSettled: ({ failed, cancelled }) =>
+        void hooks.push(`settled run-1 failed=${failed} cancelled=${cancelled}`),
     });
     await vi.waitFor(() => expect(firstEntered).toBe(true));
     const second = manager.runTurn({
@@ -1454,7 +1455,8 @@ describe("AcpSessionManager", () => {
       mode: "prompt",
       requestId: "run-2",
       onTurnStart: () => void hooks.push("start run-2"),
-      onTurnSettled: ({ failed, cancelled }) => void hooks.push(`settled run-2 failed=${failed} cancelled=${cancelled}`),
+      onTurnSettled: ({ failed, cancelled }) =>
+        void hooks.push(`settled run-2 failed=${failed} cancelled=${cancelled}`),
     });
     await Promise.all([first, second]);
 

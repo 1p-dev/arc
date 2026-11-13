@@ -91,7 +91,7 @@ export function createSessionsListTool(opts?: {
       "an offset that applies after the cursor. The result also includes `total` " +
       "(matching sessions) and `count` (sessions in this page). " +
       "`messageLimit` attaches the last N messages per session. A coding-harness chat (Claude Code, " +
-      "Codex) is listed under the harness's own agent id, `agentId: \"claude\"` or `\"codex\"`, with " +
+      'Codex) is listed under the harness\'s own agent id, `agentId: "claude"` or `"codex"`, with ' +
       "a key like `agent:claude:acp:<uuid>`; `sessions_history` reads its transcript, steps included.",
     parameters: SessionsListToolSchema,
     execute: async (_toolCallId, args) => {
