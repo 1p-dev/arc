@@ -967,6 +967,7 @@ export class AcpSessionManager {
         // A turn told to stop that does not end within the grace is let go.
         const stopped = { letGo: false, done: false };
         let letGoTimer: ReturnType<typeof setTimeout> | undefined;
+        const stopSignal = internalAbortController.signal;
         let armLetGo: (() => void) | undefined;
         const stoppedTurnLetGo = new Promise<void>((resolve) => {
           const arm = () => {
@@ -979,10 +980,10 @@ export class AcpSessionManager {
             }, ACP_STOPPED_TURN_GRACE_MS);
           };
           armLetGo = arm;
-          if (internalAbortController.signal.aborted) {
+          if (stopSignal.aborted) {
             arm();
           } else {
-            internalAbortController.signal.addEventListener("abort", arm, { once: true });
+            stopSignal.addEventListener("abort", arm, { once: true });
           }
         });
         try {
@@ -1008,7 +1009,7 @@ export class AcpSessionManager {
           stopped.done = true;
           clearTimeout(letGoTimer);
           if (armLetGo) {
-            internalAbortController.signal.removeEventListener("abort", armLetGo);
+            stopSignal.removeEventListener("abort", armLetGo);
           }
         }
         if (stopped.letGo) {

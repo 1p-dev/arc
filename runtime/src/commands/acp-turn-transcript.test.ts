@@ -200,7 +200,10 @@ describe("an ACP harness turn in its transcript", () => {
 
   it("says whether the turn left anything to read, so a blank turn is not passed off as a reply", () => {
     const blank = harnessTurn();
-    blank.feed({ type: "status", text: "usage updated: 1/2", tag: "usage_update" }, { type: "done", stopReason: "end_turn" });
+    blank.feed(
+      { type: "status", text: "usage updated: 1/2", tag: "usage_update" },
+      { type: "done", stopReason: "end_turn" },
+    );
     blank.turn.finish();
     expect(blank.turn.hasOutput()).toBe(false);
 
