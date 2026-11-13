@@ -1,6 +1,6 @@
 import { readCompactingEpisodeId } from "../../../gateway/session-activity.js";
 import { generateSecureToken } from "../../../infra/secure-random.js";
-import { compactionBroadcastKey } from "../../compaction-activity.js";
+import { compactionBroadcastKey, readAnnouncedCompactionEpisodeId } from "../../compaction-activity.js";
 import { recordCompactionEdge } from "../../compaction-service.js";
 import { emitCompactionActivity } from "../../compaction-status.js";
 
@@ -50,9 +50,16 @@ export function readCompactionCallSignalEpisodeId(params: { sessionKey?: string;
  */
 export function openCompactionCallSignal(params: { sessionKey?: string; runId: string }): void {
   const key = params.sessionKey?.trim();
-  if (key && readCompactingEpisodeId(key) !== undefined) {
-    // Named for the chat: a run that only compacts has no run context of its own to lend the frame one.
-    emitCompactionActivity({ runId: params.runId, phase: "start", sessionKey: compactionBroadcastKey(key) });
+  const latched = key ? readCompactingEpisodeId(key) : undefined;
+  if (key && latched !== undefined) {
+    // Named for the chat: a run that only compacts has no run context of its
+    // own to lend the frame one. And by its episode, as the chat's start names it.
+    emitCompactionActivity({
+      runId: params.runId,
+      phase: "start",
+      sessionKey: compactionBroadcastKey(key),
+      episodeId: readAnnouncedCompactionEpisodeId(key) ?? latched,
+    });
     return;
   }
   recordCompactionEdge({

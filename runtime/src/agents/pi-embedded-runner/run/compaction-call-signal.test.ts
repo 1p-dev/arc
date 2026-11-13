@@ -4,15 +4,14 @@ import {
   readCompactingEpisodeId,
   resetCompactingSessionsForTest,
 } from "../../../gateway/session-activity.js";
+import { openCompactionActivity, resetCompactionActivityForTest } from "../../compaction-activity.js";
 import { recordCompactionEdge } from "../../compaction-service.js";
 
-const emitted = vi.hoisted(
-  () => [] as Array<{ runId: string; phase: string; completed?: boolean; sessionKey?: string }>,
-);
+type Frame = { runId: string; phase: string; completed?: boolean; sessionKey?: string; episodeId?: string };
+const emitted = vi.hoisted(() => [] as Frame[]);
 vi.mock("../../compaction-status.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../compaction-status.js")>()),
-  emitCompactionActivity: (signal: { runId: string; phase: string; completed?: boolean; sessionKey?: string }) =>
-    emitted.push(signal),
+  emitCompactionActivity: (signal: Frame) => emitted.push(signal),
 }));
 
 const { closeCompactionCallSignalIfOpen, openCompactionCallSignal, readCompactionCallSignalEpisodeId } =
@@ -22,6 +21,7 @@ const SESSION = "agent:main:chat:signal";
 
 afterEach(() => {
   resetCompactingSessionsForTest();
+  resetCompactionActivityForTest();
   emitted.length = 0;
 });
 
@@ -35,9 +35,10 @@ describe("the attempt's compaction call signal", () => {
     expect(closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-1", aborted: false })).toBe(true);
     expect(closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-1", aborted: false })).toBe(false);
     expect(readCompactingEpisodeId(SESSION)).toBeUndefined();
+    // Each frame names the episode, as the chat's start does.
     expect(emitted).toEqual([
-      { runId: "run-1", phase: "start", sessionKey: SESSION },
-      { runId: "run-1", phase: "end", completed: false, sessionKey: SESSION },
+      { runId: "run-1", phase: "start", sessionKey: SESSION, episodeId },
+      { runId: "run-1", phase: "end", completed: false, sessionKey: SESSION, episodeId },
     ]);
   });
 
@@ -75,7 +76,7 @@ describe("the attempt's compaction call signal", () => {
 
     expect(closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-1", aborted: false })).toBe(false);
     expect(emitted.filter((signal) => signal.phase === "end")).toEqual([
-      { runId: "run-1", phase: "end", completed: true, sessionKey: SESSION },
+      { runId: "run-1", phase: "end", completed: true, sessionKey: SESSION, episodeId },
     ]);
   });
 
@@ -87,6 +88,17 @@ describe("the attempt's compaction call signal", () => {
     expect(readCompactingEpisodeId(SESSION)).toBe("episode-requested");
     expect(readCompactionCallSignalEpisodeId({ sessionKey: SESSION, runId: "run-1" })).toBeUndefined();
     expect(closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-1", aborted: true })).toBe(false);
-    expect(emitted).toEqual([{ runId: "run-1", phase: "start", sessionKey: SESSION }]);
+    expect(emitted).toEqual([{ runId: "run-1", phase: "start", sessionKey: SESSION, episodeId: "episode-requested" }]);
+  });
+
+  it("names a request's episode on the frame as the chat's start named it", () => {
+    // A request latched the episode and announced it, as latchCompactionRequest does.
+    markSessionCompacting(SESSION, true, Date.now(), "episode-requested");
+    openCompactionActivity({ sessionKey: SESSION, episodeId: "episode-requested", heldByRequest: true });
+    openCompactionCallSignal({ sessionKey: SESSION, runId: "compact-episode-requested" });
+
+    expect(emitted).toEqual([
+      { runId: "compact-episode-requested", phase: "start", sessionKey: SESSION, episodeId: "episode-requested" },
+    ]);
   });
 });

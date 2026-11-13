@@ -35,6 +35,12 @@ export function emitCompactionActivity(params: {
    * frame that names no session.
    */
   sessionKey?: string;
+  /**
+   * The episode, as `chat.compaction.start` names it: a tab that hears this
+   * frame before that event names its card by it, and keeps the card when the
+   * event arrives.
+   */
+  episodeId?: string;
 }): void {
   emitAgentEvent({
     runId: params.runId,
@@ -43,6 +49,7 @@ export function emitCompactionActivity(params: {
     data: {
       phase: params.phase,
       ...(params.phase === "end" ? { completed: params.completed === true } : {}),
+      ...(params.episodeId ? { episodeId: params.episodeId } : {}),
     },
   });
 }

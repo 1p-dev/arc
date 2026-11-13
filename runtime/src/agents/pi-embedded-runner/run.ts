@@ -1872,7 +1872,12 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   if (!compactOnly.compacted) {
                     // The call's live signal opened under the service's latch,
                     // which no compaction edge closes when nothing was stored.
-                    emitCompactionActivity({ runId: params.runId, phase: "end", completed: false });
+                    emitCompactionActivity({
+                      runId: params.runId,
+                      phase: "end",
+                      completed: false,
+                      episodeId: params.compactOnly.operationId,
+                    });
                   }
                   log.info(
                     `evt=compact_only_end compacted=${compactOnly.compacted}` +

@@ -183,6 +183,15 @@ export function closeCompactionActivity(params: {
   }
 }
 
+/**
+ * The id of the episode announced for the session's chat while it is open:
+ * the id its `chat.compaction.start` named, which the chat names its card by.
+ */
+export function readAnnouncedCompactionEpisodeId(sessionKey: string | undefined): string | undefined {
+  const key = sessionKey?.trim();
+  return key ? announced().get(compactionBroadcastKey(key))?.episodeId : undefined;
+}
+
 export function resetCompactionActivityForTest(): void {
   announced().clear();
 }

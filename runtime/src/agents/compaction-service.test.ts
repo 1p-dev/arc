@@ -5,6 +5,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isSessionCompacting, resetCompactingSessionsForTest } from "../gateway/session-activity.js";
 import { onAgentEvent, resetAgentEventsForTest, type AgentEventPayload } from "../infra/agent-events.js";
+import { resetCompactionActivityForTest } from "./compaction-activity.js";
 import {
   applyCompactionReconciliation,
   COMPACTION_INTERRUPTED_BY_RESTART,
@@ -98,6 +99,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetCompactingSessionsForTest();
+  resetCompactionActivityForTest();
   resetAgentEventsForTest();
   fs.rmSync(fixtureRoot, { recursive: true, force: true });
 });
@@ -374,6 +376,57 @@ describe("a compaction's live frame names its chat", () => {
     }
     // A chat's tab drops a frame whose key is not its own (ui useChatSync).
     expect(keys).toEqual([SESSION_KEY, SESSION_KEY]);
+  });
+
+  /** The episode ids the live frames named, in order. */
+  function framedEpisodes(record: () => void): Array<{ phase: unknown; episodeId: unknown }> {
+    const seen: Array<{ phase: unknown; episodeId: unknown }> = [];
+    const stop = onAgentEvent((event: AgentEventPayload) => {
+      if (event.stream === "compaction") {
+        const data = event.data as { phase?: unknown; episodeId?: unknown };
+        seen.push({ phase: data.phase, episodeId: data.episodeId });
+      }
+    });
+    try {
+      record();
+    } finally {
+      stop();
+    }
+    return seen;
+  }
+
+  it("names the episode on its start and its end, so a tab that hears the frame first names the start's card", () => {
+    const seen = framedEpisodes(() => {
+      for (const state of ["running", "completed"] as const) {
+        recordCompactionEdge({ sessionKey: SESSION_KEY, signalRunId: "run-1", operationId: "cmp-framed", state });
+      }
+    });
+
+    expect(seen).toEqual([
+      { phase: "start", episodeId: "cmp-framed" },
+      { phase: "end", episodeId: "cmp-framed" },
+    ]);
+  });
+
+  it("names a request's episode as its start did, whatever id an edge under it carries", () => {
+    let episodeId = "";
+    const seen = framedEpisodes(() => {
+      const record = latchCompactionRequest({ sessionKey: SESSION_KEY, origin: { requestSource: "user" } });
+      episodeId = record.episodeId;
+      try {
+        for (const state of ["running", "completed"] as const) {
+          recordCompactionEdge({ sessionKey: SESSION_KEY, signalRunId: "run-2", operationId: "run-2:own", state });
+        }
+      } finally {
+        releaseCompactionRequest(SESSION_KEY, record.episodeId, { completed: true });
+      }
+    });
+
+    expect(episodeId).not.toBe("");
+    expect(seen).toEqual([
+      { phase: "start", episodeId },
+      { phase: "end", episodeId },
+    ]);
   });
 });
 

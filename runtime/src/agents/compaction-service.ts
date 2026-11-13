@@ -10,6 +10,7 @@ import {
   compactionBroadcastKey,
   compactionEdgeOutcome,
   openCompactionActivity,
+  readAnnouncedCompactionEpisodeId,
 } from "./compaction-activity.js";
 import {
   appendCompactionStatusToLiveSession,
@@ -223,6 +224,9 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
             ...(params.writer.sessionKey ? { sessionKey: params.writer.sessionKey } : {}),
           });
   }
+  // The episode the chat's card is named by, read before a terminal edge
+  // closes it, for the live frame below.
+  const announcedBefore = readAnnouncedCompactionEpisodeId(params.sessionKey);
   // The request path latched at `requested`; `running` re-marks the same
   // episode (the clock and the id survive), and every terminal edge clears.
   if (params.state === "running") {
@@ -257,12 +261,18 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
   if (params.signalRunId && params.state !== "requested") {
     // Named for the chat, so its tab hears the frame whatever run carries it.
     const signalSessionKey = params.sessionKey?.trim() ? compactionBroadcastKey(params.sessionKey.trim()) : undefined;
+    // Named as the chat's start names it, so a tab that hears the frame first
+    // names the same card: the episode announced for the chat, else this edge's.
+    const episodeId =
+      (params.state === "running" ? readAnnouncedCompactionEpisodeId(params.sessionKey) : announcedBefore) ??
+      params.operationId;
     emitCompactionActivity({
       runId: params.signalRunId,
       ...(params.state === "running"
         ? { phase: "start" as const }
         : { phase: "end" as const, completed: params.state === "completed" }),
       ...(signalSessionKey ? { sessionKey: signalSessionKey } : {}),
+      episodeId,
     });
   }
   return result;
