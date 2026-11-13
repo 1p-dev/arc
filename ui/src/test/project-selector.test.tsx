@@ -1255,6 +1255,11 @@ describe("ProjectSelector's project tree", () => {
     // A search starts on All projects, as it always has.
     await waitFor(() => expect(allProjects).toHaveAttribute("data-selected", "true"));
 
+    // An input method choosing characters keeps its arrow keys: nothing moves.
+    fireEvent.keyDown(search, { key: "ArrowDown", isComposing: true });
+    fireEvent.keyDown(search, { key: "ArrowDown", keyCode: 229 });
+    expect(allProjects).toHaveAttribute("data-selected", "true");
+
     fireEvent.keyDown(search, { key: "ArrowDown" });
     expect(acmeTwo).toHaveAttribute("data-selected", "true");
     expect(screen.getByRole("option", { name: "Northwind Holding" })).not.toHaveAttribute("data-selected", "true");

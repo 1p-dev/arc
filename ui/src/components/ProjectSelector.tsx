@@ -289,6 +289,8 @@ export function ProjectSelector({
   // match, not on its top-level ancestor as cmdk's own step did.
   const stepThroughMatches = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!query.trim() || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    // An input method choosing characters owns the arrow keys, as cmdk leaves them to it.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (step === 0) return;
     event.preventDefault();
