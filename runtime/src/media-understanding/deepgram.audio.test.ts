@@ -99,7 +99,14 @@ describe("transcribeDeepgramAudio", () => {
       results: { channels: [{ alternatives: [{ transcript: "ok" }] }] },
     });
     const call = (baseUrl?: string) =>
-      transcribeDeepgramAudio({ buffer: Buffer.from("a"), fileName: "a.wav", apiKey: "k", timeoutMs: 1000, baseUrl, fetchFn });
+      transcribeDeepgramAudio({
+        buffer: Buffer.from("a"),
+        fileName: "a.wav",
+        apiKey: "k",
+        timeoutMs: 1000,
+        baseUrl,
+        fetchFn,
+      });
     await call();
     await call("https://api.deepgram.com/v1/");
     await call("https://api.eu.deepgram.com/v1");
