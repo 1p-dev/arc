@@ -1,4 +1,5 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
+import { withTimeout } from "../../../infra/timeout.js";
 import {
   createEmbeddedRunSourceId,
   type EmbeddedPiQueueHandle,
@@ -163,4 +164,29 @@ export function stopEmbeddedRun(params: {
   params.beforeSessionAbort?.();
   void params.session.abort();
   return heldQueuedMessages;
+}
+
+/** How long a run stopped before its prompt waits for pi to finish that prompt. */
+const STOPPED_PROMPT_SETTLE_MS = 5_000;
+
+/**
+ * Wait for pi's prompt in a run that was stopped before the prompt began, so
+ * the caller's words are in the transcript before the attempt tears down.
+ *
+ * A voice turn whose caller left while it waited in the session lane starts
+ * with its abort already fired: the attempt stops the run, then prompts. pi
+ * appends the user message a few async steps into `prompt()`, and the
+ * attempt's `abortable` rejects at once on a fired signal, so the teardown
+ * could dispose the session first and whether the words landed was a race.
+ * Behind the stream guard (`run-abort-stream-guard.ts`) the prompt's model
+ * call is answered as aborted, so waiting for it reaches no provider and runs
+ * no tool; it ends with the words and an empty aborted reply. The wait is
+ * bounded and never throws, and the attempt then treats the stop as before.
+ */
+export async function settleStoppedRunPrompt(prompting: Promise<unknown>): Promise<void> {
+  try {
+    await withTimeout(() => prompting, { timeoutMs: STOPPED_PROMPT_SETTLE_MS, label: "stopped run prompt" });
+  } catch {
+    // A prompt that failed or outlived the bound leaves the stop as it was.
+  }
 }

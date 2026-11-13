@@ -311,6 +311,7 @@ import {
   createEmbeddedRunQueueHandle,
   isAgentSessionStreaming,
   resolveRunSteeringClosure,
+  settleStoppedRunPrompt,
   stopEmbeddedRun,
 } from "./queue-handle.js";
 import { guardStreamAfterRefusalForSize } from "./refusal-for-size-stream-guard.js";
@@ -4436,12 +4437,17 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 }),
               );
             } else {
-              await abortable(
-                activeSession.prompt(
-                  effectivePrompt,
-                  resolveAttemptPromptOptions({ inputProvenance: params.inputProvenance, images: imageResult.images }),
-                ),
+              const prompting = activeSession.prompt(
+                effectivePrompt,
+                resolveAttemptPromptOptions({ inputProvenance: params.inputProvenance, images: imageResult.images }),
               );
+              // Stopped before it began (its caller left while it waited in
+              // the lane): pi's prompt still runs to its end behind the stream
+              // guard, so the caller's words land before the teardown.
+              if (runAbortController.signal.aborted) {
+                await settleStoppedRunPrompt(prompting);
+              }
+              await abortable(prompting);
             }
           }
         } catch (err) {

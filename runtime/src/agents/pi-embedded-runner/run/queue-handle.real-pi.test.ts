@@ -22,7 +22,12 @@ import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime
 import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun, type EmbeddedRunSteeringClosure } from "../runs.js";
 import { appendFallbackTransitionSystemEntry, continueFailedTurn } from "./fallback-continuation.js";
 import { runInputSystemEntryTurn } from "./input-system-entry.js";
-import { createEmbeddedRunQueueHandle, resolveRunSteeringClosure, stopEmbeddedRun } from "./queue-handle.js";
+import {
+  createEmbeddedRunQueueHandle,
+  resolveRunSteeringClosure,
+  settleStoppedRunPrompt,
+  stopEmbeddedRun,
+} from "./queue-handle.js";
 import { guardStreamAfterRefusalForSize } from "./refusal-for-size-stream-guard.js";
 import { guardStreamAfterRunAbort } from "./run-abort-stream-guard.js";
 
@@ -864,9 +869,10 @@ describe("a voice turn whose caller left", () => {
     expect(JSON.stringify(sessionManager.getEntries())).toContain("FIRST_HALF");
   });
 
-  it("writes the caller's words and never reaches the provider when its prompt runs after the stop", async () => {
+  it("writes the caller's words before the attempt lets go, and never reaches the provider, when its prompt runs after the stop", async () => {
     // A turn whose caller left while it waited in the session lane starts with
-    // its abort signal already fired: the attempt stops the run, then prompts.
+    // its abort signal already fired: the attempt stops the run, then prompts,
+    // and waits for that prompt (settleStoppedRunPrompt) before its teardown.
     const turn = createHeldCallTurn();
     const sessionManager = SessionManager.inMemory("voice-caller-left-queued");
     const session = await createSession(turn, sessionManager);
@@ -874,7 +880,11 @@ describe("a voice turn whose caller left", () => {
     session.agent.streamFunction = guardStreamAfterRunAbort(turn.streamFn, runAbortController.signal);
     stopEmbeddedRun({ session, runAbortController, reason: callerLeft() });
 
-    await session.prompt("QUEUED_WORDS");
+    const prompting = session.prompt("QUEUED_WORDS");
+    // pi appends the words a few async steps in: a teardown that did not wait
+    // could dispose the session before they land.
+    expect(JSON.stringify(sessionManager.getEntries())).not.toContain("QUEUED_WORDS");
+    await settleStoppedRunPrompt(prompting);
 
     expect(turn.calls).toHaveLength(0);
     expect(session.messages.map(messageText)).toContain("QUEUED_WORDS");
