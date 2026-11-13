@@ -7,12 +7,16 @@ import { loadCronStore, saveCronStore } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { closePlayerOneDb } from "../player-one-db/database.js";
+import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { creatorOriginOfSessionRow } from "../sessions/session-origin.js";
+import { createTestRegistry } from "../test-utils/channel-plugins.js";
 import type { PlayerOneMigration, PlayerOneMigrationLogger } from "./types.js";
 
 // The jobs the earlier passes could not source take the origin their
 // recorded creator names: the operator's own dashboard is the operator's, a
-// channel's sender a contact's. A job that records neither stays outside.
+// group's channel sender a contact's. Any other channel sender's job is left
+// for its run, which asks the owner check with the channel plugins loaded. A
+// job that records neither stays outside.
 
 vi.mock("../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../sessions/session-origin.js")>()),
@@ -120,7 +124,7 @@ afterEach(() => {
 });
 
 describe("stamping the jobs the earlier passes could not source, from their recorded creator", () => {
-  it("runs on a host that marked both earlier passes: mai's briefing becomes the operator's, the watcher and a contact's stay outside", async () => {
+  it("runs on a host that marked both earlier passes: mai's briefing becomes the operator's, the watcher stays outside and a channel sender's is left for its run", async () => {
     await saveCronStore(cronStorePath, { version: 1, jobs: JOBS });
     // Both earlier passes marked, as on mai, where they sourced neither job.
     const markedAsOnMai = (id: string): PlayerOneMigration => ({
@@ -141,7 +145,7 @@ describe("stamping the jobs the earlier passes could not source, from their reco
     expect(result.results[0]?.outcome).not.toBe("failed");
     expect(await storedOrigin("d51b7ff4-c12f-44af-877a-c78301d7b495")).toBe("operator");
     expect(await storedOrigin("756f4377-f8a0-448f-8ae9-db2778b28ef1")).toBeNull();
-    expect(await storedOrigin("from-a-contact")).toBe("contact");
+    expect(await storedOrigin("from-a-contact")).toBeUndefined();
   });
 
   it("is idempotent: a second boot is already marked and a stamped job is left as it is", async () => {
@@ -154,7 +158,7 @@ describe("stamping the jobs the earlier passes could not source, from their reco
   });
 });
 
-describe("a job a channel sender created, by that channel's owner list", () => {
+describe("a job a channel sender created, before the channel plugins load", () => {
   const OWNER = "777";
   const channelJob = (id: string, sessionKey: string, senderId: string) =>
     ({
@@ -165,7 +169,12 @@ describe("a job a channel sender created, by that channel's owner list", () => {
       payload: { kind: "agentTurn", message: "remind me" },
     }) as unknown as CronJob;
 
-  it("is the operator's for the owner's direct chat, a contact's for anyone else, and unchanged from a group", async () => {
+  beforeEach(() => {
+    // Migrations run before the channel plugins load: no owner list can be read.
+    setActivePluginRegistry(createTestRegistry());
+  });
+
+  it("is left unstamped from a direct chat, owner or not, for its run to decide, and a contact's from a group", async () => {
     await saveCronStore(cronStorePath, {
       version: 1,
       jobs: [
@@ -174,15 +183,12 @@ describe("a job a channel sender created, by that channel's owner list", () => {
         channelJob("owner-in-group", "agent:main:telegram:group:-100123", OWNER),
       ],
     });
-    const isChannelOwner = (createdBy: { provider: string; senderId: string }) =>
-      createdBy.provider === "telegram" && createdBy.senderId === OWNER;
 
-    await boot([
-      createScheduledJobOriginsMigration({ ...deps(), isChannelOwner }, SCHEDULED_JOB_CREATOR_ORIGINS_MIGRATION_ID),
-    ]);
+    const result = await boot([creatorPass()]);
 
-    expect(await storedOrigin("owner-dm")).toBe("operator");
-    expect(await storedOrigin("other-dm")).toBe("contact");
+    expect(result.results[0]?.outcome).not.toBe("failed");
+    expect(await storedOrigin("owner-dm")).toBeUndefined();
+    expect(await storedOrigin("other-dm")).toBeUndefined();
     expect(await storedOrigin("owner-in-group")).toBe("contact");
   });
 });

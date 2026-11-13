@@ -1,28 +1,97 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { installDiscordRegistryHooks } from "../auto-reply/test-helpers/command-auth-registry-fixture.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { isCronCreatorChannelOwner } from "./creator-owner.js";
+import { isCronCreatorChannelOwner, scheduledRunOrigin } from "./creator-owner.js";
+import { cronJobOrigin, cronJobsToStamp } from "./origin-migration.js";
+import type { CronJob } from "./types.js";
 
 // A job's channel creator is the owner exactly when a live message from them
 // would be: the same owner list, read by the same check
-// (`auto-reply/command-auth.ts`, `resolveCommandAuthorization`).
+// (`auto-reply/command-auth.ts`, `resolveCommandAuthorization`). A run asks it
+// with the channel plugins loaded; a boot migration, which runs before they
+// load, leaves the job for the run.
+
+vi.mock("../sessions/session-origin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../sessions/session-origin.js")>()),
+  readSessionCreatorOrigin: () => undefined,
+}));
 
 installDiscordRegistryHooks();
 
-describe("a job's channel creator against the channel's owner list", () => {
-  const cfg = { channels: { discord: {} }, commands: { ownerAllowFrom: ["456"] } } as PlayerOneConfig;
+const OWNER = "456";
+const cfg = { channels: { discord: {} }, commands: { ownerAllowFrom: [OWNER] } } as PlayerOneConfig;
 
-  it("is the owner when the owner list names the sender", () => {
-    expect(isCronCreatorChannelOwner(cfg, { provider: "discord", senderId: "456" })).toBe(true);
+const channelJob = (fields: { sessionKey?: string; sessionTarget?: string; senderId: string; provider?: string }) =>
+  ({
+    id: "job",
+    name: "A channel sender's job",
+    agentId: "main",
+    enabled: true,
+    createdAtMs: 1,
+    updatedAtMs: 1,
+    ...(fields.sessionKey ? { sessionKey: fields.sessionKey } : {}),
+    createdBy: { provider: fields.provider ?? "discord", senderId: fields.senderId },
+    schedule: { kind: "every", everyMs: 3_600_000 },
+    sessionTarget: fields.sessionTarget ?? "isolated",
+    wakeMode: "now",
+    payload: { kind: "agentTurn", message: "remind me" },
+    state: {},
+  }) as unknown as CronJob;
+
+describe("a job's channel creator against the channel's owner list", () => {
+  it("is the owner when the owner list names the sender, bare or with the channel's prefix", () => {
+    expect(isCronCreatorChannelOwner(cfg, { provider: "discord", senderId: OWNER })).toBe(true);
+    const prefixed = { channels: { discord: {} }, commands: { ownerAllowFrom: [`discord:${OWNER}`] } };
+    expect(isCronCreatorChannelOwner(prefixed as PlayerOneConfig, { provider: "discord", senderId: OWNER })).toBe(true);
   });
 
-  it("is not for a sender the list does not name, nor for any sender with no owner list", () => {
+  it("is the owner when no owner list is set and the channel's allowFrom names the sender, as a live message is", () => {
+    const allowFromOnly = { channels: { discord: { allowFrom: [OWNER] } } } as PlayerOneConfig;
+    expect(isCronCreatorChannelOwner(allowFromOnly, { provider: "discord", senderId: OWNER })).toBe(true);
+  });
+
+  it("is not for a sender the list does not name, nor when neither the owner list nor the channel's allowFrom names one", () => {
     expect(isCronCreatorChannelOwner(cfg, { provider: "discord", senderId: "123" })).toBe(false);
     expect(
       isCronCreatorChannelOwner({ channels: { discord: {} } } as PlayerOneConfig, {
         provider: "discord",
-        senderId: "456",
+        senderId: OWNER,
       }),
     ).toBe(false);
+  });
+});
+
+describe("the origin an unstamped job's run acts as, and what a boot migration stamps", () => {
+  it("is the operator's for the owner's direct chat and a contact's for anyone else, which the migration leaves to the run", () => {
+    const ownerDm = channelJob({ sessionKey: `agent:main:discord:direct:${OWNER}`, senderId: OWNER });
+    const otherDm = channelJob({ sessionKey: "agent:main:discord:direct:123", senderId: "123" });
+
+    expect(scheduledRunOrigin(ownerDm, cfg)).toBe("operator");
+    expect(scheduledRunOrigin(otherDm, cfg)).toBe("contact");
+    expect(cronJobsToStamp([ownerDm, otherDm], () => undefined)).toEqual([]);
+  });
+
+  it("is a contact's for the owner's job from a group named only by its callback target, at the run and at the migration", () => {
+    const fromGroup = channelJob({ sessionTarget: "session:agent:main:discord:group:-100123", senderId: OWNER });
+
+    expect(scheduledRunOrigin(fromGroup, cfg)).toBe("contact");
+    expect(cronJobsToStamp([fromGroup], () => undefined)).toEqual([{ job: fromGroup, origin: "contact" }]);
+  });
+
+  it("is a contact's for an email creator, though the owner check says the sender is the owner", () => {
+    const fromEmail = channelJob({ provider: "email", senderId: "owner@example.com" });
+
+    expect(cronJobOrigin(fromEmail, { sourceOrigin: () => undefined, isChannelOwner: () => true })).toEqual({
+      decided: true,
+      origin: "contact",
+    });
+    expect(cronJobsToStamp([fromEmail], () => undefined)).toEqual([{ job: fromEmail, origin: "contact" }]);
+  });
+
+  it("leaves a job from a channel a plugin adds to the run, which asks the owner check", () => {
+    const fromMatrix = channelJob({ provider: "matrix", senderId: "@owner:example.org" });
+
+    expect(cronJobOrigin(fromMatrix, { sourceOrigin: () => "operator" })).toEqual({ decided: false });
+    expect(cronJobsToStamp([fromMatrix], () => "operator")).toEqual([]);
   });
 });

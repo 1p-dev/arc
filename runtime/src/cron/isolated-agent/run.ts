@@ -72,9 +72,8 @@ import {
 } from "../../security/external-content.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
-import { isCronCreatorChannelOwner } from "../creator-owner.js";
+import { scheduledRunOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
-import { originOfCronCreator } from "../origin-migration.js";
 import type { CronJob, CronRunDeliveryOutcome, CronRunOutcome, CronRunTelemetry } from "../types.js";
 import {
   type IsolatedDeliveryContract,
@@ -739,16 +738,11 @@ export async function runCronIsolatedAgentTurn(params: {
             agentId,
             trigger: "cron",
             // A webhook's run is the hook's; a scheduled job's acts as whoever set
-            // it (its stamp, else its recorded creator), and as a scheduled job's
+            // it (its stamp, else what its creating session and recorded creator
+            // show, the rule the migrations stamp by), and as a scheduled job's
             // own (outside) when that is unknown.
             messageOrigin:
-              params.messageOrigin ??
-              params.job.payload.origin ??
-              originOfCronCreator(params.job.createdBy, {
-                isChannelOwner: (createdBy) => isCronCreatorChannelOwner(params.cfg, createdBy),
-                creatingSession: params.job.sessionKey ?? undefined,
-              }) ??
-              "cron",
+              params.messageOrigin ?? params.job.payload.origin ?? scheduledRunOrigin(params.job, params.cfg) ?? "cron",
             // Cron runs execute inside the runtime process and need the same
             // explicit subagent late-binding as other runtime-owned runners.
             allowGatewaySubagentBinding: true,
