@@ -35,15 +35,14 @@ export function ShareMenuItem({ sessionKey, onOpen }: { sessionKey: string; onOp
 /**
  * The red mark on the ⋮ that holds Share, so a chat that shares says so before the menu is opened: the waiting count
  * when join requests wait, a red dot otherwise, nothing while the chat does not share. In words for a screen reader
- * it is the ⋮'s description (`descriptionId`, which the ⋮ names in `aria-describedby`), and the ⋮'s own name stays
- * "Chat actions".
+ * it is the ⋮'s description (`descriptionId`, which the ⋮ names in `aria-describedby`), empty while the chat does not
+ * share, so the id always names an element; the ⋮'s own name stays "Chat actions".
  */
 export function ShareMenuMark({ sessionKey, descriptionId }: { sessionKey: string; descriptionId: string }) {
   const { sharing, badge } = useShareControlState(sessionKey);
-  if (!sharing) return null;
   return (
     <>
-      {badge ? (
+      {!sharing ? null : badge ? (
         <ShareCountBadge badge={badge} />
       ) : (
         <span
@@ -53,7 +52,7 @@ export function ShareMenuMark({ sessionKey, descriptionId }: { sessionKey: strin
         />
       )}
       <span id={descriptionId} className="sr-only">
-        {badge ? `Sharing is on, ${badge} share ${badge === "1" ? "request" : "requests"} waiting` : "Sharing is on"}
+        {!sharing ? "" : badge ? `Sharing is on, ${badge} share ${badge === "1" ? "request" : "requests"} waiting` : "Sharing is on"}
       </span>
     </>
   );

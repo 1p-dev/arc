@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Share } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -48,16 +48,20 @@ export function SharePillButton({
   iconStroke,
   reach,
   onOpen,
+  buttonRef,
 }: {
   sessionKey: string;
   triggerClass: string;
   iconStroke?: number;
   reach: ReactNode;
   onOpen: () => void;
+  /** The button itself, so the share dialog it opens can give focus back to it (the dialog has no trigger). */
+  buttonRef?: Ref<HTMLButtonElement>;
 }) {
   const { sharing, badge, name } = useShareControlState(sessionKey);
   return (
     <Button
+      ref={buttonRef}
       type="button"
       variant="ghost"
       size="icon"

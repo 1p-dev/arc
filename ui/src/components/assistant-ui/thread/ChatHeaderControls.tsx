@@ -101,8 +101,9 @@ interface ChatHeaderControlsProps {
   /** Opens the workspace file browser in the right panel. The chat workspace
    *  supplies this whenever the surface has a right panel and a workspace to
    *  browse; without it there is no Files item. It is the first item of the
-   *  actions menu (a read-only chat, which has no menu, gets a row in the
-   *  information panel). It exists because the panel used to be openable only
+   *  actions menu, after Share… and Chat settings… where those are in it (a
+   *  read-only chat, which has no actions, gets a row in the information
+   *  panel). It exists because the panel used to be openable only
    *  by the agent's `workspace_show` tool -- a person had the thin edge tab on
    *  desktop and nothing at all on mobile. */
   onOpenPreview?: () => void;
@@ -225,6 +226,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const renameInputRef = useRef<HTMLInputElement>(null);
   const infoTriggerRef = useRef<HTMLButtonElement>(null);
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
+  const shareButtonRef = useRef<HTMLButtonElement>(null);
   const panelHandoffRef = useRef<"info" | "actions" | null>(null);
   // The ⋮'s description while Share is in its menu: that the chat shares, and
   // the requests waiting.
@@ -447,6 +449,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
       iconStroke={iconStroke}
       reach={stripReach}
       onOpen={openShare}
+      buttonRef={shareButtonRef}
     />
   );
   // The gear owns the "Chat settings" modal, which its menu item, the
@@ -473,8 +476,9 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
     ? createPortal(
       <div
         data-chat-controls-strip
-        role="group"
-        aria-label="Share and chat settings"
+        // A group while it holds both; a read-only chat's strip is the gear alone.
+        role={readOnly || !chatSettingsAvailable ? undefined : "group"}
+        aria-label={readOnly || !chatSettingsAvailable ? undefined : "Share and chat settings"}
         className={cn(
           "shell-float pointer-events-auto flex h-auto w-8 flex-col",
           (inMenu || (readOnly && !chatSettingsAvailable)) && "hidden",
@@ -910,9 +914,10 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
           open={shareOpen}
           onOpenChange={setShareOpen}
           hostedChat={hostedChat}
-          // Opened from the ⋮'s item, which has gone, focus goes back to the ⋮.
-          // From the strip, to the Share button, Radix's default.
-          returnFocusTo={inMenu ? actionsTriggerRef : undefined}
+          // The dialog has no trigger of its own, so Radix would leave focus on
+          // the page: it goes back to the Share button, or to the ⋮ when it was
+          // opened from the ⋮'s item, which has gone with the menu.
+          returnFocusTo={inMenu ? actionsTriggerRef : shareButtonRef}
         />
       )}
       <RowActionSheet

@@ -889,6 +889,19 @@ describe("Share", () => {
     expect(dialog).toHaveTextContent("This chat stays private. Only the files you turn on are shared.");
   });
 
+  // The dialog has no Radix trigger, so without a place to go back to, focus fell to the page when it closed.
+  it("gives focus back to the strip's Share button when its dialog closes", async () => {
+    renderControls();
+    await waitForSessionMeta();
+    const share = within(strip()).getByRole("button", { name: "Share" });
+    share.focus();
+    fireEvent.click(share);
+    const dialog = await screen.findByRole("dialog", { name: "Share" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Share" })).not.toBeInTheDocument());
+    await waitFor(() => expect(within(strip()).getByRole("button", { name: "Share" })).toHaveFocus());
+  });
+
   // Where the strip stands its Share button is the one way in: the actions menu
   // carries no Share… of its own, nor the old Invite to this chat, in any chat.
   it.each([
@@ -1146,6 +1159,9 @@ describe("Chat settings", () => {
     expect(labels(controls)).toEqual(["Chat information"]);
     expect(labels(strip())).toEqual(["Chat settings"]);
     expect(strip()).not.toHaveClass("hidden");
+    // The gear alone is no group of controls.
+    expect(strip()).not.toHaveAttribute("role");
+    expect(strip()).not.toHaveAttribute("aria-label");
     fireEvent.click(within(controls).getByRole("button", { name: "Chat information" }));
     await screen.findByRole("heading", { name: "Roadmap review" });
     expect(screen.getByRole("link", { name: "Chat settings" })).toBeInTheDocument();
@@ -1293,6 +1309,10 @@ describe("where there is no room for the strip", () => {
     const trigger = screen.getByRole("button", { name: "Chat actions" });
     expect(trigger.querySelector("[data-share-menu-mark], [data-share-pill-badge]")).toBeNull();
     expect(trigger).toHaveAccessibleDescription("");
+    // The description it names is there, and empty: never an id that names nothing.
+    const described = document.getElementById(trigger.getAttribute("aria-describedby") ?? "");
+    expect(described).not.toBeNull();
+    expect(described?.textContent).toBe("");
   });
 
   it("wears a red dot on the ⋮ while the chat shares, says so, and draws Share… in the alerts' red", async () => {

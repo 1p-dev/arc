@@ -158,11 +158,17 @@ test("Share is the alerts' red while the chat shares, and wears the waiting coun
   await expect(dots(page).locator("[data-share-menu-mark], [data-share-pill-badge]")).toHaveCount(0);
 });
 
-test("Share is plain while the chat does not share", async ({ page }) => {
+test("Share is plain while the chat does not share, and its dialog closes back onto it", async ({ page }) => {
   await openChat(page, { width: 1440 });
   const share = strip(page).getByRole("button", { name: "Share" });
   await expect(share).toBeVisible();
   expect(await fill(share)).not.toBe(await alertRed(page));
+  await share.click();
+  await expect(page.getByRole("dialog", { name: "Share" })).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Share" })).toBeHidden();
+  await expect(share).toBeFocused();
 });
 
 // The strip stands outside the 795px column, past the 720px reading column, beside the input only: at rest at the
