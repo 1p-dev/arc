@@ -95,6 +95,7 @@ function readEffective(value: unknown): CompactionEffective | null {
           ? ({ reason: "past_window", requestedTokens: triggerAsked } as const) // secret-scan-ok -- token count
           : null;
   const summaryAsked = count(summary.requestedTokens) ?? summaryTarget;
+  const outputLimit = count(onModel.maxOutputTokens);
   return {
     model: onModel.model,
     windowTokens: windowSize,
@@ -107,7 +108,10 @@ function readEffective(value: unknown): CompactionEffective | null {
     },
     summary: {
       tokens: summaryTarget, // secret-scan-ok -- token count
-      clamp: summary.cappedByOutputLimit === true ? { reason: "model_output_limit", requestedTokens: summaryAsked } : null, // secret-scan-ok -- token count
+      clamp:
+        summary.cappedByOutputLimit === true
+          ? { reason: "model_output_limit", requestedTokens: summaryAsked, outputLimitTokens: outputLimit ?? null } // secret-scan-ok -- token count
+          : null,
     },
     idleThresholdTokens: idleAt,
   };

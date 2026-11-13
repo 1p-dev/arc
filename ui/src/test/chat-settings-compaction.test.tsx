@@ -6,7 +6,7 @@
 // runtime's read is faked at the adapter (`compaction-read.ts`, whose mapping has its own test); the
 // writer is a fake that applies a patch the way the runtime does.
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CompactionSettings } from "@/components/chat-settings/compaction/CompactionSettings";
 import { applyCompactionPatch } from "@/components/chat-settings/compaction/compaction-patch";
@@ -152,15 +152,26 @@ describe("the compaction tab's settings", () => {
     await renderTab();
 
     const trigger = region("When to compact");
-    expect(within(trigger).getByRole("textbox", { name: "Compact at this percentage" })).toHaveValue("50");
+    expect(within(trigger).getByRole("radio", { name: "50%" })).toBeChecked();
+    expect(within(trigger).queryByRole("textbox")).not.toBeInTheDocument();
     expect(trigger).toHaveTextContent("Default: 95%");
     expect(trigger).not.toHaveTextContent("This chat uses it");
     expect(within(trigger).getByRole("button", { name: "Use default" })).toBeInTheDocument();
 
-    expect(
-      within(region("Summary size")).getByRole("textbox", { name: "Summary size as a percentage of the window" }),
-    ).toHaveValue("20");
+    expect(within(region("Summary size")).getByRole("radio", { name: "20%" })).toBeChecked();
     expect(within(region("While idle")).getByRole("switch")).not.toBeChecked();
+  });
+
+  it("shows a value that is not a quick pick as Other, with its box", async () => {
+    stored = { trigger: { percent: 63 }, summary: { percent: 45 } };
+    await renderTab();
+
+    const trigger = region("When to compact");
+    expect(within(trigger).getByRole("radio", { name: "Other" })).toBeChecked();
+    expect(within(trigger).getByRole("textbox", { name: "Compact at this percentage" })).toHaveValue("63");
+    const summary = region("Summary size");
+    expect(within(summary).getByRole("radio", { name: "Other %" })).toBeChecked();
+    expect(within(summary).getByRole("textbox", { name: "Summary size as a percentage of the window" })).toHaveValue("45");
   });
 
   it("leaves the token lines out when the read resolves no model, and still shows the defaults and idle's reason", async () => {
@@ -246,12 +257,14 @@ describe("the compaction tab's settings", () => {
       fireEvent.blur(sizeBox);
       await waitFor(() => expect(patches).toEqual([{ summary: { tokens: 20_000 } }]));
 
-      fireEvent.click(within(summary).getByRole("radio", { name: "Share of the window" }));
+      // Another share than the picks: Other opens its box on the share the chat has.
+      fireEvent.click(within(summary).getByRole("radio", { name: "Other %" }));
       await waitFor(() => expect(patches.at(-1)).toEqual({ summary: { percent: 10 } }));
       const share = await within(summary).findByRole("textbox", { name: "Summary size as a percentage of the window" });
-      fireEvent.change(share, { target: { value: "30" } });
+      expect(share).toHaveValue("10");
+      fireEvent.change(share, { target: { value: "35" } });
       fireEvent.blur(share);
-      await waitFor(() => expect(patches.at(-1)).toEqual({ summary: { percent: 30 } }));
+      await waitFor(() => expect(patches.at(-1)).toEqual({ summary: { percent: 35 } }));
 
       // A share past the 50% the writer takes is not sent.
       fireEvent.change(share, { target: { value: "60" } });
@@ -306,7 +319,7 @@ describe("the compaction tab's settings", () => {
       // The runtime's own wording is for engineers and is not shown.
       expect(screen.queryByText(/invalid compaction/)).not.toBeInTheDocument();
       await waitFor(() =>
-        expect(within(region("When to compact")).getByRole("radio", { name: "At a percentage" })).toBeChecked(),
+        expect(within(region("When to compact")).getByRole("radio", { name: "Other" })).toBeChecked(),
       );
     });
 
@@ -328,6 +341,116 @@ describe("the compaction tab's settings", () => {
       await waitFor(() =>
         expect(region("When to compact")).toHaveTextContent("Compacts at about 110,000 of 200,000 tokens"),
       );
+    });
+  });
+
+  describe("the quick picks", () => {
+    it("offers when full, 20, 50 and 80%, and Other for when to compact, every choice the same size", async () => {
+      await renderTab();
+      const trigger = region("When to compact");
+
+      const choices = within(trigger).getAllByRole("radio");
+      expect(choices.map((choice) => choice.textContent)).toEqual(["When full", "20%", "50%", "80%", "Other"]);
+      expect(new Set(choices.map((choice) => choice.className)).size).toBe(1);
+      // The default, 95%, is not a pick, so it reads as Other with its box.
+      expect(within(trigger).getByRole("radio", { name: "Other" })).toBeChecked();
+      expect(within(trigger).getByRole("textbox", { name: "Compact at this percentage" })).toHaveValue("95");
+      // Nothing else in the row is a button: only the choices, and a box.
+      expect(within(trigger).queryAllByRole("button")).toEqual([]);
+    });
+
+    it("offers tokens, 10, 20 and 30%, and Other % for the summary size, every choice the same size", async () => {
+      await renderTab();
+      const summary = region("Summary size");
+
+      const choices = within(summary).getAllByRole("radio");
+      expect(choices.map((choice) => choice.textContent)).toEqual(["Tokens", "10%", "20%", "30%", "Other %"]);
+      expect(new Set(choices.map((choice) => choice.className)).size).toBe(1);
+      expect(within(summary).getByRole("radio", { name: "Tokens" })).toBeChecked();
+      expect(within(summary).queryAllByRole("button")).toEqual([]);
+    });
+
+    it.each([20, 50, 80])("saves %i%% for when to compact in one press, with no box", async (percent) => {
+      await renderTab();
+      const trigger = region("When to compact");
+
+      fireEvent.click(within(trigger).getByRole("radio", { name: `${percent}%` }));
+
+      await waitFor(() => expect(patches).toEqual([{ trigger: { percent } }]));
+      await waitFor(() => expect(within(trigger).getByRole("radio", { name: `${percent}%` })).toBeChecked());
+      expect(within(trigger).queryByRole("textbox")).not.toBeInTheDocument();
+    });
+
+    it.each([10, 20, 30])("saves %i%% of the window for the summary size in one press, with no box", async (percent) => {
+      await renderTab();
+      const summary = region("Summary size");
+
+      fireEvent.click(within(summary).getByRole("radio", { name: `${percent}%` }));
+
+      await waitFor(() => expect(patches).toEqual([{ summary: { percent } }]));
+      await waitFor(() => expect(within(summary).getByRole("radio", { name: `${percent}%` })).toBeChecked());
+      expect(within(summary).queryByRole("textbox")).not.toBeInTheDocument();
+    });
+
+    it("goes back to tokens from a share, starting from the default size", async () => {
+      stored = { summary: { percent: 20 } };
+      await renderTab();
+      const summary = region("Summary size");
+
+      fireEvent.click(within(summary).getByRole("radio", { name: "Tokens" }));
+
+      await waitFor(() => expect(patches).toEqual([{ summary: { tokens: 10_000 } }]));
+      expect(await within(summary).findByRole("textbox", { name: "Summary size in tokens" })).toHaveValue("10,000");
+    });
+
+    it("opens the box on the value the chat has when Other is pressed, saving nothing, and keeps it open while the person types a value that is itself a pick", async () => {
+      stored = { trigger: { percent: 50 } };
+      await renderTab();
+      const trigger = region("When to compact");
+
+      fireEvent.click(within(trigger).getByRole("radio", { name: "Other" }));
+
+      const box = await within(trigger).findByRole("textbox", { name: "Compact at this percentage" });
+      expect(box).toHaveValue("50");
+      expect(patches).toEqual([]);
+      fireEvent.change(box, { target: { value: "80" } });
+      fireEvent.blur(box);
+      await waitFor(() => expect(patches).toEqual([{ trigger: { percent: 80 } }]));
+      // Still in Other, with its box, although 80 is a pick: the person is working there.
+      expect(within(trigger).getByRole("radio", { name: "Other" })).toBeChecked();
+      expect(within(trigger).getByRole("textbox", { name: "Compact at this percentage" })).toBeInTheDocument();
+
+      fireEvent.click(within(trigger).getByRole("radio", { name: "20%" }));
+      await waitFor(() => expect(patches.at(-1)).toEqual({ trigger: { percent: 20 } }));
+      await waitFor(() => expect(within(trigger).queryByRole("textbox")).not.toBeInTheDocument());
+    });
+
+    it("starts from the default share when Other is pressed on a chat that compacts when full", async () => {
+      stored = { trigger: "full" };
+      await renderTab();
+      const trigger = region("When to compact");
+
+      fireEvent.click(within(trigger).getByRole("radio", { name: "Other" }));
+
+      await waitFor(() => expect(patches).toEqual([{ trigger: { percent: 95 } }]));
+      expect(await within(trigger).findByRole("textbox", { name: "Compact at this percentage" })).toHaveValue("95");
+    });
+
+    it("shows nothing as pressed again on the pick the chat already has", async () => {
+      stored = { trigger: { percent: 50 } };
+      await renderTab();
+
+      fireEvent.click(within(region("When to compact")).getByRole("radio", { name: "50%" }));
+
+      await act(async () => {});
+      expect(patches).toEqual([]);
+    });
+
+    it("fixes every choice of both rows in a chat nobody can write in", async () => {
+      await renderTab(true);
+      for (const name of ["When to compact", "Summary size"]) {
+        for (const choice of within(region(name)).getAllByRole("radio")) expect(choice).toBeDisabled();
+      }
     });
   });
 
@@ -357,7 +480,10 @@ describe("the compaction tab's settings", () => {
         effective: {
           ...EFFECTIVE,
           trigger: { tokens: 200_000, clamp: { reason: "past_window", requestedTokens: 250_000 }, impossible: false },
-          summary: { tokens: 64_000, clamp: { reason: "model_output_limit", requestedTokens: 300_000 } },
+          summary: {
+            tokens: 64_000,
+            clamp: { reason: "model_output_limit", requestedTokens: 300_000, outputLimitTokens: 128_000 },
+          },
         },
       };
       await renderTab();
@@ -368,7 +494,7 @@ describe("the compaction tab's settings", () => {
       const summary = region("Summary size");
       expect(summary).toHaveTextContent("Asks for about 64,000 tokens on claude-sonnet-5-5.");
       expect(within(summary).getByRole("note")).toHaveTextContent(
-        "Lowered from about 300,000 to about 64,000 tokens: this model cannot write more than that in one reply.",
+        "Lowered from about 300,000 to about 64,000 tokens. This model can write about 128,000 tokens in one reply, and the reply also needs room to think before it writes the summary.",
       );
     });
 
@@ -483,7 +609,7 @@ describe("the compaction tab's settings", () => {
 
   describe("settings that do not decide compaction here", () => {
     it("shows them fixed, says why once, and gives no figures", async () => {
-      stored = { trigger: { percent: 50 } };
+      stored = { trigger: { percent: 63 } };
       overrides = {
         applies: false,
         whyNotApplicable: "server_compaction",
@@ -515,7 +641,7 @@ describe("the compaction tab's settings", () => {
 
   describe("a chat nobody can write in", () => {
     it("shows the settings and changes none of them", async () => {
-      stored = { trigger: { percent: 50 } };
+      stored = { trigger: { percent: 63 } };
       await renderTab(true);
 
       expect(screen.getByText(/This chat is read-only/)).toBeInTheDocument();

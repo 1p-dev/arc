@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { STARTING_TRIGGER_PERCENT, TRIGGER_PERCENT_RANGE } from "./compaction-limits";
+import { TRIGGER_PICKS, triggerMode, type TriggerMode } from "./compaction-picks";
 import {
   IMPOSSIBLE_TEXT,
   baseFigure,
@@ -13,9 +15,13 @@ import { SettingNote } from "./SettingNote";
 import { SettingRow } from "./SettingRow";
 import { WholeNumberField } from "./WholeNumberField";
 
-type Mode = "full" | "percent";
+const OPTIONS: ReadonlyArray<{ value: TriggerMode; label: string }> = [
+  { value: "full", label: "When full" },
+  ...TRIGGER_PICKS.map((percent) => ({ value: String(percent) as TriggerMode, label: `${percent}%` })),
+  { value: "other", label: "Other" },
+];
 
-/** When the chat compacts: only when full, or past a share of the room above the base prompt. */
+/** When the chat compacts: only when full, at a quick pick of 20, 50 or 80%, or past another share of the room above the base prompt. */
 export function TriggerSettingRow({
   read,
   locked,
@@ -26,11 +32,27 @@ export function TriggerSettingRow({
   locked: boolean;
   save: (patch: CompactionPatch) => void;
 }) {
+  const [otherOpen, setOtherOpen] = useState(false);
   const resolved: TriggerSetting = read.stored.trigger ?? read.defaults.trigger;
-  const mode: Mode = resolved === "full" ? "full" : "percent";
+  const mode = triggerMode(resolved, otherOpen);
   const effective = read.effective;
   const startingPercent =
     read.defaults.trigger !== "full" ? read.defaults.trigger.percent : STARTING_TRIGGER_PERCENT;
+
+  const choose = (next: TriggerMode) => {
+    if (next === "full") {
+      setOtherOpen(false);
+      if (resolved !== "full") save({ trigger: "full" });
+    } else if (next === "other") {
+      // The box opens on the value the chat has; a chat that compacts when full starts from the default share.
+      setOtherOpen(true);
+      if (resolved === "full") save({ trigger: { percent: startingPercent } });
+    } else {
+      setOtherOpen(false);
+      const percent = Number(next);
+      if (resolved === "full" || resolved.percent !== percent) save({ trigger: { percent } });
+    }
+  };
 
   return (
     <SettingRow
@@ -39,30 +61,32 @@ export function TriggerSettingRow({
       defaultText={defaultWithSource(describeTrigger(read.defaults.trigger), read.defaults.sources?.trigger)}
       isSet={read.stored.trigger !== undefined}
       locked={locked}
-      onReset={() => save({ trigger: null })}
+      onReset={() => {
+        setOtherOpen(false);
+        save({ trigger: null });
+      }}
       control={
         <>
-          <SegmentedFilter<Mode>
-            label="When to compact"
-            value={mode}
-            disabled={locked}
-            options={[
-              { value: "full", label: "When full" },
-              { value: "percent", label: "At a percentage" },
-            ]}
-            onChange={(next) => {
-              if (next === mode) return;
-              save({ trigger: next === "full" ? "full" : { percent: startingPercent } });
-            }}
-          />
-          {resolved !== "full" && (
+          <div className="max-w-full overflow-x-auto scrollbar-none">
+            <SegmentedFilter<TriggerMode>
+              label="When to compact"
+              value={mode}
+              disabled={locked}
+              options={OPTIONS}
+              onChange={choose}
+            />
+          </div>
+          {mode === "other" && resolved !== "full" && (
             <WholeNumberField
               value={resolved.percent}
               range={TRIGGER_PERCENT_RANGE}
               suffix="%"
               label="Compact at this percentage"
               disabled={locked}
-              onCommit={(percent) => save({ trigger: { percent } })}
+              onCommit={(percent) => {
+                setOtherOpen(true);
+                save({ trigger: { percent } });
+              }}
             />
           )}
         </>

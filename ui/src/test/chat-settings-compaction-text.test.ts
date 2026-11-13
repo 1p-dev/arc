@@ -25,6 +25,7 @@ import {
   parseWhole,
   rangeProblem,
   roughTokens,
+  summaryClampText,
   summaryFigure,
   triggerClampText,
   triggerFigure,
@@ -108,7 +109,10 @@ describe("what the settings come to", () => {
     );
     expect(
       summaryFigure(
-        { ...EFFECTIVE, summary: { tokens: 8_192, clamp: { reason: "model_output_limit", requestedTokens: 20_000 } } },
+        {
+          ...EFFECTIVE,
+          summary: { tokens: 8_192, clamp: { reason: "model_output_limit", requestedTokens: 20_000, outputLimitTokens: 16_384 } },
+        },
         { percent: 10 },
       ),
     ).toBe("Asks for about 8,200 tokens on claude-sonnet-5-5.");
@@ -120,6 +124,19 @@ describe("what the settings come to", () => {
     );
     expect(triggerClampText({ reason: "past_window", requestedTokens: 250_000 }, 200_000)).toBe(
       "Lowered from about 250,000 to about 200,000 tokens, the most this model's window holds.",
+    );
+  });
+
+  it("says a summary is lowered because the reply must fit the limit and also leave room to think, not because the limit is the size", () => {
+    expect(
+      summaryClampText({ reason: "model_output_limit", requestedTokens: 120_000, outputLimitTokens: 64_000 }, 54_000),
+    ).toBe(
+      "Lowered from about 120,000 to about 54,000 tokens. This model can write about 64,000 tokens in one reply, and the reply also needs room to think before it writes the summary.",
+    );
+    expect(
+      summaryClampText({ reason: "model_output_limit", requestedTokens: 120_000, outputLimitTokens: null }, 54_000),
+    ).toBe(
+      "Lowered from about 120,000 to about 54,000 tokens. The model's reply limit is lower, and the reply also needs room to think before it writes the summary.",
     );
   });
 

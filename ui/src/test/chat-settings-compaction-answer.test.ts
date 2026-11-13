@@ -165,8 +165,30 @@ describe("the compaction answer", () => {
       );
       expect(read?.effective?.summary).toEqual({
         tokens: 64_000,
-        clamp: { reason: "model_output_limit", requestedTokens: 300_000 },
+        clamp: { reason: "model_output_limit", requestedTokens: 300_000, outputLimitTokens: 64_000 },
       });
+    });
+
+    it("has no output limit for a summary cap when the model's block does not give one", () => {
+      const read = readCompactionAnswer(
+        answer({
+          onModel: {
+            ...ON_MODEL,
+            maxOutputTokens: undefined,
+            summary: { requestedTokens: 300_000, targetTokens: 20_000, replyRoomTokens: 30_000, cappedByOutputLimit: true },
+          },
+        }),
+      );
+      expect(read?.effective?.summary.clamp).toEqual({
+        reason: "model_output_limit",
+        requestedTokens: 300_000,
+        outputLimitTokens: null,
+      });
+    });
+
+    it("has no clamp for a model with no output limit, whose summary is not capped", () => {
+      const read = readCompactionAnswer(answer({ onModel: { ...ON_MODEL, maxOutputTokens: undefined } }));
+      expect(read?.effective?.summary.clamp).toBeNull();
     });
 
     it("does not show the runtime's diagnostics", () => {

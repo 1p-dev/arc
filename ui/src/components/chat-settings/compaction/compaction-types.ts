@@ -51,10 +51,15 @@ export type TriggerClamp = {
   requestedTokens: number;
 };
 
-/** Why a summary size was lowered: the model cannot write more than its output limit in one reply. */
+/**
+ * Why a summary size was lowered: the reply that writes it must fit the model's output limit and also leave room to
+ * think before the summary, so the summary can be less than the limit.
+ */
 export type SummaryClamp = {
   reason: "model_output_limit";
   requestedTokens: number;
+  /** The most the model writes in one reply, when the read knows it. */
+  outputLimitTokens: number | null;
 };
 
 /** What the settings come to on the chat's current model, in tokens. Null in a read that resolves no model. */

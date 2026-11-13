@@ -108,6 +108,8 @@ try {
     if (theme === "light") {
       const clamped = await openModal(desktop, { theme, scenario: "clamped" });
       await shoot(clamped, `modal-clamped-${theme}`, "page");
+      await scrollPanelTo(clamped, "Summary size");
+      await shoot(clamped, `modal-clamped-summary-${theme}`, "page");
       await clamped.close();
 
       const idle = await openModal(desktop, { theme, scenario: "idle" });

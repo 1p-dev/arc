@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import {
   STARTING_SUMMARY_PERCENT,
@@ -5,15 +6,23 @@ import {
   SUMMARY_PERCENT_RANGE,
   SUMMARY_TOKENS_RANGE,
 } from "./compaction-limits";
+import { SUMMARY_PICKS, summaryMode, type SummaryMode } from "./compaction-picks";
 import { defaultWithSource, describeSummary, summaryClampText, summaryFigure } from "./compaction-text";
 import type { CompactionPatch, CompactionRead, SummarySetting } from "./compaction-types";
 import { SettingNote } from "./SettingNote";
 import { SettingRow } from "./SettingRow";
 import { WholeNumberField } from "./WholeNumberField";
 
-type Mode = "tokens" | "percent";
+const OPTIONS: ReadonlyArray<{ value: SummaryMode; label: string }> = [
+  { value: "tokens", label: "Tokens" },
+  ...SUMMARY_PICKS.map((percent) => ({ value: String(percent) as SummaryMode, label: `${percent}%` })),
+  { value: "other", label: "Other %" },
+];
 
-/** How long the summary that replaces the older conversation is asked to be: a number of tokens, or a share of the window. */
+/**
+ * How long the summary that replaces the older conversation is asked to be: a number of tokens, or a quick
+ * pick of 10, 20 or 30% of the window, or another share of it.
+ */
 export function SummarySettingRow({
   read,
   locked,
@@ -24,8 +33,9 @@ export function SummarySettingRow({
   locked: boolean;
   save: (patch: CompactionPatch) => void;
 }) {
+  const [otherOpen, setOtherOpen] = useState(false);
   const resolved: SummarySetting = read.stored.summary ?? read.defaults.summary;
-  const mode: Mode = "tokens" in resolved ? "tokens" : "percent";
+  const mode = summaryMode(resolved, otherOpen);
   const effective = read.effective;
   const defaults = read.defaults.summary;
   const startingTokens: SummarySetting = { tokens: "tokens" in defaults ? defaults.tokens : STARTING_SUMMARY_TOKENS }; // secret-scan-ok -- token count
@@ -33,30 +43,44 @@ export function SummarySettingRow({
     percent: "percent" in defaults ? defaults.percent : STARTING_SUMMARY_PERCENT,
   };
 
+  const choose = (next: SummaryMode) => {
+    if (next === "tokens") {
+      setOtherOpen(false);
+      if (!("tokens" in resolved)) save({ summary: startingTokens }); // secret-scan-ok -- token count
+    } else if (next === "other") {
+      // The box opens on the share the chat has; a chat that sets tokens starts from the default share.
+      setOtherOpen(true);
+      if ("tokens" in resolved) save({ summary: startingShare });
+    } else {
+      setOtherOpen(false);
+      const percent = Number(next);
+      if (!("percent" in resolved) || resolved.percent !== percent) save({ summary: { percent } });
+    }
+  };
+
   return (
     <SettingRow
       title="Summary size"
-      help="How long the summary that replaces the older conversation should be. A longer one keeps more, and leaves less room."
+      help="How long the summary that replaces the older conversation should be: a number of tokens, or a share of the window. A longer one keeps more, and leaves less room."
       defaultText={defaultWithSource(describeSummary(defaults), read.defaults.sources?.summary)}
       isSet={read.stored.summary !== undefined}
       locked={locked}
-      onReset={() => save({ summary: null })}
+      onReset={() => {
+        setOtherOpen(false);
+        save({ summary: null });
+      }}
       control={
         <>
-          <SegmentedFilter<Mode>
-            label="Summary size, as"
-            value={mode}
-            disabled={locked}
-            options={[
-              { value: "tokens", label: "Tokens" },
-              { value: "percent", label: "Share of the window" },
-            ]}
-            onChange={(next) => {
-              if (next === mode) return;
-              save({ summary: next === "tokens" ? startingTokens : startingShare }); // secret-scan-ok -- token count
-            }}
-          />
-          {"tokens" in resolved ? (
+          <div className="max-w-full overflow-x-auto scrollbar-none">
+            <SegmentedFilter<SummaryMode>
+              label="Summary size, in tokens or as a share of the window"
+              value={mode}
+              disabled={locked}
+              options={OPTIONS}
+              onChange={choose}
+            />
+          </div>
+          {"tokens" in resolved && (
             <WholeNumberField
               value={resolved.tokens}
               range={SUMMARY_TOKENS_RANGE}
@@ -65,14 +89,18 @@ export function SummarySettingRow({
               disabled={locked}
               onCommit={(tokens) => save({ summary: { tokens } })}
             />
-          ) : (
+          )}
+          {"percent" in resolved && mode === "other" && (
             <WholeNumberField
               value={resolved.percent}
               range={SUMMARY_PERCENT_RANGE}
               suffix="% of the window"
               label="Summary size as a percentage of the window"
               disabled={locked}
-              onCommit={(percent) => save({ summary: { percent } })}
+              onCommit={(percent) => {
+                setOtherOpen(true);
+                save({ summary: { percent } });
+              }}
             />
           )}
         </>

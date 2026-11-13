@@ -88,7 +88,11 @@ export function summaryFigure(effective: CompactionEffective, resolved: SummaryS
 }
 
 export function summaryClampText(clamp: SummaryClamp, effectiveTokens: number): string {
-  return `Lowered from ${about(clamp.requestedTokens)} to ${about(effectiveTokens)} tokens: this model cannot write more than that in one reply.`;
+  const lowered = `Lowered from ${about(clamp.requestedTokens)} to ${about(effectiveTokens)} tokens.`;
+  // The summary is less than the limit: the reply also needs room to think before it writes it.
+  return clamp.outputLimitTokens === null
+    ? `${lowered} The model's reply limit is lower, and the reply also needs room to think before it writes the summary.`
+    : `${lowered} This model can write ${about(clamp.outputLimitTokens)} tokens in one reply, and the reply also needs room to think before it writes the summary.`;
 }
 
 /** Why the trigger and summary settings do not decide compaction in this chat. */

@@ -66,8 +66,12 @@ function applyPatch(stored: Stored, patch: Patch): Stored {
 function summaryFigures(stored: Stored) {
   const setting = stored.summary ?? DEFAULTS.summary;
   const requested = "tokens" in setting ? setting.tokens : Math.round((WINDOW * setting.percent) / 100); // secret-scan-ok -- token count
-  const target = Math.min(requested, OUTPUT_LIMIT);
-  return { requestedTokens: requested, targetTokens: target, replyRoomTokens: target + 10_000, cappedByOutputLimit: requested > OUTPUT_LIMIT };
+  // The reply that writes the summary must fit the model's output limit and also leave room to think first, so the
+  // summary is capped at half of it (the runtime's own answers for a small model show the same: 4,096 of 8,192).
+  const cap = Math.floor(OUTPUT_LIMIT / 2);
+  const target = Math.min(requested, cap);
+  const replyRoom = Math.min(OUTPUT_LIMIT, target * 2); // secret-scan-ok -- token count
+  return { requestedTokens: requested, targetTokens: target, replyRoomTokens: replyRoom, cappedByOutputLimit: requested > cap }; // secret-scan-ok -- token count
 }
 
 function onModel(stored: Stored) {

@@ -52,14 +52,14 @@ describe("the adapter against the runtime's own answers", () => {
       baseTokens: 30_000,
       baseMeasured: true,
       trigger: { tokens: 96_500, clamp: null, impossible: false },
-      summary: { tokens: 4_096, clamp: { reason: "model_output_limit", requestedTokens: 10_000 } },
+      summary: { tokens: 4_096, clamp: { reason: "model_output_limit", requestedTokens: 10_000, outputLimitTokens: 8_192 } },
       idleThresholdTokens: 58_000,
     });
     expect(triggerFigure(plain.effective!, plain.defaults.trigger)).toBe(
       "Compacts at about 97,000 of 100,000 tokens on small-model.",
     );
     expect(summaryClampText(plain.effective!.summary.clamp!, plain.effective!.summary.tokens)).toBe(
-      "Lowered from about 10,000 to about 4,100 tokens: this model cannot write more than that in one reply.",
+      "Lowered from about 10,000 to about 4,100 tokens. This model can write about 8,200 tokens in one reply, and the reply also needs room to think before it writes the summary.",
     );
   });
 

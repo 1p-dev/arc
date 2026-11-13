@@ -2,11 +2,8 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { FoldVertical, ChevronDown } from "lucide-react";
 import { formatTokenCount } from "@/components/assistant-ui/thread/utils";
 import type { UiCompactionCompletion } from "@/lib/message-converter";
-import {
-  formatExactTokens,
-  useCompactionReport,
-  useGatewayCompactionReportLoader,
-} from "@/lib/compaction-report";
+import { useCompactionReport, useGatewayCompactionReportLoader } from "@/lib/compaction-report";
+import { formatExactTokens } from "@/lib/exact-tokens";
 import { CompactionReportBody } from "./CompactionReportPanel";
 
 interface CompactionDividerProps {
