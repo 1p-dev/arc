@@ -5,7 +5,6 @@
  * `ui/e2e/radio-round.spec.ts` drives it. Nothing here ships; it sits outside the app's entry graph and is served by
  * `vite` from `ui/` at `/dev-cards/gallery-radio.html`.
  */
-/* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/index.css";
