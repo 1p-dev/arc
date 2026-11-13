@@ -46,7 +46,7 @@ describe("reading a team_admin call", () => {
     [
       "an unknown action",
       { action: "rename" },
-      "action must be one of create, update, delete, set_member, remove_member.",
+      "action must be one of create, duplicate, update, delete, set_member, remove_member.",
     ],
     ["create without a name", { action: "create" }, "create needs name: the new team's name."],
     ["update without a team", { action: "update", name: "X" }, "update needs team_id. team_list shows each team's id."],

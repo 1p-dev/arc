@@ -103,7 +103,7 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
   team_list:
     "Lists the teams in this chat's project with each member's role, title, notes and who it reports to, warning when a member is not in the project. Also one team by id, or the teams the caller is in. Changing teams is team_admin.",
   team_admin:
-    "Makes, changes and deletes teams and adds or removes members; a new team lands in this chat's project. The main agent changes any team and alone creates or deletes; a member whose role is manager changes its own team. Reading is team_list.",
+    "Makes, changes, duplicates and deletes teams and adds or removes members; a new team lands in this chat's project. The main agent changes any team and alone creates or deletes; a manager changes or duplicates its own team. Reading is team_list.",
 
   // ── Agent provisioning ────────────────────────────────────────────────
   agent_create:

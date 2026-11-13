@@ -17,15 +17,26 @@
  * `project_membership` with entity type team. A model can repeat a call, so a
  * second team with the same name in the project is refused with the first
  * one's id. The store's caller-minted `id` is the Teams page's way to the same
- * end and is not offered here.
+ * end and is not offered here. `duplicate` copies a team into the source's
+ * projects with the same agents as members and no link back (`duplicateTeam`),
+ * so Arc's main chat or a team's manager can clone a division's teams; the
+ * store refuses a name a team there already has.
  */
 
+import { sameTeamName } from "../../../teams/names.js";
 import { getTeam, listTeams } from "../../../teams/read.js";
 import type { Team } from "../../../teams/types.js";
-import { createTeam, deleteTeam, removeTeamMember, setTeamMember, updateTeam } from "../../../teams/write.js";
+import {
+  createTeam,
+  deleteTeam,
+  duplicateTeam,
+  removeTeamMember,
+  setTeamMember,
+  updateTeam,
+} from "../../../teams/write.js";
 import { jsonResult } from "../common.js";
 import { toolRefusalResult } from "../registry/tool-result.js";
-import { teamChangeRefusal, teamLifecycleRefusal } from "./access.js";
+import { teamChangeRefusal, teamDuplicateRefusal, teamLifecycleRefusal } from "./access.js";
 import { resolveTeamCaller, type TeamCaller, type TeamToolContext } from "./caller.js";
 import { sandboxedTeamRefusal, teamStoreRefusal, unknownTeamCallerFault } from "./refusals.js";
 import { readTeamAdminInput, TEAM_ADMIN_PARAMETERS, type TeamAdminInput } from "./team-admin-input.js";
@@ -34,15 +45,9 @@ import { createTeamViewer, type TeamViewer } from "./view.js";
 export const TEAM_ADMIN_TOOL_NAME = "team_admin";
 
 export const TEAM_ADMIN_TOOL_DESCRIPTION =
-  "Make, change and remove teams and their members. create makes a team in this chat's project, with members if given; update changes its name, summary or description; delete removes it; set_member adds an agent or changes its role, title, notes or who it reports to; remove_member takes it out. A team's description is markdown on its remit, and a member's is markdown on its role in the team; agents read them when choosing who does the work. The main agent changes any team and is the only one that creates or deletes; a member whose role in a team is manager changes that team. A member need not be in the project: the answer warns and says how to add it.";
+  "Make, change and remove teams and their members. create makes a team in this chat's project, with members if given; duplicate copies a team under a new name into its projects, with the same agents in the same roles, titles, notes and chart and no link back, so either can then change alone; update changes its name, summary or description; delete removes it; set_member adds an agent or changes its role, title, notes or who it reports to; remove_member takes it out. A team's description is markdown on its remit, and a member's is markdown on its role in the team; agents read them when choosing who does the work. The main agent changes any team and is the only one that creates or deletes; a member whose role in a team is manager changes or duplicates that team. A member need not be in the project: the answer warns and says how to add it.";
 
 type Changer = TeamCaller & { agentKey: string };
-
-/** The same name, as a person reads it: trimmed, case and Unicode form folded. */
-function sameTeamName(a: string, b: string): boolean {
-  const fold = (name: string) => name.trim().normalize("NFC").toLowerCase();
-  return fold(a) === fold(b);
-}
 
 async function create(input: Extract<TeamAdminInput, { action: "create" }>, caller: Changer, view: TeamViewer) {
   const refused = teamLifecycleRefusal("create", caller);
@@ -70,9 +75,23 @@ async function create(input: Extract<TeamAdminInput, { action: "create" }>, call
   return made.ok ? jsonResult({ team: view.team(made.team) }) : teamStoreRefusal(made);
 }
 
+/** Copy a team under a new name. The caller must be the main agent or the team's manager. */
+async function duplicate(input: Extract<TeamAdminInput, { action: "duplicate" }>, caller: Changer, view: TeamViewer) {
+  const read = getTeam({ id: input.teamId });
+  if (!read.ok) {
+    return teamStoreRefusal(read);
+  }
+  const refused = teamDuplicateRefusal(caller, read.team);
+  if (refused) {
+    return toolRefusalResult("team_change_not_allowed", refused);
+  }
+  const made = await duplicateTeam({ teamId: read.team.id, name: input.name });
+  return made.ok ? jsonResult({ team: view.team(made.team) }) : teamStoreRefusal(made);
+}
+
 /** Change one team: update, set_member or remove_member. The caller must be the main agent or the team's manager. */
 async function change(
-  input: Exclude<TeamAdminInput, { action: "create" | "delete" }>,
+  input: Exclude<TeamAdminInput, { action: "create" | "duplicate" | "delete" }>,
   caller: Changer,
   view: TeamViewer,
 ) {
@@ -131,6 +150,9 @@ export function createTeamAdminTool(ctx: TeamToolContext) {
       const view = createTeamViewer(caller);
       if (input.action === "create") {
         return await create(input, changer, view);
+      }
+      if (input.action === "duplicate") {
+        return await duplicate(input, changer, view);
       }
       if (input.action === "delete") {
         return await remove(input.teamId, changer);

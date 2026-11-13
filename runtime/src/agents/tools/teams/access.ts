@@ -8,7 +8,13 @@
  *   - a member whose role in a team is `manager` changes that team: its name
  *     and notes, and its members (set_member, remove_member), its own row
  *     included. It does not delete the team;
- *   - nobody else changes a team. The operator does on the Teams page.
+ *   - the main agent and a team's manager duplicate it (private-repo
+ *     1p/plans/arc/decisions/2026-nov/general.md, "A division or a team clones
+ *     in one step"), so a manager can clone the team it runs. The copy is a new
+ *     team, but one made from this team's roster, so the right to it follows
+ *     the right to change this one (`teamDuplicateRefusal`);
+ *   - nobody else changes or duplicates a team. The operator does on the Teams
+ *     page.
  *
  * The role is read from the stored member row and compared as Arc compares a
  * session's role (`isManagerRole`): trimmed, whatever its case, so `Manager`
@@ -42,8 +48,8 @@ export function teamLifecycleRefusal(action: "create" | "delete", caller: Change
     : `Only the main agent can delete a team; a team's manager can change it but not delete it. Ask the main agent, ${OPERATOR_TOO}.`;
 }
 
-/** Null when the caller may change this team's name, notes or members; otherwise the sentence to refuse with. */
-export function teamChangeRefusal(caller: Changer, team: Pick<Team, "name" | "members">): string | null {
+/** Null for the main agent and this team's manager; otherwise the sentence, for `verb`, to refuse with. */
+function mainOrManagerRefusal(caller: Changer, team: Pick<Team, "name" | "members">, verb: string): string | null {
   if (caller.isMain) {
     return null;
   }
@@ -54,10 +60,20 @@ export function teamChangeRefusal(caller: Changer, team: Pick<Team, "name" | "me
   const managers = team.members.filter((member) => isManagerRole(member.role)).map((member) => member.agentId);
   const who =
     managers.length > 0
-      ? `Only the main agent and this team's manager (${managers.join(", ")}) can change it. Ask one of them, ${OPERATOR_TOO}.`
-      : `Only the main agent can change it, since it has no member whose role is manager. Ask the main agent, ${OPERATOR_TOO}.`;
+      ? `Only the main agent and this team's manager (${managers.join(", ")}) can ${verb} it. Ask one of them, ${OPERATOR_TOO}.`
+      : `Only the main agent can ${verb} it, since it has no member whose role is manager. Ask the main agent, ${OPERATOR_TOO}.`;
   const why = own
-    ? `Your role in team ${team.name} is ${own.role}, not ${TEAM_MANAGER_ROLE}, so you cannot change the team.`
-    : `You are not a member of team ${team.name}, so you cannot change it.`;
+    ? `Your role in team ${team.name} is ${own.role}, not ${TEAM_MANAGER_ROLE}, so you cannot ${verb} the team.`
+    : `You are not a member of team ${team.name}, so you cannot ${verb} it.`;
   return `${why} ${who}`;
+}
+
+/** Null when the caller may change this team's name, notes or members; otherwise the sentence to refuse with. */
+export function teamChangeRefusal(caller: Changer, team: Pick<Team, "name" | "members">): string | null {
+  return mainOrManagerRefusal(caller, team, "change");
+}
+
+/** Null when the caller may duplicate this team; otherwise the sentence to refuse with. */
+export function teamDuplicateRefusal(caller: Changer, team: Pick<Team, "name" | "members">): string | null {
+  return mainOrManagerRefusal(caller, team, "duplicate");
 }

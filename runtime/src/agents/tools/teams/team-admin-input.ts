@@ -14,7 +14,7 @@
 import type { TeamMemberInput } from "../../../teams/types.js";
 import { ToolInputError } from "../common.js";
 
-export const TEAM_ADMIN_ACTIONS = ["create", "update", "delete", "set_member", "remove_member"] as const;
+export const TEAM_ADMIN_ACTIONS = ["create", "duplicate", "update", "delete", "set_member", "remove_member"] as const;
 
 export type TeamAdminAction = (typeof TEAM_ADMIN_ACTIONS)[number];
 
@@ -63,8 +63,15 @@ export const TEAM_ADMIN_PARAMETERS = {
   type: "object",
   properties: {
     action: { type: "string", enum: [...TEAM_ADMIN_ACTIONS] },
-    team_id: { ...ID, description: "The team's id (team_list shows it), for every action but create." },
-    name: { ...TEXT, description: "create (required) and update: the team's name, up to 80 characters." },
+    team_id: {
+      ...ID,
+      description: "The team's id (team_list shows it), for every action but create; for duplicate, the team to copy.",
+    },
+    name: {
+      ...TEXT,
+      description:
+        "create and duplicate (required) and update: the team's name, up to 80 characters. For duplicate, the copy's name, which no team in its projects may have.",
+    },
     summary: {
       ...TEXT,
       description:
@@ -95,6 +102,7 @@ export const TEAM_ADMIN_PARAMETERS = {
 
 export type TeamAdminInput =
   | { action: "create"; name: string; summary?: string; description?: string; members: TeamMemberInput[] }
+  | { action: "duplicate"; teamId: string; name: string }
   | { action: "update"; teamId: string; name?: string; summary?: string; description?: string }
   | { action: "delete"; teamId: string }
   | { action: "set_member"; teamId: string; member: TeamMemberInput }
@@ -103,6 +111,7 @@ export type TeamAdminInput =
 /** The parameters each action takes besides `action`. */
 const TAKES: Readonly<Record<TeamAdminAction, readonly string[]>> = {
   create: ["name", "summary", "description", "members"],
+  duplicate: ["team_id", "name"],
   update: ["team_id", "name", "summary", "description"],
   delete: ["team_id"],
   set_member: ["team_id", "agent_id", "role", "title", "summary", "description", "reports_to"],
@@ -211,6 +220,9 @@ export function readTeamAdminInput(raw: Record<string, unknown>): TeamAdminInput
   }
   if (action === "delete") {
     return { action, teamId };
+  }
+  if (action === "duplicate") {
+    return { action, teamId, name: present(raw, "name", "duplicate needs name: the copy's name.") };
   }
   const agentId = present(raw, "agent_id", `${action} needs agent_id: the member's agent id.`);
   return action === "set_member"
