@@ -67,6 +67,9 @@ test.describe("Embedding Models", () => {
       const cards = [page.getByRole("button", { name: `${press}, ${row}`, exact: true }), page.getByRole("button", { name: `${other}, ${row}`, exact: true })];
       const cardBoxes = [await box(cards[0]), await box(cards[1])];
       expect(cardBoxes[1].height, "the row's cards keep one height").toBe(cardBoxes[0].height);
+      // The result line is cut short inside its own card's width, never run on under the neighbour.
+      const line = await box(result);
+      expect(line.x + line.width, "the result line stays inside its card's width").toBeLessThanOrEqual(cardBoxes[0].x + cardBoxes[0].width + 1);
       expect(errors).toEqual([]);
     });
   }
