@@ -135,7 +135,9 @@ export type SubagentSpawnParams = {
    * The child's own compaction settings, in their one shape
    * (`config/compaction-settings.ts`), written as the agent's before its first
    * turn. A value the session's writer refuses fails the spawn, and no child
-   * is left.
+   * is left. Only a turn from inside this installation may set them, judged
+   * on the spawning run's facts (`compactionSettingsTurnRefusal`); this
+   * runtime carries none, so a spawn through it that names them is refused.
    */
   compaction?: CompactionSettings;
   cleanup?: "delete" | "keep";

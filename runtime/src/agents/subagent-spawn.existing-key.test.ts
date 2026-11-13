@@ -64,6 +64,17 @@ vi.mock("../plugins/hook-runner-global.js", () => ({
 
 const REQUESTER = "agent:main:main";
 const OTHER_LEAD = "agent:main:subagent:other-lead";
+/** The operator's own turn, which may give a child compaction settings. */
+const OPERATOR_CTX = {
+  agentSessionKey: REQUESTER,
+  compactionTurn: {
+    sessionKey: REQUESTER,
+    sandboxed: false,
+    runId: "run-spawn",
+    senderIsOwner: true,
+    ownerAuthoritySource: "connection" as const,
+  },
+};
 
 type GatewayRequest = { method: string; params: Record<string, unknown> };
 const calls: GatewayRequest[] = [];
@@ -131,7 +142,7 @@ describe("spawnSubagentDirect with a named session key", () => {
 
     const result = await spawnSubagentDirect(
       { task: "take it over", sessionKey: key, description: "Mine now.", compaction: { trigger: { percent: 10 } } },
-      { agentSessionKey: REQUESTER },
+      OPERATOR_CTX,
     );
 
     expect(result.status).toBe("error");
@@ -187,7 +198,7 @@ describe("spawnSubagentDirect with a named session key", () => {
   it("still deletes the row it made when a later patch is refused", async () => {
     const result = await spawnSubagentDirect(
       { task: "watch the queue", compaction: { idle: { enabled: true, percent: 0 } } },
-      { agentSessionKey: REQUESTER },
+      OPERATOR_CTX,
     );
 
     expect(result.status).toBe("error");

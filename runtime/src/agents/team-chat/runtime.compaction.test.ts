@@ -7,6 +7,7 @@ import type { SessionEntry } from "../../config/sessions.js";
 import { validateSessionsPatchParams } from "../../gateway/protocol/index.js";
 import { applySessionsPatchToStore } from "../../gateway/sessions-patch.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
+import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 
 // teammate action=start can give the session it creates its compaction
 // settings, idle included, and the session has them before its first message
@@ -41,7 +42,22 @@ function config(): PlayerOneConfig {
   } as PlayerOneConfig;
 }
 
-function harness(options?: { refuseCompaction?: boolean }) {
+type TurnFacts = {
+  sandboxed?: boolean;
+  runId?: string;
+  senderIsOwner?: boolean;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
+};
+
+/** The operator's own turn in the web chat, as the embedded run describes it. */
+const OPERATOR_TURN: TurnFacts = {
+  sandboxed: false,
+  runId: "run-start",
+  senderIsOwner: true,
+  ownerAuthoritySource: "connection",
+};
+
+function harness(options?: { refuseCompaction?: boolean; turn?: TurnFacts }) {
   const store: Record<string, SessionEntry> = {};
   const gateway = vi.fn(async (request: { method: string; params: Record<string, unknown> }) => {
     const key = typeof request.params.key === "string" ? request.params.key : "";
@@ -79,7 +95,13 @@ function harness(options?: { refuseCompaction?: boolean }) {
     return { deliveryId: "delivery-1", status: "queued" as const };
   });
   const execute = createAgentChatRuntime(
-    { agentSessionKey: "agent:main:main", config: config(), callGateway: gateway as never },
+    {
+      agentSessionKey: "agent:main:main",
+      config: config(),
+      callGateway: gateway as never,
+      ...OPERATOR_TURN,
+      ...options?.turn,
+    },
     { deliverSessionInput, inheritSessionProjectId: vi.fn(() => "default") },
   );
   return { store, gateway, deliverSessionInput, rowsAtDelivery, execute };
@@ -149,6 +171,39 @@ describe("teammate action=start with compaction settings", () => {
     expect(methods(gateway)).toContain("sessions.delete");
     expect(deliverSessionInput).not.toHaveBeenCalled();
     expect(Object.keys(store).filter((key) => key.includes("researcher"))).toEqual([]);
+  });
+
+  it("refuses them for a turn from outside this installation, before any session exists", async () => {
+    // A channel contact's turn: not the owner's, by the owner-authority resolver.
+    const { gateway, deliverSessionInput, execute } = harness({
+      turn: { senderIsOwner: false, ownerAuthoritySource: "none" },
+    });
+
+    const result = await execute({
+      action: "start",
+      agentId: "researcher",
+      message: "hi",
+      compaction: { idle: { enabled: true } },
+    });
+
+    expect(result.details).toMatchObject({ status: "forbidden" });
+    expect(String((result.details as { error?: string }).error)).toContain("from outside this installation");
+    expect(methods(gateway)).not.toContain("sessions.create");
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+  });
+
+  it("refuses them for a turn that cannot show its run's facts", async () => {
+    const { gateway, execute } = harness({ turn: { runId: undefined } });
+
+    const result = await execute({
+      action: "start",
+      agentId: "researcher",
+      message: "hi",
+      compaction: { idle: { enabled: true } },
+    });
+
+    expect(result.details).toMatchObject({ status: "forbidden" });
+    expect(methods(gateway)).not.toContain("sessions.create");
   });
 
   it("is refused on send, which creates no session", async () => {

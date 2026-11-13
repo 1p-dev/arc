@@ -48,6 +48,18 @@ vi.mock("../plugins/hook-runner-global.js", () => ({
   getGlobalHookRunner: () => ({ hasHooks: () => false }),
 }));
 
+/** The operator's own turn, as the embedded run describes it to the tool. */
+const OPERATOR_CTX = {
+  agentSessionKey: "agent:main:main",
+  compactionTurn: {
+    sessionKey: "agent:main:main",
+    sandboxed: false,
+    runId: "run-spawn",
+    senderIsOwner: true,
+    ownerAuthoritySource: "connection" as const,
+  },
+};
+
 type GatewayRequest = { method: string; params: Record<string, unknown> };
 
 function gateway() {
@@ -97,7 +109,7 @@ describe("spawnSubagentDirect with compaction settings", () => {
 
     const result = await spawnSubagentDirect(
       { task: "watch the queue", compaction: { idle: { enabled: true, percent: 30 }, trigger: { percent: 60 } } },
-      { agentSessionKey: "agent:main:main" },
+      OPERATOR_CTX,
     );
 
     expect(result.status).toBe("accepted");
@@ -111,10 +123,7 @@ describe("spawnSubagentDirect with compaction settings", () => {
   it("writes them as the agent's, in a patch of their own that names no model", async () => {
     const gw = gateway();
 
-    await spawnSubagentDirect(
-      { task: "watch the queue", compaction: { idle: { enabled: true } } },
-      { agentSessionKey: "agent:main:main" },
-    );
+    await spawnSubagentDirect({ task: "watch the queue", compaction: { idle: { enabled: true } } }, OPERATOR_CTX);
 
     const patches = gw.calls.filter((call) => call.method === "sessions.patch").map((call) => call.params);
     const compactionPatch = patches.find((patch) => "compaction" in patch);
@@ -143,12 +152,40 @@ describe("spawnSubagentDirect with compaction settings", () => {
     // A plugin's spawn is typed but not checked: the writer is the check.
     const result = await spawnSubagentDirect(
       { task: "watch the queue", compaction: { idle: { enabled: true, percent: 0 } } },
-      { agentSessionKey: "agent:main:main" },
+      OPERATOR_CTX,
     );
 
     expect(result.status).toBe("error");
     expect(gw.calls.some((call) => call.method === "agent")).toBe(false);
     expect(gw.calls.some((call) => call.method === "sessions.delete")).toBe(true);
     expect(gw.store[result.childSessionKey!]).toBeUndefined();
+  });
+
+  it("refuses them from a turn from outside this installation, before any session exists", async () => {
+    const gw = gateway();
+
+    const result = await spawnSubagentDirect(
+      { task: "watch the queue", compaction: { idle: { enabled: true } } },
+      {
+        ...OPERATOR_CTX,
+        compactionTurn: { ...OPERATOR_CTX.compactionTurn, senderIsOwner: false, ownerAuthoritySource: "none" },
+      },
+    );
+
+    expect(result).toMatchObject({ status: "forbidden" });
+    expect(result.error).toContain("from outside this installation");
+    expect(gw.calls).toEqual([]);
+  });
+
+  it("refuses them from a caller that gives no turn facts, as a plugin's spawn does", async () => {
+    const gw = gateway();
+
+    const result = await spawnSubagentDirect(
+      { task: "watch the queue", compaction: { idle: { enabled: true } } },
+      { agentSessionKey: "agent:main:main" },
+    );
+
+    expect(result).toMatchObject({ status: "forbidden" });
+    expect(gw.calls).toEqual([]);
   });
 });

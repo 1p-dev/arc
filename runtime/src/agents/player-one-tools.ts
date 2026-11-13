@@ -345,6 +345,7 @@ export function createPlayerOneTools(
     sandboxed: options?.sandboxed,
     runId: options?.runId,
     senderIsOwner: options?.senderIsOwner,
+    ownerAuthoritySource: options?.ownerAuthoritySource,
     // The model that places work a start names no agent for is chosen on this turn's account.
     agentDir: options?.agentDir,
     modelProvider: options?.modelProvider,
@@ -497,6 +498,9 @@ export function createPlayerOneTools(
       requesterAgentIdOverride: options?.requesterAgentIdOverride,
       workspaceDir: spawnWorkspaceDir,
       operatorDeviceTurn,
+      runId: options?.runId,
+      senderIsOwner: options?.senderIsOwner,
+      ownerAuthoritySource: options?.ownerAuthoritySource,
     }),
     createSubagentsTool({
       agentSessionKey: options?.agentSessionKey,

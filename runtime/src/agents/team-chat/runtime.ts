@@ -24,7 +24,7 @@ import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
-import { readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
+import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { claimLabelFromHolder, planLabelTakeover } from "./label-takeover.js";
@@ -336,6 +336,24 @@ export function createAgentChatRuntime(
         return jsonResult({ status: "error", error: readCompaction.message });
       }
       compaction = readCompaction.settings;
+      // What the new session costs is decided only by a turn from inside this
+      // installation, by the `compaction` tool's rule.
+      if (compaction) {
+        const refusal = compactionSettingsTurnRefusal(
+          context.requesterSessionKey
+            ? {
+                sessionKey: context.requesterSessionKey,
+                sandboxed: options.sandboxed,
+                runId: options.runId,
+                senderIsOwner: options.senderIsOwner,
+                ownerAuthoritySource: options.ownerAuthoritySource,
+              }
+            : undefined,
+        );
+        if (refusal) {
+          return jsonResult({ status: "forbidden", error: refusal.message });
+        }
+      }
       // What the new session is handed, refused here by shape before anything
       // is created; the files and tools themselves are checked once its row
       // exists (`createTeamChatSession`).

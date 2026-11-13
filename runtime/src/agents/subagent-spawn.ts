@@ -43,6 +43,8 @@ import { resolveSubagentCapabilities } from "./subagent-capabilities.js";
 import { getSubagentDepthFromSessionStore } from "./subagent-depth.js";
 import { countActiveRunsForSession, registerSubagentRun } from "./subagent-registry.js";
 import { readStringParam } from "./tools/common.js";
+import { compactionSettingsTurnRefusal } from "./tools/compaction-settings-param.js";
+import type { InsideTurnCaller } from "./tools/inside-turn.js";
 import { type OperatorDeviceTurn, resolveOperatorDeviceDenial } from "./tools/policy/operator-devices.js";
 import {
   resolveDisplaySessionKey,
@@ -147,6 +149,12 @@ export type SpawnSubagentContext = {
    * session, agent and channel are judged with no owner verdict.
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /**
+   * The spawning turn's facts, for whether it may give the child compaction
+   * settings (`tools/compaction-settings-param.ts`, `compactionSettingsTurnRefusal`).
+   * Absent, a spawn that names `compaction` is refused.
+   */
+  compactionTurn?: InsideTurnCaller;
 };
 
 export const SUBAGENT_SPAWN_ACCEPTED_NOTE =
@@ -508,6 +516,16 @@ export async function spawnSubagentDirect(
     alias,
     mainKey,
   });
+  // What the child costs is decided only by a turn from inside this
+  // installation, by the `compaction` tool's rule; refused before anything
+  // exists.
+  if (params.compaction) {
+    const refusal = compactionSettingsTurnRefusal(ctx.compactionTurn);
+    if (refusal) {
+      log.info(`evt=compaction-settings-refused caller=${requesterInternalKey} reason=${refusal.reason} via=spawn`);
+      return { status: "forbidden", error: refusal.message };
+    }
+  }
 
   const callerDepth = getSubagentDepthFromSessionStore(requesterInternalKey, {
     cfg,

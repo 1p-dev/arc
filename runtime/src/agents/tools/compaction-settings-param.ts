@@ -8,6 +8,7 @@ import {
   DEFAULT_COMPACTION_IDLE_PERCENT,
   type CompactionSettings,
 } from "../../config/compaction-settings.js";
+import { type InsideTurnCaller, type InsideTurnRefusal, readInsideTurnRefusal } from "./inside-turn.js";
 
 // The compaction settings a tool takes for a session
 // (private-repo/1p/plans/session-compaction-strategies/sections/07-agents.md):
@@ -66,6 +67,30 @@ export function compactionSettingsParameter(lead?: string) {
       description: `${lead ? `${lead} ` : ""}The new session's compaction settings, set before its first turn. Omit for the defaults.`,
     }),
   );
+}
+
+/**
+ * Why this turn may not give a new session compaction settings, in words for
+ * the agent, or undefined when it may. The `compaction` tool's rule
+ * (`inside-turn.ts`): a turn from outside this installation, or one that
+ * cannot show it is not (no run facts, a sandboxed session, a remote peer's
+ * turn), may not decide what a session costs. A caller with no facts at all is
+ * refused.
+ */
+export function compactionSettingsTurnRefusal(
+  turn: InsideTurnCaller | undefined,
+): { reason: InsideTurnRefusal; message: string } | undefined {
+  const reason: InsideTurnRefusal | undefined = turn?.sessionKey?.trim() ? readInsideTurnRefusal(turn) : "reach";
+  if (!reason) {
+    return undefined;
+  }
+  return {
+    reason,
+    message:
+      reason === "reach"
+        ? "compaction is not available to this turn: a sandboxed session, a turn a remote peer started and a chat another instance opened cannot set compaction settings. Remove compaction. No session was created."
+        : "This turn came from outside this installation (a channel contact, a hook or an app on the API), so it cannot set compaction settings. Remove compaction. No session was created.",
+  };
 }
 
 /**

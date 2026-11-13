@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { ACP_SPAWN_MODES, ACP_SPAWN_STREAM_TARGETS, spawnAcpDirect } from "../acp-spawn.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
+import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import type { SpawnedToolContext } from "../spawned-context.js";
 import { SUBAGENT_SPAWN_MODES, spawnSubagentDirect } from "../subagent-spawn.js";
 import type { AnyAgentTool } from "./common.js";
@@ -124,6 +125,10 @@ export function createSessionsSpawnTool(
     requesterAgentIdOverride?: string;
     /** The spawning turn, for whether its helper may reach the operator's paired devices. */
     operatorDeviceTurn?: OperatorDeviceTurn;
+    /** The run's facts, for whether this turn may give the child compaction settings. */
+    runId?: string;
+    senderIsOwner?: boolean;
+    ownerAuthoritySource?: SessionOwnerAuthoritySource;
   } & SpawnedToolContext,
 ): AnyAgentTool {
   return {
@@ -285,6 +290,17 @@ export function createSessionsSpawnTool(
           requesterAgentIdOverride: opts?.requesterAgentIdOverride,
           workspaceDir: opts?.workspaceDir,
           operatorDeviceTurn: opts?.operatorDeviceTurn,
+          ...(opts?.agentSessionKey
+            ? {
+                compactionTurn: {
+                  sessionKey: opts.agentSessionKey,
+                  sandboxed: opts.sandboxed,
+                  runId: opts.runId,
+                  senderIsOwner: opts.senderIsOwner,
+                  ownerAuthoritySource: opts.ownerAuthoritySource,
+                },
+              }
+            : {}),
         },
       );
 

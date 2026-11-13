@@ -14,6 +14,7 @@ import { isRegisteredAgentId } from "../agent-scope.js";
 import { systemAgentDispatchBlock } from "../policy/system-agents.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
+import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import type { OperatorDeviceTurn } from "../tools/policy/operator-devices.js";
 import {
   createAgentToAgentPolicy,
@@ -346,6 +347,8 @@ export type AgentChatRuntimeOptions = {
    */
   runId?: string;
   senderIsOwner?: boolean;
+  /** Which arm made the turn the owner's: with the above, whether a start may set compaction settings. */
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
   /**
    * The calling agent's directory and the model its turn runs on: the account
    * the model that places work is chosen on, as search ranking's is
