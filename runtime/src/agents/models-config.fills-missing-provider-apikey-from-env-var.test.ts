@@ -178,21 +178,24 @@ async function expectCustomProviderApiKeyRewrite(params: {
 // The implicit moonshot provider is built from the curated catalogue, so the
 // refresh tests must pin a CURATED id (kimi-k2.5 sunset 2026-08-31 and left
 // the catalogue, which silently turned these merges into no-ops). Derive the
-// row instead of hard-coding an id, and pick one whose implicit context
-// window sits below the 350k explicit override so the "explicit larger
-// limits" case keeps exercising a real conflict.
+// row instead of hard-coding an id. The "explicit larger limits" case sets
+// its limits above this row's own, whatever they are, so it keeps exercising
+// a real conflict however the Kimi lineup changes (revision 216 left every
+// Moonshot row at a 1M window, above the fixed 350k this used to need).
 const MOONSHOT_REFRESH_MODEL = (() => {
   // contextWindow is optional on CuratedModel, so narrow before comparing --
   // and narrow the RETURN too, so the expectation sites below get numbers.
   const model = CURATED.moonshot.find(
-    (entry) =>
-      typeof entry.contextWindow === "number" && typeof entry.maxTokens === "number" && entry.contextWindow < 350_000,
+    (entry) => typeof entry.contextWindow === "number" && typeof entry.maxTokens === "number",
   );
   if (!model || typeof model.contextWindow !== "number" || typeof model.maxTokens !== "number") {
-    throw new Error("no curated moonshot model with numeric contextWindow < 350000");
+    throw new Error("no curated moonshot model with a numeric contextWindow and maxTokens");
   }
   return { ...model, contextWindow: model.contextWindow, maxTokens: model.maxTokens };
 })();
+// Explicit limits above the implicit row's, for the "explicit larger" case.
+const MOONSHOT_LARGER_CONTEXT_WINDOW = MOONSHOT_REFRESH_MODEL.contextWindow + 65_536;
+const MOONSHOT_LARGER_OUTPUT_LIMIT = MOONSHOT_REFRESH_MODEL.maxTokens + 16_384;
 // mergeProviderModels refreshes `input` from the implicit row, which the
 // moonshot plugin builds from the curated row minus "document".
 const MOONSHOT_REFRESH_MODEL_INPUT = MOONSHOT_REFRESH_MODEL.input.filter((value) => value !== "document");
@@ -575,10 +578,10 @@ describe("models-config", () => {
 
   it("preserves explicit larger token limits when they exceed implicit catalog defaults", async () => {
     await expectMoonshotTokenLimits({
-      contextWindow: 350000,
-      maxTokens: 16384,
-      expectedContextWindow: 350000,
-      expectedMaxTokens: 16384,
+      contextWindow: MOONSHOT_LARGER_CONTEXT_WINDOW,
+      maxTokens: MOONSHOT_LARGER_OUTPUT_LIMIT, // secret-scan-ok: a token limit, not a key
+      expectedContextWindow: MOONSHOT_LARGER_CONTEXT_WINDOW,
+      expectedMaxTokens: MOONSHOT_LARGER_OUTPUT_LIMIT, // secret-scan-ok: a token limit, not a key
     });
   });
 
