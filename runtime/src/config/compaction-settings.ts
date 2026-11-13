@@ -38,7 +38,12 @@ export const COMPACTION_IDLE_PERCENT_RANGE: IntegerRange = { min: 1, max: 100 };
 export const DEFAULT_COMPACTION_TRIGGER: CompactionTriggerSetting = { percent: 95 };
 export const DEFAULT_COMPACTION_SUMMARY_TOKENS = 10_000; // secret-scan-ok -- token count
 export const DEFAULT_COMPACTION_SUMMARY: CompactionSummarySetting = { tokens: DEFAULT_COMPACTION_SUMMARY_TOKENS }; // secret-scan-ok -- token count
-export const DEFAULT_COMPACTION_IDLE_PERCENT = 40;
+/**
+ * Idle compacts past 60% of the room above the base prompt (Frank,
+ * 2026-11-13, raised from 40), so a chat the operator may come back to soon
+ * is left whole until most of its room is used.
+ */
+export const DEFAULT_COMPACTION_IDLE_PERCENT = 60;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);

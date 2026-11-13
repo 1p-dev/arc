@@ -52,7 +52,7 @@ describe("describeCompactionSettings: the settings, their defaults and the value
     expect(read.effective).toEqual({
       trigger: { percent: 95 },
       summary: { tokens: 10_000 },
-      idle: { enabled: true, percent: 40 },
+      idle: { enabled: true, percent: 60 },
       source: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
     });
     expect(read.defaults).toEqual(read.effective);
@@ -111,14 +111,14 @@ describe("describeCompactionSettings: what the settings come to on the session's
     expect(read.onModel?.basePromptTokens).toBe(50_000);
     expect(read.onModel?.basePromptMeasured).toBe(true);
     expect(read.onModel?.trigger.requestedTokens).toBe(125_000);
-    // Idle's 40% counts from the same base.
-    expect(read.onModel?.idleThresholdTokens).toBe(110_000);
+    // Idle's 60% counts from the same base.
+    expect(read.onModel?.idleThresholdTokens).toBe(140_000);
   });
 
-  it("gives idle's threshold at 40% of the room above the base", () => {
-    expect(describeCompactionSettings(inputs()).onModel?.idleThresholdTokens).toBe(92_000);
+  it("gives idle's threshold at 60% of the room above the base, its default", () => {
+    expect(describeCompactionSettings(inputs()).onModel?.idleThresholdTokens).toBe(128_000);
     const small = inputs({ model: { provider: "p", model: "m", contextWindowTokens: 32_000 } });
-    expect(describeCompactionSettings(small).onModel?.idleThresholdTokens).toBe(24_800);
+    expect(describeCompactionSettings(small).onModel?.idleThresholdTokens).toBe(27_200);
   });
 
   it('compacts at the window when the trigger is "full", with nothing asked for', () => {
@@ -209,8 +209,8 @@ describe("describeCompactionSettings: where a setting cannot apply", () => {
     const read = describeCompactionSettings(
       inputs({ idleRouteContextWindowTokens: 50_000, idleRouteBasePromptTokens: 20_000 }), // secret-scan-ok -- token count
     );
-    // 20,000 + 40% of 30,000.
-    expect(read.idle.thresholdTokens).toBe(32_000);
+    // 20,000 + 60% of 30,000.
+    expect(read.idle.thresholdTokens).toBe(38_000);
     expect(describeCompactionSettings(inputs()).idle.thresholdTokens).toBeUndefined();
   });
 

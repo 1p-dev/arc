@@ -115,7 +115,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.compaction.identifierPolicy` | `strict` \| `off` \| `custom` |  | Identifier-preservation policy for compaction summaries: "strict" prepends built-in opaque-identifier retention guidance (default), "off" disables this prefix, and "custom" uses identifierInstructions. | next read |
 | `agents.defaults.compaction.idle` | object |  | Whether a session compacts while idle, just before its prompt cache would expire, unless its own settings say otherwise. | next read |
 | `agents.defaults.compaction.idle.enabled` | boolean |  | Turns idle compaction on or off for every session that does not set its own. | next read |
-| `agents.defaults.compaction.idle.percent` | integer | `40` | The share of the room above the base prompt past which an idle session is compacted. | next read |
+| `agents.defaults.compaction.idle.percent` | integer | `60` | The share of the room above the base prompt past which an idle session is compacted. | next read |
 | `agents.defaults.compaction.keepRecentTokens` | integer |  | Minimum token budget preserved from the most recent conversation window during compaction (safeguard default: 5000). | next read |
 | `agents.defaults.compaction.maxHistoryShare` | number |  | Maximum fraction of total context budget allowed for retained history after compaction (range 0.1-0.9). | next read |
 | `agents.defaults.compaction.mode` | `default` \| `safeguard` |  | Compaction strategy mode: "default" uses baseline behavior, while "safeguard" applies stricter guardrails to preserve recent context. | next read |

@@ -17,4 +17,4 @@ export const STARTING_TRIGGER_PERCENT = 95;
 export const STARTING_SUMMARY_TOKENS = 10_000;
 // 5% of a 200,000-token window is the 10,000 tokens the default asks for, so switching to a share keeps the size.
 export const STARTING_SUMMARY_PERCENT = 5;
-export const STARTING_IDLE_PERCENT = 40;
+export const STARTING_IDLE_PERCENT = 60;

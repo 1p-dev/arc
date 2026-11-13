@@ -20,7 +20,7 @@ vi.mock("../session-utils.js", async (importOriginal) => ({
 }));
 
 const { sessionsCompactionHandlers } = await import("./sessions-compaction.js");
-const { installIdleCompactionTimer } = await import("../idle-compaction.js");
+const { installIdleCompactionTimer } = await import("../idle-compaction-running.js");
 
 const SESSION_KEY = "agent:main:chat:one";
 const HOUR_MS = 60 * 60_000;
@@ -141,7 +141,7 @@ describe("sessions.compaction.get", () => {
       trigger: { requestedTokens: 96_500, effectiveTokens: 96_500 },
       // An 8,192-token output limit asks for half of it, as Ollama's default does.
       summary: { targetTokens: 4_096, replyRoomTokens: 8_192, cappedByOutputLimit: true },
-      idleThresholdTokens: 58_000,
+      idleThresholdTokens: 72_000,
     });
   });
 
@@ -239,10 +239,10 @@ describe("sessions.compaction.get", () => {
       resolveCompactionCharsPerToken,
     );
     expect(answer.idle.thresholdTokens).toBe(
-      compactionThresholdTokens({ percent: 40, contextWindowTokens: 50_000, basePromptTokens: base }), // secret-scan-ok -- token count
+      compactionThresholdTokens({ percent: 60, contextWindowTokens: 50_000, basePromptTokens: base }), // secret-scan-ok -- token count
     );
     // The current model's own figure is unchanged.
-    expect(answer.onModel.idleThresholdTokens).toBe(58_000);
+    expect(answer.onModel.idleThresholdTokens).toBe(72_000);
   });
 
   it("shows the idle timer's next and last check of the session", () => {

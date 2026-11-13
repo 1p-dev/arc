@@ -19,7 +19,7 @@ describe("resolveCompactionSettings", () => {
     ).toEqual({
       trigger: { percent: 95 },
       summary: { tokens: 10_000 },
-      idle: { enabled: true, percent: 40 },
+      idle: { enabled: true, percent: 60 },
       source: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
     });
     // Idle is on by default only once the chat's last turn shows it is the operator's.
@@ -72,7 +72,7 @@ describe("resolveCompactionSettings", () => {
       sessionKey: "agent:main:subagent:worker",
     });
 
-    expect(resolved.idle).toEqual({ enabled: true, percent: 40 });
+    expect(resolved.idle).toEqual({ enabled: true, percent: 60 });
     expect(resolved.source.idleEnabled).toBe("config");
   });
 });
