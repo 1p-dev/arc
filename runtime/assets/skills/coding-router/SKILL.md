@@ -1,6 +1,6 @@
 ---
 name: coding-router
-description: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness (Claude Code or Codex through acp-router) for the operator to choose, or, when they are away, chosen for them without a question. Anything bigger than a small script gets a git repository before a coder starts, named in its brief. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
+description: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness (Claude Code or Codex through acp-router) for the operator to choose, or, when they are away, chosen for them without a question. Anything bigger than a small script gets a git repository before a coder starts, named in its brief, and follow-on work goes to a warm coding session on the same repository before a new one. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
 metadata:
   player-one:
     emoji: "🧰"
@@ -64,6 +64,10 @@ For anything beyond a one-file tab, load **`website-builder`** (via `hosting-rou
 Inline or harnessed, load the working method: `claudeish` (plan → search Fold → read → surgical diff → verify), `codexish` (scope → decompose → verify → durable guidance), or `geminish` (reason-act-observe loop → ground in live sources → load real context). They map the best coding agents' discipline onto Player One's tools. Don't re-derive it.
 
 The house rules for the code itself, a checklist before starting and code kept in small pieces the next agent can understand, are `coding-best-practices`. A coding agent and a coding job worker carry it already; load it when you write the code yourself.
+
+## Before you start a coding session, reuse a warm one
+
+Keep one coding session per repository or area. A harness session or `coder` worker that is idle or just finished there gets the follow-on work, when sending it is practical, the work follows on from what it did, and its warm context and cache are worth more than a fresh start that has to read everything again. Start fresh when the work is unrelated, its context is nearly full (its token count in `oc_sessions_list`), or it is on the wrong repository or branch. Never redirect one that is running: queue the change and send it when it finishes. A `coder` worker gets it with `teammate` send (`delegate`), a harness session as `acp-router` says.
 
 ## Step 3 — Send coding work to a coding agent
 
