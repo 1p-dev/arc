@@ -375,8 +375,6 @@ const BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS = 5_000;
 type BrowserNodeTarget = {
   nodeId: string;
   label?: string;
-  /** A person's own browser through the Sidekick extension, not a headless node host. */
-  sidekick?: boolean;
 };
 
 function isBrowserNode(node: NodeListNode) {
@@ -472,7 +470,7 @@ async function resolveBrowserNodeTarget(params: {
   if (requested) {
     const nodeId = resolveNodeIdFromList(browserNodes, requested, false);
     const node = browserNodes.find((entry) => entry.nodeId === nodeId);
-    return { nodeId, label: node?.displayName ?? node?.remoteIp ?? nodeId, sidekick: isSidekickBrowserSurfaceNode(node) };
+    return { nodeId, label: node?.displayName ?? node?.remoteIp ?? nodeId };
   }
 
   // Nobody named a node, so this is the automatic choice -- and the first
@@ -498,7 +496,7 @@ async function resolveBrowserNodeTarget(params: {
           "the call went there because this conversation was already working in it.";
       }
     }
-    return { nodeId: node.nodeId, label: node.displayName ?? node.remoteIp ?? node.nodeId, sidekick: true };
+    return { nodeId: node.nodeId, label: node.displayName ?? node.remoteIp ?? node.nodeId };
   }
 
   // It declined, and WHY is worth saying out loud whenever a person's browser
@@ -554,7 +552,6 @@ async function resolveBrowserNodeTarget(params: {
       return {
         nodeId: selected.nodeId,
         label: selected.displayName ?? selected.remoteIp ?? selected.nodeId,
-        sidekick: isSidekickBrowserSurfaceNode(selected),
       };
     }
     // The count is the pool's, not every browser-capable node's: a refusal that
@@ -573,7 +570,6 @@ async function resolveBrowserNodeTarget(params: {
     return {
       nodeId: selected.nodeId,
       label: selected.displayName ?? selected.remoteIp ?? selected.nodeId,
-      sidekick: isSidekickBrowserSurfaceNode(selected),
     };
   }
   return null;
@@ -1913,14 +1909,17 @@ export function createBrowserTool(opts?: {
             throw new Error("request required");
           }
           if (isGoalRequest(request)) {
+            // The extension masks secret fields in the snapshot it serves itself; over the relay, or
+            // on a headless node host, nothing does, and the loop asks the browser instead.
+            const nodes = nodeTarget ? await browserToolDeps.listNodes({}) : [];
+            const sidekickNode = isSidekickBrowserSurfaceNode(nodes.find((node) => node.nodeId === nodeTarget?.nodeId));
             return await executeGoalAct({
               request,
               baseUrl,
               profile,
               proxyRequest,
               locate: opts?.locate ?? null,
-              // The extension masks secret fields in the snapshot it serves itself; over the relay, or on a headless node, nothing does.
-              maskedByExtension: () => nodeTarget?.sidekick === true && relay === null,
+              maskedByExtension: () => sidekickNode && relay === null,
             });
           }
           if (isLocateRequest(request)) {

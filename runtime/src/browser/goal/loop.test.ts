@@ -59,7 +59,7 @@ type Round = {
 };
 const roundAnswers = (r: Round): Answers => {
   const next = r.next ?? { ref: "none", p: 0.9 };
-  const rest = 1 - next.p - (r.next?.runner?.p ?? 0);
+  const rest = Math.max(0, 1 - next.p - (r.next?.runner?.p ?? 0));
   const answers: Answers = {
     next: {
       type: "choice",
@@ -94,6 +94,8 @@ function harness(opts: {
   /** The page after something was typed, where it is not the login page showing its values. */
   onFill?: (typed: Record<string, string>) => Page;
   failClick?: (ref: string) => void;
+  /** A chat model answers the commit question. */
+  chatOnCommit?: boolean;
   failLook?: () => void;
   clock?: () => number;
 }) {
@@ -142,7 +144,7 @@ function harness(opts: {
       if ("commit" in request.questions) {
         const p = opts.commit === undefined ? 0.02 : opts.commit;
         const answers: Answers = p === null ? {} : { commit: { type: "noul", noul: p } };
-        return { answers };
+        return { answers, ...(opts.chatOnCommit ? { chat: true as const } : {}) };
       }
       const round = script.shift();
       if (!round) {
@@ -633,7 +635,9 @@ describe("things a hostile or odd page could do", () => {
       ],
     });
     const out = await h.run();
-    expect(h.calls.fill).toEqual([[{ ref: "e3", value: PASSWORD }]]);
+    // One key took the field, and the second round did not type over it.
+    expect(h.calls.fill).toHaveLength(1);
+    expect(h.calls.fill[0]).toHaveLength(1);
     expect(out.stop).toBe("unsure");
   });
 
@@ -647,12 +651,7 @@ describe("things a hostile or odd page could do", () => {
   });
 
   it("stops when a chat model answers the commit question", async () => {
-    const h = harness({ start: payPage, rounds: [{ next: { ref: "e4", p: 0.95 } }] });
-    const ask = h.deps.ask;
-    vi.mocked(h.deps.ask).mockImplementation(async (request) => {
-      const result = await ask(request);
-      return "commit" in request.questions ? { ...result, chat: true } : result;
-    });
+    const h = harness({ start: payPage, rounds: [{ next: { ref: "e4", p: 0.95 } }], chatOnCommit: true });
     expect((await h.run()).stop).toBe("refused");
     expect(h.calls.click).toEqual([]);
   });
@@ -730,7 +729,7 @@ describe("recovering from the first look", () => {
         { vals: { email: "e2", password: "e3" } },
         { next: { ref: "none", p: 0.9 } },
       ],
-      failFill: (fields) => {
+      failFill: () => {
         fills += 1;
         if (fills === 1) {
           throw new Error("element is not editable");

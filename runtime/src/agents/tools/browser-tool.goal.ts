@@ -162,7 +162,7 @@ async function currentSnapshot(
 }
 
 export async function executeGoalAct(
-  params: Place & {
+  params: GoalPlace & {
     request: Record<string, unknown>;
     locate: LocateContext | null;
   },
