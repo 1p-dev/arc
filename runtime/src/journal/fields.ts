@@ -24,17 +24,33 @@ import type { ArcRole } from "../sessions/session-role.js";
 export const JOURNAL_STATUSES = ["active", "waiting", "blocked", "completed", "failed"] as const;
 export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
 
+/** `status`: where the writer's work stands. `event`: something happened (a task in or out, blocked, handed off, escalated, a decision). */
+export const JOURNAL_KINDS = ["status", "event"] as const;
+export type JournalKind = (typeof JOURNAL_KINDS)[number];
+
+/** What an entry is about, smallest first: a micro-task, one agent's task, a team's or division's deliverable, the arc's direction. */
+export const JOURNAL_SCALES = ["step", "task", "milestone", "goal"] as const;
+export type JournalScale = (typeof JOURNAL_SCALES)[number];
+
+/** How much it matters, least first. */
+export const JOURNAL_URGENCIES = ["routine", "notable", "major", "emergency"] as const;
+export type JournalUrgency = (typeof JOURNAL_URGENCIES)[number];
+
 export const JOURNAL_SCOPES = ["branch", "tree", "all"] as const;
 export type JournalScope = (typeof JOURNAL_SCOPES)[number];
 
 export const JOURNAL_LIMITS = {
   noteChars: 1_000,
+  /** An event is one short plaintext line. */
+  eventNoteChars: 300,
   files: 20,
   pathChars: 512,
   taskIdChars: 128,
   whoChars: 256,
   /** A team id (`sessions/arc-team.ts`). */
   teamChars: 64,
+  /** An arc's identifier: the session key at the top of its tree. */
+  arcChars: 256,
   textChars: 200,
   /** 30 days: a reader asks for minutes or hours; `since` reaches further back. */
   withinMinutesMax: 30 * 24 * 60,
@@ -43,6 +59,9 @@ export const JOURNAL_LIMITS = {
 } as const;
 
 export type JournalWriteFields = {
+  kind: JournalKind;
+  scale: JournalScale;
+  urgency: JournalUrgency;
   status: JournalStatus;
   note: string;
   taskId: string | null;
@@ -56,6 +75,13 @@ export type JournalReadFilters = {
   sinceMs: number | null;
   untilMs: number | null;
   status: JournalStatus | null;
+  kind: JournalKind | null;
+  /** This scale and everything above it. */
+  minScale: JournalScale | null;
+  /** This urgency and everything above it. */
+  minUrgency: JournalUrgency | null;
+  /** Only entries written inside this arc (its identifier, as entries carry it). */
+  arc: string | null;
   file: string | null;
   taskId: string | null;
   who: string | null;
@@ -121,6 +147,15 @@ function status(raw: unknown, field: string): Parsed<JournalStatus | null> {
     : refuse(field, `${field} must be one of ${JOURNAL_STATUSES.join(", ")}.`);
 }
 
+function required<T extends string>(raw: unknown, field: string, values: readonly T[]): Parsed<T> {
+  if (raw === undefined || raw === null) {
+    return refuse(field, `${field} is required: one of ${values.join(", ")}.`);
+  }
+  return typeof raw === "string" && (values as readonly string[]).includes(raw)
+    ? { ok: true, value: raw as T }
+    : refuse(field, `${field} must be one of ${values.join(", ")}.`);
+}
+
 function files(raw: unknown): Parsed<string[]> {
   if (raw === undefined || raw === null) {
     return { ok: true, value: [] };
@@ -145,13 +180,31 @@ function files(raw: unknown): Parsed<string[]> {
   return { ok: true, value: [...seen] };
 }
 
-/** What a write must carry: a status and a note; a task id and files are optional. */
+/**
+ * What a write must carry (Frank, 2026-11-10: a session is asked for the set
+ * of fields and gets an error if it leaves one out): a kind, a scale, an
+ * urgency and a note, and a status unless it is an event; a task id and files
+ * are optional. An event's status is optional too and reads active. The
+ * system's own task events fill every field themselves.
+ */
 export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalWriteFields> {
+  const kind = required(raw.kind, "kind", JOURNAL_KINDS);
+  if (!kind.ok) {
+    return kind;
+  }
+  const scale = required(raw.scale, "scale", JOURNAL_SCALES);
+  if (!scale.ok) {
+    return scale;
+  }
+  const urgency = required(raw.urgency, "urgency", JOURNAL_URGENCIES);
+  if (!urgency.ok) {
+    return urgency;
+  }
   const parsedStatus = status(raw.status, "status");
   if (!parsedStatus.ok) {
     return parsedStatus;
   }
-  if (parsedStatus.value === null) {
+  if (parsedStatus.value === null && kind.value === "status") {
     return refuse("status", `status is required: one of ${JOURNAL_STATUSES.join(", ")}.`);
   }
   if (raw.note === undefined || raw.note === null || (typeof raw.note === "string" && !raw.note.trim())) {
@@ -161,11 +214,13 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
     return refuse("note", "note must be a string.");
   }
   const note = raw.note.trim();
-  if (note.length > JOURNAL_LIMITS.noteChars) {
-    return refuse("note", `note is longer than ${JOURNAL_LIMITS.noteChars} characters.`);
+  const noteMax = kind.value === "event" ? JOURNAL_LIMITS.eventNoteChars : JOURNAL_LIMITS.noteChars;
+  if (note.length > noteMax) {
+    return refuse("note", `note is longer than ${noteMax} characters${kind.value === "event" ? " for an event" : ""}.`);
   }
-  if (hasJournalControlCharacter(note, NOTE_KEEPS)) {
-    return refuse("note", "note contains a control character.");
+  // An event is one plaintext line: no line break or tab either.
+  if (hasJournalControlCharacter(note, kind.value === "event" ? new Set() : NOTE_KEEPS)) {
+    return refuse("note", `note contains a control character${kind.value === "event" ? " or a line break" : ""}.`);
   }
   const masked = redactSensitiveText(note);
   const taskId = optionalText(raw.taskId, "taskId", JOURNAL_LIMITS.taskIdChars);
@@ -178,6 +233,14 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
   }
   return {
     ok: true,
-    value: { status: parsedStatus.value, note: masked, taskId: taskId.value, files: parsedFiles.value },
+    value: {
+      kind: kind.value,
+      scale: scale.value,
+      urgency: urgency.value,
+      status: parsedStatus.value ?? "active",
+      note: masked,
+      taskId: taskId.value,
+      files: parsedFiles.value,
+    },
   };
 }

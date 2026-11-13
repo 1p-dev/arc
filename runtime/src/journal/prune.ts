@@ -7,8 +7,9 @@ import { createJournalStore, type JournalStore } from "./store.js";
 /**
  * The arc journal's prune: the journal is its newest JOURNAL_MAX_ENTRIES
  * entries, every session's counted (Frank, 2026-11-10: "make it 50k if
- * possible", and on the review, each session's last entry inside the 50,000
- * rather than kept beside it). A journal under the cap is not touched,
+ * possible", raised on 2026-11-13: "i think we'll increase that to 100k"; and on
+ * the review, each session's last entry inside the cap rather than kept
+ * beside it). A journal under the cap is not touched,
  * however old its entries.
  *
  * It runs in the background on the gateway's maintenance scheduler (Admin >
@@ -32,7 +33,7 @@ import { createJournalStore, type JournalStore } from "./store.js";
  * an entry at the field limits (a 1,000-character note, 20 paths of 512
  * characters) takes about 25 KB.
  */
-export const JOURNAL_MAX_ENTRIES = 50_000;
+export const JOURNAL_MAX_ENTRIES = 100_000;
 /**
  * Ten minutes, and the first run ten minutes after the scheduler takes it. At
  * 100 sessions on the five-minute pace the journal runs about 200 entries over
@@ -149,7 +150,7 @@ export function startJournalPrune(deps?: Partial<JournalPruneDeps>): () => void 
     slot.unregister = registerMaintenanceJob({
       name: JOURNAL_PRUNE_JOB_NAME,
       label: "Journal pruning",
-      description: "Keeps the arc journal to its newest 50,000 entries, deleting the oldest a small batch at a time.",
+      description: "Keeps the arc journal to its newest 100,000 entries, deleting the oldest a small batch at a time.",
       intervalMs: JOURNAL_PRUNE_INTERVAL_MS,
       ceilingMs: JOURNAL_PRUNE_CEILING_MS,
       run: async (context) => {

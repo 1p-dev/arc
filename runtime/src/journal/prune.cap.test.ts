@@ -5,7 +5,7 @@ import { JOURNAL_MAX_ENTRIES, pruneJournal } from "./prune.js";
 /**
  * The journal is its newest JOURNAL_MAX_ENTRIES entries, every session's
  * counted (Frank, 2026-11-10: "make it 50k if possible", then, on the
- * review, every session's newest entry counted inside the 50,000 rather than
+ * review, every session's newest entry counted inside the 100,000 rather than
  * kept beside it for a year). A journal under the cap is not touched, however
  * old its entries.
  */
@@ -20,8 +20,8 @@ const ats = (db: ReturnType<typeof memoryJournal>["db"]) =>
   (db.prepare("SELECT at FROM journal_entries ORDER BY at").all() as Array<{ at: number }>).map((row) => row.at);
 
 describe("the journal's cap", () => {
-  it("is fifty thousand entries", () => {
-    expect(JOURNAL_MAX_ENTRIES).toBe(50_000);
+  it("is a hundred thousand entries", () => {
+    expect(JOURNAL_MAX_ENTRIES).toBe(100_000);
   });
 
   it("prunes a journal over the cap to the cap, oldest first, with their files", async () => {

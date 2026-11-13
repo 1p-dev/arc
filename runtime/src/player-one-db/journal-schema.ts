@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 /** The journal database's schema version, kept in `PRAGMA user_version`. */
-export const JOURNAL_DB_SCHEMA_VERSION = 2;
+export const JOURNAL_DB_SCHEMA_VERSION = 3;
 
 /**
  * The schema of the arc journal's own database, journal.db
@@ -41,6 +41,13 @@ export const JOURNAL_DB_SCHEMA_VERSION = 2;
  * index), with the entry's own `teams` naming the rows its delete removes, so
  * the prune's one DELETE takes them with it. An older build writing to this
  * file leaves `teams` null, which the triggers skip.
+ *
+ * Version 3 (resolutions): `kind` (status or event), `scale` (step, task,
+ * milestone or goal) and `urgency` (routine, notable, major or emergency), each
+ * with the value an entry written before it has, and `arc`, the identifier of
+ * the arc the writer belongs to (null outside one), with an index so a read
+ * by arc walks it. A read by scale or urgency checks the rows another index
+ * yields, as a read by role does.
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
   const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
@@ -98,6 +105,22 @@ export function ensureJournalSchema(db: DatabaseSync): void {
   `);
   addColumnIfMissing(db, "role", "TEXT CHECK (role IN ('manager', 'worker'))");
   addColumnIfMissing(db, "teams", "TEXT");
+  addColumnIfMissing(db, "kind", "TEXT NOT NULL DEFAULT 'status' CHECK (kind IN ('status', 'event'))");
+  addColumnIfMissing(
+    db,
+    "scale",
+    "TEXT NOT NULL DEFAULT 'task' CHECK (scale IN ('step', 'task', 'milestone', 'goal'))",
+  );
+  addColumnIfMissing(
+    db,
+    "urgency",
+    "TEXT NOT NULL DEFAULT 'routine' CHECK (urgency IN ('routine', 'notable', 'major', 'emergency'))",
+  );
+  addColumnIfMissing(db, "arc", "TEXT");
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_journal_entries_arc
+      ON journal_entries(arc, at, id) WHERE arc IS NOT NULL;
+  `);
   db.exec(`
     CREATE TABLE IF NOT EXISTS journal_teams (
       team     TEXT NOT NULL,

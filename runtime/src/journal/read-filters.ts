@@ -2,9 +2,12 @@ import { ARC_ROLES } from "../sessions/session-role.js";
 import { decodeJournalCursor } from "./cursor.js";
 import {
   hasJournalControlCharacter,
+  JOURNAL_KINDS,
   JOURNAL_LIMITS,
+  JOURNAL_SCALES,
   JOURNAL_SCOPES,
   JOURNAL_STATUSES,
+  JOURNAL_URGENCIES,
   type JournalFieldRefusal,
   type JournalReadFilters,
   type JournalScope,
@@ -111,6 +114,22 @@ export function parseJournalRead(
   if (!status.ok) {
     return status;
   }
+  const kind = oneOf(raw.kind, "kind", JOURNAL_KINDS);
+  if (!kind.ok) {
+    return kind;
+  }
+  const minScale = oneOf(raw.minScale, "minScale", JOURNAL_SCALES);
+  if (!minScale.ok) {
+    return minScale;
+  }
+  const minUrgency = oneOf(raw.minUrgency, "minUrgency", JOURNAL_URGENCIES);
+  if (!minUrgency.ok) {
+    return minUrgency;
+  }
+  const arc = text(raw.arc, "arc", JOURNAL_LIMITS.arcChars);
+  if (!arc.ok) {
+    return arc;
+  }
   const file = text(raw.file, "file", JOURNAL_LIMITS.pathChars);
   if (!file.ok) {
     return file;
@@ -160,6 +179,10 @@ export function parseJournalRead(
       sinceMs: span.value.sinceMs,
       untilMs: span.value.untilMs,
       status: status.value,
+      kind: kind.value,
+      minScale: minScale.value,
+      minUrgency: minUrgency.value,
+      arc: arc.value,
       file: file.value,
       taskId: taskId.value,
       who: who.value,

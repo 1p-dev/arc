@@ -29,6 +29,12 @@ export type JournalIdentity = {
   rootKey: string;
   role: ArcRole | null;
   teams: string[];
+  /**
+   * The arc the session belongs to: the session at the top of its tree, named
+   * only when the session is in a team (an arc's, `sessions/arc-team.ts`), else
+   * null. Stamped on every entry so a read can keep to one arc.
+   */
+  arc: string | null;
 };
 
 export type JournalIdentityDeps = {
@@ -70,5 +76,6 @@ export function identifyJournalSession(
     // Arc's reading of the stored role, and only in an arc: a manager, or any other role as a worker.
     role: teams.length > 0 ? (arcRoleOf(place?.role) ?? null) : null,
     teams,
+    arc: teams.length > 0 ? lineage.rootKey : null,
   };
 }

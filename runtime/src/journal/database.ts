@@ -18,8 +18,8 @@ import { runSqliteWrite } from "../player-one-db/write-slot.js";
  *  - SQLite has one writer per file. Every session in an arc tree writes here
  *    every few minutes, and that stream never queues behind, or holds up, the
  *    chat catalogue, the session input queue or the history index in 1p.db.
- *  - It is the one big table that turns over: it keeps its newest 50,000
- *    entries (`prune.ts`; about 55 MB for typical entries, which is not a
+ *  - It is the one big table that turns over: it keeps its newest 100,000
+ *    entries (`prune.ts`; about 110 MB for typical entries, which is not a
  *    bound) and lets the oldest go. With `auto_vacuum = INCREMENTAL`
  *    the prune hands the freed pages back a bounded step at a time, which
  *    1p.db could only do with a VACUUM of everything.

@@ -38,6 +38,7 @@ describe("a journal writer's identity", () => {
       rootKey: MAIN,
       role: null,
       teams: [],
+      arc: null,
     });
   });
 
@@ -49,6 +50,7 @@ describe("a journal writer's identity", () => {
       rootKey: MAIN,
       role: null,
       teams: [],
+      arc: null,
     });
   });
 
@@ -82,6 +84,18 @@ describe("a journal writer's identity", () => {
     // Outside an arc a role is only a word, and the journal stamps none.
     const outside: Record<string, Row> = { [MAIN]: {}, [WORKER]: { spawnedBy: MAIN, role: "specialist" } };
     expect(identifyJournalSession(WORKER, deps(outside))).toMatchObject({ role: null, teams: [] });
+  });
+
+  it("names the arc, the session at the top of its tree, only for a session in a team", () => {
+    const store: Record<string, Row> = {
+      [MAIN]: { arcTeamsLed: ["team-arc"] },
+      [MANAGER]: { spawnedBy: MAIN, rootSessionKey: MAIN, arcTeam: "team-arc", role: "manager" },
+      [WORKER]: { spawnedBy: MANAGER, rootSessionKey: MAIN, arcTeam: "team-arc", role: "worker" },
+    };
+    expect(identifyJournalSession(WORKER, deps(store))?.arc).toBe(MAIN);
+    expect(identifyJournalSession(MAIN, deps(store))?.arc).toBe(MAIN);
+    // Outside an arc there is no arc to name.
+    expect(identifyJournalSession(WORKER, deps({ [MAIN]: {}, [WORKER]: { spawnedBy: MAIN } }))?.arc).toBeNull();
   });
 
   it("a session the store does not hold has no identity", () => {

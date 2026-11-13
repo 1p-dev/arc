@@ -1,6 +1,7 @@
 import { isStopAbortReason, readAbortReason } from "../agents/abort-reason.js";
 import { updateSessionStoreEntry, type SessionEntry } from "../config/sessions.js";
 import type { AgentEventPayload } from "../infra/agent-events.js";
+import { writeLifecycleTaskEvent } from "../journal/lifecycle-events.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
 import { loadSessionEntry } from "./session-utils.js";
@@ -283,5 +284,12 @@ export async function persistGatewaySessionLifecycleEvent(params: {
         ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
         senderHalted,
       }),
+  });
+  // A teammate's task in and out, on the journal's record without its tokens
+  // (`journal/lifecycle-events.ts`; a failure there never reaches the run).
+  await writeLifecycleTaskEvent({
+    sessionKey: sessionEntry.canonicalKey,
+    entry: sessionEntry.entry,
+    event: params.event,
   });
 }

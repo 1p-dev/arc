@@ -20,6 +20,7 @@ export const ARC = {
     rootKey: "agent:main:main",
     role: null,
     teams: ["team-build"],
+    arc: "agent:main:main",
   },
   manager: {
     sessionKey: "agent:main:subagent:mgr",
@@ -28,6 +29,7 @@ export const ARC = {
     rootKey: "agent:main:main",
     role: "manager",
     teams: ["team-build"],
+    arc: "agent:main:main",
   },
   worker1: {
     sessionKey: "agent:main:subagent:w1",
@@ -36,6 +38,7 @@ export const ARC = {
     rootKey: "agent:main:main",
     role: "worker",
     teams: ["team-build"],
+    arc: "agent:main:main",
   },
   worker2: {
     sessionKey: "agent:main:subagent:w2",
@@ -44,6 +47,7 @@ export const ARC = {
     rootKey: "agent:main:main",
     role: "worker",
     teams: ["team-build"],
+    arc: "agent:main:main",
   },
   stranger: {
     sessionKey: "agent:other:subagent:x",
@@ -52,6 +56,7 @@ export const ARC = {
     rootKey: "agent:other:main",
     role: "worker",
     teams: ["team-other"],
+    arc: "agent:other:main",
   },
 } as const satisfies Record<string, Omit<JournalIdentity, "teams"> & { teams: readonly string[] }>;
 
@@ -86,6 +91,9 @@ export function entry(overrides: Partial<NewJournalEntry> = {}): NewJournalEntry
     sessionKey: "agent:main:subagent:w1",
     managerKey: "agent:main:subagent:m1",
     rootKey: "agent:main:main",
+    kind: "status",
+    scale: "task",
+    urgency: "routine",
     status: "active",
     taskId: null,
     note: "working",
@@ -93,6 +101,7 @@ export function entry(overrides: Partial<NewJournalEntry> = {}): NewJournalEntry
     idemKey: null,
     role: null,
     teams: [],
+    arc: null,
     ...overrides,
   };
 }
@@ -103,6 +112,10 @@ export function readFilters(overrides: Partial<JournalReadFilters> = {}): Journa
     sinceMs: null,
     untilMs: null,
     status: null,
+    kind: null,
+    minScale: null,
+    minUrgency: null,
+    arc: null,
     file: null,
     taskId: null,
     who: null,
@@ -118,8 +131,9 @@ export function readFilters(overrides: Partial<JournalReadFilters> = {}): Journa
 /** Many rows fast, straight into the table: for walks and plans, not for the write path. */
 export function seedRows(db: DatabaseSync, count: number, shape: (index: number) => Partial<NewJournalEntry>): void {
   const insert = db.prepare(
-    `INSERT INTO journal_entries (at, who, session_key, manager_key, root_key, status, task_id, note, role, teams)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO journal_entries
+       (at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const file = db.prepare("INSERT INTO journal_files (entry_id, at, path, name) VALUES (?, ?, ?, ?)");
   db.exec("BEGIN");
@@ -136,6 +150,10 @@ export function seedRows(db: DatabaseSync, count: number, shape: (index: number)
       row.note,
       row.role,
       row.teams.length > 0 ? JSON.stringify(row.teams) : null,
+      row.kind,
+      row.scale,
+      row.urgency,
+      row.arc,
     );
     for (const path of row.files) {
       file.run(lastInsertRowid, row.at, path, path.split("/").at(-1) ?? path);

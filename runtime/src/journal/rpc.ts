@@ -28,7 +28,17 @@ export const JOURNAL_RPC_METHODS = { append: "journal.append", query: "journal.q
 export const JOURNAL_RPC_DEFAULT_BYTES = 64_000;
 export const JOURNAL_RPC_MAX_BYTES = 256_000;
 
-const APPEND_PARAMS = new Set(["sessionKey", "status", "note", "taskId", "files", "idempotencyKey"]);
+const APPEND_PARAMS = new Set([
+  "sessionKey",
+  "kind",
+  "scale",
+  "urgency",
+  "status",
+  "note",
+  "taskId",
+  "files",
+  "idempotencyKey",
+]);
 const QUERY_PARAMS = new Set([
   "sessionKey",
   "scope",
@@ -36,6 +46,10 @@ const QUERY_PARAMS = new Set([
   "until",
   "withinMinutes",
   "status",
+  "kind",
+  "minScale",
+  "minUrgency",
+  "arc",
   "file",
   "taskId",
   "who",
@@ -112,6 +126,7 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
         rootKey: identity.rootKey,
         role: identity.role,
         teams: identity.teams,
+        arc: identity.arc,
       });
     }),
 

@@ -67,7 +67,7 @@ function duplicateKey(callerKey: string | null, fields: JournalWriteFields): str
     return null;
   }
   const digest = createHash("sha256")
-    .update(JSON.stringify([fields.status, fields.note, fields.taskId, fields.files]))
+    .update(JSON.stringify([fields.kind, fields.scale, fields.urgency, fields.status, fields.note, fields.taskId, fields.files]))
     .digest("base64url")
     .slice(0, 22);
   return `${callerKey}#${digest}`;
@@ -92,6 +92,9 @@ export async function appendJournalEntry(
     sessionKey: identity.sessionKey,
     managerKey: identity.managerKey,
     rootKey: identity.rootKey,
+    kind: fields.value.kind,
+    scale: fields.value.scale,
+    urgency: fields.value.urgency,
     status: fields.value.status,
     taskId: fields.value.taskId,
     note: fields.value.note,
@@ -99,6 +102,7 @@ export async function appendJournalEntry(
     idemKey: duplicateKey(params.idemKey, fields.value),
     role: identity.role,
     teams: identity.teams,
+    arc: identity.arc,
   });
   return { ok: true, ...written, identity };
 }

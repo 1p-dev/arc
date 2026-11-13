@@ -1,7 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ArcRole } from "../sessions/session-role.js";
 import { getJournalDb, runJournalDbWrite } from "./database.js";
-import type { JournalCursor, JournalReadFilters, JournalStatus } from "./fields.js";
+import type {
+  JournalCursor,
+  JournalKind,
+  JournalReadFilters,
+  JournalScale,
+  JournalStatus,
+  JournalUrgency,
+} from "./fields.js";
 import { deleteJournalBatch, type JournalPruneBatchParams, type JournalPruneBatchResult } from "./prune-batch.js";
 import {
   journalFileName,
@@ -41,6 +48,9 @@ export type NewJournalEntry = {
   sessionKey: string;
   managerKey: string | null;
   rootKey: string;
+  kind: JournalKind;
+  scale: JournalScale;
+  urgency: JournalUrgency;
   status: JournalStatus;
   taskId: string | null;
   note: string;
@@ -50,6 +60,8 @@ export type NewJournalEntry = {
   /** The writer's role and the set of team ids the entry belongs to (`identity.ts`). */
   role: ArcRole | null;
   teams: readonly string[];
+  /** The arc the writer belongs to (`identity.ts`); null outside one. */
+  arc: string | null;
 };
 
 export type JournalEntryView = {
@@ -59,6 +71,9 @@ export type JournalEntryView = {
   sessionKey: string;
   managerKey: string | null;
   rootKey: string;
+  kind: JournalKind;
+  scale: JournalScale;
+  urgency: JournalUrgency;
   status: JournalStatus;
   taskId: string | null;
   files: string[];
@@ -66,6 +81,8 @@ export type JournalEntryView = {
   role: ArcRole | null;
   /** Empty for an entry written before teams. */
   teams: string[];
+  /** The arc it was written in; null outside one, or before arcs were stamped. */
+  arc: string | null;
 };
 
 export type JournalPage = {
@@ -95,6 +112,10 @@ function view(row: JournalRow, files: string[]): JournalEntryView {
     sessionKey: row.session_key,
     managerKey: row.manager_key,
     rootKey: row.root_key,
+    // The table's CHECKs hold these to their values.
+    kind: row.kind as JournalKind,
+    scale: row.scale as JournalScale,
+    urgency: row.urgency as JournalUrgency,
     // The table's CHECK holds this to the five.
     status: row.status as JournalStatus,
     taskId: row.task_id,
@@ -103,6 +124,7 @@ function view(row: JournalRow, files: string[]): JournalEntryView {
     // The table's CHECK holds this to the two roles.
     role: row.role as ArcRole | null,
     teams: parseJournalTeams(row.teams),
+    arc: row.arc,
   };
 }
 
@@ -176,8 +198,9 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
           const inserted = db
             .prepare(
               `INSERT INTO journal_entries
-                 (at, who, session_key, manager_key, root_key, status, task_id, note, idem_key, role, teams)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 (at, who, session_key, manager_key, root_key, status, task_id, note, idem_key, role, teams,
+                  kind, scale, urgency, arc)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .run(
               entry.at,
@@ -192,6 +215,10 @@ export function createJournalStore(deps: JournalStoreDeps = defaultDeps): Journa
               entry.role,
               // Its team rows follow from this, by trigger (journal-schema.ts).
               entry.teams.length > 0 ? JSON.stringify(entry.teams) : null,
+              entry.kind,
+              entry.scale,
+              entry.urgency,
+              entry.arc,
             );
           const id = Number(inserted.lastInsertRowid);
           const file = db.prepare("INSERT INTO journal_files (entry_id, at, path, name) VALUES (?, ?, ?, ?)");

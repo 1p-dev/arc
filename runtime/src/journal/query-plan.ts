@@ -1,5 +1,5 @@
 import { normalizeSessionKey, parseAgentSessionKey } from "../sessions/session-key-utils.js";
-import type { JournalReadFilters } from "./fields.js";
+import { JOURNAL_SCALES, JOURNAL_URGENCIES, type JournalReadFilters } from "./fields.js";
 
 /**
  * How a journal read walks the table, decided purely from its filters.
@@ -33,6 +33,11 @@ export type JournalRow = {
   role: string | null;
   /** The entry's set of team ids as stored, a JSON array; null before teams. */
   teams: string | null;
+  kind: string;
+  scale: string;
+  urgency: string;
+  /** The arc the writer belonged to; null outside one. */
+  arc: string | null;
   /** The file-name walk only: the path of the file row that matched. */
   matched_path?: string;
 };
@@ -46,9 +51,10 @@ export type JournalScanPlan = {
   keep: (row: JournalRow) => boolean;
 };
 
-const COLUMNS = "id, at, who, session_key, manager_key, root_key, status, task_id, note, role, teams";
+const COLUMNS =
+  "id, at, who, session_key, manager_key, root_key, status, task_id, note, role, teams, kind, scale, urgency, arc";
 const E_COLUMNS =
-  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, e.role, e.teams";
+  "e.id, e.at, e.who, e.session_key, e.manager_key, e.root_key, e.status, e.task_id, e.note, e.role, e.teams, e.kind, e.scale, e.urgency, e.arc";
 
 /** The walks that go through a side table, joined back to the entry: a file name, or a team. */
 const SIDE_WALKS = {
@@ -113,6 +119,9 @@ function chooseDriver(filters: JournalReadFilters, scope: JournalScopeResolved):
     // The WITHOUT ROWID table's own key (team, at, entry_id), by the name SQLite gives it.
     return { index: "sqlite_autoindex_journal_teams_1", side: "t", equals: [["t.team", filters.team]] };
   }
+  if (filters.arc !== null) {
+    return { index: "idx_journal_entries_arc", equals: [["arc", filters.arc]] };
+  }
   if (scope.kind === "branch" && scope.sessionKeys.length === 1) {
     return { index: "idx_journal_entries_session", equals: [["session_key", scope.sessionKeys[0]]] };
   }
@@ -144,6 +153,8 @@ function keepFor(
   const members = scope.kind === "branch" ? new Set(scope.sessionKeys) : null;
   const whoKey = sessionKeyNamed(filters.who);
   const needle = filters.text?.toLowerCase() ?? null;
+  const minScale = filters.minScale === null ? 0 : JOURNAL_SCALES.indexOf(filters.minScale);
+  const minUrgency = filters.minUrgency === null ? 0 : JOURNAL_URGENCIES.indexOf(filters.minUrgency);
   const fileSuffix = filters.file !== null && hasSeparator(filters.file) ? filters.file : null;
   return (row) =>
     (filters.status === null || row.status === filters.status) &&
@@ -151,6 +162,10 @@ function keepFor(
     (filters.who === null || (whoKey !== null ? row.session_key === whoKey : row.who === filters.who)) &&
     (team === null || parseJournalTeams(row.teams).includes(team)) &&
     (filters.role === null || row.role === filters.role) &&
+    (filters.kind === null || row.kind === filters.kind) &&
+    (minScale === 0 || JOURNAL_SCALES.indexOf(row.scale as never) >= minScale) &&
+    (minUrgency === 0 || JOURNAL_URGENCIES.indexOf(row.urgency as never) >= minUrgency) &&
+    (filters.arc === null || row.arc === filters.arc) &&
     (scope.kind === "all" || row.root_key === scope.rootKey) &&
     (members === null || members.has(row.session_key)) &&
     (fileSuffix === null || endsWithPath(row.matched_path, fileSuffix)) &&
