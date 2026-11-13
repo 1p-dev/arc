@@ -52,8 +52,7 @@ const JournalInput = Type.Object(
       description: "write: add an entry for this session. read: list entries.",
     }),
     status: optionalStringEnum(JOURNAL_STATUSES, {
-      description:
-        "write (required): where this session's work stands. read: only entries with this status.",
+      description: "write (required): where this session's work stands. read: only entries with this status.",
     }),
     kind: optionalStringEnum(JOURNAL_KINDS, {
       description: "write (required): status or event. read: only entries of this kind.",

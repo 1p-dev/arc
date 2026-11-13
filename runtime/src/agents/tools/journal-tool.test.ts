@@ -57,6 +57,7 @@ describe("the journal tool", () => {
           role: "worker",
           teams: ["team-build"],
           manager: ARC.manager.sessionKey,
+          arc: ARC.worker1.arc,
           kind: "status",
           scale: "task",
           urgency: "routine",
@@ -327,7 +328,9 @@ describe("the journal tool", () => {
       entries: [{ arc: ARC.worker1.arc, root: ARC.worker1.rootKey }],
     });
     // A branch read carries it too, so a reader can learn the identifier to filter on.
-    expect(await run(ARC.manager.sessionKey, { action: "read" })).toMatchObject({ entries: [{ arc: ARC.worker1.arc }] });
+    expect(await run(ARC.manager.sessionKey, { action: "read" })).toMatchObject({
+      entries: [{ arc: ARC.worker1.arc }],
+    });
     expect((await run(ARC.main.sessionKey, { action: "read", scope: "all", arc: "agent:other:main" })).entries).toEqual(
       [],
     );
