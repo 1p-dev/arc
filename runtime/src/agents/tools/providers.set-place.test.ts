@@ -51,9 +51,9 @@ describe("providers tool: set_place", () => {
   });
 
   it("makes it routable only through the grant, and says so when the grant is refused", async () => {
-    expect((await setPlace({ profileId: "anthropic:work", place: "routable", grant: "g-123456789012345" })).status).toBe(
-      "ok",
-    );
+    expect(
+      (await setPlace({ profileId: "anthropic:work", place: "routable", grant: "g-123456789012345" })).status,
+    ).toBe("ok");
     expect(requests).toEqual([
       { method: "providers.redeemPlaceGrant", params: { profileId: "anthropic:work", grant: "g-123456789012345" } },
     ]);

@@ -82,7 +82,9 @@ describe("an API key beside a subscription: the account order", () => {
     } satisfies AuthProfileStore;
     expect(providerHasRoutablePlanAccount({ store: lapsed, provider: "anthropic" })).toBe(true);
     // The implicit default would not pick the provider; a chain's first row, a choice on purpose, still runs on the key.
-    expect(providerRoutability({ store: lapsed, provider: "anthropic", kind: "chat", origin: "default" })).toMatchObject({
+    expect(
+      providerRoutability({ store: lapsed, provider: "anthropic", kind: "chat", origin: "default" }),
+    ).toMatchObject({
       routable: false,
       reason: "key_beside_plan",
     });

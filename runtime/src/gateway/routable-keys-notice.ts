@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { accountKindForCredential } from "../agents/account-plan-predicate.js";
-import { chatServingProviderPredicate } from "../agents/chat-serving-providers.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { setAccountPlace } from "../agents/auth-profiles/account-place.js";
 import { chatRoutabilityOfProfile } from "../agents/auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
+import { chatServingProviderPredicate } from "../agents/chat-serving-providers.js";
 import { authProfileDisplayName } from "../canon/account-name.js";
 import { EXISTING_KEYS_TAKE_NEW_DEFAULT } from "../canon/account-routability.js";
 import { isOperatorDisableActive } from "../canon/availability.js";

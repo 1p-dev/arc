@@ -22,9 +22,6 @@ import {
   refreshProviderDiscovery,
   resolveProviderApiKeyFromAuthStore,
 } from "../../agents/providers/discovery-cache.js";
-import { providerFromProfileId } from "../../canon/provider-account-subject.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { redeemRoutableGrant } from "../routable-keys-notice.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import {
   KimiCredentialValidationError,
@@ -54,6 +51,7 @@ import { validateTypeSafeProviderCredential } from "../../agents/providers/types
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
+import { providerFromProfileId } from "../../canon/provider-account-subject.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
 import {
   curatedProviderAccount,
@@ -63,6 +61,7 @@ import {
 import { curatedProviderOffers, type ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
@@ -97,6 +96,7 @@ import {
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
 } from "../protocol/index.js";
+import { redeemRoutableGrant } from "../routable-keys-notice.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export function providerConnectErrorShape(error: unknown): ErrorShape {
@@ -853,7 +853,9 @@ export const providersHandlers: GatewayRequestHandlers = {
         return;
       }
       emitCatalogChanged("providers.setAccountPlace");
-      placeLog.info(`evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} place=${place ?? "default"}`);
+      placeLog.info(
+        `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} place=${place ?? "default"}`,
+      );
       respond(true, { ok: true, profileId, place }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -896,7 +898,9 @@ export const providersHandlers: GatewayRequestHandlers = {
         return;
       }
       emitCatalogChanged("providers.redeemPlaceGrant");
-      placeLog.info(`evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} place=routable via=grant`);
+      placeLog.info(
+        `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} place=routable via=grant`,
+      );
       respond(true, { ok: true, profileId, place: "routable" }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
