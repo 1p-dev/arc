@@ -82,6 +82,12 @@ function centreOn(viewport: HTMLElement, target: Element | null): void {
  *   pan never swallows a click. The grab lets go on any release, cancel or
  *   lost focus, and on a move with no button down (a release outside the
  *   window that never reached it).
+ * - Nothing in it is dragged natively. A text selection made around it (across
+ *   the page, or the whole page) covers it although nothing in it can be
+ *   selected, and the browser drags a press inside a selection as the
+ *   selection: a ghost of the whole surface, and no pan (operator, 2026-11-13).
+ *   A grab clears the selection, as a press on any other text does, and a
+ *   native drag that starts inside is cancelled.
  * - It centres on `focus` on mount and when `focusKey` changes, on each axis
  *   that has room to move, and then stays where the person puts it.
  * - The keyboard moves through the controls inside it, and the browser
@@ -122,6 +128,7 @@ export function PanViewport({
     if (event.button !== 0) return;
     if (nativeTouch && event.pointerType === "touch") return;
     if ((event.target as Element).closest("button, a")) return;
+    window.getSelection()?.removeAllRanges();
     const viewport = event.currentTarget;
     grabRef.current = {
       pointerId: event.pointerId,
@@ -183,6 +190,7 @@ export function PanViewport({
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onLostPointerCapture={onPointerUp}
+        onDragStart={(event) => event.preventDefault()}
         className={cn(
           "scrollbar-none relative select-none",
           nativeTouch ? "touch-manipulation" : "touch-none",
