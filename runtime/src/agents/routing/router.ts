@@ -17,6 +17,7 @@ import {
   resolveModelRefFromString,
   type ThinkLevel,
 } from "../model-selection.js";
+import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { emitRouteEvent } from "./events.js";
@@ -888,9 +889,11 @@ function isConnectedConfigProvider(providerId: string): boolean {
 /**
  * Every provider this instance can actually dispatch to, in discovery order:
  * credentialed config rows, then enabled providers-store rows, then registered
- * auth profiles. The three signals are independent by design and none of them
- * implies the others -- `providers.connect` writes only the store row, and
- * subscription OAuth registers only the auth profile, so filtering on
+ * auth profiles, then the accounts in the credential store itself. The signals
+ * are independent by design and none of them implies the others --
+ * `providers.connect` writes only the store row, and subscription OAuth
+ * registers only the auth profile (and the registration can be lost from the
+ * config while the account stays in the store), so filtering on
  * `cfg.models.providers` alone collapses a real connection (2026-07-22).
  *
  * They are independent as SIGNALS, not as permissions: an explicit
@@ -946,6 +949,9 @@ export function resolveProviderConnectivity(cfg: PlayerOneConfig): {
     ...Object.values(cfg.auth?.profiles ?? {})
       .map((profile) => normalizeProviderIdForAuth(profile.provider))
       .filter(notDisabled),
+    // The credential store's own accounts: the connection, whether or not the
+    // config still registers them (auth-profiles/stored-providers.ts).
+    ...providersWithStoredAccounts().filter(notDisabled),
   ].filter((id, index, ids) => id && ids.indexOf(id) === index);
   return { ids, disabled };
 }
