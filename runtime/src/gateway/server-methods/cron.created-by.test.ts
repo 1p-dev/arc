@@ -309,6 +309,28 @@ describe("cron.add and the origin a callback carries", () => {
     expect(storedCreate().payload).not.toHaveProperty("origin");
   });
 
+  it("makes a job `1p cron add` creates the operator's, and still refuses an origin that connection states", async () => {
+    // What `1p cron add` connects as (`cli/cron-cli/register.cron-add.ts`, `callGatewayFromCli`).
+    const cliClient = {
+      connect: {
+        client: { id: GATEWAY_CLIENT_IDS.CLI, version: "4.0.25", platform: "node", mode: GATEWAY_CLIENT_MODES.CLI },
+      },
+    } as never;
+
+    addMock.mockClear();
+    const respond = await callAdd(addParams(), cliClient);
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect((storedCreate().payload as { origin?: string }).origin).toBe("operator");
+
+    addMock.mockClear();
+    const stated = await callAdd(
+      addParams({ payload: { kind: "agentTurn", message: "summarise the week", origin: "operator" } }),
+      cliClient,
+    );
+    expect(stated.mock.calls[0]?.[0]).toBe(false);
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
   it("refuses an origin on an isolated job from a connection that is not the runtime's", async () => {
     addMock.mockClear();
     const respond = await callAdd(

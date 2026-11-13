@@ -9,6 +9,7 @@ import type { CronJob, CronJobCreate, CronJobCreatedBy, CronJobPatch } from "../
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, normalizeGatewayClientName } from "../../utils/message-channel.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import {
   ErrorCodes,
   errorShape,
@@ -316,9 +317,15 @@ export const cronHandlers: GatewayRequestHandlers = {
     }
     // The origin a callback's turn carries is stated by the runtime's own
     // tools, from the turn that set it; no other connection may state one.
-    // A job the operator makes in the dashboard's own scheduler is the
+    // A job the operator makes in the dashboard's own scheduler, or with
+    // `1p cron add` (which needs the operator's own gateway token), is the
     // operator's: its runs act as the operator's turn.
-    if (jobCreate.payload.origin === undefined && isChatUiClient(client?.connect?.client)) {
+    const connection = client?.connect?.client;
+    const operatorsOwnScheduler =
+      isChatUiClient(connection) ||
+      connection?.id === GATEWAY_CLIENT_IDS.CLI ||
+      connection?.mode === GATEWAY_CLIENT_MODES.CLI;
+    if (jobCreate.payload.origin === undefined && operatorsOwnScheduler) {
       jobCreate.payload = { ...jobCreate.payload, origin: "operator" };
     } else if (jobCreate.payload.origin !== undefined && !clientMayVouchForCronCreatedBy(client)) {
       respond(
