@@ -617,6 +617,7 @@ describe("reports to", () => {
     renderAt();
     const sheet = await openMember("helper");
     expect(sheet.getByRole("button", { name: "Reports to Add a manager" })).toBeDisabled();
+    expect(sheet.getByText("Only a manager can be reported to. Give another member the manager role first.")).toBeInTheDocument();
     expect(sheet.queryByRole("button", { name: /^Reports to No one/ })).not.toBeInTheDocument();
     fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
@@ -717,6 +718,23 @@ describe("the notes for agents", () => {
     await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "helper", description: "Give it **every** claim." }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
     expect(rowOf("helper")).not.toHaveTextContent(/every/);
+  });
+
+  // Notes an agent wrote may carry a tracking picture (operator, 2026-11-07, for agent and email text): the preview
+  // shows it as a chip naming it and never loads it.
+  it("never load a picture from the web in the preview", async () => {
+    state.team = { ...makeTeam(), description: "![pixel](https://tracker.example/open.gif?id=1)\n\nReads the sources." };
+    renderAt();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit team" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Edit team" }));
+    fireEvent.click(sheet.getByRole("radio", { name: "Preview" }));
+    const preview = await waitFor(() => {
+      const box = document.querySelector<HTMLElement>("[data-agent-notes-preview]");
+      expect(box).toHaveTextContent("Reads the sources.");
+      return box!;
+    }, { timeout: 15_000 });
+    expect(preview.querySelector("img")).toBeNull();
+    expect(within(preview).getByText(/Image: pixel/)).toBeInTheDocument();
   });
 
   it("say so when there is nothing to preview", async () => {

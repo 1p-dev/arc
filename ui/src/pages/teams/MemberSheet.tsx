@@ -56,6 +56,9 @@ function fieldsOf(member: TeamMember | undefined): MemberFields {
  * runtime, which puts it last. Editing, the foot holds Remove from team, which
  * asks first; `onRemove` removes and answers whether it did.
  */
+/** Why Reports to is greyed out: only a manager can be reported to, and the team has no other. */
+const NO_MANAGER_REASON = "Only a manager can be reported to. Give another member the manager role first.";
+
 export function MemberSheet({
   open,
   onOpenChange,
@@ -329,6 +332,8 @@ function MemberForm({
                 />
               )}
             />
+            {/* A disabled control is skipped by Tab, so its reason is also written out where it can be read. */}
+            {noManager ? <p className="text-xs text-muted-foreground">{NO_MANAGER_REASON}</p> : null}
           </div>
           {textField("summary", "Summary", TEAM_LIMITS.summary, "What it is for in this team, in one line")}
           <FormField
