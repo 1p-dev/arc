@@ -6,7 +6,12 @@ import {
   normalizeCompactionSettingsArgs,
   readCompactionSettingsArgs,
 } from "./compaction-settings-args.js";
-import { type InsideTurnCaller, type InsideTurnRefusal, readInsideTurnRefusal } from "./inside-turn.js";
+import {
+  type InsideTurnCaller,
+  type InsideTurnRefusal,
+  OUTSIDE_TURN_WHO,
+  readInsideTurnRefusal,
+} from "./inside-turn.js";
 import { readObjectArgument } from "./tool-argument-coercion.js";
 
 // The compaction settings a tool that creates a session takes for it
@@ -60,7 +65,7 @@ export function compactionSettingsTurnRefusal(
     message:
       reason === "reach"
         ? "compaction is not available to this turn: a sandboxed session, a turn a remote peer started and a chat another instance opened cannot set compaction settings. Remove compaction. No session was created."
-        : "This turn came from outside this installation (a channel contact, a hook or an app on the API), so it cannot set compaction settings. Remove compaction. No session was created.",
+        : `${OUTSIDE_TURN_WHO}, so it cannot set compaction settings. Remove compaction. No session was created.`,
   };
 }
 

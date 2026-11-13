@@ -16,7 +16,7 @@ import {
   readCompactionSettingsArgs,
 } from "./compaction-settings-args.js";
 import { resolveCompactionTarget } from "./compaction-tool-target.js";
-import { type InsideTurnCaller, readInsideTurnRefusal } from "./inside-turn.js";
+import { INSIDE_TURN_WHO, type InsideTurnCaller, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "./inside-turn.js";
 import { isGatewayInvalidRequestRefusal } from "./tool-refusal.js";
 
 /**
@@ -87,8 +87,7 @@ export type CompactionToolContext = Partial<InsideTurnCaller> & { config?: Playe
 
 const NOT_AVAILABLE =
   "compaction is not available to this session: a sandboxed session, a turn a remote peer started and a chat another instance opened cannot change compaction settings.";
-const FROM_OUTSIDE =
-  "This turn came from outside this installation (a channel contact, a hook or an app on the API), so it cannot read or change compaction settings. The operator, a timer or a teammate can.";
+const FROM_OUTSIDE = `${OUTSIDE_TURN_WHO}, so it cannot read or change compaction settings. ${INSIDE_TURN_WHO}`;
 
 type BuiltPatch =
   | { ok: true; patch: CompactionSettingsPatch; fields: CompactionSettingName[] }

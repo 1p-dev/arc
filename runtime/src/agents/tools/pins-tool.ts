@@ -9,7 +9,7 @@ import { readPinTargetEntry } from "../pins/pins-store.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import { jsonResult } from "./common.js";
-import { readInsideTurnRefusal } from "./inside-turn.js";
+import { INSIDE_TURN_WHO, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "./inside-turn.js";
 
 /**
  * `pins`: what stays with a session (operator, 2026-11-10). Deferred: loadable
@@ -66,8 +66,7 @@ export type PinsToolContext = {
 
 const NOT_AVAILABLE =
   "pins is not available to this session: a sandboxed session, a turn a remote peer started and a chat another instance opened cannot pin.";
-const FROM_OUTSIDE =
-  "This turn came from outside this installation (a channel contact, a hook or an app on the API), so it cannot pin. The operator, a timer or a teammate can.";
+const FROM_OUTSIDE = `${OUTSIDE_TURN_WHO}, so it cannot pin. ${INSIDE_TURN_WHO}`;
 
 /** Why this turn may not pin, or undefined when it may. */
 function turnRefusal(caller: PinsToolContext): { reason: string; error: string } | undefined {

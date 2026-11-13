@@ -20,6 +20,17 @@ import { resolveSubagentReach } from "../subagent-reach.js";
  */
 export type InsideTurnRefusal = "reach" | "outside";
 
+/**
+ * Who counts as outside, as a refusal for `outside` says it: the start of the
+ * sentence, which each tool ends with what it cannot do.
+ */
+export const OUTSIDE_TURN_WHO =
+  "This turn came from outside this installation (a channel contact, another instance, a hook, a scheduled run or an app on the API, or work one of them passed on)";
+
+/** Who may, as a refusal for `outside` ends: a timer and a teammate's message act as the turn that sent them. */
+export const INSIDE_TURN_WHO =
+  "The operator's own turns can, and a timer or a teammate's message that one of them sent acts as that turn.";
+
 export type InsideTurnCaller = {
   sessionKey: string;
   sandboxed?: boolean;

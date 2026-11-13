@@ -156,6 +156,8 @@ type Turn = {
   ownerAuthoritySource?: "connection" | "session-stamp" | "owner-turn";
   sandboxed?: boolean;
   provenance?: InputProvenance;
+  /** The stamp a run with no provenance carries (a scheduled run's, a webhook's). */
+  messageOrigin?: "cron" | "hook";
 };
 
 /** The operator typing in the chat, unless a case says otherwise. */
@@ -172,11 +174,13 @@ async function call(sessionKey: string, args: Record<string, unknown>, turn: Tur
     readTurnOrigin({
       sessionKey,
       inputProvenance: turn.provenance,
+      messageOrigin: turn.messageOrigin,
       senderIsOwner: turn.senderIsOwner,
       ownerAuthoritySource: turn.ownerAuthoritySource,
     }),
   );
-  const tool = createCompactionTool({ sessionKey, sandboxed: false, ...turn, runId, config: cfg });
+  const { messageOrigin: _stamp, ...facts } = turn;
+  const tool = createCompactionTool({ sessionKey, sandboxed: false, ...facts, runId, config: cfg });
   const result = await tool.execute("call", args);
   return result.details as Record<string, any>;
 }
@@ -323,6 +327,17 @@ describe("whom it may not act on", () => {
 });
 
 describe("which turns may use it", () => {
+  it("says a scheduled run or a hook is outside, and that what the operator's turns set acts as them", async () => {
+    for (const messageOrigin of ["cron", "hook"] as const) {
+      const result = await call(MAIN, { action: "read" }, { senderIsOwner: true, messageOrigin });
+
+      expect(result).toMatchObject({ status: "forbidden" });
+      expect(result.error).toContain("a hook, a scheduled run or an app on the API");
+      expect(result.error).toContain("a timer or a teammate's message that one of them sent acts as that turn");
+      expect(result.error).not.toContain("a timer or a teammate can");
+    }
+  });
+
   // Kept as pins keeps them: these turns are not the installation's own, and the settings decide what a session costs.
   it.each([
     ["a channel contact's turn", DM, { senderIsOwner: false }],
