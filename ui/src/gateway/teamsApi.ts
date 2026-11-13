@@ -1,5 +1,5 @@
 /**
- * The Teams page's calls: the seven `teams.*` methods and the `teams.changed`
+ * The Teams page's calls: the eight `teams.*` methods and the `teams.changed`
  * event (runtime `runtime/src/teams/`, the build contract's wire shapes).
  *
  * Thin, like `contactsApi.ts`: each function is one `gateway.request` with the
@@ -73,6 +73,13 @@ export type TeamCreateInput = {
 };
 
 export type TeamUpdateInput = { name?: string; summary?: string; description?: string };
+
+/**
+ * `teams.duplicate`'s params besides the team to copy: the copy's name and, as
+ * on create, its id minted by the caller (`newTeamId`), so a resent request
+ * answers the copy it made.
+ */
+export type TeamDuplicateInput = { id?: string; name: string };
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -177,6 +184,14 @@ export function newTeamId(): string {
 
 export function createTeam(gateway: GatewayClient, input: TeamCreateInput): Promise<Team> {
   return teamResult(gateway, "teams.create", { ...input });
+}
+
+/**
+ * A new team copied from `teamId`: the same agents as members, in the same
+ * roles, titles, notes and chart, in the same projects, with no link back.
+ */
+export function duplicateTeam(gateway: GatewayClient, teamId: string, input: TeamDuplicateInput): Promise<Team> {
+  return teamResult(gateway, "teams.duplicate", { teamId, ...input });
 }
 
 export function updateTeam(gateway: GatewayClient, id: string, input: TeamUpdateInput): Promise<Team> {

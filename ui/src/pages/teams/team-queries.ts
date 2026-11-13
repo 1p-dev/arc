@@ -5,6 +5,7 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import {
   createTeam,
   deleteTeam,
+  duplicateTeam,
   getTeam,
   listTeams,
   onTeamsChanged,
@@ -15,6 +16,7 @@ import {
   type MemberInput,
   type Team,
   type TeamCreateInput,
+  type TeamDuplicateInput,
   type TeamUpdateInput,
 } from "@/gateway/teamsApi";
 
@@ -128,6 +130,7 @@ function dropTeam(queryClient: QueryClient, id: string): void {
 
 export type TeamActions = {
   create: (input: TeamCreateInput) => Promise<Team>;
+  duplicate: (teamId: string, input: TeamDuplicateInput) => Promise<Team>;
   update: (id: string, input: TeamUpdateInput) => Promise<Team>;
   remove: (id: string) => Promise<void>;
   setMember: (teamId: string, member: MemberInput) => Promise<Team>;
@@ -153,6 +156,7 @@ export function useTeamActions(): TeamActions {
   return useMemo<TeamActions>(
     () => ({
       create: async (input) => settle(await createTeam(gateway, input)),
+      duplicate: async (teamId, input) => settle(await duplicateTeam(gateway, teamId, input)),
       update: async (id, input) => settle(await updateTeam(gateway, id, input)),
       remove: async (id) => {
         await deleteTeam(gateway, id);

@@ -24,6 +24,7 @@ import { useTeamsLiveRefresh } from "./team-queries";
 import { TEAMS_ROUTE, teamPageHref, teamPageTab, type TeamPageTab } from "./team-routes";
 import { TEAM_PAGE_ASSIST_DEFS, teamAssistId } from "./teams-assist";
 import { useTeamDelete } from "./useTeamDelete";
+import { useTeamDuplicate } from "./useTeamDuplicate";
 import { useTeamOnScreen } from "./useTeamOnScreen";
 
 /**
@@ -79,6 +80,7 @@ export default function TeamPage() {
   const agentsSnapshot = useAgentsMonitor();
   const roster = useMemo(() => teamRoster(agentsSnapshot), [agentsSnapshot]);
   const teamDelete = useTeamDelete({ onDeleted: () => navigate(TEAMS_ROUTE, { replace: true }) });
+  const teamDuplicate = useTeamDuplicate();
   const [editing, setEditing] = useState(false);
   const editRef = useRef<HTMLButtonElement>(null);
 
@@ -104,11 +106,12 @@ export default function TeamPage() {
       </NoticeEnd>
     </Notice>
   ) : null;
-  const menu: RowAction[] = team ? [{
+  const menu: RowAction[] = team ? [teamDuplicate.action(team), {
     key: "delete",
     label: teamDelete.deletingId === team.id ? "Deleting…" : "Delete team",
     icon: Trash2,
     destructive: true,
+    separatorBefore: true,
     disabled: teamDelete.deletingId === team.id,
     onSelect: () => { if (teamDelete.deletingId !== team.id) teamDelete.requestDelete(team); },
   }] : [];
@@ -193,6 +196,7 @@ export default function TeamPage() {
         )}
       </div>
       {team ? <TeamSheet open={editing} onOpenChange={setEditing} team={team} returnFocus={() => editRef.current} /> : null}
+      {teamDuplicate.sheet}
       {teamDelete.dialog}
     </PageShell>
   );

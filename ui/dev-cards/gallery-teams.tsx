@@ -1,6 +1,7 @@
 /**
  * The teams gallery: the real Teams pages over a fake gateway, so a real browser can drive what jsdom only simulates.
- * `ui/e2e/teams-member-search.spec.ts` and `ui/e2e/teams-empty-state.spec.ts` drive it. Nothing here ships; it sits
+ * `ui/e2e/teams-member-search.spec.ts`, `ui/e2e/teams-empty-state.spec.ts` and `ui/e2e/teams-duplicate.spec.ts`
+ * among others drive it. Nothing here ships; it sits
  * outside the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-teams.html`.
  *
  * Query parameters:
@@ -13,9 +14,11 @@
  *   no teams, so the list shows its empty state). Without it, the Default Project.
  *
  * The gateway is the shell galleries' stand-in (`createShellGateway`, which answers the projects, the site's settings
- * and the rest), with the agents, the teams and `project.link` answered here. Two teams, Research (led by Lead, with
- * a description in markdown: the notes agents read) and Writers, both in the Default Project; `project.link` puts a
- * team in another project, and the reads follow. The
+ * and the rest), with the agents, the teams, `teams.duplicate`, `teams.member.set` and `project.link` answered here.
+ * Two teams, Research (led by Lead, with a description in markdown: the notes agents read) and Writers, both in the
+ * Default Project; `teams.duplicate` copies a team with copies of its members and refuses a name a team in its
+ * projects has, as the runtime does, `teams.member.set` changes a member of one team, and `project.link` puts a team
+ * in another project, and the reads follow. The
  * agents that may join are named on their contact cards, as a live instance's are, so a name need not hold the id:
  * `general` is called Atlas. Each has a model, which is the line its picker row shows under the name. Under the page,
  * `[data-gallery-scope]` says which project is selected ("all" for All projects), for a test to read.
@@ -135,6 +138,37 @@ function answer(method: string, p: Record<string, unknown>): unknown {
       return {
         teams: TEAMS.filter((t) => typeof p.projectId !== "string" || t.projectIds.includes(p.projectId)).map((t) => scoped(t, p.projectId)),
       };
+    case "teams.duplicate": {
+      const source = TEAMS.find((t) => t.id === p.teamId);
+      if (!source) return { ok: false, code: "team_not_found", message: `There is no team ${String(p.teamId)}.` };
+      const made = TEAMS.find((t) => t.id === p.id);
+      if (made) return { team: made };
+      const name = String(p.name ?? "").trim();
+      const folded = (text: string) => text.trim().toLowerCase();
+      const rival = TEAMS.find((t) => folded(t.name) === folded(name) && t.projectIds.some((id) => source.projectIds.includes(id)));
+      if (rival) {
+        return { ok: false, code: "team_name_taken", field: "name", message: `Default Project already has a team named ${rival.name}. Give the copy another name.` };
+      }
+      const copy = {
+        ...source,
+        id: typeof p.id === "string" ? p.id : `copy-${TEAMS.length}`,
+        name,
+        members: source.members.map((m) => ({ ...m })),
+        projectIds: [...source.projectIds],
+      };
+      TEAMS.push(copy);
+      return { team: copy };
+    }
+    case "teams.member.set": {
+      const row = TEAMS.find((t) => t.id === p.teamId);
+      if (!row) return { ok: false, code: "team_not_found", message: `There is no team ${String(p.teamId)}.` };
+      const { teamId: _teamId, ...fields } = p;
+      const known = row.members.some((m) => m.agentId === fields.agentId);
+      row.members = known
+        ? row.members.map((m) => (m.agentId === fields.agentId ? { ...m, ...fields } : m))
+        : [...row.members, { agentId: String(fields.agentId), role: "worker", title: "", summary: "", description: "", reportsTo: null, position: row.members.length, ...fields }];
+      return { team: row };
+    }
     case "project.link": {
       const row = p.entityType === "team" ? TEAMS.find((t) => t.id === p.entityId) : undefined;
       if (row && typeof p.projectId === "string" && !row.projectIds.includes(p.projectId)) row.projectIds.push(p.projectId);

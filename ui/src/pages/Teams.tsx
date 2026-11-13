@@ -24,6 +24,7 @@ import { teamRoster } from "./teams/team-members";
 import { teamsKeys, useTeams, useTeamsLiveRefresh } from "./teams/team-queries";
 import { TEAMS_ASSIST_DEF } from "./teams/teams-assist";
 import { useTeamDelete } from "./teams/useTeamDelete";
+import { useTeamDuplicate } from "./teams/useTeamDuplicate";
 
 const TEAMS_LEAD =
   "A team is a group of agents, each with a role in it: who leads, who does the work, who is called in for "
@@ -74,6 +75,7 @@ function ResolvedTeams() {
   const agentsSnapshot = useAgentsMonitor();
   const roster = useMemo(() => teamRoster(agentsSnapshot), [agentsSnapshot]);
   const teamDelete = useTeamDelete();
+  const teamDuplicate = useTeamDuplicate();
   const projectNamesById = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
   const checkedIn = scopeProjectId !== undefined ? selectedProject?.name ?? "the selected project" : null;
 
@@ -167,6 +169,7 @@ function ResolvedTeams() {
                 roster={roster}
                 project={checkedIn}
                 projectNames={projectsEnabled && allProjects ? team.projectIds.map((id) => projectNamesById.get(id) ?? id) : null}
+                duplicate={teamDuplicate.action(team)}
                 deleting={teamDelete.deletingId === team.id}
                 onDelete={teamDelete.requestDelete}
               />
@@ -176,6 +179,7 @@ function ResolvedTeams() {
       </div>
       <TeamSheet open={creating} onOpenChange={setCreating} returnFocus={() => emptyNewTeamRef.current ?? headerNewTeamRef.current} />
       {addExisting.sheet}
+      {teamDuplicate.sheet}
       {teamDelete.dialog}
     </PageShell>
   );

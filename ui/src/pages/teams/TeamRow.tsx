@@ -17,13 +17,14 @@ const FACES = 5;
  * One team on the Teams list: its name and summary, up to five member faces
  * and the count, a tag when some members are outside the project on screen or
  * gone, and in All projects the projects it is in. Pressing it opens the team;
- * its `...` menu, and a right-click, hold Open and Delete team.
+ * its `...` menu, and a right-click, hold Open, Duplicate team and Delete team.
  */
 export function TeamRow({
   team,
   roster,
   project,
   projectNames,
+  duplicate,
   deleting,
   onDelete,
 }: {
@@ -33,6 +34,8 @@ export function TeamRow({
   project: string | null;
   /** The team's projects by name, shown in All projects; null elsewhere. */
   projectNames: string[] | null;
+  /** Duplicate team, from the page's `useTeamDuplicate`. */
+  duplicate: RowAction;
   deleting: boolean;
   onDelete: (team: Team) => void;
 }) {
@@ -47,6 +50,7 @@ export function TeamRow({
   ];
   const menu: RowAction[] = [
     { key: "open", label: "Open", icon: FolderOpen, onSelect: () => navigate(teamPageHref(team.id)) },
+    duplicate,
     {
       key: "delete",
       label: deleting ? "Deleting…" : "Delete team",

@@ -4,6 +4,7 @@ import type { GatewayClient } from "@/gateway/client";
 import {
   createTeam,
   deleteTeam,
+  duplicateTeam,
   getTeam,
   listTeams,
   onTeamsChanged,
@@ -45,6 +46,12 @@ describe("teams calls use the contract's method names and params", () => {
       (g: GatewayClient) => createTeam(g, { id: "0b9a3c1e-2f4d-4a5b-8c6d-7e8f9a0b1c2d", name: "Research" }),
       "teams.create",
       { id: "0b9a3c1e-2f4d-4a5b-8c6d-7e8f9a0b1c2d", name: "Research" },
+    ],
+    [
+      "teams.duplicate, with the copy's name and the caller's own id",
+      (g: GatewayClient) => duplicateTeam(g, "team-1", { id: "0b9a3c1e-2f4d-4a5b-8c6d-7e8f9a0b1c2d", name: "Research copy" }),
+      "teams.duplicate",
+      { teamId: "team-1", id: "0b9a3c1e-2f4d-4a5b-8c6d-7e8f9a0b1c2d", name: "Research copy" },
     ],
     ["teams.update", (g: GatewayClient) => updateTeam(g, "team-1", { summary: "New" }), "teams.update", { id: "team-1", summary: "New" }],
     ["teams.member.set", (g: GatewayClient) => setTeamMember(g, "team-1", { agentId: "a", reportsTo: null }), "teams.member.set", { teamId: "team-1", agentId: "a", reportsTo: null }],
@@ -110,6 +117,13 @@ describe("a refusal in a successful frame is thrown with its sentence, code and 
     expect(error).toBeInstanceOf(TeamRefusalError);
     expect(teamRefusalCode(error)).toBe(code);
     expect((error as Error).message).toBe(`Refused: ${code}.`);
+  });
+
+  it("carries the name field on a duplicate refused a name a team in its projects has", async () => {
+    const { gateway } = gatewayAnswering(refusal("team_name_taken", "Alpha already has a team named Research copy.", "name"));
+    const error = await duplicateTeam(gateway, "team-1", { name: "Research copy" }).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(TeamRefusalError);
+    expect(error).toMatchObject({ code: "team_name_taken", field: "name", message: "Alpha already has a team named Research copy." });
   });
 
   it("carries the field a text refusal names", async () => {
