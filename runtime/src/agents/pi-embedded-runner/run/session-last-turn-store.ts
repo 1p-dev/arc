@@ -11,7 +11,9 @@ import { resolveSessionAgentIds } from "../../agent-scope.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
 import { log } from "../logger.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";
+import { pickStoredLastTurnFields, type StoredLastTurnFields } from "./session-last-turn-fields.js";
 import { isSessionTurnRun, toSessionLastTurn, type SessionLastTurn } from "./session-last-turn.js";
+import { sessionTurnPlace } from "./session-turn-place.js";
 
 // A session's last measured turn on its stored row
 // (private-repo/1p/plans/session-compaction-strategies/, task 4.1): the
@@ -22,9 +24,11 @@ import { isSessionTurnRun, toSessionLastTurn, type SessionLastTurn } from "./ses
 // Both are written together, at the end of a run whose last reply the
 // provider measured, so the shape is the one that made the request the
 // provider holds in its cache. A run that failed before any reply leaves the
-// row's record as it was. What is stored is the in-memory record's plain data:
-// no configuration, no key and no token, and the skills snapshot only when it
-// is not the row's own.
+// row's record as it was. What is stored is an allow list of the in-memory
+// record's plain data (run/session-last-turn-fields.ts): no configuration, no
+// key, no token, no path and no session key, and the skills snapshot only when
+// it is not the row's own. A record read back gets its place (transcript,
+// workspace, agent directory) from the live row and the configuration.
 
 /** What a run's last reply says about its request. Only the fields read here. */
 export type MeasuredReply = {
@@ -65,7 +69,11 @@ export function toSessionLastRequest(
   };
 }
 
-/** Pure. The record a row stores: the turn, without the skills snapshot when it is the row's own. */
+/**
+ * Pure. The record a row stores: the turn's allow-listed fields
+ * (run/session-last-turn-fields.ts), without its place and without the skills
+ * snapshot when it is the row's own.
+ */
 export function toStoredSessionLastTurn(params: {
   turn: SessionLastTurn;
   request: SessionLastRequest;
@@ -77,7 +85,8 @@ export function toStoredSessionLastTurn(params: {
     params.rowSkillsSnapshot !== undefined &&
     JSON.stringify(skillsSnapshot) === JSON.stringify(params.rowSkillsSnapshot);
   // A JSON round trip, so the row holds plain data and nothing of the caller's.
-  const turn = JSON.parse(JSON.stringify(fromRow ? rest : params.turn)) as Record<string, unknown>;
+  const fields = pickStoredLastTurnFields(fromRow ? rest : params.turn);
+  const turn = JSON.parse(JSON.stringify(fields)) as Record<string, unknown>;
   return {
     sessionId: params.turn.sessionId,
     turn,
@@ -87,12 +96,14 @@ export function toStoredSessionLastTurn(params: {
 }
 
 export type StoredLastTurnRead =
-  | { ok: true; turn: SessionLastTurn; request: SessionLastRequest }
+  | { ok: true; fields: StoredLastTurnFields; request: SessionLastRequest }
   | { ok: false; reason: "none" | "other_transcript" | "malformed" };
 
 /**
- * Pure. The last turn a row's record gives back, with the row's own skills
- * snapshot where it was left out. A record for another transcript than the
+ * Pure. What a row's record gives back of its turn: the allow-listed fields
+ * and nothing else it holds, with the row's own skills snapshot where it was
+ * left out. Not a turn to run: the place comes from the live row
+ * (`loadStoredSessionLastTurn`). A record for another transcript than the
  * row's current one is refused: a reset or a new session starts a new one.
  */
 export function readStoredSessionLastTurn(entry: SessionEntry | undefined): StoredLastTurnRead {
@@ -104,20 +115,13 @@ export function readStoredSessionLastTurn(entry: SessionEntry | undefined): Stor
     return { ok: false, reason: "other_transcript" };
   }
   const turn = stored.turn;
-  if (
-    !turn ||
-    typeof turn !== "object" ||
-    turn.sessionId !== stored.sessionId ||
-    typeof turn.sessionFile !== "string" ||
-    typeof turn.workspaceDir !== "string" ||
-    !stored.request
-  ) {
+  if (!turn || typeof turn !== "object" || Array.isArray(turn) || !stored.request) {
     return { ok: false, reason: "malformed" };
   }
   return {
     ok: true,
-    turn: {
-      ...(turn as SessionLastTurn),
+    fields: {
+      ...(pickStoredLastTurnFields(turn) as StoredLastTurnFields),
       ...(stored.skillsSnapshotFromRow && entry.skillsSnapshot ? { skillsSnapshot: entry.skillsSnapshot } : {}),
     },
     request: stored.request,
@@ -179,26 +183,44 @@ export async function persistSessionLastTurn(
 
 /**
  * The last turn stored on the row of any of a session's keys, for a run that
- * only compacts after a restart. Undefined when none is stored or it is
- * refused (logged once here, as the caller's fallback then decides).
+ * only compacts after a restart: the record's fields, in the place the live
+ * row and the configuration give (run/session-turn-place.ts). Undefined when
+ * none is stored or it is refused (logged once here, as the caller's fallback
+ * then decides).
  */
 export function loadStoredSessionLastTurn(params: {
-  config?: PlayerOneConfig;
+  config: PlayerOneConfig;
   sessionKeys: readonly string[];
 }): SessionLastTurn | undefined {
   for (const sessionKey of params.sessionKeys) {
-    const entry = getSessionEntry(storePathFor(params.config, sessionKey), sessionKey);
-    if (!entry) {
+    const storePath = storePathFor(params.config, sessionKey);
+    const entry = getSessionEntry(storePath, sessionKey);
+    if (!entry?.sessionId) {
       continue;
     }
     const read = readStoredSessionLastTurn(entry);
-    if (read.ok) {
-      return read.turn;
+    if (!read.ok) {
+      if (read.reason !== "none") {
+        log.info(`evt=session_last_turn_refused reason=${read.reason} session=${sessionKey}`);
+      }
+      return undefined;
     }
-    if (read.reason !== "none") {
-      log.info(`evt=session_last_turn_refused reason=${read.reason} session=${sessionKey}`);
-    }
-    return undefined;
+    const place = sessionTurnPlace({
+      config: params.config,
+      sessionKeys: [sessionKey, ...params.sessionKeys.filter((key) => key !== sessionKey)],
+      agentId: resolveSessionAgentIds({ sessionKey, config: params.config }).sessionAgentId,
+      storePath,
+      entry: { ...entry, sessionId: entry.sessionId },
+    });
+    return {
+      ...read.fields,
+      sessionId: place.sessionId,
+      sessionKey,
+      agentId: place.agentId,
+      sessionFile: place.sessionFile,
+      workspaceDir: place.workspaceDir,
+      agentDir: place.agentDir,
+    };
   }
   return undefined;
 }

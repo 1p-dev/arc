@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SessionEntry } from "../../../config/sessions.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";
+import { pickStoredLastTurnFields, SESSION_PLACE_FIELDS } from "./session-last-turn-fields.js";
 import {
   persistSessionLastTurn,
   readStoredSessionLastTurn,
@@ -97,9 +98,52 @@ describe("the stored record", () => {
     expect(stored?.turn).not.toHaveProperty("prompt");
     expect(stored?.turn).not.toHaveProperty("onBlockReply");
     expect(stored?.turn).not.toHaveProperty("abortSignal");
-    // What it reads back is the record this process keeps in memory.
+    // What it reads back is the record this process keeps in memory, less its place.
     const read = readStoredSessionLastTurn(target.row());
-    expect(read.ok && read.turn).toEqual(JSON.parse(JSON.stringify(toSessionLastTurn(run()))));
+    expect(read.ok && read.fields).toEqual(
+      pickStoredLastTurnFields(JSON.parse(JSON.stringify(toSessionLastTurn(run()))) as Record<string, unknown>),
+    );
+    expect(read.ok && read.fields).toMatchObject({
+      provider: "anthropic",
+      extraSystemPrompt: "You are in the web chat.",
+    });
+  });
+
+  it("stores no place: no session key, agent, transcript, workspace or agent directory", async () => {
+    const target = store(row());
+
+    await persistSessionLastTurn(
+      { run: run({ agentId: "main", agentDir: "/state/agents/main/agent" }), sessionIdUsed: "s-1", reply },
+      target,
+    );
+
+    const stored = target.row()?.lastTurn?.turn;
+    for (const field of SESSION_PLACE_FIELDS) {
+      expect(stored).not.toHaveProperty(field);
+    }
+  });
+
+  it("reads back only the allow-listed fields of a record, whatever else it holds", () => {
+    const request = toSessionLastRequest(reply, undefined)!;
+    // A record that names its own place, as one written before the allow list, or by hand.
+    const lastTurn = {
+      sessionId: "s-1",
+      turn: {
+        sessionId: "s-1",
+        sessionKey: "agent:main:chat:other",
+        sessionFile: "/elsewhere/other.jsonl",
+        workspaceDir: "/elsewhere",
+        agentDir: "/elsewhere/agent",
+        provider: "anthropic",
+        senderIsOwner: true,
+        notAField: "kept nowhere",
+      },
+      request,
+    };
+
+    const read = readStoredSessionLastTurn(row({ lastTurn }));
+
+    expect(read).toEqual({ ok: true, fields: { provider: "anthropic", senderIsOwner: true }, request });
   });
 
   it("does not store the skills snapshot twice when it is the row's own, and reads it back from the row", () => {
@@ -111,7 +155,7 @@ describe("the stored record", () => {
     expect(stored.turn).not.toHaveProperty("skillsSnapshot");
     expect(stored.skillsSnapshotFromRow).toBe(true);
     const read = readStoredSessionLastTurn(row({ lastTurn: stored, skillsSnapshot }));
-    expect(read.ok && read.turn.skillsSnapshot).toEqual(skillsSnapshot);
+    expect(read.ok && read.fields.skillsSnapshot).toEqual(skillsSnapshot);
 
     const other = toStoredSessionLastTurn({ turn, request, rowSkillsSnapshot: { prompt: "other", skills: [] } });
     expect(other.turn.skillsSnapshot).toEqual(skillsSnapshot);
@@ -130,10 +174,16 @@ describe("the stored record", () => {
       reason: "other_transcript",
     });
     expect(readStoredSessionLastTurn(row())).toEqual({ ok: false, reason: "none" });
-    expect(readStoredSessionLastTurn(row({ lastTurn: { ...stored, turn: { sessionId: "s-1" } } }))).toEqual({
-      ok: false,
-      reason: "malformed",
-    });
+    expect(
+      readStoredSessionLastTurn(
+        row({ lastTurn: { ...stored, turn: ["not", "a", "turn"] as unknown as Record<string, unknown> } }),
+      ),
+    ).toEqual({ ok: false, reason: "malformed" });
+    expect(
+      readStoredSessionLastTurn(
+        row({ lastTurn: { ...stored, request: undefined as unknown as typeof stored.request } }),
+      ),
+    ).toEqual({ ok: false, reason: "malformed" });
   });
 
   it("is not written onto a row reset while the run drained, nor for a run on another transcript", async () => {

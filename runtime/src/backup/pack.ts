@@ -58,7 +58,8 @@ export {
   splitFlowId,
 } from "./pack-flows.js";
 export { contactListPacker, memorySystemPacker, scheduledTaskPacker } from "./pack-knowledge.js";
-export { CHAT_BUNDLE_VERSION, chatPacker, maskBundleStrings, portableChatRuntime } from "./pack-chats.js";
+export { CHAT_BUNDLE_VERSION, chatPacker, maskBundleStrings } from "./pack-chats.js";
+export { portableChatRuntime } from "./portable-chat-runtime.js";
 export type { ChatBundle, ChatBundleAttachment } from "./pack-chats.js";
 
 // ---------------------------------------------------------------------------

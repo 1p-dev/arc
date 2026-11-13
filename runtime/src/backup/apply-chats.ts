@@ -34,6 +34,7 @@ import { workspaceGet } from "../workspaces/manager.js";
 import { assertUnder, mappedId, readJsonFromStaging } from "./apply-fs.js";
 import type { ApplyContext, EntityApplier } from "./apply-types.js";
 import { flowArchiveSegment } from "./pack-flows.js";
+import { portableChatRuntime } from "./portable-chat-runtime.js";
 
 /** Structural copy of the packer's bundle. Kept here so the applier does not
  *  import the pack side, matching how the Memory Space applier works. */
@@ -206,7 +207,10 @@ export const chatApplier: EntityApplier = {
       sessionKey: targetKey,
       sessionId: bundle.sessionId,
       sourceTranscriptPath: join(ctx.stagingDir, bundle.transcript.path),
-      runtime: bundle.runtime ?? {},
+      // Only the fields an export writes, whatever the archive holds: a field
+      // added to it by hand (a stored last turn, a helper's workspace, a path)
+      // never reaches the row.
+      runtime: portableChatRuntime(bundle.runtime),
       lineage,
       catalogue,
       projectId: targetProjectId,

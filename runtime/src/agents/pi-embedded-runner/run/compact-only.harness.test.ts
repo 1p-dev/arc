@@ -43,6 +43,7 @@ const { runEmbeddedPiAgent } = await import("../run.js");
 const { liveSessionCompactionDeps, requestSessionCompaction } = await import("../../compaction-request.js");
 const { readSessionLastTurn } = await import("./session-last-turn.js");
 const { loadConfig } = await import("../../../config/config.js");
+const { mutateSessionStoreEntry, resolveStorePath } = await import("../../../config/sessions.js");
 const { getDefaultConfig, writePromptConfig } = await import("../../prompt-config/config.js");
 const { LEAN_TOOL_KERNEL } = await import("../../tools/policy/lean-tool-kernel.js");
 const { PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER } = await import("../../compaction-prompt.js");
@@ -53,8 +54,12 @@ const MODEL = "chat-128k";
 const SESSION_ID = "00000000-0000-4000-8000-00000000c001";
 const SESSION_KEY = `agent:${AGENT_ID}:aa:compact-only`;
 const workspaceDir = path.join(tempHome, "workspace");
-const agentDir = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID);
-const sessionsDir = path.join(agentDir, "sessions");
+// Where every dispatcher puts them (`resolveAgentDir`, the agent's sessions
+// folder): the run that only compacts takes its place from the live row and
+// the configuration, and refuses a turn that names another.
+const agentHome = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID);
+const agentDir = path.join(agentHome, "agent");
+const sessionsDir = path.join(agentHome, "sessions");
 const sessionFile = path.join(sessionsDir, "compact-only.jsonl");
 const nextTurnFile = path.join(sessionsDir, "compact-only-next-turn.jsonl");
 const CASE_BUDGET_MS = scaleTestTimeout(300_000);
@@ -119,6 +124,12 @@ describe("a run that only compacts", () => {
     if (!ensureTestHarnessServerStarted()) {
       throw new Error("the test harness provider did not start");
     }
+    // The row a dispatcher writes before the run starts.
+    await mutateSessionStoreEntry({
+      storePath: resolveStorePath(loadConfig().session?.store, { agentId: AGENT_ID }),
+      sessionKey: SESSION_KEY,
+      mutate: () => ({ sessionId: SESSION_ID, sessionFile, updatedAt: Date.now() }),
+    });
     // The operator's own web chat, on the live configuration, as a turn runs it.
     turn = {
       agentId: AGENT_ID,

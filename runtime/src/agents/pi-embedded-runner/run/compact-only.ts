@@ -48,7 +48,13 @@ export type CompactOnlySkipReason =
   /** The summary was made, and storing it compacted nothing. */
   | "not_stored"
   /** The run threw before its outcome: no account for the route, a lane withdrawn. */
-  | "run_failed";
+  | "run_failed"
+  /**
+   * The last turn names another place than the session's live row gives (its
+   * transcript, workspace or agent directory), or the session has no row: no
+   * run was started (run/session-turn-place.ts).
+   */
+  | "last_turn_refused";
 
 export type CompactOnlyOutcome =
   | { compacted: true; tokensAfter?: number }

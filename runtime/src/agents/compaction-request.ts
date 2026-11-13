@@ -11,6 +11,7 @@ import { offerRunCompaction, type AgentCompactionOffer } from "./pi-embedded-run
 import type { CompactOnlyOutcome } from "./pi-embedded-runner/run/compact-only.js";
 import { loadStoredSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn-store.js";
 import { readSessionLastTurn, type SessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
+import { bindLastTurnToPlace, readSessionTurnPlace } from "./pi-embedded-runner/run/session-turn-place.js";
 import { hasPendingSessionTurn } from "./pi-embedded-runner/runs.js";
 import { isEmbeddedPiRunActive, runEmbeddedPiAgent } from "./pi-embedded.js";
 
@@ -262,17 +263,33 @@ async function compactLatched(params: {
   return await compactWithFallback({ deps, episodeId, skipReason: outcome.reason });
 }
 
-/** The run that only compacts, as the runner starts it: the last turn, with this request's route and episode. */
+/**
+ * The run that only compacts, as the runner starts it: the last turn, in the
+ * session's own place, with this request's route and episode.
+ *
+ * The transcript, workspace and agent directory decide what the run reads and
+ * where it writes the summary, so they are the session's live row's and the
+ * configuration's (run/session-turn-place.ts), whatever record the turn came
+ * from; a turn that names others is refused and makes no call.
+ */
 export async function runCompactOnlyTurn(params: {
   turn: SessionLastTurn;
   request: SessionCompactionRequest;
   episodeId: string;
 }): Promise<CompactOnlyOutcome> {
-  const { turn, request, episodeId } = params;
+  const { request, episodeId } = params;
+  const config = loadConfig();
+  const place = readSessionTurnPlace({ config, sessionKeys: sessionKeysOf(request) });
+  const bound = place ? bindLastTurnToPlace(params.turn, place) : { ok: false as const, reason: "no_row" as const };
+  if (!bound.ok) {
+    log.warn(`evt=compact_only_turn_refused reason=${bound.reason} episode=${episodeId} session=${request.sessionKey}`);
+    return { compacted: false, reason: "last_turn_refused", detail: bound.reason };
+  }
+  const turn = bound.turn;
   const route = request.route;
   const result = await runEmbeddedPiAgent({
     ...turn,
-    config: loadConfig(),
+    config,
     ...(route
       ? {
           provider: route.provider,

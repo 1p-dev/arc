@@ -34,7 +34,6 @@ import { getChat, listChats } from "../chat-catalog/store.js";
 import type { ChatRecord } from "../chat-catalog/types.js";
 import { resolveSessionTranscriptPath } from "../config/sessions/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
-import type { SessionEntry } from "../config/sessions/types.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import { orchestrationDataDir as dataDir } from "../player-one-db/orchestration-store.js";
 import { chatAttachmentArchivePath, resolveChatAttachmentPath } from "../sessions/chat-attachment-files.js";
@@ -47,6 +46,7 @@ import { leftOutAsSecret } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
 import { EmptyEntityError, type EntityPacker } from "./pack-types.js";
 import { countFromAll, listPageFromAll } from "./paging.js";
+import { portableChatRuntime } from "./portable-chat-runtime.js";
 import { SizingPartWriter } from "./sizing-writer.js";
 import { sha256Buffer } from "./zip-stream.js";
 
@@ -111,96 +111,6 @@ export type ChatBundle = {
     redacted: boolean;
   };
 };
-
-/**
- * The runtime fields that travel, by name.
- *
- * An allow-list, not a deny-list: `SessionEntry` gains fields regularly, and a
- * deny-list silently exports the next one. Anything absent here is either
- * machine-specific (paths, exec hosts), account authority (channel accounts,
- * auth profiles), foreign harness identity (ACP, CLI session ids) or
- * per-process state that means nothing after a move.
- */
-const PORTABLE_RUNTIME_KEYS = [
-  "playerOneSessionVersion",
-  "chatType",
-  "thinkingLevel",
-  "fastMode",
-  "verboseLevel",
-  "reasoningLevel",
-  "elevatedLevel",
-  "ttsAuto",
-  "responseUsage",
-  "execSecurity",
-  "execAsk",
-  "providerOverride",
-  "modelOverride",
-  "modelInitiatedBy",
-  "model",
-  "modelProvider",
-  "usageModel",
-  "usageModelProvider",
-  "queueMode",
-  "queueDebounceMs",
-  "queueCap",
-  "queueDrop",
-  "groupActivation",
-  "sendPolicy",
-  "inputTokens",
-  "outputTokens",
-  "totalTokens",
-  "totalTokensFresh",
-  "lastCallOutputTokens",
-  "estimatedCostUsd",
-  "cacheRead",
-  "cacheWrite",
-  "contextTokens",
-  "compactionCount",
-  "label",
-  "displayName",
-  "subject",
-  "todos",
-  "spawnDepth",
-  "subagentRole",
-  "subagentControlScope",
-  "subagentRoutingScope",
-  "forkedFromParent",
-  "startedAt",
-  "endedAt",
-  "runtimeMs",
-  "status",
-  "systemSent",
-] as const satisfies readonly (keyof SessionEntry)[];
-
-/** Origin fields that are user-visible conversation metadata, not authority. */
-const PORTABLE_ORIGIN_KEYS = ["label", "provider", "surface", "chatType", "from", "to"] as const;
-
-export function portableChatRuntime(entry: SessionEntry | undefined): Record<string, unknown> {
-  if (!entry) {
-    return {};
-  }
-  const source = entry as unknown as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
-  for (const key of PORTABLE_RUNTIME_KEYS) {
-    const value = source[key];
-    if (value !== undefined) {
-      out[key] = value;
-    }
-  }
-  if (entry.origin && typeof entry.origin === "object") {
-    const origin: Record<string, unknown> = {};
-    const sourceOrigin = entry.origin as unknown as Record<string, unknown>;
-    for (const key of PORTABLE_ORIGIN_KEYS) {
-      if (sourceOrigin[key] !== undefined) {
-        origin[key] = sourceOrigin[key];
-      }
-    }
-    if (Object.keys(origin).length > 0) {
-      out.origin = origin;
-    }
-  }
-  return out;
-}
 
 export function portableChatCatalogue(record: ChatRecord): Record<string, unknown> {
   const {

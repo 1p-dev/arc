@@ -41,6 +41,7 @@ const { runEmbeddedPiAgent } = await import("../run.js");
 const { liveSessionCompactionDeps, requestSessionCompaction } = await import("../../compaction-request.js");
 const { readSessionLastTurn, resetSessionLastTurnsForTests } = await import("./session-last-turn.js");
 const { readStoredSessionLastTurn } = await import("./session-last-turn-store.js");
+const { pickStoredLastTurnFields } = await import("./session-last-turn-fields.js");
 const { loadConfig } = await import("../../../config/config.js");
 const { clearSessionStoreCacheForTest, getSessionEntry, mutateSessionStoreEntry, resolveStorePath } =
   await import("../../../config/sessions.js");
@@ -54,8 +55,12 @@ const MODEL = "chat-128k";
 const SESSION_ID = "00000000-0000-4000-8000-00000000c002";
 const SESSION_KEY = `agent:${AGENT_ID}:aa:compact-only-restart`;
 const workspaceDir = path.join(tempHome, "workspace");
-const agentDir = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID);
-const sessionsDir = path.join(agentDir, "sessions");
+// Where every dispatcher puts them (`resolveAgentDir`, the agent's sessions
+// folder): the run that only compacts takes its place from the live row and
+// the configuration, and refuses a turn that names another.
+const agentHome = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID);
+const agentDir = path.join(agentHome, "agent");
+const sessionsDir = path.join(agentHome, "sessions");
 const sessionFile = path.join(sessionsDir, "compact-only-restart.jsonl");
 const pristineFile = path.join(sessionsDir, "compact-only-restart.before.jsonl");
 const CASE_BUDGET_MS = scaleTestTimeout(300_000);
@@ -166,12 +171,19 @@ describe("a session's last turn across a gateway restart", () => {
     }
   }, CASE_BUDGET_MS);
 
-  it("keeps the last turn on the session's row, as this process recorded it, with its measured request", () => {
+  it("keeps the last turn on the session's row, as this process recorded it less its place, with its measured request", () => {
     expect(storedBeforeRestart.ok).toBe(true);
     if (!storedBeforeRestart.ok) {
       return;
     }
-    expect(storedBeforeRestart.turn).toEqual(JSON.parse(JSON.stringify(inMemoryTurn)));
+    expect(storedBeforeRestart.fields).toEqual(
+      pickStoredLastTurnFields(JSON.parse(JSON.stringify(inMemoryTurn)) as Record<string, unknown>),
+    );
+    // The place is never stored: it comes from the live row at a replay.
+    const storedTurn = getSessionEntry(storePath, SESSION_KEY)?.lastTurn?.turn ?? {};
+    for (const field of ["sessionId", "sessionKey", "agentId", "sessionFile", "workspaceDir", "agentDir"]) {
+      expect(storedTurn).not.toHaveProperty(field);
+    }
     expect(storedBeforeRestart.request).toMatchObject({ provider: TEST_HARNESS_PROVIDER_ID, model: MODEL });
     expect(storedBeforeRestart.request.promptTokens).toBeGreaterThan(0);
     expect(storedBeforeRestart.request.startedAt).toBeLessThanOrEqual(Date.now());

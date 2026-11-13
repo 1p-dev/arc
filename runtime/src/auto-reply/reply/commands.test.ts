@@ -83,6 +83,24 @@ vi.mock("../../agents/model-catalog.js", () => ({
   ]),
 }));
 
+// The session's place, as its live row and the configuration give it: the one
+// the /compact test's recorded turn ran in (run/session-turn-place.ts).
+vi.mock("../../agents/pi-embedded-runner/run/session-turn-place.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/pi-embedded-runner/run/session-turn-place.js")>();
+  return {
+    ...actual,
+    readSessionTurnPlace: () => ({
+      sessionKeys: ["agent:main:main"],
+      sessionId: "session-1",
+      agentId: "main",
+      sessionFile: "/tmp/player-one-compact-session-1.jsonl",
+      workspaceDir: "/tmp/player-one-compact-workspace",
+      workspaceDirs: ["/tmp/player-one-compact-workspace"],
+      agentDir: "/tmp/player-one-compact-agent",
+    }),
+  };
+});
+
 vi.mock("../../agents/pi-embedded.js", () => {
   const resolveEmbeddedSessionLane = (key: string) => {
     const cleaned = key.trim() || "main";
