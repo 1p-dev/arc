@@ -91,6 +91,15 @@ export const NANO_CODING = [
 ];
 
 /**
+ * The craft rules every coder starts from: a checklist before it starts and
+ * code kept in small pieces the next agent can understand (Frank, 2026-11-13).
+ * Force-loaded for the coding profile and the `coder` worker kind. Unlike the
+ * nano layer it is not part of the base prompt: an agent's stored skill list
+ * may leave it out or put the operator's own rules in its place.
+ */
+export const CODING_PRACTICES = ["coding-best-practices"];
+
+/**
  * Default force-loaded skills for sandboxed agents. Loaded via the same
  * tiered force-load path every other role uses -- `defaultSandboxConfig`
  * sets `skillPreload: true` and the kernel + notebook live under

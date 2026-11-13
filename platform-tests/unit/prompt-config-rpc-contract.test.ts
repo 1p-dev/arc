@@ -9,6 +9,7 @@ import {
   getDefaultConfig,
   getDefaultForceLoadedSkills,
   getDefaultHintedSkills,
+  getEffectiveSkillsConfig,
 } from "../../runtime/src/agents/prompt-config/config.js";
 import {
   captureCacheKey,
@@ -213,10 +214,10 @@ describe("prompt-config.defaults and .skill-defaults", () => {
     expect(res.body.hinted).toEqual([]);
   });
 
-  it("resets an agent the coding profile was chosen for to that profile's seven skills, not the shared layer", async () => {
+  it("resets an agent the coding profile was chosen for to that profile's own skills, not the shared layer", async () => {
     // Agent profiles phase 3. The agent's id still says coder, so without the
     // row's answer the Prompt tab's reset would save the coder's whole stack
-    // onto an agent made to carry seven skills.
+    // onto an agent made to carry seven nano skills and the craft rules.
     closePlayerOneDb();
     try {
       await recordChosenAgentProfile({ agentId: "coder", profile: "coding" });
@@ -231,6 +232,7 @@ describe("prompt-config.defaults and .skill-defaults", () => {
             "nano-pins",
             "nano-context-notices",
             "nano-agent-security",
+            "coding-best-practices",
           ],
           hinted: [],
         },
@@ -287,6 +289,39 @@ describe("prompt-config.update-skills", () => {
     const res = await call("prompt-config.get", { agentId: AGENT });
     expect(res.body.config.skills).toEqual({ forceLoaded: ["a"], hinted: ["b"] });
     expect(res.body.config.plugin.prependText).toBe("keep me");
+  });
+
+  // Frank, 2026-11-13: "can agents turn it off if users want their own ones?"
+  // The agent page's Skills > Select reads the defaults, and saves the list
+  // less a removed skill; the turn then carries that list.
+  it("takes the craft rules off a coding agent, or puts the operator's own in their place, and keeps its nano skills", async () => {
+    closePlayerOneDb();
+    try {
+      await recordChosenAgentProfile({ agentId: AGENT, profile: "coding" });
+      const defaults = (await call("prompt-config.skill-defaults", { agentId: AGENT })).body as {
+        forceLoaded: string[];
+      };
+      expect(defaults.forceLoaded).toContain("coding-best-practices");
+      const nano = defaults.forceLoaded.filter((name) => name !== "coding-best-practices");
+      const carried = async () =>
+        getEffectiveSkillsConfig((await call("prompt-config.get", { agentId: AGENT })).body.config, AGENT, false)
+          .forceLoaded;
+
+      await call("prompt-config.update-skills", { agentId: AGENT, skills: { forceLoaded: nano, hinted: [] } });
+      expect(await carried()).toEqual(nano);
+
+      await call("prompt-config.update-skills", {
+        agentId: AGENT,
+        skills: { forceLoaded: [...nano, "house-coding-rules"], hinted: [] },
+      });
+      expect(await carried()).toEqual([...nano, "house-coding-rules"]);
+
+      // A list that leaves out a nano skill does not take it off.
+      await call("prompt-config.update-skills", { agentId: AGENT, skills: { forceLoaded: ["house-coding-rules"], hinted: [] } });
+      expect(await carried()).toEqual([...nano, "house-coding-rules"]);
+    } finally {
+      closePlayerOneDb();
+    }
   });
 
   it("defaults a half-supplied skills block to empty lists rather than undefined", async () => {

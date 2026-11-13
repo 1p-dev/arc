@@ -22,6 +22,7 @@ vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOrigina
   }),
 }));
 
+import { AGENT_PROFILES } from "../../runtime/src/agents/agent-profiles/table.js";
 import { applyPackToAgent } from "../../runtime/src/agents/forge/apply-pack.js";
 
 /**
@@ -90,9 +91,16 @@ describe("a pack forged onto a coding agent", () => {
     expect(text).not.toContain("CLAUDE.md");
   });
 
-  it("stores the pack's skills and none of a role's stack", async () => {
+  it("stores the pack's skills with the profile's own and none of a role's stack", async () => {
+    // A stored list replaces the profile's own skills, so the craft rules are
+    // stored beside the pack's skill rather than lost to it.
     await forge({ profile: "coding", skills: { forceLoaded: ["pack-skill"], hinted: [] } });
-    expect(written.configs.at(-1)?.skills).toEqual({ forceLoaded: ["pack-skill"], hinted: [] });
+    expect(written.configs.at(-1)?.skills).toEqual({
+      forceLoaded: [...AGENT_PROFILES.coding.forceLoadedSkills, "pack-skill"],
+      hinted: [],
+    });
+    expect(written.configs.at(-1)?.skills?.forceLoaded).toContain("coding-best-practices");
+    expect(written.configs.at(-1)?.skills?.forceLoaded).not.toContain("nano-loop");
 
     // Control: without the profile the role's whole stack is stored under the pack's skill.
     await forge({ skills: { forceLoaded: ["pack-skill"], hinted: [] } });

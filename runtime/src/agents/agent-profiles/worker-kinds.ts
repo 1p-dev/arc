@@ -9,7 +9,7 @@
  */
 
 import { JOB_WORKER_VARIANT_PREFIX } from "../skills/declared-skills.js";
-import { COMMON_HINTS, NANO_BASELINE, NANO_CONFIG, NANO_WORKER, SECURITY } from "./layers.js";
+import { CODING_PRACTICES, COMMON_HINTS, NANO_BASELINE, NANO_CONFIG, NANO_WORKER, SECURITY } from "./layers.js";
 
 type WorkerKind = {
   /** Nano-skills between the worker layer and the security layer. */
@@ -24,7 +24,7 @@ const NO_EXTRAS = { extraNano: [], domainSkills: [], hints: [] } as const satisf
 
 /** In the order the role tables list them. */
 export const WORKER_KINDS = {
-  coder: { ...NO_EXTRAS, domainSkills: ["job-worker-code"] },
+  coder: { ...NO_EXTRAS, domainSkills: ["job-worker-code", ...CODING_PRACTICES] },
   // editing-documents is found by context_search.
   writer: { ...NO_EXTRAS, domainSkills: ["job-worker-writing"] },
   designer: { ...NO_EXTRAS, domainSkills: ["job-worker-creative"], hints: ["laws-of-ux"] },

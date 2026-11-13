@@ -749,7 +749,7 @@ describe("the profile a creating agent may choose", () => {
 });
 
 describe("an agent created with the coding profile", () => {
-  const CODING_SKILLS = [
+  const CODING_NANO = [
     "nano-agent-security",
     "nano-boundaries",
     "nano-context-notices",
@@ -758,6 +758,8 @@ describe("an agent created with the coding profile", () => {
     "nano-skill-loading",
     "nano-tool-list",
   ];
+  // Sorted, as `carried` and a turn's names are.
+  const CODING_SKILLS = ["coding-best-practices", ...CODING_NANO];
   const CODING_LOADED_TOOLS = ["context_search", "tools_load", "skills_load", "read", "edit", "write", "exec"];
   const assets = fileURLToPath(new URL("../../runtime/assets", import.meta.url));
 
@@ -784,6 +786,7 @@ describe("an agent created with the coding profile", () => {
       install("skill-data", "skill-data", name);
     }
     install("skills", "skills", "channel-webchat");
+    install("skills", "skills", "coding-best-practices");
   }
 
   /** The skills in the prompt of a turn somebody typed into the agent's web chat. */
@@ -816,7 +819,7 @@ describe("an agent created with the coding profile", () => {
     expect(created.profileNotes).toBeUndefined();
 
     const before = { ...(await carried("kit")), ...(await carriedPrompt("kit")) };
-    // Skills: the seven, the whole list, with nothing hinted and nothing stored.
+    // Skills: the seven nano skills and the craft rules, the whole list, with nothing hinted and nothing stored.
     expect(before.forceLoaded).toEqual(CODING_SKILLS);
     expect(before.hinted).toEqual([]);
     expect(before.storedSkills).toEqual({ forceLoaded: [], hinted: [] });
@@ -943,9 +946,11 @@ describe("an agent created with the coding profile", () => {
     const check = async () => {
       expect(await skillsOfAWebChatTurn("kit")).toEqual(CODING_SKILLS);
       // Control: the same turn of an ordinary agent loads the web chat's skill
-      // and the whole baseline, so the list above is not an empty render.
+      // and the whole baseline, so the list above is not an empty render, and
+      // not the coding craft rules.
       const plain = await skillsOfAWebChatTurn("plain");
-      expect(plain).toEqual(expect.arrayContaining(["channel-webchat", "nano-loop", ...CODING_SKILLS]));
+      expect(plain).toEqual(expect.arrayContaining(["channel-webchat", "nano-loop", ...CODING_NANO]));
+      expect(plain).not.toContain("coding-best-practices");
     };
     await check();
     await restart();

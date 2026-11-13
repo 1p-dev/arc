@@ -767,6 +767,11 @@ function mergeBaselineNanoSkills(forceLoaded: string[]): string[] {
   return [...new Set([...NANO_BASELINE, ...SECURITY, ...forceLoaded])];
 }
 
+/** A skill of the shared nano and security layers, which no stored list takes off an agent. */
+function isBaselineLayerSkill(name: string): boolean {
+  return NANO_BASELINE.includes(name) || SECURITY.includes(name);
+}
+
 /** Get the effective skills config, falling back to role defaults for empty arrays.
  *
  *  Runtime guard: regardless of where the entries came from -- role defaults,
@@ -793,9 +798,12 @@ export function getEffectiveSkillsConfig(
   const skills = config.skills ?? { forceLoaded: [], hinted: [] };
   // The exact profile the agent's row names (the coding profile): its
   // lists are the whole of what the agent carries, so they stand in for the
-  // ones its id names, and a stored list adds to them with none of the shared
-  // nano layer put back. The jail comes first: a jailed agent's lists are the
-  // jail's, whatever its row says.
+  // ones its id names, with none of the shared nano layer put back. A stored
+  // list replaces the profile's own skills, as it replaces a role's for any
+  // agent, and keeps the profile's part of the nano and security layers, which
+  // no stored list takes away. So an operator can drop `coding-best-practices`
+  // or put their own rules in its place (Frank, 2026-11-13). The jail comes
+  // first: a jailed agent's lists are the jail's, whatever its row says.
   const exact = isSandbox ? undefined : exactAgentProfile(agentId);
   // Sandboxed agents use the dedicated kernel set, never the full nano
   // baseline or nano-agent-security. Hints stay empty because they leak
@@ -812,7 +820,7 @@ export function getEffectiveSkillsConfig(
       ? isSandbox
         ? [...new Set([...persistedForce, ...SANDBOX_REQUIRED])]
         : exact
-          ? [...new Set([...exact.forceLoadedSkills, ...persistedForce])]
+          ? [...new Set([...exact.forceLoadedSkills.filter(isBaselineLayerSkill), ...persistedForce])]
           : mergeBaselineNanoSkills(persistedForce)
       : defaultForce;
   return {
@@ -973,11 +981,16 @@ export function buildForgedSkillsConfig(params: {
   const explicitForceLoaded = Array.isArray(params.forceLoaded) ? params.forceLoaded.map(String).filter(Boolean) : [];
   const explicitHinted = Array.isArray(params.hinted) ? params.hinted.map(String).filter(Boolean) : [];
 
-  // An exact profile's own lists are read from the agent's row, so only what
-  // the pack adds is stored: writing a role's defaults here would give a
-  // coding agent the whole worker stack back.
-  const exact = !params.sandbox && isAgentProfileId(params.profile) && AGENT_PROFILES[params.profile].exact === true;
-  const roleForceDefaults = exact ? [] : getDefaultForceLoadedSkillsForAgent(kind, !!params.sandbox);
+  // An exact profile's own lists are read from the agent's row while nothing
+  // is stored, so a pack that adds no skill stores none. A stored list replaces
+  // the profile's own skills, so a pack's is stored with them. Never a role's
+  // defaults: they would give a coding agent the whole worker stack back.
+  const chosen = !params.sandbox && isAgentProfileId(params.profile) ? AGENT_PROFILES[params.profile] : undefined;
+  const exact = chosen?.exact === true ? chosen : undefined;
+  const packAddsSkills = explicitForceLoaded.length > 0;
+  const roleForceDefaults = exact
+    ? packAddsSkills ? [...exact.forceLoadedSkills] : []
+    : getDefaultForceLoadedSkillsForAgent(kind, !!params.sandbox);
   const roleHintDefaults = params.sandbox || exact ? [] : getDefaultHintedSkills(kind);
 
   return {

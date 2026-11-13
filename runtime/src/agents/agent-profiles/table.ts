@@ -19,6 +19,7 @@
 import type { ToolGroup } from "../tools/policy/agent-groups.js";
 import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../tools/policy/teammate-tools.js";
 import {
+  CODING_PRACTICES,
   CODING_TOOL_KERNEL,
   COMMON_HINTS,
   LEAN_TOOL_KERNEL,
@@ -157,7 +158,8 @@ export const AGENT_PROFILES: Readonly<Record<AgentProfileId, AgentProfileDefinit
    * Background coding work, with almost no base prompt (Frank, 2026-11-10:
    * "It carries no major tools or skills and nothing of the web interface").
    * The worker's group less the web-interface tools, with the file and shell
-   * tools loaded from the first call; seven nano skills and no hint; no cards
+   * tools loaded from the first call; seven nano skills, the coding craft
+   * rules (`coding-best-practices`, Frank 2026-11-13) and no hint; no cards
    * guidance, toolsets table, operator card or chat-surface skill. It keeps
    * the host rules, the instruction files, ROLE.md and its workspace line.
    * It answers and reports with `teammate_send` and starts no chat, so it
@@ -170,7 +172,7 @@ export const AGENT_PROFILES: Readonly<Record<AgentProfileId, AgentProfileDefinit
     inPlaceOf: { [TEAMMATE_TOOL_NAME]: TEAMMATE_SEND_TOOL_NAME },
     forceLoadedTools: CODING_TOOL_KERNEL,
     hintedTools: [],
-    forceLoadedSkills: [...NANO_CODING, ...SECURITY],
+    forceLoadedSkills: [...NANO_CODING, ...SECURITY, ...CODING_PRACTICES],
     hintedSkills: [],
     promptConfig: "active",
     blocks: { cards: false, toolsetsTable: false, operatorCard: false, channelSkills: false, instructionFiles: true },

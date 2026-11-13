@@ -22,6 +22,7 @@ import { NANO_BASELINE, SECURITY } from "./layers.js";
 import { exactAgentProfile } from "./row.js";
 import { deleteAgentProfileRow, recordChosenAgentProfile, writeGuessedAgentProfiles } from "./store.js";
 import { AGENT_PROFILE_IDS, AGENT_PROFILES } from "./table.js";
+import { WORKER_KIND_IDS, workerKindForceLoadedSkills } from "./worker-kinds.js";
 
 /**
  * The coding profile: background coding work with almost no base prompt
@@ -32,13 +33,14 @@ import { AGENT_PROFILE_IDS, AGENT_PROFILES } from "./table.js";
  * simply does coding work. It carries no major tools or skills and nothing of
  * the web interface." And it is the first exact profile: an agent it was
  * chosen for takes its skills and loaded tools from its row, with nothing of
- * the shared nano layer added back.
+ * the shared nano layer added back. On 2026-11-13 Frank added the craft rules
+ * every coder starts from, which an operator may take off or replace.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const asset = (...parts: string[]) => path.resolve(here, "../../../assets", ...parts);
 
-const CODING_SKILLS = [
+const CODING_NANO = [
   "nano-guard",
   "nano-agent-security",
   "nano-boundaries",
@@ -47,6 +49,8 @@ const CODING_SKILLS = [
   "nano-pins",
   "nano-context-notices",
 ];
+const CODING_PRACTICES = "coding-best-practices";
+const CODING_SKILLS = [...CODING_NANO, CODING_PRACTICES];
 const CODING_LOADED_TOOLS = ["context_search", "tools_load", "skills_load", "read", "edit", "write", "exec"];
 const WEB_INTERFACE_TOOLS = [
   "ui_show",
@@ -63,16 +67,32 @@ const coding = AGENT_PROFILES.coding;
 const worker = resolveTools("worker");
 
 describe("the coding profile, as declared", () => {
-  it("force-loads seven nano skills, the whole list, and hints none", () => {
+  it("force-loads seven nano skills and the craft rules, the whole list, and hints none", () => {
     expect([...coding.forceLoadedSkills].toSorted()).toEqual(CODING_SKILLS.toSorted());
     expect(coding.hintedSkills).toEqual([]);
-    // Each is part of the layer every ordinary agent carries, in that layer's
-    // order, so a coding agent carries nothing a worker does not.
+    // The nano skills are part of the layer every ordinary agent carries, in
+    // that layer's order, so a coding agent carries none a worker does not;
+    // the craft rules come after them.
     const shared = [...NANO_BASELINE, ...SECURITY];
-    expect(coding.forceLoadedSkills).toEqual(shared.filter((name) => CODING_SKILLS.includes(name)));
+    expect(coding.forceLoadedSkills).toEqual([
+      ...shared.filter((name) => CODING_NANO.includes(name)),
+      CODING_PRACTICES,
+    ]);
     // And each still ships: a skill removed or renamed in the bundle fails here.
-    for (const name of CODING_SKILLS) {
+    for (const name of CODING_NANO) {
       expect(fs.existsSync(asset("skill-data", name, "SKILL.md")), name).toBe(true);
+    }
+    expect(fs.existsSync(asset("skills", CODING_PRACTICES, "SKILL.md"))).toBe(true);
+  });
+
+  // Frank, 2026-11-13: coders always read the craft rules before starting.
+  it("shares the craft rules with the coder worker kind, and with no other profile or kind", () => {
+    expect(workerKindForceLoadedSkills("coder")).toEqual(expect.arrayContaining(["job-worker-code", CODING_PRACTICES]));
+    for (const id of AGENT_PROFILE_IDS.filter((profile) => profile !== "coding")) {
+      expect(AGENT_PROFILES[id].forceLoadedSkills, id).not.toContain(CODING_PRACTICES);
+    }
+    for (const kind of WORKER_KIND_IDS.filter((id) => id !== "coder")) {
+      expect(workerKindForceLoadedSkills(kind), kind).not.toContain(CODING_PRACTICES);
     }
   });
 
@@ -221,9 +241,28 @@ describe("an agent the coding profile was chosen for", () => {
     expect(plain.forceLoaded.length).toBeGreaterThan(skills.forceLoaded.length + 8);
   });
 
-  it("adds a stored skill to the profile's list, still with no baseline put back", () => {
+  // Frank, 2026-11-13: "can agents turn it off if users want their own ones?"
+  // A stored list is the operator's (the agent page's Skills, or the
+  // prompt-config.json an agent edits for them): it replaces the profile's own
+  // skills, as it replaces a role's for any agent, and the nano and security
+  // skills stay whatever it says.
+  it("takes a stored list in place of the profile's own skills, keeping its nano and security skills", () => {
+    // The profile's nano and security skills, in its order.
+    const nano = coding.forceLoadedSkills.filter((name) => name !== CODING_PRACTICES);
+    expect(nano.toSorted()).toEqual(CODING_NANO.toSorted());
+    // The craft rules taken off: the list the agent page saves after a remove.
+    expect(getEffectiveSkillsConfig(storing(CODING_NANO), "kit", false).forceLoaded).toEqual(nano);
+    // The operator's own rules in their place.
+    expect(getEffectiveSkillsConfig(storing([...CODING_NANO, "house-rules"]), "kit", false).forceLoaded).toEqual([
+      ...nano,
+      "house-rules",
+    ]);
+    // A list that names none of the nano skills still carries them, and nothing more of the baseline.
     const stored = getEffectiveSkillsConfig(storing(["job-worker-code"]), "kit", false);
-    expect(stored.forceLoaded).toEqual([...coding.forceLoadedSkills, "job-worker-code"]);
+    expect(stored.forceLoaded).toEqual([...nano, "job-worker-code"]);
+    expect(stored.forceLoaded).not.toContain("nano-loop");
+    // The whole list kept is the whole list.
+    expect(getEffectiveSkillsConfig(storing(CODING_SKILLS), "kit", false).forceLoaded).toEqual(coding.forceLoadedSkills);
     // Control: the same stored list on an ordinary agent gets the whole layer merged back.
     expect(getEffectiveSkillsConfig(storing(["job-worker-code"]), "pip", false).forceLoaded).toEqual([
       ...NANO_BASELINE,
@@ -278,12 +317,16 @@ describe("an agent the coding profile was chosen for", () => {
 });
 
 describe("a pack forged onto a coding agent", () => {
-  it("stores what the pack adds and none of a role's defaults", () => {
+  it("stores the profile's own list with what the pack adds, and none of a role's defaults", () => {
     const forged = { agentId: "kit", domain: "code", forceLoaded: ["pack-skill"], hinted: ["pack-hint"] };
+    // A stored list replaces the profile's own skills, so they are stored
+    // beside the pack's, and the craft rules stay.
     expect(buildForgedSkillsConfig({ ...forged, profile: "coding" })).toEqual({
-      forceLoaded: ["pack-skill"],
+      forceLoaded: [...coding.forceLoadedSkills, "pack-skill"],
       hinted: ["pack-hint"],
     });
+    // A pack that adds no skill stores none, so the profile's list is read from the row.
+    expect(buildForgedSkillsConfig({ ...forged, forceLoaded: [], profile: "coding" }).forceLoaded).toEqual([]);
     // Control: without the profile, and with the worker profile, the role's stack is written.
     for (const profile of [undefined, "worker"]) {
       const written = buildForgedSkillsConfig({ ...forged, ...(profile ? { profile } : {}) });
