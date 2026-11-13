@@ -270,8 +270,7 @@ export function ModelRoutingEditor({
             const roleGrade = resolveRoleGrade(modelId);
             const entryState = resolveEntryState(modelId);
             const entryChips = entryState.chips;
-            return (
-                  {/* Everything between the grip and the button strip opens
+            /* Everything between the grip and the button strip opens
                       the model information -- the operator asked for the row
                       body, not a single small target.
 
@@ -281,7 +280,8 @@ export function ModelRoutingEditor({
                       invalid HTML that browsers mis-route clicks through. They
                       stop propagation and open the same modal, so both paths
                       agree. Keyboard parity is explicit here because removing
-                      the ⓘ removed the only keyboard route to this modal. */}
+                      the ⓘ removed the only keyboard route to this modal. */
+            return (
                   <div
                     role="button"
                     tabIndex={0}
@@ -387,9 +387,9 @@ export function ModelRoutingEditor({
                   j === i ? formatChainEntry(entry.ref, isChainEntryThinkingLevel(value) ? value : null) : id,
                 ),
               );
+            /* The entry's thinking level. Stops the row's click so
+                      choosing a level never opens the information panel. */
             return (
-                  {/* The entry's thinking level. Stops the row's click so
-                      choosing a level never opens the information panel. */}
                   <div
                     className="flex items-center gap-1 shrink-0 mr-1"
                     onClick={(e) => e.stopPropagation()}
