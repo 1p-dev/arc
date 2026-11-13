@@ -68,6 +68,9 @@ describe("the Fold Spaces backend asks one space", () => {
     const searches: Array<{ space: string; body: { query: string; limit: number } }> = [];
     const reads: Array<{ space: string; filePath: string; maxBytes: number }> = [];
     const client: FoldSpacesClient = {
+      getSpace: async (space) => {
+        throw new Error(`the backend never asks for a space's status (${space})`);
+      },
       search: async (space, body) => {
         searches.push({ space, body });
         return { results: [], indexing: false };
