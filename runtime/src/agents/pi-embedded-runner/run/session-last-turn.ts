@@ -94,16 +94,27 @@ export function toSessionLastTurn(params: RunEmbeddedPiAgentParams): SessionLast
   return shape as SessionLastTurn;
 }
 
-/** Whether a run is a turn of its session, whose shape the next turn repeats. */
+/** Whether a run is a turn of its session: not a dry run, a run that only compacts or an account probe. */
 export function isSessionTurnRun(params: RunEmbeddedPiAgentParams): boolean {
   return Boolean(
     params.sessionKey?.trim() && !params.promptDryRun && !params.compactOnly && params.authProfileProbe !== true,
   );
 }
 
+/**
+ * Whether a turn's shape is the one its session's next turn repeats. A
+ * heartbeat's is not: it runs in the agent's main session with a prompt of its
+ * own, on a model of its own where one is set (infra/sentry-runner.ts), and
+ * the turn after it is the operator's. Recording it would have a run that only
+ * compacts, and idle, repeat the heartbeat's request instead of the operator's.
+ */
+export function isRepeatableSessionTurn(params: RunEmbeddedPiAgentParams): boolean {
+  return isSessionTurnRun(params) && params.trigger !== "heartbeat";
+}
+
 /** Remembers a turn's shape for its session. Called once per run, as it is dispatched. */
 export function recordSessionLastTurn(params: RunEmbeddedPiAgentParams): void {
-  if (!isSessionTurnRun(params)) {
+  if (!isRepeatableSessionTurn(params)) {
     return;
   }
   const key = params.sessionKey!.trim();

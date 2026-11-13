@@ -116,6 +116,15 @@ describe("the session's last turn", () => {
     expect(readSessionLastTurn([SESSION_KEY])).toBeUndefined();
   });
 
+  it("is not taken from a heartbeat's turn, so the operator's turn stays the one repeated", () => {
+    recordSessionLastTurn(turnParams({ trigger: "user", model: "operator-model" }));
+    recordSessionLastTurn(
+      turnParams({ trigger: "heartbeat", model: "heartbeat-model", bootstrapContextRunKind: "heartbeat" }),
+    );
+
+    expect(readSessionLastTurn([SESSION_KEY])?.model).toBe("operator-model");
+  });
+
   it("keeps a bounded number of sessions, dropping the oldest first", () => {
     for (let index = 0; index <= SESSION_LAST_TURN_LIMIT; index += 1) {
       recordSessionLastTurn(turnParams({ sessionKey: `agent:main:aa:chat-${index}` }));

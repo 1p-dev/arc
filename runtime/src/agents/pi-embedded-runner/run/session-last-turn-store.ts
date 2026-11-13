@@ -12,7 +12,7 @@ import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.
 import { log } from "../logger.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";
 import { pickStoredLastTurnFields, type StoredLastTurnFields } from "./session-last-turn-fields.js";
-import { isSessionTurnRun, toSessionLastTurn, type SessionLastTurn } from "./session-last-turn.js";
+import { isRepeatableSessionTurn, toSessionLastTurn, type SessionLastTurn } from "./session-last-turn.js";
 import { sessionTurnPlace } from "./session-turn-place.js";
 
 // A session's last measured turn on its stored row
@@ -154,7 +154,7 @@ export async function persistSessionLastTurn(
 ): Promise<void> {
   try {
     const sessionKey = params.run.sessionKey?.trim();
-    if (!sessionKey || !isSessionTurnRun(params.run) || params.sessionIdUsed !== params.run.sessionId) {
+    if (!sessionKey || !isRepeatableSessionTurn(params.run) || params.sessionIdUsed !== params.run.sessionId) {
       return;
     }
     const request = toSessionLastRequest(params.reply, params.authProfileId);

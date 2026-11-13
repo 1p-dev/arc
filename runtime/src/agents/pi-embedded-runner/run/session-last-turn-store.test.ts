@@ -196,10 +196,12 @@ describe("the stored record", () => {
     expect(moved.mutateSessionStoreEntry).not.toHaveBeenCalled();
   });
 
-  it("is written only for a turn of the session with a measured reply", async () => {
+  it("is written only for a turn of the session with a measured reply, and never a heartbeat's", async () => {
     for (const over of [
       { compactOnly: { operationId: "e", requestSource: "user" as const } },
       { promptDryRun: true },
+      // A heartbeat runs in the main session; its request is not the one idle times or repeats.
+      { trigger: "heartbeat" },
     ]) {
       const target = store(row());
       await persistSessionLastTurn({ run: run(over), sessionIdUsed: "s-1", reply }, target);
