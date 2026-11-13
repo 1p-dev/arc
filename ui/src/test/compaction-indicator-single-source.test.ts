@@ -111,7 +111,8 @@ describe("a live compaction is the same card, and the chat is not working for it
       sync.indexOf('if (p.stream === "compaction")'),
       sync.indexOf("// Ignore events from runs we're not tracking"),
     );
-    expect(frame).toContain("liveCompactionSeen()");
+    // ... and names the record from the episode the frame carries, when it does.
+    expect(frame).toContain("liveCompactionSeen(typeof p.data?.episodeId === \"string\" ? p.data.episodeId : undefined)");
     expect(frame).not.toContain("setIsRunning(true)");
     expect(frame).not.toContain("setStreamingMessage");
   });

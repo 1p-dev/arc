@@ -223,35 +223,51 @@ test.describe("the chat during a compaction", () => {
     expect(new Set(all.filter((frame) => frame.pill).map((frame) => frame.episode))).toEqual(new Set(["cmp-live-1"]));
   });
 
-  test("a press of Compact now: the card from the runtime's start, then the result, with no working state", async ({ page }) => {
-    await open(page);
-    await record(page);
-    await shoot(page, "press-0-before");
+  // The compacting frame at a start reaches the tab by push, before the announced start that is polled (up to 2.5 s later),
+  // so what the frame carries decides whether the card is named from its first frame or named later, which remounts it:
+  // `id` (the runtime lane is putting the episode on it) draws one node from the first frame, `bare` (the frame names no
+  // episode, as it does until then) names the card at the polled start and remounts it once.
+  for (const frameKind of ["id", "bare"] as const) {
+    test(`a press of Compact now, its frame ${frameKind === "id" ? "naming the episode" : "naming none"}: the card, then the result, with no working state`, async ({
+      page,
+    }) => {
+      await open(page, { frame: frameKind });
+      await record(page);
+      await shoot(page, `press-${frameKind}-0-before`);
 
-    await page.evaluate(() => (window as unknown as { __liveCompaction: { press(): Promise<void> } }).__liveCompaction.press());
-    await waitForStage(page, "running", 8_000);
-    await shoot(page, "press-1-running");
-    await page.waitForSelector("[data-compaction-episode] .compaction-bar", { timeout: 25_000 });
-    await page.waitForTimeout(700);
-    await shoot(page, "press-2-result");
-    await page.waitForTimeout(3_000);
-    await stop(page);
+      await page.evaluate(() => (window as unknown as { __liveCompaction: { press(): Promise<void> } }).__liveCompaction.press());
+      await waitForStage(page, "running", 8_000);
+      await shoot(page, `press-${frameKind}-1-running`);
+      await page.waitForSelector("[data-compaction-episode] .compaction-bar", { timeout: 25_000 });
+      await page.waitForTimeout(700);
+      await shoot(page, `press-${frameKind}-2-result`);
+      await page.waitForTimeout(3_000);
+      await stop(page);
 
-    const all = await frames(page);
-    const log = await runtimeLog(page);
-    save("press", all, log);
+      const all = await frames(page);
+      const log = await runtimeLog(page);
+      save(frameKind === "id" ? "press" : `press-${frameKind}`, all, log);
 
-    // No seed here (the press is the modal's call, not the composer's), so the card follows the announced start: the
-    // orchestration feed is read every 2.5 s, and the card waits out its hold.
-    const pressedAt = at(log, "chat.compact");
-    expect(firstCardAt(all) - pressedAt, "the card follows the runtime's start by one poll and the hold").toBeLessThan(LATEST_AFTER_START_MS);
-    expect(states(all)).toEqual(["running", "result"]);
-    expectCalmThread(all, { from: pressedAt, to: Number.POSITIVE_INFINITY });
-    const run = all.filter((frame) => frame.t >= pressedAt);
-    expect(run.filter((frame) => frame.strands > 0), "no cube swarm").toHaveLength(0);
-    expect(run.filter((frame) => frame.progressLine), "no progress line").toHaveLength(0);
-    expectOneNodeOnceNamed(all);
-  });
+      // No seed here (the press is the modal's call, not the composer's), so the card follows the compacting frame, which is
+      // a push, and the announced start behind it: the card waits out its hold.
+      const pressedAt = at(log, "chat.compact");
+      expect(firstCardAt(all) - pressedAt, "the card follows the runtime's start by one poll and the hold").toBeLessThan(LATEST_AFTER_START_MS);
+      expect(states(all)).toEqual(["running", "result"]);
+      expectCalmThread(all, { from: pressedAt, to: Number.POSITIVE_INFINITY });
+      const run = all.filter((frame) => frame.t >= pressedAt);
+      expect(run.filter((frame) => frame.strands > 0), "no cube swarm").toHaveLength(0);
+      expect(run.filter((frame) => frame.progressLine), "no progress line").toHaveLength(0);
+      const drawn = all.filter((frame) => frame.cards > 0);
+      if (frameKind === "id") {
+        // Named from its first frame: no remount at all, and the episode's id on it from the start.
+        expect(new Set(drawn.map((frame) => frame.node)).size, "one node from its first frame to the result").toBe(1);
+        expect(new Set(drawn.map((frame) => frame.episode))).toEqual(new Set(["cmp-live-1"]));
+      } else {
+        // The one remount, where the polled start names the card.
+        expectOneNodeOnceNamed(all);
+      }
+    });
+  }
 
   test("a press that joins a running turn: the swarm plays for the turn and not for the compaction, and the card stands between the reply's parts", async ({
     page,

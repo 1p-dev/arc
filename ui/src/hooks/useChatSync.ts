@@ -86,6 +86,9 @@ interface AgentEventPayload {
     text?: string;
     delta?: string;
     phase?: string;
+    /** A `compaction` frame names the episode it is for, once the runtime puts it there: the id the announcement and the
+     *  entries carry, which names the live record at once (`hooks/useLiveCompaction.ts`). */
+    episodeId?: string;
     error?: unknown;
     /** Tool result/end frames carry `isError` (boolean); the runtime never
      *  emits `error` on these, so the tool-completion handler reads this. */
@@ -5085,8 +5088,11 @@ export function useChatSync(
         if (phase === "start") {
           // The compaction's card says what is happening (hooks/useLiveCompaction.ts), so this frame no
           // longer makes the chat look like it is working: no running turn and no empty reply for it. A
-          // turn that is running (a compaction at its seam) already has its own.
-          liveCompactionSeen();
+          // turn that is running (a compaction at its seam) already has its own. The frame is a push and the
+          // announced start is polled, up to 2.5 s behind it, so the frame is what names the record first when it
+          // carries the episode (`data.episodeId`, the id the announcement and the entries carry): a record made
+          // from a frame that names none is named later, and the card remounts once when it is.
+          liveCompactionSeen(typeof p.data?.episodeId === "string" ? p.data.episodeId : undefined);
           chatDebug.log("state", "compaction-start", { sessionKey, runId: p.runId },
             `gen=${streamGenRef.current}`);
         } else if (phase === "end") {

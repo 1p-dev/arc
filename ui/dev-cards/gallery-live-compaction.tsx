@@ -12,6 +12,7 @@
  * - `idsDiffer=1`: the start announces the episode under another id than its entries carry.
  * - `mid=named|unnamed|open`: the page opens in the middle of a compaction no run is in (see the runtime stand-in).
  * - `lose=1`: with `mid`, the compaction ends with nothing written and its end event is never sent.
+ * - `frame=bare|none`: the compacting frame at a start names no episode, or is not sent (it names the episode by default).
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect } from "react";
@@ -61,6 +62,7 @@ installLiveCompactionRuntime(gateway, SESSION_KEY, {
   idsDiffer: params.get("idsDiffer") === "1",
   mid: mid === "named" || mid === "unnamed" || mid === "open" ? mid : undefined,
   lose: params.get("lose") === "1",
+  frame: params.get("frame") === "bare" || params.get("frame") === "none" ? (params.get("frame") as "bare" | "none") : "id",
 });
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 

@@ -28,6 +28,9 @@
  *   `unnamed`: it does not (an older runtime). `open`: it does not, and the entries `requested` and `running` are
  *   already written.
  * - `lose`: the compaction ends with nothing written and its end event is never sent (the chat's activity goes quiet).
+ * - `frame`: what the compacting frame a start sends carries, which reaches the tab by push before the polled start:
+ *   `id` names the episode on it (the default, as the runtime lane is making it), `bare` names none (the runtime until
+ *   then: the card is named by the polled start and remounts once), `none` sends no frame.
  *
  * `window.__liveCompaction` is the control and the record: `emit`, `pushEvent`, the scenarios, and the `log` of what
  * was sent and when, which the spec reads.
@@ -92,6 +95,8 @@ export type LiveCompactionOptions = {
   idsDiffer?: boolean;
   mid?: "named" | "unnamed" | "open";
   lose?: boolean;
+  /** What the compacting frame at a start carries: the episode (the default), no episode (the runtime until the id is on it) or no frame. */
+  frame?: "id" | "bare" | "none";
 };
 
 /** Makes the gateway answer like the runtime around a compaction, and returns the control the spec drives. */
@@ -208,13 +213,32 @@ export function installLiveCompactionRuntime(
     ...over,
   });
 
+  /**
+   * The compacting frame a compaction's start sends: a push that carries the session key (runtime commit 3d6e96acd6), so
+   * it reaches the tab before the announced start, which is polled. `frame: "id"` names the episode on it (the runtime
+   * lane is putting the id there); `bare` is what it sends until then, no id; `none` sends no frame.
+   */
+  const startFrame = (runId: string, ids: Ids) => {
+    if (options.frame === "none") return;
+    note(`frame start ${options.frame === "bare" ? "(no episode)" : ids.announced}`);
+    emit("agent", {
+      sessionKey,
+      runId,
+      stream: "compaction",
+      data: { phase: "start", ...(options.frame === "bare" ? {} : { episodeId: ids.announced }) },
+    });
+  };
+
   function latch(requestSource: string): Ids {
     episode += 1;
     const ids = idsOf(episode);
     note(`latch ${ids.announced}`);
-    activity = busy(inFlight(ids, { activeRunId: `compact-${ids.announced}` }));
+    const runId = `compact-${ids.announced}`;
+    activity = busy(inFlight(ids, { activeRunId: runId }));
+    // The frame is the first the tab hears, then the polled start. The chat's activity is read, not pushed, at the latch
+    // of a compaction no run was in: the tab's own sync reads it, so nothing here names the episode before the frame does.
+    startFrame(runId, ids);
     pushEvent("chat.compaction.start", { episodeId: ids.announced, requestSource });
-    sessionChanged("update");
     return ids;
   }
 
@@ -337,7 +361,7 @@ export function installLiveCompactionRuntime(
         note("seam");
         const ids = idsOf(++episode, runId);
         activity = busy(inFlight(ids, { activeRunId: runId }));
-        emit("agent", { sessionKey, runId, stream: "compaction", data: { phase: "start" } });
+        startFrame(runId, ids);
         pushEvent("chat.compaction.start", { episodeId: ids.announced, requestSource: "user" });
         sessionChanged("update", { runId });
         window.setTimeout(() => {

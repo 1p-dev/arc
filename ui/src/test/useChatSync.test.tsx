@@ -5487,6 +5487,54 @@ describe("useChatSync", () => {
       }
     });
 
+    it("a compacting frame that carries the episode names the record at once, so the polled start does not rename it", async () => {
+      // The frame is a push and the announced start is polled, up to 2.5 s behind: a frame that names no episode makes an
+      // unnamed record the card is drawn from, and the start names it later, which remounts the card once.
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-frame-id";
+        const { gateway, result } = await openChat(sessionKey);
+
+        act(() => {
+          gateway.emit("agent", {
+            sessionKey,
+            runId: "compact-cmp-fi-1",
+            stream: "compaction",
+            data: { phase: "start", episodeId: "cmp-fi-1" },
+          });
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+        expect(result.current.liveCompaction).toEqual({ operationId: "cmp-fi-1", stage: "running" });
+
+        // The polled start for the same episode names nothing new and keeps who asked.
+        await announce(gateway, sessionKey, "chat.compaction.start", { episodeId: "cmp-fi-1", requestSource: "user" });
+        expect(result.current.liveCompaction).toEqual({ operationId: "cmp-fi-1", stage: "running", requestSource: "user" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a compacting frame that names no episode is named by the polled start", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-frame-bare";
+        const { gateway, result } = await openChat(sessionKey);
+        act(() => {
+          gateway.emit("agent", { sessionKey, runId: "compact-cmp-fb-1", stream: "compaction", data: { phase: "start" } });
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+        expect(result.current.liveCompaction).toEqual({ stage: "running" });
+        await announce(gateway, sessionKey, "chat.compaction.start", { episodeId: "cmp-fb-1" });
+        expect(result.current.liveCompaction).toEqual({ operationId: "cmp-fb-1", stage: "running" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("a chat switch starts again", async () => {
       vi.useFakeTimers();
       try {
