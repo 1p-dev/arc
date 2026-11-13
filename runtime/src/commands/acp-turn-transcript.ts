@@ -1,0 +1,232 @@
+import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
+import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
+
+/**
+ * One ACP harness turn written into its session's transcript as it happens,
+ * and its steps streamed live, so the operator or a manager can read a running
+ * harness's progress, not only its final reply.
+ *
+ * Before this the turn's user message and its final text were written together
+ * when the turn ended (`persistExternalTurnTranscript`), and the harness's tool
+ * calls and thinking were dropped: a long Claude Code turn "just appeared" at
+ * once (operator, 2026-11-13). Now:
+ *
+ * - the user message is written when the turn starts;
+ * - the harness's thinking (`agent_thought_chunk`) streams live on the
+ *   `thinking` stream, as an embedded run's does, and is written as the
+ *   assistant message's `thinking` part, which the chat's thinking panel shows;
+ * - each tool call ends the assistant message so far (its thinking, its text
+ *   and the call) and writes it; the call's result is written when the
+ *   harness reports it finished, and both stream live on the `tool` stream;
+ * - the text after the last tool call is written when the turn ends.
+ *
+ * The live `assistant` stream follows an embedded run's: `text` is the current
+ * message's text and starts again after a tool call, while `delta` is the
+ * whole turn's, separator included (`createAcpVisibleTextAccumulator`), so the
+ * parent relay, which appends deltas, reads the same reply as before. The
+ * turn's reply (`finalText`) is the whole turn's visible text, as before.
+ *
+ * A harness reports a tool by a title ("Read src/x.ts") and a kind (`read`,
+ * `edit`, `execute` ...), not by a tool name of ours, so a call is written as
+ * `harness_<kind>` with the title in its arguments: transcript tool names are
+ * identifiers (`sanitizeToolCallInputs`). Nothing here is replayed to a model:
+ * the harness keeps its own context.
+ */
+
+export type AcpTurnAgentEvent = { stream: "assistant" | "thinking" | "tool"; data: Record<string, unknown> };
+
+/** Where the turn is written and where its live events go; the agent command supplies the real ones. */
+export type AcpTurnTranscriptSink = {
+  /** Append one message to the session's transcript. */
+  append: (message: Record<string, unknown>) => void;
+  /** Send one live event for the turn's run. */
+  emit: (event: AcpTurnAgentEvent) => void;
+  now: () => number;
+};
+
+const TERMINAL_TOOL_STATUSES = new Set(["completed", "failed", "cancelled", "canceled", "error", "rejected"]);
+const FAILED_TOOL_STATUSES = new Set(["failed", "error", "rejected"]);
+const TOOL_NAME_PART_RE = /[^A-Za-z0-9_-]+/g;
+const MAX_TOOL_TITLE_CHARS = 200;
+
+/** The transcript's name for a harness tool of `kind`: an identifier, as transcript tool names are. */
+export function harnessToolName(kind: string | undefined): string {
+  const part = (kind ?? "").trim().toLowerCase().replace(TOOL_NAME_PART_RE, "_").replace(/^_+|_+$/g, "");
+  return part ? `harness_${part.slice(0, 40)}` : "harness_tool";
+}
+
+const ASSISTANT_SHAPE = {
+  api: "openai-responses",
+  provider: "player-one",
+  model: "acp-runtime",
+  usage: {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  },
+} as const;
+
+type OpenTool = { name: string; title: string };
+
+export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
+  const wholeTurn = createAcpVisibleTextAccumulator();
+  let segment = createAcpVisibleTextAccumulator();
+  let thinking = "";
+  let toolSeq = 0;
+  const openTools = new Map<string, OpenTool>();
+  const seenTools = new Set<string>();
+
+  const startSegment = () => {
+    segment = createAcpVisibleTextAccumulator();
+    thinking = "";
+  };
+
+  /** Write the current message (its thinking, its text and an optional call), if it has anything. */
+  const flushSegment = (toolCall?: { id: string; name: string; title: string; kind?: string }) => {
+    const text = segment.finalizeRaw();
+    const content: Array<Record<string, unknown>> = [];
+    if (thinking.trim()) {
+      content.push({ type: "thinking", thinking });
+    }
+    if (text.trim()) {
+      content.push({ type: "text", text });
+    }
+    if (toolCall) {
+      content.push({
+        type: "toolCall",
+        id: toolCall.id,
+        name: toolCall.name,
+        arguments: { title: toolCall.title, ...(toolCall.kind ? { kind: toolCall.kind } : {}) },
+      });
+    }
+    if (content.length > 0) {
+      sink.append({
+        role: "assistant",
+        content,
+        ...ASSISTANT_SHAPE,
+        stopReason: toolCall ? "toolUse" : "stop",
+        timestamp: sink.now(),
+      });
+    }
+    startSegment();
+  };
+
+  const writeToolResult = (id: string, tool: OpenTool, status: string, summary: string) => {
+    const isError = FAILED_TOOL_STATUSES.has(status);
+    sink.append({
+      role: "toolResult",
+      toolCallId: id,
+      toolName: tool.name,
+      content: [{ type: "text", text: summary }],
+      isError,
+      timestamp: sink.now(),
+    });
+    sink.emit({ stream: "tool", data: { phase: "result", name: tool.name, toolCallId: id, isError } });
+    openTools.delete(id);
+  };
+
+  const onToolEvent = (event: Extract<AcpRuntimeEvent, { type: "tool_call" }>) => {
+    wholeTurn.markBoundary();
+    const status = event.status?.trim().toLowerCase() ?? "";
+    const title = (event.title?.trim() || event.text?.trim() || "tool call").slice(0, MAX_TOOL_TITLE_CHARS);
+    const id = event.toolCallId?.trim() || `acp-tool-${++toolSeq}`;
+    if (!seenTools.has(id)) {
+      seenTools.add(id);
+      const tool: OpenTool = { name: harnessToolName(event.kind), title };
+      openTools.set(id, tool);
+      flushSegment({ id, name: tool.name, title, kind: event.kind });
+      sink.emit({ stream: "tool", data: { phase: "start", name: tool.name, toolCallId: id, args: { title } } });
+    }
+    const tool = openTools.get(id);
+    if (!tool) {
+      return;
+    }
+    if (TERMINAL_TOOL_STATUSES.has(status)) {
+      writeToolResult(id, tool, status, event.text?.trim() || `${title} (${status})`);
+      return;
+    }
+    sink.emit({ stream: "tool", data: { phase: "update", name: tool.name, toolCallId: id } });
+  };
+
+  const onTextEvent = (event: Extract<AcpRuntimeEvent, { type: "text_delta" }>) => {
+    if (event.stream === "thought") {
+      wholeTurn.markBoundary();
+      if (!event.text) {
+        return;
+      }
+      // Thinking after this message's text starts a new message, so the order reads as it happened.
+      if (segment.finalizeRaw().trim()) {
+        flushSegment();
+      }
+      // Some harnesses resend the whole thought so far rather than a delta.
+      const next = event.text.startsWith(thinking) ? event.text : `${thinking}${event.text}`;
+      const delta = next.slice(thinking.length);
+      thinking = next;
+      if (delta) {
+        sink.emit({ stream: "thinking", data: { text: thinking, delta } });
+      }
+      return;
+    }
+    if (event.stream && event.stream !== "output") {
+      wholeTurn.markBoundary();
+      return;
+    }
+    if (!event.text) {
+      return;
+    }
+    const whole = wholeTurn.consume(event.text);
+    const current = segment.consume(event.text);
+    if (!whole) {
+      return;
+    }
+    sink.emit({ stream: "assistant", data: { text: current?.text ?? whole.text, delta: whole.delta } });
+  };
+
+  return {
+    /** Write the turn's user message, before the harness starts. */
+    begin(userMessage: Record<string, unknown> | undefined): void {
+      if (userMessage) {
+        sink.append(userMessage);
+      }
+    },
+    onEvent(event: AcpRuntimeEvent): void {
+      if (event.type === "text_delta") {
+        onTextEvent(event);
+        return;
+      }
+      if (event.type === "tool_call") {
+        onToolEvent(event);
+        return;
+      }
+      if (event.type !== "done" && event.type !== "error") {
+        // Status, plan and usage updates end the current text segment, as before.
+        wholeTurn.markBoundary();
+      }
+    },
+    /**
+     * Write what is left: the text after the last call, and a result for any
+     * call the harness never finished (the turn ended, or was cancelled).
+     */
+    finish(params: { interrupted?: boolean } = {}): void {
+      flushSegment();
+      for (const [id, tool] of [...openTools]) {
+        writeToolResult(
+          id,
+          tool,
+          params.interrupted ? "cancelled" : "completed",
+          params.interrupted ? `${tool.title} (stopped with the turn)` : `${tool.title} (no result reported)`,
+        );
+      }
+    },
+    /** The turn's reply: its whole visible text. */
+    finalText(): string {
+      return wholeTurn.finalize();
+    },
+    finalTextRaw(): string {
+      return wholeTurn.finalizeRaw();
+    },
+  };
+}

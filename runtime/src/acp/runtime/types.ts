@@ -115,6 +115,8 @@ export type AcpRuntimeEvent =
       toolCallId?: string;
       status?: string;
       title?: string;
+      /** ACP's tool kind (`read`, `edit`, `execute`, `search`, `fetch`, `think`, `other` ...), when the harness names one. */
+      kind?: string;
     }
   | {
       type: "done";

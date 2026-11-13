@@ -33,7 +33,6 @@ function ttTag(key: string | undefined): string {
   return s.length > 28 ? `…${s.slice(-28)}` : s;
 }
 
-import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
 import {
   listAgentIds,
   resolveAgentDir,
@@ -95,7 +94,10 @@ import {
 import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../agents/pi-embedded-runner/compact.js";
 import { turnCarriesImageInput } from "../agents/pi-embedded-runner/run/images.js";
-import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/session-manager-init.js";
+import {
+  flushSessionManagerWithoutAssistant,
+  prepareSessionManagerForRun,
+} from "../agents/pi-embedded-runner/session-manager-init.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
@@ -192,6 +194,7 @@ import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/me
 import { isTelephonyRoutingScope } from "../voice/telephony/routing-scope.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
 import { persistFailedUserTurn } from "./agent/failed-turn-persistence.js";
+import { createAcpTurnTranscript } from "./acp-turn-transcript.js";
 import { resolveAgentRunContext } from "./agent/run-context.js";
 import {
   captureSessionSelectionSnapshot,
@@ -374,6 +377,160 @@ async function persistExternalTurnTranscript(params: {
     return params.sessionEntry;
   }
 
+  const { sessionManager, sessionFile, sessionEntry } = await openExternalTurnSessionManager(params);
+
+  if (promptText) {
+    sessionManager.appendMessage(externalTurnUserMessage(promptText, params) as never);
+  }
+
+  if (replyText) {
+    sessionManager.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: replyText }],
+      api: "openai-responses",
+      provider: params.assistantProvider ?? "player-one",
+      model: params.assistantModel ?? "acp-runtime",
+      usage: EXTERNAL_TRANSCRIPT_USAGE,
+      stopReason: "stop",
+      timestamp: Date.now(),
+    });
+  }
+
+  if (!params.teamChat) {
+    announceExternalTurnTranscript(sessionFile, params.sessionKey);
+  }
+  return sessionEntry;
+}
+
+/**
+ * An ACP turn's live transcript (acp-turn-transcript.ts) over the session's
+ * guarded transcript, with its user message written at once. A transcript that
+ * cannot be opened or written loses its rows, never the turn: the harness
+ * still runs and its reply is still delivered.
+ */
+async function openAcpTurnTranscript(
+  params: Omit<Parameters<typeof openExternalTurnSessionManager>[0], "allowSyntheticToolResults"> & {
+    runId: string;
+    userText: string;
+  },
+) {
+  let opened: Awaited<ReturnType<typeof openExternalTurnSessionManager>> | undefined;
+  try {
+    // The writer pairs every call with its own result, so the guard adds none.
+    opened = await openExternalTurnSessionManager({ ...params, allowSyntheticToolResults: false });
+  } catch (error) {
+    log.warn(
+      `ACP transcript could not be opened for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  let writeFailed = false;
+  let wroteAny = false;
+  const writer = createAcpTurnTranscript({
+    append: (message) => {
+      if (!opened || writeFailed) {
+        return;
+      }
+      try {
+        opened.sessionManager.appendMessage(message as never);
+        wroteAny = true;
+      } catch (error) {
+        writeFailed = true;
+        log.warn(
+          `ACP transcript write failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    },
+    emit: (event) => emitAgentEvent({ runId: params.runId, stream: event.stream, data: event.data }),
+    now: () => Date.now(),
+  });
+  // The run id marks the user message, so a turn the queue delivers again
+  // after a restart finds its input written and writes it no second time.
+  const alreadyWritten = opened?.sessionManager
+    .getEntries()
+    .some(
+      (entry) =>
+        entry.type === "message" && (entry.message as { idempotencyKey?: unknown }).idempotencyKey === params.runId,
+    );
+  if (opened && params.userText && !alreadyWritten) {
+    writer.begin({ ...externalTurnUserMessage(params.userText, params), idempotencyKey: params.runId });
+  }
+  const wroteUserTurn = wroteAny || alreadyWritten === true;
+  return {
+    sessionEntry: opened?.sessionEntry ?? params.sessionEntry,
+    /** True when the turn's user message is already written, so a failure path writes it no second time. */
+    wroteUserTurn,
+    onEvent: writer.onEvent,
+    finish(finishParams: { interrupted?: boolean }): void {
+      writer.finish(finishParams);
+      if (opened && wroteAny && !writeFailed) {
+        // A new session's manager keeps its user message in memory until an
+        // assistant message exists; a turn that ended before the harness said
+        // anything still leaves its input on disk.
+        try {
+          flushSessionManagerWithoutAssistant(opened.sessionManager);
+        } catch (error) {
+          log.warn(
+            `ACP transcript flush failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+      if (opened && wroteAny && !params.teamChat) {
+        announceExternalTurnTranscript(opened.sessionFile, params.sessionKey);
+      }
+    },
+    finalText: writer.finalText,
+  };
+}
+
+/** The user message an external turn writes: its text, stamped with the client's id and a card answer. */
+function externalTurnUserMessage(
+  promptText: string,
+  params: { clientMessageId?: AgentCommandOpts["clientMessageId"]; uiResponse?: AgentCommandOpts["uiResponse"] },
+) {
+  return applyUiResponseStampToUserMessage(
+    applyClientMessageIdToUserMessage(
+      {
+        role: "user",
+        content: promptText,
+        timestamp: Date.now(),
+      },
+      params.clientMessageId,
+    ),
+    params.uiResponse,
+  );
+}
+
+/**
+ * Named on the live push: without a key every listener resolves the session
+ * from the file path, and that fallback walks the whole session index doing
+ * filesystem syscalls (e4f684338).
+ */
+function announceExternalTurnTranscript(sessionFile: string, sessionKey: string): void {
+  const broadcastSessionKey = canonicalSessionKeyForBroadcast(sessionKey);
+  emitSessionTranscriptUpdate({
+    sessionFile,
+    ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
+  });
+}
+
+/** The session's transcript, opened through the guard for an external turn's writes. */
+async function openExternalTurnSessionManager(params: {
+  sessionId: string;
+  sessionKey: string;
+  sessionEntry: SessionEntry | undefined;
+  sessionStore?: Record<string, SessionEntry>;
+  storePath?: string;
+  sessionAgentId: string;
+  threadId?: string | number;
+  sessionCwd: string;
+  clientMessageId?: AgentCommandOpts["clientMessageId"];
+  uiResponse?: AgentCommandOpts["uiResponse"];
+  inputProvenance?: AgentCommandOpts["inputProvenance"];
+  teamChat?: AgentCommandOpts["teamChat"];
+  expectedSessionId?: string | null;
+  /** False for a writer that pairs every tool call with its own result (an ACP turn's). */
+  allowSyntheticToolResults?: boolean;
+}) {
   const { sessionFile, sessionEntry } = await resolveSessionTranscriptFile({
     sessionId: params.sessionId,
     sessionKey: params.sessionKey,
@@ -404,6 +561,7 @@ async function persistExternalTurnTranscript(params: {
     uiResponse: params.uiResponse,
     inputProvenance: params.inputProvenance,
     teamChat: params.teamChat,
+    ...(params.allowSyntheticToolResults === false ? { allowSyntheticToolResults: false } : {}),
   });
   await prepareSessionManagerForRun({
     sessionManager,
@@ -413,47 +571,7 @@ async function persistExternalTurnTranscript(params: {
     cwd: params.sessionCwd,
     playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
   });
-
-  if (promptText) {
-    sessionManager.appendMessage(
-      applyUiResponseStampToUserMessage(
-        applyClientMessageIdToUserMessage(
-          {
-            role: "user",
-            content: promptText,
-            timestamp: Date.now(),
-          },
-          params.clientMessageId,
-        ),
-        params.uiResponse,
-      ),
-    );
-  }
-
-  if (replyText) {
-    sessionManager.appendMessage({
-      role: "assistant",
-      content: [{ type: "text", text: replyText }],
-      api: "openai-responses",
-      provider: params.assistantProvider ?? "player-one",
-      model: params.assistantModel ?? "acp-runtime",
-      usage: EXTERNAL_TRANSCRIPT_USAGE,
-      stopReason: "stop",
-      timestamp: Date.now(),
-    });
-  }
-
-  if (!params.teamChat) {
-    // Named on the live push: without a key every listener resolves the session
-    // from the file path, and that fallback walks the whole session index doing
-    // filesystem syscalls (e4f684338).
-    const broadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
-    emitSessionTranscriptUpdate({
-      sessionFile,
-      ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
-    });
-  }
-  return sessionEntry;
+  return { sessionManager, sessionFile, sessionEntry };
 }
 
 function runAgentAttempt(params: {
@@ -1294,7 +1412,27 @@ async function agentCommandInternalAdmitted(
         },
       });
 
-      const visibleTextAccumulator = createAcpVisibleTextAccumulator();
+      // The turn is written as it runs (acp-turn-transcript.ts): its user
+      // message now, its thinking, tool calls and results as the harness
+      // reports them, its last text at the end.
+      const turnTranscript = await openAcpTurnTranscript({
+        runId,
+        sessionId,
+        sessionKey,
+        sessionEntry,
+        sessionStore,
+        storePath,
+        sessionAgentId,
+        threadId: opts.threadId,
+        sessionCwd: resolveAcpSessionCwd(acpResolution.meta) ?? workspaceDir,
+        clientMessageId: opts.clientMessageId,
+        uiResponse: opts.uiResponse,
+        inputProvenance: opts.inputProvenance,
+        teamChat: opts.teamChat,
+        expectedSessionId,
+        userText: opts.message ?? body,
+      });
+      sessionEntry = turnTranscript.sessionEntry;
       let stopReason: string | undefined;
       try {
         const dispatchPolicyError = resolveAcpDispatchPolicyError(cfg);
@@ -1329,33 +1467,8 @@ async function agentCommandInternalAdmitted(
           onEvent: (event) => {
             if (event.type === "done") {
               stopReason = event.stopReason;
-              return;
             }
-            if (event.type !== "text_delta") {
-              // Tool calls, plans and other non-text activity end the current
-              // visible text segment; the next output chunk starts a paragraph.
-              visibleTextAccumulator.markBoundary();
-              return;
-            }
-            if (event.stream && event.stream !== "output") {
-              visibleTextAccumulator.markBoundary();
-              return;
-            }
-            if (!event.text) {
-              return;
-            }
-            const visibleUpdate = visibleTextAccumulator.consume(event.text);
-            if (!visibleUpdate) {
-              return;
-            }
-            emitAgentEvent({
-              runId,
-              stream: "assistant",
-              data: {
-                text: visibleUpdate.text,
-                delta: visibleUpdate.delta,
-              },
-            });
+            turnTranscript.onEvent(event);
           },
         });
       } catch (error) {
@@ -1364,37 +1477,41 @@ async function agentCommandInternalAdmitted(
           fallbackCode: "ACP_TURN_FAILED",
           fallbackMessage: "ACP turn failed before completion.",
         });
-        try {
-          const resolved = await resolveSessionTranscriptFile({
-            sessionId,
-            sessionKey,
-            sessionEntry,
-            sessionStore,
-            storePath,
-            agentId: sessionAgentId,
-            threadId: opts.threadId,
-            expectedSessionId,
-          });
-          sessionEntry = resolved.sessionEntry;
-          // Past lifecycle start: the turn may have run tools, so its input is
-          // written whatever ended it, a draining gateway included. The
-          // failure is deliberately not passed (`drain-hold.ts`).
-          await persistFailedUserTurn({
-            sessionFile: resolved.sessionFile,
-            sessionId,
-            sessionKey,
-            sessionAgentId,
-            playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
-            message: opts.message ?? body,
-            images: opts.images,
-            clientMessageId: opts.clientMessageId,
-            uiResponse: opts.uiResponse,
-            inputProvenance: opts.inputProvenance,
-            teamChat: opts.teamChat,
-            idempotencyKey: runId,
-          });
-        } catch (persistError) {
-          log.warn(`failed to persist ACP user turn before terminal event: ${String(persistError)}`);
+        // What the harness did before it failed or was stopped stays written.
+        turnTranscript.finish({ interrupted: true });
+        if (!turnTranscript.wroteUserTurn) {
+          try {
+            const resolved = await resolveSessionTranscriptFile({
+              sessionId,
+              sessionKey,
+              sessionEntry,
+              sessionStore,
+              storePath,
+              agentId: sessionAgentId,
+              threadId: opts.threadId,
+              expectedSessionId,
+            });
+            sessionEntry = resolved.sessionEntry;
+            // Past lifecycle start: the turn may have run tools, so its input is
+            // written whatever ended it, a draining gateway included. The
+            // failure is deliberately not passed (`drain-hold.ts`).
+            await persistFailedUserTurn({
+              sessionFile: resolved.sessionFile,
+              sessionId,
+              sessionKey,
+              sessionAgentId,
+              playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
+              message: opts.message ?? body,
+              images: opts.images,
+              clientMessageId: opts.clientMessageId,
+              uiResponse: opts.uiResponse,
+              inputProvenance: opts.inputProvenance,
+              teamChat: opts.teamChat,
+              idempotencyKey: runId,
+            });
+          } catch (persistError) {
+            log.warn(`failed to persist ACP user turn before terminal event: ${String(persistError)}`);
+          }
         }
         emitAgentEvent({
           runId,
@@ -1408,31 +1525,8 @@ async function agentCommandInternalAdmitted(
         throw acpError;
       }
 
-      const finalTextRaw = visibleTextAccumulator.finalizeRaw();
-      const finalText = visibleTextAccumulator.finalize();
-      try {
-        sessionEntry = await persistExternalTurnTranscript({
-          body: opts.message ?? body,
-          finalText: finalTextRaw,
-          sessionId,
-          sessionKey,
-          sessionEntry,
-          sessionStore,
-          storePath,
-          sessionAgentId,
-          threadId: opts.threadId,
-          sessionCwd: resolveAcpSessionCwd(acpResolution.meta) ?? workspaceDir,
-          clientMessageId: opts.clientMessageId,
-          uiResponse: opts.uiResponse,
-          inputProvenance: opts.inputProvenance,
-          teamChat: opts.teamChat,
-          expectedSessionId,
-        });
-      } catch (error) {
-        log.warn(
-          `ACP transcript persistence failed for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
+      turnTranscript.finish({ interrupted: opts.abortSignal?.aborted === true || stopReason === "cancelled" });
+      const finalText = turnTranscript.finalText();
 
       emitAgentEvent({
         runId,

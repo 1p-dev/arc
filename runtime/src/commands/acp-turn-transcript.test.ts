@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
+import { type AcpTurnAgentEvent, createAcpTurnTranscript, harnessToolName } from "./acp-turn-transcript.js";
+
+function harnessTurn() {
+  const written: Array<Record<string, unknown>> = [];
+  const live: AcpTurnAgentEvent[] = [];
+  const turn = createAcpTurnTranscript({
+    append: (message) => written.push(message),
+    emit: (event) => live.push(event),
+    now: () => 1_000,
+  });
+  const feed = (...events: AcpRuntimeEvent[]) => {
+    for (const event of events) {
+      turn.onEvent(event);
+    }
+  };
+  return { turn, written, live, feed };
+}
+
+const text = (value: string): AcpRuntimeEvent => ({ type: "text_delta", text: value, stream: "output" });
+const thought = (value: string): AcpRuntimeEvent => ({ type: "text_delta", text: value, stream: "thought" });
+const tool = (toolCallId: string | undefined, status: string, title = "Read src/app.ts"): AcpRuntimeEvent => ({
+  type: "tool_call",
+  text: `${title} (${status})`,
+  title,
+  status,
+  kind: "read",
+  ...(toolCallId ? { toolCallId } : {}),
+});
+
+describe("an ACP harness turn in its transcript", () => {
+  it("writes the user message when the turn starts, before the harness says anything", () => {
+    const { turn, written } = harnessTurn();
+    turn.begin({ role: "user", content: "fix the build", timestamp: 1 });
+    expect(written).toEqual([{ role: "user", content: "fix the build", timestamp: 1 }]);
+  });
+
+  it("writes each step as the harness reports it: thinking and text, the call, then its result", () => {
+    const { turn, written, feed } = harnessTurn();
+    feed(thought("The build fails in app.ts."), text("I'll read it."), tool("t1", "pending"));
+    // The call ends the message so far, which is written at once.
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({
+      role: "assistant",
+      stopReason: "toolUse",
+      content: [
+        { type: "thinking", thinking: "The build fails in app.ts." },
+        { type: "text", text: "I'll read it." },
+        { type: "toolCall", id: "t1", name: "harness_read", arguments: { title: "Read src/app.ts", kind: "read" } },
+      ],
+    });
+    feed(tool("t1", "in_progress"));
+    expect(written).toHaveLength(1);
+    feed(tool("t1", "completed"));
+    expect(written[1]).toMatchObject({ role: "toolResult", toolCallId: "t1", toolName: "harness_read", isError: false });
+    feed(text("Fixed."), { type: "done", stopReason: "end_turn" });
+    turn.finish();
+    expect(written[2]).toMatchObject({ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Fixed." }] });
+    expect(turn.finalText()).toBe("I'll read it.\n\nFixed.");
+  });
+
+  it("streams thinking on the thinking stream and tool steps on the tool stream, as an embedded run does", () => {
+    const { live, feed } = harnessTurn();
+    feed(thought("Look at "), thought("the logs."), tool("t1", "pending"), tool("t1", "failed"));
+    expect(live).toEqual([
+      { stream: "thinking", data: { text: "Look at ", delta: "Look at " } },
+      { stream: "thinking", data: { text: "Look at the logs.", delta: "the logs." } },
+      {
+        stream: "tool",
+        data: { phase: "start", name: "harness_read", toolCallId: "t1", args: { title: "Read src/app.ts" } },
+      },
+      { stream: "tool", data: { phase: "update", name: "harness_read", toolCallId: "t1" } },
+      { stream: "tool", data: { phase: "result", name: "harness_read", toolCallId: "t1", isError: true } },
+    ]);
+  });
+
+  it("takes a resent whole thought as the thought so far, not a second copy", () => {
+    const { turn, written, feed } = harnessTurn();
+    feed(thought("Plan: "), thought("Plan: read, then fix."));
+    turn.finish();
+    expect(written[0]).toMatchObject({ content: [{ type: "thinking", thinking: "Plan: read, then fix." }] });
+  });
+
+  it("restarts the live text after a call while the delta keeps the whole turn's separator for the parent relay", () => {
+    const { live, feed } = harnessTurn();
+    feed(text("Running it."), tool("t1", "completed"), text("Done."));
+    const assistant = live.filter((event) => event.stream === "assistant").map((event) => event.data);
+    expect(assistant).toEqual([
+      { text: "Running it.", delta: "Running it." },
+      { text: "Done.", delta: "\n\nDone." },
+    ]);
+  });
+
+  it("starts a new message when the harness thinks again after its text, so the order reads as it happened", () => {
+    const { turn, written, feed } = harnessTurn();
+    feed(text("First."), thought("Now the second part."), text("Second."));
+    turn.finish();
+    expect(written.map((message) => message.content)).toEqual([
+      [{ type: "text", text: "First." }],
+      [
+        { type: "thinking", thinking: "Now the second part." },
+        { type: "text", text: "Second." },
+      ],
+    ]);
+  });
+
+  it("closes a call the harness never finished, saying the turn was stopped when it was", () => {
+    const stopped = harnessTurn();
+    stopped.feed(tool("t1", "in_progress", "Run tests"));
+    stopped.turn.finish({ interrupted: true });
+    expect(stopped.written.at(-1)).toMatchObject({
+      role: "toolResult",
+      toolCallId: "t1",
+      isError: false,
+      content: [{ type: "text", text: "Run tests (stopped with the turn)" }],
+    });
+
+    const ended = harnessTurn();
+    ended.feed(tool("t1", "in_progress", "Run tests"));
+    ended.turn.finish();
+    expect(ended.written.at(-1)).toMatchObject({ content: [{ type: "text", text: "Run tests (no result reported)" }] });
+  });
+
+  it("gives a call with no id its own, and writes its result at once when it arrives finished", () => {
+    const { written, feed } = harnessTurn();
+    feed(tool(undefined, "completed", "Search the repo"), tool(undefined, "completed", "Search again"));
+    expect(written.map((message) => message.role)).toEqual(["assistant", "toolResult", "assistant", "toolResult"]);
+    expect(written[1]).toMatchObject({ toolCallId: "acp-tool-1" });
+    expect(written[3]).toMatchObject({ toolCallId: "acp-tool-2" });
+  });
+
+  it("writes nothing for status, plan and usage updates, which only end the text segment", () => {
+    const { turn, written, feed } = harnessTurn();
+    feed(text("One"), { type: "status", text: "usage updated: 1/2", tag: "usage_update" }, text("Two"));
+    turn.finish();
+    expect(written).toHaveLength(1);
+    expect(turn.finalText()).toBe("One\n\nTwo");
+  });
+
+  it("names a harness tool as a transcript identifier, from its kind", () => {
+    expect(harnessToolName("read")).toBe("harness_read");
+    expect(harnessToolName(" Execute ")).toBe("harness_execute");
+    expect(harnessToolName("switch mode!")).toBe("harness_switch_mode");
+    expect(harnessToolName(undefined)).toBe("harness_tool");
+    expect(harnessToolName("../../etc")).toBe("harness_etc");
+    expect(harnessToolName("x".repeat(100))).toMatch(/^harness_x{40}$/);
+  });
+});
