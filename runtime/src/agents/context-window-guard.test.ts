@@ -56,7 +56,6 @@ describe("context-window-guard", () => {
         providers: {
           openrouter: {
             baseUrl: "http://localhost",
-            apiKey: "x",
             models: [
               {
                 id: "tiny",

@@ -77,6 +77,13 @@ describe("an auth profile whose key only references the environment", () => {
             provider: "anthropic",
             keyRef: { source: "vault", provider: "player-one", id: "item-anthropic" },
           },
+          // An id that is no variable's name (a key pasted where the name goes):
+          // dropped all the same, and never named, since names reach a prompt.
+          "openai:pasted": {
+            type: "api_key",
+            provider: "openai",
+            keyRef: { source: "env", provider: "default", id: "sk-pasted key value" }, // secret-scan-ok: fake fixture
+          },
         },
       };
       fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), `${JSON.stringify(raw, null, 2)}\n`, "utf8");

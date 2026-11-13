@@ -73,25 +73,6 @@ async function withEnvVar<T>(key: string, value: string, run: () => Promise<T>):
   }
 }
 
-async function expectResolvedApiKey(params: {
-  profileId: string;
-  provider: string;
-  mode: "api_key" | "token" | "oauth";
-  store: AuthProfileStore;
-  expectedApiKey: string;
-}) {
-  const result = await resolveApiKeyForProfile({
-    cfg: cfgFor(params.profileId, params.provider, params.mode),
-    store: params.store,
-    profileId: params.profileId,
-  });
-  expect(result).toEqual({
-    apiKey: params.expectedApiKey, // pragma: allowlist secret
-    provider: params.provider,
-    email: undefined,
-  });
-}
-
 describe("resolveApiKeyForProfile config compatibility", () => {
   it("accepts token credentials when config mode is oauth", async () => {
     const profileId = "anthropic:token";
@@ -274,129 +255,37 @@ describe("resolveApiKeyForProfile token expiry handling", () => {
   });
 });
 
-describe("resolveApiKeyForProfile secret refs", () => {
-  it("resolves api_key keyRef from env", async () => {
-    const profileId = "openai:default";
-    const previous = process.env.OPENAI_API_KEY;
-    process.env.OPENAI_API_KEY = "sk-openai-ref"; // pragma: allowlist secret
-    try {
-      const result = await resolveApiKeyForProfile({
-        cfg: cfgFor(profileId, "openai", "api_key"),
-        store: {
-          version: 1,
-          profiles: {
-            [profileId]: {
-              type: "api_key",
-              provider: "openai",
-              keyRef: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
-            },
-          },
-        },
-        profileId,
-      });
-      expect(result).toEqual({
-        apiKey: "sk-openai-ref", // pragma: allowlist secret
+describe("resolveApiKeyForProfile and a reference to the environment", () => {
+  // Operator, 2026-11-13: a profile whose key only points at an environment
+  // variable is not a connection, so dispatch never resolves one, whatever
+  // the variable holds. The store drops such a profile on load; this holds
+  // for one handed in from anywhere else.
+  it("resolves none of the ways a profile can point at the environment, with each variable set", async () => {
+    const profiles: AuthProfileStore["profiles"] = {
+      "openai:ref": {
+        type: "api_key",
         provider: "openai",
-        email: undefined,
-      });
-    } finally {
-      if (previous === undefined) {
-        delete process.env.OPENAI_API_KEY;
-      } else {
-        process.env.OPENAI_API_KEY = previous;
-      }
-    }
-  });
-
-  it("resolves token tokenRef from env", async () => {
-    const profileId = "github-copilot:default";
-    await withEnvVar("GITHUB_TOKEN", "gh-ref-token", async () => {
-      await expectResolvedApiKey({
-        profileId,
-        provider: "github-copilot",
-        mode: "token",
-        store: githubCopilotTokenStore(profileId),
-        expectedApiKey: "gh-ref-token", // pragma: allowlist secret
+        keyRef: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+      },
+      "openai:inline": { type: "api_key", provider: "openai", key: "${OPENAI_API_KEY}" },
+      "github-copilot:ref": githubCopilotTokenStore("x").profiles.x,
+      "github-copilot:ref-only": githubCopilotTokenStore("x", false).profiles.x,
+      "github-copilot:inline": { type: "token", provider: "github-copilot", token: "${GITHUB_TOKEN}" },
+    };
+    await withEnvVar("OPENAI_API_KEY", "sk-openai-env", async () => {
+      await withEnvVar("GITHUB_TOKEN", "gh-env-token", async () => {
+        for (const [profileId, credential] of Object.entries(profiles)) {
+          const mode = credential.type === "api_key" ? "api_key" : "token";
+          await expect(
+            resolveApiKeyForProfile({
+              cfg: cfgFor(profileId, credential.provider, mode),
+              store: { version: 1, profiles: { [profileId]: credential } },
+              profileId,
+            }),
+            profileId,
+          ).resolves.toBeNull();
+        }
       });
     });
-  });
-
-  it("resolves token tokenRef without inline token when expires is absent", async () => {
-    const profileId = "github-copilot:no-inline-token";
-    await withEnvVar("GITHUB_TOKEN", "gh-ref-token", async () => {
-      await expectResolvedApiKey({
-        profileId,
-        provider: "github-copilot",
-        mode: "token",
-        store: githubCopilotTokenStore(profileId, false),
-        expectedApiKey: "gh-ref-token", // pragma: allowlist secret
-      });
-    });
-  });
-
-  it("resolves inline ${ENV} api_key values", async () => {
-    const profileId = "openai:inline-env";
-    const previous = process.env.OPENAI_API_KEY;
-    process.env.OPENAI_API_KEY = "sk-openai-inline"; // pragma: allowlist secret
-    try {
-      const result = await resolveApiKeyForProfile({
-        cfg: cfgFor(profileId, "openai", "api_key"),
-        store: {
-          version: 1,
-          profiles: {
-            [profileId]: {
-              type: "api_key",
-              provider: "openai",
-              key: "${OPENAI_API_KEY}",
-            },
-          },
-        },
-        profileId,
-      });
-      expect(result).toEqual({
-        apiKey: "sk-openai-inline", // pragma: allowlist secret
-        provider: "openai",
-        email: undefined,
-      });
-    } finally {
-      if (previous === undefined) {
-        delete process.env.OPENAI_API_KEY;
-      } else {
-        process.env.OPENAI_API_KEY = previous;
-      }
-    }
-  });
-
-  it("resolves inline ${ENV} token values", async () => {
-    const profileId = "github-copilot:inline-env";
-    const previous = process.env.GITHUB_TOKEN;
-    process.env.GITHUB_TOKEN = "gh-inline-token";
-    try {
-      const result = await resolveApiKeyForProfile({
-        cfg: cfgFor(profileId, "github-copilot", "token"),
-        store: {
-          version: 1,
-          profiles: {
-            [profileId]: {
-              type: "token",
-              provider: "github-copilot",
-              token: "${GITHUB_TOKEN}",
-            },
-          },
-        },
-        profileId,
-      });
-      expect(result).toEqual({
-        apiKey: "gh-inline-token", // pragma: allowlist secret
-        provider: "github-copilot",
-        email: undefined,
-      });
-    } finally {
-      if (previous === undefined) {
-        delete process.env.GITHUB_TOKEN;
-      } else {
-        process.env.GITHUB_TOKEN = previous;
-      }
-    }
   });
 });

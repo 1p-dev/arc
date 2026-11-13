@@ -338,7 +338,7 @@ describe("getApiKeyForModel", () => {
     });
   });
 
-  it("prefers Bedrock bearer token over access keys and profile", async () => {
+  it("passes over a Bedrock API key in the environment for the host's access keys, since it is only importable", async () => {
     await expectBedrockAuthSource({
       env: {
         AWS_BEARER_TOKEN_BEDROCK: "bedrock-token", // pragma: allowlist secret
@@ -346,7 +346,7 @@ describe("getApiKeyForModel", () => {
         [envVar("AWS", "SECRET", "ACCESS", "KEY")]: "secret-key", // pragma: allowlist secret
         AWS_PROFILE: "profile",
       },
-      expectedSource: "AWS_BEARER_TOKEN_BEDROCK",
+      expectedSource: "AWS_ACCESS_KEY_ID",
     });
   });
 

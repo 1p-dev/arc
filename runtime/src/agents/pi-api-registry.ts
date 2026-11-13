@@ -143,27 +143,34 @@ const BUILTIN_APIS: ReadonlyArray<readonly [Api, ProviderStreams]> = [
   ["pi-messages", piMessagesStreams],
 ];
 
-const BUILTIN_API_MAP = new Map<Api, ProviderStreams>(BUILTIN_APIS);
+/**
+ * The fixed adapters as public raw inference calls them: each call's own key
+ * also in the header its endpoint names (endpoint-key-header.ts), built once so
+ * each adapter keeps one identity.
+ */
+type BuiltInStreams = Pick<ProviderStreams, "stream" | "streamSimple">;
+
+function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
+  return {
+    stream: (model, context, options) => streams.stream(model, context, withEndpointKeyHeader(model, options)),
+    streamSimple: (model, context, options) =>
+      streams.streamSimple(model, context, withEndpointKeyHeader(model, options)),
+  };
+}
+
+const BUILTIN_API_MAP = new Map<Api, BuiltInStreams>(
+  BUILTIN_APIS.map(([api, streams]): [Api, BuiltInStreams] => [api, withEndpointKeyHeaders(streams)]),
+);
 
 /**
  * Resolve only Player One's fixed Pi API adapters.
  *
  * The compatibility registry below is intentionally mutable so installed
  * extensions can replace or add APIs for agent runs. Public raw inference must
- * not inherit that authority, so it uses these original function references.
+ * not inherit that authority, so it uses these fixed adapters (BUILTIN_API_MAP).
  */
-export function getBuiltInApiProvider(api: Api): Pick<ProviderStreams, "stream" | "streamSimple"> | undefined {
-  const streams = BUILTIN_API_MAP.get(api);
-  if (!streams) {
-    return undefined;
-  }
-  // The endpoint's key header rides here too: it is the call's own key, in the
-  // header the endpoint names (endpoint-key-header.ts).
-  return {
-    stream: (model, context, options) => streams.stream(model, context, withEndpointKeyHeader(model, options)),
-    streamSimple: (model, context, options) =>
-      streams.streamSimple(model, context, withEndpointKeyHeader(model, options)),
-  };
+export function getBuiltInApiProvider(api: Api): BuiltInStreams | undefined {
+  return BUILTIN_API_MAP.get(api);
 }
 
 export function registerBuiltInApiProviders(): void {

@@ -26,6 +26,11 @@ import {
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
 const OPENAI_ENV_KEY_REF = { source: "env", provider: "default", id: "OPENAI_API_KEY" } as const;
+// The sample config reference is a behaviour header's: a provider's key is its
+// connection's (an inline apiKey, and a header named for a credential, are
+// retired and removed on load).
+const TENANT_ROUTE_ENV_REF = { source: "env", provider: "default", id: "OPENAI_TENANT_ROUTE" } as const;
+const TENANT_ROUTE_FILE_REF = { source: "file", provider: "default", id: "/providers/openai/tenantRoute" } as const;
 const allowInsecureTempSecretFile = process.platform === "win32";
 
 function asConfig(value: unknown): PlayerOneConfig {
@@ -66,13 +71,13 @@ describe("secrets runtime snapshot integration", () => {
           providers: {
             openai: {
               baseUrl: "https://api.openai.com/v1",
-              apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+              headers: { "X-Tenant-Route": TENANT_ROUTE_ENV_REF },
               models: [],
             },
           },
         },
       }),
-      env: { OPENAI_API_KEY: "sk-runtime" },
+      env: { OPENAI_TENANT_ROUTE: "runtime-route", OPENAI_API_KEY: "sk-runtime" },
       agentDirs: ["/tmp/player-one-agent-main"],
       loadAuthStore: () =>
         loadAuthStoreWithProfiles({
@@ -81,16 +86,18 @@ describe("secrets runtime snapshot integration", () => {
             provider: "openai",
             keyRef: OPENAI_ENV_KEY_REF,
           },
+          "openai:stored": { type: "api_key", provider: "openai", key: "sk-stored" },
         }),
     });
 
     activateSecretsRuntimeSnapshot(prepared);
 
-    expect(loadConfig().models?.providers?.openai?.apiKey).toBe("sk-runtime");
-    expect(ensureAuthProfileStore("/tmp/player-one-agent-main").profiles["openai:default"]).toMatchObject({
-      type: "api_key",
-      key: "sk-runtime",
-    });
+    expect(loadConfig().models?.providers?.openai?.headers?.["X-Tenant-Route"]).toBe("runtime-route");
+    const store = ensureAuthProfileStore("/tmp/player-one-agent-main");
+    // A key that only references the environment is no connection (operator,
+    // 2026-11-13): never resolved, and the profile leaves the runtime store.
+    expect(store.profiles["openai:default"]).toBeUndefined();
+    expect(store.profiles["openai:stored"]).toMatchObject({ type: "api_key", key: "sk-stored" });
   });
 
   it("keeps active secrets runtime snapshots resolved after config writes", async () => {
@@ -106,7 +113,7 @@ describe("secrets runtime snapshot integration", () => {
       await fs.chmod(configDir, 0o700).catch(() => {});
       await fs.writeFile(
         secretFile,
-        `${JSON.stringify({ providers: { openai: { apiKey: "sk-file-runtime" } } }, null, 2)}\n`,
+        `${JSON.stringify({ providers: { openai: { apiKey: "sk-file-runtime", tenantRoute: "file-route" } } }, null, 2)}\n`, // secret-scan-ok: inert fixture
         { encoding: "utf8", mode: 0o600 },
       );
       await fs.writeFile(
@@ -144,7 +151,7 @@ describe("secrets runtime snapshot integration", () => {
             providers: {
               openai: {
                 baseUrl: "https://api.openai.com/v1",
-                apiKey: { source: "file", provider: "default", id: "/providers/openai/apiKey" },
+                headers: { "X-Tenant-Route": TENANT_ROUTE_FILE_REF },
                 models: [],
               },
             },
@@ -155,7 +162,7 @@ describe("secrets runtime snapshot integration", () => {
 
       activateSecretsRuntimeSnapshot(prepared);
 
-      expect(loadConfig().models?.providers?.openai?.apiKey).toBe("sk-file-runtime");
+      expect(loadConfig().models?.providers?.openai?.headers?.["X-Tenant-Route"]).toBe("file-route");
       expect(ensureAuthProfileStore(agentDir).profiles["openai:default"]).toMatchObject({
         type: "api_key",
         key: "sk-file-runtime",
@@ -167,7 +174,7 @@ describe("secrets runtime snapshot integration", () => {
       });
 
       expect(loadConfig().gateway?.auth).toEqual({ mode: "token" });
-      expect(loadConfig().models?.providers?.openai?.apiKey).toBe("sk-file-runtime");
+      expect(loadConfig().models?.providers?.openai?.headers?.["X-Tenant-Route"]).toBe("file-route");
       expect(ensureAuthProfileStore(agentDir).profiles["openai:default"]).toMatchObject({
         type: "api_key",
         key: "sk-file-runtime",
@@ -216,7 +223,7 @@ describe("secrets runtime snapshot integration", () => {
           providers: {
             openai: {
               baseUrl: "https://api.openai.com/v1",
-              apiKey: { source: "vault", provider: "player-one", id: "item-openai" },
+              headers: { "X-Tenant-Route": { source: "vault", provider: "player-one", id: "item-openai-route" } },
               models: [],
             },
           },
@@ -332,7 +339,7 @@ describe("secrets runtime snapshot integration", () => {
       await fs.chmod(configDir, 0o700).catch(() => {});
       await fs.writeFile(
         secretFile,
-        `${JSON.stringify({ providers: { openai: { apiKey: "sk-file-runtime" } } }, null, 2)}\n`,
+        `${JSON.stringify({ providers: { openai: { apiKey: "sk-file-runtime", tenantRoute: "file-route" } } }, null, 2)}\n`, // secret-scan-ok: inert fixture
         { encoding: "utf8", mode: 0o600 },
       );
       await fs.writeFile(
@@ -385,7 +392,7 @@ describe("secrets runtime snapshot integration", () => {
             providers: {
               openai: {
                 baseUrl: "https://api.openai.com/v1",
-                apiKey: { source: "file", provider: "default", id: "/providers/openai/apiKey" },
+                headers: { "X-Tenant-Route": TENANT_ROUTE_FILE_REF },
                 models: [],
               },
             },
@@ -407,12 +414,10 @@ describe("secrets runtime snapshot integration", () => {
       const activeAfterFailure = getActiveSecretsRuntimeSnapshot();
       expect(activeAfterFailure).not.toBeNull();
       expect(loadConfig().gateway?.auth).toBeUndefined();
-      expect(loadConfig().models?.providers?.openai?.apiKey).toBe("sk-file-runtime");
-      expect(activeAfterFailure?.sourceConfig.models?.providers?.openai?.apiKey).toEqual({
-        source: "file",
-        provider: "default",
-        id: "/providers/openai/apiKey",
-      });
+      expect(loadConfig().models?.providers?.openai?.headers?.["X-Tenant-Route"]).toBe("file-route");
+      expect(activeAfterFailure?.sourceConfig.models?.providers?.openai?.headers?.["X-Tenant-Route"]).toEqual(
+        TENANT_ROUTE_FILE_REF,
+      );
       expect(ensureAuthProfileStore(agentDir).profiles["openai:default"]).toMatchObject({
         type: "api_key",
         key: "sk-file-runtime",
@@ -421,23 +426,35 @@ describe("secrets runtime snapshot integration", () => {
   });
 
   it("recomputes config-derived agent dirs when refreshing active secrets runtime snapshots", async () => {
+    if (os.platform() === "win32") {
+      return;
+    }
     await withTempHome("player-one-secrets-runtime-agent-dirs-", async (home) => {
-      const mainAgentDir = path.join(home, ".1p", "agents", "main", "agent");
-      const opsAgentDir = path.join(home, ".1p", "agents", "ops", "agent");
+      const configDir = path.join(home, ".1p");
+      const secretFile = path.join(configDir, "secrets.json");
+      const mainAgentDir = path.join(configDir, "agents", "main", "agent");
+      const opsAgentDir = path.join(configDir, "agents", "ops", "agent");
       await fs.mkdir(mainAgentDir, { recursive: true });
       await fs.mkdir(opsAgentDir, { recursive: true });
+      await fs.chmod(configDir, 0o700).catch(() => {});
+      await fs.writeFile(
+        secretFile,
+        `${JSON.stringify({ providers: { openai: { apiKey: "sk-main-runtime" }, anthropic: { apiKey: "sk-ops-runtime" } } }, null, 2)}\n`, // secret-scan-ok: inert fixture
+        { encoding: "utf8", mode: 0o600 },
+      );
+      // File references: a key that only references the environment is no
+      // connection, and the store drops it on load (operator, 2026-11-13).
+      const fileRef = (provider: string) => ({
+        source: "file",
+        provider: "default",
+        id: `/providers/${provider}/apiKey`,
+      });
       await fs.writeFile(
         path.join(mainAgentDir, "auth-profiles.json"),
         `${JSON.stringify(
           {
             version: 1,
-            profiles: {
-              "openai:default": {
-                type: "api_key",
-                provider: "openai",
-                keyRef: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
-              },
-            },
+            profiles: { "openai:default": { type: "api_key", provider: "openai", keyRef: fileRef("openai") } },
           },
           null,
           2,
@@ -449,41 +466,42 @@ describe("secrets runtime snapshot integration", () => {
         `${JSON.stringify(
           {
             version: 1,
-            profiles: {
-              "anthropic:ops": {
-                type: "api_key",
-                provider: "anthropic",
-                keyRef: { source: "env", provider: "default", id: "ANTHROPIC_API_KEY" },
-              },
-            },
+            profiles: { "anthropic:ops": { type: "api_key", provider: "anthropic", keyRef: fileRef("anthropic") } },
           },
           null,
           2,
         )}\n`,
         { encoding: "utf8", mode: 0o600 },
       );
-
-      const prepared = await prepareSecretsRuntimeSnapshot({
-        config: asConfig({}),
-        env: {
-          OPENAI_API_KEY: "sk-main-runtime",
-          ANTHROPIC_API_KEY: "sk-ops-runtime",
+      const secrets = {
+        providers: {
+          default: {
+            source: "file",
+            path: secretFile,
+            mode: "json",
+            ...(allowInsecureTempSecretFile ? { allowInsecurePath: true } : {}),
+          },
         },
-      });
+      };
+
+      const prepared = await prepareSecretsRuntimeSnapshot({ config: asConfig({ secrets }) });
 
       activateSecretsRuntimeSnapshot(prepared);
       expect(ensureAuthProfileStore(opsAgentDir).profiles["anthropic:ops"]).toBeUndefined();
 
-      await writeConfigAsCaller({
-        agents: {
-          list: [{ id: "ops", agentDir: opsAgentDir }],
-        },
-      });
+      await writeConfigAsCaller(
+        asConfig({
+          secrets,
+          agents: {
+            list: [{ id: "ops", agentDir: opsAgentDir }],
+          },
+        }),
+      );
 
       expect(ensureAuthProfileStore(opsAgentDir).profiles["anthropic:ops"]).toMatchObject({
         type: "api_key",
         key: "sk-ops-runtime",
-        keyRef: { source: "env", provider: "default", id: "ANTHROPIC_API_KEY" },
+        keyRef: fileRef("anthropic"),
       });
     });
   });

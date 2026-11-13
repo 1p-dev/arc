@@ -228,7 +228,6 @@ export const CUSTOM_PROXY_MODELS_CONFIG: PlayerOneConfig = {
     providers: {
       "custom-proxy": {
         baseUrl: "http://localhost:4000/v1",
-        apiKey: "TEST_KEY",
         api: "openai-completions",
         models: [
           {

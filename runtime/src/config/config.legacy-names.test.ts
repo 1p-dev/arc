@@ -27,7 +27,9 @@ describe("a config written before the rename", () => {
       providers: {
         "easy-dev-fake": {
           baseUrl: "http://127.0.0.1:9/v1",
-          apiKey: { source: "vault", provider: "easy", id: "fake-key" },
+          // A reference anywhere in the config, here a behaviour header's (a
+          // provider's key is its connection's, never the config's).
+          headers: { "X-Tenant-Route": { source: "vault", provider: "easy", id: "fake-key" } },
           models: [{ id: "fast", name: "fast" }],
         },
       },
@@ -52,7 +54,7 @@ describe("a config written before the rename", () => {
     expect(Object.keys(config.skills?.entries ?? {})).toEqual(["player-one-system"]);
     expect(config.auth?.profiles?.["player-one-voice:platform"]?.provider).toBe("player-one-voice");
     expect(config.auth?.order).toEqual({ "player-one-voice": ["player-one-voice:platform"] });
-    expect(config.models?.providers?.["player-one-dev-fake"]?.apiKey).toEqual({
+    expect(config.models?.providers?.["player-one-dev-fake"]?.headers?.["X-Tenant-Route"]).toEqual({
       source: "vault",
       provider: "player-one",
       id: "fake-key",
@@ -68,7 +70,7 @@ describe("a config written before the rename", () => {
         providers: {
           openai: {
             baseUrl: "https://api.openai.com/v1",
-            apiKey: { source: "env", provider: "easy", id: "OPENAI_API_KEY" },
+            headers: { "X-Tenant-Route": { source: "env", provider: "easy", id: "OPENAI_TENANT_ROUTE" } },
             models: [{ id: "gpt-5", name: "gpt-5" }],
           },
         },
@@ -82,10 +84,10 @@ describe("a config written before the rename", () => {
       expect(result.config.browser?.defaultProfile).toBe("easy-work");
       expect(result.config.plugins?.allow).toEqual(["my-easy-models"]);
       // An env ref's provider is the operator's own alias, never a vault name.
-      expect(result.config.models?.providers?.openai?.apiKey).toEqual({
+      expect(result.config.models?.providers?.openai?.headers?.["X-Tenant-Route"]).toEqual({
         source: "env",
         provider: "easy",
-        id: "OPENAI_API_KEY",
+        id: "OPENAI_TENANT_ROUTE",
       });
     }
     expect(JSON.stringify(older)).toContain('"defaultProfile":"openclaw"');

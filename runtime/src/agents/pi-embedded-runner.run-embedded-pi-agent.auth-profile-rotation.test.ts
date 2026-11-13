@@ -93,7 +93,6 @@ const makeAgentOverrideOnlyFallbackConfig = (agentId: string): PlayerOneConfig =
       providers: {
         openai: {
           api: "openai-responses",
-          apiKey: "sk-test", // pragma: allowlist secret
           baseUrl: "https://example.com",
           models: [
             {
@@ -1350,7 +1349,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
             sessionFile: path.join(workspaceDir, "session.jsonl"),
             workspaceDir,
             agentDir,
-            config: makeConfig({ fallbacks: ["openai/mock-2"], apiKey: "" }),
+            config: makeConfig({ fallbacks: ["openai/mock-2"] }),
             prompt: "hello",
             provider: "openai",
             model: "mock-1",

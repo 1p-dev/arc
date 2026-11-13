@@ -24,6 +24,8 @@ describe("the header an endpoint takes its key in", () => {
       "https://my-resource.services.ai.azure.com/openai/v1",
       "https://my-resource.cognitiveservices.azure.com/openai/v1",
       "https://MY-RESOURCE.OPENAI.AZURE.COM/openai/v1",
+      "https://my-resource.openai.azure.us/openai/v1",
+      "https://my-resource.openai.azure.cn/openai/v1",
     ]) {
       expect(endpointKeyHeader(baseUrl), baseUrl).toBe(AZURE_KEY_HEADER);
     }
@@ -32,6 +34,9 @@ describe("the header an endpoint takes its key in", () => {
       "https://openai.azure.com.attacker.example/v1",
       "https://my-resource.openai.azure.com.attacker.example/v1",
       "https://attacker.example/openai.azure.com",
+      "https://my-resource.openai.azure.com@attacker.example/v1", // pii-ok: hostile URL fixture, no address
+      "https://attacker.example\\.openai.azure.com/v1",
+      "https://openai.azure.com/v1",
       "http://my-resource.openai.azure.com/openai/v1",
       "not a url",
       undefined,

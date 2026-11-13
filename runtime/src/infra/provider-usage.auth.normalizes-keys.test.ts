@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles.js";
 import { NON_ENV_SECRETREF_MARKER } from "../agents/model-auth-markers.js";
 import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
-import type { ModelDefinitionConfig } from "../config/types.models.js";
+import type { ModelDefinitionConfig, ModelProviderConfig } from "../config/types.models.js";
 
 // Disable the HOME-canonical single-store collapse so resolveAuthStorePath honours
 // the per-test temp agentDir (otherwise, on a machine where the real
@@ -144,11 +144,12 @@ describe("resolveProviderAuths key normalization", () => {
       const config = {
         models: {
           providers: {
+            // An entry as an older build wrote it, with its retired key.
             minimax: {
               baseUrl: "https://api.minimaxi.com",
               models: [createTestModelDefinition()],
               apiKey,
-            },
+            } as ModelProviderConfig,
           },
         },
       } satisfies PlayerOneConfig;
@@ -324,17 +325,17 @@ describe("resolveProviderAuths key normalization", () => {
             baseUrl: "https://api.z.ai",
             models: [createTestModelDefinition()],
             apiKey: "cfg-zai-key", // secret-scan-ok: inert fixture
-          },
+          } as ModelProviderConfig,
           minimax: {
             baseUrl: "https://api.minimaxi.com",
             models: [createTestModelDefinition()],
             apiKey: "cfg-minimax-key", // secret-scan-ok: inert fixture
-          },
+          } as ModelProviderConfig,
           xiaomi: {
             baseUrl: "https://api.xiaomi.example",
             models: [createTestModelDefinition()],
             apiKey: "cfg-xiaomi-key", // secret-scan-ok: inert fixture
-          },
+          } as ModelProviderConfig,
         },
       },
     } satisfies PlayerOneConfig;

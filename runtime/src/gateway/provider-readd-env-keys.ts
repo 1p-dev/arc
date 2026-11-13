@@ -100,6 +100,8 @@ function presentNames(raw: unknown): Set<string> {
  * the host's other AWS credentials.
  */
 export function productionEnvKeysWithoutConnection(raw: unknown): RetiredSetting[] {
+  // The file first: a load drops these profiles, and a later save leaves them out of it.
+  const referenced = readEnvironmentReferenceProfiles();
   const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
   const connectedIds = new Set(
     Object.values(store.profiles).map((credential) => normalizeProviderIdForAuth(credential?.provider ?? "")),
@@ -107,7 +109,7 @@ export function productionEnvKeysWithoutConnection(raw: unknown): RetiredSetting
   return envKeysWithoutConnection({
     present: presentNames(raw),
     candidates: PROVIDER_AUTH_ENV_VAR_CANDIDATES,
-    referenced: readEnvironmentReferenceProfiles(),
+    referenced,
     connected: (provider) =>
       connectedIds.has(normalizeProviderIdForAuth(provider)) ||
       listProfilesForProvider(store, provider).length > 0 ||

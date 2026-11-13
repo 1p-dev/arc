@@ -2,6 +2,7 @@ import fs from "node:fs";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
 import { resolveOAuthPath } from "../../config/paths.js";
+import { isValidEnvSecretRefId } from "../../config/types.secrets.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { withAuthStoreTransactionLock } from "./auth-store-transaction-lock.js";
@@ -605,7 +606,9 @@ export function readAuthStoreFileStrict(authPath: string): AuthStoreFileRead {
 /**
  * The profiles a raw store file holds whose key only references an environment
  * variable, which every load drops (parseCredentialEntry): each by provider and
- * variable, names only, never a value.
+ * variable, names only, never a value. A reference whose id is not a
+ * variable's name (a pasted key, say) is dropped all the same but never named,
+ * since the name reaches the re-add notice's prompt.
  */
 export function environmentReferenceProfilesIn(raw: unknown): Array<{ provider: string; name: string }> {
   const record = normalizeLegacyAuthProfileStore(raw) as { profiles?: unknown } | null | undefined;
@@ -620,7 +623,7 @@ export function environmentReferenceProfilesIn(raw: unknown): Array<{ provider: 
     const entry = normalizeRawCredentialEntry(value as Record<string, unknown>);
     const name = environmentReferenceOf(entry);
     const provider = typeof entry.provider === "string" ? entry.provider.trim() : "";
-    return name && provider ? [{ provider, name }] : [];
+    return name && isValidEnvSecretRefId(name) && provider ? [{ provider, name }] : [];
   });
 }
 

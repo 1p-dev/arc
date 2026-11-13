@@ -88,12 +88,6 @@ type MergeSeedProvider = {
   models: Array<{ id: string; name: string; input: string[]; api?: string }>;
 };
 
-type MergeConfigApiKeyRef = {
-  source: "env";
-  provider: "default";
-  id: string;
-};
-
 function createAgentSeedProvider(overrides: Partial<MergeSeedProvider> = {}): MergeSeedProvider {
   return {
     baseUrl: "https://agent.example/v1",
@@ -140,38 +134,6 @@ async function expectCustomProviderMergeResult(params: {
     // The older models.json's literal key is never carried forward.
     expect(parsed.providers.custom?.apiKey).toBeUndefined();
     expect(parsed.providers.custom?.baseUrl).toBe(params.expectedBaseUrl);
-  });
-}
-
-async function expectCustomProviderApiKeyRewrite(params: {
-  existingApiKey: string;
-  configuredApiKey: string | MergeConfigApiKeyRef;
-  expectedApiKey: string;
-}) {
-  await withTempHome(async () => {
-    await writeAgentModelsJson({
-      providers: {
-        custom: createAgentSeedProvider({ apiKey: params.existingApiKey }),
-      },
-    });
-
-    await ensurePlayerOneModelsJson({
-      models: {
-        mode: "merge",
-        providers: {
-          custom: {
-            ...createMergeConfigProvider(),
-            apiKey: params.configuredApiKey,
-          },
-        },
-      },
-    });
-
-    const parsed = await readGeneratedModelsJson<{
-      providers: Record<string, { apiKey?: string; baseUrl?: string }>;
-    }>();
-    expect(parsed.providers.custom?.apiKey).toBe(params.expectedApiKey);
-    expect(parsed.providers.custom?.baseUrl).toBe("https://config.example/v1");
   });
 }
 
@@ -461,18 +423,6 @@ describe("models-config", () => {
     });
   });
 
-  it("replaces stale merged apiKey when provider is SecretRef-managed in current config", async () => {
-    await expectCustomProviderApiKeyRewrite({
-      existingApiKey: "STALE_AGENT_KEY", // pragma: allowlist secret
-      configuredApiKey: {
-        source: "env",
-        provider: "default",
-        id: "CUSTOM_PROVIDER_API_KEY", // pragma: allowlist secret
-      },
-      expectedApiKey: "CUSTOM_PROVIDER_API_KEY", // pragma: allowlist secret
-    });
-  });
-
   it("replaces stale merged apiKey when provider is SecretRef-managed via auth-profiles", async () => {
     await withTempHome(async () => {
       const agentDir = resolvePlayerOneCodingAgentDir();
@@ -486,7 +436,7 @@ describe("models-config", () => {
               "minimax:default": {
                 type: "api_key",
                 provider: "minimax",
-                keyRef: { source: "env", provider: "default", id: "MINIMAX_API_KEY" }, // pragma: allowlist secret
+                keyRef: { source: "vault", provider: "player-one", id: "item-minimax" },
               },
             },
           },
@@ -516,15 +466,7 @@ describe("models-config", () => {
       const parsed = await readGeneratedModelsJson<{
         providers: Record<string, { apiKey?: string }>;
       }>();
-      expect(parsed.providers.minimax?.apiKey).toBe("MINIMAX_API_KEY"); // pragma: allowlist secret
-    });
-  });
-
-  it("replaces stale non-env marker when provider transitions back to plaintext config", async () => {
-    await expectCustomProviderApiKeyRewrite({
-      existingApiKey: NON_ENV_SECRETREF_MARKER,
-      configuredApiKey: "ALLCAPS_SAMPLE", // pragma: allowlist secret
-      expectedApiKey: "ALLCAPS_SAMPLE", // pragma: allowlist secret
+      expect(parsed.providers.minimax?.apiKey).toBe(NON_ENV_SECRETREF_MARKER);
     });
   });
 

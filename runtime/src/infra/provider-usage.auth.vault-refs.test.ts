@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles.js";
+import type { ModelProviderConfig } from "../config/types.models.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import { storeProviderVaultCredential } from "../vault/provider-credentials.js";
 import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "../vault/runtime.js";
@@ -117,11 +118,12 @@ describe("provider usage auth native vault refs", () => {
           config: {
             models: {
               providers: {
+                // An entry as an older build wrote it, with its retired key.
                 [provider]: {
                   apiKey: staleSource === "config" ? `stale-${provider}-config-key` : undefined,
                   baseUrl: provider === "kimi" ? "https://api.kimi.com/coding/" : "https://api.moonshot.ai/v1",
                   models: [],
-                },
+                } as ModelProviderConfig,
               },
             },
           },
@@ -160,7 +162,7 @@ describe("provider usage auth native vault refs", () => {
                   apiKey: staleConfigKey, // secret-scan-ok: inert fixture
                   baseUrl: provider === "kimi" ? "https://api.kimi.com/coding/" : "https://api.moonshot.ai/v1",
                   models: [],
-                },
+                } as ModelProviderConfig,
               },
             },
           },

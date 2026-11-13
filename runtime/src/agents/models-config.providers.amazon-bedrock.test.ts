@@ -83,9 +83,15 @@ describe("the implicit Amazon Bedrock provider", () => {
     expect(resolveImplicitBedrockProvider({ env: { AWS_REGION: "us-west-2" } })).toBeNull();
   });
 
+  it("registers no rows on a Bedrock API key in the environment alone, which is only importable", async () => {
+    const env = { AWS_BEARER_TOKEN_BEDROCK: "fixture-bedrock-key" }; // secret-scan-ok: fake fixture
+    expect(resolveImplicitBedrockProvider({ env })).toBeNull();
+    const providers = await resolveImplicitProvidersForTest({ agentDir: tempAgentDir(), env });
+    expect(providers?.[BEDROCK]).toBeUndefined();
+  });
+
   it("registers the catalogue's rows on each host credential the detector finds, and on the opt-in", async () => {
     for (const env of [
-      { AWS_BEARER_TOKEN_BEDROCK: "fixture-bedrock-key" }, // secret-scan-ok: fake fixture
       { AWS_ACCESS_KEY_ID: "AKIDFIXTURE", AWS_SECRET_ACCESS_KEY: "fixture-secret" }, // secret-scan-ok: fake fixture
       { AWS_PROFILE: "fixture" },
       { AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/fixture" },

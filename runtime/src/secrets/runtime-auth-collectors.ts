@@ -62,6 +62,13 @@ function collectApiKeyProfileAssignment(params: {
   if (!resolvedKeyRef) {
     return;
   }
+  // A key that only references the environment is no connection (operator,
+  // 2026-11-13): never resolved, and the profile leaves the runtime store, as
+  // the store's own load drops it.
+  if (resolvedKeyRef.source === "env") {
+    removeRuntimeAuthProfile(params.store, params.profileId);
+    return;
+  }
   if (!keyRef && inlineKeyRef) {
     params.profile.keyRef = inlineKeyRef;
   }
@@ -105,6 +112,10 @@ function collectTokenProfileAssignment(params: {
     defaults: params.defaults,
   });
   if (!resolvedTokenRef) {
+    return;
+  }
+  if (resolvedTokenRef.source === "env") {
+    removeRuntimeAuthProfile(params.store, params.profileId);
     return;
   }
   if (!tokenRef && inlineTokenRef) {

@@ -33,7 +33,6 @@ export function createEmbeddedPiRunnerOpenAiConfig(modelIds: string[]): PlayerOn
       providers: {
         openai: {
           api: "openai-responses",
-          apiKey: "sk-test",
           baseUrl: "https://example.com",
           models: modelIds.map((id) => ({
             id,

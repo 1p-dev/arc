@@ -488,7 +488,6 @@ describe("provider discovery contract", () => {
             providers: {
               "minimax-portal": {
                 baseUrl: "https://portal-proxy.example.com/anthropic",
-                apiKey: "explicit-key", // secret-scan-ok: inert fixture
                 models: [],
               },
             },
@@ -506,13 +505,13 @@ describe("provider discovery contract", () => {
     ).resolves.toMatchObject({
       provider: {
         baseUrl: "https://portal-proxy.example.com/anthropic",
-        // The retired inline key is never read: the key is the connection's.
+        // The key is the connection's.
         apiKey: "connection-key", // secret-scan-ok: inert fixture
       },
     });
   });
 
-  it("keeps MiniMax portal catalog disabled on a retired inline config key alone", async () => {
+  it("keeps MiniMax portal catalog disabled on a config entry with no connection", async () => {
     await expect(
       runProviderCatalog({
         provider: minimaxPortalProvider,
@@ -521,7 +520,6 @@ describe("provider discovery contract", () => {
             providers: {
               "minimax-portal": {
                 baseUrl: "https://portal-proxy.example.com/anthropic",
-                apiKey: "explicit-key", // secret-scan-ok: inert fixture
                 models: [],
               },
             },

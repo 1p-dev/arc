@@ -17,36 +17,9 @@ afterEach(() => {
   resetModelsJsonReadyCacheForTest();
 });
 
-function createOpenAiApiKeySourceConfig(): PlayerOneConfig {
-  return {
-    models: {
-      providers: {
-        openai: {
-          baseUrl: "https://api.openai.com/v1",
-          apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" }, // pragma: allowlist secret
-          api: "openai-completions" as const,
-          models: [],
-        },
-      },
-    },
-  };
-}
-
-function createOpenAiApiKeyRuntimeConfig(): PlayerOneConfig {
-  return {
-    models: {
-      providers: {
-        openai: {
-          baseUrl: "https://api.openai.com/v1",
-          apiKey: "sk-runtime-resolved", // pragma: allowlist secret
-          api: "openai-completions" as const,
-          models: [],
-        },
-      },
-    },
-  };
-}
-
+// A provider's key is its connection's and never the config's (an inline
+// apiKey, and a header named for a credential, are retired and removed on
+// load), so the reference a source snapshot keeps is a behaviour header's.
 function createOpenAiHeaderSourceConfig(): PlayerOneConfig {
   return {
     models: {
@@ -55,15 +28,15 @@ function createOpenAiHeaderSourceConfig(): PlayerOneConfig {
           baseUrl: "https://api.openai.com/v1",
           api: "openai-completions" as const,
           headers: {
-            Authorization: {
+            "X-Tenant-Route": {
               source: "env",
               provider: "default",
-              id: "OPENAI_HEADER_TOKEN", // pragma: allowlist secret
+              id: "OPENAI_TENANT_ROUTE",
             },
-            "X-Tenant-Token": {
+            "X-Tenant-Shard": {
               source: "file",
               provider: "vault",
-              id: "/providers/openai/tenantToken",
+              id: "/providers/openai/tenantShard",
             },
           },
           models: [],
@@ -81,8 +54,8 @@ function createOpenAiHeaderRuntimeConfig(): PlayerOneConfig {
           baseUrl: "https://api.openai.com/v1",
           api: "openai-completions" as const,
           headers: {
-            Authorization: "Bearer runtime-openai-token",
-            "X-Tenant-Token": "runtime-tenant-token",
+            "X-Tenant-Route": "runtime-tenant-route",
+            "X-Tenant-Shard": "runtime-tenant-shard",
           },
           models: [],
         },
@@ -122,80 +95,19 @@ async function withGeneratedModelsFromRuntimeSource(
   });
 }
 
-async function expectGeneratedProviderApiKey(providerId: string, expected: string) {
-  const parsed = await readGeneratedModelsJson<{
-    providers: Record<string, { apiKey?: string }>;
-  }>();
-  expect(parsed.providers[providerId]?.apiKey).toBe(expected);
-}
-
 async function expectGeneratedOpenAiHeaderMarkers() {
   const parsed = await readGeneratedModelsJson<{
     providers: Record<string, { headers?: Record<string, string> }>;
   }>();
-  expect(parsed.providers.openai?.headers?.Authorization).toBe(
-    "secretref-env:OPENAI_HEADER_TOKEN", // pragma: allowlist secret
-  );
-  expect(parsed.providers.openai?.headers?.["X-Tenant-Token"]).toBe(NON_ENV_SECRETREF_MARKER);
+  expect(parsed.providers.openai?.headers?.["X-Tenant-Route"]).toBe("secretref-env:OPENAI_TENANT_ROUTE");
+  expect(parsed.providers.openai?.headers?.["X-Tenant-Shard"]).toBe(NON_ENV_SECRETREF_MARKER);
 }
 
 describe("models-config runtime source snapshot", () => {
-  it("uses runtime source snapshot markers when passed the active runtime config", async () => {
-    await withGeneratedModelsFromRuntimeSource(
-      {
-        sourceConfig: createOpenAiApiKeySourceConfig(),
-        runtimeConfig: createOpenAiApiKeyRuntimeConfig(),
-      },
-      async () => expectGeneratedProviderApiKey("openai", "OPENAI_API_KEY"), // pragma: allowlist secret
-    );
-  });
-
-  it("uses non-env marker from runtime source snapshot for file refs", async () => {
-    await withTempHome(async () => {
-      const sourceConfig: PlayerOneConfig = {
-        models: {
-          providers: {
-            moonshot: {
-              baseUrl: "https://api.moonshot.ai/v1",
-              apiKey: { source: "file", provider: "vault", id: "/moonshot/apiKey" },
-              api: "openai-completions" as const,
-              models: [],
-            },
-          },
-        },
-      };
-      const runtimeConfig: PlayerOneConfig = {
-        models: {
-          providers: {
-            moonshot: {
-              baseUrl: "https://api.moonshot.ai/v1",
-              apiKey: "sk-runtime-moonshot", // pragma: allowlist secret
-              api: "openai-completions" as const,
-              models: [],
-            },
-          },
-        },
-      };
-
-      try {
-        setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
-        await ensurePlayerOneModelsJson(loadConfig());
-
-        const parsed = await readGeneratedModelsJson<{
-          providers: Record<string, { apiKey?: string }>;
-        }>();
-        expect(parsed.providers.moonshot?.apiKey).toBe(NON_ENV_SECRETREF_MARKER);
-      } finally {
-        clearRuntimeConfigSnapshot();
-        clearConfigCache();
-      }
-    });
-  });
-
   it("projects cloned runtime configs onto source snapshot when preserving provider auth", async () => {
     await withTempHome(async () => {
-      const sourceConfig = createOpenAiApiKeySourceConfig();
-      const runtimeConfig = createOpenAiApiKeyRuntimeConfig();
+      const sourceConfig = createOpenAiHeaderSourceConfig();
+      const runtimeConfig = createOpenAiHeaderRuntimeConfig();
       const clonedRuntimeConfig: PlayerOneConfig = {
         ...runtimeConfig,
         agents: {
@@ -208,7 +120,7 @@ describe("models-config runtime source snapshot", () => {
       try {
         setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
         await ensurePlayerOneModelsJson(clonedRuntimeConfig);
-        await expectGeneratedProviderApiKey("openai", "OPENAI_API_KEY"); // pragma: allowlist secret
+        await expectGeneratedOpenAiHeaderMarkers();
       } finally {
         clearRuntimeConfigSnapshot();
         clearConfigCache();
@@ -218,8 +130,8 @@ describe("models-config runtime source snapshot", () => {
 
   it("invalidates cached readiness when projected config changes under the same runtime snapshot", async () => {
     await withTempHome(async () => {
-      const sourceConfig = createOpenAiApiKeySourceConfig();
-      const runtimeConfig = createOpenAiApiKeyRuntimeConfig();
+      const sourceConfig = createOpenAiHeaderSourceConfig();
+      const runtimeConfig = createOpenAiHeaderRuntimeConfig();
       const firstCandidate: PlayerOneConfig = {
         ...runtimeConfig,
         models: {
@@ -247,17 +159,17 @@ describe("models-config runtime source snapshot", () => {
         setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
         await ensurePlayerOneModelsJson(firstCandidate);
         let parsed = await readGeneratedModelsJson<{
-          providers: Record<string, { baseUrl?: string; apiKey?: string }>;
+          providers: Record<string, { baseUrl?: string }>;
         }>();
         expect(parsed.providers.openai?.baseUrl).toBe("https://api.openai.com/v1");
-        expect(parsed.providers.openai?.apiKey).toBe("OPENAI_API_KEY"); // pragma: allowlist secret
+        await expectGeneratedOpenAiHeaderMarkers();
 
         await ensurePlayerOneModelsJson(secondCandidate);
         parsed = await readGeneratedModelsJson<{
-          providers: Record<string, { baseUrl?: string; apiKey?: string }>;
+          providers: Record<string, { baseUrl?: string }>;
         }>();
         expect(parsed.providers.openai?.baseUrl).toBe("https://mirror.example/v1");
-        expect(parsed.providers.openai?.apiKey).toBe("OPENAI_API_KEY"); // pragma: allowlist secret
+        await expectGeneratedOpenAiHeaderMarkers();
       } finally {
         clearRuntimeConfigSnapshot();
         clearConfigCache();
@@ -273,25 +185,6 @@ describe("models-config runtime source snapshot", () => {
       },
       expectGeneratedOpenAiHeaderMarkers,
     );
-  });
-
-  it("keeps source markers when runtime projection is skipped for incompatible top-level shape", async () => {
-    await withTempHome(async () => {
-      const sourceConfig = withGatewayTokenMode(createOpenAiApiKeySourceConfig());
-      const runtimeConfig = withGatewayTokenMode(createOpenAiApiKeyRuntimeConfig());
-      const incompatibleCandidate: PlayerOneConfig = {
-        ...createOpenAiApiKeyRuntimeConfig(),
-      };
-
-      try {
-        setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
-        await ensurePlayerOneModelsJson(incompatibleCandidate);
-        await expectGeneratedProviderApiKey("openai", "OPENAI_API_KEY"); // pragma: allowlist secret
-      } finally {
-        clearRuntimeConfigSnapshot();
-        clearConfigCache();
-      }
-    });
   });
 
   it("keeps source header markers when runtime projection is skipped for incompatible top-level shape", async () => {

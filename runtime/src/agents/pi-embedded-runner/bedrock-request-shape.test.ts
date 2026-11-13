@@ -570,7 +570,8 @@ describe("bedrockCallOptions", () => {
     // names no key is a SigV4 one, so an endpoint of the host's choosing is
     // not refused for it and no key is added.
     const vpce = "https://vpce-1.bedrock-runtime.us-east-1.vpce.amazonaws.com";
-    expect(bedrockCallOptions({ baseUrl: vpce }, { env: { AWS_BEARER_TOKEN_BEDROCK: KEY } })?.apiKey).toBeUndefined();
+    const envToken: typeof NO_OPTIONS = { env: { AWS_BEARER_TOKEN_BEDROCK: KEY } };
+    expect(bedrockCallOptions({ baseUrl: vpce }, envToken)?.apiKey).toBeUndefined();
     vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", KEY);
     expect(bedrockCallOptions({ baseUrl: vpce }, NO_OPTIONS)?.apiKey).toBeUndefined();
     expect(bedrockCallOptions({ baseUrl: US_WEST_2 }, NO_OPTIONS)?.env).toEqual({ AWS_REGION: "us-west-2" });

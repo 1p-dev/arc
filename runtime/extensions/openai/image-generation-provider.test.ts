@@ -38,10 +38,10 @@ describe("OpenAI image-generation provider", () => {
       provider: "openai",
       model: entry.id,
       prompt: "draw a cat",
-      // An inline key and endpoint in the config are never used: the connection's are.
+      // An endpoint in the config is never used: the connection's is.
       cfg: {
-        models: { providers: { openai: { baseUrl: "https://inline.example/v1", apiKey: "sk-inline", models: [] } } },
-      }, // secret-scan-ok: inert fixture
+        models: { providers: { openai: { baseUrl: "https://inline.example/v1", models: [] } } },
+      },
     });
 
     expect(fetchMock).toHaveBeenCalledWith(

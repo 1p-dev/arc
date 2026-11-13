@@ -1088,7 +1088,7 @@ describe("createImageGenerateTool", () => {
         config: {
           models: {
             providers: {
-              "plugin-edit": { baseUrl: "https://plugin-edit.example/v1", models: [], apiKey: "k" },
+              "plugin-edit": { baseUrl: "https://plugin-edit.example/v1", models: [] },
             },
           },
           agents: { defaults: { imageGenerationModel: { primary: "plugin-edit/edit-v1" } } },
@@ -1192,7 +1192,6 @@ describe("createImageGenerateTool", () => {
               baseUrl: "https://myhost.example/v1",
               models: [],
               api: "openai-completions",
-              apiKey: "custom-test-key", // secret-scan-ok
             },
           },
         },
@@ -1241,7 +1240,6 @@ describe("createImageGenerateTool", () => {
               baseUrl: "https://myhost.example/v1",
               models: [],
               api: "openai-completions",
-              apiKey: "custom-test-key", // secret-scan-ok
             },
           },
         },

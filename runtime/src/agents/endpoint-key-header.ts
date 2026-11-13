@@ -19,8 +19,16 @@
 /** Azure's own header for a resource key. */
 export const AZURE_KEY_HEADER = "api-key";
 
-/** The hosts of Azure OpenAI and Azure AI Foundry resources. */
-const AZURE_HOST_SUFFIXES = [".openai.azure.com", ".services.ai.azure.com", ".cognitiveservices.azure.com"];
+/** The hosts of Azure OpenAI and Azure AI Foundry resources, in the public, US Government and China clouds. */
+const AZURE_HOST_SUFFIXES = [
+  ".openai.azure.com",
+  ".services.ai.azure.com",
+  ".cognitiveservices.azure.com",
+  ".openai.azure.us",
+  ".cognitiveservices.azure.us",
+  ".openai.azure.cn",
+  ".cognitiveservices.azure.cn",
+];
 
 /** The header an endpoint takes its key in besides the wire's own, or undefined when it names none. */
 export function endpointKeyHeader(baseUrl: string | undefined): string | undefined {

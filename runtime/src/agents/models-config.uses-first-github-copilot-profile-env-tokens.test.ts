@@ -82,7 +82,9 @@ describe("models-config", () => {
     });
   });
 
-  it("uses tokenRef env var when github-copilot profile omits plaintext token", async () => {
+  it("exchanges no token for a profile that only references the environment, which is no connection", async () => {
+    // Operator, 2026-11-13: the store drops such a profile on load, so the
+    // catalog has no account to exchange, whatever the variable holds.
     await withTempHome(async (home) => {
       await withUnsetCopilotTokenEnv(async () => {
         const fetchMock = mockCopilotTokenExchangeSuccess();
@@ -98,7 +100,7 @@ describe("models-config", () => {
           });
 
           await ensurePlayerOneModelsJson({ models: { providers: {} } }, agentDir);
-          expectBearerAuthHeader(fetchMock, "token-from-ref-env");
+          expect(fetchMock).not.toHaveBeenCalled();
         } finally {
           delete process.env.COPILOT_REF_TOKEN;
         }

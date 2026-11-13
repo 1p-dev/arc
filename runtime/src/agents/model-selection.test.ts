@@ -906,11 +906,11 @@ describe("model-selection", () => {
           maxTokens: 4096,
         },
       ]);
-      // Keyless curated providers (anthropic/openai/openai-codex) only count
-      // as CONNECTED when the config row carries a credential signal
-      // (router.ts isConnectedConfigProvider, 2026-07-22); without one the
-      // row is treated as a bare catalogue echo and skipped.
-      cfg.models!.providers!["openai-codex"].apiKey = "sk-test-codex"; // pragma: allowlist secret
+      // Keyless curated providers (anthropic/openai/openai-codex) count as
+      // CONNECTED through an account for the provider (router.ts
+      // isConnectedConfigProvider); a bare row is a catalogue echo and is
+      // skipped, and a key on the row is retired and never counts.
+      cfg.auth = { profiles: { "openai-codex:default": { provider: "openai-codex", mode: "oauth" } } };
       const result = resolveConfiguredRefForTest(cfg);
       expect(result).toEqual({ provider: "openai-codex", model: "gpt-5.4" });
     });
@@ -943,21 +943,18 @@ describe("model-selection", () => {
       };
 
       // Safelisted provider present alongside OpenRouter: safelist wins.
-      // anthropic needs a credential signal to count as connected (keyless
-      // curated providers are otherwise skipped as bare catalogue echoes,
-      // router.ts isConnectedConfigProvider); openrouter is not on the
-      // keyless list, so its bare row already counts.
+      // anthropic counts as connected through an account (keyless curated
+      // providers are otherwise skipped as bare catalogue echoes, router.ts
+      // isConnectedConfigProvider); openrouter is not on the keyless list, so
+      // its bare row already counts.
       const both = {
         models: {
           providers: {
             openrouter: { baseUrl: "https://openrouter.example.com", models: [openrouterModel] },
-            anthropic: {
-              baseUrl: "https://anthropic.example.com",
-              apiKey: "sk-test-anthropic", // pragma: allowlist secret
-              models: [anthropicModel],
-            },
+            anthropic: { baseUrl: "https://anthropic.example.com", models: [anthropicModel] },
           },
         },
+        auth: { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } },
       } as Partial<PlayerOneConfig>;
       expect(resolveConfiguredRefForTest(both)).toEqual({
         provider: "anthropic",
@@ -983,9 +980,9 @@ describe("model-selection", () => {
           maxTokens: 4096,
         },
       ]);
-      // Connected (a key on the row): a keyless curated row alone is not a
+      // Connected through an account: a keyless curated row alone is not a
       // connection, and there is no platform default to fall back on.
-      (cfg.models!.providers!.anthropic as { apiKey?: string }).apiKey = "test-key"; // pragma: allowlist secret
+      cfg.auth = { profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" } } };
       const result = resolveConfiguredRefForTest(cfg);
       expect(result).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
     });

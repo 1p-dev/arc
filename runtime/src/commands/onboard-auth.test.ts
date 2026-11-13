@@ -46,14 +46,12 @@ function createLegacyProviderConfig(params: {
   modelId?: string;
   modelName?: string;
   baseUrl?: string;
-  apiKey?: string;
 }): PlayerOneConfig {
   return {
     models: {
       providers: {
         [params.providerId]: {
           baseUrl: params.baseUrl ?? "https://old.example.com",
-          apiKey: params.apiKey ?? "old-key",
           api: params.api,
           models: [
             {
@@ -405,7 +403,6 @@ describe("applyMinimaxApiConfig", () => {
         providers: {
           anthropic: {
             baseUrl: "https://api.anthropic.com",
-            apiKey: "anthropic-key", // pragma: allowlist secret
             api: "anthropic-messages",
             models: [
               {
@@ -650,7 +647,7 @@ describe("allowlist provider helpers", () => {
 });
 
 describe("applyLitellmProviderConfig", () => {
-  it("preserves existing baseUrl and models, drops the retired inline key, and seeds no default model", () => {
+  it("preserves existing baseUrl and models, carries no key, and seeds no default model", () => {
     const cfg = applyLitellmProviderConfig(
       createLegacyProviderConfig({
         providerId: "litellm",
@@ -658,7 +655,6 @@ describe("applyLitellmProviderConfig", () => {
         modelId: "custom-model",
         modelName: "Custom",
         baseUrl: "https://litellm.example/v1",
-        apiKey: "  old-key  ", // secret-scan-ok: inert fixture
       }),
     );
 

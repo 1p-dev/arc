@@ -152,10 +152,10 @@ describe("resolveModelAuthMode", () => {
     ).toBe("aws-sdk");
   });
 
-  it("reads a Bedrock API key in the environment as the host's AWS credentials, which the AWS SDK reads, never as a key Player One sends", () => {
+  it("gives a Bedrock API key in the environment no mode: it is no host credential, only importable (operator, 2026-11-13)", () => {
     vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "fixture-bedrock-key"); // secret-scan-ok: fake fixture
     try {
-      expect(resolveModelAuthMode("amazon-bedrock", undefined, { version: 1, profiles: {} })).toBe("aws-sdk");
+      expect(resolveModelAuthMode("amazon-bedrock", undefined, { version: 1, profiles: {} })).toBe("unknown");
     } finally {
       vi.unstubAllEnvs();
     }
@@ -204,15 +204,18 @@ describe("Amazon Bedrock auth", () => {
     ).toBe(false);
   });
 
-  it("turns the environment's Bedrock API key off with the rest when the operator disabled host credentials", async () => {
+  it("is not authenticated by a Bedrock API key in the environment, which is only importable (operator, 2026-11-13)", async () => {
     vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "fixture-bedrock-env-key"); // secret-scan-ok: fake fixture
-    const cfg = { models: { bedrockDiscovery: { enabled: false } } };
     const store: AuthProfileStore = { version: 1, profiles: {} };
-    expect(hasStaticProviderAuth({ provider: "amazon-bedrock", cfg })).toBe(false);
-    expect(resolveModelAuthMode("amazon-bedrock", cfg, store)).toBe("unknown");
-    await expect(hasAvailableAuthForProvider({ provider: "amazon-bedrock", cfg, store })).resolves.toBe(false);
-    await expect(resolveApiKeyForProvider({ provider: "amazon-bedrock", cfg, store })).rejects.toThrow();
-    // Unset, the host's AWS credentials serve, through the AWS SDK's own chain: Player One hands out no key.
+    for (const cfg of [undefined, { models: { bedrockDiscovery: { enabled: false } } }]) {
+      expect(hasStaticProviderAuth({ provider: "amazon-bedrock", cfg }), JSON.stringify(cfg)).toBe(false);
+      expect(resolveModelAuthMode("amazon-bedrock", cfg, store)).toBe("unknown");
+      await expect(hasAvailableAuthForProvider({ provider: "amazon-bedrock", cfg, store })).resolves.toBe(false);
+      await expect(resolveApiKeyForProvider({ provider: "amazon-bedrock", cfg, store })).rejects.toThrow();
+    }
+    // The host's other AWS credentials beside it serve, through the AWS SDK's own chain: Player One hands out no key.
+    vi.stubEnv("AWS_ACCESS_KEY_ID", "AKIDFIXTURE");
+    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "fixture-secret"); // secret-scan-ok: fake fixture
     expect(hasStaticProviderAuth({ provider: "amazon-bedrock" })).toBe(true);
     expect(resolveModelAuthMode("amazon-bedrock", undefined, store)).toBe("aws-sdk");
     const auth = await resolveApiKeyForProvider({ provider: "amazon-bedrock", store });
@@ -655,7 +658,7 @@ describe("resolveApiKeyForProvider – synthetic local auth for custom providers
     ).rejects.toThrow("No API key found");
   });
 
-  it("still synthesizes local auth when a retired inline apiKey names an unset variable: the config key is never read", async () => {
+  it("synthesizes local auth for a loopback endpoint with models of its own, with no variable set", async () => {
     const previous = process.env.OPENAI_API_KEY;
     delete process.env.OPENAI_API_KEY;
     try {
@@ -668,7 +671,6 @@ describe("resolveApiKeyForProvider – synthetic local auth for custom providers
                 custom: {
                   baseUrl: "http://127.0.0.1:8080/v1",
                   api: "openai-completions",
-                  apiKey: "OPENAI_API_KEY",
                   models: [
                     {
                       id: "llama3",

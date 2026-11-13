@@ -372,13 +372,10 @@ function buildProviderConfig(params: {
   mergedModels: ModelDefinitionConfig[];
   fallbackModels: ModelDefinitionConfig[];
 }): ModelProviderConfig {
-  // An older entry's inline key is never carried forward: it is retired, and a
-  // provider's key is its connection's (plan one-provider-connection, phase 7).
-  const existingProviderRest: Partial<ModelProviderConfig> = { ...params.existingProvider };
-  delete existingProviderRest.apiKey;
-
+  // A config entry carries no key (retired, removed on load): a provider's key
+  // is its connection's (plan one-provider-connection, phase 7).
   return {
-    ...existingProviderRest,
+    ...params.existingProvider,
     baseUrl: params.baseUrl,
     ...(params.api !== undefined ? { api: params.api } : {}),
     models: params.mergedModels.length > 0 ? params.mergedModels : params.fallbackModels,

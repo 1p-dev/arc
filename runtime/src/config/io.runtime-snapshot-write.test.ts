@@ -15,13 +15,16 @@ import {
 } from "./io.js";
 import type { PlayerOneConfig } from "./types.js";
 
+// The sample secret reference is a behaviour header's: a provider's key is its
+// connection's (an inline apiKey, and a header named for a credential, are
+// retired and removed on load).
 function createSourceConfig(): PlayerOneConfig {
   return {
     models: {
       providers: {
         openai: {
           baseUrl: "https://api.openai.com/v1",
-          apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+          headers: { "X-Tenant-Route": { source: "env", provider: "default", id: "OPENAI_TENANT_ROUTE" } },
           models: [],
         },
       },
@@ -35,7 +38,7 @@ function createRuntimeConfig(): PlayerOneConfig {
       providers: {
         openai: {
           baseUrl: "https://api.openai.com/v1",
-          apiKey: "sk-runtime-resolved", // pragma: allowlist secret
+          headers: { "X-Tenant-Route": "runtime-tenant-route" },
           models: [],
         },
       },
@@ -86,7 +89,7 @@ describe("runtime config snapshot writes", () => {
           providers: {
             openai: {
               baseUrl: "https://api.openai.com/v1",
-              apiKey: "sk-independent-config", // pragma: allowlist secret
+              headers: { "X-Tenant-Route": "independent-route" },
               models: [],
             },
           },
@@ -124,17 +127,17 @@ describe("runtime config snapshot writes", () => {
       try {
         const baseline = await readConfigFileSnapshotForWrite();
         setRuntimeConfigSnapshot(runtimeConfig, sourceConfig, baseline.writeOptions.expectedConfigSource);
-        expect(loadConfig().models?.providers?.openai?.apiKey).toBe("sk-runtime-resolved");
+        expect(loadConfig().models?.providers?.openai?.headers?.["X-Tenant-Route"]).toBe("runtime-tenant-route");
 
         await writeConfigFile(loadConfig());
 
         const persisted = JSON.parse(await fs.readFile(configPath, "utf8")) as {
-          models?: { providers?: { openai?: { apiKey?: unknown } } };
+          models?: { providers?: { openai?: { headers?: Record<string, unknown> } } };
         };
-        expect(persisted.models?.providers?.openai?.apiKey).toEqual({
+        expect(persisted.models?.providers?.openai?.headers?.["X-Tenant-Route"]).toEqual({
           source: "env",
           provider: "default",
-          id: "OPENAI_API_KEY",
+          id: "OPENAI_TENANT_ROUTE",
         });
       } finally {
         resetRuntimeConfigState();
@@ -150,7 +153,7 @@ describe("runtime config snapshot writes", () => {
           providers: {
             openai: {
               baseUrl: "https://api.openai.com/v1",
-              apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
+              headers: { "X-Tenant-Route": { source: "env", provider: "default", id: "OPENAI_TENANT_ROUTE" } },
               models: [],
             },
           },
@@ -161,7 +164,7 @@ describe("runtime config snapshot writes", () => {
           providers: {
             openai: {
               baseUrl: "https://api.openai.com/v1",
-              apiKey: "sk-runtime-resolved", // pragma: allowlist secret
+              headers: { "X-Tenant-Route": "runtime-tenant-route" },
               models: [],
             },
           },
@@ -183,31 +186,31 @@ describe("runtime config snapshot writes", () => {
         await writeConfigFile(nextRuntimeConfig, baseline.writeOptions);
 
         expect(loadConfig().gateway?.auth).toEqual({ mode: "token" });
-        expect(loadConfig().models?.providers?.openai?.apiKey).toBeDefined();
+        expect(loadConfig().models?.providers?.openai?.headers?.["X-Tenant-Route"]).toBeDefined();
 
         let persisted = JSON.parse(await fs.readFile(configPath, "utf8")) as {
           gateway?: { auth?: unknown };
-          models?: { providers?: { openai?: { apiKey?: unknown } } };
+          models?: { providers?: { openai?: { headers?: Record<string, unknown> } } };
         };
         expect(persisted.gateway?.auth).toEqual({ mode: "token" });
-        // Post-write secret-ref: apiKey must stay as source ref (not plaintext).
-        expect(persisted.models?.providers?.openai?.apiKey).toEqual({
+        // Post-write secret-ref: the header must stay as its source ref (not plaintext).
+        expect(persisted.models?.providers?.openai?.headers?.["X-Tenant-Route"]).toEqual({
           source: "env",
           provider: "default",
-          id: "OPENAI_API_KEY",
+          id: "OPENAI_TENANT_ROUTE",
         });
 
         // Follow-up write: runtimeConfigSourceSnapshot must be restored so second write
-        // still runs secret-preservation merge-patch and keeps apiKey as ref (not plaintext).
+        // still runs secret-preservation merge-patch and keeps the header as a ref (not plaintext).
         await writeConfigFile(loadConfig());
         persisted = JSON.parse(await fs.readFile(configPath, "utf8")) as {
           gateway?: { auth?: unknown };
-          models?: { providers?: { openai?: { apiKey?: unknown } } };
+          models?: { providers?: { openai?: { headers?: Record<string, unknown> } } };
         };
-        expect(persisted.models?.providers?.openai?.apiKey).toEqual({
+        expect(persisted.models?.providers?.openai?.headers?.["X-Tenant-Route"]).toEqual({
           source: "env",
           provider: "default",
-          id: "OPENAI_API_KEY",
+          id: "OPENAI_TENANT_ROUTE",
         });
       } finally {
         clearRuntimeConfigSnapshot();
