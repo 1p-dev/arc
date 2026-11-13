@@ -46,17 +46,22 @@ function makeModelDefinition(id: string, name: string): ModelDefinitionConfig {
 }
 
 /**
- * A provider entry that only carries a credential: enough for the router to
- * count the provider as CONNECTED (connectedProviderIds) without adding models.
+ * A provider entry with no models. Anthropic's catalogue row counts as
+ * connected only through an account for it (ANTHROPIC_ACCOUNT): a key on the
+ * row is retired and removed on load.
  */
 function makeConnectedProvider(baseUrl: string) {
   return {
     baseUrl,
-    apiKey: "sk-test", // pragma: allowlist secret
     api: "anthropic-messages" as const,
     models: [],
   };
 }
+
+/** The account that connects Anthropic for the router (connectedProviderIds). */
+const ANTHROPIC_ACCOUNT = {
+  profiles: { "anthropic:default": { provider: "anthropic", mode: "api_key" as const } },
+};
 
 function makeModelSwitchConfig(home: string) {
   return makeWhatsAppDirectiveConfig(home, {
@@ -95,6 +100,7 @@ function makeMoonshotConfig(home: string, storePath: string) {
         },
       },
     },
+    auth: ANTHROPIC_ACCOUNT,
     session: { store: storePath },
   } as unknown as PlayerOneConfig);
 }
@@ -302,6 +308,7 @@ describe("directive behavior", () => {
               },
             },
           },
+          auth: ANTHROPIC_ACCOUNT,
           session: { store: storePath },
         }),
       );

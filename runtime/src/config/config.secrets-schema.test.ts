@@ -3,9 +3,10 @@ import { INVALID_EXEC_SECRET_REF_IDS, VALID_EXEC_SECRET_REF_IDS } from "../test-
 import { validateConfigObjectRaw } from "./validation.js";
 import { ModelProviderSchema } from "./zod-schema.core.js";
 
-// A provider's inline apiKey is retired (its key is its connection's), so the
-// sample provider secret input is a header.
-const OPENAI_HEADER_PATH = "models.providers.openai.headers.x-api-key";
+// A provider's inline apiKey is retired (its key is its connection's), and so
+// is a header named for a credential, so the sample provider secret input is a
+// behaviour header's.
+const OPENAI_HEADER_PATH = "models.providers.openai.headers.X-Tenant-Route";
 
 function validateOpenAiHeaderRef(ref: unknown) {
   return validateConfigObjectRaw({
@@ -13,7 +14,7 @@ function validateOpenAiHeaderRef(ref: unknown) {
       providers: {
         openai: {
           baseUrl: "https://api.openai.com/v1",
-          headers: { "x-api-key": ref },
+          headers: { "X-Tenant-Route": ref },
           models: [{ id: "gpt-5", name: "gpt-5" }],
         },
       },
@@ -45,7 +46,7 @@ describe("config secret refs schema", () => {
         providers: {
           openai: {
             baseUrl: "https://api.openai.com/v1",
-            headers: { "x-api-key": { source: "env", provider: "default", id: "OPENAI_API_KEY" } },
+            headers: { "X-Tenant-Route": { source: "env", provider: "default", id: "OPENAI_TENANT_ROUTE" } },
             models: [{ id: "gpt-5", name: "gpt-5" }],
           },
         },
@@ -73,6 +74,25 @@ describe("config secret refs schema", () => {
     const parsed = ModelProviderSchema.safeParse(provider());
     expect(parsed.success).toBe(false);
     expect(parsed.error?.issues.some((issue) => issue.code === "unrecognized_keys")).toBe(true);
+  });
+
+  it("refuses a header named for a credential, a reference included", () => {
+    const ref = { source: "env", provider: "default", id: "OPENAI_API_KEY" };
+    const provider = () => ({ baseUrl: "https://api.openai.com/v1", headers: { "x-api-key": ref }, models: [] });
+
+    const result = validateConfigObjectRaw({ models: { providers: { openai: provider() } } });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(
+        result.issues.some(
+          (issue) => issue.path === "models.providers" && issue.message.includes("a header named for a credential"),
+        ),
+      ).toBe(true);
+    }
+    // The provider schema refuses it at its own path, so a boot drops the header alone.
+    const parsed = ModelProviderSchema.safeParse(provider());
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.some((issue) => issue.path.join(".") === "headers.x-api-key")).toBe(true);
   });
 
   it("accepts openai-codex-responses as a model api value", () => {
@@ -137,7 +157,7 @@ describe("config secret refs schema", () => {
         providers: {
           openai: {
             baseUrl: "https://api.openai.com/v1",
-            headers: { "x-api-key": { source: "file", provider: "rawfile", id: "value" } },
+            headers: { "X-Tenant-Route": { source: "file", provider: "rawfile", id: "value" } },
             models: [{ id: "gpt-5", name: "gpt-5" }],
           },
         },

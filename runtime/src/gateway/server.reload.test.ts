@@ -595,7 +595,10 @@ process.stdin.on("end", () => {
     );
   }
 
-  async function writeAuthProfileEnvRefStore() {
+  // A profile whose key only references the environment is no connection and
+  // is dropped on load (one provider connection, 2026-11-13), so the
+  // unresolved reference here is to a file provider the config does not have.
+  async function writeAuthProfileUnresolvedRefStore() {
     const authStorePath = resolveAuthStorePathForDisplay();
     await fs.mkdir(path.dirname(authStorePath), { recursive: true });
     await fs.writeFile(
@@ -607,7 +610,7 @@ process.stdin.on("end", () => {
             missing: {
               type: "api_key",
               provider: "openai",
-              keyRef: { source: "env", provider: "default", id: "MISSING_PLAYER_ONE_AUTH_REF" },
+              keyRef: { source: "file", provider: "missing-file", id: "/providers/openai/apiKey" },
             },
           },
           selectedProfileId: "missing",
@@ -954,8 +957,7 @@ process.stdin.on("end", () => {
   });
 
   it("boots degraded when auth-profile credential refs are unresolved", async () => {
-    await writeAuthProfileEnvRefStore();
-    delete process.env.MISSING_PLAYER_ONE_AUTH_REF;
+    await writeAuthProfileUnresolvedRefStore();
     try {
       await withGatewayServer(async () => {
         expect(getStartupDegradedState()).toEqual(
@@ -964,7 +966,7 @@ process.stdin.on("end", () => {
             entries: expect.arrayContaining([
               expect.objectContaining({
                 code: "CREDENTIAL_UNRESOLVED",
-                message: expect.stringContaining("MISSING_PLAYER_ONE_AUTH_REF"),
+                message: expect.stringContaining("auth-profiles.missing.key"),
               }),
             ]),
           }),

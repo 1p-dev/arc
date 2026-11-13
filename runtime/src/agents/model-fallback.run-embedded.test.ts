@@ -162,9 +162,17 @@ const makeAttempt = (overrides: Partial<EmbeddedRunAttemptResult>): EmbeddedRunA
   ...overrides,
 });
 
+// Each provider is connected through an account (the agent's auth store holds
+// the keys). A key on a config row is retired, and the router does not count a
+// catalogue row such as openai's without an account.
 function makeConfig(): PlayerOneConfig {
-  const apiKeyField = ["api", "Key"].join("");
   return {
+    auth: {
+      profiles: {
+        "openai:p1": { provider: "openai", mode: "api_key" },
+        "groq:p1": { provider: "groq", mode: "api_key" },
+      },
+    },
     agents: {
       defaults: {
         model: {
@@ -177,7 +185,6 @@ function makeConfig(): PlayerOneConfig {
       providers: {
         openai: {
           api: "openai-responses",
-          [apiKeyField]: "openai-test-key", // pragma: allowlist secret
           baseUrl: "https://example.com/openai",
           models: [
             {
@@ -193,7 +200,6 @@ function makeConfig(): PlayerOneConfig {
         },
         groq: {
           api: "openai-responses",
-          [apiKeyField]: "groq-test-key", // pragma: allowlist secret
           baseUrl: "https://example.com/groq",
           models: [
             {
