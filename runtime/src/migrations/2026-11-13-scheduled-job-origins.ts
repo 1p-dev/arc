@@ -32,12 +32,12 @@ export const SCHEDULED_JOB_ORIGINS_MIGRATION_ID = "2026-11-13-scheduled-job-orig
 /** What `prepare` leaves for `run` and `verify`: how many jobs a creator could still stamp. */
 type Prepared = { cronJobsLeft: number };
 
-type Deps = {
+export type ScheduledJobOriginsDeps = {
   sourceOrigin: (sessionKey: string) => MessageOrigin | undefined;
   cronStorePath: () => string;
 };
 
-const defaultDeps: Deps = {
+const defaultDeps: ScheduledJobOriginsDeps = {
   sourceOrigin: readSourceSessionOrigin,
   cronStorePath: () => resolveCronStorePath(loadConfig().cron?.store),
 };
@@ -47,9 +47,12 @@ function readPrepared(context: PlayerOneMigrationContext): Prepared | undefined 
   return prepared && typeof prepared.cronJobsLeft === "number" ? prepared : undefined;
 }
 
-export function createScheduledJobOriginsMigration(deps: Deps = defaultDeps): PlayerOneMigration {
+export function createScheduledJobOriginsMigration(
+  deps: ScheduledJobOriginsDeps = defaultDeps,
+  id: string = SCHEDULED_JOB_ORIGINS_MIGRATION_ID,
+): PlayerOneMigration {
   return {
-    id: SCHEDULED_JOB_ORIGINS_MIGRATION_ID,
+    id,
     introducedIn: "4.0.25",
     kind: "boot-once",
     prepare: async ({ log }) => {
@@ -58,7 +61,7 @@ export function createScheduledJobOriginsMigration(deps: Deps = defaultDeps): Pl
       const stamped = stampCronJobOrigins(store.jobs, deps.sourceOrigin);
       if (stamped > 0) {
         await saveCronStore(storePath, store);
-        log.info(`scheduled job origins: stamped ${stamped} job(s) with their creator's origin`);
+        log.info(`${id}: stamped ${stamped} scheduled job(s) with their creator's origin`);
       }
       return { cronJobsLeft: cronJobsToStamp(store.jobs, deps.sourceOrigin).length } satisfies Prepared;
     },
