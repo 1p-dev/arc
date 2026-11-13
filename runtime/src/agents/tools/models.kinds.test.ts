@@ -225,7 +225,13 @@ describe("models list by kind", () => {
   // list said xAI could generate images while image_generate refused it.
   it("says a provider can generate images only when image_generate's own check would let it", async () => {
     state.catalog = [
-      { id: IMAGE.id, name: IMAGE.row.name, provider: IMAGE.provider, capabilities: { image: "native" }, connected: true },
+      {
+        id: IMAGE.id,
+        name: IMAGE.row.name,
+        provider: IMAGE.provider,
+        capabilities: { image: "native" },
+        connected: true,
+      },
     ];
     const imageGroup = async () => groups(await run({ kind: "image-generation", format: "full" }))[0];
     state.imageAccess = { [IMAGE.provider]: { ok: false, reason: "needs-api-key" } };

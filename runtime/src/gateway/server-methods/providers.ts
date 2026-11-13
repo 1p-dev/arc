@@ -193,9 +193,7 @@ function parseProjectId(value: unknown): { ok: true; value?: string } | { ok: fa
 
 function parseDiscoverParams(
   params: Record<string, unknown>,
-):
-  | { ok: true; credentialRef?: VaultRef; projectId?: string; requestedBy?: string }
-  | { ok: false; message: string } {
+): { ok: true; credentialRef?: VaultRef; projectId?: string; requestedBy?: string } | { ok: false; message: string } {
   if (hasRawProviderCredentialField(params)) {
     return { ok: false, message: RAW_PROVIDER_CREDENTIAL_REJECTION };
   }

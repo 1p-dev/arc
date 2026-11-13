@@ -327,11 +327,18 @@ describe("provider vault credentials", () => {
     });
 
     // A key typed for one provider never goes to another's endpoint, fresh or not.
-    const typedForBrave = await create("Brave Search API key", { sourceType: "provider-ui-capture", provider: "brave" });
+    const typedForBrave = await create("Brave Search API key", {
+      sourceType: "provider-ui-capture",
+      provider: "brave",
+    });
     await expect(link(typedForBrave.id, "custom-x", { baseUrl: evil })).rejects.toThrow(/different provider/);
     // Nor to a host the caller names under its own provider's id.
     await expect(
-      link(typedForBrave.id, "brave", { baseUrl: evil, official: ["https://api.search.brave.com"], knownProvider: true }),
+      link(typedForBrave.id, "brave", {
+        baseUrl: evil,
+        official: ["https://api.search.brave.com"],
+        knownProvider: true,
+      }),
     ).rejects.toThrow(/own endpoints/);
 
     // A custom connection's own key: at its stored endpoint, and not moved to another.

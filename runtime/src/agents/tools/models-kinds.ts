@@ -48,7 +48,6 @@ import type {
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
 import { accountKindServed } from "../model-billing.js";
-import type { ImageGenerationAccessOf } from "./models-kinds.runtime.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import {
   compactGradeTokens,
@@ -57,6 +56,7 @@ import {
   hasGradeBounds,
   matchesGradeBounds,
 } from "./model-grades-view.js";
+import type { ImageGenerationAccessOf } from "./models-kinds.runtime.js";
 
 /**
  * The purposes `models.purposes` answers, as it names them

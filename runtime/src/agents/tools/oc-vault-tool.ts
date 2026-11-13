@@ -137,7 +137,8 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
         match: {
           type: "string",
           enum: [...VAULT_SEARCH_MATCH_MODES],
-          description: "search: any (default) lists items matching at least one query word; all needs every word on one item.",
+          description:
+            "search: any (default) lists items matching at least one query word; all needs every word on one item.",
         },
         pattern: {
           type: "string",
