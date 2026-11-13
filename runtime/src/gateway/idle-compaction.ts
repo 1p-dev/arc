@@ -279,7 +279,7 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
     },
     settled: async () => {
       while (inFlight.size > 0) {
-        await Promise.allSettled([...inFlight]);
+        await Promise.allSettled(inFlight);
       }
     },
     stop: () => {
