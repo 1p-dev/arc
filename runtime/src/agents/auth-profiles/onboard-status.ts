@@ -53,11 +53,15 @@ import type {
 function routabilityFields(
   store: AuthProfileStore,
   profileId: string,
+  disabledProviders: ReadonlySet<string>,
 ): Pick<ProviderInfo, "place" | "routable" | "notRoutableReason"> {
   const answer = chatRoutabilityOfProfile({
     store: store as unknown as CoreAuthProfileStore,
     profileId,
-    servesChat: (provider) => !isVoiceOnlyProvider(provider) && curatedAutoModelRows(provider).length > 0,
+    servesChat: (provider) =>
+      !isVoiceOnlyProvider(provider) &&
+      !isProviderSwitchedOff(provider, disabledProviders, normalizeProviderIdForAuth) &&
+      curatedAutoModelRows(provider).length > 0,
   });
   if (!answer) {
     return {};
@@ -662,7 +666,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
               ...(operatorDisable.note ? { note: operatorDisable.note } : {}),
             }
           : undefined,
-        ...routabilityFields(store, profileId),
+        ...routabilityFields(store, profileId, disabledProviders),
       });
     }
   }

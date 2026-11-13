@@ -252,6 +252,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     cfg: params.cfg,
     profileId: authProfileId,
     agentDir: params.agentDir,
+    routableFor: "chat",
   });
   const apiKey = requireApiKeyUnlessAwsSdk(apiKeyInfo, model.provider); // secret-scan-ok: resolved credential, no literal
 

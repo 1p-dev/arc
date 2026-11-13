@@ -1198,7 +1198,11 @@ export async function runWithModelFallback<T>(params: {
   // A failover target is an automatic choice: a candidate after the requested
   // model whose provider has no account Player One may pick by itself leaves
   // the walk, and the trace says so. The requested model is a choice on purpose.
-  const { candidates, passedOver: notRoutablePassedOver } = passOverNotRoutableFallbacks({
+  const {
+    candidates,
+    passedOver: notRoutablePassedOver,
+    passedOverCandidates: notRoutableCandidates,
+  } = passOverNotRoutableFallbacks({
     candidates: resolveFallbackCandidates({
       cfg: params.cfg,
       provider: params.provider,
@@ -1953,13 +1957,15 @@ export async function runWithModelFallback<T>(params: {
   const terminalFailure = createModelFallbackFailureError({
     message: rawError,
     attempts,
-    fallbackConfigured: hasFallbackCandidates,
+    // A fallback that was configured but is kept out of automatic use is still configured.
+    fallbackConfigured: hasFallbackCandidates || notRoutableCandidates.length > 0,
     requestedRef: `${params.provider}/${params.model}`,
     priorTrace: [...priorTrace, ...deferredTraceRows()],
     keysThatCouldServe: resolveKeysThatCouldServe({ store: authStore, attempts }),
+    // A provider passed over as not routable is named by the key sentence, not offered as "outside the chain".
     availableProviderIds: resolveAvailableProvidersOutsideChain({
       authStore,
-      candidates,
+      candidates: [...candidates, ...notRoutableCandidates],
     }),
     retryAfterMs: resolveTerminalRetryAfterMs({
       authStore,

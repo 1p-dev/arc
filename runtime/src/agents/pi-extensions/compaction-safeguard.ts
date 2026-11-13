@@ -1227,7 +1227,7 @@ async function resolveConnectionAuth(
   agentDir: string | undefined,
 ): Promise<Awaited<ReturnType<typeof resolveApiKeyForProvider>> | undefined> {
   try {
-    return await resolveApiKeyForProvider({ provider, cfg, agentDir });
+    return await resolveApiKeyForProvider({ provider, cfg, agentDir, routableFor: "chat" });
   } catch {
     return undefined;
   }

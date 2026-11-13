@@ -517,9 +517,10 @@ route around that: a not-routable key still serves when chosen on purpose (a
 with only API keys is unchanged. `models` marks such a provider's models
 `not-routable`; `routing` simulate lists what it passed over in `passedOver`,
 with the reason; the `providers` tool shows each account's `routable` verdict
-and `place`, and `set_place` makes one routable. Making a key routable spends per
-token whenever a subscription is at its limit, so do it only when the operator
-asked.
+and `place`, and `set_place` moves one down. Making a key routable spends per
+token whenever a subscription is at its limit, so it is the operator's: the
+"Make them routable" notice, or Settings → Providers. Never try to do it for
+them.
 
 ## Translating operator goals into routes (recipes)
 

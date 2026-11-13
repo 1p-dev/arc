@@ -72,6 +72,23 @@ describe("an API key beside a subscription: the account order", () => {
     expect(resolveAuthProfileOrder({ store: placedOut, provider: "anthropic", routableFor: "chat" })).toEqual([KEY]);
   });
 
+  it("counts a subscription that needs reconnecting, so the key beside it never starts billing by itself", () => {
+    const lapsed = {
+      version: 1,
+      profiles: {
+        "anthropic:setup": { type: "token", provider: "anthropic", token: "t", expires: Date.now() - HOUR },
+        [KEY]: { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok
+      },
+    } satisfies AuthProfileStore;
+    expect(providerHasRoutablePlanAccount({ store: lapsed, provider: "anthropic" })).toBe(true);
+    // The implicit default would not pick the provider; a chain's first row, a choice on purpose, still runs on the key.
+    expect(providerRoutability({ store: lapsed, provider: "anthropic", kind: "chat", origin: "default" })).toMatchObject({
+      routable: false,
+      reason: "key_beside_plan",
+    });
+    expect(resolveAuthProfileOrder({ store: lapsed, provider: "anthropic", routableFor: "chat" })).toEqual([KEY]);
+  });
+
   it("keeps the whole order when every account is placed out, since a choice on purpose may still use one", () => {
     const store = claudeStore({ accountPlace: { [SUB]: "not_routable", [KEY]: "not_routable" } });
     expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([SUB, KEY]);
@@ -253,8 +270,13 @@ describe("an account's place, kept with its credentials", () => {
     expect(await clearAccountPlace({ profileId: KEY, agentDir })).toBe(false);
   });
 
-  it("refuses an account that does not exist, and drops a malformed place on load", async () => {
+  it("refuses an account that does not exist, and a name that only the object prototype has", async () => {
     expect(await setAccountPlace({ profileId: "anthropic:nope", place: "routable", agentDir })).toBe(false);
+    expect(await setAccountPlace({ profileId: "constructor", place: "routable", agentDir })).toBe(false);
+    expect(await setAccountPlace({ profileId: "__proto__", place: "routable", agentDir })).toBe(false);
+  });
+
+  it("drops a malformed place on load", () => {
     fs.writeFileSync(
       path.join(agentDir, "auth-profiles.json"),
       JSON.stringify({

@@ -441,7 +441,7 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
 }
 
 /** Keep only well-formed places; a malformed one degrades to "never placed", never a failed load. */
-function coerceAccountPlace(raw: unknown): AuthProfileStore["accountPlace"] {
+export function coerceAccountPlace(raw: unknown): AuthProfileStore["accountPlace"] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }

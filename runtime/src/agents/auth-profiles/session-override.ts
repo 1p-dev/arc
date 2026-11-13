@@ -63,9 +63,15 @@ export async function resolveSessionAuthProfileOverride(params: {
     allowKeychainPrompt: false,
   });
   // The session's account is a sticky choice made by itself, so an account kept
-  // out of automatic use is not kept as the sticky one -- unless the user named it.
+  // out of automatic use is not kept as the sticky one -- unless the user named
+  // it. An override with no recorded source is read as the user's own, as below.
+  const storedOverride = sessionEntry.authProfileOverride?.trim() || undefined;
   const namedByUser =
-    sessionEntry.authProfileOverrideSource === "user" ? sessionEntry.authProfileOverride?.trim() : undefined;
+    storedOverride &&
+    (sessionEntry.authProfileOverrideSource ??
+      (typeof sessionEntry.authProfileOverrideCompactionCount === "number" ? "auto" : "user")) === "user"
+      ? storedOverride
+      : undefined;
   const order = resolveAuthProfileOrder({
     cfg,
     store,

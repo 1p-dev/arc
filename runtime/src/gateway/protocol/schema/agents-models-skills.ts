@@ -458,6 +458,19 @@ export const ProvidersSetAccountPlaceParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * Makes one account routable on the strength of a grant the routable-keys
+ * notice minted, held only by the chat its button opened. The `providers`
+ * tool's set_place is the caller: an agent may not move a key up on its own.
+ */
+export const ProvidersRedeemPlaceGrantParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    grant: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
 export const ProvidersTestParamsSchema = Type.Object(
   {
     /** Probe a stored provider by id, or pass an unsaved `provider` to test. */

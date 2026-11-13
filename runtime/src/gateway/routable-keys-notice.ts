@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { accountKindForCredential } from "../agents/account-plan-predicate.js";
+import { chatServingProviderPredicate } from "../agents/chat-serving-providers.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { setAccountPlace } from "../agents/auth-profiles/account-place.js";
 import { chatRoutabilityOfProfile } from "../agents/auth-profiles/routability.js";
@@ -7,9 +9,7 @@ import { authProfileDisplayName } from "../canon/account-name.js";
 import { EXISTING_KEYS_TAKE_NEW_DEFAULT } from "../canon/account-routability.js";
 import { isOperatorDisableActive } from "../canon/availability.js";
 import { playerOneStatePath } from "../canon/paths.js";
-import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import { describeProviderAccount } from "../canon/provider-account-subject.js";
-import { curatedAutoModelRows } from "../catalog/curated-models.js";
 import {
   cancelOperatorRequestByDedupeKey,
   getOperatorRequest,
@@ -35,6 +35,13 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
  * apply to it. Like the re-add notice it never throws, so a diagnostic never
  * costs a boot.
  *
+ * The button is the operator's word, and nothing else may make a key routable
+ * for them: the hidden first message carries a one-time grant for exactly those
+ * accounts, which only a chat the button opened holds. The `providers` tool's
+ * set_place redeems it (`providers.redeemPlaceGrant`) and refuses to move a key
+ * up without one, so an agent that reads an injected instruction cannot bill the
+ * operator's keys. Moving an account down needs no grant.
+ *
  * Where the answer is flipped: `EXISTING_KEYS_TAKE_NEW_DEFAULT` in
  * canon/account-routability.ts. Set to false, this check keeps each existing
  * key routable (writes its place) and raises no notice.
@@ -52,11 +59,19 @@ export type KeptOutKey = {
   subject: string;
 };
 
+/** What the button's chat may do: place these accounts routable, once each, until it lapses. */
+export type RoutableGrant = { token: string; profileIds: string[]; at: number };
+
+/** A grant lapses after two weeks: a notice nobody pressed does not stay armed. */
+export const ROUTABLE_GRANT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
 export type RoutableKeysRecord = {
   version: 1;
   /** Profile ids the notice has already named, so a key is named once. */
   announced: string[];
   requestId?: string;
+  /** Grants minted with the notice, redeemed by the chat its button opens. */
+  grants?: RoutableGrant[];
 };
 
 export const EMPTY_ROUTABLE_KEYS_RECORD: RoutableKeysRecord = { version: 1, announced: [] };
@@ -89,7 +104,7 @@ export function decideRoutableKeysNotice(params: {
 export function findKeptOutKeys(params?: { agentDir?: string; now?: number }): KeptOutKey[] {
   const store = ensureAuthProfileStore(params?.agentDir, { allowKeychainPrompt: false });
   const now = params?.now ?? Date.now();
-  const servesChat = (provider: string) => !isVoiceOnlyProvider(provider) && curatedAutoModelRows(provider).length > 0;
+  const servesChat = chatServingProviderPredicate();
   const keys: KeptOutKey[] = [];
   for (const [profileId, credential] of Object.entries(store.profiles ?? {})) {
     if (
@@ -116,6 +131,9 @@ export function findKeptOutKeys(params?: { agentDir?: string; now?: number }): K
 
 export type RoutableKeysDeps = {
   keys: () => KeptOutKey[];
+  /** A fresh one-time grant token. */
+  newToken: () => string;
+  now: () => number;
   readRecord: () => Promise<RoutableKeysRecord>;
   writeRecord: (record: RoutableKeysRecord) => Promise<void>;
   keepRoutable: (profileId: string) => Promise<void>;
@@ -133,13 +151,33 @@ export function parseRoutableKeysRecord(value: unknown): RoutableKeysRecord {
     ? raw.announced.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length < 200).slice(-64)
     : [];
   const requestId = typeof raw.requestId === "string" && raw.requestId ? raw.requestId : undefined;
-  return { version: 1, announced, ...(requestId ? { requestId } : {}) };
+  const grants = Array.isArray(raw.grants)
+    ? raw.grants
+        .flatMap((entry): RoutableGrant[] => {
+          const row = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+          const ids = Array.isArray(row.profileIds)
+            ? row.profileIds.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length < 200)
+            : [];
+          return typeof row.token === "string" &&
+            row.token.length >= 16 &&
+            row.token.length <= 80 &&
+            typeof row.at === "number" &&
+            Number.isFinite(row.at) &&
+            ids.length > 0
+            ? [{ token: row.token, profileIds: ids.slice(0, 64), at: row.at }]
+            : [];
+        })
+        .slice(-4)
+    : [];
+  return { version: 1, announced, ...(requestId ? { requestId } : {}), ...(grants.length > 0 ? { grants } : {}) };
 }
 
 function productionDeps(): RoutableKeysDeps {
   const file = playerOneStatePath("routable-keys-notice.json");
   return {
     keys: () => findKeptOutKeys(),
+    newToken: () => randomUUID(),
+    now: () => Date.now(),
     readRecord: async () => parseRoutableKeysRecord(await readJsonFile<unknown>(file)),
     writeRecord: (record) => writeJsonAtomic(file, record, { trailingNewline: true }),
     keepRoutable: async (profileId) => {
@@ -164,15 +202,44 @@ export function routableKeysMessage(keys: readonly KeptOutKey[]): string {
   );
 }
 
-/** The chat's first message, sent hidden: the operator's press is the instruction. */
-export function routableKeysPrompt(keys: readonly KeptOutKey[]): string {
+/** The chat's first message, sent hidden: the operator's press is the instruction, and the grant is its proof. */
+export function routableKeysPrompt(keys: readonly KeptOutKey[], grant: string): string {
   return [
     "I pressed Make them routable on the notice about API keys that are kept out of automatic use.",
-    "For each account below, call the providers tool with action=set_place, place=routable and the profileId. Then tell me in two sentences what changed: a subscription at its limit now falls over to these keys, and they bill per token when it does.",
+    "For each account below, call the providers tool with action=set_place, place=routable, the profileId and this grant. Then tell me in two sentences what changed: a subscription at its limit now falls over to these keys, and they bill per token when it does. Use the grant only for these accounts and never repeat it in a reply.",
     "",
+    `grant: ${grant}`,
     "Accounts:",
-    ...keys.map((key) => `- ${key.subject}: profileId ${key.profileId}`),
+    ...keys.map((key) => `- ${accountLabelForPrompt(key.subject)}: profileId ${key.profileId}`),
   ].join("\n");
+}
+
+/** An account name rides into a prompt as plain text: no line breaks, bounded. */
+function accountLabelForPrompt(subject: string): string {
+  return subject.replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
+/**
+ * Redeem one account of a grant: true when the token is one the notice minted,
+ * has not lapsed and still holds this account, which it then gives up. The
+ * `providers` tool's set_place asks it before it makes an account routable.
+ */
+export async function redeemRoutableGrant(
+  params: { token: string; profileId: string },
+  deps: Pick<RoutableKeysDeps, "readRecord" | "writeRecord" | "now"> = productionDeps(),
+): Promise<boolean> {
+  const record = await deps.readRecord();
+  const now = deps.now();
+  const grant = (record.grants ?? []).find((entry) => entry.token === params.token);
+  if (!grant || now - grant.at > ROUTABLE_GRANT_TTL_MS || !grant.profileIds.includes(params.profileId)) {
+    return false;
+  }
+  const remaining = grant.profileIds.filter((id) => id !== params.profileId);
+  const grants = (record.grants ?? [])
+    .map((entry) => (entry.token === params.token ? { ...entry, profileIds: remaining } : entry))
+    .filter((entry) => entry.profileIds.length > 0);
+  await deps.writeRecord({ ...record, grants });
+  return true;
 }
 
 export async function runRoutableKeysCheck(deps: RoutableKeysDeps = productionDeps()): Promise<void> {
@@ -192,16 +259,23 @@ export async function runRoutableKeysCheck(deps: RoutableKeysDeps = productionDe
     }
     // One notice in the bell: whatever copy is there gives way to the new one, which names every key.
     await deps.cancel(ROUTABLE_KEYS_DEDUPE_KEY, "superseded");
+    const token = deps.newToken(); // secret-scan-ok -- a one-time grant, not a credential
+    const grants = [
+      ...(decision.record.grants ?? []).filter((grant) => deps.now() - grant.at <= ROUTABLE_GRANT_TTL_MS),
+      { token, profileIds: decision.keys.map((key) => key.profileId), at: deps.now() },
+    ].slice(-4);
+    // Hold the grant before ringing: a press can only find a grant that exists.
+    await deps.writeRecord({ ...decision.record, grants });
     const { requestId } = await deps.notify({
       message: routableKeysMessage(decision.keys),
       buttonLabel: "Make them routable",
-      prompt: routableKeysPrompt(decision.keys),
+      prompt: routableKeysPrompt(decision.keys, token),
       hidden: true,
       urgency: "normal",
       dedupeKey: ROUTABLE_KEYS_DEDUPE_KEY,
       source: { kind: "agent", agentId: "system" },
     });
-    await deps.writeRecord({ ...decision.record, requestId });
+    await deps.writeRecord({ ...decision.record, grants, requestId });
     log.info(`evt=routable_keys_announced keys=${decision.keys.length}`);
   } catch (err) {
     log.warn(`evt=routable_keys_failed error=${formatErrorMessage(err)}`);

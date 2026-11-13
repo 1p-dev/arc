@@ -12,10 +12,9 @@
  */
 
 import type { NotRoutableReason } from "../canon/account-routability.js";
-import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
-import { curatedAutoModelRows } from "../catalog/curated-models.js";
 import { planAccountServesKind, providerRoutability } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
+import { chatServingProviderPredicate } from "./chat-serving-providers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 
 export type NotRoutableAnnotation = {
@@ -30,8 +29,7 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
   let verdictFor: NotRoutableLookup = () => undefined;
   try {
     const store = ensureAuthProfileStore(params?.agentDir);
-    const servesChat = (provider: string) =>
-      !isVoiceOnlyProvider(provider) && curatedAutoModelRows(provider).length > 0;
+    const servesChat = chatServingProviderPredicate();
     const planServesKind = planAccountServesKind({
       store,
       providers: new Set(

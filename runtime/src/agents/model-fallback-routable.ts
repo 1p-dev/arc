@@ -32,13 +32,14 @@ export function passOverNotRoutableFallbacks(params: {
   candidates: readonly ModelCandidate[];
   store: AuthProfileStore | null;
   now?: number;
-}): { candidates: ModelCandidate[]; passedOver: TraceStep[] } {
+}): { candidates: ModelCandidate[]; passedOver: TraceStep[]; passedOverCandidates: ModelCandidate[] } {
   const { store } = params;
   if (!store || params.candidates.length < 2) {
-    return { candidates: [...params.candidates], passedOver: [] };
+    return { candidates: [...params.candidates], passedOver: [], passedOverCandidates: [] };
   }
   const candidates: ModelCandidate[] = [];
   const passedOver: TraceStep[] = [];
+  const passedOverCandidates: ModelCandidate[] = [];
   for (const [index, candidate] of params.candidates.entries()) {
     if (index > 0) {
       const answer = providerRoutability({
@@ -54,12 +55,13 @@ export function passOverNotRoutableFallbacks(params: {
           outcome: "skipped",
           reason: "account_not_routable",
         });
+        passedOverCandidates.push(candidate);
         continue;
       }
     }
     candidates.push(candidate);
   }
-  return { candidates, passedOver };
+  return { candidates, passedOver, passedOverCandidates };
 }
 
 export type KeyThatCouldServe = {

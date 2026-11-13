@@ -134,6 +134,7 @@ export type ProvidersSetAccountNameParams = SchemaType<"ProvidersSetAccountNameP
 export type ProvidersSetAccountDisabledParams = SchemaType<"ProvidersSetAccountDisabledParams">;
 export type ProvidersClearAccountDisabledParams = SchemaType<"ProvidersClearAccountDisabledParams">;
 export type ProvidersSetAccountPlaceParams = SchemaType<"ProvidersSetAccountPlaceParams">;
+export type ProvidersRedeemPlaceGrantParams = SchemaType<"ProvidersRedeemPlaceGrantParams">;
 export type ProvidersTestParams = SchemaType<"ProvidersTestParams">;
 export type ProvidersDiscoverParams = SchemaType<"ProvidersDiscoverParams">;
 export type ProvidersConnectParams = SchemaType<"ProvidersConnectParams">;

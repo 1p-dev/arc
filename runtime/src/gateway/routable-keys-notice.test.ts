@@ -6,11 +6,15 @@ import {
   parseRoutableKeysRecord,
   ROUTABLE_KEYS_DEDUPE_KEY,
   type RoutableKeysDeps,
+  redeemRoutableGrant,
+  ROUTABLE_GRANT_TTL_MS,
   routableKeysMessage,
   routableKeysPrompt,
   runRoutableKeysCheck,
 } from "./routable-keys-notice.js";
 
+const GRANT = "grant-0123456789abcdef"; // secret-scan-ok -- a fixture grant, not a credential
+const INVENTED = "made-up-by-an-agent-0123"; // secret-scan-ok -- a fixture grant, not a credential
 const WORK: KeptOutKey = { profileId: "anthropic:work", provider: "anthropic", subject: "Anthropic (work)" };
 const OPENAI: KeptOutKey = { profileId: "openai:key", provider: "openai", subject: "OpenAI" };
 
@@ -28,6 +32,8 @@ function deps(
   };
   const full: RoutableKeysDeps = {
     keys: () => over.keys,
+    newToken: () => GRANT,
+    now: () => 1_000_000,
     readRecord: async () => record,
     writeRecord: calls.writeRecord,
     keepRoutable: calls.keepRoutable,
@@ -71,13 +77,17 @@ describe("the routable-keys notice", () => {
     expect(calls.notify).toHaveBeenCalledTimes(1);
     const sent = (calls.notify.mock.calls[0] as unknown as [Record<string, unknown>])[0];
     expect(sent.message).toBe(routableKeysMessage([WORK, OPENAI]));
-    expect(sent.prompt).toBe(routableKeysPrompt([WORK, OPENAI]));
+    expect(sent.prompt).toBe(routableKeysPrompt([WORK, OPENAI], GRANT));
     expect(sent).toMatchObject({
       buttonLabel: "Make them routable",
       hidden: true,
       dedupeKey: ROUTABLE_KEYS_DEDUPE_KEY,
     });
-    expect(record()).toMatchObject({ announced: ["anthropic:work", "openai:key"], requestId: "req-1" });
+    expect(record()).toMatchObject({
+      announced: ["anthropic:work", "openai:key"],
+      requestId: "req-1",
+      grants: [{ token: GRANT, profileIds: ["anthropic:work", "openai:key"] }],
+    });
 
     // The next boot finds the same keys and says nothing.
     await runRoutableKeysCheck(full);
@@ -85,9 +95,10 @@ describe("the routable-keys notice", () => {
   });
 
   it("names every key and the way to place it in the agent's first message, and no secret", () => {
-    const prompt = routableKeysPrompt([WORK]);
+    const prompt = routableKeysPrompt([WORK], GRANT);
     expect(prompt).toContain("action=set_place");
     expect(prompt).toContain("profileId anthropic:work");
+    expect(prompt).toContain("grant: grant-token-0123456789");
     expect(routableKeysMessage([WORK, OPENAI])).toContain("Anthropic (work) and OpenAI bill per token");
   });
 
@@ -106,6 +117,52 @@ describe("the routable-keys notice", () => {
     expect(parseRoutableKeysRecord({ announced: ["a", 3, ""], requestId: 9 })).toEqual({
       version: 1,
       announced: ["a"],
+    });
+  });
+});
+
+describe("the grant that only the notice's chat holds", () => {
+  const grantRecord = (at: number) => ({
+    version: 1 as const,
+    announced: ["anthropic:work", "openai:key"],
+    grants: [{ token: GRANT, profileIds: ["anthropic:work", "openai:key"], at }],
+  });
+
+  function holder(at: number, now = at + 1000) {
+    let record = grantRecord(at);
+    return {
+      deps: {
+        readRecord: async () => record,
+        writeRecord: async (next: typeof record) => {
+          record = next;
+        },
+        now: () => now,
+      },
+      record: () => record,
+    };
+  }
+
+  it("lets each named account be made routable once", async () => {
+    const { deps, record } = holder(5_000);
+    expect(await redeemRoutableGrant({ token: GRANT, profileId: "anthropic:work" }, deps)).toBe(true);
+    expect(await redeemRoutableGrant({ token: GRANT, profileId: "anthropic:work" }, deps)).toBe(false);
+    expect(record().grants?.[0]?.profileIds).toEqual(["openai:key"]);
+    expect(await redeemRoutableGrant({ token: GRANT, profileId: "openai:key" }, deps)).toBe(true);
+    expect(record().grants).toEqual([]);
+  });
+
+  it("refuses a token the notice never minted, an account it did not name, and a lapsed grant", async () => {
+    const { deps } = holder(5_000);
+    expect(await redeemRoutableGrant({ token: INVENTED, profileId: "anthropic:work" }, deps)).toBe(false);
+    expect(await redeemRoutableGrant({ token: GRANT, profileId: "xai:other" }, deps)).toBe(false);
+    const lapsed = holder(5_000, 5_000 + ROUTABLE_GRANT_TTL_MS + 1);
+    expect(await redeemRoutableGrant({ token: GRANT, profileId: "anthropic:work" }, lapsed.deps)).toBe(false);
+  });
+
+  it("reads a damaged grant as none", () => {
+    expect(parseRoutableKeysRecord({ announced: [], grants: [{ token: "short", profileIds: ["a"], at: 1 }] })).toEqual({
+      version: 1,
+      announced: [],
     });
   });
 });

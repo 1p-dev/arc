@@ -22,6 +22,9 @@ import {
   refreshProviderDiscovery,
   resolveProviderApiKeyFromAuthStore,
 } from "../../agents/providers/discovery-cache.js";
+import { providerFromProfileId } from "../../canon/provider-account-subject.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { redeemRoutableGrant } from "../routable-keys-notice.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import {
   KimiCredentialValidationError,
@@ -87,6 +90,7 @@ import {
   validateProvidersSetAccountOrderParams,
   validateProvidersClearAccountDisabledParams,
   validateProvidersSetAccountPlaceParams,
+  validateProvidersRedeemPlaceGrantParams,
   validateProvidersSetAccountDisabledParams,
   validateProvidersSetAccountNameParams,
   validateProvidersSetParams,
@@ -453,6 +457,8 @@ export function resolveUpsertEnabled(params: {
 }): boolean {
   return params.requested ?? params.existing ?? true;
 }
+
+const placeLog = createSubsystemLogger("gateway/providers");
 
 export const providersHandlers: GatewayRequestHandlers = {
   "providers.list": async ({ params, respond }) => {
@@ -847,7 +853,51 @@ export const providersHandlers: GatewayRequestHandlers = {
         return;
       }
       emitCatalogChanged("providers.setAccountPlace");
+      placeLog.info(`evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} place=${place ?? "default"}`);
       respond(true, { ok: true, profileId, place }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // An agent may not move an API key into the routable list on its own: it
+  // billed per token whenever a subscription is at its limit. The chat the
+  // routable-keys notice's button opens holds a one-time grant for exactly the
+  // accounts the notice named; this redeems it and places the account.
+  "providers.redeemPlaceGrant": async ({ params, respond }) => {
+    if (!validateProvidersRedeemPlaceGrantParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.redeemPlaceGrant params: ${formatValidationErrors(
+            validateProvidersRedeemPlaceGrantParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const { profileId, grant } = params as { profileId: string; grant: string };
+    try {
+      if (!(await redeemRoutableGrant({ token: grant, profileId }))) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "that grant does not cover this account: the operator makes a key routable with the notice's button or on the Providers page",
+          ),
+        );
+        return;
+      }
+      if (!(await setAccountPlace({ profileId, place: "routable", agentDir: resolvePlayerOneCodingAgentDir() }))) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
+        return;
+      }
+      emitCatalogChanged("providers.redeemPlaceGrant");
+      placeLog.info(`evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} place=routable via=grant`);
+      respond(true, { ok: true, profileId, place: "routable" }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

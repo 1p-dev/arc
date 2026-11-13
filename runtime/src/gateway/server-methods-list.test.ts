@@ -391,6 +391,7 @@ const ADVERTISED = [
   "prompt-config.system-prompt",
   "prompt-config.update-skills",
   "providers.probe",
+  "providers.redeemPlaceGrant",
   "providers.set",
   "providers.setAccountDisabled",
   "providers.setAccountName",

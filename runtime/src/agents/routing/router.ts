@@ -22,7 +22,7 @@ import {
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { emitRouteEvent } from "./events.js";
-import { type KeptOutProviders, resolveKeptOutProviders } from "./kept-out-providers.js";
+import { type KeptOutProviders, resetKeptOutProviderCache, resolveKeptOutProviders } from "./kept-out-providers.js";
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { builtInJob } from "./needs.js";
 import {
@@ -469,6 +469,7 @@ const announcedProblems = new Set<string>();
 const announcedQuarantineFailOpen = new Set<string>();
 
 export function flushRouterCaches(): void {
+  resetKeptOutProviderCache();
   compiledCache = null;
   primedCatalog = null;
   announcedProblems.clear();

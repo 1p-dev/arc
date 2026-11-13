@@ -261,7 +261,7 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
     name: "providers",
     label: "Connect AI providers (discover models + link a Vault key)",
     description:
-      "Connect an AI provider by a native credentialRef: any active, permanent API-key item in the Vault, whether captured with a secret field or already there (oc_vault search returns its `ref`); linking reads no value. An existing key goes only to its provider's own endpoints; a custom endpoint takes a key captured for it. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. DECISION MODELS: a decisions server for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default, the rest its fallbacks in order); `judgementApi` names the wire it speaks (OpenAI's Decisions API, POST {base}/decisions, unless given), and `rank` where it stands among the built-in fallback decision models (left out: ahead of them all). The decide tool then uses it, after any built-in decision model provider's leading model. It never takes chat. action=connect: link a Vault key by its ref. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=set_place puts one account (profileId) in the routable list (Player One picks it by itself and fails over to it, in the account order), the not-routable list (never picked or failed over to; still used when chosen on purpose: a /model pin, an account named in a chat) or back to the default (place='default'). An API key beside a subscription that serves the same kind starts not routable, so a subscription at its limit ends the turn with a card and never spends the key; an instance with only API keys is unchanged. Each `list` account row says `routable` and, when it is not, `notRoutableReason`; `place` is what the operator set, when they set one. Making a key routable spends per token whenever a subscription is at its limit: do it only when the operator asked or pressed the notice's button. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
+      "Connect an AI provider by a native credentialRef: any active, permanent API-key item in the Vault, whether captured with a secret field or already there (oc_vault search returns its `ref`); linking reads no value. An existing key goes only to its provider's own endpoints; a custom endpoint takes a key captured for it. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. DECISION MODELS: a decisions server for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default, the rest its fallbacks in order); `judgementApi` names the wire it speaks (OpenAI's Decisions API, POST {base}/decisions, unless given), and `rank` where it stands among the built-in fallback decision models (left out: ahead of them all). The decide tool then uses it, after any built-in decision model provider's leading model. It never takes chat. action=connect: link a Vault key by its ref. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=set_place puts one account (profileId) in the routable list (Player One picks it by itself and fails over to it, in the account order), the not-routable list (never picked or failed over to; still used when chosen on purpose: a /model pin, an account named in a chat) or back to the default (place='default'). An API key beside a subscription that serves the same kind starts not routable, so a subscription at its limit ends the turn with a card and never spends the key; an instance with only API keys is unchanged. Each `list` account row says `routable` and, when it is not, `notRoutableReason`; `place` is what the operator set, when they set one. Moving an account DOWN (not_routable, or default) is yours to do. Making a key routable spends per token whenever a subscription is at its limit, so it is the operator's: it needs the `grant` that the "Make them routable" notice's button puts in the chat it opens, and without one you tell the operator to press that button or use Settings -> Providers. Never repeat a grant. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
@@ -290,6 +290,11 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
           enum: ["routable", "not_routable", "default"],
           description:
             "set_place: where to put the account (profileId). 'routable': Player One may pick it by itself and fail over to it. 'not_routable': only when chosen on purpose. 'default': take it back to the default (an API key beside a subscription is not routable).",
+        },
+        grant: {
+          type: "string",
+          description:
+            "set_place with place='routable': the one-time grant from the first message of the chat the 'Make them routable' notice opened. Required to make an account routable; never invent or repeat one.",
         },
         profileId: {
           type: "string",
@@ -666,6 +671,32 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
                 "set_place needs `profileId` (an account id from action=list) and `place` ('routable', 'not_routable' or 'default').",
               );
             }
+            if (place === "routable") {
+              // Moving a key up spends the operator's money per token: only the
+              // chat the notice's button opened holds the grant that allows it.
+              const grant = typeof params.grant === "string" ? params.grant.trim() : "";
+              if (!grant) {
+                return err(
+                  "operator_only",
+                  "Making an account routable is the operator's: they press Make them routable on the notice, or use Settings -> Providers. Tell them that; do not retry without a grant.",
+                );
+              }
+              try {
+                await withLoopbackGateway(async (client) =>
+                  client.request("providers.redeemPlaceGrant", { profileId, grant }),
+                );
+              } catch (error) {
+                return err(
+                  "operator_only",
+                  `The grant does not cover this account (${error instanceof Error ? error.message : "refused"}). The operator makes a key routable with the notice's button or on the Providers page.`,
+                );
+              }
+              return ok({
+                profileId,
+                place,
+                note: "Player One may now pick this account by itself and fail over to it, in the account order. It applies from the next turn.",
+              });
+            }
             await withLoopbackGateway(async (client) =>
               client.request("providers.setAccountPlace", { profileId, place: place === "default" ? null : place }),
             );
@@ -673,9 +704,7 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
               profileId,
               place,
               note:
-                place === "routable"
-                  ? "Player One may now pick this account by itself and fail over to it, in the account order. It applies from the next turn."
-                  : place === "not_routable"
+                place === "not_routable"
                     ? "Player One will no longer pick this account by itself or fail over to it. It still serves when chosen on purpose (a /model pin, an account named in a chat). It applies from the next turn."
                     : "Back to the default: an API key beside a subscription that serves the same kind is not routable, any other account is.",
             });

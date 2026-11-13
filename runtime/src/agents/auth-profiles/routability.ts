@@ -44,11 +44,16 @@ function isPlanKind(kind: AccountKind | undefined): boolean {
   return kind === "subscription" || kind === "included";
 }
 
-/** Accounts that could serve at all: a credential that is not expired or malformed. */
-function servingProfileIds(store: AuthProfileStore, provider: string, now: number): string[] {
-  return profileIdsOfProvider(store, provider).filter(
-    (profileId) => evaluateStoredCredentialEligibility({ credential: store.profiles[profileId], now }).eligible, // secret-scan-ok -- typed runtime value, not a literal secret
-  );
+/**
+ * Accounts that could serve at all: a credential that is not expired or
+ * malformed. `includeExpired` adds one whose sign-in has lapsed and needs
+ * reconnecting, which is how a plan account is told from no plan account.
+ */
+function servingProfileIds(store: AuthProfileStore, provider: string, now: number, includeExpired = false): string[] {
+  return profileIdsOfProvider(store, provider).filter((profileId) => {
+    const eligibility = evaluateStoredCredentialEligibility({ credential: store.profiles[profileId], now }); // secret-scan-ok -- typed runtime value, not a literal secret
+    return eligibility.eligible || (includeExpired && eligibility.reasonCode === "expired");
+  });
 }
 
 /**
@@ -63,7 +68,10 @@ export function providerHasRoutablePlanAccount(params: {
   now?: number;
 }): boolean {
   const now = params.now ?? Date.now();
-  return servingProfileIds(params.store, params.provider, now).some(
+  // A lapsed sign-in still counts: a subscription that needs reconnecting is
+  // still the account the operator chose to serve, so the key beside it must
+  // not start billing the day the sign-in expires.
+  return servingProfileIds(params.store, params.provider, now, true).some(
     (profileId) =>
       isPlanKind(accountKindOfStoredProfile(params.store, profileId)) &&
       !isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now) &&

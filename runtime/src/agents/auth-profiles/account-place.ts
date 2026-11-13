@@ -13,6 +13,7 @@
  */
 
 import type { AccountPlace } from "../../canon/account-routability.js";
+import { resetKeptOutProviderCache } from "../routing/kept-out-providers.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 
 /** Place one account. Returns false when the profile does not exist. */
@@ -25,7 +26,7 @@ export async function setAccountPlace(params: {
   await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
-      if (!(params.profileId in store.profiles)) {
+      if (!Object.hasOwn(store.profiles, params.profileId)) {
         return false;
       }
       found = true;
@@ -33,6 +34,7 @@ export async function setAccountPlace(params: {
       return true;
     },
   });
+  resetKeptOutProviderCache();
   return found;
 }
 
@@ -42,7 +44,7 @@ export async function clearAccountPlace(params: { profileId: string; agentDir?: 
   await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
-      if (!store.accountPlace || !(params.profileId in store.accountPlace)) {
+      if (!store.accountPlace || !Object.hasOwn(store.accountPlace, params.profileId)) {
         return false;
       }
       cleared = true;
@@ -53,5 +55,6 @@ export async function clearAccountPlace(params: { profileId: string; agentDir?: 
       return true;
     },
   });
+  resetKeptOutProviderCache();
   return cleared;
 }

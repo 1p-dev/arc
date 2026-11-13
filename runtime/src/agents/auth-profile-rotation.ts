@@ -307,6 +307,10 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         exclude: tried,
         allowCooldownProbe: probeAvailable,
         routableFor: "chat",
+        // The caller's active account is the one the chat is already running on
+        // (a user's pin, or an account the walk admitted): a choice already made,
+        // so the rotation keeps it even when it is kept out of automatic use.
+        ...(params.preferredProfileId ? { preferredSource: "user" as const } : {}),
         now: params.now?.(),
       });
       const selected = selection.profileId;
@@ -428,6 +432,10 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         exclude: tried,
         allowCooldownProbe: probeAvailable,
         routableFor: "chat",
+        // The caller's active account is the one the chat is already running on
+        // (a user's pin, or an account the walk admitted): a choice already made,
+        // so the rotation keeps it even when it is kept out of automatic use.
+        ...(params.preferredProfileId ? { preferredSource: "user" as const } : {}),
         now: params.now?.(),
       });
       params.onEvent?.({
