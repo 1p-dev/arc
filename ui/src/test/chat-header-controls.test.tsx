@@ -460,22 +460,21 @@ describe("ChatHeaderControls", () => {
     }
   });
 
-  // Back at the top, the information panel and the menu drop down from their buttons again, from their left edge.
-  it("opens the information panel and the menu below their buttons, from their left edge", async () => {
+  // Back at the top, the information panel and the menu drop down from their buttons again. Their alignment, from the
+  // buttons' left edge, is measured in a browser (chat-controls-strip.spec.ts): jsdom lays nothing out, so Radix's
+  // collision handling can flip the alignment of a zero-size popup at the window's edge.
+  it("opens the information panel and the menu below their buttons", async () => {
     renderControls();
     await waitForSessionMeta();
 
     fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
     const panel = await screen.findByRole("dialog", { name: "Chat information" });
     expect(panel).toHaveAttribute("data-side", "bottom");
-    expect(panel).toHaveAttribute("data-align", "start");
     fireEvent.keyDown(panel, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat information" })).not.toBeInTheDocument());
 
     await openActions();
-    const menu = screen.getByRole("menu");
-    expect(menu).toHaveAttribute("data-side", "bottom");
-    expect(menu).toHaveAttribute("data-align", "start");
+    expect(screen.getByRole("menu")).toHaveAttribute("data-side", "bottom");
   });
 
   it("keeps the Sidekick bar's own sizes and order when flat", async () => {
