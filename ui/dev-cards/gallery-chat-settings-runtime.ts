@@ -10,7 +10,7 @@
  * - `default`: no settings of the chat's own, idle on.
  * - `clamped`: a 20% trigger and a 30% summary, so the trigger is raised and the summary lowered.
  * - `idle`: idle cannot apply, the route's cache lasts five minutes.
- * - `unknown`: idle cannot apply, the route's cache lifetime is not known (the common case for a provider without a published one).
+ * - `unknown`: idle cannot apply, the route's cache lifetime is not known (a GPT route here: the common case for a provider without a published one).
  * - `empty`: no past compactions yet.
  * - `fresh`: a brand-new chat: idle is off by the built-in default until its first message, and the chat has no last request.
  * - `limited`: idle cannot apply, the chat's channel shows only part of the history.
@@ -132,6 +132,11 @@ function idleBlock(scenario: Scenario, stored: Stored) {
     applies,
     ...(reason ? { reason } : {}),
     cacheLifetime: scenario === "unknown" ? "unknown" : scenario === "idle" ? 5 * 60_000 : HOUR,
+    // The route idle would compact on: a GPT route on the unknown-cache scenario, as the runtime names it.
+    route:
+      scenario === "unknown"
+        ? { provider: "openai-codex", model: "gpt-5.5", api: "openai-codex-responses", source: "last_request" }
+        : { provider: "anthropic", model: "claude-sonnet-5-5", api: "anthropic-messages", source: "last_request" },
     minimumCacheLifetimeMs: 30 * 60_000,
     ...(hasLastRequest
       ? { lastRequest: { startedAt, provider: "anthropic", model: "claude-sonnet-5-5", promptTokens: 60_000 } } // secret-scan-ok -- token count

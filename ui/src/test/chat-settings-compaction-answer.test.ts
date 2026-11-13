@@ -84,12 +84,25 @@ describe("the compaction answer", () => {
         applies: true,
         why: null,
         cacheLifetime: { kind: "ms", ms: 3_600_000 },
+        route: { provider: "anthropic", model: "claude-sonnet-5-5" },
         minimumCacheLifetimeMs: 1_800_000,
         hasLastRequest: false,
         nextCheckAt: null,
         lastCheck: null,
       },
     });
+  });
+
+  it("reads the route idle would compact on, and none where the runtime names none or no model", () => {
+    const route = (value: unknown) => readCompactionAnswer(answer({ idle: { ...IDLE, route: value } }))?.idle.route;
+    expect(route({ provider: "openai-codex", model: "gpt-5.5", api: "openai-codex-responses", source: "last_request" })).toEqual({
+      provider: "openai-codex",
+      model: "gpt-5.5",
+    });
+    expect(route(undefined)).toBeNull();
+    expect(route({ provider: "openai-codex" })).toBeNull();
+    expect(route({ provider: "openai-codex", model: "  " })).toBeNull();
+    expect(route("gpt-5.5")).toBeNull();
   });
 
   it("has no stored settings for a chat that set none", () => {

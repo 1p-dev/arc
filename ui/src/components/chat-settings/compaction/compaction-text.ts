@@ -1,5 +1,6 @@
 import { formatExactTokens } from "@/lib/exact-tokens";
 import type { WholeRange } from "./compaction-limits";
+import { modelFamilyName } from "./model-family";
 import type {
   CompactionEffective,
   DefaultSource,
@@ -130,7 +131,8 @@ export function idleIsBlocked(idle: IdleInfo): boolean {
  * Plain and short, and what a person can do where there is something to do. A reason about the model opens "Not available
  * for this model."; one about the chat opens "Not used here." (or says it is not needed). The meaning of each is the
  * runtime's (`compaction-idle.ts`, `compaction-settings-read.ts`): idle compaction runs just before the model's cache would
- * run out, so it needs a cache whose lifetime is known and at least `minimumCacheLifetimeMs`.
+ * run out, so it needs a cache whose lifetime is known and at least `minimumCacheLifetimeMs`. A cache whose lifetime is
+ * not known is said in one line naming the model's family ("GPT doesn't support it"), with none of that explained.
  */
 export function idleReasonText(idle: IdleInfo): string | null {
   if (idle.applies) return null;
@@ -147,7 +149,9 @@ export function idleReasonText(idle: IdleInfo): string | null {
         ? `Not available for this model. Its cache lasts about ${formatDuration(idle.cacheLifetime.ms)}, but idle compaction needs at least ${formatDuration(idle.minimumCacheLifetimeMs)}, or it would compact a chat you are still reading.`
         : "Not available for this model. Its cache is too short for idle compaction to save anything.";
     case "cache_unknown":
-      return `Not available for this model. Idle compaction runs just before the model's cache runs out, and we don't know how long the cache lasts for this one. It works with models whose cache lasts at least ${formatDuration(idle.minimumCacheLifetimeMs)}.`;
+      // One short line, as Frank worded it ("the option is not available as GPT doesn't support it"): the model's family
+      // where there is a familiar name, else "this model". No cache lifetime explained and no other model suggested.
+      return `Idle compaction isn't available: ${modelFamilyName(idle.route) ?? "this model"} doesn't support it.`;
     case "cache_none":
       return "Not available for this model. It has no cache, so idle compaction would save nothing.";
     case "server_compaction":
@@ -165,7 +169,7 @@ export function idleReasonText(idle: IdleInfo): string | null {
 
 /** How long the route's cache lasts, beside the reason; null when it is not known or the reason already says it. */
 export function cacheLifetimeText(idle: IdleInfo): string | null {
-  if (idle.cacheLifetime.kind !== "ms" || idle.why === "cache_too_short") return null;
+  if (idle.cacheLifetime.kind !== "ms" || idle.why === "cache_too_short" || idle.why === "cache_unknown") return null;
   // For these the cache is beside the point.
   if (idle.why === "server_compaction" || idle.why === "memory_session") return null;
   if (idle.why === "native_mode" || idle.why === "history_limited") return null;

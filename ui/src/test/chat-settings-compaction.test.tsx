@@ -51,6 +51,7 @@ const IDLE_ON: IdleInfo = {
   applies: true,
   why: null,
   cacheLifetime: { kind: "ms", ms: 3_600_000 },
+  route: { provider: "anthropic", model: "claude-sonnet-5-5" },
   minimumCacheLifetimeMs: 1_800_000,
   hasLastRequest: true,
   nextCheckAt: null,
@@ -186,7 +187,7 @@ describe("the compaction tab's settings", () => {
     expect(trigger).toHaveTextContent("Default: 95%");
     expect(trigger).not.toHaveTextContent("Compacts at about");
     expect(trigger).not.toHaveTextContent("base prompt is");
-    expect(region("While idle")).toHaveTextContent("we don't know how long the cache lasts for this one");
+    expect(region("While idle")).toHaveTextContent("Idle compaction isn't available: this model doesn't support it.");
   });
 
   describe("saving", () => {
@@ -540,7 +541,7 @@ describe("the compaction tab's settings", () => {
     });
 
     it.each([
-      ["cache_unknown", "we don't know how long the cache lasts for this one"],
+      ["cache_unknown", "Idle compaction isn't available: this model doesn't support it."],
       ["cache_none", "Not available for this model. It has no cache"],
       ["server_compaction", "Not needed here. The provider compacts this conversation on its own server."],
       ["memory_session", "Not used here. This chat belongs to Player One's memory system"],

@@ -46,6 +46,7 @@ const IDLE: IdleInfo = {
   applies: true,
   why: null,
   cacheLifetime: { kind: "ms", ms: 3_600_000 },
+  route: { provider: "anthropic", model: "claude-sonnet-5-5" },
   minimumCacheLifetimeMs: 1_800_000,
   hasLastRequest: true,
   nextCheckAt: null,
@@ -218,9 +219,7 @@ describe("idle compaction's reason and cache", () => {
   });
 
   it("gives each other reason in words", () => {
-    expect(idleReasonText(off("cache_unknown"))).toBe(
-      "Not available for this model. Idle compaction runs just before the model's cache runs out, and we don't know how long the cache lasts for this one. It works with models whose cache lasts at least 30 minutes.",
-    );
+    expect(idleReasonText(off("cache_unknown"))).toBe("Idle compaction isn't available: this model doesn't support it.");
     expect(idleReasonText(off("cache_none"))).toBe(
       "Not available for this model. It has no cache, so idle compaction would save nothing.",
     );
@@ -239,19 +238,33 @@ describe("idle compaction's reason and cache", () => {
     expect(idleReasonText(off("other"))).toBe("Idle compaction is not available for this chat right now.");
   });
 
-  it("says the shortest cache idle compaction works with from the runtime's figure, not one of its own", () => {
-    expect(idleReasonText(off("cache_unknown", { minimumCacheLifetimeMs: 3_600_000 }))).toMatch(
-      /works with models whose cache lasts at least 1 hour\.$/,
-    );
+  it("says the shortest cache idle compaction needs from the runtime's figure, not one of its own", () => {
     expect(
       idleReasonText(off("cache_too_short", { cacheLifetime: { kind: "ms", ms: 300_000 }, minimumCacheLifetimeMs: 3_600_000 })),
     ).toMatch(/needs at least 1 hour,/);
   });
 
+  it("says in one short line that the model's family does not support idle compaction where the cache's lifetime is not known", () => {
+    const unknown = (provider: string, model: string) => off("cache_unknown", { route: { provider, model } });
+    expect(idleReasonText(unknown("openai-codex", "gpt-5.5"))).toBe("Idle compaction isn't available: GPT doesn't support it.");
+    expect(idleReasonText(unknown("google", "gemini-4-carbon"))).toBe("Idle compaction isn't available: Gemini doesn't support it.");
+    expect(idleReasonText(unknown("xai", "grok-4"))).toBe("Idle compaction isn't available: Grok doesn't support it.");
+    // No familiar name: this model.
+    expect(idleReasonText(unknown("test-provider", "small-model"))).toBe("Idle compaction isn't available: this model doesn't support it.");
+    expect(idleReasonText(off("cache_unknown", { route: null }))).toBe("Idle compaction isn't available: this model doesn't support it.");
+    // Nothing of the cache is explained, no other model is suggested, and no lifetime is said beside it.
+    const line = idleReasonText(unknown("openai-codex", "gpt-5.5")) ?? "";
+    expect(line).not.toMatch(/cache|minutes|hour|Claude|Anthropic|OpenAI|works with|choose/i);
+    expect(cacheLifetimeText(unknown("openai-codex", "gpt-5.5"))).toBeNull();
+    expect(cacheLifetimeText({ ...unknown("openai-codex", "gpt-5.5"), cacheLifetime: { kind: "ms", ms: 3_600_000 } })).toBeNull();
+  });
+
   it("opens each reason about the model, or about the chat, so a person can tell which to change", () => {
-    for (const why of ["cache_none", "cache_unknown", "cache_too_short"] as const) {
+    for (const why of ["cache_none", "cache_too_short"] as const) {
       expect(idleReasonText(off(why)), why).toMatch(/^Not available for this model\./);
     }
+    // A cache whose lifetime is not known is the one line that names the model's family (above).
+    expect(idleReasonText(off("cache_unknown"))).toMatch(/^Idle compaction isn't available: /);
     for (const why of ["memory_session", "native_mode", "history_limited"] as const) {
       expect(idleReasonText(off(why)), why).toMatch(/^Not used here\./);
     }

@@ -103,7 +103,9 @@ describe("the adapter against the runtime's own answers", () => {
     expect(unknown).toMatchObject({ applies: false, why: "cache_unknown", cacheLifetime: { kind: "unknown" } });
     // This chat has sent no request yet, as the runtime's answer for it says by giving none.
     expect(unknown.hasLastRequest).toBe(false);
-    expect(idleReasonText(unknown)).toMatch(/we don't know how long the cache lasts for this one/);
+    // The route in the runtime's answer is a test provider with no familiar name.
+    expect(unknown.route).toEqual({ provider: "test-provider", model: "small-model" });
+    expect(idleReasonText(unknown)).toBe("Idle compaction isn't available: this model doesn't support it.");
     expect(idleCheckLines(unknown, new Date())).toEqual([]);
 
     const off = read("idleOff");

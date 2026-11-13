@@ -102,11 +102,16 @@ export type IdleWhy =
 /** How long the route's cache keeps a request, in milliseconds, or that this is not known or there is none. */
 export type CacheLifetime = { kind: "ms"; ms: number } | { kind: "unknown" } | { kind: "none" };
 
+/** The route idle would compact on, as far as the tab names it: the provider and the model of the chat's last request. */
+export type IdleRoute = { provider: string; model: string };
+
 export type IdleInfo = {
   applies: boolean;
   /** The first reason that applies, when idle is not at work. */
   why: IdleWhy | null;
   cacheLifetime: CacheLifetime;
+  /** The route idle would compact on: the last request's, else the current model's. Null when the runtime names none. */
+  route: IdleRoute | null;
   /** The shortest cache lifetime idle compaction is worth it for. */
   minimumCacheLifetimeMs: number;
   /**

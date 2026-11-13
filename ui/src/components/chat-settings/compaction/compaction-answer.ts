@@ -131,12 +131,17 @@ function readIdle(value: unknown): IdleInfo | null {
   const next = asRecord(idle.nextCheck);
   const last = asRecord(idle.lastCheck);
   const lastRequest = asRecord(idle.lastRequest);
+  const route = asRecord(idle.route);
   const nextAt = count(next?.at);
   const lastAt = count(last?.at);
   return {
     applies: idle.applies,
     why,
     cacheLifetime: readCacheLifetime(idle.cacheLifetime),
+    route:
+      typeof route?.provider === "string" && typeof route.model === "string" && route.model.trim()
+        ? { provider: route.provider, model: route.model }
+        : null,
     minimumCacheLifetimeMs: count(idle.minimumCacheLifetimeMs) ?? 0,
     hasLastRequest: count(lastRequest?.startedAt) !== undefined,
     nextCheckAt: nextAt ?? null,
