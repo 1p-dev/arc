@@ -236,16 +236,26 @@ export function ModelPickerPanel({
       choice,
       lastModel: choice.kind === "model" ? choice.ref : highlight.lastModel,
     });
+  // Effort set here for a choice the chat is not on yet goes with it when Use
+  // applies it: the level and Fast belong to the highlighted model.
+  const [effortEdit, setEffortEdit] = useState<{ ref: string; level?: string; fast?: boolean } | null>(null);
+  const effortRefOf = (choice: PickerChoice) =>
+    choice.kind === "model" ? choice.ref : choice.kind === "routing" ? routingModel : null;
   const apply = (choice: PickerChoice) => {
-    if (choice.kind === "model") state.pickModel(choice.ref, rowOf);
-    else if (choice.kind === "routing") state.pickModel(null, rowOf);
+    const ref = effortRefOf(choice);
+    const edit = ref && effortEdit?.ref === ref ? effortEdit : null;
+    if (choice.kind === "model") state.pickModel(choice.ref, rowOf, edit?.level);
+    else if (choice.kind === "routing") state.pickModel(null, rowOf, edit?.level);
     else state.pickAuto();
+    if (edit?.fast !== undefined && choice.kind !== "auto") state.setFast(edit.fast);
   };
-  /** Enter on a row, and the Use button. */
+  /** Enter on a row, and the Use button: apply what is highlighted, then close. */
   const use = (choice: PickerChoice) => {
-    if (sameChoice(choice, current)) return;
-    choose(choice);
-    apply(choice);
+    if (!sameChoice(choice, current)) {
+      choose(choice);
+      apply(choice);
+    }
+    onClose();
   };
   const draftIsCurrent = sameChoice(draft, current);
   const nameOfRef = (ref: string) => {
@@ -510,18 +520,38 @@ export function ModelPickerPanel({
     </label>
   );
 
-  const effort = (
-    <EffortControl
-      modelName={state.label}
-      spec={state.spec}
-      level={state.level}
-      routeLevel={state.routeLevel}
-      fast={state.fast}
-      pendingApply={state.pendingApply}
-      onPick={state.pickEffort}
-      onFast={state.setFast}
-    />
-  );
+  // A highlighted choice the chat is not on yet shows ITS effort (levels,
+  // recommended level, Fast), drafted until Use; the choice the chat is on
+  // keeps the live control, which applies as it is set.
+  const drafting = !draftIsCurrent && draft.kind !== "auto";
+  const effortRef = effortRefOf(draft);
+  const draftRow =
+    drafting && effortRef ? (rowOf(effortRef) ?? (matchesModelRef(effortRef, effectiveModel) ? state.current : null)) : null;
+  const edit = effortRef && effortEdit?.ref === effortRef ? effortEdit : null;
+  const effort =
+    drafting && effortRef && draftRow ? (
+      <EffortControl
+        modelName={displayModelName(draftRow)}
+        spec={draftRow.effort}
+        level={edit?.level ?? state.levelOn(effortRef, draftRow)}
+        routeLevel={state.routeLevelFor(effortRef)}
+        fast={edit?.fast ?? (matchesModelRef(effortRef, effectiveModel) && state.fast)}
+        pendingApply={false}
+        onPick={(level) => setEffortEdit({ ref: effortRef, level, fast: edit?.fast })}
+        onFast={(on) => setEffortEdit({ ref: effortRef, level: edit?.level, fast: on })}
+      />
+    ) : drafting ? null : (
+      <EffortControl
+        modelName={state.label}
+        spec={state.spec}
+        level={state.level}
+        routeLevel={state.routeLevel}
+        fast={state.fast}
+        pendingApply={state.pendingApply}
+        onPick={state.pickEffort}
+        onFast={state.setFast}
+      />
+    );
 
   const addProvider = !q ? (
     <Link
@@ -573,7 +603,7 @@ export function ModelPickerPanel({
     />
   );
 
-  const effortArea = state.autoModel ? null : <div className="shrink-0">{effort}</div>;
+  const effortArea = (state.autoModel && !drafting) || !effort ? null : <div className="shrink-0">{effort}</div>;
 
   const lists = stacked ? (
     // The providers a row of 34px pills over the list (the mock under

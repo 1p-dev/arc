@@ -424,7 +424,14 @@ describe("the picker against the chat's own session", () => {
 
   const applyButton = () => document.querySelector<HTMLButtonElement>("[data-model-use]")!;
   /** Highlight the row, then press Use (a click alone only highlights). */
-  const pick = (m: ModelChoice) => {
+  /** Use closes the modal, so a pick after the first opens it again. */
+  async function ensureOpen() {
+    if (applyButton()) return;
+    fireEvent.click(trigger());
+    await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
+  }
+  const pick = async (m: ModelChoice) => {
+    await ensureOpen();
     fireEvent.click(row(m)!.querySelector<HTMLElement>("[data-picker-item]")!);
     fireEvent.click(applyButton());
   };
@@ -474,11 +481,11 @@ describe("the picker against the chat's own session", () => {
     await renderChat();
     await openPanel();
     fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
-    pick(OTHER);
+    await pick(OTHER);
     await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
     expect(effortLabel()).toBe("Extra");
 
-    pick(NARROW);
+    await pick(NARROW);
     await waitFor(() => expect(modelLabel()).toBe(NARROW.name));
     // The trigger shows NARROW's own level, and the first message asks for
     // exactly that: no Extra for the runtime to clamp onto NARROW.
@@ -491,11 +498,13 @@ describe("the picker against the chat's own session", () => {
   });
 
   const autoRow = () => screen.queryByRole("radio", { name: "Auto" });
-  const chooseAuto = () => {
+  const chooseAuto = async () => {
+    await ensureOpen();
     fireEvent.click(autoRow()!);
     fireEvent.click(applyButton());
   };
-  const followRouting = () => {
+  const followRouting = async () => {
+    await ensureOpen();
     fireEvent.click(screen.getByRole("radio", { name: "Your routing" }));
     fireEvent.click(applyButton());
   };
@@ -529,7 +538,7 @@ describe("the picker against the chat's own session", () => {
     await openPanel();
     await waitFor(() => expect(autoRow()).toBeTruthy());
     fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
-    chooseAuto();
+    await chooseAuto();
     await waitFor(() => expect(modelLabel()).toBe("Auto"));
     expect(effortLabel()).toBeNull();
     let draft: Record<string, unknown> = {};
@@ -546,13 +555,13 @@ describe("the picker against the chat's own session", () => {
     await renderChat();
     await openPanel();
     await waitFor(() => expect(autoRow()).toBeTruthy());
-    chooseAuto();
+    await chooseAuto();
     await waitFor(() => expect(modelLabel()).toBe("Auto"));
-    pick(OTHER);
+    await pick(OTHER);
     await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
-    chooseAuto();
+    await chooseAuto();
     await waitFor(() => expect(modelLabel()).toBe("Auto"));
-    followRouting();
+    await followRouting();
     await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
     let draft: Record<string, unknown> = {};
     act(() => {
@@ -579,7 +588,7 @@ describe("the picker against the chat's own session", () => {
     // Your routing already means Auto, so the separate Auto segment is not offered.
     expect(autoRow()).toBeNull();
     // Picking a model still takes the chat off Auto.
-    pick(THINKER);
+    await pick(THINKER);
     await waitFor(() => expect(modelLabel()).toBe(THINKER.name));
   });
 
@@ -609,7 +618,7 @@ describe("the picker against the chat's own session", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
     expect(queued.at(-1)).toStrictEqual({ thinkingLevel: "xhigh" });
 
-    pick(NARROW);
+    await pick(NARROW);
     await waitFor(() => expect(modelLabel()).toBe(NARROW.name));
     const change = queued.at(-1)!;
     // undefined takes the field off the waiting change (useChatSync merges).
@@ -638,7 +647,7 @@ describe("the picker against the chat's own session", () => {
     expect(context!.activeEffortIsOverride).toBe(true);
     expect(context!.activeFast).toBe(true);
 
-    pick(OTHER);
+    await pick(OTHER);
     await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
     expect(queued.at(-1)).toStrictEqual({ model: ref(OTHER), thinkingLevel: "max" });
   });
@@ -657,7 +666,7 @@ describe("the picker against the chat's own session", () => {
     expect(context!.pendingApply).toBe(true);
 
     // Clicking the model in use retracts the waiting change.
-    pick(FLAGSHIP);
+    await pick(FLAGSHIP);
     await waitFor(() => expect(effortLabel()).toBe("High"));
     expect(context!.activeEffortIsOverride).toBe(false);
     expect(context!.activeFast).toBe(false);

@@ -519,7 +519,7 @@ describe("search across providers", () => {
 });
 
 describe("picking a model", () => {
-  it("only highlights a row on a click, and Use pins it, keeping the modal open", async () => {
+  it("only highlights a row on a click, and Use pins it and closes the modal", async () => {
     renderPicker();
     await openPicker();
     fireEvent.click(pickButton(THINKER));
@@ -530,7 +530,8 @@ describe("picking a model", () => {
     expect(applyButton()).toBeEnabled();
     fireEvent.click(applyButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(THINKER), null);
-    expect(document.querySelector("[data-model-picker-panel]")).toBeTruthy();
+    expect(document.querySelector("[data-model-picker-panel]")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("applies a row at once with Enter or a double click", async () => {
@@ -539,8 +540,12 @@ describe("picking a model", () => {
     fireEvent.keyDown(pickButton(THINKER), { key: "Enter" });
     expect(ctx().selectModel).toHaveBeenCalledTimes(1);
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(THINKER), null);
+    // Both close the modal, as Use does.
+    expect(document.querySelector("[data-model-picker-panel]")).toBeNull();
+    await openPicker();
     fireEvent.doubleClick(pickButton(MINI));
     expect(ctx().selectModel).toHaveBeenLastCalledWith(ref(MINI), null);
+    expect(document.querySelector("[data-model-picker-panel]")).toBeNull();
   });
 
   it("greys Use while the highlighted model is the chat's own, and un-greys it on another", async () => {
@@ -615,8 +620,10 @@ describe("picking a model", () => {
     expect(trigger().querySelector("[data-composer-model-label]")?.textContent).toBe(MINI.name);
     expect(trigger()).toHaveAttribute("aria-busy", "false");
     expect(trigger().className).not.toContain("invisible");
+    // The modal closed on Use; opened again it holds the picked row's switch, not "no settings", and has nothing left to apply.
+    expect(document.querySelector("[data-model-picker-panel]")).toBeNull();
+    await openPicker();
     expect(document.querySelector("[data-effort-shape]")?.getAttribute("data-effort-shape")).toBe("switch");
-    // The chat's own choice moved, so the bar has nothing left to apply.
     expect(applyButton()).toBeDisabled();
   });
 
@@ -647,6 +654,90 @@ describe("picking a model", () => {
     fireEvent.click(applyButton());
     expect(cancelQueuedModelChange).toHaveBeenCalled();
     expect(ctx().selectModel).not.toHaveBeenCalled();
+  });
+});
+
+describe("the effort follows the highlighted row", () => {
+  /** A model with its own levels and default, and Fast, unlike the flagship's five. */
+  let OTHER: ModelChoice;
+  beforeEach(() => {
+    OTHER = withEffort("api-other", spec(["low", "high"], "low", { toggles: { fast: true } }));
+    mocks.models = [FLAGSHIP, MINI, THINKER, PLAN, OTHER];
+  });
+  const effortArea = () => document.querySelector<HTMLElement>("[data-effort-shape]")!;
+
+  it("shows the chat's own effort while its own model is highlighted", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP), activeEffort: "medium", activeEffortIsOverride: true });
+    renderPicker();
+    await openPicker();
+    expect(effortArea()).toHaveAttribute("data-effort-shape", "bar");
+    expect(within(effortArea()).getByRole("radio", { name: "Medium" })).toHaveAttribute("aria-checked", "true");
+    expect(effortArea()).toHaveTextContent(`for ${FLAGSHIP.name}`);
+  });
+
+  it("shows the highlighted model's levels, recommended level and Fast, not the model in use's", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
+    renderPicker();
+    await openPicker();
+    expect(within(effortArea()).getAllByRole("radio")).toHaveLength(5);
+    expect(within(effortArea()).getByRole("radio", { name: "High (recommended)" })).toBeInTheDocument();
+
+    fireEvent.click(pickButton(OTHER));
+    // Two levels, the recommended one is Low, and this model has Fast too.
+    expect(effortArea()).toHaveTextContent(`for ${OTHER.name}`);
+    expect(within(effortArea()).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Low (recommended)", "High"]);
+    expect(within(effortArea()).getByRole("switch", { name: /Fast mode/ })).toBeInTheDocument();
+
+    fireEvent.click(pickButton(MINI));
+    // A thinking switch, no Fast.
+    expect(effortArea()).toHaveAttribute("data-effort-shape", "switch");
+    expect(within(effortArea()).queryByRole("switch", { name: /Fast mode/ })).toBeNull();
+
+    // Back on the model in use: its own effort, applying live again.
+    fireEvent.click(pickButton(FLAGSHIP));
+    expect(effortArea()).toHaveAttribute("data-effort-shape", "bar");
+    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
+    expect(ctx().selectEffort).toHaveBeenCalledWith("max");
+  });
+
+  it("keeps what is set for the highlighted model for Use, and applies nothing before it", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
+    renderPicker();
+    await openPicker();
+    fireEvent.click(pickButton(OTHER));
+    fireEvent.click(within(effortArea()).getByRole("radio", { name: "High" }));
+    fireEvent.click(within(effortArea()).getByRole("switch", { name: /Fast mode/ }));
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    expect(ctx().selectFast).not.toHaveBeenCalled();
+    expect(within(effortArea()).getByRole("radio", { name: "High" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(pickButton(MINI));
+    expect(effortArea()).toHaveAttribute("data-effort-shape", "switch");
+    expect(ctx().selectModel).not.toHaveBeenCalled();
+  });
+
+  it("sends the model, its level and Fast together on Use", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
+    renderPicker();
+    await openPicker();
+    fireEvent.click(pickButton(OTHER));
+    fireEvent.click(within(effortArea()).getByRole("radio", { name: "High" }));
+    fireEvent.click(within(effortArea()).getByRole("switch", { name: /Fast mode/ }));
+    fireEvent.click(applyButton());
+    expect(ctx().selectModel).toHaveBeenCalledTimes(1);
+    expect(ctx().selectModel).toHaveBeenCalledWith(ref(OTHER), "high");
+    expect(ctx().selectFast).toHaveBeenCalledWith(true);
+    expect(ctx().selectEffort).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-model-picker-panel]")).toBeNull();
+  });
+
+  it("sends the model with its own level when none was set, and leaves Fast alone", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
+    renderPicker();
+    await openPicker();
+    fireEvent.click(pickButton(OTHER));
+    fireEvent.click(applyButton());
+    expect(ctx().selectModel).toHaveBeenCalledWith(ref(OTHER), null);
+    expect(ctx().selectFast).not.toHaveBeenCalled();
   });
 });
 

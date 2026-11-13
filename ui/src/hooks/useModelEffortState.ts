@@ -87,6 +87,9 @@ export interface ModelEffortState {
   pickModel: (
     ref: string | null,
     rowOf: (ref: string) => ModelChoice | undefined,
+    /** A level the operator set in the picker for this model: it goes with the
+     *  switch in place of the one the keep rule would carry. */
+    effort?: string,
   ) => "retracted" | "unpinned" | "pinned" | "unchanged";
   pickEffort: (level: string) => void;
   setFast: (on: boolean) => void;
@@ -249,7 +252,7 @@ export function useModelEffortState(): ModelEffortState | null {
   const activeModel = ctx?.activeModel ?? null;
   const routingModel = ctx?.routingModel ?? null;
   const pickModel = useCallback<ModelEffortState["pickModel"]>(
-    (ref, rowOf) => {
+    (ref, rowOf, effort) => {
       if (!selectModel) return "unchanged";
       // The model and its level go as one change (B53): the chosen level
       // when the new model has it, else none, so a chosen level still waiting
@@ -261,7 +264,7 @@ export function useModelEffortState(): ModelEffortState | null {
         rememberPickedModel(
           nextRef && nextRow ? { ref: nextRef, label: displayModelName(nextRow), spec: nextRow.effort } : null,
         );
-        selectModel(next, effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort));
+        selectModel(next, effort ?? effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort));
       };
       const follow = (): "unpinned" | "unchanged" => {
         // A new chat on Auto has no pin, but following routing still takes Auto off.

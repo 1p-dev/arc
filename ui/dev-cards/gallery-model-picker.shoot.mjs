@@ -42,44 +42,59 @@ async function session(label, size, theme, mobile) {
   const trigger = page.locator("[data-composer-model-trigger]");
   await trigger.waitFor({ state: "visible", timeout: 60_000 });
   await sleep(500);
-  await trigger.click();
-  await page.getByRole("dialog", { name: "Choose a model" }).waitFor();
+  // On a phone every press is a tap: the touch path (pointerdown, touchend, the click that follows) is the one Frank's
+  // thumb takes, and a mouse click skips it.
+  const press = (locator) => (mobile ? locator.tap() : locator.click());
+  const tapAt = (x, y) => (mobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  await press(trigger);
+  const dialog = page.getByRole("dialog", { name: "Choose a model" });
+  await dialog.waitFor();
   await sleep(700);
   await shoot(page, `${label}-1-open-use-grey`);
   const use = page.locator("[data-model-use]");
+  console.log(`${label}: Use disabled on open = ${await use.isDisabled()}`);
   // Five rows in one provider: the list must not show a scrollbar at its default height.
-  await page.locator('[data-provider="anthropic"]').click();
+  await press(page.locator('[data-provider="anthropic"]'));
   await sleep(300);
   const list = page.locator('[role="group"][aria-label$=" models"]');
   const sizes = await list.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, rows: el.querySelectorAll("[data-model-row]").length }));
   console.log(`${label}: list ${JSON.stringify(sizes)} scrolls = ${sizes.scrollHeight > sizes.clientHeight + 1}`);
   await shoot(page, `${label}-1b-five-rows`);
-  // A click in the empty end of the effort area's note line, far right of the track, moves the bar to its last stop.
+  const effortShape = () => page.locator("[data-effort-shape]").getAttribute("data-effort-shape");
+  const effortFor = () => page.locator("[data-effort-shape]").innerText().then((t) => t.replace(/\s+/g, " ").slice(0, 60));
+  const row = (id) => page.locator(`[data-model-row="anthropic/${id}"] [data-picker-item]`);
+  // The effort follows the highlight: Haiku has a thinking switch, Sonnet the bar with Fast.
+  console.log(`${label}: effort on open = ${await effortShape()} | ${await effortFor()}`);
+  await press(row("claude-haiku-5"));
+  await sleep(300);
+  console.log(`${label}: effort with Haiku highlighted = ${await effortShape()} | ${await effortFor()}`);
+  await shoot(page, `${label}-2a-haiku-highlighted-effort-follows`);
+  await press(row("claude-sonnet-5"));
+  await sleep(300);
+  console.log(`${label}: effort with Sonnet highlighted = ${await effortShape()} | ${await effortFor()}`);
+  console.log(`${label}: Use disabled with another model highlighted = ${await use.isDisabled()}`);
+  // Set the level here: a tap in the empty end of the note line moves the bar to its last stop, as the highlight's own.
   const area = page.locator("[data-effort-shape]");
   const trackBox = await area.getByRole("radiogroup").boundingBox();
   const noteBox = await area.locator(":scope > p").first().boundingBox();
   const checked = () => page.locator("[data-effort-shape] [role=radio][aria-checked=true]").getAttribute("aria-label");
-  console.log(`${label}: effort before = ${await checked()}`);
-  await page.mouse.click(trackBox.x + trackBox.width - 3, noteBox.y + noteBox.height / 2);
+  console.log(`${label}: Sonnet's level before = ${await checked()}`);
+  await tapAt(trackBox.x + trackBox.width - 3, noteBox.y + noteBox.height / 2);
   await sleep(400);
-  console.log(`${label}: effort after a click in the note line, right end = ${await checked()}`);
-  await shoot(page, `${label}-1c-effort-click`);
-  console.log(`${label}: Use disabled on open = ${await use.isDisabled()}`);
-  await page.locator('[data-model-row="anthropic/claude-sonnet-5"] [data-picker-item]').scrollIntoViewIfNeeded().catch(() => {});
-  // The Anthropic provider first, then a row in it.
-  await page.locator('[data-provider="anthropic"]').click();
+  console.log(`${label}: Sonnet's level after a tap in the note line = ${await checked()}`);
+  await shoot(page, `${label}-2b-sonnet-highlighted-effort-set`);
+  await press(page.locator('[role="radio"]', { hasText: "Your routing" }));
   await sleep(300);
-  await page.locator('[data-model-row="anthropic/claude-sonnet-5"] [data-picker-item]').click();
+  await shoot(page, `${label}-3-routing-choice`);
+  await press(row("claude-sonnet-5"));
   await sleep(300);
-  console.log(`${label}: Use disabled with another model highlighted = ${await use.isDisabled()}`);
-  await shoot(page, `${label}-2-highlighted-use-ready`);
-  await use.click();
-  await sleep(500);
-  console.log(`${label}: Use disabled after Use = ${await use.isDisabled()}`);
-  await shoot(page, `${label}-3-after-use-grey`);
-  await page.locator('[role="radio"]', { hasText: "Your routing" }).click();
-  await sleep(300);
-  await shoot(page, `${label}-4-routing-choice`);
+  console.log(`${label}: Sonnet's level kept on the highlight = ${await checked()}`);
+  const triggerBefore = (await trigger.innerText()).replace(/\s+/g, " ");
+  await press(use);
+  await sleep(700);
+  const open = await page.getByRole("dialog", { name: "Choose a model" }).count();
+  console.log(`${label}: dialogs open after Use = ${open}; trigger "${triggerBefore}" -> "${(await trigger.innerText()).replace(/\s+/g, " ")}"`);
+  await shoot(page, `${label}-4-after-use-closed`);
   await context.close();
 }
 
