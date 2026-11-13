@@ -41,6 +41,8 @@ type Frame = {
   beforeSecond: boolean | null;
   firstShown: boolean;
   secondShown: boolean;
+  /** The composer's disabled "Compacting" Stop is up. */
+  stopDisabled: boolean;
 };
 
 type RuntimeLog = Array<{ at: number; what: string }>;
@@ -101,6 +103,7 @@ async function record(page: Page) {
           beforeSecond: card && secondEl ? follows(card, secondEl) : null,
           firstShown: Boolean(firstEl),
           secondShown: Boolean(secondEl),
+          stopDisabled: Boolean(document.querySelector('[data-stop-disabled="compacting"]')),
         } satisfies Frame);
       };
       // Every 40 ms: finer than the card's own 200 ms fades, and light enough not to slow the page it watches.
@@ -141,6 +144,16 @@ function save(name: string, all: Frame[], log: RuntimeLog) {
   writeFileSync(path.join(SHOTS, `${name}.json`), JSON.stringify({ states: states(all), log, frames: all }));
 }
 
+/** Types `/compact` into the composer and sends it. */
+async function typeCompact(page: Page) {
+  await page.getByRole("textbox").last().click();
+  await page.keyboard.type("/compact");
+  await page.keyboard.press("Enter");
+  // A command catalogue can take the first Enter to complete the command: the send is the one that follows.
+  await page.waitForTimeout(250);
+  if (Number.isNaN(at(await runtimeLog(page), "chat.send"))) await page.keyboard.press("Enter");
+}
+
 const waitForStage = (page: Page, stage: string, timeout: number) =>
   page.waitForSelector(`[data-compaction-episode] [data-compaction-row][data-stage="${stage}"]`, { timeout });
 
@@ -178,12 +191,7 @@ test.describe("the chat during a compaction", () => {
     await record(page);
     await shoot(page, "typed-0-before");
 
-    await page.getByRole("textbox").last().click();
-    await page.keyboard.type("/compact");
-    await page.keyboard.press("Enter");
-    // A command catalogue can take the first Enter to complete the command: the send is the one that follows.
-    await page.waitForTimeout(250);
-    if (Number.isNaN(at(await runtimeLog(page), "chat.send"))) await page.keyboard.press("Enter");
+    await typeCompact(page);
 
     await waitForStage(page, "requested", 5_000);
     await shoot(page, "typed-1-requested");
@@ -297,6 +305,101 @@ test.describe("the chat during a compaction", () => {
       resumed.filter((frame) => frame.t > landed + 1_000 && frame.beforeSecond === false),
       "from a second on, the card stands before what follows it",
     ).toHaveLength(0);
+  });
+
+  test("a compaction announced under one id and written under another is still one card, and ends in its entries'", async ({ page }) => {
+    // The runtime announces a seam or compact-only episode as the run's `:cache-call` and writes its entries under the
+    // diagnostic's own id, until it gives the two one id. The UI must not draw the announcement beside the entries.
+    await open(page, { idsDiffer: "1" });
+    await record(page);
+    await typeCompact(page);
+
+    await waitForStage(page, "running", 12_000);
+    await page.waitForSelector("[data-compaction-episode] .compaction-bar", { timeout: 25_000 });
+    await page.waitForTimeout(700);
+    await shoot(page, "ids-differ-result");
+    await page.waitForTimeout(3_000);
+    await stop(page);
+
+    const all = await frames(page);
+    const log = await runtimeLog(page);
+    save("ids-differ", all, log);
+
+    const sentAt = at(log, "chat.send");
+    expect(states(all)).toEqual(["requested", "running", "result"]);
+    // Never two cards, and no frame without one between the first and the last: the announcement's card gives way to the
+    // entries' in the very frame they land.
+    expectCalmThread(all, { from: sentAt, to: Number.POSITIVE_INFINITY });
+    const run = all.filter((frame) => frame.t >= sentAt);
+    expect(run.filter((frame) => frame.strands > 0), "no cube swarm").toHaveLength(0);
+    expect(run.filter((frame) => frame.progressLine), "no progress line").toHaveLength(0);
+    // The result is the entries' own, under their id; the card is a new node once, where the two ids meet.
+    expect(new Set(all.filter((frame) => frame.pill).map((frame) => frame.episode))).toEqual(new Set(["run-1:local-1"]));
+    expect(new Set(all.filter((frame) => frame.cards > 0).map((frame) => frame.node)).size).toBeLessThanOrEqual(3);
+    // Stop is back once it is over.
+    expect(all[all.length - 1].stopDisabled, "no disabled Compacting Stop once it is over").toBe(false);
+  });
+
+  for (const mid of ["named", "unnamed", "open"] as const) {
+    test(`a page opened in the middle of a compaction no run is in (${mid}): one card from its first frame to the result, and Stop is let go`, async ({
+      page,
+    }) => {
+      // Compact now, idle and end-of-turn compactions run with the chat inactive, so no run ever ends in the tab that
+      // loads during one. `named`: the chat's activity says which episode (the runtime as it will be). `unnamed`: it does
+      // not (an older runtime). `open`: it does not, and the entries requested and running are already in the history.
+      await open(page, { mid, callMs: "9000" });
+      await record(page);
+      await page.waitForSelector("[data-compaction-episode]", { timeout: 5_000 });
+      await shoot(page, `mid-${mid}-1-running`);
+      await page.waitForSelector("[data-compaction-episode] .compaction-bar", { timeout: 25_000 });
+      await page.waitForTimeout(700);
+      await shoot(page, `mid-${mid}-2-result`);
+      await page.waitForTimeout(3_000);
+      await stop(page);
+
+      const all = await frames(page);
+      const log = await runtimeLog(page);
+      save(`mid-${mid}`, all, log);
+
+      const drawn = all.filter((frame) => frame.cards > 0);
+      expect(states(all)).toEqual(["running", "result"]);
+      expectCalmThread(all, { from: 0, to: Number.POSITIVE_INFINITY });
+      expect(all.filter((frame) => frame.strands > 0), "no cube swarm").toHaveLength(0);
+      expect(all.filter((frame) => frame.progressLine), "no progress line").toHaveLength(0);
+      // The Stop is the disabled "Compacting" one while it compacts, and gone when it is over.
+      expect(drawn.filter((frame) => !frame.pill).every((frame) => frame.stopDisabled), "Stop reads Compacting while it compacts").toBe(true);
+      expect(all[all.length - 1].stopDisabled, "no disabled Compacting Stop once it is over").toBe(false);
+      if (mid === "named" || mid === "open") {
+        // The card is the entries' own from its first frame (named by the activity, or drawn from the entries already
+        // written), so the one node stands from there to the result.
+        expect(new Set(drawn.map((frame) => frame.node)).size, "one node from its first frame to the result").toBe(1);
+        expect(new Set(drawn.map((frame) => frame.episode))).toEqual(new Set(["cmp-live-1"]));
+      }
+    });
+  }
+
+  test("a page opened during a compaction that ends with nothing written and no end event lets go of the card and Stop on the chat's own word", async ({
+    page,
+  }) => {
+    // The end is lost and no entry is written, so only the chat's activity says it is over: two quiet readings of it, ten
+    // seconds apart, end the record. Before, the flag the activity set had no way to clear and Stop stayed disabled.
+    await open(page, { mid: "named", lose: "1", callMs: "4000" });
+    await record(page);
+    await page.waitForSelector("[data-compaction-episode]", { timeout: 5_000 });
+    await page.waitForSelector('[data-stop-disabled="compacting"]', { timeout: 5_000 });
+    await shoot(page, "lost-1-compacting");
+    await page.waitForSelector("[data-compaction-episode]", { state: "detached", timeout: 40_000 });
+    await page.waitForTimeout(600);
+    await shoot(page, "lost-2-let-go");
+    await stop(page);
+
+    const all = await frames(page);
+    save("lost", all, await runtimeLog(page));
+    const last = all[all.length - 1];
+    expect(last.cards).toBe(0);
+    expect(last.stopDisabled, "no disabled Compacting Stop once the chat says it is quiet").toBe(false);
+    expect(all.every((frame) => frame.cards <= 1), "never two cards").toBe(true);
+    expect(all.filter((frame) => frame.strands > 0), "no cube swarm").toHaveLength(0);
   });
 });
 

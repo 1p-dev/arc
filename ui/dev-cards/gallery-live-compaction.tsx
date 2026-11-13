@@ -9,6 +9,9 @@
  * - `theme=dark`.
  * - `callMs`: how long the compaction's call takes (6000 by default; about 20000 in life).
  * - `latchMs`: how long after a send the runtime latches the episode (1500 by default).
+ * - `idsDiffer=1`: the start announces the episode under another id than its entries carry.
+ * - `mid=named|unnamed|open`: the page opens in the middle of a compaction no run is in (see the runtime stand-in).
+ * - `lose=1`: with `mid`, the compaction ends with nothing written and its end event is never sent.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect } from "react";
@@ -51,7 +54,14 @@ try {
 
 const SESSION_KEY = "agent:main:chat-2";
 const gateway = createShellGateway();
-installLiveCompactionRuntime(gateway, SESSION_KEY, { callMs: number("callMs", 6_000), latchMs: number("latchMs", 1_500) });
+const mid = params.get("mid");
+installLiveCompactionRuntime(gateway, SESSION_KEY, {
+  callMs: number("callMs", 6_000),
+  latchMs: number("latchMs", 1_500),
+  idsDiffer: params.get("idsDiffer") === "1",
+  mid: mid === "named" || mid === "unnamed" || mid === "open" ? mid : undefined,
+  lose: params.get("lose") === "1",
+});
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 function Shell() {

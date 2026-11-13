@@ -19,6 +19,16 @@
  * running turn is `joined_turn`: the turn's own seam makes the call, a compacting frame (carrying the session key)
  * goes out, the entries land mid-reply, and the reply goes on.
  *
+ * The runtime as it will be gives an episode one id: the start announces it, the entries carry it, and the chat's
+ * activity says which episode is in flight (`compactionEpisodeId`) while it is. That is the default here. Three options
+ * play what it is not yet, or what a tab can meet:
+ * - `idsDiffer`: the start announces the run's `:cache-call` id and the entries carry the diagnostic's own, as the
+ *   runtime does until it gives the two one id (the UI must still draw one card).
+ * - `mid`: the page opens in the middle of a compaction no run is in. `named`: the activity names the episode.
+ *   `unnamed`: it does not (an older runtime). `open`: it does not, and the entries `requested` and `running` are
+ *   already written.
+ * - `lose`: the compaction ends with nothing written and its end event is never sent (the chat's activity goes quiet).
+ *
  * `window.__liveCompaction` is the control and the record: `emit`, `pushEvent`, the scenarios, and the `log` of what
  * was sent and when, which the spec reads.
  */
@@ -76,11 +86,19 @@ function markerRow(id: string, seq: number): Row {
   };
 }
 
+export type LiveCompactionOptions = {
+  callMs: number;
+  latchMs: number;
+  idsDiffer?: boolean;
+  mid?: "named" | "unnamed" | "open";
+  lose?: boolean;
+};
+
 /** Makes the gateway answer like the runtime around a compaction, and returns the control the spec drives. */
 export function installLiveCompactionRuntime(
   gateway: GatewayClient,
   sessionKey: string,
-  options: { callMs: number; latchMs: number },
+  options: LiveCompactionOptions,
 ): LiveCompactionControl {
   const log: LiveCompactionControl["log"] = [];
   const note = (what: string) => log.push({ at: Math.round(performance.now()), what });
@@ -153,11 +171,18 @@ export function installLiveCompactionRuntime(
   }
 
   // What lands when a compaction's call ends: the entries, back to back, as the runtime writes them.
-  function landEntries(operationId: string, requestSource: string) {
-    note("durable entries land");
+  function openEntries(operationId: string, requestSource: string) {
     rows.push(
       statusRow("requested", operationId, nextSeq(), { requestSource, requestedAt: new Date().toISOString() }),
       statusRow("running", operationId, nextSeq()),
+    );
+  }
+
+  // `opened`: the episode's `requested` and `running` entries are already written, so only its end lands.
+  function landEntries(operationId: string, requestSource: string, opened = false) {
+    note("durable entries land");
+    if (!opened) openEntries(operationId, requestSource);
+    rows.push(
       markerRow(`cmp-${operationId}`, nextSeq()),
       statusRow("completed", operationId, nextSeq(), {
         reportStatus: "persisted",
@@ -168,20 +193,33 @@ export function installLiveCompactionRuntime(
     pushEvent("session_index.updated", { action: "message" });
   }
 
-  function latch(requestSource: string): string {
+  /** The id the start announces and the id the entries carry: one, as the runtime will give it, unless `idsDiffer`. */
+  type Ids = { announced: string; durable: string };
+  const idsOf = (n: number, prefix = "cmp-live"): Ids =>
+    options.idsDiffer
+      ? { announced: `run-${n}:cache-call`, durable: `run-${n}:local-${n}` }
+      : { announced: `${prefix}-${n}`, durable: `${prefix}-${n}` };
+  /** What the chat's activity says of the compaction in flight: the episode, once the runtime says which. */
+  const inFlight = (ids: Ids, over: Record<string, unknown> = {}) => ({
+    compacting: true,
+    compactionEpisodeId: ids.announced,
+    ...over,
+  });
+
+  function latch(requestSource: string): Ids {
     episode += 1;
-    const episodeId = `cmp-live-${episode}`;
-    note(`latch ${episodeId}`);
-    activity = busy({ compacting: true, activeRunId: `compact-${episodeId}` });
-    pushEvent("chat.compaction.start", { episodeId, requestSource });
+    const ids = idsOf(episode);
+    note(`latch ${ids.announced}`);
+    activity = busy(inFlight(ids, { activeRunId: `compact-${ids.announced}` }));
+    pushEvent("chat.compaction.start", { episodeId: ids.announced, requestSource });
     sessionChanged("update");
-    return episodeId;
+    return ids;
   }
 
-  function finish(episodeId: string, requestSource: string) {
-    landEntries(episodeId, requestSource);
+  function finish(ids: Ids, requestSource: string, opened = false) {
+    landEntries(ids.durable, requestSource, opened);
     activity = idle();
-    pushEvent("chat.compaction.end", { episodeId, completed: true });
+    pushEvent("chat.compaction.end", { episodeId: ids.announced, completed: true });
     sessionChanged("end");
   }
 
@@ -239,9 +277,9 @@ export function installLiveCompactionRuntime(
             sessionChanged("accepted", { runId });
           }, 0);
           window.setTimeout(() => {
-            const episodeId = latch("user");
+            const ids = latch("user");
             window.setTimeout(() => {
-              finish(episodeId, "user");
+              finish(ids, "user");
               note("chat final");
               emit("chat", { sessionKey, runId, state: "final" });
             }, options.callMs);
@@ -255,9 +293,9 @@ export function installLiveCompactionRuntime(
           // A turn is running: its own seam makes the call.
           return reply(method, { ok: true, key: sessionKey, status: "joined_turn" });
         }
-        const episodeId = latch("user");
-        window.setTimeout(() => finish(episodeId, "user"), options.callMs);
-        return reply(method, { ok: true, key: sessionKey, status: "started", episodeId });
+        const ids = latch("user");
+        window.setTimeout(() => finish(ids, "user"), options.callMs);
+        return reply(method, { ok: true, key: sessionKey, status: "started", episodeId: ids.announced });
       }
       case "chat.abort":
         return reply(method, { aborted: true, cancelled: true });
@@ -295,18 +333,18 @@ export function installLiveCompactionRuntime(
       window.setTimeout(() => {
         // The seam: the turn's compaction, a frame that carries the session key, and the announced start.
         note("seam");
-        const episodeId = `cmp-seam-${++episode}`;
-        activity = busy({ compacting: true, activeRunId: runId });
+        const ids = idsOf(++episode, "cmp-seam");
+        activity = busy(inFlight(ids, { activeRunId: runId }));
         emit("agent", { sessionKey, runId, stream: "compaction", data: { phase: "start" } });
-        pushEvent("chat.compaction.start", { episodeId, requestSource: "user" });
+        pushEvent("chat.compaction.start", { episodeId: ids.announced, requestSource: "user" });
         sessionChanged("update", { runId });
         window.setTimeout(() => {
           // The call ends: the reply so far is durable, then the compaction's entries, and the reply resumes.
           rows.push(textRow("assistant", "a-turn-1", nextSeq(), text));
-          landEntries(episodeId, "user");
+          landEntries(ids.durable, "user");
           activity = busy({ activeRunId: runId });
           emit("agent", { sessionKey, runId, stream: "compaction", data: { phase: "end", completed: true } });
-          pushEvent("chat.compaction.end", { episodeId, completed: true });
+          pushEvent("chat.compaction.end", { episodeId: ids.announced, completed: true });
           sessionChanged("update", { runId });
           text = "";
           stream(`${second}${third}`, () => {
@@ -321,6 +359,26 @@ export function installLiveCompactionRuntime(
         }, options.callMs);
       }, 300);
     });
+  }
+
+  // A page opened in the middle of a compaction no run is in (Compact now, idle, end of turn): the chat's activity says it
+  // is compacting with the chat inactive, and the compaction ends `callMs` from the page's load.
+  if (options.mid) {
+    episode += 1;
+    const ids = idsOf(episode);
+    const opened = options.mid === "open";
+    activity = { ...idle(), compacting: true, ...(options.mid === "named" ? { compactionEpisodeId: ids.announced } : {}) };
+    note(`mid ${ids.announced}`);
+    if (opened) openEntries(ids.durable, "auto");
+    window.setTimeout(() => {
+      if (options.lose) {
+        // Nothing written and no end event: only the chat's activity says it is over.
+        note("compaction ends, nothing written");
+        activity = idle();
+        return;
+      }
+      finish(ids, "auto", opened);
+    }, options.callMs);
   }
 
   const press = async () => {
