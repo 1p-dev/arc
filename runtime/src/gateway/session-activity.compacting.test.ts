@@ -1,8 +1,11 @@
 import { describe, expect, it, beforeEach } from "vitest";
+import { LONGEST_REQUESTED_COMPACTION_MS } from "../agents/compaction-deadlines.js";
 import {
+  COMPACTING_ENTRY_MAX_AGE_MS,
   compactingSessionCountForTest,
   isSessionCompacting,
   markSessionCompacting,
+  readCompactingEpisodeId,
   resetCompactingSessionsForTest,
   resolveSessionActivity,
 } from "./session-activity.js";
@@ -28,10 +31,31 @@ describe("in-flight compaction registry", () => {
     // session forever -- no compaction outlives the safety timeout.
     const started = 1_000_000;
     markSessionCompacting(KEY, true, started);
-    expect(isSessionCompacting(KEY, started + 899_000)).toBe(true);
-    expect(isSessionCompacting(KEY, started + 901_000)).toBe(false);
+    expect(isSessionCompacting(KEY, started + COMPACTING_ENTRY_MAX_AGE_MS - 1_000)).toBe(true);
+    expect(isSessionCompacting(KEY, started + COMPACTING_ENTRY_MAX_AGE_MS + 1_000)).toBe(false);
     // The expiry is a real eviction, not a read-time filter.
     expect(isSessionCompacting(KEY, started)).toBe(false);
+  });
+
+  it("outlives the longest requested compaction: the run that only compacts, then the separate compactor", () => {
+    const started = 1_000_000;
+    markSessionCompacting(KEY, true, started, "cmp-a");
+    expect(isSessionCompacting(KEY, started + LONGEST_REQUESTED_COMPACTION_MS)).toBe(true);
+  });
+
+  it("ends only the episode a release names, so a request that outlived its entry leaves the next one", () => {
+    const started = 1_000_000;
+    markSessionCompacting(KEY, true, started, "cmp-a");
+    // Episode A's entry expires while A still runs, and a second request takes the session.
+    const later = started + COMPACTING_ENTRY_MAX_AGE_MS + 1_000;
+    expect(isSessionCompacting(KEY, later)).toBe(false);
+    markSessionCompacting(KEY, true, later, "cmp-b");
+
+    markSessionCompacting(KEY, false, later, "cmp-a");
+    expect(readCompactingEpisodeId(KEY, later)).toBe("cmp-b");
+
+    markSessionCompacting(KEY, false, later, "cmp-b");
+    expect(isSessionCompacting(KEY, later)).toBe(false);
   });
 
   it("ignores an absent session key rather than throwing", () => {
@@ -74,9 +98,9 @@ describe("registry growth is bounded", () => {
     expect(compactingSessionCountForTest()).toBe(500);
 
     // A later compaction start sweeps everything past the safety timeout.
-    markSessionCompacting("agent:main:aa:fresh", true, started + 901_000);
+    markSessionCompacting("agent:main:aa:fresh", true, started + COMPACTING_ENTRY_MAX_AGE_MS + 1_000);
     expect(compactingSessionCountForTest()).toBe(1);
-    expect(isSessionCompacting("agent:main:aa:fresh", started + 901_000)).toBe(true);
+    expect(isSessionCompacting("agent:main:aa:fresh", started + COMPACTING_ENTRY_MAX_AGE_MS + 1_000)).toBe(true);
   });
 
   it("holds one entry per concurrent compaction, not per compaction ever run", () => {

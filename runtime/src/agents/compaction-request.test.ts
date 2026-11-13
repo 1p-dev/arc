@@ -102,7 +102,7 @@ describe("a compaction someone asks for", () => {
     expect(effects.onCompacted).toHaveBeenCalledWith(9_000);
     expect(effects.fallback).not.toHaveBeenCalled();
     // The episode's end goes to the chat with its outcome (compaction-activity.ts).
-    expect(effects.releaseRequest).toHaveBeenCalledWith(SESSION_KEY, { completed: true });
+    expect(effects.releaseRequest).toHaveBeenCalledWith(SESSION_KEY, "cmp-first", { completed: true });
     expect(effects.latchRequest).toHaveBeenCalledWith(SESSION_KEY, { requestSource: "user" });
   });
 
@@ -167,7 +167,11 @@ describe("a compaction someone asks for", () => {
         reason,
         declined: true,
       });
-      expect(refused.releaseRequest).toHaveBeenCalledWith(SESSION_KEY, { completed: false, reason, declined: true });
+      expect(refused.releaseRequest).toHaveBeenCalledWith(SESSION_KEY, "cmp-first", {
+        completed: false,
+        reason,
+        declined: true,
+      });
     }
 
     const failed = deps({
@@ -211,7 +215,10 @@ describe("a compaction someone asks for", () => {
     expect(outcome).toEqual({ status: "not_compacted", episodeId: "cmp-first", reason: "route_unavailable" });
     expect(effects.onCompacted).not.toHaveBeenCalled();
     expect(effects.releaseRequest).toHaveBeenCalledOnce();
-    expect(effects.releaseRequest).toHaveBeenCalledWith(SESSION_KEY, { completed: false, reason: "route_unavailable" });
+    expect(effects.releaseRequest).toHaveBeenCalledWith(SESSION_KEY, "cmp-first", {
+      completed: false,
+      reason: "route_unavailable",
+    });
   });
 
   it("goes to the separate compactor at once when there are summary instructions, without joining a turn", async () => {

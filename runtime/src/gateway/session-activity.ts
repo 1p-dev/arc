@@ -1,3 +1,4 @@
+import { LONGEST_REQUESTED_COMPACTION_MS } from "../agents/compaction-deadlines.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { AutoContinuationPending } from "./auto-continuation.js";
 
@@ -82,8 +83,14 @@ export interface SessionActivity {
  *
  * (1) alone would be a promise about every future code path; (2) makes the
  * failure self-healing rather than permanent.
+ *
+ * The age outlives the longest requested compaction (the run that only
+ * compacts, then the separate compactor), with room for the lanes it waits
+ * on: an entry that expired under a running episode let a second request
+ * start a rival one. A release names its episode and ends only that one, so a
+ * request that outlived its entry cannot end the episode that came after it.
  */
-const COMPACTING_ENTRY_MAX_AGE_MS = 900_000;
+export const COMPACTING_ENTRY_MAX_AGE_MS = LONGEST_REQUESTED_COMPACTION_MS + 10 * 60_000;
 const COMPACTING_SESSIONS_KEY = Symbol.for("g1.gateway.compactingSessions");
 
 /**
@@ -154,6 +161,13 @@ export function markSessionCompacting(
       ...(episode ? { episodeId: episode } : {}),
     });
   } else {
+    // A release that names its episode ends only that one: the session may be
+    // compacting under a later episode by now.
+    const releasing = episodeId?.trim();
+    const holder = compactingSessions().get(key)?.episodeId;
+    if (releasing && holder && holder !== releasing) {
+      return;
+    }
     compactingSessions().delete(key);
   }
 }

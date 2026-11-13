@@ -1,7 +1,8 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { withTimeout } from "../../infra/timeout.js";
+import { EMBEDDED_COMPACTION_TIMEOUT_MS } from "../compaction-deadlines.js";
 
-export const EMBEDDED_COMPACTION_TIMEOUT_MS = 900_000;
+export { EMBEDDED_COMPACTION_TIMEOUT_MS };
 
 const MAX_SAFE_TIMEOUT_MS = 2_147_000_000;
 

@@ -129,13 +129,23 @@ export function latchCompactionRequest(params: {
 }
 
 /**
- * Release the latch and announce the episode's end with its outcome. Always in
- * a `finally`; see session-activity's contract. Without an outcome the request
- * ended by throwing.
+ * Release the request's latch and announce its episode's end with its
+ * outcome. Always in a `finally`; see session-activity's contract. Only the
+ * request's own episode: one that outlived its latch must not end the episode
+ * a later request started. Without an outcome the request ended by throwing.
  */
-export function releaseCompactionRequest(sessionKey: string, outcome?: CompactionActivityOutcome): void {
-  markSessionCompacting(sessionKey, false);
-  closeCompactionActivity({ sessionKey, outcome: outcome ?? { completed: false, reason: "failed" }, byRequest: true });
+export function releaseCompactionRequest(
+  sessionKey: string,
+  episodeId: string,
+  outcome?: CompactionActivityOutcome,
+): void {
+  markSessionCompacting(sessionKey, false, Date.now(), episodeId);
+  closeCompactionActivity({
+    sessionKey,
+    episodeId,
+    outcome: outcome ?? { completed: false, reason: "failed" },
+    byRequest: true,
+  });
 }
 
 // --------------------------------------------------------------- edges ----
@@ -217,7 +227,7 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
   if (params.state === "running") {
     markSessionCompacting(params.sessionKey, true, Date.now(), params.operationId);
   } else if (!isOpenCompactionStatusState(params.state)) {
-    markSessionCompacting(params.sessionKey, false);
+    markSessionCompacting(params.sessionKey, false, Date.now(), params.operationId);
   }
   // Announced to the chat after the durable entry, so a client that reads the
   // transcript on the signal finds it: the first open edge starts an episode

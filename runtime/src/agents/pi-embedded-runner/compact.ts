@@ -2028,7 +2028,7 @@ export async function compactEmbeddedPiSessionDirect(
         // registry also expires entries, so even a path that somehow skipped
         // this self-heals rather than pinning a "compacting" indicator on an
         // idle session.
-        markSessionCompacting(params.sessionKey, false);
+        markSessionCompacting(params.sessionKey, false, Date.now(), compactionOperationId);
         // The chat's end, for an episode this compaction announced and closed
         // with no terminal entry (one whose entries could not be written). A
         // request's episode is its request's to close, and one the attempt's

@@ -1,6 +1,7 @@
 import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { CompactionActivityOutcome } from "./compaction-activity.js";
+import { COMPACT_ONLY_TIMEOUT_MS } from "./compaction-deadlines.js";
 import { latchCompactionRequest, releaseCompactionRequest } from "./compaction-service.js";
 import {
   type CompactionAutoCause,
@@ -35,9 +36,6 @@ import { isEmbeddedPiRunActive, runEmbeddedPiAgent } from "./pi-embedded.js";
  */
 
 const log = createSubsystemLogger("compaction/request");
-
-/** How long a run that only compacts may take: one call, retried at most three times. */
-export const COMPACT_ONLY_TIMEOUT_MS = 10 * 60_000;
 
 export type CompactionRoute = { provider: string; model: string; authProfileId?: string };
 
@@ -104,7 +102,7 @@ export type SessionCompactionDeps = {
     origin: { requestSource: CompactionRequestSource; autoCause?: CompactionAutoCause },
   ) => { episodeId: string; started: boolean };
   /** Releases the latch and announces the episode's end with its outcome (compaction-activity.ts). */
-  releaseRequest: (sessionKey: string, outcome?: CompactionActivityOutcome) => void;
+  releaseRequest: (sessionKey: string, episodeId: string, outcome?: CompactionActivityOutcome) => void;
   runCompactOnly: (params: {
     turn: SessionLastTurn;
     request: SessionCompactionRequest;
@@ -206,7 +204,7 @@ export async function requestSessionCompaction(
     // or as a failure when the request threw. The compaction's own terminal
     // entry clears the same latch; a skip before it writes one is why this
     // one exists.
-    deps.releaseRequest(request.sessionKey, settled ? activityOutcomeOf(settled) : undefined);
+    deps.releaseRequest(request.sessionKey, episodeId, settled ? activityOutcomeOf(settled) : undefined);
   }
 }
 

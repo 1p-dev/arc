@@ -118,7 +118,7 @@ describe("openCompactionActivity and closeCompactionActivity", () => {
       state: "skipped",
       reason: "x",
     });
-    releaseCompactionRequest(SESSION_KEY, { completed: true });
+    releaseCompactionRequest(SESSION_KEY, record.episodeId, { completed: true });
 
     expect(announced().map((event) => event.type)).toEqual(["chat.compaction.start", "chat.compaction.end"]);
     expect(announced()[1]?.payload).toEqual({ sessionKey: SESSION_KEY, episodeId: record.episodeId, completed: true });
@@ -196,8 +196,8 @@ describe("the compaction service announces every episode", () => {
       },
     ]);
 
-    releaseCompactionRequest(SESSION_KEY, { completed: true });
-    releaseCompactionRequest(SESSION_KEY, { completed: false, reason: "again" });
+    releaseCompactionRequest(SESSION_KEY, record.episodeId, { completed: true });
+    releaseCompactionRequest(SESSION_KEY, record.episodeId, { completed: false, reason: "again" });
     expect(announced().slice(1)).toEqual([
       {
         type: "chat.compaction.end",

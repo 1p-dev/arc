@@ -279,9 +279,9 @@ describe("latching a request", () => {
     // The window between "somebody asked" and "the compactor got round to it"
     // is exactly where a second request would otherwise slip through.
     expect(isSessionCompacting(SESSION_KEY)).toBe(false);
-    latchCompactionRequest({ sessionKey: SESSION_KEY });
+    const record = latchCompactionRequest({ sessionKey: SESSION_KEY });
     expect(isSessionCompacting(SESSION_KEY)).toBe(true);
-    releaseCompactionRequest(SESSION_KEY);
+    releaseCompactionRequest(SESSION_KEY, record.episodeId);
     expect(isSessionCompacting(SESSION_KEY)).toBe(false);
   });
 
