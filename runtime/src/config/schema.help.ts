@@ -706,7 +706,7 @@ export const FIELD_HELP: Record<string, string> = {
   "models.providers.*.injectNumCtxForOpenAICompat":
     "Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
   "models.providers.*.headers":
-    "Static HTTP headers merged into provider requests for tenant routing, proxy auth, or custom gateway requirements. Use this sparingly and keep sensitive header values in secrets.",
+    "Static HTTP headers merged into provider requests for tenant routing or custom gateway requirements. A header named for a credential (api-key, Authorization, x-api-key) is refused and removed on load: the key is the provider connection's, and an Azure endpoint gets it in api-key on every call.",
   "models.providers.*.authHeader":
     "When true, credentials are sent via the HTTP Authorization header even if alternate auth is possible. Use this only when your provider or proxy explicitly requires Authorization forwarding.",
   "models.providers.*.models":

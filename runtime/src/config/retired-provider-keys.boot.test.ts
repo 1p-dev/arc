@@ -1,5 +1,6 @@
 /**
- * An instance whose stored config still holds a provider's inline key, the
+ * An instance whose stored config still holds a provider's inline key, a key
+ * in a provider's or a model's headers (Azure's `api-key` from the CLI), the
  * LanceDB memory's own key and endpoint, the LLM task tool's own model and
  * account, or a retired skill's entry boots and simply loses them (plan
  * one-provider-connection, phase 7). This runs the gateway boot's own steps
@@ -13,7 +14,11 @@ import { describe, expect, it, vi } from "vitest";
 import { mergeStagedConfigKeys } from "../backup/restore-config-merge.js";
 import { sanitizeConfigForBoot } from "./boot-sanitize.js";
 import { findLegacyConfigIssues } from "./legacy.js";
-import { retiredProviderKeysIn, stripRetiredProviderKeys } from "./retired-provider-keys.js";
+import {
+  retiredProviderKeySettingsInConfig,
+  retiredProviderKeysIn,
+  stripRetiredProviderKeys,
+} from "./retired-provider-keys.js";
 import { withTempHome, writePlayerOneConfig } from "./test-helpers.js";
 
 const { loadConfig, migrateLegacyConfig, readConfigFileSnapshot, readConfigFileSnapshotForWrite, writeConfigFile } =
@@ -31,11 +36,13 @@ const STORED = {
         baseUrl: "https://litellm.internal.example/v1",
         api: "openai-completions",
         apiKey: PLAIN_KEY,
-        models: [{ id: "fixture-model", name: "Fixture model" }],
+        headers: { "api-key": PLAIN_KEY, "x-tenant": "fixture-tenant" },
+        models: [{ id: "fixture-model", name: "Fixture model", headers: { "X-Api-Key": PLAIN_KEY, "x-trace": "on" } }],
       },
       "cloud-ollama": {
         baseUrl: "https://ollama.com",
         apiKey: VAULT_REF,
+        headers: { Authorization: VAULT_REF },
         models: [],
       },
       ollama: { baseUrl: "http://127.0.0.1:11434", api: "ollama", models: [] },
@@ -69,7 +76,10 @@ const STORED = {
 
 const RETIRED_PATHS = [
   "models.providers.litellm.apiKey",
+  "models.providers.litellm.headers.api-key",
+  "models.providers.litellm.models[0].headers.X-Api-Key",
   "models.providers.cloud-ollama.apiKey",
+  "models.providers.cloud-ollama.headers.Authorization",
   "plugins.entries.memory-lancedb.config.embedding.apiKey",
   "plugins.entries.memory-lancedb.config.embedding.baseUrl",
   "plugins.entries.llm-task.config.defaultProvider",
@@ -121,6 +131,10 @@ describe("booting on a config that still holds the last own keys and providers",
         models: [{ id: "fixture-model" }],
       });
       expect(loaded.models?.providers?.litellm).not.toHaveProperty("apiKey");
+      // A header named for a credential goes; a behaviour header stays.
+      expect(loaded.models?.providers?.litellm?.headers).toEqual({ "x-tenant": "fixture-tenant" });
+      expect(loaded.models?.providers?.litellm?.models?.[0]?.headers).toEqual({ "x-trace": "on" });
+      expect(loaded.models?.providers?.["cloud-ollama"]?.headers).toEqual({});
       expect(loaded.models?.providers?.ollama).toMatchObject({ baseUrl: "http://127.0.0.1:11434" });
       expect(loaded.plugins?.entries?.["memory-lancedb"]?.config).toEqual({ embedding: { model: "fixture-embed" } });
       expect(loaded.plugins?.entries?.["llm-task"]?.config).toEqual({ maxTokens: 800 });
@@ -141,6 +155,15 @@ describe("booting on a config that still holds the last own keys and providers",
       withKey.models.providers.litellm.apiKey = PLAIN_KEY;
       // The legacy rule names it, so a write that carries it is refused rather than stored.
       expect(findLegacyConfigIssues(withKey).map((issue) => issue.path)).toEqual(["models.providers"]);
+      // And a key put in a header instead: Azure's api-key, or Authorization.
+      for (const name of ["api-key", "Authorization"]) {
+        const withHeader = structuredClone(snapshot.config) as typeof withKey;
+        withHeader.models.providers.litellm.headers = { [name]: PLAIN_KEY };
+        expect(
+          findLegacyConfigIssues(withHeader).map((issue) => issue.path),
+          name,
+        ).toEqual(["models.providers"]);
+      }
     });
   });
 });
@@ -152,8 +175,16 @@ describe("a boot that must drop the retired settings itself", () => {
     const result = sanitizeConfigForBoot(structuredClone(STORED));
     expect(result).not.toBeNull();
     expect(result!.droppedPaths).toEqual(
-      expect.arrayContaining(["models.providers.litellm.apiKey", "models.providers.cloud-ollama.apiKey"]),
+      expect.arrayContaining([
+        "models.providers.litellm.apiKey",
+        "models.providers.cloud-ollama.apiKey",
+        // A header named for a credential is dropped alone, its block kept.
+        "models.providers.litellm.headers.api-key",
+        "models.providers.litellm.models.0.headers.X-Api-Key",
+        "models.providers.cloud-ollama.headers.Authorization",
+      ]),
     );
+    expect(result!.config.models?.providers?.litellm?.headers).toEqual({ "x-tenant": "fixture-tenant" });
     // The provider entries keep everything else; the providers block is never dropped whole.
     expect(result!.config.models?.providers?.litellm).toMatchObject({ baseUrl: "https://litellm.internal.example/v1" });
     expect(result!.config.models?.providers?.ollama).toMatchObject({ api: "ollama" });
@@ -183,7 +214,21 @@ describe("the retired settings, by path", () => {
     ]);
     expect(found.find((entry) => entry.path === "skills.entries.sag")?.feature).toBe("speech");
     expect(found.find((entry) => entry.path === "skills.entries.openai-whisper-api")?.feature).toBe("transcription");
-    expect(retiredProviderKeysIn(root, "models").map((entry) => entry.feature)).toEqual(["chat", "chat"]);
+    expect(retiredProviderKeysIn(root, "models").map((entry) => entry.feature)).toEqual([
+      "chat",
+      "chat",
+      "chat",
+      "chat",
+      "chat",
+    ]);
+    // The re-add notice names each under chat, by path only.
+    expect(retiredProviderKeySettingsInConfig(STORED, "chat")).toEqual(
+      expect.arrayContaining([
+        "models.providers.litellm.headers.api-key",
+        "models.providers.litellm.models[0].headers.X-Api-Key",
+        "models.providers.cloud-ollama.headers.Authorization",
+      ]),
+    );
     expect(stripRetiredProviderKeys(root)).toHaveLength(RETIRED_PATHS.length);
     expect(retiredProviderKeysIn(root)).toEqual([]);
     expect(root.skills.entries).toEqual({ weather: { enabled: true } });

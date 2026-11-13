@@ -119,9 +119,9 @@ function hasDispatchApi(model: unknown): boolean {
  * Every path under a provider block whose key names a credential AND whose value
  * is a literal secret. Walks nested objects and arrays, because the credential
  * an operator ends up with is not always a top-level `apiKey`: the custom
- * onboarding flow writes `headers["api-key"]` for Azure
- * (`commands/onboard-custom.ts`), and the retired scrub stripped nested header
- * maps for the same reason.
+ * onboarding flow used to write `headers["api-key"]` for Azure. Both are
+ * retired and removed on load (config/retired-provider-keys.ts), so what this
+ * finds is one the migration could not reach, such as one in an `$include`.
  *
  * The key half is `isCredentialKey`, the runtime's ONE definition of "this is a
  * secret" (agents/providers/schema.ts), shared with the providers-store seed and
@@ -234,11 +234,11 @@ export function formatInjectedCuratedRowsNotice(rows: readonly string[]): string
  * had there for months: nothing about retiring the scrubs changed it, and a
  * notice on every such tenant every boot is the noise this module exists to
  * avoid. A vault-native install is the opposite case. It keeps credentials in
- * the vault by construction, the retired connection scrub used to be what moved
- * a stray inline key out of config, and a live route still puts one there --
- * `commands/onboard-custom.ts` writes `apiKey` (and Azure `headers["api-key"]`)
- * straight into the provider block. So on those installs the key now sits in
- * plain text with nothing coming to collect it, and that is worth one line.
+ * the vault by construction, and the boot's migration removes an inline key
+ * or a credential-named header from the provider block
+ * (config/retired-provider-keys.ts). One it could not reach, such as one in an
+ * `$include`, sits in plain text with nothing coming to collect it, and that
+ * is worth one line.
  */
 export function formatInlineCredentialNotice(paths: readonly string[]): string {
   const listed = paths.slice(0, MAX_LISTED_ROWS).join(", ");

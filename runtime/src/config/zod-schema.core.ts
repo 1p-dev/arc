@@ -6,6 +6,7 @@ import {
   isValidExecSecretRefId,
   isValidFileSecretRefId,
 } from "../secrets/ref-contract.js";
+import { isRetiredProviderHeader, RETIRED_PROVIDER_KEYS_NOTE } from "./retired-provider-keys.js";
 import type { ModelCompatConfig } from "./types.models.js";
 import { MODEL_APIS } from "./types.models.js";
 import { createAllowDenyChannelRulesSchema } from "./zod-schema.allowdeny.js";
@@ -228,6 +229,23 @@ type _ModelCompatTypeAssignableToSchema = AssertAssignable<
   z.infer<typeof ModelCompatSchema>
 >;
 
+/**
+ * A provider's or model's header named for a credential is retired and removed
+ * on load (retired-provider-keys.ts): refused at its own path, so a boot that
+ * must drop it itself (one the migration could not reach) drops it alone.
+ */
+function refuseCredentialHeaders(headers: Record<string, unknown>, ctx: z.RefinementCtx): void {
+  for (const name of Object.keys(headers)) {
+    if (isRetiredProviderHeader(name)) {
+      ctx.addIssue({
+        code: "custom",
+        path: [name],
+        message: `a header named for a credential is retired: the key is the provider connection's (${RETIRED_PROVIDER_KEYS_NOTE})`,
+      });
+    }
+  }
+}
+
 export const ModelDefinitionSchema = z
   .object({
     id: z.string().min(1),
@@ -246,7 +264,7 @@ export const ModelDefinitionSchema = z
       .optional(),
     contextWindow: z.number().positive().optional(),
     maxTokens: z.number().positive().optional(),
-    headers: z.record(z.string(), z.string()).optional(),
+    headers: z.record(z.string(), z.string()).superRefine(refuseCredentialHeaders).optional(),
     compat: ModelCompatSchema,
     // Role suitability grades ("chat", "tool-use", "coding", ...) -- see
     // src/agents/routing/roles.ts. Absent key = unknown = allowed without
@@ -279,7 +297,10 @@ export const ModelProviderSchema = z
     auth: z.union([z.literal("api-key"), z.literal("aws-sdk"), z.literal("oauth"), z.literal("token")]).optional(),
     api: ModelApiSchema.optional(),
     injectNumCtxForOpenAICompat: z.boolean().optional(),
-    headers: z.record(z.string(), SecretInputSchema.register(sensitive)).optional(),
+    headers: z
+      .record(z.string(), SecretInputSchema.register(sensitive))
+      .superRefine(refuseCredentialHeaders)
+      .optional(),
     authHeader: z.boolean().optional(),
     models: z.array(ModelDefinitionSchema),
   })

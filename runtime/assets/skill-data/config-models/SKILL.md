@@ -135,6 +135,8 @@ If you don't know whether a quirk applies, leave the field unset. The defaults a
 
 `models.providers.*.apiKey` is retired: the schema refuses it and the boot removes it from an older config, naming it in the re-add notice (`providers-readd`). A provider's key is its connection's: the `providers` tool or Settings -> Providers stores it in the encrypted vault and places its native reference in the auth profile, and chat and every other part read it from there and nowhere else. A key in an environment variable is not read either; the Providers page imports one with one click.
 
+A key in a header is retired the same way: a provider's or a model's header named for a credential (`api-key`, `Authorization`, `x-api-key`) is refused and removed on load. An Azure endpoint gets its connection's key in its `api-key` header on every call, so set nothing there.
+
 Non-secret custom-provider `headers` can still be set on the connection. The
 native `{source:"vault",provider:"player-one",id}` SecretRef governs other config
 secrets such as channel tokens and plugin keys. ENV, file and exec remain explicit

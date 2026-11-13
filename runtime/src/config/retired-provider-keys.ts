@@ -17,6 +17,12 @@
  * - `skills.entries.sag` and `skills.entries.openai-whisper-api`, whose skills
  *   are retired: speech runs on `audio_say`, and a recording is transcribed by
  *   the gateway on the provider's connection.
+ * - A header of a `models.providers` entry, or of one of its models, whose name
+ *   names a credential (`api-key`, `Authorization`, `x-api-key`; retired
+ *   2026-11-13): the same key by another road. The CLI's custom endpoint
+ *   onboarding wrote an Azure endpoint's key as `headers["api-key"]`. The key
+ *   is the connection's, sent at dispatch in the header the endpoint names
+ *   (agents/endpoint-key-header.ts). Other headers are behaviour and stay.
  *
  * The config schema is strict, so a stored config that still carries one must
  * lose it on load or the runtime would not boot: the boot's legacy migration
@@ -31,6 +37,8 @@
  * each under the feature it served.
  */
 
+import { isCredentialKey } from "../agents/providers/schema.js";
+
 /** Where what a retired setting held lives now, for the boot's change log. */
 export const RETIRED_PROVIDER_KEYS_NOTE =
   "every part runs on its provider's connection (Providers page); a key in the config is not used";
@@ -40,6 +48,14 @@ export type RetiredProviderFeature = "chat" | "embedding" | "speech" | "transcri
 
 /** The retired key of a `models.providers` entry. */
 export const RETIRED_PROVIDER_INLINE_KEY = "apiKey";
+
+/**
+ * Whether a provider's (or a model's) config header is a retired key: its name
+ * names a credential, by the runtime's one definition of one.
+ */
+export function isRetiredProviderHeader(name: string): boolean {
+  return isCredentialKey(name);
+}
 
 /** The LanceDB memory plugin's retired embedding keys. */
 export const RETIRED_LANCEDB_EMBEDDING_KEYS = ["apiKey", "baseUrl"] as const;
@@ -86,6 +102,14 @@ function keysIn(
   }
 }
 
+function headerKeysIn(holder: unknown, at: string, found: RetiredProviderKey[]): void {
+  const headers = isRecord(holder) ? holder.headers : undefined;
+  if (!isRecord(headers)) {
+    return;
+  }
+  keysIn(headers, Object.keys(headers).filter(isRetiredProviderHeader), `${at}.headers`, "chat", found);
+}
+
 function modelsKeysIn(models: unknown, found: RetiredProviderKey[]): void {
   const providers = isRecord(models) ? models.providers : undefined;
   if (!isRecord(providers)) {
@@ -93,6 +117,11 @@ function modelsKeysIn(models: unknown, found: RetiredProviderKey[]): void {
   }
   for (const [id, entry] of Object.entries(providers)) {
     keysIn(entry, [RETIRED_PROVIDER_INLINE_KEY], `models.providers.${id}`, "chat", found);
+    headerKeysIn(entry, `models.providers.${id}`, found);
+    const rows = isRecord(entry) ? entry.models : undefined;
+    if (Array.isArray(rows)) {
+      rows.forEach((row, index) => headerKeysIn(row, `models.providers.${id}.models[${index}]`, found));
+    }
   }
 }
 

@@ -20,6 +20,7 @@ import { openAICodexResponsesApi } from "@earendil-works/pi-ai/api/openai-codex-
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { piMessagesApi } from "@earendil-works/pi-ai/api/pi-messages.lazy";
+import { withEndpointKeyHeader } from "./endpoint-key-header.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
 import { withReasoningEffortContract } from "./reasoning-effort-contract.js";
 
@@ -59,7 +60,9 @@ const apiProviderRegistry = new Map<Api, ApiProviderRegistryEntry>();
 // A token stripped further downstream has already been rendered, persisted and
 // replayed by the time anyone sees it. The catalogue's effort contract is
 // applied here for the same reason: a model whose effort is not adjustable gets
-// no reasoning effort on any path (reasoning-effort-contract.ts).
+// no reasoning effort on any path (reasoning-effort-contract.ts). So is the
+// header an endpoint takes its key in (Azure's `api-key`), filled from the
+// call's key, the connection's, never from the config (endpoint-key-header.ts).
 function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
   api: TApi,
   streamFn: StreamFunction<TApi, TOptions>,
@@ -68,7 +71,7 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
     if (model.api !== api) {
       throw new Error(`Mismatched api: ${model.api} expected ${api}`);
     }
-    const sendOptions = withReasoningEffortContract(model, options) as TOptions;
+    const sendOptions = withEndpointKeyHeader(model, withReasoningEffortContract(model, options)) as TOptions;
     return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
   };
 }
@@ -81,7 +84,7 @@ function wrapStreamSimple<TApi extends Api>(
     if (model.api !== api) {
       throw new Error(`Mismatched api: ${model.api} expected ${api}`);
     }
-    const sendOptions = withReasoningEffortContract(model, options);
+    const sendOptions = withEndpointKeyHeader(model, withReasoningEffortContract(model, options));
     return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
   };
 }
@@ -151,8 +154,16 @@ const BUILTIN_API_MAP = new Map<Api, ProviderStreams>(BUILTIN_APIS);
  */
 export function getBuiltInApiProvider(api: Api): Pick<ProviderStreams, "stream" | "streamSimple"> | undefined {
   const streams = BUILTIN_API_MAP.get(api);
-  // oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
-  return streams ? { stream: streams.stream, streamSimple: streams.streamSimple } : undefined;
+  if (!streams) {
+    return undefined;
+  }
+  // The endpoint's key header rides here too: it is the call's own key, in the
+  // header the endpoint names (endpoint-key-header.ts).
+  return {
+    stream: (model, context, options) => streams.stream(model, context, withEndpointKeyHeader(model, options)),
+    streamSimple: (model, context, options) =>
+      streams.streamSimple(model, context, withEndpointKeyHeader(model, options)),
+  };
 }
 
 export function registerBuiltInApiProviders(): void {

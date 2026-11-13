@@ -117,7 +117,7 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
   // of its own, and a retired skill's entry is one rule each.
   {
     path: ["models", "providers"],
-    message: `models.providers.*.apiKey was retired (${RETIRED_PROVIDER_KEYS_NOTE}) and is removed automatically on load.`,
+    message: `models.providers.*.apiKey, and a provider's or model's header named for a credential (api-key, Authorization), were retired (${RETIRED_PROVIDER_KEYS_NOTE}) and are removed automatically on load.`,
     match: (value) => retiredProviderKeyPathsUnder("models", { providers: value }).length > 0,
   },
   ...[

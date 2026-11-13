@@ -45149,7 +45149,7 @@
         "models"
       ],
       "label": "Model Provider Headers",
-      "help": "Static HTTP headers merged into provider requests for tenant routing, proxy auth, or custom gateway requirements. Use this sparingly and keep sensitive header values in secrets.",
+      "help": "Static HTTP headers merged into provider requests for tenant routing or custom gateway requirements. A header named for a credential (api-key, Authorization, x-api-key) is refused and removed on load: the key is the provider connection's, and an Azure endpoint gets it in api-key on every call.",
       "hasChildren": true
     },
     {

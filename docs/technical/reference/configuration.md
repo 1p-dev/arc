@@ -828,7 +828,7 @@ The provider catalogue and model definitions still expressed in config. Connecti
 | `models.providers.*.auth` | `api-key` \| `aws-sdk` \| `oauth` \| `token` |  | Selects provider auth style: "api-key" for API key auth, "token" for bearer token auth, "oauth" for OAuth credentials, and "aws-sdk" for AWS credential resolution. | hot |
 | `models.providers.*.authHeader` | boolean |  | When true, credentials are sent via the HTTP Authorization header even if alternate auth is possible. | hot |
 | `models.providers.*.baseUrl` | string |  | Base URL for the provider endpoint used to serve model requests for that provider entry. | hot |
-| `models.providers.*.headers` | record of string \| SecretRef |  | Static HTTP headers merged into provider requests for tenant routing, proxy auth, or custom runtime requirements. | hot |
+| `models.providers.*.headers` | record of string \| SecretRef |  | Static HTTP headers merged into provider requests for tenant routing or custom runtime requirements. A header named for a credential (`api-key`, `Authorization`, `x-api-key`) is refused and removed on load: the key is the provider connection's, and an Azure endpoint gets it in `api-key` on every call. | hot |
 | `models.providers.*.headers.*` | string \| SecretRef |  |  | hot |
 | `models.providers.*.injectNumCtxForOpenAICompat` | boolean | `true` | Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). | hot |
 | `models.providers.*.models` | object[] |  | Declared model list for a provider including identifiers, metadata, and optional compatibility/cost hints. | hot |
