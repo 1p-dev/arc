@@ -14,7 +14,7 @@ import { isTeamExcludedSessionKey } from "./session-lineage.js";
  * implementations of one rule and a tenant's chats are misclassified silently
  * if they ever disagree.
  */
-const CASES: Array<{ key: string; depth: number; kind: ChatKind; why: string }> = [
+const CASES: Array<{ key: string; depth: number; kind: ChatKind; why: string; harness?: string | null }> = [
   { key: "agent:main:chat:abc", depth: 0, kind: "chat", why: "a person's chat" },
   { key: "agent:main:main", depth: 0, kind: "chat", why: "the agent's main chat" },
   { key: "agent:codex:sess-12", depth: 0, kind: "chat", why: "a plain session key" },
@@ -22,6 +22,19 @@ const CASES: Array<{ key: string; depth: number; kind: ChatKind; why: string }> 
   { key: "agent:main:subagent:job-1", depth: 1, kind: "helper", why: "a job worker" },
   { key: "agent:main:subagent:a2a-1", depth: 1, kind: "helper", why: "a teammate" },
   { key: "agent:main:acp:child-1", depth: 1, kind: "helper", why: "an ACP child" },
+  { key: "agent:claude:acp:one-shot", depth: 1, harness: "oneshot", kind: "helper", why: "a one-shot harness task" },
+  {
+    key: "agent:claude:acp:typed-into",
+    depth: 1,
+    harness: "persistent",
+    kind: "chat",
+    why: "a harness chat the operator can type into",
+  },
+  { key: "agent:codex:acp:typed-into", depth: 2, harness: "persistent", kind: "chat", why: "at any depth" },
+  { key: "acp:bare-key", depth: 1, harness: "persistent", kind: "chat", why: "a bare ACP key" },
+  // The mode is read for an ACP key only.
+  { key: "agent:main:subagent:x", depth: 1, harness: "persistent", kind: "helper", why: "not a harness chat" },
+  { key: "agent:main:cron:nightly:run:x", depth: 1, harness: "persistent", kind: "scheduled", why: "kind wins" },
   { key: "agent:main:subagent:x", depth: 2, kind: "helper", why: "a helper's helper" },
   // Lineage lives on the row, not in the key: the same key at depth 0 is a chat.
   { key: "agent:main:subagent:x", depth: 0, kind: "chat", why: "no lineage known yet" },
@@ -58,7 +71,7 @@ afterEach(() => {
 describe("deriveChatKind", () => {
   for (const testCase of CASES) {
     it(`reads ${testCase.key} at depth ${testCase.depth} as ${testCase.kind} (${testCase.why})`, () => {
-      expect(deriveChatKind(testCase.key, testCase.depth)).toBe(testCase.kind);
+      expect(deriveChatKind(testCase.key, testCase.depth, testCase.harness)).toBe(testCase.kind);
     });
   }
 
@@ -77,17 +90,17 @@ describe("the SQL derivation agrees with the TypeScript one", () => {
     // Two implementations of one rule. If this ever fails, a tenant's chats are
     // being misclassified by whichever path was changed without the other.
     const db = getChatCatalogDb();
-    const sql = chatKindSqlCase("k", "d");
+    const sql = chatKindSqlCase("k", "d", "m");
     const rows = CASES.map((testCase, index) => {
-      const row = db.prepare(`SELECT ${sql} AS kind FROM (SELECT ? AS k, ? AS d)`).get(testCase.key, testCase.depth) as
-        | { kind?: string }
-        | undefined;
+      const row = db
+        .prepare(`SELECT ${sql} AS kind FROM (SELECT ? AS k, ? AS d, ? AS m)`)
+        .get(testCase.key, testCase.depth, testCase.harness ?? null) as { kind?: string } | undefined;
       return {
         index,
         key: testCase.key,
         depth: testCase.depth,
         sql: row?.kind,
-        ts: deriveChatKind(testCase.key, testCase.depth),
+        ts: deriveChatKind(testCase.key, testCase.depth, testCase.harness),
       };
     });
     const disagreements = rows.filter((row) => row.sql !== row.ts);

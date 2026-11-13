@@ -9,7 +9,7 @@ import type {
 } from "../../config/sessions/types.js";
 import type { AcpRuntimeError } from "../runtime/errors.js";
 import { requireAcpRuntimeBackend } from "../runtime/registry.js";
-import { listAcpSessionEntries, readAcpSessionEntry, upsertAcpSessionMeta } from "../runtime/session-meta.js";
+import { listAcpSessionEntries, readAcpSessionEntry, type upsertAcpSessionMeta } from "../runtime/session-meta.js";
 import type {
   AcpRuntime,
   AcpRuntimeCapabilities,
@@ -19,6 +19,7 @@ import type {
   AcpRuntimeSessionMode,
   AcpRuntimeStatus,
 } from "../runtime/types.js";
+import { upsertAcpSessionMetaAndKind } from "./harness-chat-kind.js";
 import type { AcpIdentityReconcileSummary } from "./identity-reconcile-policy.js";
 
 export type AcpSessionResolution =
@@ -153,7 +154,7 @@ export type AcpSessionManagerDeps = {
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {
   listAcpSessions: listAcpSessionEntries,
   readSessionEntry: readAcpSessionEntry,
-  upsertSessionMeta: upsertAcpSessionMeta,
+  upsertSessionMeta: upsertAcpSessionMetaAndKind,
   requireRuntimeBackend: requireAcpRuntimeBackend,
   // Loaded on the first failed turn only: it reaches the usage meters and the
   // credential projection, which no healthy turn needs.

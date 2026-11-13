@@ -61,6 +61,7 @@ import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-upload
 import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { loadSessionMetaPoint } from "../../sessions/session-files.js";
+import { harnessModeOf } from "../../sessions/session-kind.js";
 import { readLeadEntryFromStore } from "../../sessions/session-lineage-stamp.js";
 import { lineageFromEntry } from "../../sessions/session-lineage.js";
 import { announceSessionSettingsChange, type SessionSettingsDelta } from "../../sessions/settings-change.js";
@@ -188,6 +189,7 @@ function recordChatGeneration(params: {
       agentId: params.agentId,
       playerOneSessionVersion: params.playerOneSessionVersion,
       lineage: lineageFromEntry(params.sessionKey, current, readLeadEntryFromStore),
+      harnessMode: harnessModeOf(current?.acp?.mode),
     });
   } catch (err) {
     params.warn(`session-index: chat generation not recorded: ${formatForLog(err)}`);

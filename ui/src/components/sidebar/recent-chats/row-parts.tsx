@@ -82,6 +82,24 @@ export function HiddenHelpersBadge({ count }: { count: number }) {
   );
 }
 
+/**
+ * The harness a coding-harness chat runs in ("Claude Code", "Codex"), on its
+ * list row. A harness chat the operator can type into is listed like any other
+ * chat, so the badge is what tells it apart from a chat with an agent.
+ */
+export function HarnessBadge({ name, active }: { name: string; active?: boolean }) {
+  return (
+    <span
+      data-sidebar-chat-harness
+      className={`shrink-0 rounded px-1 py-px text-[10px] font-medium leading-none ${
+        active ? "bg-sidebar-primary-foreground/15 text-sidebar-primary-foreground/80" : "bg-muted text-muted-foreground"
+      }`}
+    >
+      {name}
+    </span>
+  );
+}
+
 export function SidebarSelectionCheckbox({
   selected,
   disabled,

@@ -675,6 +675,29 @@ describe("1p.db schema", () => {
     db.close();
   });
 
+  it("adds the harness mode column to an existing chat catalogue, empty for every row it had", () => {
+    // A harness chat's kind reads it (sessions/session-kind.ts); a row from before
+    // the column has no mode, and the lineage sweep fills it.
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migratePlayerOneDb(db);
+    db.exec("DROP INDEX idx_session_index_harness_root");
+    db.exec("ALTER TABLE session_index DROP COLUMN harnessMode");
+    db.prepare("INSERT INTO session_index (sessionKey, createdAt, updatedAt) VALUES (?, ?, ?)").run(
+      "agent:claude:acp:one",
+      "2026-11-13T00:00:00.000Z",
+      "2026-11-13T00:00:00.000Z",
+    );
+
+    migratePlayerOneDb(db);
+
+    expect(db.prepare("PRAGMA table_info(session_index)").all()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "harnessMode", type: "TEXT", notnull: 0 })]),
+    );
+    expect(db.prepare("SELECT harnessMode FROM session_index").get()).toEqual({ harnessMode: null });
+    db.close();
+  });
+
   it("adds the chats' tabs column to an existing chat catalogue, empty for every row it had (private-repo/1p/plans/panels/)", () => {
     // The first deploy declared `panels` only in the CREATE TABLE above, so an
     // existing 1p.db never had it and every panels call failed with

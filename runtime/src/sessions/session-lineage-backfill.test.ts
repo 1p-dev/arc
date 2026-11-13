@@ -603,6 +603,44 @@ describe("lineage backfill", () => {
   });
 });
 
+describe("harness chats", () => {
+  const harnessEntry = (mode: "persistent" | "oneshot", over: Partial<SessionEntry> = {}) =>
+    entry({
+      spawnedBy: "agent:main:chat:lead",
+      acp: { backend: "acpx", agent: "claude", runtimeSessionName: "s", mode, state: "idle", lastActivityAt: 1 },
+      ...over,
+    });
+
+  it("copies the mode onto the row, so a chat the operator can type into lists as a chat and a one-shot stays a helper", async () => {
+    seed({
+      "agent:main:chat:lead": entry({ updatedAt: 1 }),
+      "agent:main:acp:typed": harnessEntry("persistent", { updatedAt: 2 }),
+      "agent:main:acp:once": harnessEntry("oneshot", { updatedAt: 3 }),
+    });
+
+    await runLineageBackfill({ storePath: storePath() });
+
+    expect(kindOf("agent:main:acp:typed")).toBe("chat");
+    expect(kindOf("agent:main:acp:once")).toBe("helper");
+    // The team is unchanged: it is still the lead's helper.
+    expect(projectionOf("agent:main:acp:typed")).toMatchObject({ leadKey: "agent:main:chat:lead", depth: 1 });
+  });
+
+  it("writes nothing on a second run", async () => {
+    seed({
+      "agent:main:chat:lead": entry({ updatedAt: 1 }),
+      "agent:main:acp:typed": harnessEntry("persistent", { updatedAt: 2 }),
+    });
+    await runLineageBackfill({ storePath: storePath() });
+    resetLineageBackfill();
+
+    const again = await runLineageBackfill({ storePath: storePath() });
+
+    expect(again.projected).toBe(0);
+    expect(kindOf("agent:main:acp:typed")).toBe("chat");
+  });
+});
+
 describe("every namespace of the shared store", () => {
   const OTHER_AGENT = "designer";
   const OTHER_HELPER_KEY = `agent:${OTHER_AGENT}:subagent:a2a-27d393f1-0000-4000-8000-000000000002`;

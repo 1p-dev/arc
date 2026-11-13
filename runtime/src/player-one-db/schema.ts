@@ -297,6 +297,12 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
     // reclassifies it. The derivation is the guard, not the column.
     db.exec("ALTER TABLE session_index ADD COLUMN chatKind TEXT NOT NULL DEFAULT 'chat'");
   }
+  if (!columns.some((column) => column.name === "harnessMode")) {
+    // How a coding-harness chat was started, mirrored from the session row's
+    // `acp.mode`; null on every other chat. A persistent one is a chat the
+    // operator can type into, which the list shows in its default view.
+    db.exec("ALTER TABLE session_index ADD COLUMN harnessMode TEXT");
+  }
   if (!columns.some((column) => column.name === "depth")) {
     // Default 0 so every pre-existing row reads as a lead chat: the sidebar's
     // default view is unchanged until the projection is filled, rather than
@@ -331,6 +337,9 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
       ON session_index(rootKey, leadKey, sessionKey);
     CREATE INDEX IF NOT EXISTS idx_session_index_kind_recency
       ON session_index(chatKind, lastTextAt DESC, sessionKey);
+    -- The harness chats an agent's chats started (chat-catalog/agent-scope.ts).
+    CREATE INDEX IF NOT EXISTS idx_session_index_harness_root
+      ON session_index(rootKey) WHERE harnessMode IS NOT NULL;
   `);
 }
 
@@ -1797,6 +1806,10 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       -- entirely.
       chatKind      TEXT NOT NULL DEFAULT 'chat'
                     CHECK (chatKind IN ('chat', 'helper', 'scheduled', 'flow', 'api')),
+      -- How a coding-harness chat was started ('persistent' or 'oneshot'),
+      -- mirrored from the session row's acp.mode; null on every other chat.
+      -- chatKind reads it (sessions/session-kind.ts).
+      harnessMode   TEXT,
       -- Other sides of a chat other instances are in; the row's room marker
       -- is derived from it (chat-catalog/session-index.ts sessionRoomOf).
       participantCount INTEGER NOT NULL DEFAULT 0 CHECK (participantCount >= 0),

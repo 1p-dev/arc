@@ -8,10 +8,18 @@ import {
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
-import { CHAT_KINDS, type ChatKind, chatKindSqlCase, deriveChatKind } from "../sessions/session-kind.js";
+import {
+  CHAT_KINDS,
+  type ChatKind,
+  chatKindSqlCase,
+  deriveChatKind,
+  type HarnessChatMode,
+  harnessModeOf,
+} from "../sessions/session-kind.js";
 import { type SessionRoom, sessionRoomOf } from "../sessions/session-room.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
+import { agentScopeCondition } from "./agent-scope.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 
 // ---------------------------------------------------------------------------
@@ -541,6 +549,12 @@ export function sessionIndexOnStart(params: {
    * guessing, and the first call that does carry lineage fills them.
    */
   lineage?: { leadKey: string | null; rootKey: string; depth: number };
+  /**
+   * How a coding-harness chat was started, from the same session row the
+   * lineage comes from (`acp.mode`). Absent leaves the column alone; the
+   * chat's kind reads it (sessions/session-kind.ts).
+   */
+  harnessMode?: HarnessChatMode | null;
 }): string | null {
   const db = getDb();
   const ts = now();
@@ -568,8 +582,8 @@ export function sessionIndexOnStart(params: {
   // them. Lineage never changes for a session, so this fills and never clears.
   db.prepare(
     `INSERT INTO session_index
-       (sessionKey, sessionId, agentId, usageSchemaVersion, leadKey, rootKey, depth, chatKind, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (sessionKey, sessionId, agentId, usageSchemaVersion, leadKey, rootKey, depth, chatKind, harnessMode, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId = excluded.sessionId,
        agentId   = excluded.agentId,
@@ -579,7 +593,8 @@ export function sessionIndexOnStart(params: {
        -- Always recomputed, but from the depth the row ends up with: a caller
        -- without lineage knows no depth, and classifying from its 0 turned
        -- every helper back into a chat on its next session_start.
-       chatKind  = ${chatKindSqlCase("excluded.sessionKey", "CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.depth ELSE session_index.depth END")},
+       harnessMode = COALESCE(excluded.harnessMode, session_index.harnessMode),
+       chatKind  = ${chatKindSqlCase("excluded.sessionKey", "CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.depth ELSE session_index.depth END", "COALESCE(excluded.harnessMode, session_index.harnessMode)")},
        lastTurnPromptTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnPromptTokens END,
        contextProjectionSource = CASE WHEN ${resetUsageSegmentSql} THEN NULL ELSE session_index.contextProjectionSource END,
        usageSchemaVersion = CASE WHEN ${resetUsageSegmentSql} THEN excluded.usageSchemaVersion ELSE session_index.usageSchemaVersion END,
@@ -603,7 +618,8 @@ export function sessionIndexOnStart(params: {
       params.lineage?.leadKey ?? null,
       params.lineage?.rootKey ?? null,
       params.lineage?.depth ?? 0,
-      deriveChatKind(params.sessionKey, params.lineage?.depth),
+      deriveChatKind(params.sessionKey, params.lineage?.depth, params.harnessMode),
+      harnessModeOf(params.harnessMode),
       ts,
       ts,
     ),
@@ -1423,7 +1439,8 @@ export function sessionIndexSetLineage(
        leadKey   = excluded.leadKey,
        rootKey   = excluded.rootKey,
        depth     = excluded.depth,
-       chatKind  = excluded.chatKind,
+       -- From the row's own harness mode, which this call does not carry.
+       chatKind  = ${chatKindSqlCase("excluded.sessionKey", "excluded.depth", "session_index.harnessMode")},
        updatedAt = excluded.updatedAt`,
   ).run(
     ...sqlParams(
@@ -1437,6 +1454,28 @@ export function sessionIndexSetLineage(
       ts,
     ),
   );
+}
+
+/**
+ * Record how a coding-harness chat was started, on its catalogue row.
+ *
+ * Called when the session row's ACP meta is written, so a harness chat's kind
+ * is right from its spawn: a persistent one is a chat the operator can type
+ * into and lists as one, a one-shot stays a helper (`deriveChatKind`). Creates
+ * the row when the spawn's own projection has not yet, the way
+ * `sessionIndexSetLineage` does, and leaves the recency alone: this is not
+ * activity. Never cleared: a closed harness chat stays in the list, read-only.
+ */
+export function sessionIndexSetHarnessMode(sessionKey: string, mode: HarnessChatMode): void {
+  const db = getDb();
+  const ts = now();
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, agentId, depth, chatKind, harnessMode, createdAt, updatedAt)
+     VALUES (?, ?, 0, ?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       harnessMode = excluded.harnessMode,
+       chatKind    = ${chatKindSqlCase("excluded.sessionKey", "session_index.depth", "excluded.harnessMode")}`,
+  ).run(...sqlParams(sessionKey, deriveAgentId(sessionKey), deriveChatKind(sessionKey, 0, mode), mode, ts, ts));
 }
 
 /**
@@ -1560,18 +1599,6 @@ function knownChatKinds(kinds: readonly string[] | undefined): string[] {
   return (kinds ?? []).filter((kind) => (CHAT_KINDS as readonly string[]).includes(kind));
 }
 
-/**
- * The agent scope of a listing.
- *
- * A chat is the agent's when its key names the agent. The Helpers view adds the
- * helpers the agent's own chats started: a helper is listed under the agent
- * whose chat led it, as well as under its own. Without that, the chats an
- * external coding harness (`agent:claude:acp:*`, `agent:codex:acp:*`) runs for
- * an agent were listed nowhere the operator could scope to: every one is a
- * helper (the Lead view hides them) and `claude` and `codex` are not agents
- * the sidebar can select, so the Helpers view of the agent that started them
- * never held them (operator, 2026-11-13).
- */
 function appendAgentScopeCondition(
   conditions: string[],
   bindings: unknown[],
@@ -1581,14 +1608,9 @@ function appendAgentScopeCondition(
   if (!agentId) {
     return;
   }
-  const helpersOnly = (kinds ?? []).length > 0 && (kinds ?? []).every((kind) => kind === "helper");
-  if (!helpersOnly) {
-    conditions.push("agentId = ?");
-    bindings.push(agentId);
-    return;
-  }
-  conditions.push("(agentId = ? OR rootKey LIKE ? ESCAPE '\\')");
-  bindings.push(agentId, `${`agent:${agentId}:`.replace(/[\\%_]/g, "\\$&")}%`);
+  const scope = agentScopeCondition({ agentId, kinds });
+  conditions.push(scope.sql);
+  bindings.push(...scope.bindings);
 }
 
 function appendSessionKeyVisibilityCondition(
@@ -2227,7 +2249,7 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
        depth        = CASE WHEN session_index.depth > 0 THEN session_index.depth ELSE excluded.depth END,
        -- From the depth the row keeps, never from the rebuild's guess: a bulk
        -- entry without lineage wrote 'chat' over every helper it touched.
-       chatKind     = ${chatKindSqlCase("excluded.sessionKey", "CASE WHEN session_index.depth > 0 THEN session_index.depth ELSE excluded.depth END")},
+       chatKind     = ${chatKindSqlCase("excluded.sessionKey", "CASE WHEN session_index.depth > 0 THEN session_index.depth ELSE excluded.depth END", "session_index.harnessMode")},
        -- Authority is copied only when a cache row is newly inserted. Existing
        -- rows keep their live mirror until the bounded reconciler reaches them.
        kind         = COALESCE(excluded.kind, session_index.kind),

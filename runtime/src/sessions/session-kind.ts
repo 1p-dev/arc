@@ -3,7 +3,7 @@ import {
   PASSTHROUGH_AGENT_ID,
   PASSTHROUGH_OPERATOR_SCOPE,
 } from "../agents/policy/system-agents.js";
-import { isCronSessionKey, isFlowdownSessionKey, parseAgentSessionKey } from "./session-key-utils.js";
+import { isAcpSessionKey, isCronSessionKey, isFlowdownSessionKey, parseAgentSessionKey } from "./session-key-utils.js";
 
 /**
  * What KIND of thing a chat is, derived from its session key.
@@ -14,7 +14,8 @@ import { isCronSessionKey, isFlowdownSessionKey, parseAgentSessionKey } from "./
  * never "passthrough", never "subagent".
  *
  *   chat       a person's chat
- *   helper     a chat spawned by another chat (depth > 0 among chat-shaped keys)
+ *   helper     a chat spawned by another chat (depth > 0 among chat-shaped keys),
+ *              except a coding-harness chat the operator can type into
  *   scheduled  a run started by a schedule
  *   flow       a run started by a flow
  *   api        a chat made by an external app or client through the API
@@ -53,14 +54,34 @@ export function isTeamExcludedKind(kind: ChatKind): boolean {
 }
 
 /**
- * The kind of a chat, from its key alone.
+ * How a coding-harness chat (an ACP session, key `agent:<harness>:acp:<uuid>`)
+ * was started, as the session row records it (`SessionAcpMeta.mode`).
  *
- * `depth` separates `chat` from `helper` and is the only input that is not the
- * key: lineage lives on the row, not in the key. Omit it and a chat-shaped key
- * reads as `chat`, which is the right answer for a row whose lineage is not
- * known yet.
+ * A `persistent` one is a conversation the operator can type into, so it is a
+ * chat in the list whatever started it. A `oneshot` one runs one task for its
+ * starter and takes no typing: it stays a helper (operator, 2026-11-13).
  */
-export function deriveChatKind(sessionKey: string | undefined | null, depth?: number): ChatKind {
+export type HarnessChatMode = "persistent" | "oneshot";
+
+/** A row's `acp.mode` as the catalogue stores it: the two modes, else null. */
+export function harnessModeOf(value: unknown): HarnessChatMode | null {
+  return value === "persistent" || value === "oneshot" ? value : null;
+}
+
+/**
+ * The kind of a chat, from its key, its depth and, for a harness chat, its mode.
+ *
+ * `depth` separates `chat` from `helper`: lineage lives on the row, not in the
+ * key. Omit it and a chat-shaped key reads as `chat`, which is the right answer
+ * for a row whose lineage is not known yet. `harnessMode` is read only for an
+ * ACP key; the lineage stays as it is (a harness chat is still in its starter's
+ * team), only its kind changes.
+ */
+export function deriveChatKind(
+  sessionKey: string | undefined | null,
+  depth?: number,
+  harnessMode?: string | null,
+): ChatKind {
   const raw = (sessionKey ?? "").trim();
   if (!raw) {
     return "chat";
@@ -77,6 +98,9 @@ export function deriveChatKind(sessionKey: string | undefined | null, depth?: nu
     // infrastructure and external callers that share the agent are `api`.
     return "api";
   }
+  if (harnessMode === "persistent" && isAcpSessionKey(raw)) {
+    return "chat";
+  }
   return typeof depth === "number" && depth > 0 ? "helper" : "chat";
 }
 
@@ -88,10 +112,10 @@ export function deriveChatKind(sessionKey: string | undefined | null, depth?: nu
  * through both and asserts they match, so a change to either that forgets the
  * other fails rather than silently misclassifying a tenant's chats.
  *
- * `keyExpr` and `depthExpr` are SQL expressions, not values, so a caller can
- * point this at whatever the statement calls its columns.
+ * `keyExpr`, `depthExpr` and `harnessModeExpr` are SQL expressions, not values,
+ * so a caller can point this at whatever the statement calls its columns.
  */
-export function chatKindSqlCase(keyExpr = "sessionKey", depthExpr = "depth"): string {
+export function chatKindSqlCase(keyExpr = "sessionKey", depthExpr = "depth", harnessModeExpr = "harnessMode"): string {
   const lowered = `lower(trim(${keyExpr}))`;
   // Split `agent:<agentId>:<rest>` the way parseAgentSessionKey does, with
   // string functions rather than a pattern.
@@ -116,10 +140,12 @@ export function chatKindSqlCase(keyExpr = "sessionKey", depthExpr = "depth"): st
   // The operator scope, and a non-empty id after it: the same shape
   // isOperatorPassthroughSessionKey requires.
   const isOperatorPassthrough = `(${rest}) LIKE '${PASSTHROUGH_OPERATOR_SCOPE}:_%'`;
+  const isAcp = `(${lowered} LIKE 'acp:%' OR (${rest}) LIKE 'acp:%')`;
   return `CASE
     WHEN ${isCron} THEN 'scheduled'
     WHEN ${isFlow} THEN 'flow'
     WHEN ${isPassthrough} AND NOT ${isOperatorPassthrough} THEN 'api'
+    WHEN ${isAcp} AND ${harnessModeExpr} = 'persistent' THEN 'chat'
     WHEN COALESCE(${depthExpr}, 0) > 0 THEN 'helper'
     ELSE 'chat'
   END`;

@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import { agentScopeCondition } from "../chat-catalog/agent-scope.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { CHAT_KINDS, type ChatKind } from "../sessions/session-kind.js";
@@ -246,8 +247,13 @@ function commonQueryParts(options: SidebarChatListOptions, includeUnreadFilter: 
   }
 
   if (options.agentId !== undefined) {
-    conditions.push("chat.agentId = ?");
-    values.push(requiredText(options.agentId, "sidebar_agent_id_required"));
+    const scope = agentScopeCondition({
+      agentId: requiredText(options.agentId, "sidebar_agent_id_required"),
+      kinds: cleanTextList(options.kinds),
+      column: "chat.",
+    });
+    conditions.push(scope.sql);
+    values.push(...scope.bindings);
   }
 
   const excludedAgents = cleanTextList(options.excludeAgentIds);

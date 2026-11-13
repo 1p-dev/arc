@@ -15,6 +15,7 @@ import { recordSessionCompactionPolicy } from "./context-usage.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
 import { loadSessionMeta, loadSessionMetaPoint } from "./session-files.js";
 import { indexTranscriptMessage } from "./session-index-message.js";
+import { harnessModeOf } from "./session-kind.js";
 import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
 import { lineageFromEntry } from "./session-lineage.js";
 import { reconcileAuthoritativeSessionTitle, setAuthoritativeSessionTitle } from "./session-title-authority.js";
@@ -116,6 +117,7 @@ export function installSessionIndexHooks(api: PlayerOnePluginApi): void {
         playerOneSessionVersion:
           typeof _event.playerOneSessionVersion === "number" ? _event.playerOneSessionVersion : undefined,
         lineage,
+        harnessMode: harnessModeOf(meta?.acp?.mode),
       });
       const reconciled = await reconcileAuthoritativeSessionTitle(sessionKey, ctx.agentId);
       if (titleCandidate && !reconciled.current?.title) {
