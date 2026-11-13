@@ -6,33 +6,40 @@
 import { PROGRESS_INTERRUPTED_ID, PROGRESS_WRITING_ID, type ProgressEntry } from "./progress-entries";
 
 /**
- * How long a step stays before the next may replace it: long enough to read.
- * A short label holds 500 ms, a long one 1.05 s, and the lengths between
- * scale linearly (700 ms and 1.5 s by the ruling of 2026-09-04, cut by
- * thirty per cent on 2026-09-06). Every kind of step, "Thinking" included.
+ * The line's timing rules, all here. A real step (a command, a tool, a file
+ * being read, a note) is what the operator came to see, and commands come and
+ * go in a blink, so each one hangs on the line long enough to read before
+ * anything replaces it: 2.5 s for a short label, 3 s for a long one, scaling
+ * between (operator, 2026-11-13: the line said "Thinking" almost all the time
+ * because real steps held half a second, 2026-09-04). The line therefore falls
+ * back to "Thinking" only after a step has had its hold with nothing newer.
  */
-export const PROGRESS_HOLD_SHORT_MS = 500;
-export const PROGRESS_HOLD_LONG_MS = 1050;
-/** No hold, halved or not, is shorter than this (operator, 2026-09-06: 250 ms "is way too fast"). */
-export const PROGRESS_HOLD_MIN_MS = 300;
+export const PROGRESS_HOLD_SHORT_MS = 2500;
+export const PROGRESS_HOLD_LONG_MS = 3000;
 /** A label this short or shorter holds the short time. */
 export const PROGRESS_SHORT_LABEL_CHARS = 20;
 /** A label this long or longer holds the long time. */
 export const PROGRESS_LONG_LABEL_CHARS = 60;
 /**
- * A backlog: this many steps or more waiting behind the one on show. Every
- * hold is then halved until the queue has drained, so a burst of steps
- * catches up instead of trailing the run (operator ruling, 2026-09-05).
+ * The filler tails ("Thinking", "Writing") say nothing a step has not, so
+ * they never block a step: half a second to read, then the next step goes.
  */
-export const PROGRESS_BACKLOG_STEPS = 2;
-export const PROGRESS_BACKLOG_HOLD_FACTOR = 0.5;
+export const PROGRESS_FILLER_HOLD_MS = 500;
+/**
+ * Queues shorten the hold so the line keeps up with the newest work: with
+ * `n` steps waiting, a step holds its full time divided by `n + 1` (one
+ * waiting halves it, three quarter it), and never less than this floor, so
+ * even a fast burst stays readable.
+ */
+export const PROGRESS_HOLD_MIN_MS = 500;
 /**
  * The most steps the line will ever have waiting. A deeper queue loses its
  * oldest steps at once: they are never shown on the line (the log still has
- * them), so the animation jumps ahead to the last two (operator ruling,
- * 2026-09-05: "halve the holds at 2, start dropping at 3 or more").
+ * them), so the line jumps to the newest work and never trails far behind.
+ * At this length the divided hold has already reached its floor, so skipping
+ * only starts when shortening alone cannot catch up.
  */
-export const PROGRESS_QUEUE_LIMIT = 2;
+export const PROGRESS_QUEUE_LIMIT = 4;
 /**
  * How long a finished answer must have sat under a run that goes on before
  * the line comes back saying "In progress": the durable row of a reply's
@@ -106,14 +113,15 @@ export function countQueued(
 }
 
 /**
- * How long the entry on show must stay before the next may replace it; half
- * as long while a backlog of PROGRESS_BACKLOG_STEPS or more waits behind it.
+ * How long the entry on show must stay before the next may replace it: a
+ * filler tail the short filler time; a real step its full time, divided by
+ * one more than the steps waiting behind it, down to the floor.
  */
 export function progressHoldFor(entry: ProgressEntry | null, queued = 0): number {
   if (!entry) return 0;
+  if (entry.transient) return PROGRESS_FILLER_HOLD_MS;
   const hold = progressHoldForLabel(entry.label);
-  const shortened = queued >= PROGRESS_BACKLOG_STEPS ? Math.round(hold * PROGRESS_BACKLOG_HOLD_FACTOR) : hold;
-  return Math.max(PROGRESS_HOLD_MIN_MS, shortened);
+  return Math.max(PROGRESS_HOLD_MIN_MS, Math.round(hold / (1 + Math.max(0, queued))));
 }
 
 function progressHoldForLabel(label: string): number {
