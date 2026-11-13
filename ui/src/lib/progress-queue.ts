@@ -21,24 +21,31 @@ export const PROGRESS_SHORT_LABEL_CHARS = 20;
 /** A label this long or longer holds the long time. */
 export const PROGRESS_LONG_LABEL_CHARS = 60;
 /**
- * The filler tails ("Thinking", "Writing") say nothing a step has not, so
- * they never block a step: half a second to read, then the next step goes.
+ * Fast: half a second, to read and no more. It is the hold of a filler step
+ * (the "Thinking" and "Writing" tails and the model's own thoughts, which say
+ * nothing a command has not), so a filler never blocks real work. It is also
+ * the hold of every step in a long queue, so a burst of work goes by quickly
+ * and the app looks fast (operator, 2026-11-13).
  */
-export const PROGRESS_FILLER_HOLD_MS = 500;
+export const PROGRESS_FAST_HOLD_MS = 500;
 /**
- * A queue shortens the hold so the line keeps up with the newest work. One
- * step waiting is just the next in line and the hold stays whole; with `n`
- * waiting (two or more) a step holds its full time divided by `n`, and never
- * less than this floor, so even a fast burst stays readable.
+ * A long queue: this many real steps waiting behind the one on show. Only
+ * real steps count; fillers waiting never make a queue long, and when it is
+ * long they are the first to go (skipped, before any real step is).
  */
-export const PROGRESS_HOLD_MIN_MS = 500;
+export const PROGRESS_LONG_QUEUE_STEPS = 3;
 /**
- * The most steps the line will ever have waiting. A deeper queue loses its
- * oldest steps at once: they are never shown on the line (the log still has
- * them), so the line jumps to the newest work and never trails far behind.
- * Shortening alone is not enough by then, so skipping takes over.
+ * The most real steps the line will ever have waiting. Past this the oldest
+ * real steps are dropped too (the log still has them), so the line jumps to
+ * the newest work and never trails far behind.
  */
 export const PROGRESS_QUEUE_LIMIT = 4;
+/**
+ * A real step that has waited this long since it arrived is shown next,
+ * ahead of the others, so no step sits unseen while the queue churns. It
+ * never applies to fillers, which only ever wait their turn.
+ */
+export const PROGRESS_STALE_STEP_MS = 5000;
 /**
  * How long a finished answer must have sat under a run that goes on before
  * the line comes back saying "In progress": the durable row of a reply's
@@ -63,6 +70,9 @@ export function pickNextEntry(
   entries: readonly ProgressEntry[],
   shown: ReadonlySet<string>,
   currentId: string | null,
+  /** When each entry first reached the line, and what time it is: a real step
+   *  older than PROGRESS_STALE_STEP_MS goes first. */
+  arrivals?: { at: ReadonlyMap<string, number>; now: number },
 ): ProgressEntry | null {
   if (entries.length === 0) return null;
   const newest = entries[entries.length - 1];
@@ -74,17 +84,32 @@ export function pickNextEntry(
   const pending = entries.filter((entry) =>
     entry.transient ? entry === newest && entry.id !== currentId : !shown.has(entry.id),
   );
-  if (pending.length > 0) return pending[0];
+  if (pending.length > 0) {
+    const stale = arrivals
+      ? pending.find(
+          (entry) =>
+            !isFiller(entry) && arrivals.now - (arrivals.at.get(entry.id) ?? arrivals.now) > PROGRESS_STALE_STEP_MS,
+        )
+      : undefined;
+    return stale ?? pending[0];
+  }
   // Nothing new. The step on show may be missing from this reading (the
   // overlay is rebuilt across a tools-load continuation and its tools come
   // back a moment later as durable rows); keep it on show rather than jump.
   return entries.find((entry) => entry.id === currentId) ?? null;
 }
 
+/** A step that says nothing a command has not: the tails and the model's thoughts. */
+export function isFiller(entry: ProgressEntry): boolean {
+  return Boolean(entry.transient) || entry.kind === "thinking";
+}
+
 /**
- * The queued steps to skip: the oldest, as many as put the queue over its
- * limit. Nothing when the queue is within it, so a late arrival that lands
- * before the step on show (a thought with its durable row) still gets its turn.
+ * The queued steps to skip. Nothing while the queue is short (a late arrival
+ * that lands before the step on show, a thought with its durable row, still
+ * gets its turn). Once real steps queue up to PROGRESS_LONG_QUEUE_STEPS, the
+ * waiting fillers go first, and then, only if the real steps are still over
+ * PROGRESS_QUEUE_LIMIT, the oldest of those.
  */
 export function backlogToSkip(
   entries: readonly ProgressEntry[],
@@ -94,11 +119,13 @@ export function backlogToSkip(
   const pending = entries.filter(
     (entry) => !entry.transient && entry.id !== currentId && !shown.has(entry.id),
   );
-  const excess = pending.length - PROGRESS_QUEUE_LIMIT;
-  return excess > 0 ? pending.slice(0, excess) : [];
+  const real = pending.filter((entry) => !isFiller(entry));
+  if (real.length < PROGRESS_LONG_QUEUE_STEPS) return [];
+  const excess = real.length - PROGRESS_QUEUE_LIMIT;
+  return [...pending.filter(isFiller), ...(excess > 0 ? real.slice(0, excess) : [])];
 }
 
-/** How many steps wait behind the one on show: unshown, and not transient. */
+/** How many real steps wait behind the one on show (fillers never count). */
 export function countQueued(
   entries: readonly ProgressEntry[],
   shown: ReadonlySet<string>,
@@ -106,21 +133,20 @@ export function countQueued(
 ): number {
   let queued = 0;
   for (const entry of entries) {
-    if (!entry.transient && entry.id !== currentId && !shown.has(entry.id)) queued += 1;
+    if (!isFiller(entry) && entry.id !== currentId && !shown.has(entry.id)) queued += 1;
   }
   return queued;
 }
 
 /**
  * How long the entry on show must stay before the next may replace it: a
- * filler tail the short filler time; a real step its full time, divided by
- * the steps waiting behind it (once there are two), down to the floor.
+ * filler, or any step in a long queue, the fast hold; otherwise a real
+ * step its full time.
  */
 export function progressHoldFor(entry: ProgressEntry | null, queued = 0): number {
   if (!entry) return 0;
-  if (entry.transient) return PROGRESS_FILLER_HOLD_MS;
-  const hold = progressHoldForLabel(entry.label);
-  return Math.max(PROGRESS_HOLD_MIN_MS, Math.round(hold / Math.max(1, queued)));
+  if (isFiller(entry) || queued >= PROGRESS_LONG_QUEUE_STEPS) return PROGRESS_FAST_HOLD_MS;
+  return progressHoldForLabel(entry.label);
 }
 
 function progressHoldForLabel(label: string): number {

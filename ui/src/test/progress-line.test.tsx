@@ -14,12 +14,13 @@ import {
   type ProgressStage,
 } from "@/lib/progress-line-motion";
 import {
-  PROGRESS_FILLER_HOLD_MS,
+  PROGRESS_FAST_HOLD_MS,
   PROGRESS_HOLD_LONG_MS,
-  PROGRESS_HOLD_MIN_MS,
   PROGRESS_HOLD_SHORT_MS,
-  PROGRESS_QUEUE_LIMIT,
+  PROGRESS_LONG_QUEUE_STEPS,
+  PROGRESS_STALE_STEP_MS,
   backlogToSkip,
+  countQueued,
   pickNextEntry,
   progressHoldFor,
 } from "@/lib/progress-queue";
@@ -95,7 +96,7 @@ describe("progressHoldFor", () => {
     expect(PROGRESS_HOLD_SHORT_MS).toBe(2500);
     expect(PROGRESS_HOLD_LONG_MS).toBe(3000);
     expect(progressHoldFor(tool("a", "Reading file · a.md"))).toBe(PROGRESS_HOLD_SHORT_MS);
-    expect(progressHoldFor(thinking)).toBe(PROGRESS_FILLER_HOLD_MS);
+    expect(progressHoldFor(thinking)).toBe(PROGRESS_FAST_HOLD_MS);
     expect(progressHoldFor(note("n", "Comparing every flight and hotel for the whole of October, then pricing them"))).toBe(
       PROGRESS_HOLD_LONG_MS,
     );
@@ -611,7 +612,14 @@ describe("a gateway interruption on the line", () => {
   });
 });
 
-describe("a backlog of steps", () => {
+const reasoning = (id: string, label = "Planning the search"): ProgressEntry => ({
+  id,
+  kind: "thinking",
+  label,
+  status: "done",
+});
+
+describe("a long queue", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -619,45 +627,30 @@ describe("a backlog of steps", () => {
     vi.useRealTimers();
   });
 
-  it("divides the hold by the steps waiting, down to the floor", () => {
+  it("holds a step whole until three real steps wait, then every step holds 500 ms", () => {
     const entry = note("n", "Comparing every flight and hotel for the whole of October, then pricing them");
     expect(progressHoldFor(entry, 0)).toBe(PROGRESS_HOLD_LONG_MS);
-    // One waiting is just the next in line: the hold stays whole.
-    expect(progressHoldFor(entry, 1)).toBe(PROGRESS_HOLD_LONG_MS);
-    expect(progressHoldFor(entry, 2)).toBe(PROGRESS_HOLD_LONG_MS / 2);
-    expect(progressHoldFor(entry, 3)).toBe(PROGRESS_HOLD_LONG_MS / 3);
-    // Never below the floor, however long the queue.
-    expect(progressHoldFor(tool("a", "A"), 50)).toBe(PROGRESS_HOLD_MIN_MS);
-    expect(progressHoldFor(tool("a", "A"), PROGRESS_QUEUE_LIMIT)).toBe(PROGRESS_HOLD_SHORT_MS / PROGRESS_QUEUE_LIMIT);
+    expect(progressHoldFor(entry, PROGRESS_LONG_QUEUE_STEPS - 1)).toBe(PROGRESS_HOLD_LONG_MS);
+    expect(progressHoldFor(entry, PROGRESS_LONG_QUEUE_STEPS)).toBe(PROGRESS_FAST_HOLD_MS);
+    expect(progressHoldFor(tool("a", "A"), 50)).toBe(PROGRESS_FAST_HOLD_MS);
+    expect(PROGRESS_FAST_HOLD_MS).toBe(500);
   });
 
-  it("cuts a rest short when a queue forms behind the words on show", async () => {
+  it("counts only real steps: waiting Thinking steps never make a queue long", () => {
+    const seen = new Set(["a"]);
+    const entries = [tool("a", "A", "done"), reasoning("t1"), reasoning("t2"), tool("b", "B"), thinking];
+    expect(countQueued(entries, seen, "a")).toBe(1);
+    expect(backlogToSkip(entries, seen, "a")).toEqual([]);
+  });
+
+  it("goes by at 500 ms a step", async () => {
     const { stage, log, land } = recordingStage();
     const controller = new ProgressLineController(stage);
     controller.offer([tool("a", "Reading file · a.md")]);
     await land();
-    // Two steps queue behind the one on show: the hold is half of 2.5 s.
-    const half = PROGRESS_HOLD_SHORT_MS / 2;
-    controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B"), tool("c", "C")]);
+    controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B"), tool("c", "C"), tool("d", "D")]);
     act(() => {
-      vi.advanceTimersByTime(half - 1);
-    });
-    expect(log.slice(3)).toEqual([]);
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(log.slice(3)).toEqual(["exit"]);
-  });
-
-  it("holds the whole time again once the queue is down to one", async () => {
-    const { stage, log, land } = recordingStage();
-    const controller = new ProgressLineController(stage);
-    controller.offer([tool("a", "Reading file · a.md")]);
-    await land();
-    controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B")]);
-    // One waiting: the hold is whole.
-    act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS - 1);
+      vi.advanceTimersByTime(PROGRESS_FAST_HOLD_MS - 1);
     });
     expect(log.slice(3)).toEqual([]);
     act(() => {
@@ -666,8 +659,8 @@ describe("a backlog of steps", () => {
     expect(log.slice(3)).toEqual(["exit"]);
     await land();
     await land();
-    // B is on show with one behind it: the full hold.
-    controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B", "done"), tool("c", "C")]);
+    // B is on show with two behind it: short of a long queue, so a whole hold.
+    expect(controller.shown?.id).toBe("b");
     act(() => {
       vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS - 1);
     });
@@ -687,20 +680,19 @@ describe("skipping a deep backlog", () => {
     vi.useRealTimers();
   });
 
-  it("drops the oldest queued steps beyond the limit, and never more than that", () => {
-    const seen = (...ids: string[]) => new Set(ids);
-    const burst = [
-      tool("a", "A", "done"),
-      ...["b", "c", "d", "e", "f", "g", "h"].map((id) => tool(id, id.toUpperCase())),
-    ];
-    // Seven wait behind A: all but the last four go.
-    expect(backlogToSkip(burst, seen("a"), "a").map((entry) => entry.id)).toEqual(["b", "c", "d"]);
-    // Five wait: the oldest goes, four stay.
-    expect(backlogToSkip(burst.slice(0, 6), seen("a"), "a").map((entry) => entry.id)).toEqual(["b"]);
-    // Four wait: within the limit, nothing is skipped (the holds shorten instead).
-    expect(backlogToSkip(burst.slice(0, 5), seen("a"), "a")).toEqual([]);
+  it("skips the waiting Thinking steps first, then the oldest real steps beyond the limit", () => {
+    const seen = new Set(["a"]);
+    const real = ["b", "c", "d", "e", "f", "g", "h"].map((id) => tool(id, id.toUpperCase()));
+    const burst = [tool("a", "A", "done"), reasoning("t1"), ...real.slice(0, 3), reasoning("t2"), ...real.slice(3)];
+    // Seven real steps wait: both thoughts go, and the three oldest real steps with them.
+    expect(backlogToSkip(burst, seen, "a").map((entry) => entry.id)).toEqual(["t1", "t2", "b", "c", "d"]);
+    // Three real steps wait (a long queue, within the limit): only the thoughts go.
+    const three = [tool("a", "A", "done"), reasoning("t1"), ...real.slice(0, 3), reasoning("t2")];
+    expect(backlogToSkip(three, seen, "a").map((entry) => entry.id)).toEqual(["t1", "t2"]);
+    // Two real steps wait: not long, nothing is skipped.
+    expect(backlogToSkip([tool("a", "A", "done"), reasoning("t1"), ...real.slice(0, 2)], seen, "a")).toEqual([]);
     // A transient tail is never queued, so it never counts.
-    expect(backlogToSkip([...burst.slice(0, 5), thinking], seen("a"), "a")).toEqual([]);
+    expect(backlogToSkip([...three, thinking], seen, "a").map((entry) => entry.id)).toEqual(["t1", "t2"]);
   });
 
   it("shows the newest steps of a burst and lets the skipped ones go for good", async () => {
@@ -709,8 +701,8 @@ describe("skipping a deep backlog", () => {
     controller.offer([tool("a", "A")]);
     await land();
     const ids = ["b", "c", "d", "e", "f", "g", "h"];
-    controller.offer([tool("a", "A", "done"), ...ids.map((id) => tool(id, id.toUpperCase()))]);
-    // B, C and D are skipped at once; four remain, so A leaves after a quarter of its hold.
+    controller.offer([tool("a", "A", "done"), reasoning("t1"), ...ids.map((id) => tool(id, id.toUpperCase()))]);
+    // The thought and B, C, D are skipped at once; four real steps remain.
     const shownOrder: string[] = [];
     for (let i = 0; i < 6; i += 1) {
       act(() => {
@@ -722,6 +714,64 @@ describe("skipping a deep backlog", () => {
       if (id && shownOrder.at(-1) !== id) shownOrder.push(id);
     }
     expect(shownOrder).toEqual(["e", "f", "g", "h"]);
+  });
+});
+
+describe("a step that has waited too long", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is shown next, ahead of the others, once it is over 5 s old", () => {
+    const seen = new Set(["a"]);
+    const entries = [tool("a", "A", "done"), reasoning("t1"), tool("b", "B"), tool("c", "C")];
+    const at = (b: number, c: number) =>
+      new Map([
+        ["t1", 0],
+        ["b", b],
+        ["c", c],
+      ]);
+    // Nothing is stale yet: the first waiting entry goes first.
+    expect(pickNextEntry(entries, seen, "a", { at: at(0, 0), now: PROGRESS_STALE_STEP_MS })?.id).toBe("t1");
+    // C is over 5 s old and B is not: C jumps B, and the thought too.
+    expect(pickNextEntry(entries, seen, "a", { at: at(5000, 0), now: 5001 })?.id).toBe("c");
+    // Exactly 5 s is not yet over 5 s.
+    expect(pickNextEntry(entries, seen, "a", { at: at(5000, 0), now: 5000 })?.id).toBe("t1");
+  });
+
+  it("never lifts a Thinking step, however old", () => {
+    const seen = new Set(["a"]);
+    const entries = [tool("a", "A", "done"), tool("b", "B"), reasoning("t1")];
+    const at = new Map([
+      ["b", 4000],
+      ["t1", 0],
+    ]);
+    expect(pickNextEntry(entries, seen, "a", { at, now: 9000 })?.id).toBe("b");
+    // The only waiting step is a thought: it waits its turn like any other.
+    const lone = [tool("a", "A", "done"), reasoning("t1"), tool("b", "B")];
+    expect(pickNextEntry(lone, seen, "a", { at: new Map([["t1", 0], ["b", 8000]]), now: 9000 })?.id).toBe("t1");
+  });
+
+  it("jumps the queue on the line: an old step goes first once the hold ends", async () => {
+    const { stage, land } = recordingStage();
+    const controller = new ProgressLineController(stage);
+    controller.offer([note("n0", "Comparing every flight and hotel for the whole of October, then pricing them")]);
+    await land();
+    controller.offer([
+      note("n0", "Comparing every flight and hotel for the whole of October, then pricing them"),
+      reasoning("t1"),
+      tool("b", "B"),
+    ]);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_STALE_STEP_MS + 1);
+    });
+    await land();
+    await land();
+    // The thought came first in order, but B had waited over 5 s: B is shown.
+    expect(controller.shown?.id).toBe("b");
   });
 });
 
@@ -810,7 +860,7 @@ describe("a step stays on the line before Thinking", () => {
     expect(controller.shown?.label).toBe("Thinking");
     controller.offer([tool("a", "A", "done"), tool("b", "B"), thinking]);
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_FILLER_HOLD_MS);
+      vi.advanceTimersByTime(PROGRESS_FAST_HOLD_MS);
     });
     await land();
     await land();
