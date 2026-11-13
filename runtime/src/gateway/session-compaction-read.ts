@@ -124,11 +124,14 @@ export function readSessionCompactionSettings(params: {
   // Idle compacts on the route of the last reply, where its cache is.
   const lastTurn = readStoredSessionLastTurn(entry);
   const lastRequest = lastTurn.ok ? lastTurn.request : undefined;
+  const lastRequestApi = lastRequest
+    ? (lastRequest.api ?? resolveModelApi(cfg, lastRequest.provider, lastRequest.model))
+    : undefined;
   const idleRoute: CompactionIdleRead["route"] = lastRequest
     ? {
         provider: lastRequest.provider,
         model: lastRequest.model,
-        ...(lastRequest.api ? { api: lastRequest.api } : {}),
+        ...(lastRequestApi ? { api: lastRequestApi } : {}),
         source: "last_request",
       }
     : current

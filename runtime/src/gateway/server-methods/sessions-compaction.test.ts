@@ -164,6 +164,19 @@ describe("sessions.compaction.get", () => {
     expect(long.idle).toMatchObject({ applies: true, cacheLifetime: HOUR_MS });
   });
 
+  it("takes the model's API when the stored last request names none", () => {
+    const lastTurn = ENTRY.lastTurn!;
+    sessionWith(configWith(), {
+      ...ENTRY,
+      lastTurn: { ...lastTurn, request: { ...lastTurn.request, api: undefined } },
+    });
+    const answer = call({ key: SESSION_KEY }).mock.calls[0]?.[1];
+    expect(answer.idle).toMatchObject({
+      route: { provider: "anthropic", model: "claude-test", api: "anthropic-messages", source: "last_request" },
+      cacheLifetime: 5 * 60_000,
+    });
+  });
+
   it("falls back to the current model's route when the row holds no last request", () => {
     sessionWith(configWith(), { ...ENTRY, lastTurn: undefined });
     const answer = call({ key: SESSION_KEY }).mock.calls[0]?.[1];
