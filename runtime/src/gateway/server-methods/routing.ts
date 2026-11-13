@@ -18,6 +18,7 @@ import {
   writeRoutingTable,
 } from "../../agents/routing/store.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
+import { describeTraceReason } from "../../canon/displacement.js";
 import { loadConfig } from "../../config/config.js";
 import { ModelRoutingSchema, SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
 import {
@@ -273,7 +274,15 @@ export const routingHandlers: GatewayRequestHandlers = {
           },
         ];
       });
-      respond(true, { route, effort }, undefined);
+      // What was passed over and why, in words: a row the router left out of
+      // the chain (ignored, not connected, kept out of automatic use...), so a
+      // simulation says what a call would skip, not only what it would use.
+      const passedOver = (route.dropped ?? []).map((row) => ({
+        ref: row.ref,
+        reason: row.reason,
+        why: describeTraceReason(row.reason),
+      }));
+      respond(true, { route, effort, passedOver }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

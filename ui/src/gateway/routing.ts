@@ -72,7 +72,8 @@ export type RouteDroppedModel = {
     | "flagged_unavailable"
     | "operator_ignored"
     | "provider_not_connected"
-    | "provider_disabled";
+    | "provider_disabled"
+    | "account_not_routable";
 };
 
 export type ResolvedRoute = {

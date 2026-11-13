@@ -208,6 +208,8 @@ import {
   ProvidersSetAccountDisabledParamsSchema,
   type ProvidersClearAccountDisabledParams,
   ProvidersClearAccountDisabledParamsSchema,
+  type ProvidersSetAccountPlaceParams,
+  ProvidersSetAccountPlaceParamsSchema,
   type ProvidersTestParams,
   ProvidersTestParamsSchema,
   type ProvidersDiscoverParams,
@@ -516,6 +518,9 @@ export const validateProvidersSetAccountDisabledParams = compileLazily<Providers
 );
 export const validateProvidersClearAccountDisabledParams = compileLazily<ProvidersClearAccountDisabledParams>(
   ProvidersClearAccountDisabledParamsSchema,
+);
+export const validateProvidersSetAccountPlaceParams = compileLazily<ProvidersSetAccountPlaceParams>(
+  ProvidersSetAccountPlaceParamsSchema,
 );
 export const validateProvidersTestParams = compileLazily<ProvidersTestParams>(ProvidersTestParamsSchema);
 export const validateProvidersDiscoverParams = compileLazily<ProvidersDiscoverParams>(ProvidersDiscoverParamsSchema);

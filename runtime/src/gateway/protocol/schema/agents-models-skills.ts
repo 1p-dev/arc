@@ -445,6 +445,19 @@ export const ProvidersClearAccountDisabledParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * Where the operator places one account: `routable` is picked by Player One by
+ * itself and used as failover, `not_routable` only when chosen on purpose, and
+ * null takes the account back to the default (canon/account-routability.ts).
+ */
+export const ProvidersSetAccountPlaceParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    place: Type.Union([Type.Literal("routable"), Type.Literal("not_routable"), Type.Null()]),
+  },
+  { additionalProperties: false },
+);
+
 export const ProvidersTestParamsSchema = Type.Object(
   {
     /** Probe a stored provider by id, or pass an unsaved `provider` to test. */

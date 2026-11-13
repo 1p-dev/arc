@@ -65,6 +65,7 @@ import {
   toFallbackTraceSteps,
 } from "./model-fallback-failure.js";
 import { logModelFallbackDecision } from "./model-fallback-observation.js";
+import { passOverNotRoutableFallbacks, resolveKeysThatCouldServe } from "./model-fallback-routable.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import {
   buildConfiguredAllowlistKeys,
@@ -1185,16 +1186,28 @@ export async function runWithModelFallback<T>(params: {
   priorTrace?: ReadonlyArray<TraceStep>;
   /** Include the attempted model change in the fallback candidate's run options. */
   includeFallbackTransition?: boolean;
+  /**
+   * The account the user named for this chat (`/model provider/model@profile`),
+   * a choice on purpose: it serves even when it is not routable.
+   */
+  namedProfileId?: string;
   run: ModelFallbackRunFn<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
-  const candidates = resolveFallbackCandidates({
-    cfg: params.cfg,
-    provider: params.provider,
-    model: params.model,
-    fallbacksOverride: params.fallbacksOverride,
-  });
   const authStore = params.cfg ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }) : null;
+  // A failover target is an automatic choice: a candidate after the requested
+  // model whose provider has no account Player One may pick by itself leaves
+  // the walk, and the trace says so. The requested model is a choice on purpose.
+  const { candidates, passedOver: notRoutablePassedOver } = passOverNotRoutableFallbacks({
+    candidates: resolveFallbackCandidates({
+      cfg: params.cfg,
+      provider: params.provider,
+      model: params.model,
+      fallbacksOverride: params.fallbacksOverride,
+    }),
+    store: authStore,
+  });
+  const priorTrace: ReadonlyArray<TraceStep> = [...(params.priorTrace ?? []), ...notRoutablePassedOver];
   const attempts: FallbackAttempt[] = [];
   let lastError: unknown;
   let fallbackTransitionAttempt = 0;
@@ -1412,6 +1425,8 @@ export async function runWithModelFallback<T>(params: {
         cfg: params.cfg,
         store: authStore,
         provider: candidate.provider,
+        routableFor: "chat",
+        ...(params.namedProfileId ? { named: [params.namedProfileId] } : {}),
       });
       for (const id of profileIds) {
         consideredProfileIds.add(id);
@@ -1619,7 +1634,7 @@ export async function runWithModelFallback<T>(params: {
       // The explainer rides the hop: the walk so far -- candidates deferred
       // on context fit (never dispatched) and attempts, in candidate order --
       // plus this candidate as the one serving, and the composed why.
-      const trace = toFallbackTraceSteps(attempts, candidate, [...(params.priorTrace ?? []), ...deferredTraceRows()]);
+      const trace = toFallbackTraceSteps(attempts, candidate, [...priorTrace, ...deferredTraceRows()]);
       const chosenRef = `${params.provider}/${params.model}`;
       const now = Date.now();
       // Back on the model that switched away: the hop is FROM the switch's
@@ -1940,7 +1955,8 @@ export async function runWithModelFallback<T>(params: {
     attempts,
     fallbackConfigured: hasFallbackCandidates,
     requestedRef: `${params.provider}/${params.model}`,
-    priorTrace: [...(params.priorTrace ?? []), ...deferredTraceRows()],
+    priorTrace: [...priorTrace, ...deferredTraceRows()],
+    keysThatCouldServe: resolveKeysThatCouldServe({ store: authStore, attempts }),
     availableProviderIds: resolveAvailableProvidersOutsideChain({
       authStore,
       candidates,

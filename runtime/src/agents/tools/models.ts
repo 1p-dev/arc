@@ -146,6 +146,10 @@ interface CatalogModel {
     source?: "operator" | "automatic";
     until?: number;
   };
+  /** Every account of this model's provider is kept out of automatic use
+   *  (routable model lists plan): the model is still selectable and serves
+   *  when chosen on purpose, and Player One never picks it by itself. */
+  notRoutable?: { level: "account"; reason: string };
 }
 
 interface SessionsPatchPayload {
@@ -311,6 +315,9 @@ function compactModelRow(m: CatalogModel, pid: string, routingReason?: RoutingUn
   if (offFlag) {
     flags.push(offFlag);
   }
+  if (m.notRoutable) {
+    flags.push("not-routable");
+  }
 
   const name = m.name ?? m.id;
   const parts = [name && name !== m.id ? `${m.id} (${name})` : m.id];
@@ -342,6 +349,9 @@ const COMPACT_LEGEND =
   "off:provider=the operator switched this PROVIDER off (no model of it can be picked, pinned or " +
   "routed -- you cannot change that; point at Settings → Providers) · off:account=every account " +
   "of the provider is off · off:model=model unavailable · cooled=temporarily cooling. " +
+  "not-routable=every account of the provider is kept out of automatic use (an API key beside a subscription, " +
+  "or an account the operator placed there): the model is still selectable and serves when chosen on purpose, and " +
+  "routing never picks it or fails over to it by itself (providers action=set_place changes that). " +
   "format:'full' adds capability grades, both groups of grades as fields (with the evidence for each global " +
   "grade and the speed's basis), accepted effort levels, taglines and input modes. " +
   ACCOUNT_LEGEND;
@@ -381,6 +391,8 @@ function fullModelEntry(m: CatalogModel, pid: string, routingReason?: RoutingUna
     // Why this entry cannot be picked right now, at the level the reason
     // lives (#488); absent means available.
     ...(m.availability && m.availability.state !== "available" ? { availability: m.availability } : {}),
+    // Kept out of automatic use, with the reason at its level; still selectable.
+    ...(m.notRoutable ? { notRoutable: m.notRoutable } : {}),
   };
 }
 

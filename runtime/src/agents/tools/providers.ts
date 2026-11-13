@@ -261,13 +261,23 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
     name: "providers",
     label: "Connect AI providers (discover models + link a Vault key)",
     description:
-      "Connect an AI provider by a native credentialRef: any active, permanent API-key item in the Vault, whether captured with a secret field or already there (oc_vault search returns its `ref`); linking reads no value. An existing key goes only to its provider's own endpoints; a custom endpoint takes a key captured for it. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. DECISION MODELS: a decisions server for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default, the rest its fallbacks in order); `judgementApi` names the wire it speaks (OpenAI's Decisions API, POST {base}/decisions, unless given), and `rank` where it stands among the built-in fallback decision models (left out: ahead of them all). The decide tool then uses it, after any built-in decision model provider's leading model. It never takes chat. action=connect: link a Vault key by its ref. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
+      "Connect an AI provider by a native credentialRef: any active, permanent API-key item in the Vault, whether captured with a secret field or already there (oc_vault search returns its `ref`); linking reads no value. An existing key goes only to its provider's own endpoints; a custom endpoint takes a key captured for it. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. DECISION MODELS: a decisions server for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default, the rest its fallbacks in order); `judgementApi` names the wire it speaks (OpenAI's Decisions API, POST {base}/decisions, unless given), and `rank` where it stands among the built-in fallback decision models (left out: ahead of them all). The decide tool then uses it, after any built-in decision model provider's leading model. It never takes chat. action=connect: link a Vault key by its ref. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=set_place puts one account (profileId) in the routable list (Player One picks it by itself and fails over to it, in the account order), the not-routable list (never picked or failed over to; still used when chosen on purpose: a /model pin, an account named in a chat) or back to the default (place='default'). An API key beside a subscription that serves the same kind starts not routable, so a subscription at its limit ends the turn with a card and never spends the key; an instance with only API keys is unchanged. Each `list` account row says `routable` and, when it is not, `notRoutableReason`; `place` is what the operator set, when they set one. Making a key routable spends per token whenever a subscription is at its limit: do it only when the operator asked or pressed the notice's button. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["list", "available", "discover", "connect", "set_order", "disconnect", "cooldowns", "clear_cooldown"],
+          enum: [
+            "list",
+            "available",
+            "discover",
+            "connect",
+            "set_order",
+            "set_place",
+            "disconnect",
+            "cooldowns",
+            "clear_cooldown",
+          ],
           description: "What to do. Defaults to 'list'.",
         },
         provider: {
@@ -275,10 +285,16 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
           description:
             "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Links the Vault key to that brand; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead). set_order/disconnect: the id of the provider to act on (any id from action=list, custom ids included). clear_cooldown: the bare provider id, which lifts EVERY account of that provider -- to lift one account, pass profileId instead.",
         },
+        place: {
+          type: "string",
+          enum: ["routable", "not_routable", "default"],
+          description:
+            "set_place: where to put the account (profileId). 'routable': Player One may pick it by itself and fail over to it. 'not_routable': only when chosen on purpose. 'default': take it back to the default (an API key beside a subscription is not routable).",
+        },
         profileId: {
           type: "string",
           description:
-            "clear_cooldown: the exact account to lift, as returned by action=cooldowns (e.g. 'openai-codex:1a2b...'). Clears only that account's cooldown, leaving sibling accounts' backoff intact.",
+            "set_place: the account to place ('<provider>:<label>', from action=list). clear_cooldown: the exact account to lift, as returned by action=cooldowns (e.g. 'openai-codex:1a2b...'). Clears only that account's cooldown, leaving sibling accounts' backoff intact.",
         },
         order: {
           type: "array",
@@ -390,7 +406,7 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
             return ok({
               ...result,
               accounts: result.accounts.map(withAccountKind),
-              note: "`providers` = connected provider rows, each carrying `enabled`. `enabled: false` means the operator switched the WHOLE provider off in Settings -> Providers: nothing routes to it and none of its models can be chosen to run. Its models stay LISTED so the operator can see what is off, so presence in a catalogue or picker is not evidence it is usable -- never report such a provider as live or available. Like an account disable it is deliberate operator intent: not a fault, nothing to repair, and not yours to change -- say it is switched off and point at Settings -> Providers. `accounts` = individual credentials, id '<provider>:<label>', each saying what kind of account it is in `account`: API (an API key, billed per token by the provider), Subscription (a plan or sign-in, not a pay-per-token key) or Included (provided with Player One, at no cost to you). An account the operator has switched OFF carries `disabled` ({until, setAt, note?}); `until: null` means off until they turn it back on, a number means it comes back by itself then. Nothing routes to a disabled account, and that is deliberate operator intent -- not a fault, nothing to repair, and not yours to lift: switching accounts on and off is done by the operator in Settings -> Providers. Report it as off rather than as broken. `issues` names active account failures and recovery actions. `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. A provider with >1 account fails over in `accountOrder`; change that with action=set_order.",
+              note: "`providers` = connected provider rows, each carrying `enabled`. `enabled: false` means the operator switched the WHOLE provider off in Settings -> Providers: nothing routes to it and none of its models can be chosen to run. Its models stay LISTED so the operator can see what is off, so presence in a catalogue or picker is not evidence it is usable -- never report such a provider as live or available. Like an account disable it is deliberate operator intent: not a fault, nothing to repair, and not yours to change -- say it is switched off and point at Settings -> Providers. `accounts` = individual credentials, id '<provider>:<label>', each saying what kind of account it is in `account`: API (an API key, billed per token by the provider), Subscription (a plan or sign-in, not a pay-per-token key) or Included (provided with Player One, at no cost to you). An account the operator has switched OFF carries `disabled` ({until, setAt, note?}); `until: null` means off until they turn it back on, a number means it comes back by itself then. Nothing routes to a disabled account, and that is deliberate operator intent -- not a fault, nothing to repair, and not yours to lift: switching accounts on and off is done by the operator in Settings -> Providers. Report it as off rather than as broken. `issues` names active account failures and recovery actions. `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. A provider with >1 account fails over in `accountOrder`; change that with action=set_order. Each account says whether Player One may pick it by itself: `routable` (false: kept out of automatic use, with `notRoutableReason`: placed_by_operator, key_beside_plan or plan_serves_kind) and `place` when the operator set one; change it with action=set_place.",
             });
           }
           case "available": {
@@ -639,6 +655,29 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
               provider,
               order: full,
               note: "Account order saved. The model router + fallback engine now try these accounts in this order. It shows live in Settings -> Providers (no reload).",
+            });
+          }
+          case "set_place": {
+            const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
+            const place = typeof params.place === "string" ? params.place.trim() : "";
+            if (!profileId || !["routable", "not_routable", "default"].includes(place)) {
+              return err(
+                "invalid_params",
+                "set_place needs `profileId` (an account id from action=list) and `place` ('routable', 'not_routable' or 'default').",
+              );
+            }
+            await withLoopbackGateway(async (client) =>
+              client.request("providers.setAccountPlace", { profileId, place: place === "default" ? null : place }),
+            );
+            return ok({
+              profileId,
+              place,
+              note:
+                place === "routable"
+                  ? "Player One may now pick this account by itself and fail over to it, in the account order. It applies from the next turn."
+                  : place === "not_routable"
+                    ? "Player One will no longer pick this account by itself or fail over to it. It still serves when chosen on purpose (a /model pin, an account named in a chat). It applies from the next turn."
+                    : "Back to the default: an API key beside a subscription that serves the same kind is not routable, any other account is.",
             });
           }
           case "disconnect": {

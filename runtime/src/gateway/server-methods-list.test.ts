@@ -395,6 +395,7 @@ const ADVERTISED = [
   "providers.setAccountDisabled",
   "providers.setAccountName",
   "providers.setAccountOrder",
+  "providers.setAccountPlace",
   "providers.setEnabled",
   "providers.setOrder",
   "providers.test",

@@ -50,6 +50,7 @@ const SILENT_ON_DEFAULT: ReadonlySet<DisplacementReason> = new Set<DisplacementR
   "model_ignored",
   "provider_disabled",
   "provider_switched_off",
+  "account_not_routable",
 ]);
 
 /** The operator's own decision (calm substitution framing), as opposed to a fault. */
@@ -58,7 +59,8 @@ export function isOperatorIntentDisplacement(reason: DisplacementReason): boolea
     reason === "operator_ignored" ||
     reason === "model_ignored" ||
     reason === "provider_disabled" ||
-    reason === "provider_switched_off"
+    reason === "provider_switched_off" ||
+    reason === "account_not_routable"
   );
 }
 
@@ -90,6 +92,8 @@ export function formatDisplacementDetail(params: {
     case "provider_disabled":
     case "provider_switched_off":
       return `You've switched off the provider of ${params.from}`;
+    case "account_not_routable":
+      return `The accounts of ${params.from}'s provider are kept out of automatic use`;
     default:
       return undefined;
   }
@@ -145,6 +149,8 @@ export function describeTraceReason(reason: TraceReason | undefined, opts?: { un
     case "operator_ignored":
     case "model_ignored":
       return "ignored by you";
+    case "account_not_routable":
+      return "its accounts are kept out of automatic use";
     case "flagged_unavailable":
     case "model_not_found":
       return "model not found";
@@ -216,6 +222,8 @@ function describeSelectedModelReason(reason: TraceReason | undefined, opts?: { u
     case "operator_ignored":
     case "model_ignored":
       return "Selected model ignored by you";
+    case "account_not_routable":
+      return "Selected model's accounts are kept out of automatic use";
     case "flagged_unavailable":
     case "model_not_found":
       return "Selected model not found";
@@ -315,7 +323,8 @@ type RemedyKey =
   | "account"
   | "retry_shortly"
   | "fix_config"
-  | "plan_includes";
+  | "plan_includes"
+  | "make_routable";
 
 const REMEDY_TEXT: Record<RemedyKey, string> = {
   add_fallback: "add a fallback under Routes so the chat can continue on another model",
@@ -332,6 +341,7 @@ const REMEDY_TEXT: Record<RemedyKey, string> = {
   retry_shortly: "wait for the restart to finish and send it again",
   fix_config: "ask an operator to fix this instance's configuration — no model or account is at fault",
   plan_includes: "pick another model, or connect an account whose plan includes this one",
+  make_routable: "make an account of the provider routable under Settings → Providers",
 };
 
 function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
@@ -367,6 +377,8 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
       return "account";
     case "model_unavailable_on_account":
       return "plan_includes";
+    case "account_not_routable":
+      return "make_routable";
     case "gateway_restarting":
       return "retry_shortly";
     case "invalid_config":

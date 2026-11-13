@@ -982,6 +982,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.setAccountName",
     "providers.setAccountDisabled",
     "providers.clearAccountDisabled",
+    "providers.setAccountPlace",
     // Accepts a credential (writes the api_key to auth-profiles) + saves the
     // connection, so it is admin-gated like the other provider mutations.
     "providers.connect",

@@ -10,6 +10,7 @@ import {
   withAuthProfileDisplayName,
 } from "../../agents/auth-profiles/accounts.js";
 import { handleMigrateProviderFromEnv } from "../../agents/auth-profiles/migrate-from-env.js";
+import { clearAccountPlace, setAccountPlace } from "../../agents/auth-profiles/account-place.js";
 import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
@@ -85,6 +86,7 @@ import {
   validateProvidersSetOrderParams,
   validateProvidersSetAccountOrderParams,
   validateProvidersClearAccountDisabledParams,
+  validateProvidersSetAccountPlaceParams,
   validateProvidersSetAccountDisabledParams,
   validateProvidersSetAccountNameParams,
   validateProvidersSetParams,
@@ -814,6 +816,38 @@ export const providersHandlers: GatewayRequestHandlers = {
       invalidateProviderUsageSummaryCache({ profileId });
       emitCatalogChanged("providers.clearAccountDisabled");
       respond(true, { ok: true, profileId, cleared }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // An account's place: whether Player One may pick it by itself (canon
+  // account-routability). Its own store key beside the order and the switch.
+  "providers.setAccountPlace": async ({ params, respond }) => {
+    if (!validateProvidersSetAccountPlaceParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.setAccountPlace params: ${formatValidationErrors(
+            validateProvidersSetAccountPlaceParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const { profileId, place } = params as { profileId: string; place: "routable" | "not_routable" | null };
+    try {
+      const agentDir = resolvePlayerOneCodingAgentDir();
+      if (place === null) {
+        await clearAccountPlace({ profileId, agentDir });
+      } else if (!(await setAccountPlace({ profileId, place, agentDir }))) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
+        return;
+      }
+      emitCatalogChanged("providers.setAccountPlace");
+      respond(true, { ok: true, profileId, place }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

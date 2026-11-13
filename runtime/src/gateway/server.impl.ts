@@ -180,6 +180,7 @@ import { reportProviderConfigNotices } from "./provider-config-notices.js";
 import { installProviderDiscoveryNotices } from "./provider-discovery-notices.js";
 import { PROVIDER_READD_CHECK_DELAY_MS, runProviderReaddCheck } from "./provider-readd-notice.js";
 import { captureRetiredProviderSettings } from "./provider-readd-record.js";
+import { ROUTABLE_KEYS_CHECK_DELAY_MS, runRoutableKeysCheck } from "./routable-keys-notice.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
 import {
   installResourceDiskNotices,
@@ -1594,6 +1595,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     bootJobs.start("settings-swap-check", async (signal) => {
       await sleepWithAbort(SETTINGS_SWAP_CHECK_DELAY_MS, signal);
       await runSettingsSwapCheck();
+    });
+  }
+  // The routable-keys notice: one bell notice naming the API keys the new
+  // default keeps out of chat's automatic use, once per key (routable model
+  // lists plan, phase 1). It swallows its own failures.
+  if (!minimalTestGateway) {
+    bootJobs.start("routable-keys-check", async (signal) => {
+      await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);
+      await runRoutableKeysCheck();
     });
   }
   if (!minimalTestGateway) {

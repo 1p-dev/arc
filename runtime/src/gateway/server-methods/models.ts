@@ -1,5 +1,6 @@
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
+import { collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
@@ -69,6 +70,10 @@ export const modelsHandlers: GatewayRequestHandlers = {
       // Same safety contract as `routed`: additive field, fail-open absent,
       // copies never mutate shared catalog entries.
       const availabilityFor = collectModelAvailabilityAnnotations();
+      // Which providers' accounts are all kept out of automatic use: the model
+      // stays selectable and serves when chosen on purpose, but Player One
+      // never picks it by itself (routable model lists plan, phase 1).
+      const notRoutableFor = collectNotRoutableAnnotations();
       const connectedByProvider = new Map<string, boolean>();
       const agentDir = resolvePlayerOneCodingAgentDir();
       for (const entry of base) {
@@ -102,11 +107,13 @@ export const modelsHandlers: GatewayRequestHandlers = {
       })();
       const models = base.map((entry) => {
         const availability = availabilityFor(entry.provider, entry.id);
+        const notRoutable = notRoutableFor(entry.provider);
         return {
           ...withConfiguredEffort({ entry, cfg, catalog }),
           connected: connectedByProvider.get(entry.provider) ?? false,
           ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
           ...(availability ? { availability } : {}),
+          ...(notRoutable ? { notRoutable } : {}),
           ...(testModelByProvider?.get(entry.provider) === entry.id ? { testModel: true } : {}),
         };
       });

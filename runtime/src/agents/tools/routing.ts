@@ -479,14 +479,19 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               context.need = need;
             }
             const result = await withLoopbackGateway(async (client) =>
-              client.request<{ route?: unknown; effort?: unknown }>("routing.test", { context }),
+              client.request<{ route?: unknown; effort?: unknown; passedOver?: unknown }>("routing.test", { context }),
             );
             return ok({
               route: result?.route ?? result,
               // Each entry's effective thinking level, primary first, from the
               // same ladder every attempt runs with no chat-level input.
               effort: result?.effort,
-              note: "`effort` is the level each entry would run at: its own `[level]` where it carries one, else the defaults. A chat that sets its own level wins over every row.",
+              // Rows the router left out of the chain, each with its reason in
+              // words: ignored by you, switched off, not connected, or kept out
+              // of automatic use (an API key beside a subscription, or an
+              // account placed in the not-routable list).
+              passedOver: result?.passedOver ?? [],
+              note: "`passedOver` names what the router left out of this chain and why; an account kept out of automatic use still serves when chosen on purpose. `effort` is the level each entry would run at: its own `[level]` where it carries one, else the defaults. A chat that sets its own level wins over every row.",
             });
           }
           case "set_default": {

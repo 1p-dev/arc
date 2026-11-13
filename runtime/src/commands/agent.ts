@@ -2530,6 +2530,9 @@ async function agentCommandInternalAdmitted(
         runId,
         agentDir,
         includeFallbackTransition: true,
+        ...(sessionEntryForRun?.authProfileOverride && sessionEntryForRun.authProfileOverrideSource === "user"
+          ? { namedProfileId: sessionEntryForRun.authProfileOverride }
+          : {}),
         fallbacksOverride: effectiveFallbacksOverride,
         // The explainer's trace is the whole turn: what compile already
         // skipped (ignored by you, switched off by you, flagged) leads the

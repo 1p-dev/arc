@@ -265,6 +265,9 @@ export function createFollowupRunner(params: {
           runId,
           agentDir: queued.run.agentDir,
           includeFallbackTransition: true,
+          ...(queued.run.authProfileId && queued.run.authProfileIdSource === "user"
+            ? { namedProfileId: queued.run.authProfileId }
+            : {}),
           fallbacksOverride: resolveRunModelFallbacksOverride({
             cfg: queued.run.config,
             agentId: queued.run.agentId,

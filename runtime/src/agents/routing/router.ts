@@ -1,3 +1,4 @@
+import type { NotRoutableReason } from "../../canon/account-routability.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
@@ -21,6 +22,7 @@ import {
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { emitRouteEvent } from "./events.js";
+import { type KeptOutProviders, resolveKeptOutProviders } from "./kept-out-providers.js";
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { builtInJob } from "./needs.js";
 import {
@@ -114,7 +116,11 @@ export type RouteDroppedModel = {
     | "provider_not_connected"
     /** The operator switched the provider off (providers store enabled=false) --
      * intent, reported as intent and never dressed as a connection problem (#488). */
-    | "provider_disabled";
+    | "provider_disabled"
+    /** Every account of the provider is kept out of automatic use: the operator placed it in the not-routable
+     * list, or it is an API key beside a subscription (canon/account-routability.ts). A choice on purpose,
+     * the first model of a chain, still serves on it. */
+    | "account_not_routable";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;
 };
@@ -985,6 +991,15 @@ function restrictToConnectedProviders(params: {
    * connection, and is reported as `provider_disabled` (#488). */
   disabled?: ReadonlySet<string>;
   report: boolean;
+  /**
+   * Connected providers whose every account is kept out of automatic use
+   * (kept-out-providers.ts). Their rows leave the chain, except the chain's
+   * first when `exemptFirst`: the first row of a chain the operator wrote is a
+   * choice on purpose and runs on a not-routable account when the provider has
+   * no other. Only the rows after it are failover.
+   */
+  keptOut?: ReadonlyMap<string, NotRoutableReason>;
+  exemptFirst?: boolean;
 }): CompiledChain {
   if (params.connected.size === 0 || params.chain.refs.length === 0) {
     return params.chain;
@@ -992,8 +1007,23 @@ function restrictToConnectedProviders(params: {
   const refs: ModelRef[] = [];
   const raw: string[] = [];
   const dropped: RouteDroppedModel[] = [...params.chain.dropped];
+  const reportedKeptOut = new Set<string>();
   for (const [index, ref] of params.chain.refs.entries()) {
     if (params.connected.has(ref.provider)) {
+      if (params.keptOut?.has(ref.provider) && !(params.exemptFirst === true && index === 0)) {
+        // A chain the operator wrote reports every row; a catalogue-derived
+        // one (a role's) reports each provider once, so Simulate can say what
+        // was passed over without a line for every model.
+        if (params.report || !reportedKeptOut.has(ref.provider)) {
+          reportedKeptOut.add(ref.provider);
+          dropped.push({
+            ref: params.chain.raw[index],
+            reason: "account_not_routable",
+            ...(index === 0 ? { wasPrimary: true as const } : {}),
+          });
+        }
+        continue;
+      }
       refs.push(ref);
       raw.push(params.chain.raw[index]);
       continue;
@@ -1042,7 +1072,17 @@ function orderConnectedProviders(connectedIds: string[], providerOrder?: string[
  * agents/auto-model).
  */
 export function connectedProvidersInRoutingOrder(cfg: PlayerOneConfig): string[] {
-  return orderConnectedProviders(resolveProviderConnectivity(cfg).ids, compileRoutes(cfg).providerOrder);
+  const ids = resolveProviderConnectivity(cfg).ids;
+  const ordered = orderConnectedProviders(ids, compileRoutes(cfg).providerOrder);
+  // Auto chooses by itself, so it offers only providers with an account Player
+  // One may pick by itself, as the implicit default does. With none, it offers
+  // every connected provider rather than nothing.
+  const { automatic } = resolveKeptOutProviders({
+    connectedIds: ids,
+    flagshipOf: (provider) => flagshipForProvider(cfg, provider),
+  });
+  const routable = ordered.filter((id) => !automatic.has(id));
+  return routable.length > 0 ? routable : ordered;
 }
 
 function implicitDefaultChain(
@@ -1050,19 +1090,32 @@ function implicitDefaultChain(
   connectedIds: string[],
   providerOrder?: string[],
   unavailable: ReadonlySet<string> = new Set(),
+  keptOut: ReadonlyMap<string, NotRoutableReason> = new Map(),
 ): CompiledChain {
   const orderedIds = orderConnectedProviders(connectedIds, providerOrder);
+  // A provider whose every account is kept out of automatic use never leads
+  // the implicit default, and is reported so Simulate can say why. When that
+  // would leave no provider at all, the instance would have no model to run
+  // on, so the chain keeps them: the operator placed every account out, and a
+  // chat on a model chosen on purpose still works either way.
+  const everyProviderKeptOut = orderedIds.length > 0 && orderedIds.every((id) => keptOut.has(id));
   const refs: ModelRef[] = [];
+  const dropped: RouteDroppedModel[] = [];
   for (const providerId of orderedIds) {
     if (refs.length >= IMPLICIT_DEFAULT_CHAIN_CAP) {
       break;
     }
     const flagship = flagshipForProvider(cfg, providerId);
-    if (flagship && !unavailable.has(modelKey(providerId, flagship))) {
-      refs.push({ provider: providerId, model: flagship });
+    if (!flagship || unavailable.has(modelKey(providerId, flagship))) {
+      continue;
     }
+    if (keptOut.has(providerId) && !everyProviderKeptOut) {
+      dropped.push({ ref: modelKey(providerId, flagship), reason: "account_not_routable" });
+      continue;
+    }
+    refs.push({ provider: providerId, model: flagship });
   }
-  return { refs, raw: refs.map((ref) => modelKey(ref.provider, ref.model)), dropped: [] };
+  return { refs, raw: refs.map((ref) => modelKey(ref.provider, ref.model)), dropped };
 }
 
 /**
@@ -1509,6 +1562,15 @@ function resolveRouteTier(params: { cfg: PlayerOneConfig | undefined; context: R
     }
     return connections;
   };
+  // The providers whose every account is kept out of automatic use, read once
+  // and only when a tier that chooses by itself asks (the activation and a
+  // chat's route are choices on purpose and never do).
+  let keptOutMemo: KeptOutProviders | undefined;
+  const keptOut = (): KeptOutProviders =>
+    (keptOutMemo ??= resolveKeptOutProviders({
+      connectedIds: connected().ids,
+      flagshipOf: (provider) => flagshipForProvider(cfg, provider),
+    }));
   // A pick by need stays on the job's account: the context's `account` when
   // the caller names it, else the provider of the route this context gets
   // without its need (the tiers below the need tier, resolved quietly and at
@@ -1522,6 +1584,7 @@ function resolveRouteTier(params: { cfg: PlayerOneConfig | undefined; context: R
       ctx,
       compiled,
       connected,
+      keptOut,
       withBypassed: (chain) => chain,
       bypassed: [],
       liveNeedDefault: () => null,
@@ -1602,6 +1665,9 @@ function resolveRouteTier(params: { cfg: PlayerOneConfig | undefined; context: R
           connected: connected().set,
           disabled: connected().disabled,
           report: !rule.catalogueDerived,
+          ...(rule.catalogueDerived
+            ? { keptOut: keptOut().automatic }
+            : { keptOut: keptOut().placed, exemptFirst: true }),
         });
       if (chain.refs.length > 0) {
         return toResolved({
@@ -1664,6 +1730,7 @@ function resolveRouteTier(params: { cfg: PlayerOneConfig | undefined; context: R
     ctx,
     compiled,
     connected,
+    keptOut,
     withBypassed,
     bypassed,
     liveNeedDefault: (chain) => liveChain(chain),
@@ -1682,12 +1749,13 @@ function resolveBelowNeedTiers(params: {
   ctx: RoutingContext;
   compiled: CompiledRoutes;
   connected: () => { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> };
+  keptOut: () => KeptOutProviders;
   withBypassed: (chain: CompiledChain) => CompiledChain;
   bypassed: RouteDroppedModel[];
   liveNeedDefault: (chain: CompiledChain) => CompiledChain | null;
   quiet?: boolean;
 }): ResolvedRoute {
-  const { cfg, ctx, compiled, connected, withBypassed, bypassed } = params;
+  const { cfg, ctx, compiled, connected, keptOut, withBypassed, bypassed } = params;
   const quiet = params.quiet ? { quiet: true } : {};
   // Built-in capability fallback: a run scoped to a capability the catalogue
   // knows (e.g. routingScope "coding"/"reasoning") routes to that role's
@@ -1707,6 +1775,7 @@ function resolveBelowNeedTiers(params: {
         connected: connected().set,
         disabled: connected().disabled,
         report: false,
+        keptOut: keptOut().automatic,
       });
     if (chain && chain.refs.length > 0) {
       return toResolved({
@@ -1730,6 +1799,8 @@ function resolveBelowNeedTiers(params: {
           connected: connected().set,
           disabled: connected().disabled,
           report: true,
+          keptOut: keptOut().placed,
+          exemptFirst: true,
         })
       : null;
   if (defaultChain && defaultChain.refs.length > 0) {
@@ -1745,7 +1816,13 @@ function resolveBelowNeedTiers(params: {
   // Computed per call, NOT cached in CompiledRoutes -- it depends on cfg
   // (models.providers), which can change without a store-revision bump (hot
   // config reload), and the compiled cache keys only on revision + catalogue.
-  const implicit = implicitDefaultChain(cfg, connected().ids, compiled.providerOrder, compiled.unavailable);
+  const implicit = implicitDefaultChain(
+    cfg,
+    connected().ids,
+    compiled.providerOrder,
+    compiled.unavailable,
+    keptOut().automatic,
+  );
   // A configured default chain that lost EVERY entry lands here; keep its
   // dropped report so the collapse stays visible on the resolved route.
   const defaultDropped = defaultChain?.dropped ?? [];

@@ -23,6 +23,7 @@ const ROUTE_DROP_REASON_TEXT: Record<RouteDroppedModel["reason"], string> = {
   unparseable: "Invalid model reference",
   provider_not_connected: "Provider not connected",
   provider_disabled: "Switched off by you",
+  account_not_routable: "Its accounts are kept out of automatic use",
 };
 
 /**

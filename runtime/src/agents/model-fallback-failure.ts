@@ -7,6 +7,7 @@ import {
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
+import type { KeyThatCouldServe } from "./model-fallback-routable.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
@@ -258,7 +259,45 @@ function appendHint(message: string, hint: string | undefined): string {
   return hint ? `${message} ${hint}` : message;
 }
 
-export function presentTerminalModelFailure(params: {
+const LIMIT_CARD_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded", "no_usable_account"]);
+
+/**
+ * The sentence a limit card adds when a key could have answered: it names the
+ * key, says why it was not used, and gives both ways on. A choice on purpose
+ * lasts for that chat; routable lasts for every chat.
+ */
+export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe[]): string | undefined {
+  const first = keys[0];
+  if (!first) {
+    return undefined;
+  }
+  const names = keys.map((key) => key.subject);
+  const subject =
+    names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  const verb = keys.length === 1 ? "is" : "are";
+  return (
+    `${subject} ${verb} connected and could answer now, but ${keys.length === 1 ? "it bills" : "they bill"} per token ` +
+    `and ${keys.length === 1 ? "is" : "are"} kept out of automatic use. ` +
+    `To use ${keys.length === 1 ? "it" : "one"} for this chat, pick it with /model ${first.ref}@${first.profileId}. ` +
+    `To let Player One use ${keys.length === 1 ? "it" : "them"} whenever a subscription is at its limit, ` +
+    `make ${keys.length === 1 ? "it" : "them"} routable under Settings → Providers.`
+  );
+}
+
+export function presentTerminalModelFailure(
+  params: Parameters<typeof presentTerminalModelFailureBase>[0],
+): TerminalModelFailurePresentation {
+  const presented = presentTerminalModelFailureBase(params);
+  if (!LIMIT_CARD_REASONS.has(presented.reason)) {
+    return presented;
+  }
+  const sentence = formatKeyThatCouldServeSentence(params.keysThatCouldServe ?? []);
+  return sentence
+    ? { ...presented, message: `${presented.message} ${sentence}`, why: `${presented.why} ${sentence}` }
+    : presented;
+}
+
+function presentTerminalModelFailureBase(params: {
   attempts: readonly FallbackAttempt[];
   availableProviderIds?: readonly string[];
   /** False when the chain ran with no fallback beyond its primary. */
@@ -272,6 +311,12 @@ export function presentTerminalModelFailure(params: {
    * refused before any model was tried. Ignored when there are attempts.
    */
   reason?: FailoverReason;
+  /**
+   * Keys that could answer now but are kept out of automatic use. A limit that
+   * ends the turn names them, with the two ways on: use one for this chat, or
+   * make it routable (routable model lists plan, phase 1).
+   */
+  keysThatCouldServe?: readonly KeyThatCouldServe[];
   now?: number;
 }): TerminalModelFailurePresentation {
   // Present every attempt under the reason the card will explain, so the
@@ -632,6 +677,8 @@ export function createModelFallbackFailureError(params: {
   requestedRef?: string;
   /** The reason to present for a run refused before any attempt (see presentTerminalModelFailure). */
   reason?: FailoverReason;
+  /** Keys that could answer now but are kept out of automatic use (see presentTerminalModelFailure). */
+  keysThatCouldServe?: readonly KeyThatCouldServe[];
   /**
    * Milliseconds until the soonest account cooldown behind this failure expires.
    * Callers pass it when they hold the auth store; it becomes the transport's
@@ -647,6 +694,7 @@ export function createModelFallbackFailureError(params: {
     priorTrace: params.priorTrace,
     requestedRef: params.requestedRef,
     reason: params.reason,
+    keysThatCouldServe: params.keysThatCouldServe,
   });
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
   return new ModelFallbackFailureError(params.message, {
