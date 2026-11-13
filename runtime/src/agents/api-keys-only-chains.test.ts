@@ -122,6 +122,7 @@ describe("an instance with only API keys: the router's chains", () => {
     }
     saveAuthProfileStore(keysOnlyStore());
     flushRouterCaches();
+    prime();
   });
 
   afterEach(() => {
@@ -141,6 +142,7 @@ describe("an instance with only API keys: the router's chains", () => {
   it("follows the operator's provider order in the implicit default", () => {
     writeRoutingTable({ providerOrder: ["google", "openai"] });
     flushRouterCaches();
+    prime();
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(chainOf(route)).toEqual(["google/flag-g", "openai/flag-o", "anthropic/flag-a"]);
   });
@@ -148,6 +150,7 @@ describe("an instance with only API keys: the router's chains", () => {
   it("serves a default chain the operator wrote, key providers and all", () => {
     writeRoutingTable({ default: { models: ["openai/flag-o", "anthropic/flag-a"] } });
     flushRouterCaches();
+    prime();
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(route.source).toBe("default");
     expect(route.primary && `${route.primary.provider}/${route.primary.model}`).toBe("openai/flag-o");
