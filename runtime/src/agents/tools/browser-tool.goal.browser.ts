@@ -76,7 +76,11 @@ export function toGoalError(error: unknown): unknown {
   return new GoalBrowserError(KIND_BY_CODE[code] ?? "other", `${code}: ${reason}`);
 }
 
-type Place = Omit<SnapshotPlace, "targetId"> & { targetId?: string };
+type Place = Omit<SnapshotPlace, "targetId"> & {
+  targetId?: string;
+  /** Whether the browser behind the proxy masks secret fields in the snapshot it serves (the person's own, through the extension). */
+  maskedByExtension?: () => boolean;
+};
 
 export type GoalBrowser = Pick<GoalDeps, "look" | "fill" | "click" | "probe" | "settle"> & {
   targetId: () => string | undefined;
@@ -139,11 +143,27 @@ export function createGoalBrowser(place: Place, effects: BrowserEffects = goalBr
     click: async (ref) => {
       await act({ kind: "click", ref });
     },
-    // The person's browser masks its own snapshot (`[masked]`); only the managed browser is asked.
-    probe: place.proxyRequest
-      ? null
-      : async (refs) =>
-          (await effects.browserSecretFields(place.baseUrl, { refs, targetId, profile: place.profile })).isSecret,
+    // The person's browser masks its own snapshot (`[masked]`) and answers null. Every other browser is
+    // asked: the managed one here, a headless node host or a relayed browser through the proxy.
+    probe: async (refs) => {
+      const { proxyRequest } = place;
+      if (!proxyRequest) {
+        return (await effects.browserSecretFields(place.baseUrl, { refs, targetId, profile: place.profile })).isSecret;
+      }
+      if (place.maskedByExtension?.() === true) {
+        return null;
+      }
+      const answer = (await proxyRequest({
+        method: "POST",
+        path: "/secret-fields",
+        profile: place.profile,
+        body: { refs, targetId },
+      })) as { isSecret?: Record<string, boolean | null> };
+      if (!answer.isSecret) {
+        throw new Error("the browser did not say which fields hold a secret");
+      }
+      return answer.isSecret;
+    },
     settle: () => effects.pause(GOAL_SETTLE_MS),
   };
 }

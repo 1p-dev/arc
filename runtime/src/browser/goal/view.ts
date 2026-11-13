@@ -6,6 +6,8 @@
 import { parseSnapshotValueLine } from "../secret-fields.js";
 
 const TYPING_ROLES = new Set(["textbox", "searchbox", "spinbutton"]);
+/** Roles that can also hold what was typed (an editable combobox); their options, when they print some, are the page's own. */
+const CHOOSING_ROLES = new Set(["combobox", "listbox"]);
 const BARE_FIELD = /^(\s*- )('?)([a-z]+)\b.*?\[ref=[^\]]+\](?:\s*\[[^\]]+\])*'?$/;
 
 /**
@@ -24,12 +26,48 @@ export function structuralValues(snapshot: string): string {
         const bare = BARE_FIELD.exec(line);
         return bare && TYPING_ROLES.has(bare[3]) ? `${line}: (empty)` : line;
       }
+      if (CHOOSING_ROLES.has(parsed.role) && parsed.value !== null) {
+        return `${parsed.indent}- ${parsed.key}: ${parsed.value.trim() !== "" ? "(filled)" : "(empty)"}`;
+      }
       if (!TYPING_ROLES.has(parsed.role)) {
         return line;
       }
       return `${parsed.indent}- ${parsed.key}: ${parsed.value !== null && parsed.value.trim() !== "" ? "(filled)" : "(empty)"}`;
     })
     .join("\n");
+}
+
+const REF_IN_LINE = /\[ref=((?:f\d+)?e\d+)\]/g;
+
+/** What a line is, without its ref, flags or value: `textbox "Passwort"`. */
+const signatureOf = (key: string): string =>
+  key
+    .replace(/^'/, "")
+    .replace(/\s*\[[^\]]*\]/g, "")
+    .replace(/'$/, "")
+    .trim();
+
+/**
+ * Each ref in the snapshot and the line it names, so that a ref the page
+ * renumbered after the loop typed into it is told from the field it was.
+ */
+export function refSignatures(snapshot: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [index, line] of snapshot.split("\n").entries()) {
+    const parsed = parseSnapshotValueLine(line, index);
+    if (parsed) {
+      out.set(parsed.ref, signatureOf(parsed.key));
+      continue;
+    }
+    // An empty field prints no value, and a link prints its target underneath.
+    const refs = [...line.matchAll(REF_IN_LINE)];
+    const own = refs.at(-1)?.[1];
+    const head = /^\s*- (.*?)(?::\s*)?$/.exec(line)?.[1];
+    if (own && head) {
+      out.set(own, signatureOf(head));
+    }
+  }
+  return out;
 }
 
 const hash = (text: string): number => {

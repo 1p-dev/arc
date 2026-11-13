@@ -20,6 +20,8 @@ const PAGE = [
 
 /** What the page says about each ref: the first three are password, one-time-code and card fields. */
 const PAGE_ANSWERS: Record<string, boolean | null> = { e5: true, e6: true, e7: true, e8: false };
+/** The person's browser: the extension masks its own snapshot and the page is not asked. */
+const maskedOnly: SecretProbe = async () => null;
 const probeOf = (answers: Record<string, boolean | null>): SecretProbe => vi.fn(async () => answers);
 
 describe("a secret field filled by something other than the loop", () => {
@@ -96,12 +98,12 @@ describe("the person's browser, whose extension masks its own snapshot", () => {
   ].join("\n");
 
   it("holds a masked field the loop did not type, with no probe", async () => {
-    const held = await secretFieldsHeld({ snapshot: MASKED, typedRefs: new Set(), probe: null });
+    const held = await secretFieldsHeld({ snapshot: MASKED, typedRefs: new Set(), probe: maskedOnly });
     expect(held.fields).toEqual(["Passwort", "Einmalcode"]);
   });
 
   it("does not hold a masked field the loop typed itself", async () => {
-    const held = await secretFieldsHeld({ snapshot: MASKED, typedRefs: new Set(["e5", "e6"]), probe: null });
+    const held = await secretFieldsHeld({ snapshot: MASKED, typedRefs: new Set(["e5", "e6"]), probe: maskedOnly });
     expect(held.fields).toEqual([]);
   });
 });

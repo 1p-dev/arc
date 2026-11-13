@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fingerprint, hostAllowed, hostOf, isWebAddress, labelOf, structuralValues } from "./view.js";
+import { fingerprint, hostAllowed, hostOf, isWebAddress, labelOf, refSignatures, structuralValues } from "./view.js";
 
 const LOGIN = [
   "- main [ref=e1]:",
@@ -23,6 +23,15 @@ describe("what the decision model sees of a typed value", () => {
 
   it("reads a value the extension masked as filled", () => {
     expect(structuralValues(LOGIN)).toContain('- textbox "Karte" [ref=e5]: (filled)');
+  });
+
+  it("hides a typed value in an editable combobox too, and leaves a select's options alone", () => {
+    const view = structuralValues(
+      ['- combobox "Land" [ref=e8]: Deutschland', '- combobox "Größe" [ref=e9]:', '  - option "M" [selected] [ref=e10]'].join("\n"),
+    );
+    expect(view).not.toContain("Deutschland");
+    expect(view).toContain('- combobox "Land" [ref=e8]: (filled)');
+    expect(view).toContain('option "M"');
   });
 
   it("leaves other roles and their text alone", () => {
@@ -60,5 +69,16 @@ describe("which sites the call may work on", () => {
 
   it("names an element without its value marker", () => {
     expect(labelOf({ role: "textbox", label: "Email (filled)" })).toBe('textbox "Email"');
+  });
+});
+
+describe("which line a ref names", () => {
+  it("is the role and name, with or without a value, so a renumbered ref is told apart", () => {
+    const before = refSignatures('- textbox "Passwort" [ref=e3]\n- button "Weiter" [ref=e4]');
+    const after = refSignatures('- textbox "Passwort" [active] [ref=e3]: hunter2');
+    const renumbered = refSignatures('- textbox "Kartennummer" [ref=e3]: 4242');
+    expect(after.get("e3")).toBe(before.get("e3"));
+    expect(renumbered.get("e3")).not.toBe(before.get("e3"));
+    expect(before.get("e4")).toBe('button "Weiter"');
   });
 });

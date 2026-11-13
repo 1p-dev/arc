@@ -14,8 +14,8 @@
 
 import { findSnapshotValueLines, MASKED_VALUE } from "../secret-fields.js";
 
-/** Asks which refs are secret fields; `null` where the browser masks its own snapshot. */
-export type SecretProbe = (refs: string[]) => Promise<Record<string, boolean | null>>;
+/** Asks which refs are secret fields; answers `null` where the browser masks its own snapshot. */
+export type SecretProbe = (refs: string[]) => Promise<Record<string, boolean | null> | null>;
 
 export type SecretHeld = {
   /** Names of the fields (their labels, never their values). */
@@ -30,7 +30,7 @@ export async function secretFieldsHeld(params: {
   snapshot: string;
   /** Refs the loop typed on this page. */
   typedRefs: ReadonlySet<string>;
-  probe: SecretProbe | null;
+  probe: SecretProbe;
 }): Promise<SecretHeld> {
   const filled = findSnapshotValueLines(params.snapshot).filter(
     (line) => line.value !== null && line.value.trim() !== "" && !params.typedRefs.has(line.ref),
@@ -38,10 +38,12 @@ export async function secretFieldsHeld(params: {
   const held = filled.filter((line) => line.value === MASKED_VALUE);
   const toAsk = filled.filter((line) => line.value !== MASKED_VALUE);
   let unchecked = false;
-  if (params.probe && toAsk.length > 0) {
+  if (toAsk.length > 0) {
     try {
       const answers = await params.probe([...new Set(toAsk.map((line) => line.ref))]);
-      held.push(...toAsk.filter((line) => answers[line.ref] !== false));
+      if (answers !== null) {
+        held.push(...toAsk.filter((line) => answers[line.ref] !== false));
+      }
     } catch {
       unchecked = true;
       held.push(...toAsk);

@@ -120,6 +120,7 @@ export const __testing = {
 };
 
 type Place = Omit<SnapshotPlace, "targetId">;
+type GoalPlace = Place & { maskedByExtension?: () => boolean };
 
 function refusal(text: string): AgentToolResult<unknown> {
   return {
@@ -181,7 +182,7 @@ export async function executeGoalAct(
     profile: params.profile,
     proxyRequest: params.proxyRequest,
   };
-  const browser = createGoalBrowser({ ...place, targetId }, deps.browser);
+  const browser = createGoalBrowser({ ...place, targetId, maskedByExtension: params.maskedByExtension }, deps.browser);
   const outcome = await deps.runGoalLoop(goal, {
     look: browser.look,
     fill: browser.fill,
@@ -205,6 +206,8 @@ export async function executeGoalAct(
     ],
     details: {
       ok: outcome.stop === "done",
+      // The decision model's reading, not a check: the agent verifies it from the snapshot.
+      ...(outcome.stop === "done" ? { unverified: true } : {}),
       stop: outcome.stop,
       targetId: browser.targetId(),
       model: judge.model,

@@ -187,7 +187,13 @@ export type GoalRaw = {
   vals: Record<string, GoalChoice>;
 };
 
-function choiceOf(answer: { choice: string; probabilities: Record<string, number> }): GoalChoice {
+const isProbability = (value: unknown): value is number => typeof value === "number" && value >= 0 && value <= 1;
+
+/** A choice whose probabilities are not all numbers in 0 to 1 reads as no answer. */
+function choiceOf(answer: { choice: string; probabilities: Record<string, number> }): GoalChoice | null {
+  if (!Object.values(answer.probabilities).every(isProbability)) {
+    return null;
+  }
   const ranked = Object.entries(answer.probabilities)
     .toSorted((a, b) => b[1] - a[1])
     .map(([ref, p]) => ({ ref, p }));
@@ -206,14 +212,15 @@ function choiceOf(answer: { choice: string; probabilities: Record<string, number
 export function readRound(result: Pick<JudgementResult, "answers">, keys: readonly string[]): GoalRaw {
   const noul = (id: string): number | null => {
     const answer = result.answers[id];
-    return answer?.type === "noul" ? answer.noul : null;
+    return answer?.type === "noul" && isProbability(answer.noul) ? answer.noul : null;
   };
   const next = result.answers.next;
   const vals: Record<string, GoalChoice> = {};
   for (const key of keys) {
     const answer = result.answers[`v_${key}`];
-    if (answer?.type === "choice") {
-      vals[key] = choiceOf(answer);
+    const won = answer?.type === "choice" ? choiceOf(answer) : null;
+    if (won) {
+      vals[key] = won;
     }
   }
   return {
@@ -227,5 +234,5 @@ export function readRound(result: Pick<JudgementResult, "answers">, keys: readon
 
 export function readCommit(result: Pick<JudgementResult, "answers">): number | null {
   const answer = result.answers.commit;
-  return answer?.type === "noul" ? answer.noul : null;
+  return answer?.type === "noul" && isProbability(answer.noul) ? answer.noul : null;
 }

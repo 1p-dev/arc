@@ -23,7 +23,7 @@ import {
 } from "./questions.js";
 import { GoalBrowserError, type GoalRefusalKind } from "./refusal.js";
 import { type SecretProbe, secretFieldsHeld } from "./secret-gate.js";
-import { fingerprint, hostAllowed, hostOf, isWebAddress, labelOf, structuralValues } from "./view.js";
+import { fingerprint, hostAllowed, hostOf, isWebAddress, labelOf, refSignatures, structuralValues } from "./view.js";
 
 export type GoalRequest = {
   goal: string;
@@ -40,8 +40,8 @@ export type GoalDeps = {
   look: () => Promise<GoalPage>;
   fill: (fields: Array<{ ref: string; value: string }>) => Promise<void>;
   click: (ref: string) => Promise<void>;
-  /** Asks the page which refs are secret fields; null where the browser masks its own snapshot. */
-  probe: SecretProbe | null;
+  /** Asks the page which refs are secret fields; answers null where the browser masks its own snapshot. */
+  probe: SecretProbe;
   ask: (request: {
     state: JudgementState;
     questions: JudgementQuestions;
@@ -98,18 +98,26 @@ type Stop = { stop: GoalStop; detail?: string };
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** Times the person may hand back in one call before it is called a loop. */
+const MAX_HAND_BACKS = 5;
+
 export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise<GoalOutcome> {
   const started = deps.now();
   const keys = Object.keys(request.inputs);
   const history: string[] = [];
   const out = { steps: [] as string[], rounds: 0, calls: 0, actions: 0, pageChanges: 0, recoveries: 0, partial: false };
   const typedKeys = new Map<string, Set<string>>();
-  /** Refs typed on this page: reset when a click moves it, because refs are the page's own. */
-  let typedRefs = new Set<string>();
+  /**
+   * What the loop typed on this page, by ref, with the line each ref was when it
+   * typed: a ref that now names another line (the page re-rendered and
+   * renumbered) is not the field the loop typed into.
+   */
+  let typedRefs = new Map<string, string>();
   const presses = new Map<string, number>();
   const avoid = new Set<string>();
   let page: GoalPage | undefined;
   let staleInARow = 0;
+  let handBacks = 0;
 
   const note = (line: string): void => {
     history.push(`${history.length + 1}. ${line}`);
@@ -120,6 +128,11 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     return { ...stop, ...out, ms: deps.now() - started, url: page?.url ?? "" };
   };
   const kindOf = (error: unknown): GoalRefusalKind | null => (error instanceof GoalBrowserError ? error.kind : null);
+  /** The refs typed on this page that still name the line they were typed into. */
+  const typedNow = (snapshot: string): Set<string> => {
+    const now = refSignatures(snapshot);
+    return new Set([...typedRefs].filter(([ref, signature]) => signature !== "" && now.get(ref) === signature).map(([ref]) => ref));
+  };
 
   /** Look at the page again after a browser refusal that allows it, or say why not. */
   async function recover(error: unknown, what: string): Promise<Stop | null> {
@@ -149,15 +162,19 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       }
       note("the page's elements changed, page read again");
     } else {
+      handBacks += 1;
+      if (handBacks > MAX_HAND_BACKS) {
+        return { stop: "refused", detail: "the browser was handed back again and again" };
+      }
       note("the person took control and handed back, page read again");
     }
     // The browser has new refs, so what was typed is typed again: a fill is safe to repeat.
-    typedRefs = new Set();
+    typedRefs = new Map();
     typedKeys.clear();
     try {
       page = await deps.look();
     } catch (again) {
-      return kindOf(again) === null ? { stop: "browser-failed", detail: message(again) } : recover(again, what);
+      return recover(again, what);
     }
     return null;
   }
@@ -165,17 +182,17 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
   try {
     page = await deps.look();
   } catch (error) {
-    return finish((await recover(error, "the first look")) ?? { stop: "browser-failed", detail: "no page" });
+    const stopped = await recover(error, "the first look");
+    if (stopped) {
+      return finish(stopped);
+    }
   }
-  if (!isWebAddress(page.url)) {
+  if (!page || !isWebAddress(page.url)) {
     return finish({ stop: "no-page", detail: "open a web page first, then call goal" });
   }
   const startHost = hostOf(page.url);
 
   for (;;) {
-    if (!page) {
-      return finish({ stop: "browser-failed" });
-    }
     if (out.rounds >= GOAL_CAPS.rounds) {
       return finish({ stop: "capped-rounds" });
     }
@@ -218,7 +235,8 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     }
     const raw = readRound(result, keys);
     const here = typedKeys.get(page.url) ?? new Set<string>();
-    const decision = decideRound(raw, { typed: here, keys });
+    const typed = typedNow(page.snapshot);
+    const decision = decideRound(raw, { typed: here, typedRefs: typed, keys });
     const labelFor = (ref: string): string => {
       const found = round.all.find((candidate) => candidate.ref === ref);
       return found ? labelOf(found) : ref;
@@ -254,14 +272,18 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     if (decision.action === "fill") {
       const fields = decision.fills.slice(0, GOAL_CAPS.actions - out.actions);
       const wanted = fields.map((fill) => ({ ref: fill.ref, value: request.inputs[fill.key].text }));
+      const signatures = refSignatures(page.snapshot);
+      const typedInto = (fill: (typeof fields)[number]): void => {
+        note(`typed value "${fill.key}" into ${labelFor(fill.ref)}`);
+        typedRefs.set(fill.ref, signatures.get(fill.ref) ?? "");
+        here.add(fill.key);
+      };
+      // Counted when sent: a request that was cut off may have been delivered.
+      out.actions += fields.length;
+      let recovered = false;
       try {
         await deps.fill(wanted);
-        for (const fill of fields) {
-          note(`typed value "${fill.key}" into ${labelFor(fill.ref)}`);
-          typedRefs.add(fill.ref);
-          here.add(fill.key);
-          out.actions += 1;
-        }
+        fields.forEach(typedInto);
       } catch (error) {
         if (kindOf(error) !== null) {
           const stopped = await recover(error, "typing");
@@ -274,21 +296,23 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
         for (const [index, fill] of fields.entries()) {
           try {
             await deps.fill([wanted[index]]);
-            note(`typed value "${fill.key}" into ${labelFor(fill.ref)}`);
-            typedRefs.add(fill.ref);
+            typedInto(fill);
           } catch (single) {
             if (kindOf(single) !== null) {
               const stopped = await recover(single, "typing");
               if (stopped) {
                 return finish(stopped);
               }
+              recovered = true;
               break;
             }
             note(`could not type "${fill.key}" into ${labelFor(fill.ref)}`);
+            here.add(fill.key);
           }
-          here.add(fill.key);
-          out.actions += 1;
         }
+      }
+      if (recovered) {
+        continue;
       }
       typedKeys.set(page.url, here);
       staleInARow = 0;
@@ -320,7 +344,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     }
 
     // Layer one: a secret field holding something the loop did not type.
-    const held = await secretFieldsHeld({ snapshot: page.snapshot, typedRefs, probe: deps.probe });
+    const held = await secretFieldsHeld({ snapshot: page.snapshot, typedRefs: typed, probe: deps.probe });
     if (held.fields.length > 0) {
       return finish({
         stop: "secret",
@@ -333,7 +357,11 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     let committing: number | null;
     try {
       out.calls += 1;
-      committing = readCommit(await deps.ask(buildCommitRequest(page, control)));
+      const asked = await deps.ask(buildCommitRequest(page, control));
+      if (asked.chat) {
+        return finish({ stop: "refused", detail: "a chat model answered, and its probabilities are not calibrated" });
+      }
+      committing = readCommit(asked);
     } catch (error) {
       return finish({ stop: "decision-failed", detail: message(error) });
     }
@@ -344,6 +372,8 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       });
     }
 
+    // Counted when sent: a click that was cut off may have landed.
+    out.actions += 1;
     try {
       await deps.click(ref);
     } catch (error) {
@@ -356,12 +386,20 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       }
       note(`could not click ${labelFor(ref)}`);
       avoid.add(`${before}|${ref}`);
-      if (decision.runnerUp) {
-        continue;
+      if (!decision.runnerUp) {
+        return finish({ stop: "click-failed", detail: labelFor(ref) });
       }
-      return finish({ stop: "click-failed", detail: labelFor(ref) });
+      // The click may have landed after all (a timeout after a navigation), so look before the next round.
+      try {
+        page = await deps.look();
+      } catch (looking) {
+        const stopped = await recover(looking, "looking");
+        if (stopped) {
+          return finish(stopped);
+        }
+      }
+      continue;
     }
-    out.actions += 1;
     staleInARow = 0;
     presses.set(`${before}|${ref}`, (presses.get(`${before}|${ref}`) ?? 0) + 1);
     const clicked = labelFor(ref);
@@ -379,7 +417,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     const changed = fingerprint(page.url, page.snapshot) !== before;
     if (changed) {
       out.pageChanges += 1;
-      typedRefs = new Set();
+      typedRefs = new Map();
     } else {
       avoid.add(`${before}|${ref}`);
     }

@@ -226,11 +226,41 @@ describe("the loop's hands", () => {
     ]);
   });
 
-  it("asks the managed browser which fields are secret, and the person's browser nothing", async () => {
+  it("asks the managed browser which fields are secret", async () => {
     const managed = browser(false);
-    expect(await managed.goalBrowser.probe?.(["e5"])).toEqual({ e5: true });
+    expect(await managed.goalBrowser.probe(["e5"])).toEqual({ e5: true });
     expect(managed.asked).toEqual([{ refs: ["e5"], targetId: undefined, profile: "player-one" }]);
-    expect(browser(true).goalBrowser.probe).toBeNull();
+  });
+
+  it("asks a headless node host and a relayed browser through the proxy, and the person's own browser nothing", async () => {
+    const sent: unknown[] = [];
+    const proxied = (masked: boolean) =>
+      createGoalBrowser(
+        {
+          baseUrl: undefined,
+          profile: "player-one",
+          proxyRequest: async (request) => {
+            sent.push(request);
+            return { ok: true, isSecret: { e5: true } };
+          },
+          maskedByExtension: () => masked,
+        },
+        { takeSnapshot: (async () => snapshotOf("")) as never, executeActAction: (async () => ({})) as never, browserSecretFields: (async () => ({})) as never, pause: async () => {} },
+      );
+    expect(await proxied(false).probe(["e5"])).toEqual({ e5: true });
+    expect(sent).toEqual([{ method: "POST", path: "/secret-fields", profile: "player-one", body: { refs: ["e5"], targetId: undefined } }]);
+    // The extension masks its own snapshot: it answers null, and nothing is sent.
+    sent.length = 0;
+    expect(await proxied(true).probe(["e5"])).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("fails closed when a node host does not answer the question", async () => {
+    const node = createGoalBrowser(
+      { proxyRequest: async () => ({ ok: true }), maskedByExtension: () => false },
+      { takeSnapshot: (async () => snapshotOf("")) as never, executeActAction: (async () => ({})) as never, browserSecretFields: (async () => ({})) as never, pause: async () => {} },
+    );
+    await expect(node.probe(["e5"])).rejects.toThrow(/did not say/);
   });
 
   it("looks again once at a page that showed no elements, which is a tab not yet attached", async () => {

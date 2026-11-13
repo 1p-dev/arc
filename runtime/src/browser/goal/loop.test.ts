@@ -91,6 +91,8 @@ function harness(opts: {
   probe?: GoalDeps["probe"];
   request?: Partial<GoalRequest>;
   failFill?: (fields: Array<{ ref: string; value: string }>) => void;
+  /** The page after something was typed, where it is not the login page showing its values. */
+  onFill?: (typed: Record<string, string>) => Page;
   failClick?: (ref: string) => void;
   failLook?: () => void;
   clock?: () => number;
@@ -117,7 +119,9 @@ function harness(opts: {
       for (const field of fields) {
         typed[field.ref] = field.value;
       }
-      if (world.page.url.endsWith("/login")) {
+      if (opts.onFill) {
+        world.page = opts.onFill(typed);
+      } else if (world.page.url.endsWith("/login")) {
         world.page = loginPage(typed);
       }
     }),
@@ -274,7 +278,7 @@ describe("a secret field filled by something other than the loop", () => {
         snapshot: ['- textbox "Passwort" [ref=e6]: [masked]', '- button "Weiter" [ref=e4]'].join("\n"),
       },
       rounds: [{ next: { ref: "e4", p: 0.9 } }],
-      probe: null,
+      probe: async () => null,
     });
     expect((await h.run()).stop).toBe("secret");
     expect(h.calls.click).toEqual([]);
@@ -598,5 +602,148 @@ describe("when the browser drops the connection", () => {
       },
     });
     expect((await h.run()).stop).toBe("not-attachable");
+  });
+});
+
+describe("things a hostile or odd page could do", () => {
+  it("does not take a renumbered ref for the field the loop typed into", async () => {
+    // The loop types into e3 (the password); typing re-renders the form, and e3 is now a card number the browser filled.
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ vals: { password: "e3" } }, { next: { ref: "e4", p: 0.9 } }],
+      onFill: () => ({
+        url: "https://shop.example/login",
+        snapshot: ["- main [ref=e1]:", '  - textbox "Kartennummer" [ref=e3]: 4242424242424242', '  - button "Anmelden" [ref=e4]'].join("\n"),
+      }),
+      probe: async (refs) => Object.fromEntries(refs.map((ref) => [ref, true])),
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("secret");
+    expect(h.calls.click).toEqual([]);
+  });
+
+  it("never types over a field it already typed into, and gives one field one value", async () => {
+    const h = harness({
+      start: loginPage(),
+      // Both keys name the password field, the password key more surely.
+      rounds: [
+        { vals: { email: "e3", password: "e3" } },
+        { vals: { email: "e3" } },
+        { next: { ref: "none", p: 0.9 } },
+      ],
+    });
+    const out = await h.run();
+    expect(h.calls.fill).toEqual([[{ ref: "e3", value: PASSWORD }]]);
+    expect(out.stop).toBe("unsure");
+  });
+
+  it("treats a probability that is not a number as no answer: the commit gate stops, and so does the next click", async () => {
+    const commit = harness({ start: payPage, rounds: [{ next: { ref: "e4", p: 0.95 } }], commit: Number.NaN });
+    expect((await commit.run()).stop).toBe("commit");
+    expect(commit.calls.click).toEqual([]);
+    const next = harness({ start: payPage, rounds: [{ next: { ref: "e4", p: Number.NaN } }] });
+    expect((await next.run()).stop).toBe("unsure");
+    expect(next.calls.click).toEqual([]);
+  });
+
+  it("stops when a chat model answers the commit question", async () => {
+    const h = harness({ start: payPage, rounds: [{ next: { ref: "e4", p: 0.95 } }] });
+    const ask = h.deps.ask;
+    vi.mocked(h.deps.ask).mockImplementation(async (request) => {
+      const result = await ask(request);
+      return "commit" in request.questions ? { ...result, chat: true } : result;
+    });
+    expect((await h.run()).stop).toBe("refused");
+    expect(h.calls.click).toEqual([]);
+  });
+
+  it("reads the page again before the next round when a click failed and a runner-up stands in", async () => {
+    let failed = false;
+    const h = harness({
+      start: payPage,
+      rounds: [
+        { next: { ref: "e5", p: 0.8, runner: { ref: "e4", p: 0.65 } } },
+        { done: 0.9 },
+      ],
+      failClick: () => {
+        if (!failed) {
+          failed = true;
+          throw new Error("timeout after the click");
+        }
+      },
+    });
+    const looksBefore = h.calls.look;
+    await h.run();
+    // One first look, and one more because the failed click may have landed.
+    expect(h.calls.look - looksBefore).toBe(2);
+  });
+
+  it("counts a click that was cut off as an action, because it may have landed", async () => {
+    let first = true;
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      onClick: () => accountPage,
+      failClick: () => {
+        if (first) {
+          first = false;
+          throw new GoalBrowserError("cut-off", "cut");
+        }
+      },
+    });
+    expect((await h.run()).actions).toBe(2);
+  });
+});
+
+describe("recovering from the first look", () => {
+  it("carries on after a cut-off or a hand-back on the very first look", async () => {
+    let n = 0;
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ done: 0.9 }],
+      failLook: () => {
+        if (n++ === 0) {
+          throw new GoalBrowserError("handed-back", "handed back");
+        }
+      },
+    });
+    expect((await h.run()).stop).toBe("done");
+  });
+
+  it("stops when the person keeps handing back", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [],
+      failLook: () => {
+        throw new GoalBrowserError("handed-back", "handed back");
+      },
+    });
+    expect((await h.run()).stop).toBe("refused");
+  });
+
+  it("types again after a cut-off inside the one-at-a-time retry, and does not take the fields as typed", async () => {
+    let fills = 0;
+    const h = harness({
+      start: loginPage(),
+      rounds: [
+        { vals: { email: "e2", password: "e3" } },
+        { vals: { email: "e2", password: "e3" } },
+        { next: { ref: "none", p: 0.9 } },
+      ],
+      failFill: (fields) => {
+        fills += 1;
+        if (fills === 1) {
+          throw new Error("element is not editable");
+        }
+        if (fills === 2) {
+          throw new GoalBrowserError("cut-off", "cut");
+        }
+      },
+    });
+    const out = await h.run();
+    expect(out.recoveries).toBe(1);
+    // After the cut-off both keys are typed again, in one request.
+    expect(h.calls.fill.at(-1)).toHaveLength(2);
+    expect(out.stop).toBe("unsure");
   });
 });

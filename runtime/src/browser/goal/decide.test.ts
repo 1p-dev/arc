@@ -41,6 +41,13 @@ describe("the order of a round's checks", () => {
     expect(decideRound(raw({ vals }), none)).toEqual({ action: "fill", fills: [{ key: "email", ref: "e2", p: 0.95 }] });
   });
 
+  it("gives a field one value, to the surer key, and never types over a field already typed", () => {
+    const vals = { email: choice("e2", 0.7), password: choice("e2", 0.95) };
+    const both = { typed: new Set<string>(), keys: ["email", "password"] };
+    expect(decideRound(raw({ vals }), both)).toEqual({ action: "fill", fills: [{ key: "password", ref: "e2", p: 0.95 }] });
+    expect(decideRound(raw({ vals }), { ...both, typedRefs: new Set(["e2"]) })).toMatchObject({ action: "click" });
+  });
+
   it("does not type a key twice on one page, nor into a field below 0.5", () => {
     const vals = { email: choice("e2", 0.95) };
     expect(decideRound(raw({ vals }), { typed: new Set(["email"]), keys: ["email"] })).toMatchObject({

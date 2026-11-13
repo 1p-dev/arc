@@ -20,7 +20,7 @@ export type GoalDecision =
 
 export function decideRound(
   raw: GoalRaw,
-  state: { typed: ReadonlySet<string>; keys: readonly string[] },
+  state: { typed: ReadonlySet<string>; typedRefs?: ReadonlySet<string>; keys: readonly string[] },
   th: typeof GOAL_THRESHOLDS = GOAL_THRESHOLDS,
 ): GoalDecision {
   if ((raw.injected ?? 0) >= th.injected) {
@@ -32,17 +32,22 @@ export function decideRound(
   if ((raw.needs ?? 0) >= th.needs) {
     return { action: "stop", cause: "needs" };
   }
-  const fills = state.keys.flatMap((key) => {
+  const candidates = state.keys.flatMap((key) => {
     const won: GoalChoice | undefined = raw.vals[key];
     return !state.typed.has(key) && won && won.ref !== NONE_OPTION && won.p >= th.field
       ? [{ key, ref: won.ref, p: won.p }]
       : [];
   });
+  // One field takes one value: the surer key keeps it, and a field the loop already typed into is never typed over.
+  const fills = candidates
+    .toSorted((a, b) => b.p - a.p)
+    .filter((fill, index, all) => !state.typedRefs?.has(fill.ref) && all.findIndex((other) => other.ref === fill.ref) === index);
   if (fills.length > 0) {
     return { action: "fill", fills };
   }
   const next = raw.next;
-  if (!next || next.ref === NONE_OPTION || next.p < th.next || next.margin < th.margin) {
+  // Written so that a probability that is not a number stops.
+  if (!next || next.ref === NONE_OPTION || !(next.p >= th.next) || !(next.margin >= th.margin)) {
     return { action: "stop", cause: "unsure", closest: next?.ranked ?? [] };
   }
   return {
@@ -55,5 +60,5 @@ export function decideRound(
 
 /** Whether the commit question stops the click. A missing answer stops it too: it is a safety rule. */
 export function commitStops(p: number | null, th: typeof GOAL_THRESHOLDS = GOAL_THRESHOLDS): boolean {
-  return p === null || p >= th.commit;
+  return p === null || !(p < th.commit);
 }
