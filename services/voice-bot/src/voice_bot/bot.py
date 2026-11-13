@@ -743,6 +743,11 @@ class _FirstTokenGate:
     genuine empty responses -- the LLM emits LLMFullResponseEndFrame before
     forwarding the InterruptionFrame, so without this flag the tracker
     would treat every interrupted call as an empty response error.
+
+    The timeout (max_gate_secs) is read only through `active`, so it decides
+    one thing: a response that ends with no text after a longer wait is not
+    retried as an empty one. It never applies to the first token
+    (take_first_token): a reply that took longer still arrived.
     """
 
     def __init__(self, max_gate_secs: float = 30.0):
@@ -764,6 +769,17 @@ class _FirstTokenGate:
     def open(self) -> None:
         self._awaiting = True
         self._gate_start = time.monotonic()
+
+    def take_first_token(self) -> float | None:
+        """Close the gate on the reply's first text and return the wait in ms.
+
+        None when no reply was awaited. No timeout applies here.
+        """
+        if not self._awaiting:
+            return None
+        waited_ms = (time.monotonic() - self._gate_start) * 1000
+        self.close()
+        return waited_ms
 
     def close(self) -> None:
         self._awaiting = False
@@ -959,7 +975,8 @@ class FirstTokenTrackerProcessor(FrameProcessor):
     messages upstream to the LLM.
 
     Plays a looping hold sound after HOLD_SOUND_DELAY_SECS of waiting
-    for the first token, to reassure the user that the call is alive.
+    for the first token, to reassure the user that the call is alive, and
+    stops it on the reply's first text however long the wait was.
     """
 
     def __init__(self, gate: _FirstTokenGate, context: LLMContext,
@@ -1045,11 +1062,17 @@ class FirstTokenTrackerProcessor(FrameProcessor):
                 self._hold_task = asyncio.create_task(self._play_hold_loop())
 
         elif isinstance(frame, TextFrame):
-            if self._gate.active:
-                elapsed = (time.monotonic() - self._gate._gate_start) * 1000
-                logger.info("first LLM token after %.0fms", elapsed)
-                self._stop_hold_sound()
-                self._gate.close()
+            # The hold sound stops the moment the reply's first text arrives,
+            # however long the wait was. It was stopped only while the gate
+            # was active, so after a wait past the gate's 30 s timeout it
+            # looped under the reply until the response ended (mai,
+            # 2026-11-13). The same check skipped the bookkeeping below, so a
+            # slow reply also left the buffered words of failed turns to be
+            # sent again.
+            self._stop_hold_sound()
+            waited_ms = self._gate.take_first_token()
+            if waited_ms is not None:
+                logger.info("first LLM token after %.0fms", waited_ms)
                 self._consecutive_empty = 0
                 self._message_buffer.on_success()
 
