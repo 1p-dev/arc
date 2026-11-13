@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
+import { SEGMENTED_ITEM_FIGURE_CLASS } from "@/components/segmented-track";
 import {
   STARTING_SUMMARY_PERCENT,
   STARTING_SUMMARY_TOKENS,
@@ -77,6 +78,7 @@ export function SummarySettingRow({
               value={mode}
               disabled={locked}
               options={OPTIONS}
+              itemClassName={SEGMENTED_ITEM_FIGURE_CLASS}
               onChange={choose}
             />
           </div>

@@ -3,7 +3,8 @@ import { useGateway } from "@/gateway/hooks";
 import type { CompactionReportRow } from "@/lib/compaction-report-rows";
 import { loadPastCompactions } from "./compaction-history";
 
-type History =
+/** The list as the tab shows it: loading, failed to load, or its rows. */
+export type CompactionHistory =
   | { status: "loading" }
   | { status: "failed" }
   | { status: "ready"; rows: readonly CompactionReportRow[] };
@@ -18,7 +19,7 @@ const LATE_READ_MS = 3_000;
 /** The chat's finished compactions for the tab, read on open and again on `reload` (a compaction ended). */
 export function useCompactionHistory(sessionKey: string) {
   const gateway = useGateway();
-  const [history, setHistory] = useState<History>({ status: "loading" });
+  const [history, setHistory] = useState<CompactionHistory>({ status: "loading" });
   const alive = useRef(true);
   const lateRead = useRef<ReturnType<typeof setTimeout> | null>(null);
 

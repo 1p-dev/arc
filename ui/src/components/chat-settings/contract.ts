@@ -28,8 +28,9 @@ export type ChatSettingsTab = {
   /** The tab's name, a short noun that never uses the bare word "Pin" (which means pinning a chat to the sidebar). */
   label: string;
   /**
-   * What the tab shows. A lazy component keeps its code out of the chat page
-   * until the tab opens; the frame waits for it.
+   * What the tab shows. A lazy component (`lazyWithRetry`, never plain `React.lazy`) keeps its code out of the chat
+   * page until the tab opens; the frame waits for it. The frame draws the title over it (the label), so the tab starts
+   * with its own content.
    */
   component: ComponentType<ChatSettingsTabProps>;
   /** Whether the tab has anything to show for this chat; a tab that does not apply is left out of the strip. */

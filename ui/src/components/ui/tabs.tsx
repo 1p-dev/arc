@@ -20,13 +20,21 @@ import { cn } from "@/lib/utils";
  *    rounded segment for active) preserved for any call-site that
  *    relied on it.
  *
+ * 4. `variant="rail"` — A vertical list of sections down the side of a
+ *    large dialog (Chat settings), drawn as the sidebar's own rows: 34px
+ *    rows of 14px text with 9px corners (COLUMN_ROW in nav/NavMenu.tsx),
+ *    the Hover tone on hover and the selected row in the sidebar's Active
+ *    tone (ui-surfaces). Give `Tabs` `orientation="vertical"` so the arrow
+ *    keys run up and down. Its focus ring is the site's own, drawn inside
+ *    the row as the sidebar's rows draw it (dev-skills/accessibility).
+ *
  * Pass the same variant to both `TabsList` and `TabsTrigger` so the
  * list shell and the individual trigger pills coordinate styling.
  */
 
 const Tabs = TabsPrimitive.Root;
 
-type TabsVariant = "pill" | "underline" | "segmented";
+type TabsVariant = "pill" | "underline" | "segmented" | "rail";
 
 const tabsListVariants = cva(
   "inline-flex items-center max-w-full overflow-x-auto scrollbar-none",
@@ -36,6 +44,7 @@ const tabsListVariants = cva(
         pill: "gap-1.5 p-0 bg-transparent",
         underline: "gap-6 border-b border-border w-full",
         segmented: "h-10 justify-center rounded-xl bg-muted p-1 text-muted-foreground",
+        rail: "flex flex-col items-stretch gap-0.5 overflow-visible",
       },
     },
     defaultVariants: { variant: "pill" },
@@ -56,6 +65,10 @@ const tabsTriggerVariants = cva(
         segmented:
           "rounded-lg px-3 py-1.5 " +
           "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm",
+        rail:
+          "flex h-[34px] w-full min-w-0 justify-start gap-2.5 rounded-[9px] px-[9px] text-left font-normal text-sidebar-foreground transition-colors hover:bg-sidebar-accent " +
+          "data-[state=active]:bg-sidebar-primary data-[state=active]:font-medium data-[state=active]:text-sidebar-primary-foreground " +
+          "focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0",
       },
     },
     defaultVariants: { variant: "pill" },

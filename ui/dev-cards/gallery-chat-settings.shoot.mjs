@@ -5,13 +5,15 @@
  *   node dev-cards/gallery-chat-settings.shoot.mjs http://127.0.0.1:3431 ../.local/chat-settings-shots
  *
  * It writes, light and dark where it says so: the bar with the gear, the actions menu with its item, the information
- * panel with its link, the modal on the Compaction tab (settings and past compactions), a clamped value, idle not
+ * panel with its link, the modal on the Compaction tab (settings and past compactions), the modal with a second tab
+ * (`?tabs=2`, the rail on a desktop and the strip on a phone), a clamped value, idle not
  * applying, idle with the timer's checks, a brand-new chat, a channel that shows part of the history, a chat in a mode
  * that manages its own context, a past compaction opened, "Compact now" in progress, a read-only chat, the chat's own
  * compaction result opened for each thing that can start a compaction (gallery-compaction-result.tsx), and the phone's
  * width. It prints
  * `result.json` to the console: the keyboard and focus checks (Tab stays in the modal, Escape closes it and focus goes
- * back to what opened it, from the gear, the actions menu and the information link) and every console error. The
+ * back to what opened it, from the gear, the actions menu and the information link, the arrow keys move down the rail
+ * of two tabs) and every console error. The layout's boxes are measured by e2e/chat-settings-layout.spec.ts. The
  * browser is Playwright's own Chromium (`npx playwright install chromium`).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -108,6 +110,14 @@ try {
     await shoot(modal, `modal-past-compaction-open-${theme}`, "page");
     await modal.close();
 
+    // A second tab: the rail with two rows, and the stand-in tab open.
+    const two = await openModal(desktop, { theme, tabs: "2" });
+    await shoot(two, `modal-two-tabs-${theme}`, "page");
+    await two.locator("[data-chat-settings-dialog]").getByRole("tab", { name: "Pinned items" }).click();
+    await sleep(300);
+    await shoot(two, `modal-two-tabs-second-${theme}`, "page");
+    await two.close();
+
     if (theme === "light") {
       const clamped = await openModal(desktop, { theme, scenario: "clamped" });
       await shoot(clamped, `modal-clamped-${theme}`, "page");
@@ -139,17 +149,18 @@ try {
         await page.close();
       }
 
+      // "Compact now" stands at the top of the tab, so its progress is shot without scrolling.
       const progress = await openModal(desktop, { theme });
       await progress.getByRole("button", { name: "Compact now" }).click();
       await progress.getByRole("button", { name: "Compacting…" }).waitFor();
-      await scrollPanelTo(progress, "Past compactions");
+      await sleep(300);
       await shoot(progress, `modal-compact-now-in-progress-${theme}`, "page");
       await progress.close();
 
       const turn = await openModal(desktop, { theme, scenario: "turn" });
       await turn.getByRole("button", { name: "Compact now" }).click();
       await turn.getByRole("button", { name: "Compacting…" }).waitFor();
-      await scrollPanelTo(turn, "Past compactions");
+      await sleep(300);
       await shoot(turn, `modal-compact-now-waiting-for-turn-${theme}`, "page");
       await turn.close();
 
@@ -180,6 +191,9 @@ try {
     await scrollPanelTo(phoneModal, "Past compactions");
     await shoot(phoneModal, `phone-modal-past-compactions-${theme}`, "page");
     await phoneModal.close();
+    const phoneTwo = await openModal(phone, { theme, tabs: "2" });
+    await shoot(phoneTwo, `phone-modal-two-tabs-${theme}`, "page");
+    await phoneTwo.close();
     await phone.close();
   }
 
@@ -262,7 +276,7 @@ try {
       panelLabelledBy: panel?.getAttribute("aria-labelledby") === tab?.id,
     };
   });
-  result.checks.tabStripStyles = await strip.evaluate(() => {
+  result.checks.tabRailStyles = await strip.evaluate(() => {
     const read = (element, names) => (element ? Object.fromEntries(names.map((name) => [name, getComputedStyle(element)[name]])) : null);
     const box = (element) => {
       const rect = element?.getBoundingClientRect();
@@ -273,14 +287,13 @@ try {
     const focused = document.activeElement;
     return {
       focused: focused ? { tag: focused.tagName, role: focused.getAttribute("role"), text: focused.textContent?.slice(0, 30) } : null,
-      list: {
-        ...read(list, ["borderBottomWidth", "borderBottomColor", "overflowX", "paddingLeft", "outlineStyle", "outlineWidth", "outlineColor"]),
-        box: box(list),
-      },
+      list: { orientation: list?.getAttribute("aria-orientation") ?? null, box: box(list) },
       tab: {
-        ...read(tab, ["borderBottomWidth", "borderBottomColor", "marginBottom", "height", "outlineStyle", "outlineWidth", "outlineColor", "outlineOffset", "boxShadow"]),
+        ...read(tab, ["backgroundColor", "color", "height", "borderRadius", "outlineStyle", "outlineWidth", "outlineColor", "outlineOffset", "boxShadow"]),
         box: box(tab),
       },
+      rail: read(document.querySelector("[data-chat-settings-nav]"), ["backgroundColor", "width"]),
+      pane: read(document.querySelector("[data-chat-settings-dialog]"), ["backgroundColor", "width", "height", "borderTopLeftRadius"]),
     };
   });
   result.checks.dialogIsNamed = await strip.evaluate(() => {
@@ -289,6 +302,20 @@ try {
     return { role: dialog?.getAttribute("role") ?? null, title: title?.textContent ?? null };
   });
   await strip.close();
+
+  // The rail of two tabs: the arrow keys move down and up it, and the pane follows.
+  const rail = await openModal(keys, { tabs: "2" });
+  const railDialog = rail.locator("[data-chat-settings-dialog]");
+  await railDialog.getByRole("tab", { name: "Compaction" }).focus();
+  await rail.keyboard.press("ArrowDown");
+  await sleep(200);
+  result.checks.arrowDownOpensTheSecondTab =
+    (await focusedName(rail)) === "Pinned items" &&
+    (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "Pinned items";
+  await rail.keyboard.press("ArrowUp");
+  await sleep(200);
+  result.checks.arrowUpOpensTheFirstTab = (await railDialog.locator("[data-chat-settings-pane-title]").textContent()) === "Compaction";
+  await rail.close();
   await keys.close();
 
   // The chat's own compaction result (task 4.3): a card for each thing that can start a compaction, and a divider, each
@@ -320,7 +347,8 @@ try {
   // The open tab as the modal opens, four times as large, so its focus ring can be counted.
   const zoom = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 4 });
   const zoomed = await openModal(zoom, {});
-  await shoot(zoomed, "tab-focus-zoom-light", { x: 300, y: 160, width: 180, height: 70 });
+  const tabBox = await zoomed.locator("[data-chat-settings-dialog] [role=tab]").first().boundingBox();
+  await shoot(zoomed, "tab-focus-zoom-light", { x: tabBox.x - 12, y: tabBox.y - 12, width: tabBox.width + 24, height: tabBox.height + 24 });
   await zoom.close();
 } finally {
   result.finishedAt = new Date().toISOString();

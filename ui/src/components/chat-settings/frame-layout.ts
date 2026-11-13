@@ -1,0 +1,47 @@
+/**
+ * The two shapes of the chat settings frame, as class lists (`ChatSettingsDialog` picks one by the surface).
+ *
+ * - **Desktop: a large dialog with a rail.** 56rem wide and 44rem tall at most, and never closer than 2rem to the
+ *   window's sides or 3rem to its top and bottom, so it always clears the chat's own controls, which float above
+ *   every dialog (z-60, 10px down and 32px tall). It is the app in small: the rail down its left is the sidebar's
+ *   tone with the sidebar's rows (the Tabs `rail` variant), the pane is the page's tone with the open tab's title
+ *   over it, and the tab's sections sit on surface cards (ui-surfaces: three tones, three tiers). The floating tier
+ *   with 20px corners and no border ring, as dialogs and sheets take (ui-surfaces, B36).
+ * - **Phone (and the Sidekick panel, which is as narrow): a sheet.** The whole width and the whole height under the
+ *   phone's floating row (`SHELL_PHONE_ROW_PX`, 52px: the sidebar icon and the chat's controls stand there and the
+ *   chat's controls float above dialogs), rising from the bottom over 500ms on the sheet curve (ui-motion), with the
+ *   title and close in a header row, the tabs as an underline strip under it, and the safe area kept clear below.
+ */
+
+/** The dialog on a desktop. The primitive's centring, entrance and exit stay as they are. */
+export const FRAME_DESKTOP =
+  "flex h-[min(44rem,calc(100dvh-6rem))] max-h-none w-[min(56rem,calc(100vw-4rem))] max-w-none flex-row gap-0 overflow-hidden rounded-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-[20px]";
+
+/**
+ * The sheet on a phone. The primitive centres a dialog and zooms it in from the middle; a sheet stands at the
+ * bottom and slides up, so its entrance and exit move on the vertical axis only (the bottom and right slides come
+ * after the primitive's top and left ones in the stylesheet, so they win) and do not scale.
+ */
+export const FRAME_PHONE =
+  "inset-x-0 bottom-0 top-[52px] flex h-auto max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-b-none rounded-t-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-b-none sm:rounded-t-[20px] " +
+  "ease-[cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:duration-300 data-[state=open]:duration-500 " +
+  "data-[state=open]:slide-in-from-bottom-full data-[state=open]:slide-in-from-right-0 data-[state=open]:zoom-in-100 " +
+  "data-[state=closed]:slide-out-to-bottom-full data-[state=closed]:slide-out-to-right-0 data-[state=closed]:zoom-out-100 " +
+  "motion-reduce:data-[state=closed]:animate-none motion-reduce:data-[state=open]:animate-none";
+
+/** The rail: the sidebar's tone, its title row's type, its rows. */
+export const RAIL = "flex w-56 shrink-0 flex-col gap-5 bg-sidebar px-3 pb-4 pt-6";
+
+/** The phone's header: the title row, then the strip. */
+export const PHONE_HEADER = "shrink-0 bg-background pt-4";
+
+/** The phone's strip of tabs: the house's underline strip (nested tabs), its ring inside each tab, which it clips. */
+export const PHONE_STRIP = "mt-3 px-4";
+export const PHONE_STRIP_TAB =
+  "pt-1 focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0";
+
+/** The open tab's body, which scrolls; its keyboard ring (the panel is a tab stop) is drawn inside it. */
+const BODY_BASE =
+  "mt-0 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0";
+export const BODY_DESKTOP = `${BODY_BASE} px-8 pb-8 pt-4`;
+export const BODY_PHONE = `${BODY_BASE} px-4 pt-5 pb-[calc(2rem+env(safe-area-inset-bottom))]`;

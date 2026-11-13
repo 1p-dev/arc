@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
+import { SEGMENTED_ITEM_FIGURE_CLASS } from "@/components/segmented-track";
 import { STARTING_TRIGGER_PERCENT, TRIGGER_PERCENT_RANGE } from "./compaction-limits";
 import { TRIGGER_PICKS, triggerMode, type TriggerMode } from "./compaction-picks";
 import {
@@ -73,6 +74,7 @@ export function TriggerSettingRow({
               value={mode}
               disabled={locked}
               options={OPTIONS}
+              itemClassName={SEGMENTED_ITEM_FIGURE_CLASS}
               onChange={choose}
             />
           </div>

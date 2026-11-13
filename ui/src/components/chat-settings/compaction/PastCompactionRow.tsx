@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { CompactionReportBody } from "@/components/chat/CompactionReportPanel";
+import { MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
 import { compactionTurnLabel, type CompactionReportRow } from "@/lib/compaction-report-rows";
 import { compactionStarterText } from "@/lib/compaction-starter";
 import { formatExactTokens } from "@/lib/exact-tokens";
@@ -8,22 +9,20 @@ import { cn } from "@/lib/utils";
 import { formatWhen } from "./compaction-text";
 
 /**
- * One finished compaction: when, the turns it covers, what started it and how
- * much it freed (the last two when the list carries them). Opening the row
- * shows the summary that replaced the older conversation, in the body the chat's
- * own compaction result opens, so the two read alike.
+ * One finished compaction, a row of the list's one surface: when and the turns it covers on the first line, what
+ * started it under that, and how much it freed at the right, where the figures of every row line up (they wrap under
+ * the rest when the row is narrow). The last two show when the list carries them. Opening the row shows the summary
+ * that replaced the older conversation, in the body the chat's own compaction result opens, so the two read alike.
  */
 export function PastCompactionRow({ row, now }: { row: CompactionReportRow; now: Date }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const when = row.createdAt ? formatWhen(row.createdAt, now) : "";
   const range = compactionTurnLabel(row.coveredRange.firstTurnNo, row.coveredRange.lastTurnNo);
-  const detail = [
-    compactionStarterText(row),
-    row.sizes
-      ? `~${formatExactTokens(row.sizes.sourcePrefixTokens)} → ~${formatExactTokens(row.sizes.replacementTokens)} tokens`
-      : null,
-  ].filter((part): part is string => part !== null);
+  const starter = compactionStarterText(row);
+  const sizes = row.sizes
+    ? `~${formatExactTokens(row.sizes.sourcePrefixTokens)} → ~${formatExactTokens(row.sizes.replacementTokens)} tokens`
+    : null;
 
   return (
     <li data-past-compaction={row.operationId} className="min-w-0">
@@ -32,26 +31,40 @@ export function PastCompactionRow({ row, now }: { row: CompactionReportRow; now:
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((current) => !current)}
-        className="flex w-full min-w-0 items-start gap-2 rounded-lg py-2.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn(
+          "flex w-full min-w-0 items-start gap-3 px-4 py-3 text-left transition-colors focus-visible:outline-offset-[-2px]",
+          // The first and last rows follow the surface's corners, so their fill never squares them off.
+          "[li:first-child>&]:rounded-t-xl [li:last-child>&:last-child]:rounded-b-xl",
+          MODEL_ROW_HOVER_FILL,
+        )}
       >
-        <ChevronDown
+        <ChevronRight
           aria-hidden="true"
           className={cn(
-            "mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
-            !open && "-rotate-90",
+            "mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
+            open && "rotate-90",
           )}
         />
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-foreground">
-            {[when, range].filter(Boolean).join(" · ") || "Compaction"}
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+          <span className="min-w-0">
+            <span className="block text-sm font-medium leading-5 text-foreground">
+              {[when, range].filter(Boolean).join(" · ") || "Compaction"}
+            </span>
+            {starter ? (
+              <span data-past-compaction-starter className="block text-xs leading-[18px] text-muted-foreground">
+                {starter}
+              </span>
+            ) : null}
           </span>
-          {detail.length > 0 && (
-            <span className="block text-xs leading-4 text-muted-foreground">{detail.join(" · ")}</span>
-          )}
+          {sizes ? (
+            <span data-past-compaction-sizes className="shrink-0 text-xs tabular-nums text-muted-foreground">
+              {sizes}
+            </span>
+          ) : null}
         </span>
       </button>
       {open && (
-        <div id={panelId} className="pb-3 pl-[22px]">
+        <div id={panelId} className="px-4 pb-4 pl-11">
           <CompactionReportBody
             completion={row.sizes ? { reduction: row.sizes } : undefined}
             loading={false}

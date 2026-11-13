@@ -1,8 +1,10 @@
 /** @vitest-environment jsdom */
 
 // The frame of the "Chat settings" modal (private-repo/1p/plans/session-compaction-strategies/
-// sections/08-the-session-modal.md): the dialog, a strip of tabs drawn from a list, and the contract a
-// tab is given. The tabs here are placeholders; no real tab is needed to prove the frame.
+// sections/08-the-session-modal.md): the dialog, the tabs drawn from a list, and the contract a tab is given.
+// On a desktop the tabs run down a rail and the open tab's name heads its pane; on a phone the frame is a
+// sheet with the tabs in a strip under its title (frame-layout.ts). The tabs here are placeholders; no real
+// tab is needed to prove the frame. Sizes and boxes are measured in a browser (e2e/chat-settings-layout.spec.ts).
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { lazy, useState, type ComponentType } from "react";
@@ -14,14 +16,29 @@ import type { ChatSettingsTab, ChatSettingsTabProps } from "@/components/chat-se
 const CHAT = { sessionKey: "agent:main:thread-1", readOnly: false };
 
 const seen = vi.hoisted(() => ({ props: [] as unknown[] }));
+// Which surface the frame is drawn on: the desktop unless a test says the phone.
+const surface = vi.hoisted(() => ({ desktop: true }));
+vi.mock("@/hooks/use-surface", () => ({
+  useSurface: () => ({
+    surface: surface.desktop ? "desktop" : "mobile",
+    desktop: surface.desktop,
+    mobile: !surface.desktop,
+    sidekickPanel: false,
+  }),
+}));
 
 function placeholderTab({ label }: { label: string }): ComponentType<ChatSettingsTabProps> {
   return function PlaceholderTab(props: ChatSettingsTabProps) {
     seen.props.push(props);
+    // State of the tab's own, so a test can see whether the tab was mounted again.
+    const [presses, setPresses] = useState(0);
     return (
       <div>
         <p>{label} body</p>
-        <button type="button">{label} control</button>
+        <button type="button" onClick={() => setPresses((count) => count + 1)}>
+          {label} control
+        </button>
+        <p data-presses>{presses}</p>
       </div>
     );
   };
@@ -62,6 +79,7 @@ function Harness({
 afterEach(() => {
   cleanup();
   seen.props.length = 0;
+  surface.desktop = true;
   rememberChatSettingsOpener(null);
 });
 
@@ -123,12 +141,13 @@ describe("the chat settings frame", () => {
     expect(await screen.findByRole("tabpanel", { name: "Alpha" })).toBeInTheDocument();
   });
 
-  it("moves between tabs with the arrow keys, Home and End, and opens the one it lands on", async () => {
+  it("moves down the rail with the arrow keys, Home and End, and opens the tab it lands on", async () => {
     render(<Harness tabs={[ALPHA, BETA, GAMMA]} />);
     const alpha = await screen.findByRole("tab", { name: "Alpha" });
+    expect(screen.getByRole("tablist")).toHaveAttribute("aria-orientation", "vertical");
     alpha.focus();
 
-    fireEvent.keyDown(alpha, { key: "ArrowRight" });
+    fireEvent.keyDown(alpha, { key: "ArrowDown" });
     await waitFor(() => expect(screen.getByRole("tab", { name: "Beta" })).toHaveFocus());
     expect(await screen.findByRole("tabpanel", { name: "Beta" })).toBeInTheDocument();
 
@@ -162,13 +181,13 @@ describe("the chat settings frame", () => {
 
   // Radix's focus scope loops Tab at the dialog's last control. Shift+Tab and the focus guards need a
   // real keyboard, which the browser pass covers and jsdom cannot.
-  it("traps focus: Tab from the last control goes back to the strip, not out of the dialog", async () => {
+  it("traps focus: Tab from the last control goes back to the tabs, not out of the dialog", async () => {
     render(<Harness tabs={[ALPHA]} />);
     const dialog = await screen.findByRole("dialog");
-    const close = within(dialog).getByRole("button", { name: "Close" });
-    close.focus();
+    const last = within(dialog).getByRole("button", { name: "Alpha control" });
+    last.focus();
 
-    fireEvent.keyDown(close, { key: "Tab" });
+    fireEvent.keyDown(last, { key: "Tab" });
 
     expect(within(dialog).getByRole("tab", { name: "Alpha" })).toHaveFocus();
   });
@@ -183,16 +202,22 @@ describe("the chat settings frame", () => {
     await waitFor(() => expect(screen.getByRole("tab", { name: "Beta" })).toHaveFocus());
   });
 
-  // The strip scrolls sideways, so a ring outside a tab is cut. One ring, inside the tab: the primitive's
-  // `outline-none` leaves the page's outline transparent, and the inset ring is the only one drawn.
-  it("draws one focus ring on the open tab, inside it", async () => {
+  // One ring, the site's own keyboard ring (the global :focus-visible outline, at its tested contrast), drawn
+  // inside the tab as the sidebar's rows draw it: the strip on a phone scrolls sideways and would cut a ring
+  // standing outside, and a heavy dark ring round the only tab read as a box. The primitive's ring is turned off.
+  it.each([
+    ["the rail", true],
+    ["the phone's strip", false],
+  ])("draws one focus ring on a tab of %s, the site's own, inside it", async (_where, desktop) => {
+    surface.desktop = desktop;
     render(<Harness tabs={[ALPHA]} />);
     const tab = await screen.findByRole("tab", { name: "Alpha" });
     const classes = tab.className.split(/\s+/);
-    expect(classes).toContain("focus-visible:outline-none");
-    expect(classes).toContain("focus-visible:ring-2");
-    expect(classes).toContain("focus-visible:ring-inset");
+    expect(classes).toContain("focus-visible:outline-offset-[-2px]");
+    expect(classes).toContain("focus-visible:ring-0");
     expect(classes).toContain("focus-visible:ring-offset-0");
+    expect(classes).not.toContain("focus-visible:outline-none");
+    expect(classes).not.toContain("focus-visible:ring-2");
   });
 
   it("gives focus back to the control that opened it", async () => {
@@ -245,6 +270,56 @@ describe("the chat settings frame", () => {
     release(placeholderTab({ label: "Slow" }));
     expect(await screen.findByText("Slow body")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("is a large dialog on a desktop: the tabs down a rail beside the pane, and the open tab's name over its pane", async () => {
+    render(<Harness tabs={[ALPHA, BETA]} />);
+    const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
+    expect(dialog).toHaveAttribute("data-chat-settings-layout", "rail");
+    const rail = dialog.querySelector("[data-chat-settings-nav]");
+    const pane = dialog.querySelector("[data-chat-settings-pane]");
+    expect(rail).toContainElement(within(dialog).getByRole("tablist"));
+    expect(rail).toContainElement(within(dialog).getByRole("heading", { name: "Chat settings" }));
+    expect(pane).toContainElement(within(dialog).getByRole("tabpanel"));
+    // The pane's title is the open tab's name, and its close stands beside it, before the tab's own controls.
+    expect(within(pane as HTMLElement).getByRole("heading", { level: 2, name: "Alpha" })).toBeInTheDocument();
+    const close = within(dialog).getByRole("button", { name: "Close" });
+    expect(pane).toContainElement(close);
+    expect(within(dialog).getAllByRole("button", { name: "Close" })).toHaveLength(1);
+
+    fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "Beta" }), { button: 0 });
+    expect(await within(pane as HTMLElement).findByRole("heading", { level: 2, name: "Beta" })).toBeInTheDocument();
+  });
+
+  it("is a sheet on a phone: the title and close in a row, the tabs in a strip under them, no title over the pane", async () => {
+    surface.desktop = false;
+    render(<Harness tabs={[ALPHA, BETA]} />);
+    const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
+    expect(dialog).toHaveAttribute("data-chat-settings-layout", "sheet");
+    const strip = within(dialog).getByRole("tablist", { name: "Chat settings sections" });
+    expect(strip).toHaveAttribute("aria-orientation", "horizontal");
+    const close = within(dialog).getByRole("button", { name: "Close" });
+    // The close comes before the strip, so the keyboard meets it with the title.
+    expect(close.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(dialog).queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument();
+
+    const alpha = within(strip).getByRole("tab", { name: "Alpha" });
+    alpha.focus();
+    fireEvent.keyDown(alpha, { key: "ArrowRight" });
+    await waitFor(() => expect(within(strip).getByRole("tab", { name: "Beta" })).toHaveFocus());
+    expect(await screen.findByRole("tabpanel", { name: "Beta" })).toBeInTheDocument();
+  });
+
+  it("keeps the open tab mounted when the window crosses between a desktop and a phone", async () => {
+    const { rerender } = render(<Harness tabs={[ALPHA]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Alpha control" }));
+    expect(document.querySelector("[data-presses]")).toHaveTextContent("1");
+
+    surface.desktop = false;
+    rerender(<Harness tabs={[ALPHA]} />);
+
+    expect(await screen.findByRole("dialog")).toHaveAttribute("data-chat-settings-layout", "sheet");
+    expect(document.querySelector("[data-presses]")).toHaveTextContent("1");
   });
 
   it("draws nothing when no tab is in the list", () => {

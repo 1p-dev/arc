@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 
-// The compaction tab's second section (private-repo/1p/plans/session-compaction-strategies/
+// The compaction tab's list of past compactions (private-repo/1p/plans/session-compaction-strategies/
 // sections/08-the-session-modal.md): the chat's finished compactions, read from the same report list the
-// chat's own compaction result reads. "Compact now" has its own test file (chat-settings-compact-now.test.tsx).
+// chat's own compaction result reads, rendered in the whole tab, which owns the list's data. "Compact now" has
+// its own test file (chat-settings-compact-now.test.tsx).
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,7 +27,6 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
 import CompactionTab from "@/components/chat-settings/compaction/CompactionTab";
-import { PastCompactions } from "@/components/chat-settings/compaction/PastCompactions";
 
 // What `sessions.compaction.get` answers, for the test that renders the whole tab.
 const SETTINGS_ANSWER = {
@@ -75,12 +75,14 @@ afterEach(() => {
 });
 
 async function renderSection(readOnly = false) {
-  const view = render(<PastCompactions sessionKey={KEY} readOnly={readOnly} />);
+  const view = render(<CompactionTab sessionKey={KEY} readOnly={readOnly} />);
   await screen.findByRole("heading", { name: /Past compactions/ });
   return view;
 }
 
 const rowsShown = () => Array.from(document.querySelectorAll<HTMLElement>("[data-past-compaction]"));
+/** The count beside the list's heading. */
+const countShown = () => document.querySelector("[data-past-compactions-count]")?.textContent;
 
 describe("the compaction tab", () => {
   it("holds the settings and the past compactions, and gives both whether the chat is read-only", async () => {
@@ -108,7 +110,7 @@ describe("the list of past compactions", () => {
 
     await waitFor(() => expect(rowsShown()).toHaveLength(3));
     expect(rowsShown().map((row) => row.dataset.pastCompaction)).toEqual(["op-3", "op-2", "op-1"]);
-    expect(screen.getByRole("heading", { name: /Past compactions/ })).toHaveTextContent("Past compactions3");
+    expect(countShown()).toBe("3");
     const newest = rowsShown()[0];
     expect(newest).toHaveTextContent("Turns 21–30");
     expect(newest).toHaveTextContent(/Nov/);
@@ -153,8 +155,11 @@ describe("the list of past compactions", () => {
     await waitFor(() => expect(rowsShown()).toHaveLength(2));
 
     const [withFacts, without] = rowsShown();
-    expect(withFacts).toHaveTextContent("Made while the chat was idle · ~394,423 → ~6,573 tokens");
+    // What started it under the row's first line, and what it freed at the row's right, where every row's figures line up.
+    expect(withFacts.querySelector("[data-past-compaction-starter]")).toHaveTextContent("Made while the chat was idle");
+    expect(withFacts.querySelector("[data-past-compaction-sizes]")).toHaveTextContent("~394,423 → ~6,573 tokens");
     expect(without).not.toHaveTextContent("tokens");
+    expect(without.querySelector("[data-past-compaction-sizes]")).toBeNull();
     fireEvent.click(within(withFacts).getByRole("button"));
     const result = await within(withFacts).findByText("Compaction result");
     const listFigures = result.closest("section")?.textContent;
@@ -247,21 +252,22 @@ describe("the list of past compactions", () => {
     reports = [];
     await renderSection();
     expect(await screen.findByText(/No compactions yet\./)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Past compactions/ })).toHaveTextContent("Past compactions0");
+    expect(countShown()).toBe("0");
   });
 
   it("says it could not load them, and tries again on request", async () => {
     fake.gateway.request.mockImplementation(async (method: string) => {
       calls.push(method);
+      if (method === "sessions.compaction.get") return { ok: true, payload: SETTINGS_ANSWER };
       return method === "chat.reports.list" ? { ok: false, error: { code: "x", message: "no" } } : { ok: true, payload: {} };
     });
-    render(<PastCompactions sessionKey={KEY} readOnly={false} />);
+    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("The past compactions could not be loaded");
     fake.gateway.request.mockImplementation(async (method: string) => ({
       ok: true,
-      payload: method === "chat.reports.list" ? { reports } : {},
+      payload: method === "chat.reports.list" ? { reports } : method === "sessions.compaction.get" ? SETTINGS_ANSWER : {},
     }));
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
 
@@ -271,9 +277,11 @@ describe("the list of past compactions", () => {
 
   it("says it is loading while the list is on its way", async () => {
     fake.gateway.request.mockImplementation((method: string) =>
-      method === "chat.reports.list" ? new Promise(() => {}) : Promise.resolve({ ok: true, payload: {} }),
+      method === "chat.reports.list"
+        ? new Promise(() => {})
+        : Promise.resolve({ ok: true, payload: method === "sessions.compaction.get" ? SETTINGS_ANSWER : {} }),
     );
-    render(<PastCompactions sessionKey={KEY} readOnly={false} />);
+    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
     expect(await screen.findByText("Loading past compactions…")).toBeInTheDocument();
   });
 });

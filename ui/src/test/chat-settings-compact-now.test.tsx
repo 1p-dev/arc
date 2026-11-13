@@ -8,9 +8,11 @@
 // compaction-activity.ts, compaction-request.ts and gateway/server-methods/chat-compact.ts): `started` and
 // `joined` name an episode (a `joined` one can name none, an empty string), `joined_turn` names none and the start
 // that follows carries an id `chat.compact` never gave, and a chat with no transcript is answered `no_session`
-// with no events at all. Every event names its chat as the entity and as `sessionKey`.
+// with no events at all. Every event names its chat as the entity and as `sessionKey`. The button and its line
+// stand at the top of the tab, as its action, and the tab owns the list a compaction that ends reads again, so these
+// render the whole tab.
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const KEY = "agent:main:thread-1";
@@ -29,7 +31,7 @@ vi.mock("@/gateway/useOrchestrationEvents", () => ({
   },
 }));
 
-import { PastCompactions } from "@/components/chat-settings/compaction/PastCompactions";
+import CompactionTab from "@/components/chat-settings/compaction/CompactionTab";
 
 function report(n: number): Record<string, unknown> {
   return {
@@ -88,7 +90,7 @@ afterEach(() => {
 });
 
 async function renderSection(readOnly = false) {
-  const view = render(<PastCompactions sessionKey={KEY} readOnly={readOnly} />);
+  const view = render(<CompactionTab sessionKey={KEY} readOnly={readOnly} />);
   await screen.findByRole("heading", { name: /Past compactions/ });
   return view;
 }
@@ -96,7 +98,12 @@ async function renderSection(readOnly = false) {
 const rowsShown = () => Array.from(document.querySelectorAll<HTMLElement>("[data-past-compaction]"));
 const reads = () => calls.filter((method) => method === "chat.reports.list").length;
 const presses = () => calls.filter((method) => method === "chat.compact").length;
-const status = () => within(screen.getByRole("region", { name: /Past compactions/ })).getAllByRole("status")[0];
+// The line under "Compact now" at the top of the tab that says how a compaction is going.
+const status = () => {
+  const line = document.querySelector<HTMLElement>("[data-compact-now-status]");
+  if (!line) throw new Error("no Compact now status line");
+  return line;
+};
 const pressCompact = () => fireEvent.click(screen.getByRole("button", { name: "Compact now" }));
 const busyButton = () => screen.findByRole("button", { name: "Compacting…" });
 const idleButton = () => screen.findByRole("button", { name: "Compact now" });
@@ -506,7 +513,7 @@ describe("when the end is missed or a row is late", () => {
     });
 
   it("checks the chat's own state and ends the compaction when it says none is under way", async () => {
-    render(<PastCompactions sessionKey={KEY} readOnly={false} />);
+    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();
@@ -526,7 +533,7 @@ describe("when the end is missed or a row is late", () => {
   });
 
   it("does not finish a press on a quiet reading that comes just before its end, which then says how it ended", async () => {
-    render(<PastCompactions sessionKey={KEY} readOnly={false} />);
+    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();
@@ -543,7 +550,7 @@ describe("when the end is missed or a row is late", () => {
   });
 
   it("starts counting quiet readings again when the chat is seen compacting between them", async () => {
-    render(<PastCompactions sessionKey={KEY} readOnly={false} />);
+    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();
@@ -561,7 +568,7 @@ describe("when the end is missed or a row is late", () => {
 
   it("keeps a compaction that waits for a turn until the turn is over", async () => {
     answer = { ok: true, key: KEY, status: "joined_turn" };
-    render(<PastCompactions sessionKey={KEY} readOnly={false} />);
+    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();
@@ -581,7 +588,7 @@ describe("when the end is missed or a row is late", () => {
 
   it("waits through a gap after the turn for the queued run, and shows it from its start", async () => {
     answer = { ok: true, key: KEY, status: "joined_turn" };
-    render(<PastCompactions sessionKey={KEY} readOnly={false} />);
+    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();
@@ -604,7 +611,7 @@ describe("when the end is missed or a row is late", () => {
   });
 
   it("reads the list again a moment after a compaction ends, since its row can lag", async () => {
-    render(<PastCompactions sessionKey={KEY} readOnly={false} />);
+    render(<CompactionTab sessionKey={KEY} readOnly={false} />);
     await settle();
     expect(reads()).toBe(1);
 
@@ -621,7 +628,7 @@ describe("when the end is missed or a row is late", () => {
   });
 
   it("stops checking once the tab is gone", async () => {
-    const view = render(<PastCompactions sessionKey={KEY} readOnly={false} />);
+    const view = render(<CompactionTab sessionKey={KEY} readOnly={false} />);
     await settle();
     pressCompact();
     await settle();

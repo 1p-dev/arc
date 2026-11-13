@@ -1,0 +1,267 @@
+/**
+ * The Chat settings modal's layout, measured in a real browser (operator, 2026-11-13: "the modal can be bigger"; frame-layout.ts):
+ *
+ * - Desktop: a large dialog, 56rem by 44rem at most, kept 2rem off the window's sides and 3rem off its top and bottom,
+ *   so it clears the chat's own controls, which float above every dialog; a 14rem rail of the sidebar's rows down its
+ *   left and the open tab's title over the pane, level with the close.
+ * - Phone (390px): a sheet the whole width and the whole height under the 52px floating row, rising on the vertical
+ *   axis only.
+ * - The rows line up: every setting's name, control and default start at one left edge, "Use default" ends at one
+ *   right edge, the choices and boxes of a row are one height, the percentage picks are one width, and every past
+ *   compaction's figures end at one right edge. Buttons in one row are one size (ui-design).
+ *
+ * Gateway-agnostic: the page is the chat settings gallery (ui/dev-cards/gallery-chat-settings.tsx: the real chat bar
+ * and the real modal over a fake gateway and a stand-in for the compaction runtime; `?tabs=2` adds a stand-in second
+ * tab). With TEAMS_SHOTS_DIR set, each case is shot, named by TEAMS_SHOTS_TAG. From ui/:
+ *
+ *   npx playwright test --project=chromium chat-settings-layout.spec.ts
+ */
+import path from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+const GALLERY = "/dev-cards/gallery-chat-settings.html";
+/** The phone's floating row (SHELL_PHONE_ROW_PX in ui/src/components/shell/usePhoneShellRow.ts). */
+const PHONE_ROW = 52;
+
+type Box = { x: number; y: number; width: number; height: number };
+
+async function shoot(page: Page, name: string): Promise<void> {
+  const dir = process.env.TEAMS_SHOTS_DIR;
+  if (dir) await page.screenshot({ path: path.join(dir, `${name}-${process.env.TEAMS_SHOTS_TAG ?? "now"}.png`) });
+}
+
+async function box(target: Locator): Promise<Box> {
+  const found = await target.boundingBox();
+  if (!found) throw new Error("no box: the element is not on screen");
+  return found;
+}
+
+async function boxes(target: Locator): Promise<Box[]> {
+  return Promise.all((await target.all()).map((each) => box(each)));
+}
+
+/** Opens the gallery with the modal open and waits for the Compaction tab's settings and list. */
+async function openModal(page: Page, query: Record<string, string> = {}): Promise<Locator> {
+  const search = new URLSearchParams({ settings: "compaction", ...query });
+  await page.goto(`${GALLERY}?${search}`);
+  const dialog = page.locator("[data-chat-settings-dialog]");
+  await expect(dialog.getByRole("heading", { name: "When to compact" })).toBeVisible({ timeout: 60_000 });
+  await expect(dialog.locator("[data-past-compaction]").first()).toBeAttached();
+  // The entrance has finished: the box no longer moves between two frames.
+  await expect
+    .poll(async () => {
+      const first = await box(dialog);
+      await page.waitForTimeout(120);
+      return JSON.stringify(first) === JSON.stringify(await box(dialog));
+    })
+    .toBe(true);
+  return dialog;
+}
+
+const near = (actual: number, expected: number, what: string) =>
+  expect(Math.abs(actual - expected), `${what}: ${actual} against ${expected}`).toBeLessThanOrEqual(1);
+
+function sameValue(values: number[], what: string): void {
+  for (const value of values) near(value, values[0], what);
+}
+
+test.describe("on a desktop", () => {
+  test.use({ viewport: { width: 1280, height: 860 } });
+
+  test("is a large dialog, 56rem by 44rem, centred, clear of the chat's own controls", async ({ page }) => {
+    const dialog = await openModal(page);
+    await shoot(page, "chat-settings-desktop");
+    const frame = await box(dialog);
+    near(frame.width, 896, "width");
+    near(frame.height, 704, "height");
+    near(frame.x, (1280 - 896) / 2, "left");
+    near(frame.y, (860 - 704) / 2, "top");
+    expect(await dialog.getAttribute("data-chat-settings-layout")).toBe("rail");
+
+    const controls = await box(page.getByTestId("chat-header-controls"));
+    expect(controls.y + controls.height, "the chat's controls end above the dialog").toBeLessThanOrEqual(frame.y);
+
+    const look = await dialog.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { radius: style.borderTopLeftRadius, border: style.borderTopWidth, shadow: style.boxShadow };
+    });
+    expect(look.radius).toBe("20px");
+    expect(look.border).toBe("0px");
+    expect(look.shadow).not.toBe("none");
+  });
+
+  test("keeps 3rem above and below in a short window and 2rem at the sides in a narrow one", async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 640 });
+    const dialog = await openModal(page);
+    const frame = await box(dialog);
+    near(frame.width, 900 - 64, "width");
+    near(frame.height, 640 - 96, "height");
+    expect(frame.y).toBeGreaterThanOrEqual(48 - 1);
+    const controls = await box(page.getByTestId("chat-header-controls"));
+    expect(controls.y + controls.height).toBeLessThanOrEqual(frame.y);
+  });
+
+  test("has a rail of the sidebar's rows and the open tab's title level with the close", async ({ page }) => {
+    const dialog = await openModal(page, { tabs: "2" });
+    await shoot(page, "chat-settings-desktop-two-tabs");
+    const rail = dialog.locator("[data-chat-settings-nav]");
+    const railBox = await box(rail);
+    near(railBox.width, 224, "rail width");
+    near(railBox.height, 704, "rail height");
+    const tones = await page.evaluate(() => {
+      const paint = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
+      return { rail: paint("[data-chat-settings-nav]"), pane: paint("[data-chat-settings-dialog]") };
+    });
+    expect(tones.rail, "the rail wears the sidebar's tone, apart from the pane's").not.toBe(tones.pane);
+
+    // Two tabs, one under the other: the sidebar's 34px rows, one left edge, one width, 2px apart.
+    const tabs = await boxes(dialog.getByRole("tab"));
+    expect(tabs).toHaveLength(2);
+    for (const tab of tabs) near(tab.height, 34, "tab height");
+    sameValue(tabs.map((tab) => tab.x), "tab left edge");
+    sameValue(tabs.map((tab) => tab.width), "tab width");
+    near(tabs[1].y - (tabs[0].y + tabs[0].height), 2, "gap between tabs");
+
+    // The pane's title is the open tab's name, level with the close button.
+    const title = await box(dialog.locator("[data-chat-settings-pane-title]"));
+    const close = await box(dialog.getByRole("button", { name: "Close" }));
+    near(close.width, 32, "close width");
+    near(close.height, 32, "close height");
+    near(title.y + title.height / 2, close.y + close.height / 2, "title and close centres");
+
+    // The rail moves with the arrow keys, and the pane follows.
+    await dialog.getByRole("tab", { name: "Compaction" }).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(dialog.getByRole("tab", { name: "Pinned items" })).toBeFocused();
+    await expect(dialog.locator("[data-chat-settings-pane-title]")).toHaveText("Pinned items");
+    await page.keyboard.press("ArrowUp");
+    await expect(dialog.locator("[data-chat-settings-pane-title]")).toHaveText("Compaction");
+  });
+
+  test("lines up its rows: one left edge for names, controls and figures, one right edge for Use default", async ({ page }) => {
+    // A 20% trigger and a 30% summary of the chat's own: both rows have Use default.
+    const dialog = await openModal(page, { scenario: "clamped" });
+    await shoot(page, "chat-settings-desktop-rows");
+    const rows = dialog.locator("[data-setting-row]");
+    await expect(rows).toHaveCount(3);
+    sameValue((await boxes(rows)).map((row) => row.x), "row left edge");
+    sameValue((await boxes(rows)).map((row) => row.width), "row width");
+    sameValue((await boxes(dialog.locator("[data-setting-row] h4"))).map((title) => title.x), "setting name's left edge");
+    sameValue((await boxes(dialog.locator("[data-setting-control]"))).map((control) => control.x), "control's left edge");
+    sameValue((await boxes(dialog.locator("[data-setting-meta]"))).map((meta) => meta.x), "figures' left edge");
+
+    const reset = await boxes(dialog.getByRole("button", { name: "Use default" }));
+    expect(reset.length).toBeGreaterThanOrEqual(2);
+    sameValue(reset.map((button) => button.x + button.width), "Use default's right edge");
+    for (const button of reset) near(button.height, 32, "Use default's height");
+  });
+
+  test("gives a row's choices and box one height, and the percentage picks one width", async ({ page }) => {
+    // The defaults: 95% reads as Other with its box, and the summary in tokens has its box.
+    const dialog = await openModal(page);
+    for (const name of ["When to compact", "Summary size"]) {
+      const row = dialog.getByRole("region", { name });
+      const track = await box(row.getByRole("group").first());
+      const field = await box(row.getByRole("textbox"));
+      near(track.height, 34, `${name}: choices`);
+      near(field.height, 34, `${name}: box`);
+      const picks = await boxes(row.getByRole("radio").filter({ hasText: /^\d+%$/ }));
+      expect(picks.length).toBe(3);
+      sameValue(picks.map((pick) => pick.width), `${name}: percentage picks`);
+    }
+  });
+
+  test("puts Compact now at the top as the tab's action, and lays the past compactions out as one list", async ({ page }) => {
+    const dialog = await openModal(page);
+    const compact = await box(dialog.getByRole("button", { name: "Compact now" }));
+    const settings = await box(dialog.getByRole("heading", { name: "Settings" }));
+    expect(compact.y + compact.height, "Compact now stands above the settings").toBeLessThan(settings.y);
+    near(compact.height, 32, "Compact now's height");
+    const rows = await box(dialog.locator("[data-compaction-settings-rows]"));
+    near(compact.x + compact.width, rows.x + rows.width, "Compact now ends at the content's right edge");
+
+    await dialog.locator("[data-past-compactions-list]").scrollIntoViewIfNeeded();
+    await shoot(page, "chat-settings-desktop-past");
+    const items = await boxes(dialog.locator("[data-past-compaction] > button"));
+    expect(items.length).toBeGreaterThanOrEqual(3);
+    sameValue(items.map((item) => item.x), "past compaction's left edge");
+    sameValue(items.map((item) => item.width), "past compaction's width");
+    const figures = await boxes(dialog.locator("[data-past-compaction-sizes]"));
+    expect(figures.length).toBeGreaterThanOrEqual(2);
+    sameValue(figures.map((figure) => figure.x + figure.width), "the figures' right edge");
+  });
+
+  test("keeps the keyboard inside, closes on Escape, and gives focus back to the gear", async ({ page }) => {
+    await page.goto(GALLERY);
+    await expect(page.getByTestId("chat-header-controls")).toBeVisible({ timeout: 60_000 });
+    const gear = page.getByRole("button", { name: "Chat settings" });
+    await gear.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.locator("[data-chat-settings-dialog]");
+    await expect(dialog.getByRole("heading", { name: "When to compact" })).toBeVisible({ timeout: 60_000 });
+    await expect(dialog.getByRole("tab", { name: "Compaction" })).toBeFocused();
+    const inside = () => page.evaluate(() => Boolean(document.activeElement?.closest("[data-chat-settings-dialog]")));
+    for (const key of [...Array<string>(30).fill("Tab"), ...Array<string>(30).fill("Shift+Tab")]) {
+      await page.keyboard.press(key);
+      expect(await inside(), `focus stays in the modal after ${key}`).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(gear).toBeFocused();
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+
+  test("is a sheet the whole width and the whole height under the floating row", async ({ page }) => {
+    const dialog = await openModal(page);
+    await shoot(page, "chat-settings-phone");
+    expect(await dialog.getAttribute("data-chat-settings-layout")).toBe("sheet");
+    const sheet = await box(dialog);
+    near(sheet.x, 0, "left");
+    near(sheet.width, 390, "width");
+    near(sheet.y, PHONE_ROW, "top");
+    near(sheet.y + sheet.height, 844, "bottom");
+    const controls = await box(page.getByTestId("chat-header-controls"));
+    expect(controls.y + controls.height, "the chat's controls end above the sheet").toBeLessThanOrEqual(sheet.y);
+
+    // It rises on the vertical axis only, and does not scale.
+    const enter = await dialog.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        x: style.getPropertyValue("--tw-enter-translate-x").trim(),
+        y: style.getPropertyValue("--tw-enter-translate-y").trim(),
+        scale: style.getPropertyValue("--tw-enter-scale").trim(),
+      };
+    });
+    expect(["0", "0px"]).toContain(enter.x);
+    expect(enter.y).toBe("100%");
+    expect(enter.scale).toBe("1");
+  });
+
+  test("has its title and close in one row, the tabs in a strip under them, and rows that fit", async ({ page }) => {
+    const dialog = await openModal(page, { tabs: "2" });
+    await shoot(page, "chat-settings-phone-two-tabs");
+    const title = await box(dialog.getByRole("heading", { name: "Chat settings" }));
+    const close = await box(dialog.getByRole("button", { name: "Close" }));
+    near(close.width, 32, "close width");
+    expect(close.y).toBeLessThan(title.y + title.height);
+    const reach = await box(dialog.locator("[data-chat-settings-close] [data-shell-touch-reach]"));
+    near(reach.width, 44, "close's touch reach");
+
+    const strip = await box(dialog.getByRole("tablist"));
+    expect(strip.y).toBeGreaterThanOrEqual(title.y + title.height);
+    const tabs = await boxes(dialog.getByRole("tab"));
+    sameValue(tabs.map((tab) => tab.y), "tabs on one line");
+
+    // Every row's controls stay inside the sheet: nothing runs off its right edge.
+    for (const control of await boxes(dialog.locator("[data-setting-control]"))) {
+      expect(control.x + control.width).toBeLessThanOrEqual(390);
+    }
+    const overflow = await dialog.locator("[data-setting-control]").evaluateAll((controls) =>
+      controls.map((control) => control.scrollWidth - control.clientWidth),
+    );
+    for (const extra of overflow) expect(extra).toBeLessThanOrEqual(0);
+  });
+});

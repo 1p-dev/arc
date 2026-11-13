@@ -1,5 +1,6 @@
 import { SEGMENTED_ITEM_CLASS, SEGMENTED_TRACK_CLASS } from "@/components/segmented-track";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { cn } from "@/lib/utils";
 
 export type SegmentedFilterOption<Value extends string> = {
   value: Value;
@@ -20,6 +21,7 @@ export function SegmentedFilter<Value extends string>({
   label,
   describedBy,
   disabled,
+  itemClassName,
 }: {
   value: Value;
   onChange: (value: Value) => void;
@@ -29,6 +31,8 @@ export function SegmentedFilter<Value extends string>({
   describedBy?: string;
   /** The choice is shown and cannot be changed (a read-only chat). */
   disabled?: boolean;
+  /** Added to every segment alike, such as `SEGMENTED_ITEM_FIGURE_CLASS` for a choice of short figures. */
+  itemClassName?: string;
 }) {
   return (
     <ToggleGroup
@@ -43,7 +47,7 @@ export function SegmentedFilter<Value extends string>({
       className={SEGMENTED_TRACK_CLASS}
     >
       {options.map((option) => (
-        <ToggleGroupItem key={option.value} value={option.value} className={SEGMENTED_ITEM_CLASS}>
+        <ToggleGroupItem key={option.value} value={option.value} className={cn(SEGMENTED_ITEM_CLASS, itemClassName)}>
           {option.label}
           {option.count !== undefined ? (
             // The margin is the gap on screen (a flex row drops a lone space); the space is for the
