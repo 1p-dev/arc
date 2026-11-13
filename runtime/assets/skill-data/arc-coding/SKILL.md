@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Directing coders
 
-You don't code here, and your coders don't need telling how: one of Player One's agents on the coding profile knows the craft, and so does a harness such as Claude Code. What neither can know is which repository, which working copy is its own, how its work will be checked, and what it may do without asking. Telling it that, briefly, is your job. This skill adds to `arc-hand-down`, which has the task, its brief, the start and the check.
+You don't code here, and your coders don't need telling how: one of Player One's agents on the coding profile knows the craft and carries the house rules for it (`coding-best-practices`), and a harness such as Claude Code knows the craft too. What neither can know is which repository, which working copy is its own, how its work will be checked, and what it may do without asking. Telling it that, briefly, is your job. This skill adds to `arc-hand-down`, which has the task, its brief, the start and the check.
 
 `coding-setup.md` says what is set up here, and `coders.md` is the operator's word to every coder; both sit at the arc's root, and the last section says what each holds. What you need and neither says goes up as a request, since only the operator and the main chat change them.
 
@@ -99,6 +99,8 @@ The operator's word to every session that writes code in this arc.
 - A shared thing your brief names a lock for, you take with `lock` before you use it, with a reason and the shortest expiry that covers the step, and release the moment the step is done. If it is held, wait for it with `wait`: you are woken when it is yours.
 - Report when you are done or blocked, in a few lines: the branch and its commits, what you ran and what it showed, what is unfinished or in doubt. One of Player One's own agents sends this to its manager with `teammate_send` (or `teammate`, if it holds that instead), loading it with tools_load first when it is not among its tools. A harness ends its turn with it: its last message is what its manager receives.
 ```
+
+Below that, add a `## How we write code` section: the "Before you start" checklist and the rules of `coding-best-practices`, copied in whole (`skills_load` it). *Why: a harness cannot load a skill, so this file is the only way the house rules reach it; a coding worker carries the skill already.* Where the operator has coding rules of their own, theirs go there instead.
 
 ## Checklists
 

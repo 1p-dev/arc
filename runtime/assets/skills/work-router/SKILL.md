@@ -82,7 +82,7 @@ If this is an older session and previous tool results contain loaded skill text,
 
 Most requests resolve in this **decision test** -- take the first branch that applies. The detailed tier sections below are the reference for signals, examples, and the exact action.
 
-**Coding work (build, implement, refactor, debug, fix a test)?** `coding-router` owns ordinary coding mechanism selection directly. If this router was loaded because the coding work is also background, multi-agent, repeatable, stateful, or otherwise job- or flow-shaped, use `coding-router` for the coding mechanism and continue here only to select the structured execution tier. Do not round-trip a bounded code change through this router.
+**Coding work (build, implement, refactor, debug, fix a test)?** `coding-router` owns ordinary coding mechanism selection directly. If this router was loaded because the coding work is also background, multi-agent, repeatable, stateful, or otherwise job- or flow-shaped, use `coding-router` for the coding mechanism and continue here only to select the structured execution tier. Do not round-trip a bounded code change through this router. A sizeable build gets a git repository first, named in the coder's brief (`coding-router`).
 
 1. **No deliverable needed** -- a question, lookup, status check, or opinion? -> **ANSWER**.
 2. **Changing a platform primitive** -- a skill, agent, flow-as-artefact, trigger, memory entry, or credential? -> **META**.

@@ -288,6 +288,8 @@ The brief must include:
   hygiene and waste retries.
 - Workspace ID and basePath (from your system prompt).
 - Full task description -- the worker must be able to start without asking.
+- For code work, the git repository and the branch or worktree it works in;
+  anything bigger than a small script lives in one (`coding-router`).
 - Any domain skill the work needs (`skills_load(skills: ["british-writing-style"])` etc.).
 - "Before ending: did every part succeed? YES -> `task_complete(taskId,
   jobId, result)`. NO -> `task_fail(taskId, jobId, reason)`. Do not end

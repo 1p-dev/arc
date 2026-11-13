@@ -1,6 +1,6 @@
 ---
 name: coding-router
-description: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness (Claude Code or Codex through acp-router) for the operator to choose. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
+description: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness (Claude Code or Codex through acp-router) for the operator to choose. Anything bigger than a small script gets a git repository before a coder starts, named in its brief. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
 metadata:
   player-one:
     emoji: "🧰"
@@ -47,6 +47,8 @@ The platform's value is that everything lives in one place — your context, mem
 
 **Unsure which tier?** If a task looks bounded but you discover mid-way it's sprawling (more files, design calls, cross-cutting), stop and re-classify upward — surface the harness option then. Cheap to escalate, expensive to deliver a half-built mess from the wrong tool.
 
+**Either tier: code bigger than a small script lives in a git repository before a coder starts,** so it has history, review and a way back, and other agents can work on it. Use the operator's own repository or one already connected (`context_search({ action: "sources" })` lists them), or offer to create one, rather than letting code pile up in loose workspace files. Name the repository and the branch or worktree in the coder's brief, or in a harness's prompt.
+
 **Web or HTML output? Inspect the SHAPE before you show it — the wrong method breaks it.** After any coding work (especially a harness build) produces web output, look at what was actually created, then pick the method by shape:
 
 - **An HTML file, alone or with its own CSS, JS and pictures** → a `panels` `file` tab, no hosting.
@@ -58,6 +60,8 @@ For anything beyond a one-file tab, load **`website-builder`** (via `hosting-rou
 ## Step 2 — Whoever does it, bring the craft
 
 Inline or harnessed, load the working method: `claudeish` (plan → search Fold → read → surgical diff → verify), `codexish` (scope → decompose → verify → durable guidance), or `geminish` (reason-act-observe loop → ground in live sources → load real context). They map the best coding agents' discipline onto Player One's tools. Don't re-derive it.
+
+The house rules for the code itself, a checklist before starting and code kept in small pieces the next agent can understand, are `coding-best-practices`. A coding agent and a coding job worker carry it already; load it when you write the code yourself.
 
 ## Step 3 — Send coding work to a coding agent
 
@@ -131,6 +135,7 @@ session:
 | Want the Claude Code working method on Player One | `claudeish` |
 | Want the Codex working method on Player One | `codexish` |
 | Want the Gemini CLI working method on Player One | `geminish` |
+| Want the house rules for writing code (checklist, sizes, avoiding hacks, tests) | `coding-best-practices` |
 | Offload a slice to one background helper | `delegate` |
 | Coordinate several agents on one build | `job-coordinator` |
 | Ask the user to choose with a card no recipe is close to | `ui-cards` |

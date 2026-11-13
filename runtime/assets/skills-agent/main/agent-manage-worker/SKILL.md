@@ -32,6 +32,8 @@ Call `oc_agents_list` for the roster of agents in this Project -- one line each.
 | Repurpose or rebuild wholesale | `reforge-agent` |
 | Retire it | `agent-delete` |
 
+A skill list saved for an agent replaces its role's or profile's own skills and always keeps the shared nano and security skills, so a coding agent's `coding-best-practices` comes off, or makes way for the operator's own coding rules, when its list is saved without it or with theirs (the agent page's Skills, or `skills.forceLoaded` in its `prompt-config.json`).
+
 `agentId` is the one field that never changes: it is baked into session keys,
 URLs and logs. Everything else is editable.
 
