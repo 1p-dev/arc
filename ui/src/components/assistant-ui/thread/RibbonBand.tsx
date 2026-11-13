@@ -114,6 +114,9 @@ export function ThreadRibbonBand({ active, placement }: { active: boolean; place
     <div
       ref={bandRef}
       data-thread-ribbon-band={placement}
+      // Whether the swarm is playing now, for the checks that watch the thread (e2e/live-compaction.spec.ts); the
+      // strand count alone is its resting one while it is off.
+      data-playing={playing ? "true" : "false"}
       data-strands={strands}
       className="absolute left-0 right-0 pointer-events-none z-0"
       style={ribbonBandStyle(placement, measured ?? DESKTOP_CARD_DEFAULT)}
