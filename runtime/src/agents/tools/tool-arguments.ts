@@ -386,7 +386,7 @@ export function readLegacyRefsInToolArguments(toolName: string, args: unknown): 
 function readToolArgumentText(toolName: string, schema: unknown, args: unknown): unknown {
   let read: unknown;
   try {
-    read = readToolArgumentsAsSchemaTypes(schema, args);
+    read = readToolArgumentsAsSchemaTypes(schema, args, { afterJsonText: normalizeLegacyRefsDeep });
   } catch (error) {
     logWarn(
       `tools: ${toolName} arguments could not be read as their schema's types (${error instanceof Error ? error.name : "unknown"}); checked as sent`,
@@ -403,9 +403,9 @@ function readToolArgumentText(toolName: string, schema: unknown, args: unknown):
  * The `prepareArguments` every tool is given: refs under a pre-rename
  * provider read as current ones, the tool's own preparation (aliases, legacy
  * shapes), then the declared spelling of each parameter, then values sent as
- * text read as their fields' types (and refs once more, for any that came
- * out of JSON text), then the check. The check sees what the
- * tool would see, so an alias the tool maps is never refused.
+ * text read as their fields' types (refs inside that JSON text read as
+ * current ones too), then the check. The check sees what the tool would see,
+ * so an alias the tool maps is never refused.
  */
 export function prepareCheckedToolArguments(
   tool: CheckableTool & { prepareArguments?: (args: unknown) => unknown },
@@ -414,8 +414,7 @@ export function prepareCheckedToolArguments(
   const current = readLegacyRefsInToolArguments(tool.name, args);
   const prepared = tool.prepareArguments ? tool.prepareArguments(current) : current;
   const canonical = canonicaliseParameterSpellings(tool.parameters, prepared);
-  // Legacy refs again: one sent inside JSON text is only an object now.
-  const typed = readLegacyRefsInToolArguments(tool.name, readToolArgumentText(tool.name, tool.parameters, canonical));
+  const typed = readToolArgumentText(tool.name, tool.parameters, canonical);
   assertToolArguments(tool, typed);
   return typed;
 }

@@ -40,6 +40,16 @@ import { isDeepStrictEqual } from "node:util";
 
 type JsonRecord = Record<string, unknown>;
 
+export type ReadOptions = {
+  /**
+   * Applied to each object or array read out of JSON text, before it is held
+   * to its field's schema (so a union can pick its branch by what the text
+   * means, not what it spelled). Pure, and the same value back when nothing
+   * changes.
+   */
+  afterJsonText?: (value: unknown) => unknown;
+};
+
 /** Deeper than any tool schema; a guard, not a limit anyone meets. */
 const MAX_DEPTH = 32;
 
@@ -93,14 +103,15 @@ export function readBooleanText(value: unknown): unknown {
 }
 
 /** JSON text of an object or an array as the value it spells; undefined for anything else. */
-function parseJsonText(value: string, kind: "object" | "array"): unknown {
+function parseJsonText(value: string, kind: "object" | "array", options: ReadOptions = {}): unknown {
   const text = value.trim();
   if (!text.startsWith(kind === "object" ? "{" : "[")) {
     return undefined;
   }
   try {
     const parsed: unknown = JSON.parse(text);
-    return kind === "object" ? asRecord(parsed) : Array.isArray(parsed) ? parsed : undefined;
+    const found = kind === "object" ? asRecord(parsed) : Array.isArray(parsed) ? parsed : undefined;
+    return found && options.afterJsonText ? options.afterJsonText(found) : found;
   } catch {
     return undefined;
   }
@@ -141,7 +152,7 @@ function hasJsonType(value: unknown, type: string): boolean {
 }
 
 /** Text read as one of the field's types: the types' readings never overlap, so the first that reads is the one. */
-function readTextAs(types: readonly string[], value: unknown): unknown {
+function readTextAs(types: readonly string[], value: unknown, options: ReadOptions): unknown {
   if (typeof value !== "string") {
     return value;
   }
@@ -154,7 +165,7 @@ function readTextAs(types: readonly string[], value: unknown): unknown {
           : type === "boolean"
             ? readBooleanText(value)
             : type === "object" || type === "array"
-              ? (parseJsonText(value, type) ?? value)
+              ? (parseJsonText(value, type, options) ?? value)
               : value;
     if (read !== value) {
       return read;
@@ -208,11 +219,11 @@ function itemSchema(schema: JsonRecord, index: number): unknown {
   return tuple ? asRecord(schema.additionalItems) : asRecord(schema.items);
 }
 
-function readObject(schema: JsonRecord, value: JsonRecord, depth: number): JsonRecord {
+function readObject(schema: JsonRecord, value: JsonRecord, depth: number, options: ReadOptions): JsonRecord {
   let changed = false;
   const entries = Object.entries(value).map(([key, child]): [string, unknown] => {
     const childSchema = propertySchema(schema, key);
-    const read = childSchema === undefined ? child : readAsSchema(childSchema, child, depth + 1);
+    const read = childSchema === undefined ? child : readAsSchema(childSchema, child, depth + 1, options);
     changed ||= !Object.is(read, child);
     return [key, read];
   });
@@ -220,11 +231,11 @@ function readObject(schema: JsonRecord, value: JsonRecord, depth: number): JsonR
   return changed ? Object.fromEntries(entries) : value;
 }
 
-function readArray(schema: JsonRecord, value: unknown[], depth: number): unknown[] {
+function readArray(schema: JsonRecord, value: unknown[], depth: number, options: ReadOptions): unknown[] {
   let changed = false;
   const read = value.map((item, index) => {
     const schemaForItem = itemSchema(schema, index);
-    const next = schemaForItem === undefined ? item : readAsSchema(schemaForItem, item, depth + 1);
+    const next = schemaForItem === undefined ? item : readAsSchema(schemaForItem, item, depth + 1, options);
     changed ||= !Object.is(next, item);
     return next;
   });
@@ -316,13 +327,13 @@ function objectFits(schema: JsonRecord, value: JsonRecord, depth: number): boole
 }
 
 /** One reading that fits a branch, when the value fits none as sent; the value as it came otherwise. */
-function readUnion(branches: readonly unknown[], value: unknown, depth: number): unknown {
+function readUnion(branches: readonly unknown[], value: unknown, depth: number, options: ReadOptions): unknown {
   if (branches.some((branch) => fitsShape(value, branch, depth))) {
     return value;
   }
   let found: { read: unknown } | undefined;
   for (const branch of branches) {
-    const read = readAsSchema(branch, value, depth);
+    const read = readAsSchema(branch, value, depth, options);
     if (read === value || !fitsShape(read, branch, depth)) {
       continue;
     }
@@ -334,28 +345,29 @@ function readUnion(branches: readonly unknown[], value: unknown, depth: number):
   return found ? found.read : value;
 }
 
-function readAsSchema(schema: unknown, value: unknown, depth: number): unknown {
+function readAsSchema(schema: unknown, value: unknown, depth: number, options: ReadOptions): unknown {
   const s = asRecord(schema);
   if (!s || depth > MAX_DEPTH) {
     return value;
   }
   const types = schemaTypes(s);
-  let next = types.length > 0 && !types.some((type) => hasJsonType(value, type)) ? readTextAs(types, value) : value;
+  let next =
+    types.length > 0 && !types.some((type) => hasJsonType(value, type)) ? readTextAs(types, value, options) : value;
   const record = asRecord(next);
   if (record) {
-    next = readObject(s, record, depth);
+    next = readObject(s, record, depth, options);
   } else if (Array.isArray(next)) {
-    next = readArray(s, next, depth);
+    next = readArray(s, next, depth, options);
   }
   if (Array.isArray(s.allOf)) {
     for (const branch of s.allOf) {
-      next = readAsSchema(branch, next, depth + 1);
+      next = readAsSchema(branch, next, depth + 1, options);
     }
   }
   for (const key of ["anyOf", "oneOf"] as const) {
     const branches = s[key];
     if (Array.isArray(branches) && branches.length > 0) {
-      next = readUnion(branches, next, depth + 1);
+      next = readUnion(branches, next, depth + 1, options);
     }
   }
   return next;
@@ -364,9 +376,10 @@ function readAsSchema(schema: unknown, value: unknown, depth: number): unknown {
 /**
  * Pure. The call's arguments with every value a model sent as text read as
  * the type its field declares (see the module comment for exactly what is
- * read). The same arguments come back, by identity, when nothing was read, so
- * a caller can tell.
+ * read; `options.afterJsonText` sees each value read out of JSON text). The
+ * same arguments come back, by identity, when nothing was read, so a caller
+ * can tell.
  */
-export function readToolArgumentsAsSchemaTypes(schema: unknown, args: unknown): unknown {
-  return readAsSchema(schema, args, 0);
+export function readToolArgumentsAsSchemaTypes(schema: unknown, args: unknown, options: ReadOptions = {}): unknown {
+  return readAsSchema(schema, args, 0, options);
 }

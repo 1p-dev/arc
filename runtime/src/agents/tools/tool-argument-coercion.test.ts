@@ -233,6 +233,23 @@ describe("a union is read only when exactly one reading fits", () => {
     expect(read(field, deep)).toBe(deep);
   });
 
+  it("holds JSON text to its branch as afterJsonText leaves it, so a rewritten constant still picks one", () => {
+    const field = Type.Union([
+      Type.Object({ kind: Type.Literal("new"), n: Type.Integer() }),
+      Type.Object({ kind: Type.Literal("other") }),
+    ]);
+    const afterJsonText = (value: unknown) =>
+      (value as { kind?: string }).kind === "old" ? { ...(value as object), kind: "new" } : value;
+    const parameters = oneField(field);
+
+    expect(readToolArgumentsAsSchemaTypes(parameters, { value: '{"kind": "old", "n": "2"}' })).toEqual({
+      value: '{"kind": "old", "n": "2"}',
+    });
+    expect(
+      readToolArgumentsAsSchemaTypes(parameters, { value: '{"kind": "old", "n": "2"}' }, { afterJsonText }),
+    ).toEqual({ value: { kind: "new", n: 2 } });
+  });
+
   it("leaves text no branch reads as it came", () => {
     expect(read(TRIGGER, "half")).toBe("half");
   });
