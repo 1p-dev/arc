@@ -18,7 +18,7 @@ import {
   type CompactionStatusEdge,
 } from "@/lib/compaction-episode";
 import {
-  compactionStatesAfter,
+  compactionEpisodesInTail,
   convertToThreadMessages,
   maxTranscriptSeqOf,
   type RawChatMessage,
@@ -505,18 +505,37 @@ describe("the live compaction in the converter", () => {
     expect(episodeSlots(slotsOf(rows, { liveCompaction: { stage: "running" } }))).toHaveLength(2);
   });
 
-  it("reads the newest transcript sequence, and the compaction states written after a position", () => {
+  it("reads the newest transcript sequence, and the compaction episodes near the tail with their entries in order", () => {
     const rows = [
       ...convo("lv12"),
       statusRow({ entryId: "lv12-r", seq: 12, state: "requested", operationId: "op-x" }),
       statusRow({ entryId: "lv12-g", seq: 13, state: "running", operationId: "op-x" }),
       statusRow({ entryId: "lv12-c", seq: 16, state: "completed", operationId: "op-x", reductiveness: REDUCTION }),
+      statusRow({ entryId: "lv12-r2", seq: 17, state: "requested", operationId: "op-y" }),
+      statusRow({ entryId: "lv12-s2", seq: 18, state: "skipped", operationId: "op-y" }),
+      statusRow({ entryId: "lv12-g2", seq: 19, state: "running", operationId: "op-y" }),
     ];
-    expect(maxTranscriptSeqOf(rows)).toBe(16);
+    expect(maxTranscriptSeqOf(rows)).toBe(19);
     expect(maxTranscriptSeqOf([])).toBe(0);
-    expect(compactionStatesAfter(rows, 12)).toEqual(["running", "completed"]);
-    expect(compactionStatesAfter(rows, 16)).toEqual([]);
-    expect(compactionStatesAfter(rows, 0)).toEqual(["requested", "running", "completed"]);
+    expect(compactionEpisodesInTail(rows)).toEqual([
+      {
+        key: "op-x",
+        edges: [
+          { seq: 12, state: "requested" },
+          { seq: 13, state: "running" },
+          { seq: 16, state: "completed" },
+        ],
+      },
+      {
+        key: "op-y",
+        edges: [
+          { seq: 17, state: "requested" },
+          { seq: 18, state: "skipped" },
+          { seq: 19, state: "running" },
+        ],
+      },
+    ]);
+    expect(compactionEpisodesInTail([])).toEqual([]);
   });
 
   it("keys the card by the episode's operation id, so the live row and its entries are one React node", () => {

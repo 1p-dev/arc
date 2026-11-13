@@ -5535,6 +5535,37 @@ describe("useChatSync", () => {
       }
     });
 
+    it("a skipped entry that the compactor goes on from under the same id does not end the record, and its completion does", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-skip-then-run";
+        const { gateway, result } = await openChat(sessionKey);
+        await announce(gateway, sessionKey, "chat.compaction.start", { episodeId: "cmp-sk-1" });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+
+        await syncRows(gateway, sessionKey, [
+          statusRow("requested", 3, "cmp-sk-1"),
+          statusRow("skipped", 4, "cmp-sk-1"),
+          statusRow("running", 5, "cmp-sk-1"),
+        ]);
+        expect(result.current.isCompacting, "Compacting stays up while the compactor goes on").toBe(true);
+        expect(result.current.liveCompaction).toMatchObject({ operationId: "cmp-sk-1" });
+
+        await syncRows(gateway, sessionKey, [
+          statusRow("requested", 3, "cmp-sk-1"),
+          statusRow("skipped", 4, "cmp-sk-1"),
+          statusRow("running", 5, "cmp-sk-1"),
+          statusRow("completed", 6, "cmp-sk-1"),
+        ]);
+        expect(result.current.liveCompaction).toBeNull();
+        expect(result.current.isCompacting).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("a chat switch starts again", async () => {
       vi.useFakeTimers();
       try {

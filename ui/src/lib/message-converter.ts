@@ -2694,22 +2694,33 @@ export function maxTranscriptSeqOf(messages: readonly RawChatMessage[]): number 
   return max;
 }
 
+/** One compaction status entry of an episode: its transcript sequence and its state. */
+export type TranscriptCompactionEdge = { seq: number; state: string };
+
 /**
- * The states of the compaction status entries written after a position in the transcript (a transcript sequence above
- * `afterSeq`), in order, whatever episode they belong to. A tab that began a live record at a position reads this for
- * the entries its compaction wrote since, without having to know the id they carry: the runtime names an episode once
- * for its announcement and may name it another way for the entries, and one compaction at a time runs in a chat.
+ * The compaction episodes the transcript holds near its tail, each with its status entries in transcript order, by the
+ * key the fold groups them under (the operation id, or the entry's own id for an entry written before there was one). A
+ * tab that began a live record at a position in the transcript reads this for the compaction that was written since,
+ * without having to know the id it carries: the runtime names one episode one id on every path since commit 9e3c3dfc61,
+ * and a runtime before that could announce it under one id and write its entries under another. What counts as the
+ * record's own episode is the caller's (`hooks/useLiveCompaction.ts`).
  */
-export function compactionStatesAfter(messages: readonly RawChatMessage[], afterSeq: number): string[] {
-  const states: string[] = [];
+export function compactionEpisodesInTail(messages: readonly RawChatMessage[]): Array<{ key: string; edges: TranscriptCompactionEdge[] }> {
+  const groups = new Map<string, TranscriptCompactionEdge[]>();
   for (let index = messages.length - 1; index >= 0 && messages.length - index <= COMPACTION_EDGE_LOOKBACK; index--) {
     const message = messages[index];
     const state = readCompactionStatus(message);
     if (!state) continue;
-    const seq = Math.max(0, ...(message.transcriptSeqs ?? []));
-    if (seq > afterSeq) states.unshift(state);
+    const key = compactionEpisodeKey(message, index);
+    const edge = { seq: Math.max(0, ...(message.transcriptSeqs ?? [])), state };
+    const edges = groups.get(key);
+    if (edges) edges.unshift(edge);
+    else groups.set(key, [edge]);
   }
-  return states;
+  // Read from the tail, so the episodes were met newest first: oldest first, as the transcript has them.
+  return [...groups]
+    .map(([key, edges]) => ({ key, edges: edges.sort((left, right) => left.seq - right.seq) }))
+    .reverse();
 }
 
 /**

@@ -6,6 +6,7 @@ import type { GatewayClient } from "@/gateway/client";
 import type { RawChatMessage } from "@/lib/message-converter";
 import {
   IDLE_LIVE_STATE,
+  compactionSupersedes,
   LIVE_COMPACTION_CAP_MS,
   LIVE_COMPACTION_HOLD_MS,
   LIVE_COMPACTION_POLL_MS,
@@ -213,6 +214,39 @@ describe("a compaction that was made", () => {
 
   it("is not waited for when it did nothing: a skip, a refusal or a failure leaves no entries to wait for", () => {
     expect(run([start("cmp-1"), end("cmp-1", false)])).toBe(IDLE_LIVE_STATE);
+  });
+});
+
+describe("which compaction in the transcript is the record's own end", () => {
+  const edge = (seq: number, state: string) => ({ seq, state });
+  const episode = (...edges: Array<[number, string]>) => ({ edges: edges.map(([seq, state]) => edge(seq, state)) });
+
+  it("is one that has ended and none of whose entries stood at the position the record began at", () => {
+    expect(compactionSupersedes([episode([7, "requested"], [8, "completed"])], 6, "event")).toBe(true);
+    expect(compactionSupersedes([episode([7, "requested"], [8, "skipped"])], 6, "send")).toBe(true);
+    // Still going: not an end.
+    expect(compactionSupersedes([episode([7, "requested"], [8, "running"])], 6, "event")).toBe(false);
+    expect(compactionSupersedes([], 6, "event")).toBe(false);
+  });
+
+  it("is by the episode's last state: a skip the compactor goes on from is not its end", () => {
+    expect(compactionSupersedes([episode([7, "requested"], [8, "skipped"], [9, "running"])], 6, "event")).toBe(false);
+    expect(compactionSupersedes([episode([7, "requested"], [8, "skipped"], [9, "running"], [10, "completed"])], 6, "event")).toBe(true);
+  });
+
+  it("is not an earlier compaction whose last entry was only read late", () => {
+    const earlier = episode([3, "requested"], [4, "running"], [6, "completed"]);
+    expect(compactionSupersedes([earlier], 5, "event")).toBe(false);
+    expect(compactionSupersedes([earlier], 5, "send")).toBe(false);
+    // ... even beside a new one that is still going.
+    expect(compactionSupersedes([earlier, episode([7, "requested"], [8, "running"])], 5, "event")).toBe(false);
+  });
+
+  it("counts, for a record made from the chat's activity, the compaction already under way in the history it came with", () => {
+    const underWay = episode([3, "requested"], [4, "running"], [6, "completed"]);
+    expect(compactionSupersedes([underWay], 5, "activity")).toBe(true);
+    // One that had ended before it, though, is not it.
+    expect(compactionSupersedes([episode([1, "requested"], [2, "completed"], [6, "completed"])], 5, "activity")).toBe(false);
   });
 });
 
@@ -478,6 +512,36 @@ describe("the hook", () => {
         sessionKey: key,
       });
       expect(result.current.live).toEqual({ stage: "running" });
+    });
+
+    it("is not ended by a skipped entry that the compactor goes on from under the same id, and is by the episode's last state", () => {
+      // The compact-only store can write `skipped` under the request's id and the separate compactor then carries on under
+      // it (`running`, then `completed`): the first terminal state read is not the end.
+      const { result, rerender } = setup(earlier);
+      act(() => result.current.onStart({ episodeId: "run-5:cache-call" }));
+      const skipped = [...earlier, row("requested", "run-5:local-1", 3), row("skipped", "run-5:local-1", 4)];
+      rerender({ messages: [...skipped, row("running", "run-5:local-1", 5)], sessionKey: key });
+      expect(result.current.live).not.toBeNull();
+      expect(result.current.compacting).toBe(true);
+      rerender({ messages: [...skipped, row("running", "run-5:local-1", 5), row("completed", "run-5:local-1", 6)], sessionKey: key });
+      expect(result.current.live).toBeNull();
+    });
+
+    it("is not ended by an earlier compaction whose last entry was only read late", () => {
+      // The tab read the earlier compaction's `requested` and `running` before the record began; its `completed` arrives
+      // after. It has entries from before the record, so it is not the record's compaction.
+      const old = [...earlier, row("requested", "cmp-old", 3), row("running", "cmp-old", 4)];
+      const { result, rerender } = setup(old);
+      act(() => result.current.onStart({ episodeId: "cmp-new" }));
+      rerender({ messages: [...old, row("completed", "cmp-old", 6)], sessionKey: key });
+      expect(result.current.live).toMatchObject({ operationId: "cmp-new" });
+      expect(result.current.compacting).toBe(true);
+      // The new compaction's own entries, all written after, end it.
+      rerender({
+        messages: [...old, row("completed", "cmp-old", 6), row("requested", "cmp-new:local", 7), row("completed", "cmp-new:local", 8)],
+        sessionKey: key,
+      });
+      expect(result.current.live).toBeNull();
     });
 
     it("ends a record opened in the middle of a compaction when that compaction's own entry ends it", () => {

@@ -9,9 +9,10 @@ import {
 } from "@/lib/compaction-episode";
 import {
   compactionEdgeStatesFor,
-  compactionStatesAfter,
+  compactionEpisodesInTail,
   maxTranscriptSeqOf,
   type RawChatMessage,
+  type TranscriptCompactionEdge,
 } from "@/lib/message-converter";
 
 /**
@@ -217,6 +218,35 @@ export function reduceLiveCompaction(state: LiveState, action: LiveAction): Live
 /** The compaction entries' states that end an episode. */
 const TERMINAL_STATES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "skipped"]);
 
+/**
+ * Whether an episode has ended: its LAST state is a terminal one. A terminal entry among others is not its end: the
+ * compact-only store can write `skipped` under the request's id and the separate compactor then carries on under that
+ * same id (`running`, then `completed`), so the first terminal state read says nothing of the compaction being over.
+ */
+const episodeEnded = (edges: readonly TranscriptCompactionEdge[]): boolean =>
+  edges.length > 0 && TERMINAL_STATES.has(edges[edges.length - 1].state);
+
+/**
+ * Whether the transcript holds a compaction that has ended and is the record's own, by position and not by id (the id the
+ * entries carry may not be the record's, for a runtime that announced one and wrote another). It is the record's own when it
+ * began after the record did, which is when none of its entries stood in the transcript at the position the record began at:
+ * an earlier compaction whose last entry was only read late has entries from before, and is not it. The one exception is a
+ * record made from the chat's activity (a tab opened in the middle of a compaction): the compaction already under way in
+ * the history it came with, last read as open, is the one it stands for.
+ */
+export function compactionSupersedes(
+  episodes: ReadonlyArray<{ edges: readonly TranscriptCompactionEdge[] }>,
+  baseline: number,
+  origin: LiveOrigin,
+): boolean {
+  return episodes.some(({ edges }) => {
+    if (!episodeEnded(edges)) return false;
+    const before = edges.filter((edge) => edge.seq <= baseline);
+    if (before.length === 0) return true;
+    return origin === "activity" && !TERMINAL_STATES.has(before[before.length - 1].state);
+  });
+}
+
 /** What the chat's activity says of a compaction: whether one is under way and, when the runtime says, which. */
 export type CompactingReading = { compacting: boolean; episodeId: string | null };
 
@@ -323,18 +353,18 @@ export function useLiveCompaction(params: {
   else if (baselineRef.current === null && newestSeq > 0) baselineRef.current = newestSeq;
   const baseline = baselineRef.current;
 
-  // The compaction entries written since the record began that end a compaction. The entries of one compaction are
-  // under the id the runtime announced for it, since runtime commit 9e3c3dfc61; before that they could carry another
-  // (the announcement's `:cache-call` id against the entries' own), and a chat compacts once at a time, so a
-  // compaction that ended after the record began is its end. Read in the render, not after it, so the card is never
-  // drawn for a render beside the entries that replace it.
+  // A compaction in the transcript that began after the record did and has ended is the record's own end, whatever id its
+  // entries carry (see `compactionSupersedes`): the entries of one compaction are under the id the runtime announced for
+  // it since runtime commit 9e3c3dfc61, before that they could carry another, and a chat compacts once at a time. Read in
+  // the render, not after it, so the card is never drawn for a render beside the entries that replace it.
+  const origin = state.origin;
   const superseded = useMemo(
-    () =>
-      hasRecord && baseline !== null && compactionStatesAfter(messages, baseline).some((state) => TERMINAL_STATES.has(state)),
-    [hasRecord, baseline, messages],
+    () => hasRecord && baseline !== null && compactionSupersedes(compactionEpisodesInTail(messages), baseline, origin),
+    [hasRecord, baseline, messages, origin],
   );
 
-  // A durable entry of the episode that ends it hands over to the entries, which draw the card from then on.
+  // A durable entry of the episode that ends it hands over to the entries, which draw the card from then on. The episode
+  // has ended when its last state is a terminal one, not when one of its states is.
   const operationId = live?.operationId;
   useEffect(() => {
     if (superseded) {
@@ -342,7 +372,8 @@ export function useLiveCompaction(params: {
       return;
     }
     if (!operationId) return;
-    if (compactionEdgeStatesFor(messages, operationId).some((edge) => TERMINAL_STATES.has(edge))) {
+    const states = compactionEdgeStatesFor(messages, operationId);
+    if (states.length > 0 && TERMINAL_STATES.has(states[states.length - 1])) {
       dispatch({ type: "durable" });
     }
   }, [messages, operationId, superseded]);
