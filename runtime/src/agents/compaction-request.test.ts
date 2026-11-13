@@ -148,8 +148,27 @@ describe("a compaction someone asks for", () => {
       status: "not_compacted",
       episodeId: "cmp-first",
       reason: "nothing_to_compact",
+      declined: true,
       benign: true,
     });
+
+    // A refusal is declined, not benign, and keeps the compactor's reason for the chat to word.
+    for (const reason of ["base_prompt_exceeds_model_window", "keep_recent_consumed_history"]) {
+      const refused = deps({
+        fallback: vi.fn<NonNullable<SessionCompactionDeps["fallback"]>>(async () => ({
+          ok: true,
+          compacted: false,
+          reason,
+        })),
+      });
+      expect(await requestSessionCompaction(request({ instructions: "keep the decisions" }), refused)).toEqual({
+        status: "not_compacted",
+        episodeId: "cmp-first",
+        reason,
+        declined: true,
+      });
+      expect(refused.releaseRequest).toHaveBeenCalledWith(SESSION_KEY, { completed: false, reason, declined: true });
+    }
 
     const failed = deps({
       fallback: vi.fn<NonNullable<SessionCompactionDeps["fallback"]>>(async () => ({

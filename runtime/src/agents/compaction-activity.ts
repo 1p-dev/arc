@@ -40,13 +40,15 @@ export type ChatCompactionEndPayload = {
   /** The id the start named. */
   episodeId: string;
   completed: boolean;
-  /** Nothing needed compacting: not a failure to report. */
+  /** The compactor ran and declined, history intact: a refusal, not a failure. Its reason says why. */
+  declined?: true;
+  /** Of the declined, nothing needed compacting: not a failure to report. */
   benign?: true;
   /** Why it did not complete: the skip or failure reason, else the state it ended in. */
   reason?: string;
 };
 
-export type CompactionActivityOutcome = { completed: boolean; benign?: boolean; reason?: string };
+export type CompactionActivityOutcome = { completed: boolean; declined?: boolean; benign?: boolean; reason?: string };
 
 /** Pure. What a terminal status edge says of how its episode ended. */
 export function compactionEdgeOutcome(state: CompactionStatusState, reason?: string): CompactionActivityOutcome {
@@ -55,12 +57,18 @@ export function compactionEdgeOutcome(state: CompactionStatusState, reason?: str
   }
   return {
     completed: false,
+    ...(state === "skipped" ? { declined: true } : {}),
     ...(state === "skipped" && isNeedlessCompactionSkip(reason) ? { benign: true } : {}),
     reason: reason ?? state,
   };
 }
 
-type AnnouncedEpisode = { episodeId: string; heldByRequest: boolean; broadcastKey: string };
+/**
+ * Keyed by the canonical key the events are published under, so every
+ * spelling of one chat's key (the request's, a run's) reads one episode.
+ * `latchKeys` are the spellings its openers marked compacting under.
+ */
+type AnnouncedEpisode = { episodeId: string; heldByRequest: boolean; broadcastKey: string; latchKeys: string[] };
 
 function announced(): Map<string, AnnouncedEpisode> {
   return resolveGlobalSingleton(
@@ -83,6 +91,7 @@ function publishEnd(entry: AnnouncedEpisode, outcome: CompactionActivityOutcome)
     sessionKey: entry.broadcastKey,
     episodeId: entry.episodeId,
     completed: outcome.completed,
+    ...(!outcome.completed && outcome.declined ? { declined: true as const } : {}),
     ...(!outcome.completed && outcome.benign ? { benign: true as const } : {}),
     ...(!outcome.completed && outcome.reason ? { reason: outcome.reason } : {}),
   };
@@ -108,17 +117,26 @@ export function openCompactionActivity(params: {
   if (!key) {
     return;
   }
+  const broadcastKey = broadcastKeyOf(key);
   const map = announced();
-  const existing = map.get(key);
+  const existing = map.get(broadcastKey);
   if (existing) {
-    if (existing.heldByRequest || isSessionCompacting(key)) {
+    const latched = [key, broadcastKey, ...existing.latchKeys].some((latchKey) => isSessionCompacting(latchKey));
+    if (existing.heldByRequest || latched) {
+      if (!existing.latchKeys.includes(key)) {
+        existing.latchKeys.push(key);
+      }
       return;
     }
-    map.delete(key);
+    map.delete(broadcastKey);
     publishEnd(existing, { completed: false, reason: "interrupted" });
   }
-  const broadcastKey = broadcastKeyOf(key);
-  map.set(key, { episodeId: params.episodeId, heldByRequest: params.heldByRequest === true, broadcastKey });
+  map.set(broadcastKey, {
+    episodeId: params.episodeId,
+    heldByRequest: params.heldByRequest === true,
+    broadcastKey,
+    latchKeys: [key],
+  });
   const payload: ChatCompactionStartPayload = {
     sessionKey: broadcastKey,
     episodeId: params.episodeId,
@@ -147,8 +165,9 @@ export function closeCompactionActivity(params: {
   if (!key) {
     return;
   }
+  const broadcastKey = broadcastKeyOf(key);
   const map = announced();
-  const existing = map.get(key);
+  const existing = map.get(broadcastKey);
   if (
     !existing ||
     (existing.heldByRequest && params.byRequest !== true) ||
@@ -156,7 +175,7 @@ export function closeCompactionActivity(params: {
   ) {
     return;
   }
-  map.delete(key);
+  map.delete(broadcastKey);
   try {
     publishEnd(existing, params.outcome);
   } catch (error) {

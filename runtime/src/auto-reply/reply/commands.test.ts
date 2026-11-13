@@ -801,6 +801,19 @@ describe("/compact command", () => {
     expect(vi.mocked(incrementCompactionCount)).not.toHaveBeenCalled();
   });
 
+  it("answers nothing visible when the compactor declines, since its own entry words the refusal", async () => {
+    vi.mocked(compactEmbeddedPiSession).mockResolvedValueOnce({
+      ok: true,
+      compacted: false,
+      reason: "base_prompt_exceeds_model_window",
+    });
+
+    const result = await handleCompactCommand(compactParams(compactCfg), true);
+
+    expect(result).toEqual({ shouldContinue: false });
+    expect(vi.mocked(incrementCompactionCount)).not.toHaveBeenCalled();
+  });
+
   it("answers one plain sentence on a real failure, with no context figure", async () => {
     vi.mocked(compactEmbeddedPiSession).mockResolvedValueOnce({
       ok: false,

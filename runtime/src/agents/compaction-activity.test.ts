@@ -107,6 +107,31 @@ describe("openCompactionActivity and closeCompactionActivity", () => {
     expect(announced()[1]?.payload).toMatchObject({ completed: false, reason: "interrupted" });
   });
 
+  it("read every spelling of one chat's key as one episode, published under the canonical key", () => {
+    // The request latched under the canonical key; the run that only compacts
+    // writes its edges under another spelling of it.
+    const record = latchCompactionRequest({ sessionKey: SESSION_KEY, origin: { requestSource: "user" } });
+    recordCompactionEdge({ sessionKey: "agent:main:Main", operationId: record.episodeId, state: "running" });
+    recordCompactionEdge({
+      sessionKey: "agent:main:Main",
+      operationId: record.episodeId,
+      state: "skipped",
+      reason: "x",
+    });
+    releaseCompactionRequest(SESSION_KEY, { completed: true });
+
+    expect(announced().map((event) => event.type)).toEqual(["chat.compaction.start", "chat.compaction.end"]);
+    expect(announced()[1]?.payload).toEqual({ sessionKey: SESSION_KEY, episodeId: record.episodeId, completed: true });
+
+    // With no request, an episode opened under one spelling closes under another.
+    recordCompactionEdge({ sessionKey: "agent:main:Main", operationId: "run-2:diag", state: "running" });
+    recordCompactionEdge({ sessionKey: SESSION_KEY, operationId: "run-2:diag", state: "completed" });
+    expect(announced().slice(2)).toEqual([
+      { type: "chat.compaction.start", payload: { sessionKey: SESSION_KEY, episodeId: "run-2:diag" } },
+      { type: "chat.compaction.end", payload: { sessionKey: SESSION_KEY, episodeId: "run-2:diag", completed: true } },
+    ]);
+  });
+
   it("name why the runtime asked only for the runtime's own request", () => {
     openCompactionActivity({
       sessionKey: SESSION_KEY,
@@ -152,6 +177,7 @@ describe("the compaction service announces every episode", () => {
       sessionKey: SESSION_KEY,
       episodeId: "ep",
       completed: false,
+      ...(state === "skipped" ? { declined: true } : {}),
       ...(benign ? { benign: true } : {}),
       reason: reason ?? state,
     });
@@ -284,6 +310,36 @@ describe("requestSessionCompaction announces its episode's end on every exit", (
         payload: expect.objectContaining({ completed: false, benign: true, reason: "nothing_to_compact" }),
       }),
     ]);
+  });
+
+  it("ends a compactor's refusal as declined with its reason, never as nothing to compact", async () => {
+    const deps = liveLatch({
+      runCompactOnly: vi.fn<SessionCompactionDeps["runCompactOnly"]>(async () => ({
+        compacted: false,
+        reason: "call_not_made",
+      })),
+      fallback: async (episodeId) => {
+        recordCompactionEdge({ sessionKey: SESSION_KEY, operationId: episodeId, state: "running" });
+        recordCompactionEdge({
+          sessionKey: SESSION_KEY,
+          operationId: episodeId,
+          state: "skipped",
+          reason: "base_prompt_exceeds_model_window",
+        });
+        return { ok: true, compacted: false, reason: "base_prompt_exceeds_model_window" };
+      },
+    });
+
+    await requestSessionCompaction(request(), deps);
+
+    expect(ends()).toHaveLength(1);
+    expect(ends()[0]?.payload).toEqual({
+      sessionKey: SESSION_KEY,
+      episodeId: expect.any(String),
+      completed: false,
+      declined: true,
+      reason: "base_prompt_exceeds_model_window",
+    });
   });
 
   it("ends a request that throws as failed", async () => {

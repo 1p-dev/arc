@@ -2,7 +2,11 @@ import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { CompactionActivityOutcome } from "./compaction-activity.js";
 import { latchCompactionRequest, releaseCompactionRequest } from "./compaction-service.js";
-import type { CompactionAutoCause, CompactionRequestSource } from "./compaction-status.js";
+import {
+  type CompactionAutoCause,
+  type CompactionRequestSource,
+  isNeedlessCompactionSkip,
+} from "./compaction-status.js";
 import { offerRunCompaction, type AgentCompactionOffer } from "./pi-embedded-runner/run/agent-compaction-seam.js";
 import type { CompactOnlyOutcome } from "./pi-embedded-runner/run/compact-only.js";
 import { loadStoredSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn-store.js";
@@ -72,8 +76,12 @@ export type SessionCompactionOutcome =
   /** Joined the compaction already under way. */
   | { status: "joined"; episodeId: string }
   | { status: "compacted"; episodeId: string; by: "cache_call" | "compactor"; tokensAfter?: number }
-  /** `benign`: the compactor ran and had nothing to compact, which is no failure to report. */
-  | { status: "not_compacted"; episodeId?: string; reason: string; benign?: true };
+  /**
+   * `declined`: the compactor ran and compacted nothing, history intact, and its own
+   * status entry tells the chat why. `benign`: of those, the ones where nothing needed
+   * compacting (isNeedlessCompactionSkip), which are no failure to report.
+   */
+  | { status: "not_compacted"; episodeId?: string; reason: string; declined?: true; benign?: true };
 
 /** What the separate compactor made, for a caller that falls back to it: `ok` when it ran without failing. */
 export type CompactorFallbackResult = { ok: boolean; compacted: boolean; tokensAfter?: number; reason?: string };
@@ -148,7 +156,11 @@ async function compactWithFallback(params: {
       status: "not_compacted",
       episodeId,
       reason: result.reason ?? (result.ok ? "nothing_to_compact" : params.skipReason),
-      ...(result.ok ? { benign: true as const } : {}),
+      // Ran and compacted nothing: a refusal (a base prompt past the window,
+      // nothing left once the recent part is kept) keeps its reason and is no
+      // "nothing to compact"; only a needless skip is benign.
+      ...(result.ok ? { declined: true as const } : {}),
+      ...(result.ok && isNeedlessCompactionSkip(result.reason) ? { benign: true as const } : {}),
     };
   }
   await deps.onCompacted?.(result.tokensAfter);
@@ -203,7 +215,12 @@ export function activityOutcomeOf(outcome: SessionCompactionOutcome): Compaction
     return { completed: true };
   }
   if (outcome.status === "not_compacted") {
-    return { completed: false, reason: outcome.reason, ...(outcome.benign ? { benign: true } : {}) };
+    return {
+      completed: false,
+      reason: outcome.reason,
+      ...(outcome.declined ? { declined: true } : {}),
+      ...(outcome.benign ? { benign: true } : {}),
+    };
   }
   // Joining never latches an episode, so it never ends one; read as nothing done.
   return { completed: false, benign: true, reason: outcome.status };

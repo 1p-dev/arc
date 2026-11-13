@@ -181,7 +181,14 @@ export const handleCompactCommand: CommandHandler = async (params) => {
   // else tells the person it did not happen; the failure's raw provider error
   // (a 429 JSON blob, say) is humanised so the person sees prose rather than
   // leaked JSON.
-  if (outcome.status !== "not_compacted" || outcome.benign || isBenignCompactionSkip(outcome.reason)) {
+  // A compactor that ran and declined (a base prompt past the window, say)
+  // wrote its own skipped entry, which words it in the thread: no second notice.
+  if (
+    outcome.status !== "not_compacted" ||
+    outcome.benign ||
+    outcome.declined ||
+    isBenignCompactionSkip(outcome.reason)
+  ) {
     return { shouldContinue: false };
   }
   const rawReason = outcome.reason.trim();
