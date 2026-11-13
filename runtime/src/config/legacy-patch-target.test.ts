@@ -29,14 +29,14 @@ function resetConfigRuntime(): void {
   io.clearConfigSnapshotCache();
 }
 
-/** Entries as a build before the rename wrote them, a key held in an env reference. */
+/** Entries as a build before the rename wrote them, a header value held in an env reference. */
 const OLDER = {
   models: {
     providers: {
       "easy-dev-fake": {
         baseUrl: "http://127.0.0.1:19790/v1",
         api: "openai-completions",
-        apiKey: "${FAKE_PROVIDER_KEY}",
+        headers: { "x-fake-tenant": "${FAKE_PROVIDER_KEY}" },
         models: [{ id: "echo-16k", name: "echo-16k" }],
       },
     },
@@ -75,7 +75,7 @@ describe("a write to an entry the file holds under an old name", () => {
       config.models.providers["player-one-dev-fake"] = {
         baseUrl: "http://127.0.0.1:19790/v1",
         api: "openai-completions",
-        apiKey: "${FAKE_PROVIDER_KEY}",
+        headers: { "x-fake-tenant": "${FAKE_PROVIDER_KEY}" },
         models: [{ id: "echo-32k", name: "echo-32k" }],
       };
       return true;
@@ -84,7 +84,7 @@ describe("a write to an entry the file holds under an old name", () => {
     expect(Object.keys(providers)).toEqual(["easy-dev-fake"]);
     expect(providers["easy-dev-fake"]).toMatchObject({
       baseUrl: "http://127.0.0.1:19790/v1",
-      apiKey: "${FAKE_PROVIDER_KEY}",
+      headers: { "x-fake-tenant": "${FAKE_PROVIDER_KEY}" },
       models: [{ id: "echo-32k" }],
     });
   });
@@ -104,7 +104,7 @@ describe("a write to an entry the file holds under an old name", () => {
     expect(written.browser.profiles).toEqual({ openclaw: { cdpPort: 18800, color: "#00AA00" } });
     expect(written.models.providers["easy-dev-fake"]).toMatchObject({
       baseUrl: "http://127.0.0.1:19790/v1",
-      apiKey: "${FAKE_PROVIDER_KEY}",
+      headers: { "x-fake-tenant": "${FAKE_PROVIDER_KEY}" },
       models: [{ id: "echo-64k" }],
     });
     expect(written.models.providers["player-one-dev-fake"]).toBeUndefined();
