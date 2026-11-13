@@ -2275,6 +2275,21 @@ export function curatedContextWindow(provider: string, id: string): number | und
 }
 
 /**
+ * The most tokens one reply of a curated model can write, if we hold a row
+ * for it: the output limit a compaction's summary size is capped at. Undefined
+ * means no row, and no fact.
+ */
+export function curatedMaxOutputTokens(provider: string, id: string): number | undefined {
+  const limit = findCuratedRowFuzzy(provider, id)?.maxTokens;
+  return typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? limit : undefined;
+}
+
+/** The API a curated model is served on, if its row names one (dated snapshot ids resolve to their row). */
+export function curatedModelApi(provider: string, id: string): string | undefined {
+  return findCuratedRowFuzzy(provider, id)?.api;
+}
+
+/**
  * A curated model's grades (dated snapshot ids resolve to their row), both
  * groups (gradesOf): the model itself across every provider, and the model on
  * this provider on the catalogue-wide 0 to 10 scale. Undefined for a model with

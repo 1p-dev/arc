@@ -84,6 +84,7 @@ import { searchEventsHandlers } from "./server-methods/search-events.js";
 import { sendHandlers } from "./server-methods/send.js";
 import { sessionIndexHandlers } from "./server-methods/session-index.js";
 import { sessionMessagesOpenHandlers } from "./server-methods/session-messages-open.js";
+import { sessionsCompactionHandlers } from "./server-methods/sessions-compaction.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
 import { sidebarHandlers } from "./server-methods/sidebar.js";
 import { signedRequestsHandlers } from "./server-methods/signed-requests.js";
@@ -207,6 +208,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...chatMutationHandlers,
   ...chatReportsHandlers,
   ...chatCompactHandlers,
+  ...sessionsCompactionHandlers,
   ...memorySystemsHandlers,
   ...contextConnectionsHandlers,
   ...foldHandlers,

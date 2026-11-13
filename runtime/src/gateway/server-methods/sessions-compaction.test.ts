@@ -1,0 +1,191 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import type { RespondFn } from "./types.js";
+
+/**
+ * `sessions.compaction.get` is the chat settings modal's read of a session's
+ * compaction settings. The sums are compaction-settings-read.test.ts's; here,
+ * what the method takes, and that it reads the model, the measured base and
+ * the last request from the configuration and the session's row.
+ */
+
+const loadSessionEntry = vi.hoisted(() => vi.fn());
+vi.mock("../session-utils.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../session-utils.js")>()),
+  loadSessionEntry,
+}));
+
+const { sessionsCompactionHandlers } = await import("./sessions-compaction.js");
+
+const SESSION_KEY = "agent:main:chat:one";
+const HOUR_MS = 60 * 60_000;
+
+function configWith(params?: Record<string, unknown>): PlayerOneConfig {
+  return {
+    models: {
+      providers: {
+        "test-provider": {
+          baseUrl: "https://models.invalid/v1",
+          api: "openai-completions",
+          models: [
+            {
+              id: "small-model",
+              name: "Small",
+              reasoning: false,
+              input: ["text"],
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              contextWindow: 100_000,
+              maxTokens: 8_192,
+            },
+          ],
+        },
+      },
+    },
+    // The configuration's own default mode, which loadConfig applies.
+    agents: {
+      defaults: {
+        compaction: { mode: "safeguard" },
+        ...(params ? { models: { "anthropic/claude-test": { params } } } : {}),
+      },
+    },
+  } as PlayerOneConfig;
+}
+
+const ENTRY = {
+  sessionId: "session-1",
+  updatedAt: 1,
+  modelProvider: "test-provider",
+  model: "small-model",
+  measuredBasePrompt: { tokens: 30_000, provider: "test-provider", model: "small-model" },
+  lastTurn: {
+    sessionId: "session-1",
+    turn: {
+      sessionId: "session-1",
+      sessionFile: "/sessions/session-1.jsonl",
+      workspaceDir: "/workspace",
+    },
+    request: {
+      startedAt: 1_700_000_000_000,
+      provider: "anthropic",
+      model: "claude-test",
+      api: "anthropic-messages",
+      promptTokens: 60_000,
+    },
+  },
+} as unknown as SessionEntry;
+
+function sessionWith(cfg: PlayerOneConfig, entry: SessionEntry | undefined) {
+  loadSessionEntry.mockReturnValue({
+    cfg,
+    storePath: "/sessions/sessions.json",
+    store: {},
+    entry,
+    canonicalKey: SESSION_KEY,
+    legacyKey: undefined,
+  });
+}
+
+function call(params: Record<string, unknown>) {
+  const respond = vi.fn();
+  void sessionsCompactionHandlers["sessions.compaction.get"]({
+    params,
+    respond: respond as unknown as RespondFn,
+    req: { id: "sessions-compaction-test" } as never,
+    client: null,
+    isWebchatConnect: () => false,
+    context: {} as never,
+  });
+  return respond;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  sessionWith(configWith(), ENTRY);
+});
+
+describe("sessions.compaction.get", () => {
+  it("refuses a request without a key, or with a field it does not take", () => {
+    for (const params of [{}, { key: " " }, { key: SESSION_KEY, sessionKey: SESSION_KEY }]) {
+      expect(call(params)).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ code: "INVALID_REQUEST" }));
+    }
+    expect(loadSessionEntry).not.toHaveBeenCalled();
+  });
+
+  it("reads the session's model, its measured base and its output limit from the configuration and the row", () => {
+    const respond = call({ key: SESSION_KEY });
+    expect(respond).toHaveBeenCalledWith(true, expect.anything());
+    const answer = respond.mock.calls[0]?.[1];
+    expect(answer).toMatchObject({
+      ok: true,
+      key: SESSION_KEY,
+      sessionId: "session-1",
+      applies: true,
+    });
+    expect(answer.onModel).toMatchObject({
+      provider: "test-provider",
+      model: "small-model",
+      contextWindowTokens: 100_000,
+      maxOutputTokens: 8_192,
+      basePromptTokens: 30_000,
+      basePromptMeasured: true,
+      // 95% of the room above the measured base.
+      trigger: { requestedTokens: 96_500, effectiveTokens: 96_500 },
+      // An 8,192-token output limit asks for half of it, as Ollama's default does.
+      summary: { targetTokens: 4_096, replyRoomTokens: 8_192, cappedByOutputLimit: true },
+      idleThresholdTokens: 58_000,
+    });
+  });
+
+  it("judges idle on the last request's route, whose cache is five minutes unless it asks for an hour", () => {
+    const short = call({ key: SESSION_KEY }).mock.calls[0]?.[1];
+    expect(short.idle).toMatchObject({
+      applies: false,
+      reason: "cache_too_short",
+      route: {
+        provider: "anthropic",
+        model: "claude-test",
+        api: "anthropic-messages",
+        source: "last_request",
+      },
+      cacheLifetime: 5 * 60_000,
+      lastRequest: {
+        startedAt: 1_700_000_000_000,
+        provider: "anthropic",
+        model: "claude-test",
+        promptTokens: 60_000,
+      },
+    });
+    expect(short.idle.nextCheck).toBeUndefined();
+    expect(short.idle.lastCheck).toBeUndefined();
+
+    sessionWith(configWith({ cacheRetention: "long" }), ENTRY);
+    const long = call({ key: SESSION_KEY }).mock.calls[0]?.[1];
+    expect(long.idle).toMatchObject({ applies: true, cacheLifetime: HOUR_MS });
+  });
+
+  it("falls back to the current model's route when the row holds no last request", () => {
+    sessionWith(configWith(), { ...ENTRY, lastTurn: undefined });
+    const answer = call({ key: SESSION_KEY }).mock.calls[0]?.[1];
+    expect(answer.idle).toMatchObject({
+      applies: false,
+      reason: "cache_unknown",
+      route: {
+        provider: "test-provider",
+        model: "small-model",
+        api: "openai-completions",
+        source: "current_model",
+      },
+    });
+    expect(answer.idle.lastRequest).toBeUndefined();
+  });
+
+  it("answers with the defaults for a session that has no row yet", () => {
+    sessionWith(configWith(), undefined);
+    const answer = call({ key: SESSION_KEY }).mock.calls[0]?.[1];
+    expect(answer.ok).toBe(true);
+    expect(answer.sessionId).toBeUndefined();
+    expect(answer.stored).toBeUndefined();
+    expect(answer.effective.trigger).toEqual({ percent: 95 });
+  });
+});

@@ -443,6 +443,7 @@ const ADVERTISED = [
   "sessions.abort",
   "sessions.active",
   "sessions.cache_status",
+  "sessions.compaction.get",
   "sessions.create",
   "sessions.delete",
   "sessions.get",

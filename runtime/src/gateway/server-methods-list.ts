@@ -154,6 +154,7 @@ const BASE_METHODS = [
   "sessions.abort",
   "sessions.title.set",
   "sessions.cache_status",
+  "sessions.compaction.get",
   "sessions.modelCopy.list",
   "sessions.modelCopy.read",
   "sessions.harnessRequests.list",

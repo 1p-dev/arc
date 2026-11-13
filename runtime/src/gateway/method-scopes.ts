@@ -182,6 +182,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "sessions.usage.timeseries",
     "sessions.usage.logs",
     "sessions.cache_status",
+    // A session's compaction settings and what they come to: the chat settings
+    // modal's read. `sessions.patch` is the writer.
+    "sessions.compaction.get",
     "session_group.get",
     "session_team.get",
     "session_team.tree",

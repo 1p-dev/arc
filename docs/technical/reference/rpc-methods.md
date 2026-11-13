@@ -843,6 +843,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `sessions.abort` | `operator.write` |  | `gateway/server-methods/sessions.ts` |  |
 | `sessions.active` | `operator.read` |  | `gateway/server-methods/sessions.ts` |  |
 | `sessions.cache_status` | `operator.read` |  | `gateway/server-methods/sessions.ts` |  |
+| `sessions.compaction.get` | `operator.read` |  | `gateway/server-methods/sessions-compaction.ts` | A session's compaction settings in one read: its own record, the defaults, the values in force with the source of each, what they come to in tokens on its current model (the trigger, the summary size and its reply room, the idle threshold), why a value was clamped, and whether idle applies and why not. The chat settings modal's compaction tab reads it; `sessions.patch { compaction }` writes. |
 | `sessions.create` | `operator.write` |  | `gateway/server-methods/sessions.ts` | Optional `projectId` files the new chat under a project before its first message. From a coding harness's key the chat records the harness as `startedBy`. Also `chat_start` on `/mcp`. |
 | `sessions.delete` | `operator.admin` |  | `gateway/server-methods/sessions.ts` |  |
 | `sessions.get` | `operator.read` |  | `gateway/server-methods/sessions.ts` |  |
