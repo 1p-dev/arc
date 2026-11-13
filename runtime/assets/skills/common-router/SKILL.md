@@ -26,7 +26,7 @@ REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic syst
 - Build or restyle ANY web page for a user — site, landing page, one-file demo, HTML preview, form or picker UI → load `website-builder` FIRST; it pre-loads `frontend-design`, `interactive-page` and `refero-styles`. Never hand-write a page from scratch without the design skills, however small it looks.
 - Host / deploy / publish something, give it a public URL, attach a domain → `hosting-router`.
 - Connect / hook up / authenticate an account, or store an API key / secret → `connect-credentials-router`.
-- Find or use an existing Vault item, saved credential, API key, secret, password, secure note, or `vault:{...}` reference; request Vault access or change a Vault grant → `vault-router`.
+- Find or use an existing Vault item, saved credential, API key, secret, password, secure note, or `vault:{...}` reference; request Vault access, change a Vault grant, or replace or delete a saved one → `vault-router`.
 - Make or process media — generate an image, render / animate a video, voiceover / TTS, extract frames, a GIF → `media-production-router`.
 - Make sense of an input — read / analyse / extract from / summarise / transcribe a document, screenshot, audio, web page, or dataset → `understand-router`.
 - Browser work — authenticated sites, persistent profiles, clicking / forms, screenshots, scraping, headless Playwright, requested view-only observation, or a person needs noVNC control to sign in → `playwright`; it keeps routine work unobserved and points to `browser-login` for human control.

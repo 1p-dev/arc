@@ -17,7 +17,7 @@ describe("common router (the map moved out of nano-common-router, 2026-11-07)", 
       "Connect / hook up / authenticate an account, or store an API key / secret → `connect-credentials-router`.",
     );
     expect(map).toContain(
-      "Find or use an existing Vault item, saved credential, API key, secret, password, secure note, or `vault:{...}` reference; request Vault access or change a Vault grant → `vault-router`.",
+      "Find or use an existing Vault item, saved credential, API key, secret, password, secure note, or `vault:{...}` reference; request Vault access, change a Vault grant, or replace or delete a saved one → `vault-router`.",
     );
     expect(map).not.toContain("`vault-use`");
     expect(vault).toContain(

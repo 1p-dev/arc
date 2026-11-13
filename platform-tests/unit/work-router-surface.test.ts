@@ -186,6 +186,11 @@ describe("work router surface", () => {
     expect(skill("skill-data/player-one-orchestration")).toContain(
       "if they say they are leaving or going offline, move it to a job without asking",
     );
+    // "Run it in the background" asks for a job only for the whole piece of
+    // work, and only leaving counts as away: an orchestration that ends "tell
+    // me when it's done" is not handed to a job unasked (2026-09-17).
+    expect(router).toContain("one slice sent off while you carry on is DELEGATE");
+    expect(router).not.toMatch(/away or offline \([^)]*tell me when it's done/);
     // A scheduled task is created, with its running cost told, not confirmed.
     expect(skill("skills/cron-scheduling")).not.toContain("Confirm they want the standing commitment");
     // Storing a credential has one route, from the map and from META alike.
