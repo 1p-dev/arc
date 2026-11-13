@@ -45,6 +45,9 @@ export type CompactionEpisodePhase = "compacting" | "completed" | "cancelled" | 
 
 export type CompactionRequestSource = "user" | "agent" | "auto";
 
+/** Why the runtime asked, when the request source is "auto": its trigger, idle, or a request that did not fit. */
+export type CompactionAutoCause = "trigger" | "idle" | "overflow";
+
 /**
  * The outcome diagnostics the completed lifecycle entry carries: the token
  * reduction the compactor measured and whether its searchable history was
@@ -70,6 +73,8 @@ export type CompactionEpisode = {
   phase: CompactionEpisodePhase;
   state: CompactionStatusState;
   requestSource?: CompactionRequestSource;
+  /** With the source "auto": why the runtime asked. Absent on an older compaction, which says only "auto". */
+  autoCause?: CompactionAutoCause;
   requestedBy?: string;
   requestedAt?: string;
   reason?: string;
@@ -92,12 +97,17 @@ export function isCompactionRequestSource(value: unknown): value is CompactionRe
   return value === "user" || value === "agent" || value === "auto";
 }
 
+export function isCompactionAutoCause(value: unknown): value is CompactionAutoCause {
+  return value === "trigger" || value === "idle" || value === "overflow";
+}
+
 export type CompactionStatusEdge = {
   /** The entry's own durable id. */
   id: string;
   state: CompactionStatusState;
   operationId?: string;
   requestSource?: unknown;
+  autoCause?: unknown;
   requestedBy?: unknown;
   requestedAt?: unknown;
   reason?: unknown;
@@ -141,6 +151,9 @@ export function deriveCompactionEpisode(edges: readonly CompactionStatusEdge[]):
     phase: compactionPhaseForState(last.state),
     ...(request && isCompactionRequestSource(request.requestSource)
       ? { requestSource: request.requestSource }
+      : {}),
+    ...(request?.requestSource === "auto" && isCompactionAutoCause(request.autoCause)
+      ? { autoCause: request.autoCause }
       : {}),
     ...(asText(request?.requestedBy) ? { requestedBy: asText(request?.requestedBy) } : {}),
     ...(asText(request?.requestedAt) ? { requestedAt: asText(request?.requestedAt) } : {}),

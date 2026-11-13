@@ -8,9 +8,7 @@
  */
 
 import { isCompactionRequestSource, type CompactionRequestSource } from "./compaction-episode";
-
-/** What started a compaction, as the list gives it (task 5.4): absent on a compaction made before it did. */
-export type CompactionStarter = "operator" | "agent" | "trigger" | "idle" | "overflow";
+import type { CompactionStarter } from "./compaction-starter";
 
 /** The figures the chat's own result shows: the older context before, what replaced it, and the difference, in estimated tokens. */
 export type CompactionSizes = {

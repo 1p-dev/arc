@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import type { CompactionRequestSource } from "./compaction-episode";
 import { compactionTurnLabel, readCompactionReports } from "./compaction-report-rows";
+import type { CompactionStarter } from "./compaction-starter";
 
 /**
  * Loading a compaction's durable history report and holding the expanded
@@ -22,6 +24,9 @@ export type CompactionReport = {
   summary: string;
   firstTurnNo?: number;
   lastTurnNo?: number;
+  /** What started it and who asked, when the list says: the result tells the person, whichever surface shows it. */
+  startedBy?: CompactionStarter;
+  requestSource?: CompactionRequestSource;
 };
 
 export type CompactionReportKeys = {
@@ -58,6 +63,8 @@ export function useGatewayCompactionReportLoader(): CompactionReportLoader {
         summary: report.report,
         firstTurnNo: report.coveredRange.firstTurnNo,
         lastTurnNo: report.coveredRange.lastTurnNo,
+        ...(report.startedBy ? { startedBy: report.startedBy } : {}),
+        ...(report.requestSource ? { requestSource: report.requestSource } : {}),
       };
     },
     [gw, sessionKey],

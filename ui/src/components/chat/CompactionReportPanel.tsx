@@ -29,11 +29,14 @@ function describeHistoryStatus(completion: CompactionCompletion): string | null 
 
 export function CompactionReportBody({
   completion,
+  startedBy,
   loading,
   error,
   data,
 }: {
   completion?: CompactionCompletion;
+  /** What started the compaction, in words (`lib/compaction-starter.ts`); nothing when no one says. */
+  startedBy?: string | null;
   loading: boolean;
   error: string | null;
   data: CompactionReport | null;
@@ -50,7 +53,7 @@ export function CompactionReportBody({
 
   const reduction = completion?.reduction;
   const historyStatus = completion ? describeHistoryStatus(completion) : null;
-  const hasResultDetails = Boolean(reduction || historyStatus);
+  const hasResultDetails = Boolean(reduction || historyStatus || startedBy);
 
   return (
     <div className={cn(noticeClassName(undefined, false), "compaction-card flex w-full max-w-[680px] flex-col gap-3 px-3.5 py-3 text-xs")}>
@@ -58,6 +61,12 @@ export function CompactionReportBody({
         <section aria-labelledby={resultHeadingId}>
           <PanelHeading id={resultHeadingId}>Compaction result</PanelHeading>
           <dl className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-3">
+            {startedBy && (
+              <div data-compaction-started-by>
+                <dt className="text-muted-foreground">What started it</dt>
+                <dd className="font-medium text-foreground">{startedBy}</dd>
+              </div>
+            )}
             {reduction && (
               <>
                 <div>

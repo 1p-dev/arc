@@ -2,9 +2,9 @@ import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { CompactionReportBody } from "@/components/chat/CompactionReportPanel";
 import { compactionTurnLabel, type CompactionReportRow } from "@/lib/compaction-report-rows";
+import { compactionStarterText } from "@/lib/compaction-starter";
 import { formatExactTokens } from "@/lib/exact-tokens";
 import { cn } from "@/lib/utils";
-import { startedByText } from "./compaction-history";
 import { formatWhen } from "./compaction-text";
 
 /**
@@ -19,7 +19,7 @@ export function PastCompactionRow({ row, now }: { row: CompactionReportRow; now:
   const when = row.createdAt ? formatWhen(row.createdAt, now) : "";
   const range = compactionTurnLabel(row.coveredRange.firstTurnNo, row.coveredRange.lastTurnNo);
   const detail = [
-    startedByText(row),
+    compactionStarterText(row),
     row.sizes
       ? `~${formatExactTokens(row.sizes.sourcePrefixTokens)} → ~${formatExactTokens(row.sizes.replacementTokens)} tokens`
       : null,

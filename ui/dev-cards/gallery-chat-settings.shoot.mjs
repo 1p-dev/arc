@@ -274,6 +274,32 @@ try {
   await strip.close();
   await keys.close();
 
+  // The chat's own compaction result (task 4.3): a card for each thing that can start a compaction, and a divider, each
+  // opened to say what started it (gallery-compaction-result.tsx).
+  for (const theme of ["light", "dark"]) {
+    const results = await browser.newContext({ viewport: { width: 760, height: 1500 }, deviceScaleFactor: 2 });
+    const page = await results.newPage();
+    page.on("pageerror", (error) => result.consoleErrors.push(String(error).slice(0, 300)));
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      try {
+        await page.goto(`${base}/dev-cards/gallery-compaction-result.html?theme=${theme}`, { waitUntil: "load", timeout: 60_000 });
+        break;
+      } catch (error) {
+        if (attempt === 29) throw error;
+        await sleep(2000);
+      }
+    }
+    await page.getByRole("button", { name: /Context compacted/ }).first().waitFor({ timeout: 60_000 });
+    for (const pill of await page.getByRole("button", { name: /Context compacted/ }).all()) await pill.click();
+    await page.locator("[data-compaction-started-by]").first().waitFor({ timeout: 30_000 });
+    await sleep(600);
+    result.checks[`compactionResultStarters-${theme}`] = await page
+      .locator("[data-case]")
+      .evaluateAll((sections) => sections.map((section) => [section.dataset.case, section.querySelector("[data-compaction-started-by] dd")?.textContent ?? null]));
+    await shoot(page, `chat-compaction-result-${theme}`, "page");
+    await results.close();
+  }
+
   // The open tab as the modal opens, four times as large, so its focus ring can be counted.
   const zoom = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 4 });
   const zoomed = await openModal(zoom, {});

@@ -210,18 +210,18 @@ describe("the list of past compactions", () => {
 
     await waitFor(() => expect(rowsShown()).toHaveLength(4));
     const [auto, user, agent, trigger] = rowsShown();
-    expect(auto).toHaveTextContent("Automatic");
+    expect(auto).toHaveTextContent("Made automatically");
     expect(user).toHaveTextContent("You asked for it");
     expect(agent).toHaveTextContent("The agent asked for it");
     expect(trigger).toHaveTextContent("The conversation passed its compaction point");
-    expect(trigger).not.toHaveTextContent("Automatic");
+    expect(trigger).not.toHaveTextContent("Made automatically");
   });
 
   it("says nothing of what started a compaction that has no status entries", async () => {
     reports = [report(1)];
     await renderSection();
     await waitFor(() => expect(rowsShown()).toHaveLength(1));
-    expect(rowsShown()[0]).not.toHaveTextContent(/asked|Automatic|idle|did not fit|compaction point/);
+    expect(rowsShown()[0]).not.toHaveTextContent(/asked|automatically|idle|did not fit|compaction point/);
   });
 
   it("lists only finished compactions: a row the list does not hold whole is dropped", async () => {

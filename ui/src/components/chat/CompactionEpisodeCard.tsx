@@ -12,6 +12,7 @@ import {
 } from "@/lib/compaction-bar";
 import { Squiggle } from "./CompactionDivider";
 import { useCompactionReport, useGatewayCompactionReportLoader } from "@/lib/compaction-report";
+import { compactionStarterText } from "@/lib/compaction-starter";
 import { CompactionReportBody } from "./CompactionReportPanel";
 
 /**
@@ -187,6 +188,12 @@ export function CompactionEpisodeCard({ episode }: { episode: CompactionEpisode 
       {expanded && completed && (
         <CompactionReportBody
           completion={episode.completion}
+          // What the request entry says, then what the report list adds (a compaction pi made has no request entry).
+          startedBy={compactionStarterText({
+            startedBy: data?.startedBy,
+            requestSource: episode.requestSource ?? data?.requestSource,
+            autoCause: episode.autoCause,
+          })}
           loading={loading}
           error={error}
           data={data}

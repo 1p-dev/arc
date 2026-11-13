@@ -2422,6 +2422,7 @@ function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessa
         state,
         ...(operationId ? { operationId } : {}),
         requestSource: message.system?.data?.requestSource,
+        autoCause: message.system?.data?.autoCause,
         requestedBy: message.system?.data?.requestedBy,
         requestedAt: message.system?.data?.requestedAt,
         reason: message.system?.data?.reason,

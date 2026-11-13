@@ -15,33 +15,3 @@ export async function loadPastCompactions(gateway: GatewayClient, sessionKey: st
   if (!response.ok) throw new Error("The compaction history could not be read.");
   return readCompactionReports(response.payload);
 }
-
-/**
- * What started a compaction, in words; null when the row says nothing. An older
- * build recorded who asked and not what started it: "automatic" for one the
- * runtime asked for, and the person or the agent for the other two.
- */
-export function startedByText(row: Pick<CompactionReportRow, "startedBy" | "requestSource">): string | null {
-  switch (row.startedBy) {
-    case "operator":
-      return "You asked for it";
-    case "agent":
-      return "The agent asked for it";
-    case "trigger":
-      return "The conversation passed its compaction point";
-    case "idle":
-      return "Made while the chat was idle";
-    case "overflow":
-      return "A request did not fit";
-  }
-  switch (row.requestSource) {
-    case "user":
-      return "You asked for it";
-    case "agent":
-      return "The agent asked for it";
-    case "auto":
-      return "Automatic";
-    default:
-      return null;
-  }
-}
