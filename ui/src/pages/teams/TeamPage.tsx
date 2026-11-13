@@ -6,11 +6,9 @@ import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
-import { ShowMoreClamp } from "@/components/chat/ShowMoreClamp";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { PageBackButton } from "@/components/shell/PageBackButton";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
@@ -28,30 +26,32 @@ import { TEAM_PAGE_ASSIST_DEFS, teamAssistId } from "./teams-assist";
 import { useTeamDelete } from "./useTeamDelete";
 import { useTeamOnScreen } from "./useTeamOnScreen";
 
-/** The team's description, read only, and the projects it is in, with the way to change them. */
-function TeamDetails({ team, showProjects, onChangeProjects }: { team: Team; showProjects: boolean; onChangeProjects: () => void }) {
+/**
+ * The muted line under the team's summary: how many projects the team is in, and Change, which opens the Projects
+ * tab where they are changed. The names are the line's title, so a hover shows them; the tab lists them.
+ */
+function TeamProjectsLine({ team, onChange }: { team: Team; onChange: () => void }) {
   const { projects } = useProject();
   const names = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
-  if (!team.description && !showProjects) return null;
+  const count = team.projectIds.length;
   return (
-    <div className="space-y-3">
-      {team.description ? (
-        <ShowMoreClamp storeKey={`team-description:${team.id}`}>
-          <p className="whitespace-pre-wrap break-words text-sm text-foreground">{team.description}</p>
-        </ShowMoreClamp>
-      ) : null}
-      {showProjects ? (
-        <div className="flex flex-wrap items-center gap-2" data-team-projects>
-          <span className="text-sm font-medium text-foreground">Projects</span>
-          {team.projectIds.map((id) => (
-            <Badge key={id} variant="secondary" className="font-medium">{names.get(id) ?? id}</Badge>
-          ))}
-          <Button type="button" size="sm" variant="ghost" className="h-11 px-2 text-xs sm:h-7" onClick={onChangeProjects}>
-            Change<span className="sr-only"> the team's projects</span>
-          </Button>
-        </div>
-      ) : null}
-    </div>
+    <span
+      className="mt-1 block"
+      data-team-projects
+      title={count > 0 ? team.projectIds.map((id) => names.get(id) ?? id).join(", ") : undefined}
+    >
+      {count === 0 ? "Not in any project." : count === 1 ? "Member of 1 project." : `Member of ${count} projects.`}{" "}
+      <Button
+        type="button"
+        variant="link"
+        className="relative h-auto p-0 align-baseline text-sm text-foreground underline underline-offset-4"
+        onClick={onChange}
+      >
+        {/* About 44px under a finger, with no change to the line's height. */}
+        <ShellTouchReach className="-inset-3" />
+        Change<span className="sr-only"> the team's projects</span>
+      </Button>
+    </span>
   );
 }
 
@@ -59,10 +59,12 @@ function TeamDetails({ team, showProjects, onChangeProjects }: { team: Team; sho
  * A team's own page, in the frame of every detail page (FlowDetail, the agent
  * page): the back button and the menu at the top, the team's name as its first
  * tab and Projects beside it. The first tab is the team: its name, summary and
- * Edit team, its description and projects, then its members with the chart
- * beside them. Once the team is on screen it stays there: a failed refresh or
- * a connection blip never swaps it for an error or a loading state, which
- * would unmount a sheet being typed in.
+ * Edit team, with the line of its projects under the summary, then its members
+ * with the chart beside them. The team's description is not shown: it is
+ * markdown written for agents, edited in the Edit team sheet. Once the team is
+ * on screen it stays there: a failed refresh or a connection blip never swaps
+ * it for an error or a loading state, which would unmount a sheet being typed
+ * in.
  */
 export default function TeamPage() {
   const params = useParams<{ teamId: string; tab?: string }>();
@@ -148,7 +150,12 @@ export default function TeamPage() {
         <PageHeader
           icon={Network}
           title={team.name}
-          description={team.summary || "No summary yet."}
+          description={(
+            <>
+              {team.summary || "No summary yet."}
+              {projectsEnabled ? <TeamProjectsLine team={team} onChange={() => navigate(teamPageHref(teamId, "projects"))} /> : null}
+            </>
+          )}
           actions={(
             <Button ref={editRef} type="button" size="sm" variant="secondary" className="h-11 gap-1.5 px-3 text-xs sm:h-8" onClick={() => setEditing(true)}>
               <Pencil aria-hidden className="h-3.5 w-3.5" />
@@ -167,10 +174,7 @@ export default function TeamPage() {
         ) : null}
         {team ? (
           tab === "team" ? (
-            <>
-              <TeamDetails team={team} showProjects={projectsEnabled} onChangeProjects={() => navigate(teamPageHref(teamId, "projects"))} />
-              <TeamMembers team={team} roster={roster} project={checkedIn} note={note} />
-            </>
+            <TeamMembers team={team} roster={roster} project={checkedIn} note={note} />
           ) : (
             <EntityProjectsTab entityType="team" entityId={team.id} entityLabel={`team '${team.name}'`} />
           )

@@ -5,10 +5,10 @@ import { useNavigate } from "react-router-dom";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Textarea } from "@/components/ui/textarea";
 import { useProject } from "@/contexts/ProjectContext";
 import { newTeamId, TeamRefusalError, type Team, type TeamUpdateInput } from "@/gateway/teamsApi";
 import { FormSheet, FormSheetFoot, type SheetGuard } from "@/components/FormSheet";
+import { AgentNotesField } from "./AgentNotesField";
 import { TEAM_LIMITS } from "./team-limits";
 import { useTeamActions } from "./team-queries";
 import { teamPageHref } from "./team-routes";
@@ -22,7 +22,8 @@ function fieldsOf(team: Team | undefined): TeamFields {
 
 /**
  * New team and Edit team, one sheet: the team's name, its one-line summary
- * and its description, written with one call on Save. A new team is made in
+ * and its description, the notes agents read about it (markdown, with a
+ * preview), written with one call on Save. A new team is made in
  * the project on screen (none named, with Projects off, is the Default
  * Project) and opens on its own page.
  */
@@ -139,18 +140,7 @@ function TeamForm({ team, guard, onDone }: { team?: Team; guard: MutableRefObjec
             control={form.control}
             name="description"
             render={({ field }) => (
-              <FormItem>
-                <FormLabel>Description</FormLabel>
-                <FormControl>
-                  <Textarea
-                    {...field}
-                    rows={6}
-                    maxLength={TEAM_LIMITS.description}
-                    placeholder="The work it takes on, and how its members share it"
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
+              <AgentNotesField field={field} placeholder={"## The work it takes on\n- How its members share it"} />
             )}
           />
         </div>

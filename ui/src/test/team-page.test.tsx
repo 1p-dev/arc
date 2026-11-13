@@ -197,14 +197,43 @@ describe("a member is a row", () => {
     expect(menu.getByRole("menuitem", { name: /Remove from team/ })).toBeInTheDocument();
   });
 
-  it("shows the team's description, and its projects with Change, which opens the Projects tab", async () => {
-    state.team = { ...makeTeam(), description: "Reads the sources a brief names.", projectIds: ["project-a", "project-b"] };
+  it("shows no description of its own: the member's notes are for agents, in its sheet", async () => {
+    state.team = { ...makeTeam(), members: makeTeam().members.map((m) => (m.agentId === "helper" ? { ...m, description: "Give it every **claim** to check." } : m)) };
     renderAt();
-    expect(await screen.findByText("Reads the sources a brief names.")).toBeInTheDocument();
-    const projects = document.querySelector<HTMLElement>("[data-team-projects]")!;
-    expect(within(projects).getByText("Alpha Project")).toBeInTheDocument();
-    expect(within(projects).getByText("Beta Project")).toBeInTheDocument();
-    fireEvent.click(within(projects).getByRole("button", { name: /^Change/ }));
+    await waitFor(() => rowOf("helper"));
+    expect(within(rowOf("helper")).getByText("Fact checker · Checks each claim")).toBeInTheDocument();
+    expect(rowOf("helper")).not.toHaveTextContent(/every/);
+  });
+});
+
+describe("the team's header", () => {
+  it("shows the name and the summary and not the description, which is for agents", async () => {
+    state.team = { ...makeTeam(), description: "## Sources\n\nReads the sources a brief names." };
+    renderAt();
+    expect(await screen.findByRole("heading", { level: 1, name: "Research" })).toBeInTheDocument();
+    expect(screen.getByText("Finds things out")).toBeInTheDocument();
+    expect(screen.queryByText(/Reads the sources/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/## Sources/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["two projects", ["project-a", "project-b"], "Member of 2 projects.", "Alpha Project, Beta Project"],
+    ["one project", ["project-a"], "Member of 1 project.", "Alpha Project"],
+    ["no project", [], "Not in any project.", null],
+  ])("says under the summary how many projects the team is in, with Change, for %s", async (_case, projectIds, words, title) => {
+    state.team = { ...makeTeam(), projectIds };
+    renderAt();
+    const heading = await screen.findByRole("heading", { level: 1, name: "Research" });
+    const line = document.querySelector<HTMLElement>("[data-team-projects]")!;
+    // In the header, right after the summary, in the summary's muted paragraph.
+    expect(heading.parentElement).toContainElement(line);
+    expect(line.parentElement).toHaveTextContent(new RegExp(`^Finds things out${words.replace(".", "\\.")} Change the team's projects$`));
+    expect(line).toHaveTextContent(`${words} Change`);
+    if (title) expect(line).toHaveAttribute("title", title);
+    else expect(line).not.toHaveAttribute("title");
+    // No chips: the names are only in the title, and on the Projects tab.
+    expect(within(line).queryByText("Alpha Project")).not.toBeInTheDocument();
+    fireEvent.click(within(line).getByRole("button", { name: "Change the team's projects" }));
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/manage/teams/t1/projects"));
     expect(await screen.findByTestId("entity-projects")).toHaveTextContent("team:t1");
   });
@@ -311,7 +340,7 @@ describe("the member sheet writes on Save", () => {
     const sheet = await openMember("helper");
     expect(sheet.getByLabelText("Title")).toHaveAttribute("maxLength", "80");
     expect(sheet.getByLabelText("Summary")).toHaveAttribute("maxLength", "200");
-    expect(sheet.getByLabelText("Description")).toHaveAttribute("maxLength", "4000");
+    expect(sheet.getByLabelText("Notes for agents (markdown)")).toHaveAttribute("maxLength", "4000");
     fireEvent.click(sheet.getByRole("radio", { name: "Other" }));
     expect(sheet.getByLabelText("Other role")).toHaveAttribute("maxLength", "40");
   });
@@ -551,6 +580,80 @@ describe("reports to", () => {
   });
 });
 
+describe("the notes for agents", () => {
+  it("are the team's description, written in markdown in Edit team with a preview, and saved", async () => {
+    state.team = { ...makeTeam(), description: "Reads the sources a brief names." };
+    renderAt();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit team" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Edit team" }));
+    const notes = sheet.getByLabelText("Notes for agents (markdown)");
+    expect(notes).toHaveValue("Reads the sources a brief names.");
+    expect(notes).toHaveAccessibleDescription("Read by agents choosing who does the work.");
+    expect(notes).toHaveAttribute("maxLength", "4000");
+    expect(sheet.queryByLabelText("Description")).not.toBeInTheDocument();
+    fireEvent.change(notes, { target: { value: "## Sources\n\n- Read **each** one" } });
+
+    // The preview is the app's markdown editor, read only, loaded on first use.
+    fireEvent.click(sheet.getByRole("radio", { name: "Preview" }));
+    const preview = await waitFor(() => {
+      const box = document.querySelector<HTMLElement>("[data-agent-notes-preview]");
+      expect(box).toHaveTextContent("Sources");
+      return box!;
+    }, { timeout: 15_000 });
+    // Drawn, not shown as written: the marks are gone and the words stay.
+    expect(preview).toHaveTextContent("Read each one");
+    expect(preview.textContent).not.toMatch(/##|\*\*/);
+    expect(sheet.queryByLabelText("Notes for agents (markdown)")).not.toBeInTheDocument();
+
+    fireEvent.click(sheet.getByRole("radio", { name: "Markdown" }));
+    expect(sheet.getByLabelText("Notes for agents (markdown)")).toHaveValue("## Sources\n\n- Read **each** one");
+    save(sheet);
+    await waitFor(() => expect(state.updateTeam).toHaveBeenCalledWith(gateway, "t1", { description: "## Sources\n\n- Read **each** one" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit team" })).not.toBeInTheDocument());
+    expect(screen.queryByText(/Sources/)).not.toBeInTheDocument();
+  });
+
+  it("show the runtime's refusal under the field and keep what was typed", async () => {
+    const sentence = "The description is too long: it can be at most 4000 characters. Shorten it and try again.";
+    state.updateTeam.mockRejectedValue(new TeamRefusalError(sentence, "team_text_invalid", "description"));
+    renderAt();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit team" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Edit team" }));
+    fireEvent.change(sheet.getByLabelText("Notes for agents (markdown)"), { target: { value: "Too much" } });
+    save(sheet);
+    const notes = sheet.getByLabelText("Notes for agents (markdown)");
+    await waitFor(() => expect(notes).toHaveAttribute("aria-invalid", "true"));
+    expect(notes).toHaveAccessibleDescription(`Read by agents choosing who does the work. ${sentence}`);
+    expect(notes).toHaveValue("Too much");
+  });
+
+  it("are a member's description too, in its sheet, with a preview, and saved", async () => {
+    state.team = { ...makeTeam(), members: makeTeam().members.map((m) => (m.agentId === "helper" ? { ...m, description: "Checks claims." } : m)) };
+    renderAt();
+    const sheet = await openMember("helper");
+    const notes = sheet.getByLabelText("Notes for agents (markdown)");
+    expect(notes).toHaveValue("Checks claims.");
+    expect(notes).toHaveAccessibleDescription("Read by agents choosing who does the work.");
+    expect(sheet.queryByLabelText("Description")).not.toBeInTheDocument();
+    fireEvent.change(notes, { target: { value: "Give it **every** claim." } });
+    fireEvent.click(sheet.getByRole("radio", { name: "Preview" }));
+    await waitFor(() => expect(document.querySelector("[data-agent-notes-preview]")).toHaveTextContent("Give it every claim."), { timeout: 15_000 });
+    fireEvent.click(sheet.getByRole("radio", { name: "Markdown" }));
+    save(sheet);
+    await waitFor(() => expect(state.setTeamMember).toHaveBeenCalledWith(gateway, "t1", { agentId: "helper", description: "Give it **every** claim." }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit member" })).not.toBeInTheDocument());
+    expect(rowOf("helper")).not.toHaveTextContent(/every/);
+  });
+
+  it("say so when there is nothing to preview", async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit team" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Edit team" }));
+    fireEvent.click(sheet.getByRole("radio", { name: "Preview" }));
+    expect(sheet.getByText("Nothing to preview yet.")).toBeInTheDocument();
+  });
+});
+
 describe("removing a member", () => {
   it("asks first from the row's menu, and Keep in team removes nothing", async () => {
     renderAt();
@@ -787,7 +890,7 @@ describe("the team sheet", () => {
     const sheet = within(await screen.findByRole("dialog", { name: "Edit team" }));
     expect(sheet.getByLabelText("Name")).toHaveAttribute("maxLength", "80");
     expect(sheet.getByLabelText("Summary")).toHaveAttribute("maxLength", "200");
-    expect(sheet.getByLabelText("Description")).toHaveAttribute("maxLength", "4000");
+    expect(sheet.getByLabelText("Notes for agents (markdown)")).toHaveAttribute("maxLength", "4000");
     fireEvent.change(sheet.getByLabelText("Name"), { target: { value: "   " } });
     expect(sheet.getByRole("button", { name: "Save" })).toBeDisabled();
   });

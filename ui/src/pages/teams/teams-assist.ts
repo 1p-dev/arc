@@ -31,7 +31,7 @@ export const TEAMS_ASSIST_DEF = defineAssist({
     "such as \"2 not in Alpha Project\" when some members' agents are not in the selected project, or \"1 missing\" " +
     "when an agent no longer exists; in All projects it names the team's projects instead. Pressing a row opens " +
     "the team; its ... menu, or a right-click, holds Open and Delete team. New team opens a sheet for the name, " +
-    "summary and description, and is unavailable in All projects.",
+    "summary and notes for agents (markdown), and is unavailable in All projects.",
   panel: {
     title: "Teams",
     placeholder: "Ask about your teams…",
@@ -54,11 +54,13 @@ const TEAM_TAB_DEFS: Record<TeamPageTab, SiteAssistDefinition> = {
     skills: TEAMS_SKILLS,
     summary:
       "One team's own page, first tab, labelled with the team's name. At the top: the name, the summary and Edit " +
-      "team, which opens a sheet for the name, summary and description; then the description and the team's " +
-      "projects with Change, which opens the Projects tab. Then Members: a count (\"4 of 6 in Alpha Project\" with " +
+      "team, which opens a sheet for the name, summary and notes for agents (the team's description: markdown, " +
+      "with a preview, never shown on the page); under the summary one line, \"Member of 2 projects. Change\", " +
+      "whose Change opens the Projects tab. Then Members: a count (\"4 of 6 in Alpha Project\" with " +
       "a project selected), Add member, and one row a member with its role, who it reports to, its title and " +
       "summary. Pressing a row, or a member in the chart beside the list, opens the member's sheet: Role (Manager, " +
-      "Worker, Specialist or Other with any word), Title, Reports to, Summary and Description, written on Save; " +
+      "Worker, Specialist or Other with any word), Title, Reports to, " +
+      "Summary and notes for agents in markdown, written on Save; " +
       "Cancel writes nothing, and Remove from team asks first. When members' agents are not in the selected " +
       "project, a notice names them with one button that adds them all, and each such row has Add. The chart is " +
       "read only and shows who reports to whom.",

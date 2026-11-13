@@ -269,7 +269,7 @@ describe("the Teams page follows the project on screen", () => {
     expect(sheet.getByRole("button", { name: "Create team" })).toBeDisabled();
     fireEvent.change(sheet.getByLabelText("Name"), { target: { value: "  Gamma  " } });
     fireEvent.change(sheet.getByLabelText("Summary"), { target: { value: "Writes things" } });
-    fireEvent.change(sheet.getByLabelText("Description"), { target: { value: "Drafts and edits." } });
+    fireEvent.change(sheet.getByLabelText("Notes for agents (markdown)"), { target: { value: "Drafts and edits." } });
     fireEvent.click(sheet.getByRole("button", { name: "Create team" }));
     await waitFor(() => expect(state.createTeam).toHaveBeenCalledWith(gateway, {
       id: expect.stringMatching(TEAM_ID),
@@ -475,7 +475,7 @@ describe("the New team sheet", () => {
     const dialog = await openDialog();
     expect(dialog.getByLabelText("Name")).toHaveAttribute("maxLength", "80");
     expect(dialog.getByLabelText("Summary")).toHaveAttribute("maxLength", "200");
-    expect(dialog.getByLabelText("Description")).toHaveAttribute("maxLength", "4000");
+    expect(dialog.getByLabelText("Notes for agents (markdown)")).toHaveAttribute("maxLength", "4000");
   });
 
   it("keeps both fields' text on a refusal that names the summary, and marks only the summary", async () => {

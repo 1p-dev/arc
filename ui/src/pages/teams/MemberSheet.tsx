@@ -10,13 +10,13 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Textarea } from "@/components/ui/textarea";
 import { TeamRefusalError, type MemberInput, type Team, type TeamMember } from "@/gateway/teamsApi";
 import type { AgentEntry } from "@/monitors/agents";
 import { MemberFace } from "./MemberFace";
 import { RemoveMemberDialog } from "./RemoveMemberDialog";
 import { RoleField, type RoleFields } from "./RoleField";
 import { FormSheet, FormSheetFoot, type SheetGuard } from "@/components/FormSheet";
+import { AgentNotesField } from "./AgentNotesField";
 import { reportsToChoices } from "./team-chart";
 import { TEAM_LIMITS } from "./team-limits";
 import { useTeamActions } from "./team-queries";
@@ -50,10 +50,11 @@ function fieldsOf(member: TeamMember | undefined): MemberFields {
 
 /**
  * Add member and Edit member, one sheet: the agent (chosen when adding), its
- * role, title and who it reports to, and its notes, written with one
- * `teams.member.set` on Save. A new member's place is left to the runtime,
- * which puts it last. Editing, the foot holds Remove from team, which asks
- * first; `onRemove` removes and answers whether it did.
+ * role, title and who it reports to, and its notes, the description among
+ * them in markdown for agents, written with one `teams.member.set` on Save. A
+ * new member's place is left to the runtime, which puts it last. Editing, the
+ * foot holds Remove from team, which asks first; `onRemove` removes and
+ * answers whether it did.
  */
 export function MemberSheet({
   open,
@@ -235,7 +236,7 @@ function MemberForm({
     }
   };
 
-  const textField = (name: (typeof NOTES)[number], label: string, limit: number, placeholder: string, multiline = false) => (
+  const textField = (name: "title" | "summary", label: string, limit: number, placeholder: string) => (
     <FormField
       control={form.control}
       name={name}
@@ -243,11 +244,7 @@ function MemberForm({
         <FormItem>
           <FormLabel>{label}</FormLabel>
           <FormControl>
-            {multiline ? (
-              <Textarea {...field} rows={5} maxLength={limit} placeholder={placeholder} />
-            ) : (
-              <Input {...field} maxLength={limit} placeholder={placeholder} autoComplete="off" />
-            )}
+            <Input {...field} maxLength={limit} placeholder={placeholder} autoComplete="off" />
           </FormControl>
           <FormMessage />
         </FormItem>
@@ -312,7 +309,13 @@ function MemberForm({
             />
           </div>
           {textField("summary", "Summary", TEAM_LIMITS.summary, "What it is for in this team, in one line")}
-          {textField("description", "Description", TEAM_LIMITS.description, "When to use it: the work it takes in this team", true)}
+          <FormField
+            control={form.control}
+            name="description"
+            render={({ field }) => (
+              <AgentNotesField field={field} placeholder={"## When to give it this team's work\n- And when another member is the better choice"} />
+            )}
+          />
         </div>
         <FormSheetFoot
           refusal={refusal}

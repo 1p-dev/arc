@@ -258,13 +258,18 @@ describe("the roster and the connection", () => {
     expect(screen.queryByRole("button", { name: /to Alpha Project/ })).not.toBeInTheDocument();
   });
 
-  it("leaves Projects for the team's first tab when Projects is off, and shows no projects", async () => {
+  it("leaves Projects for the team's first tab when Projects is off, and its header holds the summary alone", async () => {
     state.projectsEnabled = false;
+    const described = () => ({ ok: true, payload: { ok: true, team: { ...makeTeam(false), description: "Reads the sources a brief names." } } });
+    answerTeams(described, described);
     renderAt("/manage/teams/t1/projects");
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/manage\/teams\/t1$/));
     await waitFor(() => rowOf("lead"));
     expect(document.querySelector("[data-team-projects]")).toBeNull();
     expect(screen.queryByRole("button", { name: "Projects" })).not.toBeInTheDocument();
+    // No projects line, and no description: that is for agents, in Edit team.
+    expect(screen.getByRole("heading", { level: 1, name: "Research" }).nextElementSibling).toHaveTextContent(/^Finds things out$/);
+    expect(screen.queryByText(/Reads the sources/)).not.toBeInTheDocument();
   });
 
   it("keeps the team, and the sheet being typed in, through a connection blip that takes the scope away", async () => {
