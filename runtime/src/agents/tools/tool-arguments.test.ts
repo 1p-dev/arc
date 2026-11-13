@@ -1,3 +1,4 @@
+import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
 import { FlowdownCredentialIdentitySchema } from "../../flowdown/credential-identity.js";
 import { VAULT_REF_SCHEMA } from "./oc-vault-tool.params.js";
@@ -150,6 +151,37 @@ describe("unknown parameters", () => {
       path: "a.md",
       content: "x",
     });
+  });
+
+  it("reads values sent as text as their fields' types after the preparation and the spelling, for a TypeBox schema", () => {
+    const tool = {
+      name: "memory_system_settings_set",
+      parameters: Type.Object({
+        slug: Type.String(),
+        thresholdFiles: Type.Optional(Type.Integer({ minimum: 1 })),
+        enabled: Type.Optional(Type.Boolean()),
+      }),
+      prepareArguments: (args: unknown) => {
+        const { on, ...rest } = args as Record<string, unknown>;
+        return on === undefined ? rest : { ...rest, enabled: on };
+      },
+    };
+
+    expect(prepareCheckedToolArguments(tool, { slug: "team", threshold_files: "4", on: "TRUE" })).toEqual({
+      slug: "team",
+      thresholdFiles: 4,
+      enabled: true,
+    });
+  });
+
+  it("returns the call itself when there was nothing to read, which the runner relies on", () => {
+    const tool = {
+      name: "memory_system_settings_set",
+      parameters: Type.Object({ slug: Type.String(), on: Type.Boolean() }),
+    };
+    const args = { slug: "team", on: true };
+
+    expect(prepareCheckedToolArguments(tool, args)).toBe(args);
   });
 });
 

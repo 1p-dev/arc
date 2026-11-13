@@ -397,11 +397,12 @@ describe("the values", () => {
  * refused five times between them.
  */
 describe("the forms models send", () => {
-  async function callAsModel(args: Record<string, unknown>) {
+  async function callAsModel(args: Record<string, unknown>, options: { ownPreparation?: boolean } = {}) {
     const runId = `run-model-${runs.length}`;
     runs.push(runId);
     registerAgentRunContext(runId, { sessionKey: MAIN });
-    const tool = createCompactionTool({ sessionKey: MAIN, sandboxed: false, ...OPERATOR, runId, config: cfg });
+    const built = createCompactionTool({ sessionKey: MAIN, sandboxed: false, ...OPERATOR, runId, config: cfg });
+    const tool = options.ownPreparation === false ? { ...built, prepareArguments: undefined } : built;
     const prepared = prepareCheckedToolArguments(tool, args) as Record<string, unknown>;
     const validated = validateToolArguments(
       { name: tool.name, description: tool.description, parameters: tool.parameters as never },
@@ -439,6 +440,26 @@ describe("the forms models send", () => {
     ["the trigger when full", { trigger: "full" }, { trigger: "full" }],
   ])("takes %s", async (_case, fields, stored) => {
     const result = await callAsModel({ action: "set", ...fields });
+
+    expect(result).toMatchObject({ status: "ok", stored });
+    expect(row(MAIN)?.compaction).toEqual(stored);
+  });
+
+  // The runtime reads numbers and switches sent as text for every tool
+  // (`tool-argument-coercion.ts`), so these need nothing of the tool's own.
+  it.each([
+    [
+      "numbers and a switch sent as text",
+      { triggerPercent: "50", summaryTokens: "8000", idleEnabled: "TRUE", idlePercent: "30" },
+      { trigger: { percent: 50 }, summary: { tokens: 8_000 }, idle: { enabled: true, percent: 30 } },
+    ],
+    [
+      "a percent of the summary and a switch off",
+      { summaryPercent: " 20 ", idleEnabled: "false" },
+      { summary: { percent: 20 }, idle: { enabled: false } },
+    ],
+  ])("takes %s through the runtime's own reading, without the tool's preparation", async (_case, fields, stored) => {
+    const result = await callAsModel({ action: "set", ...fields }, { ownPreparation: false });
 
     expect(result).toMatchObject({ status: "ok", stored });
     expect(row(MAIN)?.compaction).toEqual(stored);

@@ -40,7 +40,14 @@
  *
  * The schema check is the runner's own (`validateToolArguments`), run here
  * first so its answer is coded too. When it passes here it passes again in the
- * runner, on the same arguments, with the same coercions.
+ * runner, on the same arguments.
+ *
+ * A NUMBER, A SWITCH OR AN OBJECT SENT AS TEXT WAS REFUSED. Models often send
+ * `"50"`, `"true"` or `"{\"percent\": 50}"` where the schema wants 50, true or
+ * an object, and the runner's own conversion skips @sinclair/typebox schemas,
+ * which all of ours are. The values are read as the types their fields declare
+ * just before the check (`tool-argument-coercion.ts`, which says exactly what
+ * is read and what is left for the check to refuse).
  *
  * A REF WRITTEN BEFORE THE RENAME WAS REFUSED. Task text, skills and notes
  * written before Player One carry vault and connection refs under the old
@@ -56,8 +63,9 @@
 
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
-import { logDebug } from "../../logger.js";
+import { logDebug, logWarn } from "../../logger.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
+import { readToolArgumentsAsSchemaTypes } from "./tool-argument-coercion.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
 
 /** The refusal code an argument the tool cannot take is answered with. In
@@ -368,11 +376,35 @@ export function readLegacyRefsInToolArguments(toolName: string, args: unknown): 
 }
 
 /**
+ * The call with each value a model sent as text (a number, a switch, JSON text
+ * of an object or an array) read as the type its field declares
+ * (`tool-argument-coercion.ts`). The same value comes back when there was
+ * nothing to read, and when the reading failed: it is a convenience, so a
+ * failure in it leaves the call to the schema check as sent rather than
+ * failing a call that would have passed.
+ */
+function readToolArgumentText(toolName: string, schema: unknown, args: unknown): unknown {
+  let read: unknown;
+  try {
+    read = readToolArgumentsAsSchemaTypes(schema, args);
+  } catch (error) {
+    logWarn(
+      `tools: ${toolName} arguments could not be read as their schema's types (${error instanceof Error ? error.name : "unknown"}); checked as sent`,
+    );
+    return args;
+  }
+  if (read !== args) {
+    logDebug(`tools: ${toolName} was called with values sent as text; read as the types its schema declares`);
+  }
+  return read;
+}
+
+/**
  * The `prepareArguments` every tool is given: refs under a pre-rename
  * provider read as current ones, the tool's own preparation (aliases, legacy
- * shapes), then the declared spelling of each parameter, then the check. The
- * check sees what the tool would see, so an alias the tool maps is never
- * refused.
+ * shapes), then the declared spelling of each parameter, then values sent as
+ * text read as their fields' types, then the check. The check sees what the
+ * tool would see, so an alias the tool maps is never refused.
  */
 export function prepareCheckedToolArguments(
   tool: CheckableTool & { prepareArguments?: (args: unknown) => unknown },
@@ -381,6 +413,7 @@ export function prepareCheckedToolArguments(
   const current = readLegacyRefsInToolArguments(tool.name, args);
   const prepared = tool.prepareArguments ? tool.prepareArguments(current) : current;
   const canonical = canonicaliseParameterSpellings(tool.parameters, prepared);
-  assertToolArguments(tool, canonical);
-  return canonical;
+  const typed = readToolArgumentText(tool.name, tool.parameters, canonical);
+  assertToolArguments(tool, typed);
+  return typed;
 }

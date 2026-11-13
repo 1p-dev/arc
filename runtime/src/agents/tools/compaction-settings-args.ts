@@ -11,6 +11,7 @@ import {
   DEFAULT_COMPACTION_TRIGGER,
 } from "../../config/compaction-settings.js";
 import { optionalStringEnum } from "../schema/typebox.js";
+import { readBooleanText, readObjectArgument } from "./tool-argument-coercion.js";
 
 // The compaction settings as tool arguments
 // (private-repo/1p/plans/session-compaction-strategies/sections/07-agents.md):
@@ -79,22 +80,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-/** An object, or JSON text of one, as models send the nested shape; undefined for anything else. */
-export function readObjectArgument(value: unknown): Record<string, unknown> | undefined {
-  if (isRecord(value)) {
-    return value;
-  }
-  if (typeof value !== "string" || !value.trim().startsWith("{")) {
-    return undefined;
-  }
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return isRecord(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Only these keys, and at least one of them. */
 const onlyKeys = (value: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(value).length > 0 && Object.keys(value).every((key) => keys.includes(key));
@@ -105,12 +90,6 @@ const INTEGER_ARGS = ["triggerPercent", "summaryTokens", "summaryPercent", "idle
 function readIntegerText(value: unknown): unknown {
   const match = typeof value === "string" ? /^\s*(\d{1,7})\s*%?\s*$/.exec(value) : null;
   return match ? Number(match[1]) : value;
-}
-
-/** "true" or "false" sent as text as the boolean; anything else as it came. */
-function readBooleanText(value: unknown): unknown {
-  const text = typeof value === "string" ? value.trim().toLowerCase() : undefined;
-  return text === "true" ? true : text === "false" ? false : value;
 }
 
 /**

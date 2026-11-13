@@ -5,9 +5,9 @@ import {
   compactionSettingsFields,
   normalizeCompactionSettingsArgs,
   readCompactionSettingsArgs,
-  readObjectArgument,
 } from "./compaction-settings-args.js";
 import { type InsideTurnCaller, type InsideTurnRefusal, readInsideTurnRefusal } from "./inside-turn.js";
+import { readObjectArgument } from "./tool-argument-coercion.js";
 
 // The compaction settings a tool that creates a session takes for it
 // (private-repo/1p/plans/session-compaction-strategies/sections/07-agents.md#settings-at-creation):

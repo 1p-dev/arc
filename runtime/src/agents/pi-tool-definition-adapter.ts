@@ -156,9 +156,10 @@ export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
       parameters: tool.parameters,
       constrainedSampling: tool.constrainedSampling,
       // Every model call is checked here before it runs: the tool's own
-      // preparation, then unknown parameters and the schema, answered as a
-      // coded `invalid_argument` refusal (`tools/tool-arguments.ts`). A tool
-      // with no schema keeps its own preparation and nothing else.
+      // preparation, values sent as text read as their fields' types, then
+      // unknown parameters and the schema, answered as a coded
+      // `invalid_argument` refusal (`tools/tool-arguments.ts`). A tool with no
+      // schema keeps its own preparation and nothing else.
       prepareArguments: tool.parameters
         ? (args: unknown) => prepareCheckedToolArguments(tool, args)
         : tool.prepareArguments,
