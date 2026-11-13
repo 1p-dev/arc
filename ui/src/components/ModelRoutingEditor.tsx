@@ -1,8 +1,7 @@
 import { modelKey as buildModelKey } from "@/lib/modelKey";
 import { useState, useCallback, useEffect, useMemo, type ReactNode } from "react";
 import {
-  Loader2, Plus, Trash2, Check, GripVertical, RotateCcw,
-  ArrowUp, ArrowDown, TriangleAlert,
+  Loader2, Plus, Check, RotateCcw, TriangleAlert,
 } from "lucide-react";
 import { ModelCapabilityBadges, NOT_AGENTIC_INFO } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
@@ -15,7 +14,7 @@ import { accountKindFor, chainEntryAccountKind } from "@/lib/providerAccountKind
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import type { ModelConfig } from "@/components/model-routing";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
-import { useReorderDrag } from "@/hooks/useReorderDrag";
+import { RoutableLists } from "@/components/RoutableLists";
 import {
   CHAIN_ENTRY_THINKING_LEVELS,
   formatChainEntry,
@@ -31,14 +30,6 @@ import {
 } from "@/lib/modelAvailability";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { Button } from "@/components/ui/button";
-import {
-  MODEL_LIST_CONTAINER,
-  MODEL_ROW_DIVIDER,
-  MODEL_ROW_DRAGGING_FILL,
-  MODEL_ROW_DRAG_OVER_FILL,
-  MODEL_ROW_HOVER_FILL,
-} from "@/components/model-row-surface";
-import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
 // Component
@@ -144,14 +135,11 @@ export function ModelRoutingEditor({
     onChange(modelList.filter((id) => id !== modelId));
   }, [modelList, onChange]);
 
-  const handleReorder = useCallback((srcIdx: number, targetIdx: number) => {
-    const next = [...modelList];
-    const [moved] = next.splice(srcIdx, 1);
-    next.splice(targetIdx, 0, moved);
-    onChange(next);
-  }, [modelList, onChange]);
-
-  const reorder = useReorderDrag(handleReorder);
+  // One row per entry, keyed by the bare ref so a changed level keeps the row.
+  const rows = useMemo(
+    () => modelList.map((raw) => ({ id: bareRef(raw), raw })),
+    [modelList],
+  );
 
   // Label resolver
   const resolveLabel = (raw: string): string => {
@@ -220,8 +208,6 @@ export function ModelRoutingEditor({
     return () => window.clearTimeout(timer);
   });
 
-  const py = compact ? "py-2" : "py-2.5";
-
   return (
     <>
       <div className="space-y-4">
@@ -253,76 +239,38 @@ export function ModelRoutingEditor({
           </div>
         )}
 
-        {modelList.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
-            <p className="text-sm text-muted-foreground">No models configured.</p>
-            <button
-              onClick={() => setShowPicker(true)}
-              className="mt-2 text-sm text-primary hover:underline"
-            >
-              Add your first model
-            </button>
-          </div>
-        ) : (
-          <div className={MODEL_LIST_CONTAINER}>
-            {modelList.map((modelId, i) => {
-              const isPrimary = i === 0;
-              const isDraggingThis = reorder.activeIndex === i;
-              const isOver =
-                reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i;
-              const provider = resolveProvider(modelId) ?? resolveModel(modelId)?.provider;
-              const roleGrade = resolveRoleGrade(modelId);
-              const entryState = resolveEntryState(modelId);
-              const entryChips = entryState.chips;
-              // The entry's own thinking level. The choices are the model's own
-              // list (Default first; Off where the model can switch reasoning
-              // off), the whole vocabulary for a model the catalogue does not
-              // carry; a level the model cannot express stays selectable and
-              // says what it will run at.
-              const entry = splitTrailingThinkingLevel(modelId);
-              const spec = resolveModel(modelId)?.effort;
-              const levelOptions: readonly string[] = spec?.levels?.length ? spec.levels : CHAIN_ENTRY_THINKING_LEVELS;
-              const levelUnsupported = entry.thinking !== undefined && !levelOptions.includes(entry.thinking);
-              const clampedLevel =
-                levelUnsupported && spec && entry.thinking ? clampEffortToSpec(entry.thinking, spec) : null;
-              const setLevel = (value: string) =>
-                onChange(
-                  modelList.map((id, j) =>
-                    j === i ? formatChainEntry(entry.ref, isChainEntryThinkingLevel(value) ? value : null) : id,
-                  ),
-                );
-
-              return (
-                <div
-                  key={entry.ref}
-                  {...reorder.itemProps(i)}
-                  className={cn(
-                    "group relative flex items-center gap-2 px-3 transition-colors",
-                    py,
-                    MODEL_ROW_DIVIDER,
-                    isDraggingThis
-                      ? MODEL_ROW_DRAGGING_FILL
-                      : isOver
-                        ? MODEL_ROW_DRAG_OVER_FILL
-                        : MODEL_ROW_HOVER_FILL,
-                    // Greyed while it cannot serve, and still fully editable --
-                    // this is a configuration surface, so the grey informs and
-                    // never blocks. Not applied to a row mid-drag, whose own
-                    // dimming is feedback about the drag rather than state.
-                    entryState.unavailable && !isDraggingThis ? UNAVAILABLE_CONFIG_ROW_CLASSES : "",
-                  )}
-                >
-                  {/* Grip is the drag source; the rest of the row stays
-                      scrollable on touch. Sized as a real touch target. */}
-                  <div
-                    {...reorder.handleProps(i)}
-                    title="Drag to reorder"
-                    aria-label={`Reorder ${resolveLabel(modelId)}`}
-                    className="shrink-0 -ml-1.5 flex h-9 w-7 items-center justify-center cursor-grab active:cursor-grabbing text-muted-foreground/40 hover:text-muted-foreground transition-colors"
-                  >
-                    <GripVertical className="w-4 h-4" />
-                  </div>
-
+        <RoutableLists
+          routable={rows}
+          onChange={(next) => onChange(next.routable.map((row) => row.raw))}
+          getLabel={(row) => resolveLabel(row.raw)}
+          disabled={saving}
+          compact={compact}
+          onRemove={(row) => handleRemoveModel(row.raw)}
+          removeTitle="Remove model"
+          rowClassName={(row) =>
+            // Greyed while it cannot serve, and still fully editable -- this
+            // is a configuration surface, so the grey informs and never blocks.
+            resolveEntryState(row.raw).unavailable ? UNAVAILABLE_CONFIG_ROW_CLASSES : undefined
+          }
+          routableEmpty={
+            <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
+              <p className="text-sm text-muted-foreground">No models configured.</p>
+              <button
+                onClick={() => setShowPicker(true)}
+                className="mt-2 text-sm text-primary hover:underline"
+              >
+                Add your first model
+              </button>
+            </div>
+          }
+          renderRow={(row, { index: i }) => {
+            const modelId = row.raw;
+            const isPrimary = i === 0;
+            const provider = resolveProvider(modelId) ?? resolveModel(modelId)?.provider;
+            const roleGrade = resolveRoleGrade(modelId);
+            const entryState = resolveEntryState(modelId);
+            const entryChips = entryState.chips;
+            return (
                   {/* Everything between the grip and the button strip opens
                       the model information -- the operator asked for the row
                       body, not a single small target.
@@ -418,9 +366,28 @@ export function ModelRoutingEditor({
                     )}
                   </div>
                   </div>
-
-                  <div className="flex items-center gap-0.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-
+            );
+          }}
+          renderTrailing={(row, { index: i }) => {
+            const modelId = row.raw;
+            // The entry's own thinking level. The choices are the model's own
+            // list (Default first; Off where the model can switch reasoning
+            // off), the whole vocabulary for a model the catalogue does not
+            // carry; a level the model cannot express stays selectable and
+            // says what it will run at.
+            const entry = splitTrailingThinkingLevel(modelId);
+            const spec = resolveModel(modelId)?.effort;
+            const levelOptions: readonly string[] = spec?.levels?.length ? spec.levels : CHAIN_ENTRY_THINKING_LEVELS;
+            const levelUnsupported = entry.thinking !== undefined && !levelOptions.includes(entry.thinking);
+            const clampedLevel =
+              levelUnsupported && spec && entry.thinking ? clampEffortToSpec(entry.thinking, spec) : null;
+            const setLevel = (value: string) =>
+              onChange(
+                modelList.map((id, j) =>
+                  j === i ? formatChainEntry(entry.ref, isChainEntryThinkingLevel(value) ? value : null) : id,
+                ),
+              );
+            return (
                   {/* The entry's thinking level. Stops the row's click so
                       choosing a level never opens the information panel. */}
                   <div
@@ -469,54 +436,9 @@ export function ModelRoutingEditor({
                       </span>
                     )}
                   </div>
-
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (i === 0) return;
-                        const next = [...modelList];
-                        [next[i - 1], next[i]] = [next[i], next[i - 1]];
-                        onChange(next);
-                      }}
-                      onMouseDown={(e) => e.stopPropagation()}
-                      disabled={i === 0 || saving}
-                      className="p-1 rounded text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30"
-                      title="Move up (higher priority)"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (i === modelList.length - 1) return;
-                        const next = [...modelList];
-                        [next[i], next[i + 1]] = [next[i + 1], next[i]];
-                        onChange(next);
-                      }}
-                      onMouseDown={(e) => e.stopPropagation()}
-                      disabled={i === modelList.length - 1 || saving}
-                      className="p-1 rounded text-muted-foreground hover:text-foreground transition-colors disabled:opacity-30"
-                      title="Move down (lower priority)"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <button
-                    onClick={() => handleRemoveModel(modelId)}
-                    disabled={saving}
-                    className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors shrink-0 disabled:opacity-50"
-                    title="Remove model"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+            );
+          }}
+        />
 
         {modelList.length === 1 && (
           <Notice tone="warning" accent role="alert">
