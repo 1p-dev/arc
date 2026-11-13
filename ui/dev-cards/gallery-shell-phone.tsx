@@ -23,6 +23,9 @@
  * - `app=installed`: `<html>` carries the installed app's class (lib/installed-app.ts, as main.tsx sets it), so
  *   index.css makes `#root` the fixed page it is in the installed app (#873).
  *
+ * The app's Toaster is mounted; a `gallery:toast` event on the window raises an ordinary toast, so nothing of the
+ * gallery's own shows on the screen for it (`ui/e2e/toast-first-frame.spec.ts`).
+ *
  * The composer is the real one: type into it (a focused field is the keyboard open, so the shell drops the tab bar, as
  * Layout.tsx does) and shrink the window by the keyboard's height to emulate a phone with its keyboard up.
  *
@@ -46,6 +49,7 @@ import { ProjectProvider } from "../src/contexts/ProjectContext";
 import { SessionProvider } from "../src/contexts/SessionContext";
 import { ChatModelProvider } from "../src/contexts/ChatModelContext";
 import { VoiceSettingsProvider } from "../src/contexts/VoiceSettingsContext";
+import { Toaster, toast } from "../src/components/ui/sonner";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import MobileSidebarDrawer from "../src/components/mobile/MobileSidebarDrawer";
@@ -212,6 +216,18 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+/** The app's Toaster, as App.tsx mounts it; a `gallery:toast` event on the window raises a toast. */
+function GalleryToaster() {
+  useEffect(() => {
+    const raise = () => {
+      toast.success("Settings saved");
+    };
+    window.addEventListener("gallery:toast", raise);
+    return () => window.removeEventListener("gallery:toast", raise);
+  }, []);
+  return <Toaster />;
+}
+
 const noop = () => {};
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -241,6 +257,7 @@ function Page() {
               />
             </GalleryChat>
           </Shell>
+          <GalleryToaster />
           </ChatModelProvider>
         </SessionProvider>
       </ProjectProvider>

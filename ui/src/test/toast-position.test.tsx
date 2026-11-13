@@ -1,57 +1,60 @@
 import { act, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { SHELL_PHONE_ROW_PX } from "@/components/shell/usePhoneShellRow";
 import { Toaster, toast } from "@/components/ui/sonner";
-import { toastInset } from "@/components/ui/toast-clearance";
 
-const DESKTOP = { width: 1440, height: 900 };
-const PHONE = { width: 390, height: 844 };
+/**
+ * Where the stack stands (operator, 2026-11-13): the window's bottom-left
+ * corner on a desktop, over the sidebar, and top centre on a phone, under the
+ * safe area and the floating row. Fixed places, nothing measured. The browser
+ * checks the boxes (ui/e2e/toast-first-frame.spec.ts); this pins what the
+ * Toaster asks Sonner for.
+ */
+const DESKTOP_WIDTH = window.innerWidth;
 
-describe("toasts stand in the bottom-left corner", () => {
-  it("lays every Sonner toast out at the bottom left", async () => {
-    render(<Toaster />);
-    act(() => {
-      toast.success("Settings saved");
-    });
-    const title = await screen.findByText("Settings saved");
-    const stack = title.closest("[data-sonner-toaster]");
-    expect(stack).toHaveAttribute("data-x-position", "left");
-    expect(stack).toHaveAttribute("data-y-position", "bottom");
+function setWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+}
+
+afterEach(() => {
+  setWidth(DESKTOP_WIDTH);
+  act(() => {
+    toast.dismiss();
   });
 });
 
-describe("toastInset", () => {
-  it("sits 16px from the corner when nothing holds it", () => {
-    expect(toastInset({ viewport: DESKTOP, sidebarRight: 0, obstacles: [] })).toEqual({ left: 16, bottom: 16 });
+async function stackFor(message: string): Promise<HTMLElement> {
+  render(<Toaster />);
+  act(() => {
+    toast.success(message);
+  });
+  const title = await screen.findByText(message);
+  return title.closest("[data-sonner-toaster]") as HTMLElement;
+}
+
+describe("toasts stand where the operator put them", () => {
+  it("on a desktop, in the window's bottom-left corner, 16px in", async () => {
+    setWidth(1440);
+    const stack = await stackFor("Settings saved");
+    expect(stack).toHaveAttribute("data-x-position", "left");
+    expect(stack).toHaveAttribute("data-y-position", "bottom");
+    expect(stack.style.getPropertyValue("--offset-left")).toBe("16px");
+    expect(stack.style.getPropertyValue("--offset-bottom")).toBe("16px");
+    expect(stack).not.toHaveClass("toaster-phone");
   });
 
-  it("starts to the right of a pinned sidebar", () => {
-    expect(toastInset({ viewport: DESKTOP, sidebarRight: 272, obstacles: [] }).left).toBe(288);
-  });
-
-  it("lifts above a composer that stands in its column", () => {
-    const composer = { left: 400, right: 1000, top: 800, bottom: 876 };
-    expect(toastInset({ viewport: DESKTOP, sidebarRight: 272, obstacles: [composer] }).bottom).toBe(112);
-  });
-
-  it("stays low when the composer is clear of its column", () => {
-    const composer = { left: 800, right: 1400, top: 800, bottom: 876 };
-    expect(toastInset({ viewport: DESKTOP, sidebarRight: 272, obstacles: [composer] }).bottom).toBe(16);
-  });
-
-  it("stays low beside a composer in the middle of an empty chat's page", () => {
-    const composer = { left: 470, right: 1240, top: 416, bottom: 534 };
-    expect(toastInset({ viewport: DESKTOP, sidebarRight: 272, obstacles: [composer] }).bottom).toBe(16);
-  });
-
-  it("clears the composer and the tab bar on a phone, whichever stands higher", () => {
-    const composer = { left: 12, right: 378, top: 700, bottom: 780 };
-    const tabBar = { left: 0, right: 390, top: 780, bottom: 844 };
-    expect(toastInset({ viewport: PHONE, sidebarRight: 0, obstacles: [tabBar] }).bottom).toBe(64 + 12);
-    expect(toastInset({ viewport: PHONE, sidebarRight: 0, obstacles: [composer, tabBar] }).bottom).toBe(144 + 12);
-  });
-
-  it("ignores a tab bar that has slid off screen", () => {
-    const tabBar = { left: 0, right: 390, top: 844, bottom: 908 };
-    expect(toastInset({ viewport: PHONE, sidebarRight: 0, obstacles: [tabBar] }).bottom).toBe(16);
+  it("on a phone, top centre, under the safe area and the floating row, 16px from the sides", async () => {
+    setWidth(390);
+    const stack = await stackFor("Saved on the phone");
+    expect(stack).toHaveAttribute("data-x-position", "center");
+    expect(stack).toHaveAttribute("data-y-position", "top");
+    // index.css centres each toast at its own width under this class.
+    expect(stack).toHaveClass("toaster", "toaster-phone");
+    const top = `calc(env(safe-area-inset-top, 0px) + ${SHELL_PHONE_ROW_PX}px)`;
+    for (const offset of ["--offset", "--mobile-offset"]) {
+      expect(stack.style.getPropertyValue(`${offset}-top`)).toBe(top);
+      expect(stack.style.getPropertyValue(`${offset}-left`)).toBe("16px");
+      expect(stack.style.getPropertyValue(`${offset}-right`)).toBe("16px");
+    }
   });
 });

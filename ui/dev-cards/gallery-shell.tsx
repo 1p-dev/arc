@@ -32,8 +32,8 @@
  *
  * The control strip at the bottom right sets the same five states live and switches the page (a reload with
  * `?page=`). "Peeking" lasts until the pointer moves off the sidebar's box, as the real controller decides (the strip
- * itself is off it). "Toast" raises an ordinary toast in the app's Toaster, which stands in the bottom-left corner
- * clear of the sidebar and the composer (`ui/e2e/toast-first-frame.spec.ts` drives it).
+ * itself is off it). "Toast" raises an ordinary toast in the app's Toaster, which stands in the window's bottom-left
+ * corner, over the sidebar (`ui/e2e/toast-first-frame.spec.ts` drives it).
  *
  * The gateway is a stand-in (`createShellGateway` in gallery-shell-gateway.ts, shared with the phone gallery's
  * drawer): the agents, projects, project members, the chat pages, Trash's count, the operator's card, the site's

@@ -1,13 +1,12 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, MouseEvent, ReactNode } from "react";
-import { flushSync } from "react-dom";
 import { X } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Toaster as Sonner, toast, type ExternalToast } from "sonner";
+import { SHELL_PHONE_ROW_PX } from "@/components/shell/usePhoneShellRow";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { noticeClassName, type NoticeTone } from "@/components/ui/notice";
-import { measureToastInset, TOAST_EDGE_PX, type ToastInset } from "@/components/ui/toast-clearance";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 type ToasterProps = ComponentProps<typeof Sonner>;
@@ -158,62 +157,46 @@ function dismissCloseableToastFromSurface(event: MouseEvent<HTMLDivElement>): vo
   toastElement?.querySelector<HTMLButtonElement>("[data-close-button]")?.click();
 }
 
+/** A toast's gap to the screen's edges. */
+const TOAST_EDGE_PX = 16;
+
 /**
- * The stack's inset, measured when a toast arrives or leaves and when the
- * window resizes, so it clears the pinned sidebar and sits above the composer
- * and the phone's tab bar. The observer watches only Sonner's own output.
+ * Where the stack stands (operator, 2026-11-13: "over the bottom left of the
+ * whole page"; on a phone "at the top", "centered"). Both are fixed, known at
+ * render: nothing is measured, so a toast's first frame is where it stays.
  *
- * A toast arrives with the inset last measured, which is stale whenever the
- * page changed since (the first toast after a load, a sidebar hidden or
- * pinned, a composer come or gone). The observer runs before the browser
- * paints the new toast, so the measure commits there and then (`flushSync`):
- * as an ordinary update it rendered a task later, and the toast's first frame
- * stood where the last one did (x 16 beside a pinned sidebar) before it jumped.
+ * - Desktop: the window's bottom-left corner, 16px in, over the sidebar.
+ * - Phone: top centre, under the status bar's safe area and the floating
+ *   row's lane (the sidebar icon and the bell, SHELL_PHONE_ROW_PX), 16px from
+ *   the sides. Each toast takes its own width up to that, centred: Sonner draws
+ *   phone toasts full width, so `.toaster-phone` in index.css centres them.
  */
-function useToastInset() {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [inset, setInset] = useState<ToastInset>({ left: TOAST_EDGE_PX, bottom: TOAST_EDGE_PX });
-  const measure = useCallback(() => {
-    const next = measureToastInset();
-    flushSync(() => {
-      setInset((prev) => (prev.left === next.left && prev.bottom === next.bottom ? prev : next));
-    });
-  }, []);
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const observer = new MutationObserver(measure);
-    observer.observe(host, { childList: true, subtree: true });
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [measure]);
-  return { hostRef, inset };
-}
+const DESKTOP_OFFSET = TOAST_EDGE_PX;
+/** A phone toast's top edge: under the safe area and the floating row. The Radix toaster's viewport takes it too. */
+const TOAST_PHONE_TOP = `calc(env(safe-area-inset-top, 0px) + ${SHELL_PHONE_ROW_PX}px)`;
+const PHONE_OFFSET = { top: TOAST_PHONE_TOP, right: TOAST_EDGE_PX, left: TOAST_EDGE_PX };
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme();
-  const { hostRef, inset } = useToastInset();
-  const offset = { top: TOAST_EDGE_PX, right: TOAST_EDGE_PX, ...inset };
+  const phone = useIsMobile();
+  const offset = phone ? PHONE_OFFSET : DESKTOP_OFFSET;
 
   return (
-    <div ref={hostRef} className="contents" onClick={dismissCloseableToastFromSurface}>
+    <div className="contents" onClick={dismissCloseableToastFromSurface}>
       <Sonner
         theme={theme as ToasterProps["theme"]}
         // Always lay toasts out at their real height. With the default collapsed
         // stack, a taller notification jumps to its true position on hover.
         expand
-        // Bottom-left (operator, 2026-11-12). The inset (above) keeps the stack
-        // clear of the pinned sidebar, the composer and the phone's tab bar.
-        position="bottom-left"
+        // The places are above (PHONE_OFFSET); Sonner's phone styles start at
+        // 600px and the app's phone at 768px, so both offsets carry the same.
+        position={phone ? "top-center" : "bottom-left"}
         offset={offset}
         mobileOffset={offset}
         // Sonner's close control is also the stable dismissal boundary used by
         // surface clicks. Non-dismissible and loading toasts keep it hidden.
         closeButton
-        className="toaster group"
+        className={cn("toaster group", phone && "toaster-phone")}
         toastOptions={{
           // The notice surface on the floating tier (components/ui/notice.tsx); the type's tone colours the icon
           classNames: {
@@ -239,5 +222,5 @@ const Toaster = ({ ...props }: ToasterProps) => {
   );
 };
 
-export { CUSTOM_TOAST_OPTIONS, ToastCard, Toaster, toast };
+export { CUSTOM_TOAST_OPTIONS, TOAST_PHONE_TOP, ToastCard, Toaster, toast };
 export type { ToastCardAction, ToastCardControl, ToastCardProps };

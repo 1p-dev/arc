@@ -512,6 +512,30 @@
   }
 }
 
+/*
+ * Toasts on a phone stand top centre, each at its own width (operator,
+ * 2026-11-13: "on mobile put it at the top", "centered"). The Toaster
+ * (components/ui/sonner.tsx) gives the stack its top and its 16px sides; Sonner
+ * then draws a phone toast the stack's full width (and a fixed 356px from 600px
+ * up), so here the stack spans the screen inside its sides and each toast is
+ * centred in it at its own width, never wider than the stack. Sonner's own
+ * rules weigh 0,2,0 and come from a style tag it adds at run time, so these
+ * weigh 0,3,0.
+ */
+.toaster-phone.toaster[data-sonner-toaster] {
+  left: var(--offset-left);
+  right: var(--offset-right);
+  width: auto;
+  transform: none;
+}
+.toaster-phone.toaster [data-sonner-toast] {
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
 @layer base {
   /*
    * Auth mobile dark-scope -- below the lg breakpoint the login screen
