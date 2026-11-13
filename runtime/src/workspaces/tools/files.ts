@@ -95,7 +95,7 @@ export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {
       }
       try {
         const resolved = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "use", relPath ?? ".");
-        const result = await listWorkspaceDirectory(resolved.ref, relPath, false);
+        const result = await listWorkspaceDirectory(resolved.ref, relPath, false, { enforcePhysicalContainment: true });
         return ok(result.entries);
       } catch (error) {
         return err("workspace_list_files_failed", workspaceFailureMessage(error, relPath));
@@ -176,7 +176,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
       try {
         const resolved = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "use", relPath);
         const ref = resolved.ref;
-        const result = await readWorkspaceFileBounded(ref, relPath);
+        const result = await readWorkspaceFileBounded(ref, relPath, { enforcePhysicalContainment: true });
 
         const linkPath = resolved.basePath ? `${resolved.basePath}/${relPath}` : relPath;
         const workspaceLink = workspaceMarkdownLink(result.fileName, resolved.workspaceId, linkPath);
@@ -586,7 +586,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           // refused instead of silently costing multiples of the file size.
           let current: string;
           try {
-            const fileResult = await readWorkspaceFileBounded(ref, relPath);
+            const fileResult = await readWorkspaceFileBounded(ref, relPath, { enforcePhysicalContainment: true });
             if (fileResult.truncated) {
               return err(
                 "file_too_large_to_edit",
@@ -973,7 +973,7 @@ export function createWorkspaceSearchTool(context: WorkspaceCallerContext = {}) 
       }
       try {
         const resolved = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "use", relPath ?? ".");
-        const result = await searchWorkspace(resolved.ref, query, relPath, 50);
+        const result = await searchWorkspace(resolved.ref, query, relPath, 50, { enforcePhysicalContainment: true });
         return ok(result.hits);
       } catch (error) {
         return err("workspace_search_failed", workspaceFailureMessage(error));

@@ -702,6 +702,66 @@ describe("a listing and a search never name anything outside the root through a 
   });
 });
 
+describe("a folder summary, a folder download and a copy never read through a link that points outside", () => {
+  const folderRefused = { error: "workspace_error", message: "The folder could not be read." };
+
+  async function linkedFolders(): Promise<{ id: string; localPath: string; outside: string }> {
+    const ws = await makeWorkspace("Linked folders");
+    mkdirSync(join(ws.localPath, "docs"), { recursive: true });
+    writeFileSync(join(ws.localPath, "docs", "inner.md"), "inner\n");
+    const outside = join(directory, "outside-folders");
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, "secret.md"), "outside secret\n");
+    symlinkSync(outside, join(ws.localPath, "out"));
+    symlinkSync(join(outside, "secret.md"), join(ws.localPath, "secret-link.md"));
+    symlinkSync(join(ws.localPath, "docs"), join(ws.localPath, "in"));
+    return { ...ws, outside };
+  }
+
+  it("dirSummary refuses a folder that links outside and still summarises one that stays inside", async () => {
+    const ws = await linkedFolders();
+    const [success, payload] = await call("workspace.files.dirSummary", { workspaceId: ws.id, path: "out" });
+    expect(success).toBe(false);
+    expect(payload).toEqual(folderRefused);
+
+    const inside = await ok<{ fileCount: number; sample: Array<{ path: string }> }>("workspace.files.dirSummary", { workspaceId: ws.id, path: "in" });
+    expect(inside.sample.map((entry) => entry.path)).toEqual(["inner.md"]);
+    const root = await ok<{ sample: Array<{ path: string }> }>("workspace.files.dirSummary", { workspaceId: ws.id, path: "" });
+    expect(JSON.stringify(root)).not.toContain("secret");
+  });
+
+  it("downloadDir refuses a folder that links outside, and a zip of the root carries no outside bytes", async () => {
+    const ws = await linkedFolders();
+    const [success, payload] = await call("workspace.files.downloadDir", { workspaceId: ws.id, path: "out" });
+    expect(success).toBe(false);
+    expect(payload).toEqual(folderRefused);
+
+    const inside = await ok<{ contentBase64: string }>("workspace.files.downloadDir", { workspaceId: ws.id, path: "in" });
+    expect(Buffer.from(inside.contentBase64, "base64").toString("latin1")).toContain("inner.md");
+    const root = await ok<{ contentBase64: string }>("workspace.files.downloadDir", { workspaceId: ws.id, path: "" });
+    const bytes = Buffer.from(root.contentBase64, "base64").toString("latin1");
+    expect(bytes).not.toContain("secret");
+  });
+
+  it("copy refuses a source that is, or sits under, a link that points outside, and copies nothing", async () => {
+    const ws = await linkedFolders();
+    const dest = await makeWorkspace("Copy target");
+    for (const sourcePath of ["out/secret.md", "secret-link.md"]) {
+      const [success, payload] = await call("workspace.files.copy", {
+        sourceWorkspaceId: ws.id, sourcePath, destWorkspaceId: dest.id, destPath: "",
+      });
+      expect(success, sourcePath).toBe(false);
+      expect(payload, sourcePath).toEqual(refusedInvalid);
+    }
+    expect(readdirSync(dest.localPath).filter((name) => name.endsWith(".md"))).toEqual([]);
+
+    await ok("workspace.files.copy", { sourceWorkspaceId: ws.id, sourcePath: "docs/inner.md", destWorkspaceId: dest.id, destPath: "" });
+    expect(readFileSync(join(dest.localPath, "inner.md"), "utf8")).toBe("inner\n");
+  });
+});
+
+const refusedInvalid = { error: "workspace_error", message: "Invalid workspace path." };
+
 describe("a save and a read never go through a hard link (sharing security code review, FB-A1)", () => {
   // The symlink fix above walked the components for links only, then wrote
   // through the target's own path. A shell `ln engram/memory.md shared/<tag>/x.md`

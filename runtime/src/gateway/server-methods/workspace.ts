@@ -39,6 +39,7 @@ import { assignInitialSessionProject } from "../../sessions/session-project-chan
 import { connectCloudDriveForWorkspace } from "../../workspaces/cloud-drive-connect.js";
 import { configureWorkspaceConnectionRuntime } from "../../workspaces/connection-runtime-store.js";
 import {
+  assertWorkspacePathPhysicallyContained,
   copyWorkspacePath,
   crossMoveWorkspacePath,
   deleteWorkspacePath,
@@ -569,6 +570,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
         respond(false, { error: "invalid_path", message: "Path is outside workspace root." });
         return;
       }
+      // The check above is on the path's text. A link inside the root can still
+      // point outside it, so the physical target is checked too.
+      await assertWorkspacePathPhysicallyContained({ provider: "local", uri: ws.localPath }, dirPath);
       const stat = await fs.stat(target);
       if (!stat.isDirectory()) {
         respond(false, { error: "not_a_directory", message: "Path is not a directory." });
@@ -606,6 +610,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
         respond(false, { error: "invalid_path", message: "Path is outside workspace root." });
         return;
       }
+      // The check above is on the path's text. A link inside the root can still
+      // point outside it, so the physical target is checked too.
+      await assertWorkspacePathPhysicallyContained({ provider: "local", uri: ws.localPath }, dirPath);
       const stat = await fs.stat(target);
       if (!stat.isDirectory()) {
         respond(false, { error: "not_a_directory", message: "Path is not a directory." });

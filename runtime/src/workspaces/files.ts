@@ -1125,10 +1125,13 @@ async function readFilePrefix(abs: string, limit: number): Promise<Buffer> {
 export async function readWorkspaceFileBounded(
   ref: WorkspaceRef,
   relativePath: string,
-  options: { maxBytes?: number; previewBytes?: number } = {},
+  options: { maxBytes?: number; previewBytes?: number; enforcePhysicalContainment?: boolean } = {},
 ): Promise<BoundedWorkspaceRead> {
   const maxBytes = options.maxBytes ?? WORKSPACE_TOOL_INLINE_BYTE_LIMIT;
   const previewBytes = options.previewBytes ?? OVERSIZE_PREVIEW_BYTES;
+  if (options.enforcePhysicalContainment) {
+    await assertWorkspacePathPhysicallyContained(ref, relativePath);
+  }
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
 
   const stat = await fs.stat(abs);
@@ -2235,6 +2238,9 @@ export async function copyWorkspacePath(
   destRef: WorkspaceRef,
   destRelativePath: string,
 ): Promise<{ path: string }> {
+  // A copy reads its source, so a source that links out of its root would bring
+  // outside bytes into this Workspace, where they can be downloaded.
+  await assertWorkspacePathPhysicallyContained(srcRef, srcRelativePath);
   const { abs: srcAbs, relative: srcRelative } = resolveWorkspacePath(srcRef, srcRelativePath);
   // Copying the source root would carry the whole Workspace, or a basePath's
   // whole subtree, into the destination, and into itself when the two are one.

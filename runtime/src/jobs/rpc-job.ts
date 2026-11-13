@@ -639,7 +639,9 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
 
     try {
       const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
-      const result = await listWorkspaceDirectory(workspace, path, includeHidden === true);
+      const result = await listWorkspaceDirectory(workspace, path, includeHidden === true, {
+        enforcePhysicalContainment: true,
+      });
       respond(true, result);
     } catch (error) {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -664,7 +666,9 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
 
     try {
       const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
-      const result = await searchWorkspace(workspace, query, path, limit ?? 100);
+      const result = await searchWorkspace(workspace, query, path, limit ?? 100, {
+        enforcePhysicalContainment: true,
+      });
       respond(true, result);
     } catch (error) {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
@@ -687,7 +691,7 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
 
     try {
       const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
-      const result = await readWorkspaceFileForDownload(workspace, path);
+      const result = await readWorkspaceFileForDownload(workspace, path, { enforcePhysicalContainment: true });
       respond(true, result);
     } catch (error) {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
