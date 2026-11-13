@@ -4,7 +4,6 @@ import type { IdleLastCheck, IdleNextCheck } from "./compaction-idle.js";
 import type { SessionCompactionOutcome, SessionCompactionRequest } from "./compaction-request.js";
 import type { CompactionIdleReason } from "./compaction-settings-read.js";
 import type { PromptCacheLifetime } from "./pi-embedded-runner/prompt-cache-lifetime.js";
-import type { SessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
 
 // The idle timer's decisions
 // (private-repo/1p/plans/session-compaction-strategies/sections/06-idle.md#the-timer).
@@ -158,16 +157,16 @@ export function judgeIdleCheck(params: {
 
 /**
  * Pure. The compaction idle asks for: on the model and account of the last
- * reply, where the cache is, and no other; never joining a turn; repeating
- * the turn stored with that request, and `autoCause: "idle"`, which the
- * episode's start and its requested entry carry. No fallback is given with
- * it, so any failure is a skip: the episode the service opened ends with it,
- * and no other compactor runs.
+ * reply, where the cache is, and no other; never joining a turn; with
+ * `autoCause: "idle"`, which the episode's start and its requested entry
+ * carry. The turn it repeats is added by the shell's effect (the one stored
+ * with that request, in the live row's place). No fallback is given with it,
+ * so any failure is a skip: the episode the service opened ends with it, and
+ * no other compactor runs.
  */
 export function idleCompactionRequest(params: {
   sessionKey: string;
   sessionId: string;
-  turn: SessionLastTurn;
   request: Pick<SessionLastRequest, "provider" | "model" | "authProfileId">;
 }): SessionCompactionRequest {
   const { request } = params;
@@ -176,7 +175,6 @@ export function idleCompactionRequest(params: {
     sessionId: params.sessionId,
     source: "auto",
     autoCause: "idle",
-    turn: params.turn,
     route: {
       provider: request.provider,
       model: request.model,

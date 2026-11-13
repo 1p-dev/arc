@@ -75,8 +75,12 @@ const CHANNEL_KEY = `agent:${AGENT_ID}:telegram:direct:4242`;
 const QUIET_SESSION_ID = "00000000-0000-4000-8000-00000000d002";
 const QUIET_KEY = `agent:${AGENT_ID}:aa:idle-quiet`;
 const workspaceDir = path.join(tempHome, "workspace");
-const agentDir = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID);
-const sessionsDir = path.join(agentDir, "sessions");
+// Where every dispatcher puts them (`resolveAgentDir`, the agent's sessions
+// folder): the run that only compacts takes its place from the live row and
+// the configuration, and refuses a turn that names another.
+const agentHome = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID);
+const agentDir = path.join(agentHome, "agent");
+const sessionsDir = path.join(agentHome, "sessions");
 const channelFile = path.join(sessionsDir, "idle-channel.jsonl");
 const quietFile = path.join(sessionsDir, "idle-quiet.jsonl");
 const CASE_BUDGET_MS = scaleTestTimeout(300_000);

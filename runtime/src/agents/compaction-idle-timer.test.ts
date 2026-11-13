@@ -9,7 +9,6 @@ import {
   staggerDueIdleChecks,
 } from "./compaction-idle-timer.js";
 import { compactionThresholdTokens } from "./compaction-threshold.js";
-import type { SessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
 
 /**
  * The idle timer's decisions, on values with the clock handed in
@@ -205,14 +204,11 @@ describe("the check when it fires", () => {
 });
 
 describe("the compaction idle asks for", () => {
-  const turn = { sessionId: "s-1", sessionFile: "/sessions/s-1.jsonl", workspaceDir: "/w" } as SessionLastTurn;
-
-  it("is on the last reply's model and account and no other, joins no turn, and repeats the stored turn", () => {
+  it("is on the last reply's model and account and no other, joins no turn, and is idle's", () => {
     expect(
       idleCompactionRequest({
         sessionKey: "agent:main:main",
         sessionId: "s-1",
-        turn,
         request: { provider: "anthropic", model: "claude-old", authProfileId: "anthropic:work" },
       }),
     ).toEqual({
@@ -220,7 +216,6 @@ describe("the compaction idle asks for", () => {
       sessionId: "s-1",
       source: "auto",
       autoCause: "idle",
-      turn,
       route: { provider: "anthropic", model: "claude-old", authProfileId: "anthropic:work" },
       onlyRoute: true,
       joinRunningTurn: false,
@@ -229,8 +224,7 @@ describe("the compaction idle asks for", () => {
 
   it("names no account when the request went out on none", () => {
     expect(
-      idleCompactionRequest({ sessionKey: "k", sessionId: "s-1", turn, request: { provider: "groq", model: "m" } })
-        .route,
+      idleCompactionRequest({ sessionKey: "k", sessionId: "s-1", request: { provider: "groq", model: "m" } }).route,
     ).toEqual({ provider: "groq", model: "m" });
   });
 

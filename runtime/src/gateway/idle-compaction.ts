@@ -16,7 +16,6 @@ import {
 import type { IdleLastCheck, IdleNextCheck } from "../agents/compaction-idle.js";
 import type { SessionCompactionOutcome, SessionCompactionRequest } from "../agents/compaction-request.js";
 import { LONGEST_PROMPT_CACHE_LIFETIME_MS } from "../agents/pi-embedded-runner/prompt-cache-lifetime.js";
-import type { SessionLastTurn } from "../agents/pi-embedded-runner/run/session-last-turn.js";
 import type { SessionLastRequest } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -51,8 +50,10 @@ export type IdleSessionSnapshot = {
   /** The row's current transcript. */
   sessionId: string;
   facts: IdleCheckFacts;
-  /** The row's stored last turn and its request, when it holds one for that transcript. */
-  stored?: { turn: SessionLastTurn; request: SessionLastRequest };
+  /** The row's transcript, from its live place (run/session-turn-place.ts). */
+  transcriptPath: string;
+  /** The row's stored last request, when it holds one for that transcript. */
+  lastRequest?: SessionLastRequest;
 };
 
 export type IdleCompactionTimerDeps = {
@@ -138,11 +139,11 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
         record(key, { at, outcome: "skipped", reason: "no_session" }, undefined);
         return;
       }
-      const stored = snapshot.stored;
-      route = stored ? `${stored.request.provider}/${stored.request.model}` : undefined;
+      const request = snapshot.lastRequest;
+      route = request ? `${request.provider}/${request.model}` : undefined;
       const compactedSince: CompactedSince =
-        stored?.request.startedAt === next.lastRequestStartedAt
-          ? deps.compactedSince({ transcriptPath: stored.turn.sessionFile, startedAt: stored.request.startedAt })
+        request?.startedAt === next.lastRequestStartedAt
+          ? deps.compactedSince({ transcriptPath: snapshot.transcriptPath, startedAt: request.startedAt })
           : "unknown";
       const decision = judgeIdleCheck({
         now: at,
@@ -150,17 +151,12 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
         facts: snapshot.facts,
         compactedSince,
       });
-      if (!decision.compact || !stored) {
+      if (!decision.compact || !request) {
         record(key, { at, outcome: "skipped", reason: decision.compact ? "no_last_request" : decision.reason }, route);
         return;
       }
       const outcome = await deps.compact(
-        idleCompactionRequest({
-          sessionKey: key,
-          sessionId: snapshot.sessionId,
-          turn: stored.turn,
-          request: stored.request,
-        }),
+        idleCompactionRequest({ sessionKey: key, sessionId: snapshot.sessionId, request }),
       );
       record(
         key,

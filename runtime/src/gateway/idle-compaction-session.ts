@@ -1,6 +1,11 @@
 import { resolveSessionAgentIds } from "../agents/agent-scope.js";
 import type { IdleCompactionTurn } from "../agents/compaction-idle-turns.js";
-import { readStoredSessionLastTurn } from "../agents/pi-embedded-runner/run/session-last-turn-store.js";
+import {
+  loadStoredSessionLastTurn,
+  readStoredSessionLastTurn,
+} from "../agents/pi-embedded-runner/run/session-last-turn-store.js";
+import type { SessionLastTurn } from "../agents/pi-embedded-runner/run/session-last-turn.js";
+import { sessionTurnPlace } from "../agents/pi-embedded-runner/run/session-turn-place.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import {
   getSessionEntry,
@@ -33,14 +38,17 @@ function storeOf(cfg: PlayerOneConfig, target: IdleCompactionTurn): { agentId: s
 
 /**
  * What idle comes to on a row: the one read of its compaction settings, which
- * the chat settings modal shows, and its stored last turn. Undefined for a
- * row with no transcript.
+ * the chat settings modal shows, and its stored last request. Undefined for a
+ * row with no transcript. The transcript is the live row's, as a run that
+ * only compacts takes it (run/session-turn-place.ts), never the record's.
  */
 export function idleSessionSnapshot(params: {
   cfg: PlayerOneConfig;
   sessionKey: string;
   entry: SessionEntry | undefined;
   agentId: string;
+  /** The row's transcript, from its place. */
+  transcriptPath: string;
 }): IdleSessionSnapshot | undefined {
   const { entry } = params;
   if (!entry?.sessionId) {
@@ -66,7 +74,8 @@ export function idleSessionSnapshot(params: {
           }
         : {}),
     },
-    ...(stored.ok ? { stored: { turn: stored.turn, request: stored.request } } : {}),
+    transcriptPath: params.transcriptPath,
+    ...(stored.ok ? { lastRequest: stored.request } : {}),
   };
 }
 
@@ -75,7 +84,32 @@ export function readIdleSession(target: IdleCompactionTurn): IdleSessionSnapshot
   const cfg = loadConfig();
   const { agentId, storePath } = storeOf(cfg, target);
   const entry = getSessionEntry(storePath, target.sessionKey);
-  return idleSessionSnapshot({ cfg, sessionKey: target.sessionKey, entry, agentId });
+  if (!entry?.sessionId) {
+    return undefined;
+  }
+  const place = sessionTurnPlace({
+    config: cfg,
+    sessionKeys: [target.sessionKey],
+    agentId,
+    storePath,
+    entry: { ...entry, sessionId: entry.sessionId },
+  });
+  return idleSessionSnapshot({
+    cfg,
+    sessionKey: target.sessionKey,
+    entry,
+    agentId,
+    transcriptPath: place.sessionFile,
+  });
+}
+
+/**
+ * The turn idle repeats: the one stored with the request it was armed for,
+ * in the live row's place (run/session-last-turn-store.ts). Not this
+ * process's own record, which a turn that then failed may have replaced.
+ */
+export function loadIdleSessionTurn(sessionKey: string): SessionLastTurn | undefined {
+  return loadStoredSessionLastTurn({ config: loadConfig(), sessionKeys: [sessionKey] });
 }
 
 /**

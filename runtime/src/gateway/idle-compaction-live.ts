@@ -1,7 +1,12 @@
 import { readCompactedSinceRequest } from "../agents/compaction-idle-transcript.js";
 import { liveSessionCompactionDeps, requestSessionCompaction } from "../agents/compaction-request.js";
 import type { BootJobs } from "./boot-jobs.js";
-import { countIdleCompaction, listRecentIdleSessions, readIdleSession } from "./idle-compaction-session.js";
+import {
+  countIdleCompaction,
+  listRecentIdleSessions,
+  loadIdleSessionTurn,
+  readIdleSession,
+} from "./idle-compaction-session.js";
 import {
   createIdleCompactionTimer,
   installIdleCompactionTimer,
@@ -23,9 +28,20 @@ export function liveIdleCompactionDeps(): IdleCompactionTimerDeps {
     },
     readSession: readIdleSession,
     compactedSince: readCompactedSinceRequest,
-    // No fallback: a run that makes no compaction is a skip.
-    compact: (request) =>
-      requestSessionCompaction(request, liveSessionCompactionDeps({ onCompacted: () => countIdleCompaction(request) })),
+    compact: async (request) => {
+      // The turn stored with the request the check was armed for, in the live
+      // row's place. Without one there is nothing to repeat, and asking would
+      // only open an episode for the service to decline.
+      const turn = loadIdleSessionTurn(request.sessionKey);
+      if (!turn) {
+        return { status: "not_compacted", reason: "no_last_turn" };
+      }
+      // No fallback: a run that makes no compaction is a skip.
+      return await requestSessionCompaction(
+        { ...request, turn },
+        liveSessionCompactionDeps({ onCompacted: () => countIdleCompaction(request) }),
+      );
+    },
     listRecentSessions: listRecentIdleSessions,
   };
 }

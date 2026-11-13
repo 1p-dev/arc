@@ -118,7 +118,13 @@ function harness(initialRows: Record<string, SessionEntry>, startAt = START) {
       };
     },
     readSession: ({ sessionKey }) =>
-      idleSessionSnapshot({ cfg: CONFIG, sessionKey, entry: rows.get(sessionKey), agentId: "main" }),
+      idleSessionSnapshot({
+        cfg: CONFIG,
+        sessionKey,
+        entry: rows.get(sessionKey),
+        agentId: "main",
+        transcriptPath: "/sessions/s-1.jsonl",
+      }),
     compactedSince,
     compact,
     listRecentSessions,
@@ -223,7 +229,6 @@ describe("the check when it fires", () => {
       route: { provider: "anthropic", model: "claude-test", authProfileId: "anthropic:work" },
       onlyRoute: true,
       joinRunningTurn: false,
-      turn: { sessionFile: "/sessions/s-1.jsonl" },
     });
     expect(timer.checks(CHAT)).toEqual({ lastCheck: { at: STARTED_AT + 54 * MINUTE_MS, outcome: "compacted" } });
   });

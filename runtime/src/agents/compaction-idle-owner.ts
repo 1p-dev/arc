@@ -1,6 +1,7 @@
 import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { isHttpApiSourceChannel } from "../sessions/remote-author.js";
+import { pickStoredLastTurnFields } from "./pi-embedded-runner/run/session-last-turn-fields.js";
 
 // Whose chat idle compaction is on for by default: the operator's own
 // (private-repo/1p/plans/session-compaction-strategies/sections/06-idle.md#when-idle-is-on).
@@ -31,7 +32,11 @@ export function isOperatorsOwnLastTurn(entry: IdleOwnerEntry | undefined): boole
   if (!stored || stored.sessionId !== entry?.sessionId) {
     return false;
   }
-  const turn = stored.turn;
+  if (!stored.turn || typeof stored.turn !== "object" || Array.isArray(stored.turn)) {
+    return false;
+  }
+  // Read back through its allow list, as every reader of the record is (run/session-last-turn-fields.ts).
+  const turn = pickStoredLastTurnFields(stored.turn);
   if (turn.trigger !== "user" || turn.senderIsOwner !== true) {
     return false;
   }
