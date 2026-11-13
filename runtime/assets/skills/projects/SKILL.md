@@ -15,9 +15,9 @@ Projects are the normal context and shared-resource access scope. Agent ownershi
 
 ## When a project is worth making
 
-One instance can hold separate domains of a person's life and work: home, work, a hobby, one business, or a group of businesses as sub-projects under one parent. A project keeps each domain's chats, memory, files and teams apart, so its search, lists and agents stay on that domain.
+One instance can hold separate domains of a person's life and work: home, work, a hobby, one business, or a group of businesses as sub-projects under one parent. A project gives each domain its own chats, memory, files and teams, so search, lists and agents stay on that domain; under a parent, its sub-projects get the parent's shared knowledge by default.
 
-Too many projects get in the way: work scatters across them, the operator keeps switching, and the answer to a question sits in another project, outside this chat's search. So it is a balance: suggest a new project for a genuinely separate domain, and keep related work together in one. Ask the operator before creating one, and never create one unprompted, since a project changes where their work lands and what each chat can see.
+Too many projects get in the way: work scatters across them, the operator keeps switching, and the answer to a question sits in another project, outside this chat's search. So it is a balance: suggest a new project for a genuinely separate domain, and keep related work together in one. Ask the operator before creating one, and never create one unprompted, since it is their structure, and moving work into a project changes what each chat can see.
 
 ## The model that matters
 

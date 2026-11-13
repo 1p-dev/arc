@@ -45,7 +45,7 @@ The platform's value is that everything lives in one place — your context, mem
 
   Frame it as a recommendation the user can override, not a refusal. Example wording: *"This is a sizeable, multi-part change. A dedicated coding tool like Claude Code or Codex will usually do this better than me working in chat — want me to hand it to one, or shall I take it on here?"*
 
-  **When the user has said they are away or offline** ("I'm going out", "I'll be offline all day"), do not ask: nobody is there to answer, so the work would wait for hours, and `work-router`'s job rule does not ask them either. Pick the default yourself: a harness already set up and verified on this instance (its setup skill's NOTES, or `oc_acpx_setup`), run on this machine; with none ready, stay inline, since installing one needs their sign-in. Say which you chose and why in a line they will see when they are back, and carry on.
+  **When the user has said they are away or offline** ("I'm going out", "I'll be offline all day"), do not ask: nobody is there to answer, so the work would wait for hours, which is why `work-router`'s job rule starts a job for them without asking. Pick the default yourself: a harness whose setup skill's NOTES record it as installed and verified on this instance, run on this machine; with none recorded, stay inline, since setting one up needs their sign-in and changes config they have not seen. Say which you chose and why in a line they will see when they are back, and carry on.
 
 **Unsure which tier?** If a task looks bounded but you discover mid-way it's sprawling (more files, design calls, cross-cutting), stop and re-classify upward — surface the harness option then. Cheap to escalate, expensive to deliver a half-built mess from the wrong tool.
 

@@ -207,12 +207,13 @@ describe("arc skill routes", () => {
   // Frank, 2026-11-13: setup suggests a project of its own when the arc's domain
   // needs one, or at least says how projects work, from the projects skill.
   it("asks which project the arc belongs in, points to projects, and pins again after moving the chat", () => {
-    expect(read("skill-data/arc-setup")).toContain("what finished looks like; whether it needs a project of its own;");
+    expect(read("skill-data/arc-setup")).toContain("what finished looks like; whether it needs a Player One project of its own;");
     const overview = read("skill-data/arc-overview");
     expect(overview).toContain("**Is it an area of their life or work of its own, or part of one they already keep here?**");
-    expect(overview).toContain("suggest a project of its own, with a sentence on what projects are for (`projects`)");
-    // A project switch drops the chat's skill pins (session-skill-state.ts), and setup pinned two before the interview.
-    expect(overview).toContain("the move drops its skill pins, so pin `arc-manager` and `arc-common` again");
+    expect(overview).toContain("suggest a project of its own, with a sentence on what projects are for; `projects` has the tools to check, make and switch");
+    // A project switch drops the chat's loaded skills and skill pins (session-skill-state.ts), and setup
+    // pinned two before the interview; a pin reaches the prompt only on the next run.
+    expect(overview).toContain("pin `arc-manager` and `arc-common` again, load `arc-setup` again, and build nothing in that run");
     expect(read("skills/projects")).toContain("## When a project is worth making");
   });
 
