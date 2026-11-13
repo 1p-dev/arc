@@ -2664,10 +2664,14 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     diagId: localCompactionDiagId,
                     trigger: "local_player_one",
                     mechanism: request.mechanism,
-                    // Recorded on the episode's `requested` entry (compaction-status.ts).
+                    // Recorded on the episode's `requested` entry (compaction-status.ts):
+                    // who asked, or why the runtime did.
                     ...(askedFor
                       ? { requestSource: request.cause === "user_requested" ? ("user" as const) : ("agent" as const) }
-                      : {}),
+                      : {
+                          autoCause:
+                            request.cause === "measured_threshold" ? ("trigger" as const) : ("overflow" as const),
+                        }),
                     ...(request.measuredPromptTokens !== undefined
                       ? { currentTokenCount: request.measuredPromptTokens }
                       : {}),

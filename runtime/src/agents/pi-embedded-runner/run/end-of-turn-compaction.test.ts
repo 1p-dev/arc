@@ -59,6 +59,8 @@ describe("queueEndOfTurnCompaction", () => {
       sessionKey: "agent:main:main",
       sessionId: "session-1",
       source: "auto",
+      // Recorded on the episode's requested entry, so the list of compactions says the trigger started it.
+      autoCause: "trigger",
       route: { provider: "anthropic", model: "claude-test", authProfileId: "profile-a" },
     });
   });
@@ -77,7 +79,12 @@ describe("queueEndOfTurnCompaction", () => {
     void queueEndOfTurnCompaction(params, deps);
     const result = await given().deps.fallback!("episode-7");
 
-    expect(deps.compact).toHaveBeenCalledWith({ ...params.compactor, operationId: "episode-7", requestSource: "auto" });
+    expect(deps.compact).toHaveBeenCalledWith({
+      ...params.compactor,
+      operationId: "episode-7",
+      requestSource: "auto",
+      autoCause: "trigger",
+    });
     expect(result).toEqual({ ok: true, compacted: true, tokensAfter: 30_000 });
   });
 

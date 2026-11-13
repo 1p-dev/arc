@@ -76,6 +76,7 @@ import { recordCompactionEdge } from "../compaction-service.js";
 import { resolveCompactionSettings } from "../compaction-settings.js";
 import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
 import {
+  type CompactionAutoCause,
   type CompactionRequestSource,
   type CompactionStatusCompletedDiagnostics,
   type CompactionStatusDetails,
@@ -221,6 +222,28 @@ function readPersistedCompactionProjection(params: {
   }
 }
 
+/**
+ * Who asked for the compaction, for the episode's `requested` entry: the
+ * caller's source, else the user's for a manual trigger and the runtime's for
+ * any other. For the runtime's own request, why it asked: the caller's cause,
+ * else a request that did not fit for an overflow.
+ */
+function requestOrigin(
+  params: Pick<CompactEmbeddedPiSessionParams, "requestSource" | "requestedBy" | "autoCause">,
+  trigger: NonNullable<CompactEmbeddedPiSessionParams["trigger"]>,
+): { requestSource: CompactionRequestSource; requestedBy?: string; autoCause?: CompactionAutoCause } {
+  const requestSource = params.requestSource ?? (trigger === "manual" ? "user" : "auto");
+  const autoCause =
+    requestSource !== "auto"
+      ? undefined
+      : (params.autoCause ?? (trigger === "overflow" || trigger === "overflow_recovery" ? "overflow" : undefined));
+  return {
+    requestSource,
+    ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
+    ...(autoCause ? { autoCause } : {}),
+  };
+}
+
 function measureCompactionReductiveness(params: {
   sourceContextMessages: AgentMessage[];
   replacementContextMessages: AgentMessage[];
@@ -322,6 +345,12 @@ export type CompactEmbeddedPiSessionParams = {
   requestSource?: CompactionRequestSource;
   /** An opaque requester id for that `requested` entry, where there is one. */
   requestedBy?: string;
+  /**
+   * Why the runtime asked, for a request source of `auto`: the session's
+   * trigger, idle, or a request that did not fit. Omitted, an overflow trigger
+   * is a request that did not fit and any other leaves it unrecorded.
+   */
+  autoCause?: CompactionAutoCause;
   /**
    * A summary the live attempt already made from the turn's own request, and
    * the entry its kept part starts at. Supplied, the cut policy is not
@@ -1448,11 +1477,7 @@ export async function compactEmbeddedPiSessionDirect(
             operationId: compactionOperationId,
             state: "requested",
             trigger,
-            request: {
-              requestSource: params.requestSource ?? (trigger === "manual" ? "user" : "auto"),
-              requestedAt: new Date().toISOString(),
-              ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
-            },
+            request: { ...requestOrigin(params, trigger), requestedAt: new Date().toISOString() },
           });
         }
         // The durable record, the in-flight latch (for clients that were NOT
@@ -2079,11 +2104,7 @@ export async function compactEmbeddedPiSession(
             operationId: engineCompactionOperationId,
             state: "requested",
             trigger: params.trigger ?? "manual",
-            request: {
-              requestSource: params.requestSource ?? ((params.trigger ?? "manual") === "manual" ? "user" : "auto"),
-              requestedAt: new Date().toISOString(),
-              ...(params.requestedBy ? { requestedBy: params.requestedBy } : {}),
-            },
+            request: { ...requestOrigin(params, params.trigger ?? "manual"), requestedAt: new Date().toISOString() },
           });
         }
         const statusResult = recordCompactionEdge({

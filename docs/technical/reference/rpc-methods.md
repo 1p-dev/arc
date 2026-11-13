@@ -163,7 +163,7 @@ Setting things up is normally done by asking the assistant rather than by callin
 | `chat.history.page` | `operator.read` |  | `gateway/server-methods/chat-history-page.ts` |  |
 | `chat.inject` | `operator.admin` |  | `gateway/server-methods/chat.ts` |  |
 | `chat.mode` | `operator.write` |  | `gateway/server-methods/voice.ts` |  |
-| `chat.reports.list` | `operator.read` |  | `gateway/server-methods/chat-reports.ts` |  |
+| `chat.reports.list` | `operator.read` |  | `gateway/server-methods/chat-reports.ts` | With `sessionKey`, each finished compaction's summary and range, and what started it (`startedBy`: operator, agent, trigger, idle or overflow, with `requestSource` and `requestedAt`) and its sizes (`sizes`), read from its status entries; a fact an older compaction's entries lack is absent. Without it, a page of every session's reports for the operator's UI or CLI. |
 | `chat.rewind` | `operator.write` |  | `gateway/server-methods/chat-mutations.ts` |  |
 | `chat.send` | `operator.write` |  | `gateway/server-methods/chat.ts` | From a coding harness's key: an existing chat only, delivered through the attributed peer door as the harness and never as the operator, answering `{ status, sessionKey, cursor }`. Also `chat_send` on `/mcp`. |
 

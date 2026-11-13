@@ -35,7 +35,7 @@ export type EndOfTurnCompactionParams = {
   /** The model and account the turn's last reply came from, whose cache holds its request. */
   route: CompactionRoute;
   /** The separate compactor for this session, as the turn would have called it. */
-  compactor: Omit<CompactEmbeddedPiSessionParams, "operationId" | "requestSource">;
+  compactor: Omit<CompactEmbeddedPiSessionParams, "operationId" | "requestSource" | "autoCause">;
 };
 
 export type EndOfTurnCompactionDeps = {
@@ -79,6 +79,7 @@ export function queueEndOfTurnCompaction(
       ...params.compactor,
       operationId: episodeId,
       requestSource: "auto",
+      autoCause: "trigger",
     });
     return {
       ok: result.ok,
@@ -105,7 +106,13 @@ export function queueEndOfTurnCompaction(
   );
   return deps
     .request(
-      { sessionKey: params.sessionKey, sessionId: params.sessionId, source: "auto", route: params.route },
+      {
+        sessionKey: params.sessionKey,
+        sessionId: params.sessionId,
+        source: "auto",
+        autoCause: "trigger",
+        route: params.route,
+      },
       sessionDeps,
     )
     .then((outcome) => {

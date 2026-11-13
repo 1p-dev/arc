@@ -33,6 +33,7 @@ export async function storeCompactOnlyCheckpoint(params: {
     operationId: params.request.operationId,
     requestSource: params.request.requestSource,
     ...(params.request.requestedBy ? { requestedBy: params.request.requestedBy } : {}),
+    ...(params.request.autoCause ? { autoCause: params.request.autoCause } : {}),
     cacheCallCheckpoint: params.checkpoint,
   };
   try {

@@ -1,7 +1,7 @@
 import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { latchCompactionRequest, releaseCompactionRequest } from "./compaction-service.js";
-import type { CompactionRequestSource } from "./compaction-status.js";
+import type { CompactionAutoCause, CompactionRequestSource } from "./compaction-status.js";
 import { offerRunCompaction, type AgentCompactionOffer } from "./pi-embedded-runner/run/agent-compaction-seam.js";
 import type { CompactOnlyOutcome } from "./pi-embedded-runner/run/compact-only.js";
 import { loadStoredSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn-store.js";
@@ -44,6 +44,8 @@ export type SessionCompactionRequest = {
   sessionId: string;
   source: CompactionRequestSource;
   requestedBy?: string;
+  /** With source `auto`: why the runtime asks, the trigger at a turn's end or idle, recorded on the episode's `requested` entry. */
+  autoCause?: CompactionAutoCause;
   /**
    * What the run that only compacts repeats. Omitted, the last turn this
    * process ran for the session, else the one stored on its row
@@ -235,6 +237,7 @@ export async function runCompactOnlyTurn(params: {
       operationId: episodeId,
       requestSource: request.source,
       ...(request.requestedBy ? { requestedBy: request.requestedBy } : {}),
+      ...(request.autoCause ? { autoCause: request.autoCause } : {}),
       ...(request.onlyRoute ? { onlyRoute: true } : {}),
     },
   });

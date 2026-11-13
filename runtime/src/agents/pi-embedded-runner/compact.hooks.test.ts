@@ -927,38 +927,120 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
   });
 
   it.each([
-    ["the agent's own request is recorded as the agent's", "agent" as const, "agent", undefined],
-    ["the runtime's own decision stays the runtime's", undefined, "auto", undefined],
+    ["the agent's own request is recorded as the agent's", "agent" as const, "agent", undefined, undefined, undefined],
+    ["the runtime's own decision stays the runtime's", undefined, "auto", undefined, undefined, undefined],
     // The compaction service only latches; the executor writes who asked (compaction-request.ts).
-    ["the operator's request is recorded as the operator's, with who asked", "user" as const, "user", "operator-1"],
-  ])("on the in-run path, %s on the episode's requested entry", async (_rule, requestSource, recorded, requestedBy) => {
-    // oc_subagents action compact reaches this executor through run.ts with
-    // the same trigger as every in-run compaction; only who asked differs.
+    [
+      "the operator's request is recorded as the operator's, with who asked",
+      "user" as const,
+      "user",
+      "operator-1",
+      undefined,
+      undefined,
+    ],
+    // What started it, for the session's list of compactions (gateway/compaction-report-facts.ts).
+    ["the runtime's own decision carries why it asked", undefined, "auto", undefined, "trigger" as const, "trigger"],
+    [
+      "no cause is recorded for a request someone made",
+      "agent" as const,
+      "agent",
+      undefined,
+      "trigger" as const,
+      undefined,
+    ],
+  ])(
+    "on the in-run path, %s on the episode's requested entry",
+    async (_rule, requestSource, recorded, requestedBy, autoCause, recordedCause) => {
+      // oc_subagents action compact reaches this executor through run.ts with
+      // the same trigger as every in-run compaction; only who asked differs.
+      const status = await import("../compaction-status.js");
+      const writeLive = vi.mocked(status.appendCompactionStatusToLiveSession);
+      writeLive.mockClear();
+      const turn = (n: number, parentId: string | null) => [
+        {
+          type: "message",
+          id: `turn-${n}-user`,
+          parentId,
+          timestamp: n * 2 - 1,
+          message: { role: "user", content: `request ${n}`, timestamp: n * 2 - 1 },
+        },
+        {
+          type: "message",
+          id: `turn-${n}-assistant`,
+          parentId: `turn-${n}-user`,
+          timestamp: n * 2,
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: `answer ${n}` }],
+            stopReason: "stop",
+            timestamp: n * 2,
+          },
+        },
+      ];
+      const branch = [...turn(1, null), ...turn(2, "turn-1-assistant")];
+      sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+        Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => branch) });
+        return params.messages;
+      });
+      sessionCompactImpl.mockResolvedValue({
+        summary: "summary",
+        firstKeptEntryId: "turn-2-user",
+        tokensBefore: 120,
+        details: { ok: true },
+      });
+
+      const result = await compactEmbeddedPiSessionDirect({
+        sessionId: "session-agent-request",
+        runId: "run-agent-request",
+        diagId: "agent-request",
+        sessionKey: "agent:main:aa:agent-request",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        trigger: "local_player_one",
+        ...(requestSource ? { requestSource } : {}),
+        ...(requestedBy ? { requestedBy } : {}),
+        ...(autoCause ? { autoCause } : {}),
+        force: true,
+        tokenBudget: 32_000,
+      });
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      const requested = writeLive.mock.calls.map(([params]) => params).find((params) => params.state === "requested");
+      expect(requested).toMatchObject({
+        trigger: "local_player_one",
+        request: { requestSource: recorded, ...(requestedBy ? { requestedBy } : {}) },
+      });
+      expect(requested?.request?.autoCause).toBe(recordedCause);
+    },
+  );
+
+  it("records an overflow's compaction as a request that did not fit when the caller names no cause", async () => {
     const status = await import("../compaction-status.js");
     const writeLive = vi.mocked(status.appendCompactionStatusToLiveSession);
     writeLive.mockClear();
-    const turn = (n: number, parentId: string | null) => [
+    const branch = [
       {
         type: "message",
-        id: `turn-${n}-user`,
-        parentId,
-        timestamp: n * 2 - 1,
-        message: { role: "user", content: `request ${n}`, timestamp: n * 2 - 1 },
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "request 1", timestamp: 1 },
       },
       {
         type: "message",
-        id: `turn-${n}-assistant`,
-        parentId: `turn-${n}-user`,
-        timestamp: n * 2,
-        message: {
-          role: "assistant",
-          content: [{ type: "text", text: `answer ${n}` }],
-          stopReason: "stop",
-          timestamp: n * 2,
-        },
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: { role: "assistant", content: [{ type: "text", text: "answer 1" }], stopReason: "stop", timestamp: 2 },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "request 2", timestamp: 3 },
       },
     ];
-    const branch = [...turn(1, null), ...turn(2, "turn-1-assistant")];
     sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
       Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => branch) });
       return params.messages;
@@ -970,26 +1052,20 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       details: { ok: true },
     });
 
-    const result = await compactEmbeddedPiSessionDirect({
-      sessionId: "session-agent-request",
-      runId: "run-agent-request",
-      diagId: "agent-request",
-      sessionKey: "agent:main:aa:agent-request",
+    await compactEmbeddedPiSessionDirect({
+      sessionId: "session-overflow",
+      runId: "run-overflow",
+      diagId: "overflow",
+      sessionKey: "agent:main:aa:overflow",
       sessionFile: "/tmp/session.jsonl",
       workspaceDir: "/tmp",
-      trigger: "local_player_one",
-      ...(requestSource ? { requestSource } : {}),
-      ...(requestedBy ? { requestedBy } : {}),
+      trigger: "overflow",
       force: true,
       tokenBudget: 32_000,
     });
 
-    expect(result.ok, JSON.stringify(result)).toBe(true);
     const requested = writeLive.mock.calls.map(([params]) => params).find((params) => params.state === "requested");
-    expect(requested).toMatchObject({
-      trigger: "local_player_one",
-      request: { requestSource: recorded, ...(requestedBy ? { requestedBy } : {}) },
-    });
+    expect(requested?.request).toMatchObject({ requestSource: "auto", autoCause: "overflow" });
   });
 
   it("emits the live compaction activity from the manual direct path", async () => {

@@ -1,4 +1,4 @@
-import type { CompactionRequestSource } from "../../compaction-status.js";
+import type { CompactionAutoCause, CompactionRequestSource } from "../../compaction-status.js";
 
 /**
  * A run that only compacts
@@ -25,6 +25,8 @@ export type CompactOnlyRunRequest = {
   requestSource: CompactionRequestSource;
   /** An opaque requester id where there is one. */
   requestedBy?: string;
+  /** With `auto`: why the runtime asked (the trigger at a turn's end, idle), recorded on the same entry. */
+  autoCause?: CompactionAutoCause;
   /**
    * Compact on the run's own provider, model and account, or not at all: no
    * other model, and no other account of the provider. Idle compacts where the

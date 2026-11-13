@@ -73,6 +73,20 @@ export const COMPACTION_REQUEST_SOURCE_VALUES = ["user", "agent", "auto"] as con
 
 export type CompactionRequestSource = (typeof COMPACTION_REQUEST_SOURCE_VALUES)[number];
 
+/**
+ * Why the runtime asked, when the request source is `auto`: the session's
+ * trigger, idle, or a request that did not fit (the provider's overflow, or
+ * no room left to reply). Recorded on the `requested` entry, so the session's
+ * list of compactions can say what started each (gateway/compaction-report-facts.ts).
+ */
+export const COMPACTION_AUTO_CAUSE_VALUES = ["trigger", "idle", "overflow"] as const;
+
+export type CompactionAutoCause = (typeof COMPACTION_AUTO_CAUSE_VALUES)[number];
+
+export function isCompactionAutoCause(value: unknown): value is CompactionAutoCause {
+  return typeof value === "string" && (COMPACTION_AUTO_CAUSE_VALUES as readonly string[]).includes(value);
+}
+
 export type CompactionRequestFacts = {
   /**
    * Deliberately NOT `source`: `data.source` already carries the literal
@@ -82,6 +96,8 @@ export type CompactionRequestFacts = {
   requestSource: CompactionRequestSource;
   /** An opaque requester id where there is one. Omitted for `auto`. */
   requestedBy?: string;
+  /** Only with `auto`: why the runtime asked. Absent on entries written before it was recorded. */
+  autoCause?: CompactionAutoCause;
   /** ISO 8601. */
   requestedAt: string;
 };
@@ -201,8 +217,11 @@ export type CompactionStatusEdgeRow = {
   state: CompactionStatusState;
 };
 
-/** The status edge a transcript message carries, if it carries one. */
-export function readCompactionStatusEdge(message: unknown): CompactionStatusEdgeRow | undefined {
+/** One status edge with everything its entry's data carries: who asked, the trigger, the outcome's diagnostics. */
+export type CompactionStatusEdgeData = CompactionStatusEdgeRow & { data: Readonly<Record<string, unknown>> };
+
+/** The status edge a transcript message carries, with its entry's whole data, if it carries one. */
+export function readCompactionStatusEdgeData(message: unknown): CompactionStatusEdgeData | undefined {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return undefined;
   }
@@ -223,7 +242,13 @@ export function readCompactionStatusEdge(message: unknown): CompactionStatusEdge
   if (!operationId || typeof state !== "string" || !COMPACTION_STATUS_STATE_VALUES.includes(state as never)) {
     return undefined;
   }
-  return { operationId, state: state as CompactionStatusState };
+  return { operationId, state: state as CompactionStatusState, data };
+}
+
+/** The status edge a transcript message carries, if it carries one. */
+export function readCompactionStatusEdge(message: unknown): CompactionStatusEdgeRow | undefined {
+  const edge = readCompactionStatusEdgeData(message);
+  return edge ? { operationId: edge.operationId, state: edge.state } : undefined;
 }
 
 /**
@@ -383,6 +408,9 @@ function buildCompactionStatusEntry(params: CompactionStatusParams) {
             requestSource: params.request.requestSource,
             requestedAt: params.request.requestedAt,
             ...(params.request.requestedBy ? { requestedBy: params.request.requestedBy } : {}),
+            ...(params.request.requestSource === "auto" && params.request.autoCause
+              ? { autoCause: params.request.autoCause }
+              : {}),
           }
         : {}),
       ...(params.state === "completed" && params.report ? params.report : {}),
