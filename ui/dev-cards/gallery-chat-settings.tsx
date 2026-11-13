@@ -8,7 +8,7 @@
  *
  * Query parameters:
  * - `theme=dark`.
- * - `scenario=default|clamped|idle|unknown|empty`: what the runtime answers (see the runtime stand-in).
+ * - `scenario=default|clamped|idle|unknown|empty|turn`: what the runtime answers (see the runtime stand-in).
  * - `readonly=1`: the chat is a transcript nobody can write in.
  * - `settings=compaction`: opens the modal on that tab, as a link to the chat's address does.
  */
@@ -42,7 +42,7 @@ import { installCompactionRuntime, type Scenario } from "./gallery-chat-settings
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const requested = params.get("scenario");
-const scenario: Scenario = (["default", "clamped", "idle", "unknown", "empty"] as const).find((name) => name === requested) ?? "default";
+const scenario: Scenario = (["default", "clamped", "idle", "unknown", "empty", "turn"] as const).find((name) => name === requested) ?? "default";
 const readOnly = params.get("readonly") === "1";
 const settings = params.get("settings");
 document.documentElement.classList.toggle("dark", theme === "dark");

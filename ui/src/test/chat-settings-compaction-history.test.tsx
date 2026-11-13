@@ -2,9 +2,9 @@
 
 // The compaction tab's second section (private-repo/1p/plans/session-compaction-strategies/
 // sections/08-the-session-modal.md): the chat's finished compactions, read from the same report list the
-// chat's own compaction result reads, and "Compact now" with the compaction in progress until it ends.
+// chat's own compaction result reads. "Compact now" has its own test file (chat-settings-compact-now.test.tsx).
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const KEY = "agent:main:thread-1";
@@ -53,27 +53,17 @@ function report(n: number, over: Report = {}): Report {
 }
 
 let reports: Report[];
-let compactAnswer: unknown;
-let activity: { compacting: boolean; active: boolean };
 let calls: string[];
-
-function emit(type: string, entityId = KEY) {
-  act(() => fake.handler?.({ type, entityId }));
-}
 
 beforeEach(() => {
   // The list gives the newest first.
   reports = [report(3), report(2), report(1)];
-  compactAnswer = { ok: true, key: KEY, status: "started", episodeId: "ep-1" };
-  activity = { compacting: false, active: false };
   calls = [];
   fake.handler = null;
   fake.gateway.request.mockReset();
   fake.gateway.request.mockImplementation(async (method: string) => {
     calls.push(method);
     if (method === "chat.reports.list") return { ok: true, payload: { sessionKey: KEY, reports, eventuallyConsistent: true } };
-    if (method === "chat.compact") return { ok: true, payload: compactAnswer };
-    if (method === "chat.activity") return { ok: true, payload: { sessionActivity: { ...activity, state: "idle" } } };
     if (method === "sessions.compaction.get") return { ok: true, payload: SETTINGS_ANSWER };
     return { ok: true, payload: {} };
   });
@@ -91,9 +81,6 @@ async function renderSection(readOnly = false) {
 }
 
 const rowsShown = () => Array.from(document.querySelectorAll<HTMLElement>("[data-past-compaction]"));
-const reads = () => calls.filter((method) => method === "chat.reports.list").length;
-const sectionStatus = () => within(screen.getByRole("region", { name: /Past compactions/ })).getAllByRole("status")[0];
-const pressCompact = () => fireEvent.click(screen.getByRole("button", { name: "Compact now" }));
 
 describe("the compaction tab", () => {
   it("holds the settings and the past compactions, and gives both whether the chat is read-only", async () => {
@@ -288,225 +275,5 @@ describe("the list of past compactions", () => {
     );
     render(<PastCompactions sessionKey={KEY} readOnly={false} />);
     expect(await screen.findByText("Loading past compactions…")).toBeInTheDocument();
-  });
-});
-
-describe("Compact now", () => {
-  it("asks the chat to compact, shows a compaction in progress, takes no second press and ends it with the chat's own signal", async () => {
-    await renderSection();
-    await waitFor(() => expect(rowsShown()).toHaveLength(3));
-    const readsBefore = reads();
-
-    pressCompact();
-
-    const busy = await screen.findByRole("button", { name: "Compacting…" });
-    expect(busy).toHaveAttribute("aria-disabled", "true");
-    expect(fake.gateway.request).toHaveBeenCalledWith("chat.compact", { sessionKey: KEY });
-    await waitFor(() => expect(sectionStatus()).toHaveTextContent("Compacting this chat. This can take a few minutes."));
-
-    // A second press while it shows is not a second request, and focus stays on the button.
-    busy.focus();
-    fireEvent.click(busy);
-    expect(calls.filter((method) => method === "chat.compact")).toHaveLength(1);
-    expect(busy).toHaveFocus();
-
-    // The compaction ends: its row is read, and the button is back.
-    reports = [report(4), ...reports];
-    emit("chat.compaction.end");
-
-    expect(await screen.findByRole("button", { name: "Compact now" })).not.toHaveAttribute("aria-disabled");
-    await waitFor(() => expect(rowsShown()).toHaveLength(4));
-    expect(rowsShown()[0].dataset.pastCompaction).toBe("op-4");
-    expect(reads()).toBeGreaterThan(readsBefore);
-    expect(sectionStatus()).toBeEmptyDOMElement();
-  });
-
-  it("says a compaction waits for the turn that is running, and shows it compacting once it starts", async () => {
-    compactAnswer = { ok: true, key: KEY, status: "joined_turn" };
-    await renderSection();
-
-    pressCompact();
-
-    expect(await screen.findByRole("button", { name: "Compacting…" })).toBeInTheDocument();
-    await waitFor(() =>
-      expect(sectionStatus()).toHaveTextContent("A turn is running, so the chat will compact at its next safe point."),
-    );
-
-    emit("chat.compaction.start");
-    await waitFor(() => expect(sectionStatus()).toHaveTextContent("Compacting this chat."));
-
-    emit("chat.compaction.end");
-    expect(await screen.findByRole("button", { name: "Compact now" })).toBeInTheDocument();
-  });
-
-  it("shows the same for a request that joined a compaction already under way", async () => {
-    compactAnswer = { ok: true, key: KEY, status: "joined", episodeId: "ep-0" };
-    await renderSection();
-
-    pressCompact();
-
-    expect(await screen.findByRole("button", { name: "Compacting…" })).toBeInTheDocument();
-    await waitFor(() => expect(sectionStatus()).toHaveTextContent("Compacting this chat."));
-  });
-
-  it("reads the list at once when the answer says it is done", async () => {
-    compactAnswer = { ok: true, key: KEY, status: "compacted", episodeId: "ep-1", by: "cache_call" };
-    await renderSection();
-    await waitFor(() => expect(rowsShown()).toHaveLength(3));
-    const readsBefore = reads();
-    reports = [report(4), ...reports];
-
-    pressCompact();
-
-    await waitFor(() => expect(rowsShown()).toHaveLength(4));
-    expect(reads()).toBeGreaterThan(readsBefore);
-    expect(screen.getByRole("button", { name: "Compact now" })).not.toHaveAttribute("aria-disabled");
-  });
-
-  it("says when there was nothing to compact, and when it could not be done", async () => {
-    compactAnswer = { ok: true, key: KEY, status: "not_compacted", reason: "too_small", benign: true };
-    await renderSection();
-    pressCompact();
-    await waitFor(() => expect(sectionStatus()).toHaveTextContent("There was nothing to compact yet."));
-    expect(screen.getByRole("button", { name: "Compact now" })).toBeInTheDocument();
-
-    compactAnswer = { ok: true, key: KEY, status: "not_compacted", reason: "provider_failed" };
-    pressCompact();
-    await waitFor(() => expect(sectionStatus()).toHaveTextContent("The chat could not be compacted. Try again in a moment."));
-
-    fake.gateway.request.mockImplementation(async (method: string) =>
-      method === "chat.compact" ? { ok: false, error: { code: "unavailable", message: "x" } } : { ok: true, payload: { reports } },
-    );
-    pressCompact();
-    await waitFor(() => expect(sectionStatus()).toHaveTextContent("The chat could not be compacted. Try again in a moment."));
-    expect(screen.queryByText(/unavailable/)).not.toBeInTheDocument();
-
-    fake.gateway.request.mockImplementation(async (method: string) => {
-      if (method === "chat.compact") throw new Error("socket closed");
-      return { ok: true, payload: { reports } };
-    });
-    pressCompact();
-    await waitFor(() => expect(sectionStatus()).toHaveTextContent("The chat could not be compacted"));
-  });
-
-  it("is back to idle when the compaction ends before its answer is read", async () => {
-    fake.gateway.request.mockImplementation(async (method: string) => {
-      calls.push(method);
-      if (method === "chat.compact") {
-        emit("chat.compaction.end");
-        return { ok: true, payload: compactAnswer };
-      }
-      return { ok: true, payload: method === "chat.reports.list" ? { reports } : {} };
-    });
-    await renderSection();
-
-    pressCompact();
-
-    await waitFor(() => expect(calls).toContain("chat.compact"));
-    expect(await screen.findByRole("button", { name: "Compact now" })).not.toHaveAttribute("aria-disabled");
-    await act(async () => {});
-    expect(screen.queryByRole("button", { name: "Compacting…" })).not.toBeInTheDocument();
-  });
-
-  it("shows a compaction that started on its own, and one that was already under way when the tab opened", async () => {
-    await renderSection();
-    expect(screen.getByRole("button", { name: "Compact now" })).toBeInTheDocument();
-
-    emit("chat.compaction.start");
-    expect(await screen.findByRole("button", { name: "Compacting…" })).toBeInTheDocument();
-    emit("chat.compaction.end");
-    expect(await screen.findByRole("button", { name: "Compact now" })).toBeInTheDocument();
-    cleanup();
-
-    activity = { compacting: true, active: false };
-    render(<PastCompactions sessionKey={KEY} readOnly={false} />);
-    expect(await screen.findByRole("button", { name: "Compacting…" })).toBeInTheDocument();
-  });
-
-  it("ignores another chat's compaction", async () => {
-    await renderSection();
-
-    emit("chat.compaction.start", "agent:main:another-chat");
-    emit("chat.compaction.end", "agent:main:another-chat");
-    await act(async () => {});
-
-    expect(screen.getByRole("button", { name: "Compact now" })).not.toHaveAttribute("aria-disabled");
-    expect(reads()).toBe(1);
-  });
-
-  it("gives a chat nobody can write in the list and no button", async () => {
-    await renderSection(true);
-    await waitFor(() => expect(rowsShown()).toHaveLength(3));
-    expect(screen.queryByRole("button", { name: /Compact now|Compacting/ })).not.toBeInTheDocument();
-  });
-
-  describe("when the end is missed or a row is late", () => {
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-    });
-
-    const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-
-    it("checks the chat's own state and ends the compaction when it says none is under way", async () => {
-      render(<PastCompactions sessionKey={KEY} readOnly={false} />);
-      await settle();
-      pressCompact();
-      await settle();
-      expect(screen.getByRole("button", { name: "Compacting…" })).toBeInTheDocument();
-
-      // Still compacting: it stays.
-      activity = { compacting: true, active: true };
-      await settle(10_000);
-      expect(screen.getByRole("button", { name: "Compacting…" })).toBeInTheDocument();
-
-      // The end event never came, and the chat says it is not compacting.
-      activity = { compacting: false, active: false };
-      await settle(10_000);
-      expect(screen.getByRole("button", { name: "Compact now" })).toBeInTheDocument();
-    });
-
-    it("keeps a compaction that waits for a turn until the turn is over", async () => {
-      compactAnswer = { ok: true, key: KEY, status: "joined_turn" };
-      render(<PastCompactions sessionKey={KEY} readOnly={false} />);
-      await settle();
-      pressCompact();
-      await settle();
-
-      activity = { compacting: false, active: true };
-      await settle(10_000);
-      expect(screen.getByRole("button", { name: "Compacting…" })).toBeInTheDocument();
-
-      activity = { compacting: false, active: false };
-      await settle(10_000);
-      expect(screen.getByRole("button", { name: "Compact now" })).toBeInTheDocument();
-    });
-
-    it("reads the list again a moment after a compaction ends, since its row can lag", async () => {
-      render(<PastCompactions sessionKey={KEY} readOnly={false} />);
-      await settle();
-      expect(reads()).toBe(1);
-
-      emit("chat.compaction.end");
-      await settle();
-      expect(reads()).toBe(2);
-
-      reports = [report(4), ...reports];
-      await settle(3_000);
-      expect(reads()).toBe(3);
-      expect(rowsShown()[0].dataset.pastCompaction).toBe("op-4");
-    });
-
-    it("stops checking once the tab is gone", async () => {
-      const view = render(<PastCompactions sessionKey={KEY} readOnly={false} />);
-      await settle();
-      pressCompact();
-      await settle();
-      view.unmount();
-      const before = calls.filter((method) => method === "chat.activity").length;
-
-      await settle(30_000);
-
-      expect(calls.filter((method) => method === "chat.activity").length).toBe(before);
-    });
   });
 });

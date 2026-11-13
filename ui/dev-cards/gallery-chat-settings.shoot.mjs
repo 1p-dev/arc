@@ -127,6 +127,13 @@ try {
       await shoot(progress, `modal-compact-now-in-progress-${theme}`, "page");
       await progress.close();
 
+      const turn = await openModal(desktop, { theme, scenario: "turn" });
+      await turn.getByRole("button", { name: "Compact now" }).click();
+      await turn.getByRole("button", { name: "Compacting…" }).waitFor();
+      await scrollPanelTo(turn, "Past compactions");
+      await shoot(turn, `modal-compact-now-waiting-for-turn-${theme}`, "page");
+      await turn.close();
+
       const readOnly = await openModal(desktop, { theme, readonly: "1" });
       await shoot(readOnly, `modal-read-only-${theme}`, "page");
       await readOnly.close();

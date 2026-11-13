@@ -1,18 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { GatewayClient } from "@/gateway/client";
 import { useGateway } from "@/gateway/hooks";
-import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import {
   COMPACT_FAILED_TEXT,
   NOTHING_TO_COMPACT_TEXT,
   readCompactAnswer,
+  readCompactEnd,
+  readCompactStart,
   type CompactAnswer,
 } from "./compact-now";
+import { IDLE_COMPACT_STATE, reduceCompact, type CompactPhase } from "./compact-progress";
 
-export type CompactPhase = "idle" | "asking" | "running" | "waiting_for_turn";
+export type { CompactPhase };
 
-/** How often a compaction in progress is checked against the chat's own state, in case its end was missed. */
+/** How often a compaction in progress is checked against the chat's own state, in case its end event was missed. */
 const BACKSTOP_MS = 10_000;
 
 /** The chat's activity as it says whether a compaction is under way and a turn is running; null when it cannot be read. */
@@ -32,30 +35,37 @@ async function readActivity(
 }
 
 /**
- * "Compact now" and the compaction in progress, whoever started it. A press
- * calls `chat.compact`, which answers once the request is placed. The tab then
- * shows the compaction until the chat's own signal says it ended (the
- * `chat.compaction.end` event for this chat), checked against `chat.activity`
- * every few seconds as a backstop. A compaction under way when the tab opens, or
- * one the trigger or idle starts while it is open, is shown the same way. A
- * second press while one shows does nothing; with a turn running or with none,
- * the runtime makes one compaction. `onEnded` runs when one ends, so the list
- * of past compactions can read the new row.
+ * "Compact now" and the compaction in progress, whoever started it.
+ *
+ * `chat.compact` answers as soon as the request is placed (a new episode latched,
+ * an episode already under way joined, a running turn that will compact at its next
+ * safe point, or a chat with no transcript yet, which latches nothing), and never
+ * says how it ends. The chat says that itself: `chat.compaction.start` when an
+ * episode latches, whatever the source, and one `chat.compaction.end` for it with
+ * `{ sessionKey, episodeId, completed, benign?, reason? }`, which also covers a
+ * skip, a failure and a run that made nothing. Both carry the chat's key as the
+ * entity and in the payload. The tab shows the compaction from the answer or from
+ * the start event until its end, and for a press says "nothing to compact" or
+ * "could not be compacted" from the end's own `completed` and `benign`. An end
+ * belongs to one episode, so one for another is ignored (`compact-progress.ts`
+ * holds the rules). A compaction the trigger, idle or an agent started shows the
+ * same way. After `joined_turn` the tab waits for a start for this chat.
+ * `chat.activity` every few seconds is only a backstop for a missed end, and a
+ * compaction already under way when the tab opens is read from it too.
+ *
+ * `onEnded` runs when a compaction ends, so the list of past compactions can read
+ * the row it added.
  */
 export function useCompactNow(sessionKey: string, onEnded: () => void) {
   const gateway = useGateway();
-  const [phase, setPhase] = useState<CompactPhase>("idle");
-  const [notice, setNotice] = useState<string | null>(null);
-  const phaseRef = useRef<CompactPhase>("idle");
+  const [state, dispatch] = useReducer(reduceCompact, IDLE_COMPACT_STATE);
   const alive = useRef(true);
-  const endedWhileAsking = useRef(false);
+  const phaseRef = useRef<CompactPhase>("idle");
+  phaseRef.current = state.phase;
+  // A press is answered before the screen has drawn "asking", so a second one in the same moment is refused here.
+  const pressing = useRef(false);
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = onEnded;
-
-  const go = useCallback((next: CompactPhase) => {
-    phaseRef.current = next;
-    setPhase(next);
-  }, []);
 
   useEffect(() => {
     alive.current = true;
@@ -64,50 +74,51 @@ export function useCompactNow(sessionKey: string, onEnded: () => void) {
     };
   }, []);
 
+  // The list of past compactions reads again each time one ends.
+  const endedSeen = useRef(0);
+  useEffect(() => {
+    if (state.ended === endedSeen.current) return;
+    endedSeen.current = state.ended;
+    onEndedRef.current();
+  }, [state.ended]);
+
   // A compaction already under way when the tab opens.
   useEffect(() => {
     void readActivity(gateway, sessionKey).then((activity) => {
-      if (alive.current && activity?.compacting && phaseRef.current === "idle") go("running");
+      if (alive.current && activity?.compacting) dispatch({ type: "under_way" });
     });
-  }, [gateway, sessionKey, go]);
+  }, [gateway, sessionKey]);
 
   useOrchestrationEvents(
     useCallback(
       (event: OrchestrationEvent) => {
-        if (event.entityId !== sessionKey) return;
+        // The events carry the chat's canonical key as the entity and in the payload.
+        if (event.entityId !== sessionKey && event.payload?.sessionKey !== sessionKey) return;
         if (event.type === "chat.compaction.start") {
-          setNotice(null);
-          if (phaseRef.current !== "running") go("running");
+          dispatch({ type: "started", episodeId: readCompactStart(event.payload) });
         } else if (event.type === "chat.compaction.end") {
-          if (phaseRef.current === "asking") endedWhileAsking.current = true;
-          setNotice(null);
-          go("idle");
-          onEndedRef.current();
+          dispatch({ type: "ended", end: readCompactEnd(event.payload) });
         }
       },
-      [sessionKey, go],
+      [sessionKey],
     ),
   );
 
   useEffect(() => {
-    if (phase === "idle" || phase === "asking") return;
+    if (state.phase === "idle" || state.phase === "asking") return;
     const timer = setInterval(() => {
       void readActivity(gateway, sessionKey).then((activity) => {
-        if (!alive.current || !activity || activity.compacting) return;
-        // A compaction waiting for its turn has not begun: it is over only once the turn is.
-        if (phase === "waiting_for_turn" && activity.active) return;
-        go("idle");
-        onEndedRef.current();
+        if (!alive.current || !activity) return;
+        dispatch({ type: "activity", compacting: activity.compacting, turnRunning: activity.active });
       });
     }, BACKSTOP_MS);
     return () => clearInterval(timer);
-  }, [phase, gateway, sessionKey, go]);
+  }, [state.phase, gateway, sessionKey]);
 
   const press = useCallback(async () => {
-    if (phaseRef.current !== "idle") return;
-    go("asking");
-    endedWhileAsking.current = false;
-    setNotice(null);
+    if (phaseRef.current !== "idle" || pressing.current) return;
+    pressing.current = true;
+    dispatch({ type: "press" });
     let answer: CompactAnswer;
     try {
       const response = await gateway.request("chat.compact", { sessionKey });
@@ -115,17 +126,11 @@ export function useCompactNow(sessionKey: string, onEnded: () => void) {
     } catch {
       answer = { kind: "failed" };
     }
-    if (!alive.current) return;
-    if (answer.kind === "running") {
-      // Its end can come before its answer is read: then there is nothing left to show.
-      if (endedWhileAsking.current) go("idle");
-      else go(answer.waitingForTurn ? "waiting_for_turn" : "running");
-      return;
-    }
-    go("idle");
-    if (answer.kind === "done") onEndedRef.current();
-    else setNotice(answer.kind === "nothing" && answer.benign ? NOTHING_TO_COMPACT_TEXT : COMPACT_FAILED_TEXT);
-  }, [gateway, sessionKey, go]);
+    pressing.current = false;
+    if (alive.current) dispatch({ type: "answer", answer });
+  }, [gateway, sessionKey]);
 
-  return { phase, notice, press };
+  const notice =
+    state.notice === "nothing" ? NOTHING_TO_COMPACT_TEXT : state.notice === "failed" ? COMPACT_FAILED_TEXT : null;
+  return { phase: state.phase, notice, press };
 }

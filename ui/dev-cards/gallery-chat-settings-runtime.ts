@@ -12,11 +12,12 @@
  * - `idle`: idle cannot apply, the route's cache lasts five minutes.
  * - `unknown`: idle cannot apply, the route's cache lifetime is not known (the common case for a provider without a published one).
  * - `empty`: no past compactions yet.
+ * - `turn`: a turn is running, so "Compact now" is answered `joined_turn` and the chat compacts at the turn's next step.
  */
 import type { GatewayClient } from "../src/gateway/client";
 import type { ResponseFrame } from "../src/gateway/types";
 
-export type Scenario = "default" | "clamped" | "idle" | "unknown" | "empty";
+export type Scenario = "default" | "clamped" | "idle" | "unknown" | "empty" | "turn";
 
 type Stored = {
   trigger?: "full" | { percent: number };
@@ -174,10 +175,13 @@ export function installCompactionRuntime(gateway: GatewayClient, sessionKey: str
       case "chat.reports.list":
         return reply(method, { sessionKey, reports: scenario === "empty" ? [] : reports(sessionKey), eventuallyConsistent: true });
       case "chat.compact":
+        if (scenario === "turn") return reply(method, { ok: true, key: sessionKey, status: "joined_turn" });
         compacting = true;
         return reply(method, { ok: true, key: sessionKey, status: "started", episodeId: "ep-gallery" });
       case "chat.activity":
-        return reply(method, { sessionActivity: { compacting, active: false, state: "idle" } });
+        return reply(method, {
+          sessionActivity: { compacting, active: scenario === "turn", state: scenario === "turn" ? "running" : "idle" },
+        });
       case "session_index.get":
         return reply(method, {
           session: {
