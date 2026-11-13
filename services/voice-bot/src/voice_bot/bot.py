@@ -175,10 +175,10 @@ class NonSpeechFilter(FrameProcessor):
         if isinstance(frame, (TranscriptionFrame, InterimTranscriptionFrame)):
             cleaned = _strip_non_speech(frame.text)
             if not cleaned:
-                logger.debug("dropping non-speech transcription: %r", frame.text)
+                logger.debug("dropping non-speech transcription (%d chars)", len(frame.text))
                 return  # swallow
             if cleaned != frame.text:
-                logger.debug("stripped noise from transcription: %r -> %r", frame.text, cleaned)
+                logger.debug("stripped noise from transcription (%d -> %d chars)", len(frame.text), len(cleaned))
                 frame.text = cleaned
 
         # Extract interrupted-text from RTVI client-message transport frames.
@@ -792,7 +792,7 @@ class _InterruptedTextTracker:
 
     def set(self, text: str) -> None:
         self._interrupted_text = text
-        logger.info("client reported interruption: ...%s", text)
+        logger.info("client reported interruption (%d chars)", len(text))
 
     def consume(self) -> str | None:
         text = self._interrupted_text
@@ -1481,7 +1481,7 @@ class SayFilterProcessor(FrameProcessor):
         self._inside = False
         self._buf = ""        # marker-detection buffer
         self._spoken = ""     # confirmed spoken text pending sentence emission
-        self._raw = ""        # diagnostic: full text received this response
+        self._raw = ""        # full text received this response; only its length is ever logged
         self._dropped = False  # diagnostic: a non-speech chunk was dropped
         self._emitted_spoken = False
         self._saw_say = False  # this reply opened a say block
@@ -1515,11 +1515,11 @@ class SayFilterProcessor(FrameProcessor):
             # Defensive: only ever voice real speech. A chunk with no letter or
             # digit -- a stray bracket / marker fragment that slipped through the
             # delta stream (seen live: a lone "[" spoken after replies) -- is
-            # never spoken content, so never hand it to TTS. The full received
-            # text is logged once per response when this fires, to pin the source.
+            # never spoken content, so never hand it to TTS. Only the lengths are
+            # logged, never the text: a log carries no message content.
             if not any(ch.isalnum() for ch in t):
                 self._dropped = True
-                logger.info("say-filter: dropping non-speech chunk %r", t)
+                logger.info("say-filter: dropping non-speech chunk (%d chars)", len(t))
                 return
             self._emitted_spoken = True
             await self.push_frame(
@@ -1647,7 +1647,7 @@ class SayFilterProcessor(FrameProcessor):
 
         if isinstance(frame, TextFrame) and direction == FrameDirection.DOWNSTREAM:
             was_inside = self._inside
-            self._raw += frame.text  # diagnostic: capture the exact delta stream
+            self._raw += frame.text  # kept for its length; never logged
             self._spoken += self._consume(frame.text)
             # Flush the tail the moment a say block closes (inside -> outside),
             # so its final sentence speaks immediately instead of waiting for a
@@ -1665,10 +1665,14 @@ class SayFilterProcessor(FrameProcessor):
             # (Folding it in spoke a stray "[" after every interrupted reply.)
             await self._emit_spoken(direction, flush_tail=True)
             if self._dropped:
-                # The guard fired this response -- log the exact text the filter
-                # received so the stray fragment's origin (runtime delta stream,
-                # marker, continuation span) is visible in one line.
-                logger.info("say-filter: dropped a non-speech chunk; raw response was %r", self._raw)
+                # The guard fired this response. Content-free on purpose: the
+                # lengths and whether a say block opened, never the reply's text.
+                logger.info(
+                    "say-filter: dropped a non-speech chunk; reply was %d chars, say block %s, spoke %s",
+                    len(self._raw),
+                    "opened" if self._saw_say else "not opened",
+                    "yes" if self._emitted_spoken else "nothing",
+                )
             if self._raw and not self._saw_say:
                 # Content-free on purpose: the length only, never the reply's text.
                 logger.warning("say-filter: reply of %d chars had no say block; nothing spoken", len(self._raw))

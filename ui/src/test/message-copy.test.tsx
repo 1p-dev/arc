@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessageCopyButton } from "@/components/assistant-ui/thread/message-parts";
 import { toCopyableMessageText } from "@/components/assistant-ui/thread/message-helpers";
+import { stripSayTags } from "@/components/assistant-ui/thread/parsing";
 
 afterEach(cleanup);
 
@@ -68,5 +69,22 @@ describe("message copy text", () => {
     fireEvent.click(copyButton);
 
     expect(writeText).toHaveBeenCalledWith("Got it, test received. Speak-back's on.");
+  });
+});
+
+describe("stripSayTags", () => {
+  it("drops tags in either spelling and keeps the words between them", () => {
+    expect(stripSayTags("[e:say]Hi.[[/e:say]] and [[e:say]]Bye.[/e:say]")).toBe("Hi. and Bye.");
+    expect(stripSayTags("stray [/e:say] close")).toBe("stray  close");
+  });
+
+  it("leaves a tag inside inline code or a fenced block as written, as the chat reads it", () => {
+    expect(stripSayTags("Use `[e:say]` here. [e:say]Real.[/e:say]")).toBe("Use `[e:say]` here. Real.");
+    expect(stripSayTags("```\n[[e:say]]x[[/e:say]]\n```")).toBe("```\n[[e:say]]x[[/e:say]]\n```");
+  });
+
+  it("takes a backtick inside a say block as speech, and an unclosed block to the end", () => {
+    expect(stripSayTags("[e:say]it`s dry[/e:say] ok")).toBe("it`s dry ok");
+    expect(stripSayTags("before [e:say]spoken to the end")).toBe("before spoken to the end");
   });
 });

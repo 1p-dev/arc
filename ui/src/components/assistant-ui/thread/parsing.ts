@@ -302,9 +302,26 @@ export function hasSayTag(text: string): boolean {
   return SAY_TAGS.some((tag) => text.includes(tag));
 }
 
-/** The text without its say tags, in either spelling; the words between them stay. */
+/**
+ * The text without its say tags, in either spelling; the words between them stay.
+ * A tag inside inline code or a fenced block is text about the tag and stays as
+ * written, the rule {@link parseSayBlocks} reads by; inside a say block a close
+ * is a close wherever it sits, as there.
+ */
 export function stripSayTags(text: string): string {
-  return SAY_TAGS.reduce<string>((out, tag) => out.replaceAll(tag, ""), text);
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const tag = findOutsideCode(text, SAY_TAGS, from);
+    if (!tag) return out + text.slice(from);
+    out += text.slice(from, tag.index);
+    from = tag.index + tag.length;
+    if (!SAY_OPENS.some((open) => text.startsWith(open, tag.index))) continue;
+    const close = findSayMarker(text, SAY_CLOSES, from);
+    if (!close) return out + text.slice(from);
+    out += text.slice(from, close.index);
+    from = close.index + close.length;
+  }
 }
 
 /** Where a code span that opened with `ticks` backticks ends, looking from `from`: at the next run of exactly that many, and for an inline span (fewer than three) at the line end too. */
@@ -324,8 +341,8 @@ function endOfCodeSpan(text: string, from: number, ticks: number): number {
   return text.length;
 }
 
-/** The first say open at or after `from` that is not inside inline code or a fenced block: such a tag is text about the tag, as the voice-bot and the telephony filter read it. */
-function findSayOpen(text: string, from: number): { index: number; length: number } | null {
+/** The first of `markers` at or after `from` that is not inside inline code or a fenced block: such a tag is text about the tag, as the voice-bot and the telephony filter read it. */
+function findOutsideCode(text: string, markers: readonly string[], from: number): { index: number; length: number } | null {
   let i = from;
   while (i < text.length) {
     if (text[i] === "`") {
@@ -335,12 +352,17 @@ function findSayOpen(text: string, from: number): { index: number; length: numbe
       continue;
     }
     if (text[i] === "[") {
-      const open = SAY_OPENS.find((marker) => text.startsWith(marker, i));
-      if (open) return { index: i, length: open.length };
+      const marker = markers.find((candidate) => text.startsWith(candidate, i));
+      if (marker) return { index: i, length: marker.length };
     }
     i++;
   }
   return null;
+}
+
+/** The first say open at or after `from` that is not inside code. */
+function findSayOpen(text: string, from: number): { index: number; length: number } | null {
+  return findOutsideCode(text, SAY_OPENS, from);
 }
 
 /** The leftmost marker at or after `from`, as its index and length. */
