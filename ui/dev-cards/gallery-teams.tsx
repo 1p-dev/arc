@@ -6,6 +6,8 @@
  * Query parameters:
  * - `page=teams`: the Teams list (`Teams.tsx`) at `/manage/teams`; without it, the team page (`TeamPage.tsx`, with
  *   its members, the member sheet and the agent pickers in it) at `/manage/teams/research`.
+ * - `team=platform`: the team page of Platform, sixteen members six levels deep under Morgan, its manager: a chart
+ *   wider and taller than its panel, which `ui/e2e/team-chart-pan.spec.ts` pans. Its agents join the roster only then.
  * - `project=<id>`: the project the browser had selected (`project-garden` is the shell fixtures' Garden, which has
  *   no teams, so the list shows its empty state). Without it, the Default Project.
  *
@@ -36,7 +38,8 @@ import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { createShellGateway } from "./gallery-shell-gateway";
 
 const params = new URLSearchParams(window.location.search);
-const INITIAL_ENTRY = params.get("page") === "teams" ? "/manage/teams" : "/manage/teams/research";
+const PLATFORM = params.get("team") === "platform";
+const INITIAL_ENTRY = params.get("page") === "teams" ? "/manage/teams" : `/manage/teams/${PLATFORM ? "platform" : "research"}`;
 const seededProject = params.get("project");
 if (seededProject) {
   try {
@@ -54,7 +57,12 @@ const AGENTS = [
   { id: "scout", name: "Scout", model: "gpt-5-mini" },
 ];
 
-function team(id: string, name: string, summary: string, members: Array<{ agentId: string; role: string; title: string }>) {
+function team(
+  id: string,
+  name: string,
+  summary: string,
+  members: Array<{ agentId: string; role: string; title: string; reportsTo?: string }>,
+) {
   return {
     id,
     name,
@@ -62,7 +70,7 @@ function team(id: string, name: string, summary: string, members: Array<{ agentI
     description: "",
     createdAt: "2026-11-12T09:00:00.000Z",
     updatedAt: "2026-11-12T09:00:00.000Z",
-    members: members.map((m, position) => ({ ...m, summary: "", description: "", reportsTo: null, position })),
+    members: members.map((m, position) => ({ ...m, summary: "", description: "", reportsTo: m.reportsTo ?? null, position })),
     projectIds: [DEFAULT_PROJECT_ID],
   };
 }
@@ -71,6 +79,32 @@ const TEAMS = [
   team("research", "Research", "Finds things out", [{ agentId: "lead", role: "manager", title: "Lead" }]),
   team("writers", "Writers", "Drafts and edits", []),
 ];
+
+if (PLATFORM) {
+  // [id, name, role, reports to]: Morgan over three leads, three under each, and a chain of three under Bramble.
+  const people: Array<[string, string, string, string?]> = [
+    ["morgan", "Morgan", "manager"],
+    ["avery", "Avery", "manager", "morgan"],
+    ["blake", "Blake", "manager", "morgan"],
+    ["casey", "Casey", "manager", "morgan"],
+    ["ash", "Ash", "worker", "avery"],
+    ["alder", "Alder", "worker", "avery"],
+    ["aspen", "Aspen", "worker", "avery"],
+    ["birch", "Birch", "worker", "blake"],
+    ["bramble", "Bramble", "specialist", "blake"],
+    ["briar", "Briar", "worker", "blake"],
+    ["cedar", "Cedar", "worker", "casey"],
+    ["cypress", "Cypress", "worker", "casey"],
+    ["clover", "Clover", "worker", "casey"],
+    ["sage", "Sage", "specialist", "bramble"],
+    ["rowan", "Rowan", "worker", "sage"],
+    ["wren", "Wren", "worker", "rowan"],
+  ];
+  AGENTS.push(...people.map(([id, name]) => ({ id, name, model: "claude-sonnet-4-5" })));
+  TEAMS.push(
+    team("platform", "Platform", "Runs the platform", people.map(([agentId, name, role, reportsTo]) => ({ agentId, role, title: name, reportsTo }))),
+  );
+}
 
 /** A team as a read naming `projectId` answers it: each member says whether its agent is in that project. */
 function scoped(row: (typeof TEAMS)[number], projectId: unknown) {

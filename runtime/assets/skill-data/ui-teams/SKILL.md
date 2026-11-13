@@ -69,7 +69,7 @@ A row can also say:
 
 ## The chart
 
-The chart shows who reports to whom, which the list cannot, and nothing else: no warnings, buttons or menus. Members who report to no one sit on the top row and every other member sits under the one it reports to; on a phone the same tree is indented lines. Each member is a small face with its name and role, and pressing one opens the same sheet its row opens. When no one reports to anyone the panel says "No one reports to anyone yet. Open a member and set Reports to." A team with no members has no chart.
+The chart shows who reports to whom, which the list cannot, and nothing else: no warnings, buttons or menus. Members who report to no one sit on the top row and every other member sits under the one it reports to; on a phone the same tree is indented lines. Each member is a small face with its name and role, and pressing one opens the same sheet its row opens. A chart bigger than its panel moves inside it, as the helpers map in a chat does: drag it by the space between the faces, or scroll it with the wheel, a trackpad or a finger; it opens centred on the team's manager. When no one reports to anyone the panel says "No one reports to anyone yet. Open a member and set Reports to." A team with no members has no chart.
 
 ## Editing: the two sheets
 
