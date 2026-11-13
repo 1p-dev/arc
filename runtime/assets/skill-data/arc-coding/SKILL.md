@@ -33,7 +33,7 @@ A repository is a space like any other, so `arc-manager`'s rule for a space come
 
 - **Who inspects.** A `delegate` helper (`arc-hand-down`) started as the coding agent from the staffing note, with no task, pins or worktree; a harness is for long builds. *Why: nothing of the reading outlasts the directive, and the coding agent is cheap and already reads a repository's rules.*
 - **What it reports,** beside what the rule asks: where the starting files are (`CLAUDE.md`, `AGENTS.md`, READMEs, at the root and in the directories coders will work in), and any irregular file about coding practice, testing, publishing, releases or deploys, branches and pushes, or how reviews are done (`CONTRIBUTING`, `docs/`, dev skills, runbooks, CI workflows), each with what it governs.
-- **The directive** is `space-<repository>.md` in your team's folder (`arc-repository`), pinned to every coder on the repository beside `coders.md`, and a harness's prompt names it. Another team may have written one already, in its own folder: pin that.
+- **The directive** is `space-<repository>.md` in your division's folder (`arc-repository`), pinned to every coder on the repository beside `coders.md`, and a harness's prompt names it. Another division may have written one already, in its own folder: pin that.
 
 For example:
 
@@ -104,7 +104,7 @@ The operator's word to every session that writes code in this arc.
 
 Starting a coder
 - [ ] `coding-setup.md` read, and the repository found where it says, or Fold checked before any clone
-- [ ] The repository inspected as `arc-manager` says of any space, and its directive, `space-<repository>.md`, in your team's folder or another team's
+- [ ] The repository inspected as `arc-manager` says of any space, and its directive, `space-<repository>.md`, in your division's folder or another division's
 - [ ] A worktree and a branch of its own, made, and named in the brief by absolute path
 - [ ] The brief says where the rules are, what must pass, which lock to take and when, whether it pushes, and what comes to you first
 - [ ] A coding worker: started as any worker, as the coding agent, with `coders.md` and the repository's directive pinned beside its task and brief

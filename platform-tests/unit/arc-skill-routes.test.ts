@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -23,12 +23,12 @@ describe("arc skill routes", () => {
   });
 
   it("names the space directive's file in the manager's checklist", () => {
-    expect(read("skill-data/arc-manager")).toContain("5. Write the directive for your workers as `space-<name>.md` in your team's folder");
+    expect(read("skill-data/arc-manager")).toContain("5. Write the directive for your workers as `space-<name>.md` in your division's folder");
   });
 
   it("links a finished product by its path from ARC.md, never from the arc-repo", () => {
     const manager = read("skill-data/arc-manager");
-    expect(manager).toContain("A finished product gets each file linked by its path from your team's line in `ARC.md`, taken from the task's report, and never from the arc-repo");
+    expect(manager).toContain("A finished product gets each file linked by its path from your division's line in `ARC.md`, taken from the task's report, and never from the arc-repo");
     expect(manager).not.toContain("README.md` too");
   });
 
@@ -64,13 +64,13 @@ describe("arc skill routes", () => {
     expect(read("skill-data/arc-common")).toContain("Once a space has its `space-<name>.md` directive, work from it rather than re-reading the space's sources");
   });
 
-  it("leaves the team's own work to the manager, not the main chat", () => {
-    expect(read("skill-data/arc-setup")).toContain("The main chat sets the arc up and hands down; the team's own work, reading its sources and writing its decisions included, is the manager's.");
+  it("leaves a division's own work to its manager, not the main chat", () => {
+    expect(read("skill-data/arc-setup")).toContain("The main chat sets the arc up and hands down; a division's own work, reading its sources and writing its decisions included, is its manager's.");
   });
 
   it("has whoever writes ARC.md link the finished files", () => {
     expect(read("skill-data/arc-manager")).toContain("Whoever writes `ARC.md` links it there");
-    expect(read("skill-data/arc-repository")).toContain("a team's line as well when that manager's directive keeps it out of `ARC.md`");
+    expect(read("skill-data/arc-repository")).toContain("a division's line as well when that manager's directive keeps it out of `ARC.md`");
   });
 
   // Test arc 10 (2026-11-12, coding): main told its manager a seven-file
@@ -93,9 +93,9 @@ describe("arc skill routes", () => {
     expect(read("skill-data/arc-repository")).toContain("never the machine's default or a person's address");
   });
 
-  it("states a team's status words once: a finished team stays active until it is closed", () => {
+  it("states a division's status words once: a finished division stays active until it is closed", () => {
     const repository = read("skill-data/arc-repository");
-    expect(repository).toContain("`planning`, `active` or `closed`. A team whose work is finished stays `active` until it is closed (`arc-close-team`); `done` is not a status.");
+    expect(repository).toContain("`planning`, `active` or `closed`. A division whose work is finished stays `active` until it is closed (`arc-close-team`); `done` is not a status.");
     expect(repository.match(/`planning`, `active` or `closed`/g)).toHaveLength(1);
   });
 
@@ -115,13 +115,13 @@ describe("arc skill routes", () => {
     const common = read("skill-data/arc-common");
     expect(common).toContain("Before research that takes more than a quick look, read the index");
     expect(common).toContain("use it and say so in your report rather than redoing it");
-    expect(common).toContain("After research that took real effort or that another team could use, whoever did it files it");
+    expect(common).toContain("After research that took real effort or that another division could use, whoever did it files it");
     expect(common).toContain("`workspace_edit_file` (exact-text replacement, under a lock), never by rewriting the index");
     expect(common).toContain("If the arc has no index yet, a manager makes it with the header in `arc-repository`");
     expect(common).toContain("Never rewrite another session's file: file a newer one and mark the old line \"(superseded by <file>)\"");
     expect(common).toContain("go in `private/`, not here");
     const repository = read("skill-data/arc-repository");
-    expect(repository).toContain("the arc's catalogue of research, for every team");
+    expect(repository).toContain("the arc's catalogue of research, for every division");
     expect(repository).toContain("One line a piece, newest first, added directly under the `---` below");
     expect(repository).toContain("is copied into that arc-repo's own `research/`");
     expect(read("skill-data/arc-setup")).toContain("Make `research/INDEX.md` in the arc's folder now");
@@ -145,7 +145,7 @@ describe("arc skill routes", () => {
     const setup = read("skill-data/arc-setup");
     // The label setup gives it is the one arc-common tells every session to send to.
     expect(setup).toContain("with the label `<arc name>-ombudsman`");
-    expect(setup).toContain("a specialist in the top team beside the planner");
+    expect(setup).toContain("a specialist in the top division beside the planner");
     expect(setup).toContain("Start it before the first manager");
     expect(setup).toContain("`arc-ombudsman` beside `arc-worker` and `arc-common` in its skills, and `operator_notify` beside the usual tools");
     expect(setup).toContain("- [ ] The ombudsman added beside it, with `operator_notify` among its tools, and its label in `ARC.md`");
@@ -169,7 +169,7 @@ describe("arc skill routes", () => {
     expect(ombudsman).toContain("**The reporter's name goes no further than acting on it needs.**");
     expect(ombudsman).toContain("**Go straight to the operator** when the main chat is the subject, or when the matter is serious");
     expect(ombudsman).toContain("`operator_notify({ message, urgency })`");
-    expect(ombudsman).toContain("`ombudsman/register.md` in the top team's arc-repo");
+    expect(ombudsman).toContain("`ombudsman/register.md` in the top division's arc-repo");
     expect(ombudsman).toContain("| Id | Date | From | Summary | Status | Outcome |");
     expect(ombudsman).toContain("`From` is the reporter's position in words, such as \"a worker on billing\", never a label");
     expect(read("skill-data/arc-repository")).toContain("ombudsman/register.md");
@@ -180,5 +180,72 @@ describe("arc skill routes", () => {
     const router = read("skills/arc-router");
     expect(router).toContain("arc-ombudsman for the ombudsman, which any session tells a concern, a risk or a complaint about the process");
     expect(router).toContain("any session can tell the arc's ombudsman a concern, past its own manager (`arc-ombudsman`)");
+  });
+
+  // Frank, 2026-11-13: setup interviews the operator before it builds, says when
+  // a chat or a job would do, and builds only the layout the operator confirms.
+  it("runs the interview before anything is built, offers a chat or a job for one piece of work, and builds only a confirmed layout", () => {
+    const setup = read("skill-data/arc-setup");
+    const interview = setup.indexOf("## The interview, before anything is built");
+    expect(interview).toBeGreaterThan(-1);
+    expect(interview).toBeLessThan(setup.indexOf("## Building it"));
+    expect(setup).toContain("what they are starting and what finished looks like");
+    expect(setup).toContain("how many parts, sites or events run side by side, and for how long");
+    expect(setup).toContain("which agents exist and which must be designed first, with their profiles, skills, access and keys");
+    expect(setup).toContain("where finished work goes, with any limits on budget, deadlines or approvals");
+    expect(setup).toContain("Then judge, from the answers and not from a count: an arc has no size threshold.");
+    expect(setup).toContain("say plainly that Arc is for heavy planning across several divisions, and offer a regular chat, a helper (`delegate`) or a job (`work-router`) instead");
+    expect(setup).toContain("Change it as they ask, and build only once they confirm it.");
+  });
+
+  // Frank, 2026-11-13: an arc's parts are divisions, which hold divisions, teams
+  // or both; a team's lead is its division's manager until it outgrows a shared one.
+  it("defines divisions and teams once, and says once that the runtime calls a division a team", () => {
+    const common = read("skill-data/arc-common");
+    expect(common).toContain("**A division** is one part of an arc's work, a site or an event, with a manager of its own");
+    expect(common).toContain("It holds divisions, teams or both, as its manager decides");
+    expect(common).toContain("**A team** is a group of workers in a division under one lead, by default the division's manager, who may lead several");
+    const arcSkills = readdirSync(path.join(assets, "skill-data")).filter((name) => name.startsWith("arc-"));
+    const saying = arcSkills.filter((name) => read(`skill-data/${name}`).includes("runtime calls a division a team"));
+    expect(saying).toEqual(["arc-common"]);
+    const newTeam = read("skill-data/arc-new-team");
+    expect(newTeam).toContain("A team gets a manager of its own only when it outgrows a shared one, judged by how stretched you are, not by a count");
+    expect(newTeam).toContain("it starts its workers with your division's id and founds no division, since a team holds none");
+    expect(newTeam).toContain("Something every division needs, such as legal or security, is a division of its own");
+    expect(newTeam).toContain("Player One's core Teams (`team_list`) are templates");
+  });
+
+  // Frank, 2026-11-13: a division clones in one step, as an independent copy
+  // filled by the same agents.
+  it("clones a division's shape and never its work, with the same agents and no link back", () => {
+    const clone = read("skill-data/arc-clone-division");
+    expect(clone).toContain("parent: arc-manager");
+    expect(clone).toContain("A clone copies the shape and never the work, is filled by the same agents, and keeps no link to what it came from.");
+    expect(clone).toContain("**Never the work:** no task, request, decision, journal entry, research, memory or work in progress.");
+    expect(clone).toContain("start each position with the agent that holds it in the original");
+    expect(clone).toContain("**No link back:** nothing you copied names the original's labels, folders or files.");
+    expect(read("skill-data/arc-manager")).toContain("`arc-clone-division`");
+  });
+
+  // Frank, 2026-11-13: an arc has a memory space, and each division may have its
+  // own; agents keep their role's lessons in their own memory.
+  it("gives the arc a memory space at setup, a division its own, and every directive the spaces it uses", () => {
+    const setup = read("skill-data/arc-setup");
+    expect(setup).toContain("**The arc's memory space.** Setup does not finish without one");
+    expect(setup).toContain('connection_scope: "project", link_policy: "manage"');
+    expect(setup).toContain("setup is not finished without it");
+    expect(read("skill-data/arc-new-team")).toContain("A division gets a memory space of its own when it is made");
+    expect(read("skill-data/arc-new-team")).toContain("the memory spaces it saves to and searches, each with the reason to check it");
+    expect(read("skill-data/arc-hand-down")).toContain("## Memory       each space to save to or search, by slug, and the reason to check it");
+    const common = read("skill-data/arc-common");
+    expect(common).toContain("What you learn about your role goes in your own memory, which goes with you to every arc.");
+    expect(common).toContain("a session pin will carry them later, and until then the directive does");
+    expect(common).toContain("`save_memory({ target_slug })`");
+  });
+
+  it("gives each distinct role an agent of its own, at setup and whenever a manager staffs a position", () => {
+    expect(read("skill-data/arc-setup")).toContain("Each distinct role gets an agent of its own");
+    expect(read("skill-data/arc-new-team")).toContain("Each distinct role has an agent of its own, and an agent is reused only for the same role");
+    expect(read("skill-data/arc-hand-down")).toContain("Each distinct role has an agent of its own");
   });
 });

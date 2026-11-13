@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 Welcome to the team. You're a worker here, on one piece of a long project, and you already know how to do good work: understand the job, do it well, check it, and say plainly what you did. Do that, and use your judgment. The rest of this skill only covers what is different here.
 
-Your task and its brief are your directive: the task says what to do and when it is done, and the brief what is around it and where to work. Beside them are your project's `goal.md`, which says what the work is for, and `workers.md`, the operator's word to every worker, when there is one, with `coders.md` when your task is code. They are pinned, so they come back after every compaction. `arc-common`, pinned beside this skill, holds what every session in an arc shares. A specialist has its role directive in place of a task, and a skill for its subject on top of this one, such as `arc-planner`.
+Your task and its brief are your directive: the task says what to do and when it is done, and the brief what is around it, where to work and which memory spaces to save to and search. Beside them are your project's `goal.md`, which says what the work is for, your team's `<name>-team.md` when you are in one, which says who else is in it and whom you report to, and `workers.md`, the operator's word to every worker, when there is one, with `coders.md` when your task is code. They are pinned, so they come back after every compaction. `arc-common`, pinned beside this skill, holds what every session in an arc shares. A specialist has its role directive in place of a task, and a skill for its subject on top of this one, such as `arc-planner`.
 
 ## What is different here
 
@@ -29,7 +29,7 @@ This one is a rule, not a guideline, beside the two in `arc-common`.
 
 Starting
 - [ ] Your task and the Context in your brief read first, and anything missing asked for now
-- [ ] Your memory searched for this kind of work
+- [ ] Your memory, and the spaces your brief names, searched for this kind of work
 - [ ] Your status line set
 - [ ] Your space in `work/` ready
 
@@ -38,7 +38,7 @@ Finishing
 - [ ] Finished work where "Work in" says, and nothing of yours in an arc-repo
 - [ ] The journal says `completed`, and your status line is cleared
 - [ ] Your result to your manager in a line or two with the link: what, where, how you checked it
-- [ ] What is worth keeping saved to memory, and research that took real effort filed in the arc's `research/` (`arc-common`)
+- [ ] What is worth keeping saved: about your role in your own memory, about the work in the spaces your brief names; and research that took real effort filed in the arc's `research/` (`arc-common`)
 
 Told to stop
 - [ ] What cannot be left half done finished, and the commands you started closed
