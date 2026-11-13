@@ -142,7 +142,7 @@ describe("ChoiceCards", () => {
     expect(container.querySelector('[data-layout="row"]')).toBeNull();
   });
 
-  it("opens a card with its meta as the overline over the title and its badge in the corner, as the demo's question (recipes batch 1, item 6)", () => {
+  it("opens a card with its meta as the overline over the title and its badge at the end of that line, as the demo's question (recipes batch 1, item 6)", () => {
     const plans = [
       { value: "starter", title: "Starter", meta: "For one site", price: "£5 a month", description: "1 website." },
       { value: "pro", title: "Pro", meta: "Most picked", price: "£15 a month", badge: "Recommended", tone: "info" as const },

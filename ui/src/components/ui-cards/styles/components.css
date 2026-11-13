@@ -1859,16 +1859,25 @@
   flex: 1 1 0%;
   min-width: 0;
 }
-/* A card's top line, the demo's question: its meta as the overline over the title, its badge in the card's corner, so
-   a card with a badge sets its title on the same line as one without */
+/* A card's top line, the demo's question: its meta as the overline over the title, its badge at the line's end. The two
+   share the line and never overlap at any width (Frank, 2026-11-13: "the badges are overlapping the title"): the
+   overline takes the room the badge leaves and wraps onto a second line rather than run under it or be cut, and the
+   badge keeps its size. The badge's 22px overhangs the overline's line by 3px above and below, so a card with a badge
+   still sets its title where one without does */
 .ui-card .uc-choice-top {
   display: flex;
+  align-items: flex-start;
+  gap: 8px;
   min-width: 0;
 }
+.ui-card .uc-choice-top > .uc-text[data-variant="overline"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .ui-card .uc-choice-top > .uc-badge {
-  position: absolute;
-  top: 12px;
-  right: 12px;
+  flex: none;
+  margin: -3px -2px -3px auto;
 }
 .ui-card .uc-choice-pic {
   margin: -14px -14px 4px;
