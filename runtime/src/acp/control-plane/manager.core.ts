@@ -109,16 +109,20 @@ const ACP_POST_TURN_GRACE_MS = 10_000;
 
 /** The value, or undefined when it has not arrived within the post-turn grace (the call keeps going). */
 async function withPostTurnGrace<T>(promise: Promise<T>): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let deadline: AbortSignal | undefined;
   try {
-    return await Promise.race([
-      promise,
-      new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => resolve(undefined), ACP_POST_TURN_GRACE_MS);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
+    return await withTimeout(
+      (signal) => {
+        deadline = signal;
+        return promise;
+      },
+      { timeoutMs: ACP_POST_TURN_GRACE_MS, label: "ACP post-turn status" },
+    );
+  } catch (error) {
+    if (deadline?.aborted && error === deadline.reason) {
+      return undefined;
+    }
+    throw error;
   }
 }
 
