@@ -196,7 +196,7 @@ Verify with the `models` catalogue or the `providers` `action: "list"` (the stor
 connected custom provider, so it looks falsely "missing". The model list is discovered
 live and appears within a short refresh (`oc_flush_model_caches` to see it at once).
 
-Only ever use a key the operator gave you here — never invent or look one up. OAuth /
+Only ever use a key the operator gave you here, or, when re-adding a provider after an update, the key they already stored in their Vault (`providers-readd`) — never invent or look one up anywhere else. OAuth /
 subscription providers (Claude, ChatGPT, etc.) still sign in through the browser; this
 tool is for API-key endpoints.
 
