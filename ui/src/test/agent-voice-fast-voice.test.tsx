@@ -137,6 +137,29 @@ describe("the agent's provider on an endpoint of its own", () => {
     await waitFor(() => expect(state.api.listProviderVoices).toHaveBeenCalledWith({ provider: "elevenlabs" }));
   });
 
+  it("names OpenAI too while fast voice is on, though the agent speaks with another provider", async () => {
+    state.connected = ["elevenlabs", "openai"];
+    state.config = { ttsProvider: "elevenlabs", realtimeMode: true };
+    state.ownEndpoint = { openai: "OpenAI's connection names an endpoint of its own." };
+    const toggle = await renderEditor();
+
+    const notice = document.querySelector("[data-voice-live-call-notice]") as HTMLElement;
+    expect(within(notice).getByText("No live calls on OpenAI")).toBeInTheDocument();
+    // Still on, so it can be turned off.
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(toggle).not.toBeDisabled();
+  });
+
+  it("names the provider the agent listens with when it is not the one it speaks with", async () => {
+    state.connected = ["elevenlabs", "openai"];
+    state.config = { ttsProvider: "elevenlabs", sttProvider: "openai" };
+    state.ownEndpoint = { openai: "OpenAI's connection names an endpoint of its own." };
+    await renderEditor();
+
+    const notice = document.querySelector("[data-voice-live-call-notice]") as HTMLElement;
+    expect(within(notice).getByText("No live calls on OpenAI")).toBeInTheDocument();
+  });
+
   it("shows no live-call notice for a provider that takes live calls", async () => {
     state.connected = ["elevenlabs"];
     state.config = { ttsProvider: "elevenlabs" };

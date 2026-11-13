@@ -3,6 +3,7 @@ import { Activity, CheckCircle2, Loader2, RefreshCw, XCircle } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { listVoiceConnections } from "@/gateway/voiceGatewayApi";
+import { isLiveCallRefused } from "@/gateway/voiceSettingsApi";
 import { voiceProviderLabel } from "@/lib/voice-providers";
 
 type CheckStatus = "idle" | "running" | "pass" | "fail" | "warn";
@@ -161,10 +162,12 @@ export function VoiceHealthSection() {
       const connections = await listVoiceConnections(gateway);
       const ms = Math.round(performance.now() - t0);
       const connected = connections.filter((connection) => connection.connected).map((connection) => connection.provider);
+      // A provider on an endpoint of its own speaks replies there but takes no live call: a warning, in the runtime's words.
+      const noLiveCalls = connections.filter(isLiveCallRefused);
       updateCheck(3, {
-        status: connected.length > 0 ? "pass" : "warn",
+        status: connected.length > 0 && noLiveCalls.length === 0 ? "pass" : "warn",
         detail: connected.length > 0
-          ? `Connected: ${connected.map(voiceProviderLabel).join(", ")}`
+          ? [`Connected: ${connected.map(voiceProviderLabel).join(", ")}`, ...noLiveCalls.map((connection) => connection.liveCallsMessage)].join(" ")
           : "No voice provider is connected. Connect OpenAI or ElevenLabs on the Providers page.",
         durationMs: ms,
       });

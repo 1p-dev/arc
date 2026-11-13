@@ -130,6 +130,14 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   // and to take live calls: one with an endpoint of its own takes none.
   const openAiVoiceConnected = connected.includes("openai");
   const openAiLiveCalls = openAiVoiceConnected && !connections.some((entry) => entry.provider === "openai" && isLiveCallRefused(entry));
+  // The connections this agent's calls run on: the provider it speaks with, the
+  // one it listens with, and OpenAI while fast voice is on. Any of them on an
+  // endpoint of its own takes no live call, which the tab says before a call.
+  const callConnections = useMemo(() => {
+    const listen = serverConfig.sttProvider?.trim().toLowerCase() || undefined;
+    const ids = new Set([provider, listen, serverConfig.realtimeMode === true ? "openai" : undefined].filter(Boolean));
+    return connections.filter((entry) => ids.has(entry.provider));
+  }, [connections, provider, serverConfig.realtimeMode, serverConfig.sttProvider]);
   const [fastVoiceSaving, setFastVoiceSaving] = useState(false);
 
   // Load per-agent voice config
@@ -358,8 +366,8 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
           </NoticeText>
         </Notice>
       )}
-      {/* The agent's provider speaks replies on an endpoint of its own, but takes no live call there. */}
-      {connection && <VoiceLiveCallNotice connections={[connection]} />}
+      {/* A provider this agent's calls run on speaks replies on an endpoint of its own, but takes no live call there. */}
+      <VoiceLiveCallNotice connections={callConnections} />
       {voicePlan?.refused && voicePlan.message && voicePlan.voiceId === serverConfig.ttsVoiceId && (
         <Notice role="status" tone="warning" accent>
           <AlertTriangle aria-hidden="true" />

@@ -1,5 +1,5 @@
 /**
- * The Voice gallery (private-repo/1p/tasks/one-provider-connection-voice-own-endpoint.md): the real Voice Test page
+ * The Voice gallery (private-repo/1p/plans/one-provider-connection/, phase 7): the real Voice Test page
  * and the real agent Voice tab over the shell gallery's fake gateway, with a stand-in for the voice RPCs that answers
  * `voice.connections` in the runtime's shapes (runtime/src/voice/connection.ts `voiceConnectionStatus`). Nothing here
  * ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-voice.html`.

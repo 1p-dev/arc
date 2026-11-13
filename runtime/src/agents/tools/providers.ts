@@ -294,7 +294,7 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
         region: {
           type: "string",
           description:
-            "connect (known provider whose keys work in one region only, e.g. 'amazon-bedrock' or 'kimi'): the region the key was created in, as the provider's card names it (e.g. 'us-west-2', 'US West (Oregon)', 'China'). Omitted, the provider's default region connects. A region the card does not offer is refused.",
+            "connect (known provider whose keys work in one region only, e.g. 'amazon-bedrock' or 'kimi', or whose data is processed in the region chosen, e.g. 'deepgram'): the region, as the provider's card names it (e.g. 'us-west-2', 'US West (Oregon)', 'China', 'EU'). Omitted, the provider's default region connects. A region the card does not offer is refused.",
         },
         name: {
           type: "string",

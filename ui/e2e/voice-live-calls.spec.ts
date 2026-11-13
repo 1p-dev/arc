@@ -1,6 +1,6 @@
 /**
  * The Voice pages say, before any call is tried, when a voice provider's connection takes no live call
- * (private-repo/1p/tasks/one-provider-connection-voice-own-endpoint.md): a provider connected with an endpoint of
+ * (private-repo/1p/plans/one-provider-connection/, phase 7): a provider connected with an endpoint of
  * its own (a gateway or a proxy) speaks replies there, but the voice bot reaches the provider only at its public
  * address, so a call on it is refused. `voice.connections` answers `liveCalls: false` with the sentence the call would
  * be refused with, and the Voice Test page and the agent's Voice tab show it.
