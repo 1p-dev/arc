@@ -317,7 +317,10 @@ describe("prompt-config.update-skills", () => {
       expect(await carried()).toEqual([...nano, "house-coding-rules"]);
 
       // A list that leaves out a nano skill does not take it off.
-      await call("prompt-config.update-skills", { agentId: AGENT, skills: { forceLoaded: ["house-coding-rules"], hinted: [] } });
+      await call("prompt-config.update-skills", {
+        agentId: AGENT,
+        skills: { forceLoaded: ["house-coding-rules"], hinted: [] },
+      });
       expect(await carried()).toEqual([...nano, "house-coding-rules"]);
     } finally {
       closePlayerOneDb();

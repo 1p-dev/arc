@@ -47,7 +47,7 @@ The platform's value is that everything lives in one place — your context, mem
 
 **Unsure which tier?** If a task looks bounded but you discover mid-way it's sprawling (more files, design calls, cross-cutting), stop and re-classify upward — surface the harness option then. Cheap to escalate, expensive to deliver a half-built mess from the wrong tool.
 
-**Either tier: code bigger than a small script lives in a git repository before a coder starts,** so it has history, review and a way back, and other agents can work on it. Use the operator's own repository or one already connected (`context_search({ action: "sources" })` lists them), or offer to create one, rather than letting code pile up in loose workspace files. Name the repository and the branch or worktree in the coder's brief, or in a harness's prompt.
+**Either tier: code bigger than a small script lives in a git repository before a coder starts,** so it has history, review and a way back, and other agents can work on it. Use the operator's own repository or one already indexed here (`context_search({ action: "sources" })` lists this project's Fold sources), or offer to create one, rather than letting code pile up in loose workspace files. Name the repository and the branch or worktree in the coder's brief, or in a harness's prompt.
 
 **Web or HTML output? Inspect the SHAPE before you show it — the wrong method breaks it.** After any coding work (especially a harness build) produces web output, look at what was actually created, then pick the method by shape:
 

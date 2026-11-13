@@ -156,8 +156,8 @@ export function profiledToolPolicy(plan: ProfiledCreationPlan): ResolvedToolConf
  *
  * An exact profile's skills and loaded tools are read from the agent's row, so
  * its file stores none: a list written here would be a copy to go stale. What
- * a previous agent of the id stored is cleared, since a stored skill adds to
- * the profile's and a stored tool list replaces it.
+ * a previous agent of the id stored is cleared, since a stored skill list or
+ * tool list replaces the profile's own.
  */
 export async function seedProfileSkills(workspace: string, profile: ProfiledCreationPlan["profile"]): Promise<void> {
   const base: PromptConfig = (await readPromptConfig(workspace)) ?? getDefaultConfig(profile);

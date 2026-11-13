@@ -34,8 +34,9 @@ import { applyPackToAgent } from "../../runtime/src/agents/forge/apply-pack.js";
  * writes a thin role when the creator gave none and the role's whole default
  * skill stack under the pack's skills. Either would undo the profile: the
  * coding role is what tells the agent to look for a repository's AGENTS.md and
- * CLAUDE.md, and the profile's seven skills are the whole list, read from the
- * agent's row, so only what the pack adds is stored.
+ * CLAUDE.md, and the profile's skills are read from the agent's row. A stored
+ * list replaces the profile's own skills (never its nano and security ones),
+ * so the forge stores the profile's list with the pack's, and none of a role's.
  */
 
 const codingRole = fileURLToPath(new URL("../../runtime/assets/workspace-templates/roles/coding.md", import.meta.url));

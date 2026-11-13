@@ -100,7 +100,7 @@ The operator's word to every session that writes code in this arc.
 - Report when you are done or blocked, in a few lines: the branch and its commits, what you ran and what it showed, what is unfinished or in doubt. One of Player One's own agents sends this to its manager with `teammate_send` (or `teammate`, if it holds that instead), loading it with tools_load first when it is not among its tools. A harness ends its turn with it: its last message is what its manager receives.
 ```
 
-Below that, add a `## How we write code` section: the "Before you start" checklist and the rules of `coding-best-practices`, copied in whole (`skills_load` it). *Why: a harness cannot load a skill, so this file is the only way the house rules reach it; a coding worker carries the skill already.* Where the operator has coding rules of their own, theirs go there instead.
+When the arc uses a harness (`coding-setup.md` lists the ready ones), add a `## How we write code` section below that: the "Before you start" checklist and the rules of `coding-best-practices` (`skills_load` it), with its `context_search` tick rewritten as how a harness reaches the arc's Fold sources. Add it when a harness is first set up, too. *Why: a harness cannot load a skill, so this file is the only way the house rules reach it. It is the one long part of a file every coder carries, and a coding worker carries the skill already, so an arc without a harness leaves it out.* Where the operator has coding rules of their own, theirs go there instead.
 
 ## Checklists
 

@@ -262,7 +262,9 @@ describe("an agent the coding profile was chosen for", () => {
     expect(stored.forceLoaded).toEqual([...nano, "job-worker-code"]);
     expect(stored.forceLoaded).not.toContain("nano-loop");
     // The whole list kept is the whole list.
-    expect(getEffectiveSkillsConfig(storing(CODING_SKILLS), "kit", false).forceLoaded).toEqual(coding.forceLoadedSkills);
+    expect(getEffectiveSkillsConfig(storing(CODING_SKILLS), "kit", false).forceLoaded).toEqual(
+      coding.forceLoadedSkills,
+    );
     // Control: the same stored list on an ordinary agent gets the whole layer merged back.
     expect(getEffectiveSkillsConfig(storing(["job-worker-code"]), "pip", false).forceLoaded).toEqual([
       ...NANO_BASELINE,

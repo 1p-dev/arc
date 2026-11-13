@@ -90,8 +90,9 @@ export type AgentProfileDefinition = {
   readonly blocks: PromptBlocks;
   /**
    * Set when the lists above are the whole of what the profile's agent starts
-   * with: none of the shared nano layer is added back, and the agent's own
-   * prompt-config.json only adds to them. Such a profile is read from the
+   * with: none of the shared nano layer is added back, and a skill list in the
+   * agent's own prompt-config.json replaces the profile's own skills but never
+   * its nano and security ones. Such a profile is read from the
    * agent's row (row.ts), which only a creator gives it. The other profiles'
    * skills and loaded tools are still looked up by the agent's id, as before
    * profiles, until the plan's last phase.

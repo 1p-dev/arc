@@ -987,10 +987,8 @@ export function buildForgedSkillsConfig(params: {
   // defaults: they would give a coding agent the whole worker stack back.
   const chosen = !params.sandbox && isAgentProfileId(params.profile) ? AGENT_PROFILES[params.profile] : undefined;
   const exact = chosen?.exact === true ? chosen : undefined;
-  const packAddsSkills = explicitForceLoaded.length > 0;
-  const roleForceDefaults = exact
-    ? packAddsSkills ? [...exact.forceLoadedSkills] : []
-    : getDefaultForceLoadedSkillsForAgent(kind, !!params.sandbox);
+  const profileForce = exact && explicitForceLoaded.length > 0 ? [...exact.forceLoadedSkills] : [];
+  const roleForceDefaults = exact ? profileForce : getDefaultForceLoadedSkillsForAgent(kind, !!params.sandbox);
   const roleHintDefaults = params.sandbox || exact ? [] : getDefaultHintedSkills(kind);
 
   return {

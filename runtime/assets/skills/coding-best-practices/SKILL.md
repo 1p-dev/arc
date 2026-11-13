@@ -17,7 +17,7 @@ Agents who never saw your conversation will read and change this code, so write 
 
 - [ ] Read the repository's rules (AGENTS.md, CLAUDE.md, README, CONTRIBUTING), at its root and where you work?
 - [ ] Know which repository and branch you are in? If you were asked to build something sizeable outside any repository, tell whoever started you before writing much.
-- [ ] Is a memory or code-search source connected to it (`context_search({ action: "sources" })` lists the Fold sources)? Search it before reading files cold.
+- [ ] Is a memory or code-search source connected to it (`context_search({ action: "sources" })` lists this project's Fold sources; look for the repository's)? Search it before reading files cold.
 - [ ] Searched for code that already does this?
 - [ ] Know how it builds and tests, and where tests should run (its runners or CI, not always this machine)?
 - [ ] In your own branch or worktree, and know who else works in this area (your team, other coders), so you don't collide?
@@ -25,7 +25,7 @@ Agents who never saw your conversation will read and change this code, so write 
 
 ## How to write it
 
-The numbers are soft guidance: past one, ask whether the code still reads easily, and split when it does not.
+Small pieces are what the next agent can read whole and change safely. The numbers are soft guidance: past one, ask whether the code still reads easily, and split when it does not.
 
 - **Look before you write:** reuse what exists, since two versions of one thing drift apart.
 - **Choose the simplest thing that fully meets today's need:** every abstraction, option or indirection is one more thing to understand.
@@ -34,7 +34,7 @@ The numbers are soft guidance: past one, ask whether the code still reads easily
 - **One responsibility per class or module,** about 200 lines and ten public methods, named for what it does: a `Manager`, `Helper` or `Utils` catch-all collects unrelated code.
 - **Split as you grow:** when your change outgrows a file, move the new concept to a sibling module named for it, keep the old entry point calling the pieces, and change no behavior in the move. Split what your task touches, never the whole tree, which collides with everyone else's work.
 - **Avoid hacks.** Prefer the clean fix. When a quick workaround is the right call (it was asked for, or it unblocks something urgent), say so, keep it small and contained, and comment what should replace it and when. Copy-pasted near-duplicates, flags that change what a function does and unexplained magic values are hacks too.
-- **Names say the concept,** in the words a stranger would search for.
+- **Names say the concept,** in the words a stranger would search for, so the next agent finds it.
 - **Comments say why** (the reason, the trap, the decision), not what the code already says, so the next agent does not undo it.
 - **One owner per fact:** a shared value, limit, path or name lives in one module and is imported, so a change is made once.
 - **Delete superseded code** in the change that replaces it, with its tests; keep a compatibility path only while something depends on it, and say what.
