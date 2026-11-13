@@ -13,6 +13,8 @@ const state = vi.hoisted(() => {
   return {
     // The voice providers whose connection serves voice (voice.connections).
     connected: [] as string[],
+    // Connected providers on an endpoint of their own, which take no live call: the runtime's sentence for each.
+    ownEndpoint: {} as Record<string, string>,
     config: {} as Record<string, unknown>,
     request,
     // One gateway object, as the app's hook returns: the editor reloads its
@@ -28,7 +30,11 @@ vi.mock("@/gateway/hooks", () => ({
 }));
 vi.mock("@/hooks/useVoiceConnections", () => ({
   useVoiceConnections: () => ({
-    connections: state.connected.map((provider) => ({ provider, connected: true as const })),
+    connections: state.connected.map((provider) =>
+      state.ownEndpoint[provider]
+        ? { provider, connected: true as const, liveCalls: false as const, liveCallsMessage: state.ownEndpoint[provider] }
+        : { provider, connected: true as const, liveCalls: true as const },
+    ),
     connected: state.connected,
     api: state.api,
   }),
@@ -40,6 +46,7 @@ import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 beforeEach(() => {
   vi.clearAllMocks();
   state.connected = [];
+  state.ownEndpoint = {};
   state.config = {};
   state.request.mockImplementation(async (method: string, params: { config?: Record<string, unknown> }) => {
     if (method === "voice.config.get") return { ok: true, payload: { config: state.config, voiceEnabled: true } };
@@ -93,12 +100,49 @@ describe("the agent's fast voice switch", () => {
     });
   });
 
+  it("cannot be turned on while OpenAI's connection names an endpoint of its own, which takes no live call", async () => {
+    state.connected = ["openai"];
+    state.ownEndpoint = { openai: "OpenAI's connection names an endpoint of its own." };
+    const toggle = await renderEditor();
+
+    expect(toggle).toBeDisabled();
+    expect(screen.getByText(/Fast voice needs OpenAI connected without an endpoint of its own/)).toBeInTheDocument();
+  });
+
   it("can still be turned off if OpenAI was disconnected while it was on", async () => {
     state.config = { realtimeMode: true };
     const toggle = await renderEditor();
 
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(toggle).not.toBeDisabled();
+  });
+});
+
+describe("the agent's provider on an endpoint of its own", () => {
+  it("says before any call that it takes no live call, in the runtime's words, and still lists its voices", async () => {
+    state.connected = ["elevenlabs"];
+    state.config = { ttsProvider: "elevenlabs" };
+    state.ownEndpoint = {
+      elevenlabs:
+        "ElevenLabs's connection names an endpoint of its own, and live calls reach ElevenLabs only at its public address, so its key is not sent there.",
+    };
+    state.api.listProviderVoices.mockImplementation(async () => [{ voiceId: "v1", name: "Aria", category: "premade" }] as never);
+    await renderEditor();
+
+    const notice = document.querySelector("[data-voice-live-call-notice]") as HTMLElement;
+    expect(notice).not.toBeNull();
+    expect(within(notice).getByText("No live calls on ElevenLabs")).toBeInTheDocument();
+    expect(notice).toHaveTextContent("live calls reach ElevenLabs only at its public address");
+    // Spoken replies run on that endpoint, so the voices are still there to choose.
+    await waitFor(() => expect(state.api.listProviderVoices).toHaveBeenCalledWith({ provider: "elevenlabs" }));
+  });
+
+  it("shows no live-call notice for a provider that takes live calls", async () => {
+    state.connected = ["elevenlabs"];
+    state.config = { ttsProvider: "elevenlabs" };
+    await renderEditor();
+
+    expect(document.querySelector("[data-voice-live-call-notice]")).toBeNull();
   });
 });
 

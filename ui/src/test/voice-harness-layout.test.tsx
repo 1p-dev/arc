@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
     onBotOutput?: (data: { text?: string; aggregated_by?: string }) => void;
   },
   connect: vi.fn(),
+  // voice.connections: ElevenLabs connected and taking live calls, unless a test says otherwise.
+  connections: [] as Array<Record<string, unknown>>,
   gateway: { request: vi.fn() },
   prepareVoiceSession: vi.fn(),
   startPreparedVoiceBotSession: vi.fn(),
@@ -61,8 +63,8 @@ vi.mock("@/gateway/hooks", () => ({
 vi.mock("@/hooks/useVoiceConnections", () => ({
   useVoiceConnections: () => ({
     api: { listProviderVoices: vi.fn() },
-    connections: [{ provider: "elevenlabs", connected: true }],
-    connected: ["elevenlabs"],
+    connections: state.connections,
+    connected: state.connections.filter((entry) => entry.connected).map((entry) => entry.provider),
     error: null,
     loading: false,
     ready: true,
@@ -126,6 +128,7 @@ describe("the voice harness page", () => {
     vi.clearAllMocks();
     state.callbacks = null;
     state.connect.mockResolvedValue(undefined);
+    state.connections = [{ provider: "elevenlabs", connected: true, liveCalls: true }];
   });
 
   afterEach(() => cleanup());
@@ -176,6 +179,29 @@ describe("the voice harness page", () => {
     expect(boxes.length).toBeGreaterThan(0);
     for (const box of boxes) expect(box.parentElement?.closest(BOX)).toBeNull();
     expect(container.innerHTML).not.toMatch(/color-mix/);
+  });
+
+  it("says before a call is tried that a provider on an endpoint of its own takes no live call", () => {
+    renderPage();
+    expect(document.querySelector("[data-voice-live-call-notice]")).toBeNull();
+    cleanup();
+
+    const sentence =
+      "OpenAI's connection names an endpoint of its own, and live calls reach OpenAI only at its public address, so its key is not sent there.";
+    state.connections = [
+      { provider: "elevenlabs", connected: true, liveCalls: true },
+      { provider: "openai", connected: true, liveCalls: false, liveCallsMessage: sentence },
+    ];
+    renderPage();
+
+    const setup = screen.getByTestId("voice-call-setup");
+    const notice = setup.querySelector("[data-voice-live-call-notice]") as HTMLElement;
+    expect(notice).not.toBeNull();
+    expect(within(notice).getByText("No live calls on OpenAI")).toBeInTheDocument();
+    expect(within(notice).getByText(sentence)).toBeInTheDocument();
+    // A connection is still a connection: no "connect a voice provider" notice, and the call can still be tried.
+    expect(setup.querySelector("[data-voice-connect-setup]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Start call" })).not.toBeDisabled();
   });
 
   it("keeps the call controls", () => {

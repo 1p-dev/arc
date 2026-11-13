@@ -19,15 +19,24 @@ import {
   type ProviderAccessReason,
   productionProviderAccessDeps,
   providerAccessStatus,
+  providerEndpoint,
   resolveProviderAccess,
 } from "../agents/providers/provider-access.js";
 import { VOICE_CALL_PROVIDERS } from "../canon/voice-speech-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 
-/** Whether a voice provider's connection can serve voice now, and why not. */
+/**
+ * Whether a voice provider's connection can serve voice now, and why not. A
+ * connected provider also says whether it takes live calls: a connection with
+ * an endpoint of its own serves spoken replies and `audio_say` on that
+ * endpoint but no live call (`liveCallEndpointRefusal`), and
+ * `liveCallsMessage` is the sentence a refused call would give, so the Voice
+ * pages say it before any call is tried.
+ */
 export type VoiceConnectionStatus =
-  | { provider: string; connected: true }
+  | { provider: string; connected: true; liveCalls: true }
+  | { provider: string; connected: true; liveCalls: false; liveCallsMessage: string }
   | { provider: string; connected: false; reason: ProviderAccessReason; message: string };
 
 /** What a connected voice provider gives a call: its key, the API root its paths start under, and the account chosen. */
@@ -89,14 +98,18 @@ export function voiceConnectionStatus(
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): VoiceConnectionStatus {
   const status = providerAccessStatus({ provider, cfg: configOrNone(params.cfg) }, deps);
-  return status.ok
-    ? { provider: status.provider, connected: true }
-    : {
-        provider: status.provider,
-        connected: false,
-        reason: status.reason,
-        message: describeConnectionUnavailable(status.provider, status.reason),
-      };
+  if (!status.ok) {
+    return {
+      provider: status.provider,
+      connected: false,
+      reason: status.reason,
+      message: describeConnectionUnavailable(status.provider, status.reason),
+    };
+  }
+  const refusal = liveCallEndpointRefusal(status.provider, providerEndpoint(status.provider, deps));
+  return refusal
+    ? { provider: status.provider, connected: true, liveCalls: false, liveCallsMessage: refusal }
+    : { provider: status.provider, connected: true, liveCalls: true };
 }
 
 /** Every voice provider (the canon's, in its order) with whether its connection can serve voice now. */
@@ -160,22 +173,29 @@ const LIVE_CALL_ROOTS: Readonly<Record<string, string>> = {
 };
 
 /**
- * A connection with an endpoint of its own (a gateway or a proxy) holds a key
- * for that endpoint, and a live call would send it to the provider's public
- * host instead. So that connection does not serve live calls: the reason is
- * `unavailable`, with a sentence that says why.
+ * Why `provider`'s connection, at `baseUrl`, serves no live call, or undefined
+ * when it can. A connection with an endpoint of its own (a gateway or a proxy)
+ * holds a key for that endpoint, and a live call would send it to the
+ * provider's public host instead, so that connection takes no live call. The
+ * one rule both the call and `voice.connections` read, so the Voice pages say
+ * what a call would.
  */
+export function liveCallEndpointRefusal(provider: string, baseUrl: string | undefined): string | undefined {
+  const root = LIVE_CALL_ROOTS[provider];
+  if (!root || !baseUrl?.trim() || voiceApiRoot(baseUrl) === root) {
+    return undefined;
+  }
+  const name = connectionProviderName(provider);
+  return `${name}'s connection names an endpoint of its own, and live calls reach ${name} only at its public address, so its key is not sent there. Live calls need ${name} connected without an endpoint of its own on the Providers page (Settings, Providers).`;
+}
+
+/** The connection, or a `VoiceConnectionError` (`unavailable`) when it serves no live call. */
 function requireLiveCallEndpoint(connection: VoiceConnection): VoiceConnection {
-  const root = LIVE_CALL_ROOTS[connection.provider];
-  if (!root || !connection.baseUrl || voiceApiRoot(connection.baseUrl) === root) {
+  const refusal = liveCallEndpointRefusal(connection.provider, connection.baseUrl);
+  if (!refusal) {
     return connection;
   }
-  const name = connectionProviderName(connection.provider);
-  throw new VoiceConnectionError(
-    connection.provider,
-    "unavailable",
-    `${name}'s connection names an endpoint of its own, and live calls reach ${name} only at its public address, so its key is not sent there. Live calls need ${name} connected without an endpoint of its own on the Providers page (Settings, Providers).`,
-  );
+  throw new VoiceConnectionError(connection.provider, "unavailable", refusal);
 }
 
 /** The connection each direction of a live call runs on; a direction not asked for is absent. */

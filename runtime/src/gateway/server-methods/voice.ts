@@ -939,8 +939,10 @@ export const voiceHandlers: GatewayRequestHandlers = {
 
   /**
    * Each voice provider's connection, for the Voice pages and the orb: connected,
-   * or the provider access seam's reason and the sentence naming the Providers
-   * page. A provider is connected there, once, for every kind of model it offers.
+   * with whether it takes live calls (a connection with an endpoint of its own
+   * takes none, and says why), or the provider access seam's reason and the
+   * sentence naming the Providers page. A provider is connected there, once, for
+   * every kind of model it offers.
    */
   "voice.connections": async ({ respond }) => {
     try {

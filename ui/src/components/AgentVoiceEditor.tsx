@@ -11,7 +11,8 @@ import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/Se
 import { ShellSearchField } from "@/components/shell/ShellSearchField";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import type { VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
+import { isLiveCallRefused, type VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
+import { VoiceLiveCallNotice } from "@/components/voice/VoiceLiveCallNotice";
 import { voiceProviderIds, voiceProviderLabel } from "@/lib/voice-providers";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { MODEL_ROW_HOVER_FILL, MODEL_ROW_PRIMARY_FILL } from "@/components/model-row-surface";
@@ -125,8 +126,10 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   const [voiceEnabled, setVoiceEnabled] = useState(true);
 
   // Fast voice runs a call on OpenAI Realtime (the runtime's realtime mode is
-  // OpenAI's alone for now), so it needs OpenAI's connection able to serve voice.
+  // OpenAI's alone for now), so it needs OpenAI's connection able to serve voice
+  // and to take live calls: one with an endpoint of its own takes none.
   const openAiVoiceConnected = connected.includes("openai");
+  const openAiLiveCalls = openAiVoiceConnected && !connections.some((entry) => entry.provider === "openai" && isLiveCallRefused(entry));
   const [fastVoiceSaving, setFastVoiceSaving] = useState(false);
 
   // Load per-agent voice config
@@ -355,6 +358,8 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
           </NoticeText>
         </Notice>
       )}
+      {/* The agent's provider speaks replies on an endpoint of its own, but takes no live call there. */}
+      {connection && <VoiceLiveCallNotice connections={[connection]} />}
       {voicePlan?.refused && voicePlan.message && voicePlan.voiceId === serverConfig.ttsVoiceId && (
         <Notice role="status" tone="warning" accent>
           <AlertTriangle aria-hidden="true" />
@@ -375,11 +380,16 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
           {!openAiVoiceConnected && (
             <p className="text-xs text-muted-foreground">Connect OpenAI for voice to turn this on.</p>
           )}
+          {openAiVoiceConnected && !openAiLiveCalls && (
+            <p className="text-xs text-muted-foreground">
+              Fast voice needs OpenAI connected without an endpoint of its own, since live calls reach OpenAI only at its public address.
+            </p>
+          )}
         </div>
         <Switch
           id="agent-fast-voice"
           checked={serverConfig.realtimeMode === true}
-          disabled={fastVoiceSaving || (!openAiVoiceConnected && serverConfig.realtimeMode !== true)}
+          disabled={fastVoiceSaving || (!openAiLiveCalls && serverConfig.realtimeMode !== true)}
           onCheckedChange={(checked) => void handleFastVoice(checked)}
         />
       </div>

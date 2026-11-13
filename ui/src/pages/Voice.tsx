@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { VoiceDebug, VoiceLiveState } from "@/components/voice/VoiceCallState";
 import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
 import { VoiceConnectSetup } from "@/components/voice/VoiceConnectSetup";
+import { VoiceLiveCallNotice } from "@/components/voice/VoiceLiveCallNotice";
 import { VoiceGroup, VoiceReadout, VoiceSection } from "@/components/voice/VoiceSection";
 import { VoiceTranscript, type TranscriptEntry } from "@/components/voice/VoiceTranscript";
 import { Badge } from "@/components/ui/badge";
@@ -587,6 +588,8 @@ export default function VoicePage() {
           {!connectionsLoading && connected.length === 0 && ready ? (
             <VoiceConnectSetup connections={connections} />
           ) : null}
+          {/* A provider connected with an endpoint of its own takes no live call: said before one is tried. */}
+          <VoiceLiveCallNotice connections={connections} />
 
           <VoiceConfigurationForm
             value={form}

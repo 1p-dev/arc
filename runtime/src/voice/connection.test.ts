@@ -12,11 +12,13 @@ import { type ProviderAccessDeps, providerAccessDepsForStore } from "../agents/p
 import type { ProviderRecord } from "../agents/providers/store.js";
 import {
   connectedVoiceProviders,
+  liveCallEndpointRefusal,
   resolveVoiceCallConnections,
   resolveVoiceConnection,
   voiceApiRoot,
   voiceCallKeys,
   VoiceConnectionError,
+  voiceConnectionStatus,
   voiceConnectionStatuses,
   voiceEndpoint,
 } from "./connection.js";
@@ -108,7 +110,7 @@ describe("voice on the provider's connection", () => {
       "openai:chatgpt": { type: "token", provider: "openai", token: SIGN_IN_TOKEN }, // secret-scan-ok: inert fixture
     });
     expect(voiceConnectionStatuses({}, mixed)).toEqual([
-      { provider: "elevenlabs", connected: true },
+      { provider: "elevenlabs", connected: true, liveCalls: true },
       {
         provider: "openai",
         connected: false,
@@ -187,6 +189,64 @@ describe("voice on the provider's connection", () => {
     await expect(
       resolveVoiceCallConnections({ sttProvider: "openai" }, deps({ "openai:default": apiKey("openai", OPENAI_KEY) })),
     ).resolves.toMatchObject({ stt: { profileId: "openai:default" } });
+  });
+
+  it("says before any call that a connection with an endpoint of its own takes no live call, in the call's own words", async () => {
+    rows.openai = {
+      id: "openai",
+      type: "openai_compat",
+      enabled: true,
+      discovery: false,
+      position: 0,
+      baseUrl: "https://gateway.example/openai/v1",
+    };
+    const proxied = deps({
+      "openai:default": apiKey("openai", OPENAI_KEY),
+      "elevenlabs:default": apiKey("elevenlabs", ELEVEN_KEY),
+    });
+    const status = voiceConnectionStatus("openai", {}, proxied);
+    // Connected: spoken replies and audio_say run on that endpoint.
+    expect(status).toEqual({
+      provider: "openai",
+      connected: true,
+      liveCalls: false,
+      liveCallsMessage: expect.stringContaining("Live calls need OpenAI connected without an endpoint of its own"),
+    });
+    expect(connectedVoiceProviders({}, proxied)).toEqual(["elevenlabs", "openai"]);
+    // The sentence is the one a call is refused with, and it carries no key.
+    const refused = await resolveVoiceCallConnections({ ttsProvider: "openai" }, proxied).catch(
+      (error: unknown) => error,
+    );
+    expect(status.connected && !status.liveCalls && status.liveCallsMessage).toBe((refused as Error).message);
+    expect(JSON.stringify(status)).not.toContain(OPENAI_KEY);
+    // A provider on its public address, or on the registry's default with no row, takes calls.
+    expect(voiceConnectionStatus("elevenlabs", {}, proxied)).toEqual({
+      provider: "elevenlabs",
+      connected: true,
+      liveCalls: true,
+    });
+    rows.openai = { ...rows.openai, baseUrl: "https://api.openai.com/v1/" };
+    expect(voiceConnectionStatus("openai", {}, proxied)).toMatchObject({ liveCalls: true });
+    // A provider that is not connected says only why, with no live-call answer.
+    expect(voiceConnectionStatus("openai", {}, deps({}))).not.toHaveProperty("liveCalls");
+  });
+
+  it("refuses live calls only on an endpoint other than the provider's public address", () => {
+    expect(liveCallEndpointRefusal("openai", undefined)).toBeUndefined();
+    expect(liveCallEndpointRefusal("openai", " ")).toBeUndefined();
+    expect(liveCallEndpointRefusal("openai", "https://api.openai.com/v1")).toBeUndefined();
+    expect(liveCallEndpointRefusal("elevenlabs", "https://api.elevenlabs.io/v1/")).toBeUndefined();
+    // A look-alike host, a subdomain of another or a plain-http copy is an endpoint of its own.
+    for (const hostile of [
+      "https://api.openai.com.evil.example/v1",
+      "https://evil.example/api.openai.com/v1",
+      "http://api.openai.com/v1",
+      "https://api.openai.com:8443/v1",
+    ]) {
+      expect(liveCallEndpointRefusal("openai", hostile), hostile).toContain("endpoint of its own");
+    }
+    // A provider live calls do not use has no rule here.
+    expect(liveCallEndpointRefusal("deepgram", "https://api.eu.deepgram.com/v1")).toBeUndefined();
   });
 
   it("builds one endpoint per provider, so every voice path reaches the same URL on one connection", () => {

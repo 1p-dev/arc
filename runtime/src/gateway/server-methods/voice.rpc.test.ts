@@ -282,17 +282,18 @@ describe("voice.* as core handlers", () => {
     );
   });
 
-  it("answers voice.connections with each voice provider's connection, never a key", async () => {
+  it("answers voice.connections with each voice provider's connection and whether it takes live calls, never a key", async () => {
     const { voiceConnectionStatuses } = await import("../../voice/connection.js");
+    const ownEndpoint = "ElevenLabs's connection names an endpoint of its own.";
     vi.mocked(voiceConnectionStatuses).mockReturnValueOnce([
-      { provider: "elevenlabs", connected: true },
+      { provider: "elevenlabs", connected: true, liveCalls: false, liveCallsMessage: ownEndpoint },
       { provider: "openai", connected: false, reason: "needs-api-key", message: "OpenAI is connected by a sign-in." },
     ]);
     await expect(invoke("voice.connections", {})).resolves.toEqual({
       ok: true,
       payload: {
         providers: [
-          { provider: "elevenlabs", connected: true },
+          { provider: "elevenlabs", connected: true, liveCalls: false, liveCallsMessage: ownEndpoint },
           {
             provider: "openai",
             connected: false,
