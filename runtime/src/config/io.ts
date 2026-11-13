@@ -1979,7 +1979,13 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
   // rejected.
   async function readGatewayBootConfigSnapshot(): Promise<ConfigFileSnapshot> {
     let snapshot = await readConfigFileSnapshot();
-    if (!snapshot.valid && snapshot.exists && isConfigRecoveryEnabled(deps.env)) {
+    // A config whose only fault is a legacy entry is not broken: the boot's
+    // legacy migration (gateway/server.impl.ts) rewrites it in place, and the
+    // boot read that follows it recovers anything still invalid. Recovering
+    // here would swap the whole file for an older backup and lose what was
+    // written since (an Anthropic sign-in's registration, so no model; seen on
+    // a 4.0.25 tenant whose config held the retired `skills.entries.sag`).
+    if (!snapshot.valid && snapshot.exists && snapshot.legacyIssues.length === 0 && isConfigRecoveryEnabled(deps.env)) {
       try {
         snapshot = await withConfigWriteLease(
           {
