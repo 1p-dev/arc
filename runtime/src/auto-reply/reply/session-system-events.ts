@@ -1,6 +1,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { buildChannelSummary } from "../../infra/channel-summary.js";
 import { drainSystemEventEntries, type SystemEventRunAuthority } from "../../infra/system-events.js";
+import { sessionSettingsSlot } from "../../sessions/settings-change.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import { formatEnvelopeZonedTime, resolveEnvelopeFormatOptions } from "../envelope.js";
 
@@ -73,16 +74,29 @@ export async function drainSystemEventsEntry(params: {
   const queued = drainSystemEventEntries(params.sessionKey, {
     runAuthority: params.runAuthority,
   });
-  for (const event of queued) {
+  // A setting changed several times before this turn: the model reads only its
+  // newest change, the chat shows each. Earlier turns' notices stay in the
+  // model's history, which is never cut (agents/system-message-context.ts).
+  const newestOfSetting = new Map<string, number>();
+  queued.forEach((event, index) => {
+    const slot = sessionSettingsSlot(event.contextKey);
+    if (slot) {
+      newestOfSetting.set(slot, index);
+    }
+  });
+  queued.forEach((event, index) => {
     const compacted = compactSystemEvent(event.text);
     if (!compacted) {
-      continue;
+      return;
     }
-    systemLines.push(`[${formatSystemEventTimestamp(event.ts)}] ${compacted}`);
     if (!isShownByItsOwnMarker(event.contextKey)) {
       shown.push({ at: event.ts, text: compacted });
     }
-  }
+    const slot = sessionSettingsSlot(event.contextKey);
+    if (slot === undefined || newestOfSetting.get(slot) === index) {
+      systemLines.push(`[${formatSystemEventTimestamp(event.ts)}] ${compacted}`);
+    }
+  });
   if (params.isMainSession && params.isNewSession) {
     const summary = await buildChannelSummary(params.cfg);
     if (summary.length > 0) {

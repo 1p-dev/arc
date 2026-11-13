@@ -20,6 +20,29 @@ export type SessionSettingsDelta = {
   compaction?: { from?: CompactionSettings; to?: CompactionSettings };
 };
 
+/** The settings a change notice is about, by the context keys this module and the slash directives enqueue them under. */
+const SETTINGS_MODE_SLOTS: ReadonlySet<string> = new Set(["thinking", "fast", "reasoning", "elevated", "compaction"]);
+
+/**
+ * The setting a queued system event announces a change of, or undefined for
+ * any other event. A newer change of the same setting queued before the same
+ * turn supersedes an older one: only the newest reaches the model in that
+ * turn (auto-reply/reply/session-system-events.ts).
+ * Every model change, a reset included (`model:<ref>`, `model:reset:<ref>`), is
+ * one setting.
+ */
+export function sessionSettingsSlot(contextKey: string | null | undefined): string | undefined {
+  const key = contextKey?.trim().toLowerCase();
+  if (!key) {
+    return undefined;
+  }
+  if (key.startsWith("model:")) {
+    return "model";
+  }
+  const mode = key.startsWith("mode:") ? key.slice("mode:".length) : undefined;
+  return mode && SETTINGS_MODE_SLOTS.has(mode) ? mode : undefined;
+}
+
 /** The session's own compaction settings in a fixed field order, so two equal records compare equal. */
 const compactionLabel = (settings: CompactionSettings | undefined): string | undefined =>
   settings
