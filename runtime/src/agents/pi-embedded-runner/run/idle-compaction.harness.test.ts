@@ -132,9 +132,13 @@ function fakeClockTimer() {
       };
     },
   });
-  /** Runs every timeout due by the clock's time, and waits for the checks they start. */
+  /**
+   * Runs every timeout due by the clock's time, and waits for the checks they
+   * start. The clock is the real one moved, so a timeout scheduled and the
+   * reading that runs it are a few milliseconds apart: a second's slack.
+   */
   const runDue = async () => {
-    const at = now();
+    const at = now() + 1_000;
     for (const item of scheduled.splice(0)) {
       if (!item.cancelled && item.at <= at) {
         item.run();

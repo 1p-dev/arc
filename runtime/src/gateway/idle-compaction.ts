@@ -212,8 +212,9 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
   };
 
   const rearmAll = async (): Promise<IdleRearmSummary> => {
+    const targets = await deps.listRecentSessions(deps.now() - LONGEST_PROMPT_CACHE_LIFETIME_MS);
+    // Read after the scan, so every plan and delay below is from the same instant.
     const now = deps.now();
-    const targets = await deps.listRecentSessions(now - LONGEST_PROMPT_CACHE_LIFETIME_MS);
     let armedCount = 0;
     const due: Array<{ key: string; target: IdleCompactionTurn; lastRequestStartedAt: number; coldAt: number }> = [];
     for (const target of targets) {
