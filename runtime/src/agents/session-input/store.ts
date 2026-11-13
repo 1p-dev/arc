@@ -183,66 +183,64 @@ export function dropQueuedSessionInputsForSession(
   );
 }
 
-const QUEUED_ORIGIN_STAMP_MARKER = "session_input_queued_origin_stamp_v1";
+/**
+ * The queued messages from another session that carry no origin
+ * (`sessions/message-origin.ts`) and whose source shows one (`sourceOrigin`):
+ * each with the payload that carries it. A row whose source shows none is not
+ * one of them, and stays outside for its own turn.
+ */
+export function queuedSessionInputsToStamp(
+  db: DatabaseSync,
+  sourceOrigin: (sourceSessionKey: string) => MessageOrigin | undefined,
+): Array<{ deliveryId: string; payload: StoredSessionInputPayload }> {
+  const rows = db.prepare("SELECT delivery_id, payload_json FROM session_input_queue").all() as Array<{
+    delivery_id: string;
+    payload_json: string;
+  }>;
+  const toStamp: Array<{ deliveryId: string; payload: StoredSessionInputPayload }> = [];
+  for (const row of rows) {
+    let payload: StoredSessionInputPayload;
+    try {
+      payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
+    } catch {
+      continue;
+    }
+    const input = payload.input;
+    if (input?.kind !== "user") {
+      continue;
+    }
+    const provenance = input.inputProvenance;
+    const source = provenance?.kind === "inter_session" ? provenance.sourceSessionKey?.trim() : undefined;
+    if (!provenance || !source || provenance.origin !== undefined) {
+      continue;
+    }
+    const origin = sourceOrigin(source);
+    if (origin) {
+      toStamp.push({
+        deliveryId: row.delivery_id,
+        payload: { ...payload, input: { ...input, inputProvenance: { ...provenance, origin } } },
+      });
+    }
+  }
+  return toStamp;
+}
 
 /**
- * Once per instance, for the rows an older build queued before messages
- * carried an origin (`sessions/message-origin.ts`): each message from another
- * session that carries none takes its source session's or job's origin
- * (`sourceOrigin`). A row whose source shows none is left as it is, outside
- * for its own turn. Rows queued after the first run of this build are never
- * touched, so a message sent with no origin on purpose stays without one.
+ * Stamp each queued message `queuedSessionInputsToStamp` names with its
+ * source's origin. Opens no transaction of its own: the migration that runs
+ * it (`migrations/2026-11-13-message-origin-stamps.ts`) holds the runner's.
  * Returns how many rows were stamped.
  */
 export function stampQueuedSessionInputOrigins(
   db: DatabaseSync,
   sourceOrigin: (sourceSessionKey: string) => MessageOrigin | undefined,
 ): number {
-  const marker = db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(QUEUED_ORIGIN_STAMP_MARKER);
-  if (marker) {
-    return 0;
-  }
-  const rows = db.prepare("SELECT delivery_id, payload_json FROM session_input_queue").all() as Array<{
-    delivery_id: string;
-    payload_json: string;
-  }>;
   const update = db.prepare("UPDATE session_input_queue SET payload_json = ? WHERE delivery_id = ?");
-  let stamped = 0;
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    for (const row of rows) {
-      let payload: StoredSessionInputPayload;
-      try {
-        payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
-      } catch {
-        continue;
-      }
-      const input = payload.input;
-      if (input?.kind !== "user") {
-        continue;
-      }
-      const provenance = input.inputProvenance;
-      const source = provenance?.kind === "inter_session" ? provenance.sourceSessionKey?.trim() : undefined;
-      if (!provenance || !source || provenance.origin !== undefined) {
-        continue;
-      }
-      const origin = sourceOrigin(source);
-      if (!origin) {
-        continue;
-      }
-      const next = { ...payload, input: { ...input, inputProvenance: { ...provenance, origin } } };
-      update.run(JSON.stringify(next), row.delivery_id);
-      stamped += 1;
-    }
-    db.prepare("INSERT INTO player_one_meta (key, value) VALUES (?, ?)").run(
-      QUEUED_ORIGIN_STAMP_MARKER,
-      new Date().toISOString(),
-    );
-    db.exec("COMMIT");
-  } catch (error) {
-    rollback(db, error);
+  const toStamp = queuedSessionInputsToStamp(db, sourceOrigin);
+  for (const { deliveryId, payload } of toStamp) {
+    update.run(JSON.stringify(payload), deliveryId);
   }
-  return stamped;
+  return toStamp.length;
 }
 
 /** Delete the rows `select` names, in one transaction, each with a `dropped` receipt; a live lease is left. */

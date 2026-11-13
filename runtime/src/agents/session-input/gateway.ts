@@ -40,13 +40,12 @@ import { cancelArmedSteer } from "../steering-armed.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
 import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
-import { readSourceSessionOrigin } from "../turn-origin.js";
 import {
   createSessionInputDeliveryService,
   SessionInputPersistenceRepairError,
   type SessionInputSteerCallbacks,
 } from "./service.js";
-import { createSessionInputQueueStore, type SessionInputQueueStore, stampQueuedSessionInputOrigins } from "./store.js";
+import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
 import {
   type SessionInputRouting,
   hasTrustedOwnerTurnAuthorization,
@@ -378,18 +377,6 @@ export function createGatewaySessionInputDeliveryService(params: {
   failAttachmentPreparation?: typeof failWorkspaceAttachmentPreparation;
 }) {
   const store = params.store ?? createSessionInputQueueStore(getPlayerOneDb());
-  if (!params.store) {
-    // The rows an older build queued, once: each message from another session
-    // takes its source's origin (`agents/session-input/store.ts`).
-    try {
-      const stamped = stampQueuedSessionInputOrigins(getPlayerOneDb(), readSourceSessionOrigin);
-      if (stamped > 0) {
-        params.logger.info?.(`session-input: stamped ${stamped} queued message(s) with their source's origin`);
-      }
-    } catch (error) {
-      params.logger.warn(`session-input: queued messages were not stamped with an origin: ${String(error)}`);
-    }
-  }
   const engramAdmissions = new Map<string, object>();
   // Last refusal reason logged per delivery, so the retry's every-two-seconds
   // refusals during one long model turn do not each cost an info line.

@@ -86,6 +86,29 @@ export function lastTurnOriginOfSessionRow(entry: Record<string, unknown> | unde
   return isMessageOrigin(origin) ? origin : undefined;
 }
 
+/**
+ * Pure. The origin a row gives the work its session created (a message it
+ * queued, a timer or job it set): the origin it was started with, else the
+ * one its last turn records, else the operator's for a chat the operator's
+ * own turns have driven (`ownerAuthority`). None when the row shows none of
+ * these, which counts as outside.
+ */
+export function creatorOriginOfSessionRow(
+  sessionKey: string,
+  entry: Record<string, unknown> | undefined,
+): MessageOrigin | undefined {
+  return (
+    originOfSessionRow(sessionKey, entry) ??
+    lastTurnOriginOfSessionRow(entry) ??
+    (entry?.ownerAuthority === true ? "operator" : undefined)
+  );
+}
+
+/** The origin a session's row gives the work it created (`creatorOriginOfSessionRow`). */
+export function readSessionCreatorOrigin(sessionKey: string): MessageOrigin | undefined {
+  return creatorOriginOfSessionRow(sessionKey, readSessionRow(sessionKey));
+}
+
 /** The origin of the last turn a session's row records, or undefined. */
 export function readSessionLastTurnOrigin(sessionKey: string): MessageOrigin | undefined {
   return lastTurnOriginOfSessionRow(readSessionRow(sessionKey));

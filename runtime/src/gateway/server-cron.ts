@@ -275,6 +275,8 @@ export function buildGatewayCronService(params: {
         // Cron jobs execute on the owner's behalf. Preserve that authority when
         // a main-target job crosses the legacy system-event/Sentry boundary.
         runAuthority: "owner",
+        // The origin of the turn that set the job: the heartbeat it wakes carries it.
+        ...(opts?.origin ? { origin: opts.origin } : {}),
       });
     },
     requestSentryNow: (opts) => {

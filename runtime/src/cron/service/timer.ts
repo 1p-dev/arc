@@ -1408,6 +1408,8 @@ export async function executeJobCore(
       agentId: job.agentId,
       sessionKey: targetMainSessionKey,
       contextKey: `cron:${job.id}`,
+      // The heartbeat this wakes carries the origin of the turn that set the job.
+      ...(job.payload.kind === "systemEvent" && job.payload.origin ? { origin: job.payload.origin } : {}),
     });
     if (job.wakeMode === "now" && state.deps.runSentryOnce) {
       const reason = `cron:${job.id}`;

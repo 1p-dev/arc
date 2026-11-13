@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 describe("session input queue store", () => {
-  it("stamps, once, the messages an older build queued with their source's origin, and nothing else", () => {
+  it("stamps the messages an older build queued with their source's origin, and nothing else", () => {
     const { db, store } = createStore();
     openDatabases.push(db);
     const from = (sourceSessionKey: string, origin?: "contact") => ({
@@ -68,14 +68,8 @@ describe("session input queue store", () => {
     expect(inputOf("agent:main:c").inputProvenance?.origin).toBe("contact");
     expect(inputOf("agent:main:d")).not.toHaveProperty("inputProvenance");
 
-    // Once: a message queued after the first pass is never stamped by it.
-    store.enqueue({
-      sessionKey: "agent:main:e",
-      idempotencyKey: "after",
-      input: { kind: "user", text: "later", inputProvenance: from("agent:main:subagent:helper") },
-    });
+    // A second pass has nothing left to stamp (the migration runs it once).
     expect(stampQueuedSessionInputOrigins(db, (key) => sources.get(key))).toBe(0);
-    expect(inputOf("agent:main:e").inputProvenance).not.toHaveProperty("origin");
   });
 
   it("reports pending work by exact session key for chat activity", () => {

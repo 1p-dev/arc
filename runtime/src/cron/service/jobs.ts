@@ -794,7 +794,8 @@ function mergeCronPayload(existing: CronPayload, patch: CronPayloadPatch): CronP
       return buildPayloadFromPatch(patch);
     }
     const text = typeof patch.text === "string" ? patch.text : existing.text;
-    return { kind: "systemEvent", text };
+    // The origin of the turn that set it stays: an update never changes it.
+    return { kind: "systemEvent", text, ...(existing.origin ? { origin: existing.origin } : {}) };
   }
 
   if (patch.kind === "sessionInput") {

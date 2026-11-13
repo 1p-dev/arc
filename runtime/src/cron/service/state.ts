@@ -70,7 +70,10 @@ export type CronServiceDeps = {
    * Additional missed jobs will be rescheduled to fire gradually.
    */
   maxMissedJobsPerRestart?: number;
-  enqueueSystemEvent: (text: string, opts?: { agentId?: string; sessionKey?: string; contextKey?: string }) => void;
+  enqueueSystemEvent: (
+    text: string,
+    opts?: { agentId?: string; sessionKey?: string; contextKey?: string; origin?: MessageOrigin },
+  ) => void;
   requestSentryNow: (opts?: { reason?: string; agentId?: string; sessionKey?: string }) => void;
   runSentryOnce?: (opts?: {
     reason?: string;

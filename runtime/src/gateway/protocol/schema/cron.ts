@@ -198,6 +198,9 @@ export const CronPayloadSchema = Type.Union([
     {
       kind: Type.Literal("systemEvent"),
       text: NonEmptyString,
+      // The origin of the turn that set the job; only the runtime's own
+      // connection may state it (`server-methods/cron.ts`).
+      origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),
     },
     { additionalProperties: false },
   ),

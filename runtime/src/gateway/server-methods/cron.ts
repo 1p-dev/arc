@@ -317,7 +317,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     // The origin a callback's turn carries is stated by the runtime's own
     // tools, from the turn that set it; no other connection may state one.
     if (
-      jobCreate.payload.kind === "sessionInput" &&
+      (jobCreate.payload.kind === "sessionInput" || jobCreate.payload.kind === "systemEvent") &&
       jobCreate.payload.origin !== undefined &&
       !clientMayVouchForCronCreatedBy(client)
     ) {

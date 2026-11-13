@@ -7,7 +7,12 @@ import {
   type TurnOrigin,
 } from "../sessions/message-origin.js";
 import { isSubagentSessionKey } from "../sessions/session-key-utils.js";
-import { noticeOriginForSession, readSessionLastTurnOrigin, readSessionOrigin } from "../sessions/session-origin.js";
+import {
+  noticeOriginForSession,
+  readSessionCreatorOrigin,
+  readSessionLastTurnOrigin,
+  readSessionOrigin,
+} from "../sessions/session-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
 import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
@@ -111,8 +116,30 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   return { ...turn, ...(messageOrigin ? { messageOrigin } : {}) };
 }
 
-/** A timer's callback: the one system entry an earlier turn schedules to fire later. */
+/** The provenance tool a heartbeat a scheduled job woke carries (`infra/sentry-runner.ts`). */
+export const SCHEDULED_EVENT_SOURCE_TOOL = "scheduled-event";
+
+/**
+ * Pure. The provenance of a heartbeat scheduled jobs' events start: the
+ * runtime's own entry, marked as scheduled, carrying the most outside of the
+ * events' origins, and none when any event has none (so it is outside).
+ */
+export function scheduledEventProvenance(events: readonly { origin?: MessageOrigin }[]): InputProvenance {
+  let origin: MessageOrigin | undefined = events[0]?.origin;
+  for (const event of events) {
+    origin = event.origin === undefined || origin === undefined ? undefined : moreOutsideOrigin(origin, event.origin);
+  }
+  return { kind: "internal_system", sourceTool: SCHEDULED_EVENT_SOURCE_TOOL, ...(origin ? { origin } : {}) };
+}
+
+/** A timer's callback, or a heartbeat a scheduled job woke: an entry an earlier turn scheduled to fire later. */
 function isScheduledEntry(run: TurnOriginRun): boolean {
+  if (
+    run.inputProvenance?.kind === "internal_system" &&
+    run.inputProvenance.sourceTool === SCHEDULED_EVENT_SOURCE_TOOL
+  ) {
+    return true;
+  }
   const entries = [run.inputSystemEntry, ...(run.inputSystemEntries ?? [])];
   return entries.some(
     (entry) => typeof entry === "object" && entry !== null && (entry as { type?: unknown }).type === "timer-callback",
@@ -239,13 +266,14 @@ export function reportOriginFor(params: { runId?: string; sessionKey?: string })
 }
 
 /**
- * The origin a session's own record gives a message it sent: the more outside
- * of its row's and its job's. None for a session that records neither, and
- * none when they will not read.
+ * The origin a session's own record gives the work it created (a message it
+ * queued, a timer or job it set): the more outside of its row's
+ * (`creatorOriginOfSessionRow`) and its job's. None for a session that shows
+ * neither, and none when they will not read.
  */
 export function readSourceSessionOrigin(sessionKey: string): MessageOrigin | undefined {
   try {
-    const session = readSessionOrigin(sessionKey);
+    const session = readSessionCreatorOrigin(sessionKey);
     const job = isSubagentSessionKey(sessionKey) ? readJobOriginForSession(sessionKey) : undefined;
     if (session === undefined || job === undefined) {
       return session ?? job;

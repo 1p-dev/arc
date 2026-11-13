@@ -23,6 +23,7 @@ import { migration as agentCardFaces } from "./2026-10-27-agent-card-faces.js";
 import { migration as agentCards } from "./2026-10-27-agent-cards.js";
 import { migration as strandedExecApprovals } from "./2026-11-11-stranded-exec-approvals.js";
 import { migration as strandedPluginStateEntries } from "./2026-11-11-stranded-plugin-state-entries.js";
+import { migration as messageOriginStamps } from "./2026-11-13-message-origin-stamps.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -61,4 +62,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   agentCardFaces,
   strandedPluginStateEntries,
   strandedExecApprovals,
+  messageOriginStamps,
 ];

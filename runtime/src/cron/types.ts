@@ -166,7 +166,15 @@ export type CronSessionInputPayload = {
   origin?: MessageOrigin;
 };
 
-export type CronPayload = { kind: "systemEvent"; text: string } | CronAgentTurnPayload | CronSessionInputPayload;
+export type CronPayload =
+  | {
+      kind: "systemEvent";
+      text: string;
+      /** The origin of the turn that set the job: the heartbeat it wakes carries it (`sessions/message-origin.ts`). */
+      origin?: MessageOrigin;
+    }
+  | CronAgentTurnPayload
+  | CronSessionInputPayload;
 
 export type CronPayloadPatch =
   | { kind: "systemEvent"; text?: string }
