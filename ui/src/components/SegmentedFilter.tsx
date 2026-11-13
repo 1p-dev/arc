@@ -1,4 +1,9 @@
-import { SEGMENTED_ITEM_CLASS, SEGMENTED_TRACK_CLASS } from "@/components/segmented-track";
+import {
+  SEGMENTED_ITEM_CLASS,
+  SEGMENTED_ITEM_ON_CARD_CLASS,
+  SEGMENTED_TRACK_CLASS,
+  SEGMENTED_TRACK_ON_CARD_CLASS,
+} from "@/components/segmented-track";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +27,7 @@ export function SegmentedFilter<Value extends string>({
   describedBy,
   disabled,
   itemClassName,
+  onCard = false,
 }: {
   value: Value;
   onChange: (value: Value) => void;
@@ -33,6 +39,8 @@ export function SegmentedFilter<Value extends string>({
   disabled?: boolean;
   /** Added to every segment alike, such as `SEGMENTED_ITEM_FIGURE_CLASS` for a choice of short figures. */
   itemClassName?: string;
+  /** The control stands on a card, not the page: in dark its track recedes and its chip lifts (`segmented-track.ts`). */
+  onCard?: boolean;
 }) {
   return (
     <ToggleGroup
@@ -44,10 +52,10 @@ export function SegmentedFilter<Value extends string>({
       }}
       aria-label={label}
       aria-describedby={describedBy}
-      className={SEGMENTED_TRACK_CLASS}
+      className={cn(SEGMENTED_TRACK_CLASS, onCard && SEGMENTED_TRACK_ON_CARD_CLASS)}
     >
       {options.map((option) => (
-        <ToggleGroupItem key={option.value} value={option.value} className={cn(SEGMENTED_ITEM_CLASS, itemClassName)}>
+        <ToggleGroupItem key={option.value} value={option.value} className={cn(SEGMENTED_ITEM_CLASS, onCard && SEGMENTED_ITEM_ON_CARD_CLASS, itemClassName)}>
           {option.label}
           {option.count !== undefined ? (
             // The margin is the gap on screen (a flex row drops a lone space); the space is for the

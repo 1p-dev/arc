@@ -112,7 +112,10 @@ export function ChatSettingsDialog({
           <div data-chat-settings-nav className={wide ? RAIL : PHONE_HEADER}>
             <div className={cn("flex min-w-0 items-start justify-between gap-3", wide ? "px-[9px]" : "px-4")}>
               <div className="min-w-0">
-                <DialogTitle className="text-[15px] font-semibold leading-6 text-foreground">Chat settings</DialogTitle>
+                {/* The rail's title is the sidebar's title row (15px); the sheet's heads the screen, a page heading. */}
+                <DialogTitle className={cn("font-semibold text-foreground", wide ? "text-[15px] leading-6" : "text-xl leading-7")}>
+                  Chat settings
+                </DialogTitle>
                 <DialogDescription className="mt-0.5 text-xs leading-4 text-muted-foreground">
                   These apply to this chat only.
                 </DialogDescription>
@@ -140,10 +143,16 @@ export function ChatSettingsDialog({
           <div data-chat-settings-pane className="flex min-h-0 min-w-0 flex-1 flex-col">
             {wide ? (
               <div className="flex shrink-0 items-center justify-between gap-4 pl-8 pr-6 pt-5">
-                {/* The open tab's name over its pane; on a phone the strip under the title says it. */}
-                <h2 data-chat-settings-pane-title className="min-w-0 truncate text-xl font-semibold leading-8 text-foreground">
+                {/* The open tab's name over its pane, as a page's title over a page; on a phone the strip under the
+                    title says it. Hidden from assistive technology, which already hears it as the tab and the
+                    panel's name, so the headings run Chat settings (h2) then the tab's own sections (h3). */}
+                <p
+                  aria-hidden="true"
+                  data-chat-settings-pane-title
+                  className="min-w-0 truncate text-xl font-semibold leading-8 text-foreground"
+                >
                   {active.label}
-                </h2>
+                </p>
                 <CloseButton />
               </div>
             ) : null}

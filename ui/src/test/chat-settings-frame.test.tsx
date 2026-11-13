@@ -281,14 +281,18 @@ describe("the chat settings frame", () => {
     expect(rail).toContainElement(within(dialog).getByRole("tablist"));
     expect(rail).toContainElement(within(dialog).getByRole("heading", { name: "Chat settings" }));
     expect(pane).toContainElement(within(dialog).getByRole("tabpanel"));
-    // The pane's title is the open tab's name, and its close stands beside it, before the tab's own controls.
-    expect(within(pane as HTMLElement).getByRole("heading", { level: 2, name: "Alpha" })).toBeInTheDocument();
+    // The pane's title is the open tab's name, and its close stands beside it, before the tab's own controls. The
+    // title is for the eye: assistive technology hears the name as the tab and the panel's, so it is no heading.
+    const title = () => pane?.querySelector("[data-chat-settings-pane-title]");
+    expect(title()).toHaveTextContent("Alpha");
+    expect(title()).toHaveAttribute("aria-hidden", "true");
+    expect(within(dialog).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Chat settings"]);
     const close = within(dialog).getByRole("button", { name: "Close" });
     expect(pane).toContainElement(close);
     expect(within(dialog).getAllByRole("button", { name: "Close" })).toHaveLength(1);
 
     fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "Beta" }), { button: 0 });
-    expect(await within(pane as HTMLElement).findByRole("heading", { level: 2, name: "Beta" })).toBeInTheDocument();
+    await waitFor(() => expect(title()).toHaveTextContent("Beta"));
   });
 
   it("is a sheet on a phone: the title and close in a row, the tabs in a strip under them, no title over the pane", async () => {
@@ -301,7 +305,7 @@ describe("the chat settings frame", () => {
     const close = within(dialog).getByRole("button", { name: "Close" });
     // The close comes before the strip, so the keyboard meets it with the title.
     expect(close.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(dialog).queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument();
+    expect(dialog.querySelector("[data-chat-settings-pane-title]")).toBeNull();
 
     const alpha = within(strip).getByRole("tab", { name: "Alpha" });
     alpha.focus();

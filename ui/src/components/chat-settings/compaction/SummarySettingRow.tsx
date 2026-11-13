@@ -79,6 +79,7 @@ export function SummarySettingRow({
               disabled={locked}
               options={OPTIONS}
               itemClassName={SEGMENTED_ITEM_FIGURE_CLASS}
+              onCard
               onChange={choose}
             />
           </div>

@@ -51,7 +51,7 @@ export function PastCompactions({ history, onRetry }: { history: CompactionHisto
       {history.status === "ready" && rows.length === 0 && (
         // What the list says when it has no rows, as a row of the same surface.
         <div className={SECTION_LIST_CLASS}>
-          <p className="px-4 py-3 text-sm text-muted-foreground">
+          <p className="px-5 py-3 text-sm text-muted-foreground">
             No compactions yet. The first one will appear here when this chat is compacted.
           </p>
         </div>

@@ -76,7 +76,7 @@ function PinnedItemsStandIn() {
     <section aria-labelledby="pinned-stand-in" className="space-y-3">
       <SubsectionHeader
         headingId="pinned-stand-in"
-        title="Pinned items"
+        title="Kept in front of the agent"
         note="0"
         description="A stand-in for the tab another session builds: what this chat keeps in front of the agent."
       />

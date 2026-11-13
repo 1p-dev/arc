@@ -18,7 +18,8 @@ export const FRAME_DESKTOP =
   "flex h-[min(44rem,calc(100dvh-6rem))] max-h-none w-[min(56rem,calc(100vw-4rem))] max-w-none flex-row gap-0 overflow-hidden rounded-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-[20px]";
 
 /**
- * The sheet on a phone. The primitive centres a dialog and zooms it in from the middle; a sheet stands at the
+ * The sheet on a phone. It is the dialog with other classes, not the `Sheet` primitive: one content element for both
+ * layouts, so a window that crosses the breakpoint keeps the open tab mounted. The primitive centres a dialog and zooms it in from the middle; a sheet stands at the
  * bottom and slides up, so its entrance and exit move on the vertical axis only and do not scale. The primitive's
  * slides and zoom set the same animation variables, and tailwind-merge keeps both sets (it does not know the
  * animation plugin's classes), so the stylesheet's order would decide, and it put the primitive's arbitrary
@@ -40,11 +41,17 @@ export const PHONE_HEADER = "shrink-0 bg-background pt-4";
 
 /** The phone's strip of tabs: the house's underline strip (nested tabs), its ring inside each tab, which it clips. */
 export const PHONE_STRIP = "mt-3 px-4";
+/** A strip tab is 44px tall, the phone's touch target (12px above and below its 20px line). */
 export const PHONE_STRIP_TAB =
-  "pt-1 focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0";
+  "pt-3 focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0";
 
 /** The open tab's body, which scrolls; its keyboard ring (the panel is a tab stop) is drawn inside it. */
 const BODY_BASE =
   "mt-0 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain focus-visible:outline focus-visible:outline-offset-[-2px] focus-visible:ring-0 focus-visible:ring-offset-0";
-export const BODY_DESKTOP = `${BODY_BASE} px-8 pb-8 pt-4`;
+/**
+ * On a desktop the body scrolls under the pane's title, so its top 1rem fades (ui-surfaces: a scroll-edge fade where
+ * content scrolls under a header, in place of a hard line). The fade lies over the body's own 1rem of top padding,
+ * so nothing is faded until the body scrolls.
+ */
+export const BODY_DESKTOP = `${BODY_BASE} px-8 pb-8 pt-4 [mask-image:linear-gradient(to_bottom,transparent,#000_1rem)]`;
 export const BODY_PHONE = `${BODY_BASE} px-4 pt-5 pb-[calc(2rem+env(safe-area-inset-bottom))]`;

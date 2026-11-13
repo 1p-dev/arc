@@ -134,8 +134,18 @@ test.describe("on a desktop", () => {
     near(close.height, 32, "close height");
     near(title.y + title.height / 2, close.y + close.height / 2, "title and close centres");
 
+    // The keyboard's ring on a rail tab is the site's own, drawn inside the row as the sidebar's rows draw it.
+    await dialog.getByRole("button", { name: "Close" }).focus();
+    await page.keyboard.press("Shift+Tab");
+    const open = dialog.getByRole("tab", { name: "Compaction" });
+    await expect(open).toBeFocused();
+    const ring = await open.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { style: style.outlineStyle, width: style.outlineWidth, offset: style.outlineOffset };
+    });
+    expect(ring).toEqual({ style: "solid", width: "2px", offset: "-2px" });
+
     // The rail moves with the arrow keys, and the pane follows.
-    await dialog.getByRole("tab", { name: "Compaction" }).focus();
     await page.keyboard.press("ArrowDown");
     await expect(dialog.getByRole("tab", { name: "Pinned items" })).toBeFocused();
     await expect(dialog.locator("[data-chat-settings-pane-title]")).toHaveText("Pinned items");
@@ -259,6 +269,13 @@ test.describe("on a phone", () => {
     expect(strip.y).toBeGreaterThanOrEqual(title.y + title.height);
     const tabs = await boxes(dialog.getByRole("tab"));
     sameValue(tabs.map((tab) => tab.y), "tabs on one line");
+    for (const tab of tabs) expect(tab.height, "a strip tab is a 44px touch target").toBeGreaterThanOrEqual(44);
+    // The sheet's title is a page heading, above the 16px sections under it.
+    const sizes = await dialog.evaluate((element) => ({
+      title: parseFloat(getComputedStyle(element.querySelector("h2")!).fontSize),
+      section: parseFloat(getComputedStyle(element.querySelector("h3")!).fontSize),
+    }));
+    expect(sizes.title).toBeGreaterThan(sizes.section);
 
     // Every row's controls stay inside the sheet: nothing runs off its right edge.
     for (const control of await boxes(dialog.locator("[data-setting-control]"))) {

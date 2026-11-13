@@ -32,7 +32,7 @@ export function PastCompactionRow({ row, now }: { row: CompactionReportRow; now:
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((current) => !current)}
         className={cn(
-          "flex w-full min-w-0 items-start gap-3 px-4 py-3 text-left transition-colors focus-visible:outline-offset-[-2px]",
+          "flex w-full min-w-0 items-start gap-3 px-5 py-3 text-left transition-colors focus-visible:outline-offset-[-2px]",
           // The first and last rows follow the surface's corners, so their fill never squares them off.
           "[li:first-child>&]:rounded-t-xl [li:last-child>&:last-child]:rounded-b-xl",
           // The house's row hover. Not its focus fill: a row pressed open keeps focus, and would stay filled as if
@@ -67,7 +67,7 @@ export function PastCompactionRow({ row, now }: { row: CompactionReportRow; now:
         </span>
       </button>
       {open && (
-        <div id={panelId} className="px-4 pb-4 pl-11">
+        <div id={panelId} className="pb-4 pl-12 pr-5">
           <CompactionReportBody
             completion={row.sizes ? { reduction: row.sizes } : undefined}
             loading={false}

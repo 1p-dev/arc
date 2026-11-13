@@ -30,7 +30,8 @@ export type ChatSettingsTab = {
   /**
    * What the tab shows. A lazy component (`lazyWithRetry`, never plain `React.lazy`) keeps its code out of the chat
    * page until the tab opens; the frame waits for it. The frame draws the title over it (the label), so the tab starts
-   * with its own content.
+   * with its own content and does not repeat the label as its first heading; its sections are `h3`s
+   * (`SubsectionHeader`), under the dialog's title.
    */
   component: ComponentType<ChatSettingsTabProps>;
   /** Whether the tab has anything to show for this chat; a tab that does not apply is left out of the strip. */
