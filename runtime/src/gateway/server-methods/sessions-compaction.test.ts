@@ -249,7 +249,7 @@ describe("sessions.compaction.get", () => {
       observer: { turnQueued: () => {}, turnEnded: () => {} },
       arm: () => ({ arm: false, reason: "off" }),
       cancel: () => {},
-      rearmAll: async () => ({ scanned: 0, armed: 0 }),
+      rearmAll: async () => ({ scanned: 0, armed: 0, due: 0, cold: 0 }),
       checks: (key) => (key === SESSION_KEY ? checks : {}),
       settled: async () => {},
       stop: () => {},
