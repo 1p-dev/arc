@@ -192,9 +192,9 @@ import { sanitizeForLog } from "../terminal/ansi.js";
 import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
 import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
 import { isTelephonyRoutingScope } from "../voice/telephony/routing-scope.js";
+import { createAcpTurnTranscript } from "./acp-turn-transcript.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
 import { persistFailedUserTurn } from "./agent/failed-turn-persistence.js";
-import { createAcpTurnTranscript } from "./acp-turn-transcript.js";
 import { resolveAgentRunContext } from "./agent/run-context.js";
 import {
   captureSessionSelectionSnapshot,

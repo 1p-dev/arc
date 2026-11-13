@@ -51,7 +51,11 @@ const MAX_TOOL_TITLE_CHARS = 200;
 
 /** The transcript's name for a harness tool of `kind`: an identifier, as transcript tool names are. */
 export function harnessToolName(kind: string | undefined): string {
-  const part = (kind ?? "").trim().toLowerCase().replace(TOOL_NAME_PART_RE, "_").replace(/^_+|_+$/g, "");
+  const part = (kind ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(TOOL_NAME_PART_RE, "_")
+    .replace(/^_+|_+$/g, "");
   return part ? `harness_${part.slice(0, 40)}` : "harness_tool";
 }
 

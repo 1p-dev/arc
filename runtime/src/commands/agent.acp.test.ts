@@ -309,15 +309,31 @@ describe("agentCommand ACP runtime routing", () => {
           order.push("turn-start");
           await params.onEvent?.({ type: "text_delta", text: "Checking the build.", stream: "thought" });
           await params.onEvent?.({ type: "text_delta", text: "I'll run it.", stream: "output" });
-          await params.onEvent?.({ type: "tool_call", text: "Run tests", title: "Run tests", toolCallId: "t1", status: "pending", kind: "execute" });
+          await params.onEvent?.({
+            type: "tool_call",
+            text: "Run tests",
+            title: "Run tests",
+            toolCallId: "t1",
+            status: "pending",
+            kind: "execute",
+          });
           order.push("after-call");
-          await params.onEvent?.({ type: "tool_call", text: "Run tests (completed)", title: "Run tests", toolCallId: "t1", status: "completed" });
+          await params.onEvent?.({
+            type: "tool_call",
+            text: "Run tests (completed)",
+            title: "Run tests",
+            toolCallId: "t1",
+            status: "completed",
+          });
           await params.onEvent?.({ type: "text_delta", text: "All green.", stream: "output" });
           await params.onEvent?.({ type: "done", stopReason: "end_turn" });
         }),
       });
       try {
-        await agentCommand({ message: "run the tests", sessionKey: "agent:codex:acp:test", runId: "acp-steps-run" }, runtime);
+        await agentCommand(
+          { message: "run the tests", sessionKey: "agent:codex:acp:test", runId: "acp-steps-run" },
+          runtime,
+        );
       } finally {
         stopTranscript();
       }
@@ -325,7 +341,11 @@ describe("agentCommand ACP runtime routing", () => {
       // The user message is written before the harness starts, the call as it is made.
       expect(order.slice(0, 4)).toEqual(["user", "turn-start", "assistant", "after-call"]);
       const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
-      const messages = readSessionMessages("acp-session-1", storePath, persistedStore["agent:codex:acp:test"]?.sessionFile);
+      const messages = readSessionMessages(
+        "acp-session-1",
+        storePath,
+        persistedStore["agent:codex:acp:test"]?.sessionFile,
+      );
       expect(messages).toMatchObject([
         { role: "user", content: "run the tests", idempotencyKey: "acp-steps-run" },
         {

@@ -53,10 +53,19 @@ describe("an ACP harness turn in its transcript", () => {
     feed(tool("t1", "in_progress"));
     expect(written).toHaveLength(1);
     feed(tool("t1", "completed"));
-    expect(written[1]).toMatchObject({ role: "toolResult", toolCallId: "t1", toolName: "harness_read", isError: false });
+    expect(written[1]).toMatchObject({
+      role: "toolResult",
+      toolCallId: "t1",
+      toolName: "harness_read",
+      isError: false,
+    });
     feed(text("Fixed."), { type: "done", stopReason: "end_turn" });
     turn.finish();
-    expect(written[2]).toMatchObject({ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Fixed." }] });
+    expect(written[2]).toMatchObject({
+      role: "assistant",
+      stopReason: "stop",
+      content: [{ type: "text", text: "Fixed." }],
+    });
     expect(turn.finalText()).toBe("I'll read it.\n\nFixed.");
   });
 
