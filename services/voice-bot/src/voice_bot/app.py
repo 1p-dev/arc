@@ -31,6 +31,7 @@ from voice_bot.failures import (
     validate_voice_session_configuration,
 )
 from voice_bot.models import SessionDescriptor
+from voice_bot.pipecat_logging import configure_pipecat_logging
 from voice_bot.tunnel.endpoint import tunnel_endpoint
 from voice_bot.tunnel.registry import get_registry
 from voice_bot.version import get_version
@@ -60,43 +61,14 @@ for _noisy in ("aiortc", "aioice", "websockets", "openai", "httpcore"):
 logging.getLogger("httpx").setLevel(logging.INFO)
 logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
-# Pipecat uses loguru instead of stdlib logging. Route loguru output into
-# our log file so TTS/STT errors are captured alongside everything else.
-try:
-    from loguru import logger as _loguru
-
-    _loguru.remove()  # Remove loguru's default stderr sink.
-
-    # Throttle repetitive warnings (e.g. "No audio frame received") so they
-    # log the first occurrence, then once every 30 seconds instead of every 2s.
-    _throttled_messages: dict[str, float] = {}
-    _THROTTLE_INTERVAL = 30.0  # seconds between repeated identical warnings
-
-    def _throttle_filter(record) -> bool:
-        import time as _time
-
-        if record["level"].name != "WARNING":
-            return True
-        msg = record["message"]
-        now = _time.monotonic()
-        last = _throttled_messages.get(msg)
-        if last is not None and now - last < _THROTTLE_INTERVAL:
-            return False
-        _throttled_messages[msg] = now
-        return True
-
-    _log_format = "{time:YYYY-MM-DD HH:mm:ss,SSS} {level} pipecat.{name} {message}"
-    _loguru.add(sys.stderr, format=_log_format, level="DEBUG", filter=_throttle_filter)
-    if _file_handler:
-        _loguru.add(
-            _file_handler.baseFilename,
-            format=_log_format,
-            level="DEBUG",
-            rotation=None,
-            filter=_throttle_filter,
-        )
-except ImportError:
-    pass
+# Pipecat logs through loguru, not stdlib logging. Its output goes to stderr
+# and our log file too, so TTS/STT errors are captured alongside everything
+# else, but at INFO or above and with any call content withheld
+# (voice_bot/pipecat_logging.py).
+configure_pipecat_logging(
+    config.runtime.log_level,
+    [sys.stderr, _file_handler.baseFilename] if _file_handler else [sys.stderr],
+)
 
 logger = logging.getLogger(__name__)
 
