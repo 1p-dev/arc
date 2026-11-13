@@ -29,6 +29,10 @@ function cronAgentTurnPayloadSchema(params: { message: TSchema; clearable?: bool
       channel: Type.Optional(Type.String()),
       to: Type.Optional(Type.String()),
       bestEffortDeliver: Type.Optional(Type.Boolean()),
+      // On a create only: the origin of the turn that set the job, which its
+      // runs carry; only the runtime's own connection may state it
+      // (`server-methods/cron.ts`). An update never changes it.
+      ...(params.clearable ? {} : { origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })) }),
     },
     { additionalProperties: false },
   );

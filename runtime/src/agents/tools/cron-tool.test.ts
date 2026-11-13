@@ -146,6 +146,15 @@ describe("cron tool", () => {
     expect((readGatewayCall(0).params as { payload?: object }).payload).not.toHaveProperty("origin");
   });
 
+  it("stamps an isolated job the operator's turn sets with that turn's origin, so its runs act as it", async () => {
+    const tool = createCronTool({
+      agentSessionKey: "agent:main:main",
+      operatorDeviceTurn: { sessionKey: "agent:main:main", origin: { origin: "operator", passedOn: false } },
+    });
+    await tool.execute("call-isolated", { action: "add", job: buildReminderAgentTurnJob() });
+    expect((readGatewayCall(0).params as { payload?: { origin?: string } }).payload?.origin).toBe("operator");
+  });
+
   it("marks cron as owner-only", async () => {
     const tool = createCronTool();
     expect(tool.ownerOnly).toBe(true);

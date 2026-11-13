@@ -241,7 +241,7 @@ export async function runCronIsolatedAgentTurn(params: {
   agentId?: string;
   lane?: string;
   deliveryContract?: IsolatedDeliveryContract;
-  /** Where the run's message came from: a webhook's run says so; a scheduled job's is `cron`. */
+  /** Where the run's message came from: a webhook's run says so; a scheduled job's is its creator's, else `cron`. */
   messageOrigin?: Extract<MessageOrigin, "hook" | "cron">;
 }): Promise<RunCronAgentTurnResult> {
   const abortSignal = params.abortSignal ?? params.signal;
@@ -736,7 +736,9 @@ export async function runCronIsolatedAgentTurn(params: {
             sessionKey: agentSessionKey,
             agentId,
             trigger: "cron",
-            messageOrigin: params.messageOrigin ?? "cron",
+            // A webhook's run is the hook's; a scheduled job's acts as the turn that
+            // set it, and as a scheduled job's own (outside) when that is unknown.
+            messageOrigin: params.messageOrigin ?? params.job.payload.origin ?? "cron",
             // Cron runs execute inside the runtime process and need the same
             // explicit subagent late-binding as other runtime-owned runners.
             allowGatewaySubagentBinding: true,

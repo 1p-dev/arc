@@ -316,11 +316,11 @@ export const cronHandlers: GatewayRequestHandlers = {
     }
     // The origin a callback's turn carries is stated by the runtime's own
     // tools, from the turn that set it; no other connection may state one.
-    if (
-      (jobCreate.payload.kind === "sessionInput" || jobCreate.payload.kind === "systemEvent") &&
-      jobCreate.payload.origin !== undefined &&
-      !clientMayVouchForCronCreatedBy(client)
-    ) {
+    // A job the operator makes in the dashboard's own scheduler is the
+    // operator's: its runs act as the operator's turn.
+    if (jobCreate.payload.origin === undefined && isChatUiClient(client?.connect?.client)) {
+      jobCreate.payload = { ...jobCreate.payload, origin: "operator" };
+    } else if (jobCreate.payload.origin !== undefined && !clientMayVouchForCronCreatedBy(client)) {
       respond(
         false,
         undefined,

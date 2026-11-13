@@ -25,11 +25,15 @@ export type InsideTurnRefusal = "reach" | "outside";
  * sentence, which each tool ends with what it cannot do.
  */
 export const OUTSIDE_TURN_WHO =
-  "This turn came from outside this installation (a channel contact, another instance, a hook, a scheduled run or an app on the API, or work one of them passed on)";
+  "This turn came from outside this installation (a channel contact, another instance, a hook or an app on the API, a scheduled job one of them set or whose creator is unknown, or work one of them passed on)";
 
-/** Who may, as a refusal for `outside` ends: a timer and a teammate's message act as the turn that sent them. */
+/**
+ * Who may, as a refusal for `outside` ends: a timer, a scheduled job and a
+ * teammate's message act as whoever set or sent them, and a job made in the
+ * dashboard's scheduler is the operator's.
+ */
 export const INSIDE_TURN_WHO =
-  "The operator's own turns can, and a timer or a teammate's message that one of them sent acts as that turn.";
+  "The operator's own turns can, and a timer, a scheduled job or a teammate's message that one of them set or sent acts as that turn, as does a job made in the scheduler.";
 
 export type InsideTurnCaller = {
   sessionKey: string;

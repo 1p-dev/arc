@@ -786,7 +786,9 @@ export function applyJobPatch(
 
 function mergeCronPayload(existing: CronPayload, patch: CronPayloadPatch): CronPayload {
   if (patch.kind !== existing.kind) {
-    return buildPayloadFromPatch(patch);
+    // A job that changes kind keeps the origin of the turn that set it.
+    const built = buildPayloadFromPatch(patch);
+    return existing.origin ? { ...built, origin: existing.origin } : built;
   }
 
   if (patch.kind === "systemEvent") {

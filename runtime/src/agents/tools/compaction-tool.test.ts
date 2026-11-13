@@ -157,7 +157,7 @@ type Turn = {
   sandboxed?: boolean;
   provenance?: InputProvenance;
   /** The stamp a run with no provenance carries (a scheduled run's, a webhook's). */
-  messageOrigin?: "cron" | "hook";
+  messageOrigin?: "cron" | "hook" | "operator";
 };
 
 /** The operator typing in the chat, unless a case says otherwise. */
@@ -327,15 +327,25 @@ describe("whom it may not act on", () => {
 });
 
 describe("which turns may use it", () => {
-  it("says a scheduled run or a hook is outside, and that what the operator's turns set acts as them", async () => {
+  it("says a hook, and a scheduled job set by one or by nobody known, is outside, and what the operator set acts as them", async () => {
+    // A scheduled job's run carries its creator's origin; `cron` is one whose creator is unknown.
     for (const messageOrigin of ["cron", "hook"] as const) {
       const result = await call(MAIN, { action: "read" }, { senderIsOwner: true, messageOrigin });
 
       expect(result).toMatchObject({ status: "forbidden" });
-      expect(result.error).toContain("a hook, a scheduled run or an app on the API");
-      expect(result.error).toContain("a timer or a teammate's message that one of them sent acts as that turn");
-      expect(result.error).not.toContain("a timer or a teammate can");
+      expect(result.error).toContain(
+        "a hook or an app on the API, a scheduled job one of them set or whose creator is unknown",
+      );
+      expect(result.error).toContain(
+        "a timer, a scheduled job or a teammate's message that one of them set or sent acts as that turn",
+      );
+      expect(result.error).not.toContain("a scheduled run");
     }
+  });
+
+  it("lets a scheduled job the operator's turn set act as that turn", async () => {
+    const result = await call(MAIN, { action: "read" }, { senderIsOwner: true, messageOrigin: "operator" });
+    expect(result).not.toMatchObject({ status: "forbidden" });
   });
 
   // Kept as pins keeps them: these turns are not the installation's own, and the settings decide what a session costs.

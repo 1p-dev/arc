@@ -589,11 +589,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           // A callback's turn carries the origin of the turn setting it, as a
           // timer's does (`agents/turn-origin.ts`); an origin the job names is
           // replaced by that one, or dropped when the turn has none.
-          if (
-            isRecord(job) &&
-            isRecord(job.payload) &&
-            (job.payload.kind === "sessionInput" || job.payload.kind === "systemEvent")
-          ) {
+          if (isRecord(job) && isRecord(job.payload)) {
             const { origin: _named, ...payload } = job.payload;
             const settingOrigin = (
               opts?.operatorDeviceTurn?.origin ?? readRunTurnOrigin(opts?.operatorDeviceTurn?.runId ?? undefined)

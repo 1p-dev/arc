@@ -219,6 +219,12 @@ type CronAgentTurnPayloadFields = {
 
 type CronAgentTurnPayload = {
   kind: "agentTurn";
+  /**
+   * The origin of the turn that set the job (`sessions/message-origin.ts`),
+   * stamped by the runtime and never changed by an update. Each run acts as
+   * that turn; a job with none runs as a scheduled job's own, outside.
+   */
+  origin?: MessageOrigin;
 } & CronAgentTurnPayloadFields;
 
 type CronAgentTurnPayloadPatch = {

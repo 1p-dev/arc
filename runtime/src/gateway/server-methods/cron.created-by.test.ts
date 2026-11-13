@@ -294,10 +294,28 @@ describe("cron.add and the origin a callback carries", () => {
     }
   });
 
-  it("accepts a callback with no origin from any connection", async () => {
-    const respond = await callAdd(callbackParams(), chatUiClient());
+  it("makes a job the dashboard's scheduler creates the operator's, and leaves one from another connection with none", async () => {
+    // The operator's scheduler, an isolated job and a callback alike: its runs act as the operator's turn.
+    for (const params of [addParams(), callbackParams()]) {
+      addMock.mockClear();
+      const respond = await callAdd(params, chatUiClient());
+      expect(respond.mock.calls[0]?.[0]).toBe(true);
+      expect((storedCreate().payload as { origin?: string }).origin).toBe("operator");
+    }
 
+    addMock.mockClear();
+    const respond = await callAdd(callbackParams(), backendClient());
     expect(respond.mock.calls[0]?.[0]).toBe(true);
     expect(storedCreate().payload).not.toHaveProperty("origin");
+  });
+
+  it("refuses an origin on an isolated job from a connection that is not the runtime's", async () => {
+    addMock.mockClear();
+    const respond = await callAdd(
+      addParams({ payload: { kind: "agentTurn", message: "summarise the week", origin: "operator" } }),
+      backendClient(),
+    );
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(addMock).not.toHaveBeenCalled();
   });
 });
