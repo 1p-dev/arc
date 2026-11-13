@@ -84,7 +84,22 @@ const STEPS_DESCRIPTION =
 const EXPECT_DESCRIPTION =
   'What the page should show once this act has worked ("the cart shows 2 items", "a message says you are logged in"). Another model looks at the page after the act and the result says yes, no or not sure, so no snapshot is needed to confirm it. Say what should be there, not what should be gone. With steps, it is checked after the last one.';
 
+const GOAL_DESCRIPTION =
+  'A short task a decision model does on the page with no chat model in the loop ("log in", "reach the delivery step"); give doneWhen too. Per call: at most 16 actions, one site unless sites names more, and it never presses pay, order, send, delete or publish. It stops before such a press and hands back with the page\'s snapshot, as it also does when unsure, when it needs something it was not given, or when a password or card field holds a value it did not type. Every step is reported. Needs a decision model; otherwise use steps.';
+
+const DONE_WHEN_DESCRIPTION =
+  'With goal: what the page shows when the goal is done ("the address step of checkout is open"). Say what should be there, not what should be gone.';
+
+const INPUTS_DESCRIPTION =
+  'With goal: what it may type, by key: { "email": { "text": "ada@example.com", "describe": "the account email" } }. The decision model sees the keys, never the text.';
+
+const SITES_DESCRIPTION = 'With goal: further sites it may work on beside the one the page is on ("login.shop.example").';
+
 const BrowserActSchema = Type.Object({
+  goal: Type.Optional(Type.String({ description: GOAL_DESCRIPTION })),
+  doneWhen: Type.Optional(Type.String({ description: DONE_WHEN_DESCRIPTION })),
+  inputs: Type.Optional(Type.Object({}, { additionalProperties: true, description: INPUTS_DESCRIPTION })),
+  sites: Type.Optional(Type.Array(Type.String(), { maxItems: 5, description: SITES_DESCRIPTION })),
   // Optional only for steps, which carry a kind per step; every other act names it.
   kind: Type.Optional(stringEnum(BROWSER_ACT_KINDS)),
   find: Type.Optional(Type.String({ description: FIND_DESCRIPTION })),
@@ -197,6 +212,10 @@ export const BrowserToolSchema = Type.Object({
   find: Type.Optional(Type.String({ description: FIND_DESCRIPTION })),
   steps: Type.Optional(Type.Array(BrowserLocateStepSchema, { maxItems: 8, description: STEPS_DESCRIPTION })),
   expect: Type.Optional(Type.String({ description: EXPECT_DESCRIPTION })),
+  goal: Type.Optional(Type.String({ description: GOAL_DESCRIPTION })),
+  doneWhen: Type.Optional(Type.String({ description: DONE_WHEN_DESCRIPTION })),
+  inputs: Type.Optional(Type.Object({}, { additionalProperties: true, description: INPUTS_DESCRIPTION })),
+  sites: Type.Optional(Type.Array(Type.String(), { maxItems: 5, description: SITES_DESCRIPTION })),
   doubleClick: Type.Optional(Type.Boolean()),
   button: Type.Optional(Type.String()),
   modifiers: Type.Optional(Type.Array(Type.String())),

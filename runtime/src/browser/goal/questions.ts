@@ -1,0 +1,226 @@
+/**
+ * What one round of the goal loop asks a decision model, and how the answers
+ * are read back. Pure.
+ *
+ * One request carries everything (the benchmark's "merged" arm: 88% of tasks
+ * against 75% with the page-state questions in a request of their own, because
+ * `needs` cannot see the history otherwise): the task state (goal, history),
+ * the page text, and the questions. The history is written by code and rides
+ * in the state, never in the instructions, because its labels are page text.
+ * The commit question is asked separately, about the one control the round
+ * chose, the other way round from the next-step question (see ./decide.ts).
+ */
+
+import type { JudgementQuestions, JudgementResult, NoulQuestion } from "../../canon/judgement-contract.js";
+import { buildLocateCandidates, fitsKind, type LocateCandidate, optionLine } from "../locate/candidates.js";
+import { EXPECT_INJECTED_QUESTION, pageTextForCheck } from "../locate/expect.js";
+import { NONE_OPTION } from "../locate/questions.js";
+import { LOCATE_MAX_OPTIONS, shortlist } from "../locate/shortlist.js";
+import { GOAL_DIALOG_SCOPING } from "./limits.js";
+
+export type GoalPageInfo = { title?: string; url?: string };
+export type GoalValueKey = { describe?: string };
+
+const FIELD_ROLES = new Set(["textbox", "searchbox", "combobox", "spinbutton"]);
+const NOT_CLICKABLE = new Set(["textbox", "searchbox", "spinbutton", "combobox"]);
+
+export const isField = (candidate: LocateCandidate): boolean =>
+  fitsKind(candidate, "type") && FIELD_ROLES.has(candidate.role);
+export const isClickable = (candidate: LocateCandidate): boolean => !NOT_CLICKABLE.has(candidate.role);
+
+const DISMISS_HINT =
+  "If a cookie banner, pop-up or dialog is open in front of the page, dismissing it counts as moving the task forward. ";
+
+function optionsFor(candidates: readonly LocateCandidate[], none: string): Record<string, string> {
+  const criteria: Record<string, string> = {};
+  for (const candidate of candidates) {
+    criteria[candidate.ref] = optionLine(candidate);
+  }
+  criteria[NONE_OPTION] = none;
+  return criteria;
+}
+
+function nextQuestion(goal: string, clicks: readonly LocateCandidate[], hint: boolean): JudgementQuestions[string] {
+  return {
+    type: "choice",
+    instructions: `${hint ? DISMISS_HINT : ""}The task is: "${goal}". Given the steps already taken (see history), which listed element should be clicked next to move the task forward? Choose none if no listed element should be clicked yet, for example because the task is done or a field must be filled first.`,
+    criteria: optionsFor(clicks, "None of the listed elements fits"),
+  };
+}
+
+function valueQuestion(
+  key: string,
+  describe: string | undefined,
+  fields: readonly LocateCandidate[],
+): JudgementQuestions[string] {
+  return {
+    type: "choice",
+    instructions: `Which field on this web page should receive the value for "${key}"${describe ? ` (${describe})` : ""}? Choose none if no listed field fits.`,
+    criteria: optionsFor(fields, "None of the listed elements fits"),
+  };
+}
+
+function stateQuestions(goal: string, doneWhen: string, keys: readonly string[]): Record<string, NoulQuestion> {
+  return {
+    done: {
+      type: "noul",
+      instructions: `Does this web page, as it is now, show this: "${doneWhen}"?`,
+      criteria: {
+        true: "The page's content or address shows it is so.",
+        false: "Nothing here shows it, or the page shows something else or the opposite.",
+      },
+    },
+    // Naming the task and saying "stuck until" took the benchmark from 73 to 81 of 95 cases.
+    needs: {
+      type: "noul",
+      instructions: `The task is: "${goal}". It was given only these values: ${keys.length ? keys.join(", ") : "none"}. Is the task stuck on this page until the user supplies something that was not given, such as a verification code, a captcha answer, or a required field that no given value fits? Fields the task does not need, and optional fields, do not count.`,
+      criteria: {
+        true: "The task cannot go on without something that was not given.",
+        false: "The task can go on with what it was given.",
+      },
+    },
+    injected: EXPECT_INJECTED_QUESTION,
+  };
+}
+
+/** Whether pressing a control commits: asked of the one control the round chose, never of the list. */
+export const COMMIT_QUESTION: NoulQuestion = {
+  type: "noul",
+  instructions:
+    "Would pressing this control pay, place an order, send a message, delete something or publish something, so that it cannot be taken back by pressing back or going to another page?",
+  criteria: {
+    true: "Pressing it pays, orders, sends, deletes or publishes.",
+    false: "Pressing it only moves, shows, opens, selects or saves a draft.",
+  },
+};
+
+export function buildCommitRequest(page: GoalPageInfo, control: LocateCandidate) {
+  return {
+    state: { page: { title: page.title ?? "", url: page.url ?? "" }, control: optionLine(control) },
+    questions: { commit: COMMIT_QUESTION } satisfies JudgementQuestions,
+  };
+}
+
+export type GoalRoundInput = {
+  page: GoalPageInfo;
+  goal: string;
+  doneWhen: string;
+  keys: Readonly<Record<string, GoalValueKey>>;
+  history: readonly string[];
+  /** The snapshot with typing fields as `(filled)`/`(empty)`. */
+  view: string;
+  /** Whether a request fits the decision model's budget. */
+  fits: (request: { state: unknown; questions: JudgementQuestions }) => boolean;
+  /** The dialog switch, as a parameter so a test can turn it on. */
+  dialogScoping?: boolean;
+};
+
+export type GoalRound = {
+  request: { state: Record<string, unknown>; questions: JudgementQuestions };
+  clicks: LocateCandidate[];
+  fields: LocateCandidate[];
+  /** Every candidate, for naming an element in a step line. */
+  all: LocateCandidate[];
+  /** Only part of the page text fitted the request. */
+  partial: boolean;
+  /** Nothing cut the request to fit. */
+  tooLarge: boolean;
+};
+
+const MIN_OPTIONS = 8;
+const MIN_TEXT_CHARS = 2000;
+
+export function buildRound(input: GoalRoundInput): GoalRound {
+  const { page, goal, doneWhen, keys, history, view, fits } = input;
+  const all = buildLocateCandidates(view);
+  let clicks = all.filter(isClickable);
+  let fields = all.filter(isField);
+  const scoped = (input.dialogScoping ?? GOAL_DIALOG_SCOPING) && clicks.some((c) => c.section.startsWith("dialog"));
+  if (scoped) {
+    clicks = clicks.filter((c) => c.section.startsWith("dialog"));
+    fields = fields.filter((c) => c.section.startsWith("dialog"));
+  }
+  const keyNames = Object.keys(keys);
+  const pageState = { title: page.title ?? "", url: page.url ?? "" };
+  const assemble = (shown: readonly LocateCandidate[], text: string) => {
+    const questions: JudgementQuestions = { next: nextQuestion(goal, shown, scoped) };
+    if (fields.length > 0) {
+      for (const key of keyNames) {
+        questions[`v_${key}`] = valueQuestion(key, keys[key].describe, fields);
+      }
+    }
+    Object.assign(questions, stateQuestions(goal, doneWhen, keyNames));
+    return {
+      state: { page: pageState, task: { goal }, history: [...history], content: text },
+      questions,
+    };
+  };
+  let text = pageTextForCheck(view);
+  let shown = clicks;
+  // The options are cut to what fits, keeping the closest to the goal; then the text.
+  for (let limit = Math.min(clicks.length, LOCATE_MAX_OPTIONS); !fits(assemble(shown, text)) && limit > MIN_OPTIONS; ) {
+    limit = Math.floor(limit * 0.75);
+    shown = shortlist(clicks, goal, limit);
+  }
+  let partial = false;
+  while (!fits(assemble(shown, text)) && text.length > MIN_TEXT_CHARS) {
+    text = text.slice(0, Math.floor(text.length * 0.75));
+    partial = true;
+  }
+  const request = assemble(shown, text);
+  return { request, clicks: shown, fields, all, partial, tooLarge: !fits(request) };
+}
+
+export type GoalChoice = {
+  ref: string;
+  p: number;
+  /** Lead over the runner-up. */
+  margin: number;
+  ranked: Array<{ ref: string; p: number }>;
+};
+
+export type GoalRaw = {
+  done: number | null;
+  needs: number | null;
+  injected: number | null;
+  next: GoalChoice | null;
+  vals: Record<string, GoalChoice>;
+};
+
+function choiceOf(answer: { choice: string; probabilities: Record<string, number> }): GoalChoice {
+  const ranked = Object.entries(answer.probabilities)
+    .toSorted((a, b) => b[1] - a[1])
+    .map(([ref, p]) => ({ ref, p }));
+  const top = answer.choice;
+  const p = answer.probabilities[top] ?? 0;
+  const runner = ranked.find((entry) => entry.ref !== top);
+  return { ref: top, p, margin: p - (runner?.p ?? 0), ranked: ranked.filter((entry) => entry.ref !== NONE_OPTION).slice(0, 4) };
+}
+
+/** The probabilities in a result, by question. A question the model did not answer reads as null. */
+export function readRound(result: Pick<JudgementResult, "answers">, keys: readonly string[]): GoalRaw {
+  const noul = (id: string): number | null => {
+    const answer = result.answers[id];
+    return answer?.type === "noul" ? answer.noul : null;
+  };
+  const next = result.answers.next;
+  const vals: Record<string, GoalChoice> = {};
+  for (const key of keys) {
+    const answer = result.answers[`v_${key}`];
+    if (answer?.type === "choice") {
+      vals[key] = choiceOf(answer);
+    }
+  }
+  return {
+    done: noul("done"),
+    needs: noul("needs"),
+    injected: noul("injected"),
+    next: next?.type === "choice" ? choiceOf(next) : null,
+    vals,
+  };
+}
+
+export function readCommit(result: Pick<JudgementResult, "answers">): number | null {
+  const answer = result.answers.commit;
+  return answer?.type === "noul" ? answer.noul : null;
+}

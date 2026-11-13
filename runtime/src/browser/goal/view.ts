@@ -1,0 +1,78 @@
+/**
+ * What the loop makes of a snapshot before a model reads it, and the small
+ * facts it keeps about a page. Pure.
+ */
+
+import { parseSnapshotValueLine } from "../secret-fields.js";
+
+const TYPING_ROLES = new Set(["textbox", "searchbox", "spinbutton"]);
+const BARE_FIELD = /^(\s*- )('?)([a-z]+)\b.*?\[ref=[^\]]+\](?:\s*\[[^\]]+\])*'?$/;
+
+/**
+ * Each typing field's value replaced by `(filled)` or `(empty)`, so a typed
+ * password never goes to the decision model (Frank's ruling, 2026-11-13). The
+ * edit is on the line's role, never a text match for a value the agent gave.
+ * A masked value from the extension counts as filled.
+ */
+export function structuralValues(snapshot: string): string {
+  return snapshot
+    .split("\n")
+    .map((line, index) => {
+      const parsed = parseSnapshotValueLine(line, index);
+      if (!parsed) {
+        // An empty field prints no colon at all: `- textbox "Email" [ref=e3]`.
+        const bare = BARE_FIELD.exec(line);
+        return bare && TYPING_ROLES.has(bare[3]) ? `${line}: (empty)` : line;
+      }
+      if (!TYPING_ROLES.has(parsed.role)) {
+        return line;
+      }
+      return `${parsed.indent}- ${parsed.key}: ${parsed.value !== null && parsed.value.trim() !== "" ? "(filled)" : "(empty)"}`;
+    })
+    .join("\n");
+}
+
+const hash = (text: string): number => {
+  let h = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    h = (h * 31 + text.charCodeAt(i)) | 0;
+  }
+  return h;
+};
+
+/** The address and a hash of the page's structure with values as `(filled)`/`(empty)`: whether a click moved the page. */
+export function fingerprint(url: string, snapshot: string): string {
+  return `${url}#${hash(structuralValues(snapshot))}`;
+}
+
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/** Whether a page's address is a web page the loop may work on. */
+export function isWebAddress(url: string): boolean {
+  return /^https?:\/\//i.test(url);
+}
+
+/**
+ * Hosts a call may work on: the page it starts on, and the sites it names
+ * (a named site includes its subdomains).
+ */
+export function hostAllowed(host: string, startHost: string, sites: readonly string[]): boolean {
+  if (host === "") {
+    return false;
+  }
+  if (host === startHost) {
+    return true;
+  }
+  return sites.some((site) => host === site || host.endsWith(`.${site}`));
+}
+
+/** `button "Continue"`, the way a step line names an element, without a value marker. */
+export function labelOf(candidate: { role: string; label: string }): string {
+  return `${candidate.role} "${candidate.label.replace(/\s*\((?:filled|empty)\)$/, "")}"`;
+}

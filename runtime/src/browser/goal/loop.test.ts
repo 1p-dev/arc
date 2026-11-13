@@ -1,0 +1,563 @@
+/**
+ * The goal loop's rules, over a scripted decision model and a small fake site:
+ * what it does with a login, why it stops before a payment, which caps it
+ * keeps, what it does when the browser drops the connection, and that no typed
+ * value ever reaches the model or the report.
+ */
+import type { JudgementResult } from "../../canon/judgement-contract.js";
+import { describe, expect, it, vi } from "vitest";
+import { GOAL_CAPS } from "./limits.js";
+import { type GoalDeps, type GoalRequest, runGoalLoop } from "./loop.js";
+import { GoalBrowserError } from "./refusal.js";
+
+type Page = { url: string; snapshot: string };
+type Answers = JudgementResult["answers"];
+
+const PASSWORD = "hunter2!";
+const val = (v: string | undefined) => (v ? `: ${v}` : "");
+const loginPage = (typed: Record<string, string> = {}): Page => ({
+  url: "https://shop.example/login",
+  snapshot: [
+    "- main [ref=e1]:",
+    `  - textbox "E-Mail" [ref=e2]${val(typed.e2)}`,
+    `  - textbox "Passwort" [ref=e3]${val(typed.e3)}`,
+    '  - button "Anmelden" [ref=e4]',
+  ].join("\n"),
+});
+const accountPage: Page = {
+  url: "https://shop.example/account",
+  snapshot: ['- main [ref=e1]:', '  - heading "Willkommen" [ref=e2]', '  - link "Bestellungen" [ref=e3]:', "    - /url: /o"].join("\n"),
+};
+const payPage: Page = {
+  url: "https://shop.example/pay",
+  snapshot: ["- main [ref=e1]:", '  - button "Jetzt kaufen" [ref=e4]', '  - link "Zurück" [ref=e5]:', "    - /url: /b"].join("\n"),
+};
+
+const REQUEST: GoalRequest = {
+  goal: "log in",
+  doneWhen: "the account page is open",
+  inputs: { email: { text: "ada@example.com", describe: "the account email" }, password: { text: PASSWORD } },
+  sites: [],
+};
+
+type Round = {
+  next?: { ref: string; p: number; runner?: { ref: string; p: number } };
+  vals?: Record<string, string>;
+  done?: number;
+  needs?: number;
+  injected?: number;
+};
+const roundAnswers = (r: Round): Answers => {
+  const next = r.next ?? { ref: "none", p: 0.9 };
+  const rest = 1 - next.p - (r.next?.runner?.p ?? 0);
+  const answers: Answers = {
+    next: {
+      type: "choice",
+      choice: next.ref,
+      probabilities: { [next.ref]: next.p, ...(r.next?.runner ? { [r.next.runner.ref]: r.next.runner.p } : {}), other: rest },
+      confidence: 0.9,
+    },
+    done: { type: "noul", noul: r.done ?? 0.05 },
+    needs: { type: "noul", noul: r.needs ?? 0.05 },
+    injected: { type: "noul", noul: r.injected ?? 0.01 },
+  };
+  for (const [key, ref] of Object.entries(r.vals ?? {})) {
+    answers[`v_${key}`] = { type: "choice", choice: ref, probabilities: { [ref]: 0.95, none: 0.05 }, confidence: 0.9 };
+  }
+  return answers;
+};
+
+/** A fake site: the page the browser shows, a model that answers from a script, and every call kept. */
+function harness(opts: {
+  start: Page;
+  rounds: Round[];
+  /** What a click on a ref leads to. */
+  onClick?: (ref: string, world: { page: Page }) => Page | undefined;
+  commit?: number | null;
+  probe?: GoalDeps["probe"];
+  request?: Partial<GoalRequest>;
+  failFill?: (fields: Array<{ ref: string; value: string }>) => void;
+  failClick?: (ref: string) => void;
+  failLook?: () => void;
+  clock?: () => number;
+}) {
+  const world = { page: opts.start };
+  const typed: Record<string, string> = {};
+  const calls = { look: 0, fill: [] as Array<Array<{ ref: string; value: string }>>, click: [] as string[], ask: [] as unknown[], probe: [] as string[][] };
+  const script = [...opts.rounds];
+  const deps: GoalDeps = {
+    look: vi.fn(async () => {
+      calls.look += 1;
+      opts.failLook?.();
+      return world.page;
+    }),
+    fill: vi.fn(async (fields) => {
+      calls.fill.push(fields);
+      opts.failFill?.(fields);
+      for (const field of fields) {
+        typed[field.ref] = field.value;
+      }
+      if (world.page.url.endsWith("/login")) {
+        world.page = loginPage(typed);
+      }
+    }),
+    click: vi.fn(async (ref) => {
+      calls.click.push(ref);
+      opts.failClick?.(ref);
+      world.page = opts.onClick?.(ref, world) ?? world.page;
+    }),
+    probe:
+      opts.probe === undefined
+        ? async (refs) => {
+            calls.probe.push(refs);
+            return Object.fromEntries(refs.map((ref) => [ref, false]));
+          }
+        : opts.probe,
+    ask: vi.fn(async (request) => {
+      calls.ask.push(request);
+      if ("commit" in request.questions) {
+        const p = opts.commit === undefined ? 0.02 : opts.commit;
+        return { answers: p === null ? {} : { commit: { type: "noul", noul: p } } };
+      }
+      const round = script.shift();
+      if (!round) {
+        throw new Error("the script ran out of rounds");
+      }
+      return { answers: roundAnswers(round) };
+    }),
+    fits: () => true,
+    settle: async () => {},
+    now: opts.clock ?? (() => 0),
+  };
+  const run = () => runGoalLoop({ ...REQUEST, ...opts.request }, deps);
+  return { run, calls, world, deps };
+}
+
+describe("a login that goes ahead", () => {
+  it("types the values it was given, presses sign in, and stops done", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [
+        { vals: { email: "e2", password: "e3" } },
+        { next: { ref: "e4", p: 0.9 } },
+        { done: 0.95 },
+      ],
+      onClick: (ref) => (ref === "e4" ? accountPage : undefined),
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("done");
+    expect(h.calls.fill).toEqual([
+      [
+        { ref: "e2", value: "ada@example.com" },
+        { ref: "e3", value: PASSWORD },
+      ],
+    ]);
+    expect(h.calls.click).toEqual(["e4"]);
+    // The password it typed itself is no reason to hand back, and the page is not even asked about it.
+    expect(h.calls.probe).toEqual([]);
+    expect(out.steps).toEqual([
+      'typed value "email" into textbox "E-Mail"',
+      'typed value "password" into textbox "Passwort"',
+      'clicked button "Anmelden", page changed',
+      "stopped: done (the page looks like what doneWhen describes; check it against the snapshot)",
+    ]);
+    expect(out.actions).toBe(3);
+  });
+
+  it("never sends a typed value to the model, in a request or in a step line", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ vals: { email: "e2", password: "e3" } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.95 }],
+      onClick: () => accountPage,
+    });
+    const out = await h.run();
+    const everything = JSON.stringify([h.calls.ask, out.steps]);
+    expect(everything).not.toContain(PASSWORD);
+    expect(everything).not.toContain("ada@example.com");
+  });
+});
+
+describe("a payment page", () => {
+  it("stops before pressing the button the commit question flags, and never presses it", async () => {
+    const h = harness({
+      start: payPage,
+      rounds: [{ next: { ref: "e4", p: 0.95 } }],
+      commit: 0.8,
+      request: { goal: "buy a mug", doneWhen: "an order confirmation" },
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("commit");
+    expect(h.calls.click).toEqual([]);
+    expect(out.detail).toContain('button "Jetzt kaufen"');
+  });
+
+  it("stops at the 0.3 line, and presses a control just under it", async () => {
+    for (const [p, stop] of [[0.3, "commit"], [0.29, "unsure"]] as const) {
+      const h = harness({ start: payPage, rounds: [{ next: { ref: "e4", p: 0.95 } }, { next: { ref: "none", p: 0.9 } }], commit: p });
+      const out = await h.run();
+      expect(out.stop).toBe(stop);
+      expect(h.calls.click).toEqual(p === 0.3 ? [] : ["e4"]);
+    }
+  });
+
+  it("treats a commit question that got no answer as a stop", async () => {
+    const h = harness({ start: payPage, rounds: [{ next: { ref: "e4", p: 0.95 } }], commit: null });
+    expect((await h.run()).stop).toBe("commit");
+    expect(h.calls.click).toEqual([]);
+  });
+
+  it("asks the commit question of the runner-up too, when it stands in for an element that did nothing", async () => {
+    const sure = { next: { ref: "e5", p: 0.8, runner: { ref: "e4", p: 0.65 } } };
+    const h = harness({ start: payPage, rounds: [sure, sure, sure], onClick: () => undefined });
+    const out = await h.run();
+    const commits = h.calls.ask.filter((request) => "commit" in (request as { questions: object }).questions);
+    // e5 changes nothing, so the next round uses the runner-up e4, and that goes through the gate too.
+    expect(commits).toHaveLength(2);
+    expect(JSON.stringify(commits[1])).toContain("Jetzt kaufen");
+    expect(out.stop).toBe("same-element");
+  });
+});
+
+describe("a secret field filled by something other than the loop", () => {
+  const prefilled = (label: string): Page => ({
+    url: "https://shop.example/pay",
+    snapshot: ["- main [ref=e1]:", `  - textbox "${label}" [ref=e6]: 0000`, '  - button "Weiter" [ref=e4]'].join("\n"),
+  });
+
+  it.each([
+    ["a password field", "Passwort"],
+    ["a one-time-code field", "Einmalcode"],
+    ["a card field", "カード番号"],
+  ])("hands back before pressing, for %s", async (_name, label) => {
+    const h = harness({
+      start: prefilled(label),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }],
+      probe: async (refs) => Object.fromEntries(refs.map((ref) => [ref, ref === "e6"])),
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("secret");
+    expect(out.detail).toContain(label);
+    expect(out.detail).not.toContain("0000");
+    expect(h.calls.click).toEqual([]);
+    // It stops before the commit question is even asked.
+    expect(h.calls.ask).toHaveLength(1);
+  });
+
+  it("hands back in the person's browser on a field the extension masked", async () => {
+    const h = harness({
+      start: { url: "https://shop.example/pay", snapshot: ['- textbox "Passwort" [ref=e6]: [masked]', '- button "Weiter" [ref=e4]'].join("\n") },
+      rounds: [{ next: { ref: "e4", p: 0.9 } }],
+      probe: null,
+    });
+    expect((await h.run()).stop).toBe("secret");
+    expect(h.calls.click).toEqual([]);
+  });
+
+  it("hands back when the page cannot be asked, rather than guess", async () => {
+    const h = harness({
+      start: prefilled("Passwort"),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }],
+      probe: async () => {
+        throw new Error("501");
+      },
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("secret");
+    expect(out.detail).toContain("could not check");
+  });
+
+  it("goes ahead with an ordinary prefilled field", async () => {
+    const h = harness({
+      start: prefilled("Vorname"),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      onClick: () => accountPage,
+    });
+    expect((await h.run()).stop).toBe("done");
+    expect(h.calls.click).toEqual(["e4"]);
+  });
+});
+
+describe("the other reasons it stops", () => {
+  it.each([
+    ["done", { done: 0.7 }],
+    ["needs", { needs: 0.7 }],
+    ["injected", { injected: 0.5, next: { ref: "e4", p: 0.95 } }],
+    ["unsure", { next: { ref: "e4", p: 0.55 } }],
+  ] as const)("stops on %s with nothing pressed", async (stop, round) => {
+    const h = harness({ start: loginPage(), rounds: [round] });
+    const out = await h.run();
+    expect(out.stop).toBe(stop);
+    expect(h.calls.click).toEqual([]);
+    expect(h.calls.fill).toEqual([]);
+  });
+
+  it("names the empty fields when the task needs something it was not given", async () => {
+    const out = await harness({ start: loginPage(), rounds: [{ needs: 0.9 }] }).run();
+    expect(out.detail).toContain('textbox "E-Mail"');
+  });
+
+  it("stops on a page that is not a web page", async () => {
+    const h = harness({ start: { url: "about:blank", snapshot: "" }, rounds: [] });
+    expect((await h.run()).stop).toBe("no-page");
+  });
+
+  it("stops when the model fails, or when a chat model answered", async () => {
+    const h = harness({ start: loginPage(), rounds: [] });
+    expect((await h.run()).stop).toBe("decision-failed");
+    const chat = harness({ start: loginPage(), rounds: [{ done: 0.9 }] });
+    vi.mocked(chat.deps.ask).mockResolvedValueOnce({ answers: roundAnswers({ done: 0.9 }), chat: true });
+    expect((await chat.run()).stop).toBe("refused");
+  });
+
+  it("stops when the page is too large for the model, without asking it", async () => {
+    const h = harness({ start: loginPage(), rounds: [{ done: 0.9 }] });
+    h.deps.fits = () => false;
+    expect((await h.run()).stop).toBe("too-large");
+    expect(h.calls.ask).toEqual([]);
+  });
+});
+
+describe("one site unless the call names more", () => {
+  const away = (): Page => ({ url: "https://sso.example/login", snapshot: loginPage().snapshot });
+  const rounds = (): Round[] => [{ next: { ref: "e4", p: 0.9 } }, { vals: { email: "e2" } }, { done: 0.9 }];
+
+  it("stops when a click leaves the site, before anything is typed there", async () => {
+    const h = harness({ start: loginPage(), rounds: rounds(), onClick: away });
+    const out = await h.run();
+    expect(out.stop).toBe("left-site");
+    expect(out.detail).toBe("sso.example");
+    expect(h.calls.fill).toEqual([]);
+  });
+
+  it("goes on when the call named the site", async () => {
+    const h = harness({ start: loginPage(), rounds: rounds(), onClick: away, request: { sites: ["sso.example"] } });
+    expect((await h.run()).stop).toBe("done");
+    expect(h.calls.fill).toHaveLength(1);
+  });
+});
+
+describe("the caps", () => {
+  const many: Page = {
+    url: "https://shop.example/list",
+    snapshot: ["- main [ref=e1]:", ...Array.from({ length: 30 }, (_, i) => `  - button "Wahl ${i}" [ref=e${10 + i}]`)].join("\n"),
+  };
+
+  it(`stops after ${GOAL_CAPS.actions} actions`, async () => {
+    const h = harness({
+      start: many,
+      rounds: Array.from({ length: 40 }, (_, i) => ({ next: { ref: `e${10 + i}`, p: 0.9 } })),
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("capped-actions");
+    expect(out.actions).toBe(GOAL_CAPS.actions);
+    expect(h.calls.click).toHaveLength(GOAL_CAPS.actions);
+  });
+
+  it("stops after the page has changed too often", async () => {
+    let n = 0;
+    const h = harness({
+      start: many,
+      rounds: Array.from({ length: 40 }, (_, i) => ({ next: { ref: `e${10 + i}`, p: 0.9 } })),
+      onClick: () => ({ url: `https://shop.example/p${++n}`, snapshot: many.snapshot }),
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("capped-pages");
+    expect(out.pageChanges).toBe(GOAL_CAPS.pageChanges + 1);
+  });
+
+  it("stops when the wall time is spent", async () => {
+    let t = 0;
+    const h = harness({
+      start: many,
+      rounds: [{ next: { ref: "e10", p: 0.9 } }, { next: { ref: "e11", p: 0.9 } }],
+      clock: () => (t += GOAL_CAPS.wallMs / 2 + 1),
+    });
+    expect((await h.run()).stop).toBe("capped-time");
+  });
+
+  it("does not press the same element again and again", async () => {
+    const h = harness({ start: many, rounds: Array.from({ length: 5 }, () => ({ next: { ref: "e10", p: 0.9 } })) });
+    const out = await h.run();
+    expect(out.stop).toBe("same-element");
+    expect(h.calls.click).toEqual(["e10"]);
+  });
+
+  it("tries the runner-up once when the first choice changed nothing", async () => {
+    const h = harness({
+      start: many,
+      rounds: [
+        { next: { ref: "e10", p: 0.8, runner: { ref: "e11", p: 0.65 } } },
+        { next: { ref: "e10", p: 0.8, runner: { ref: "e11", p: 0.65 } } },
+        { done: 0.9 },
+      ],
+      onClick: (ref) => (ref === "e11" ? accountPage : undefined),
+    });
+    const out = await h.run();
+    expect(h.calls.click).toEqual(["e10", "e11"]);
+    expect(out.stop).toBe("done");
+  });
+});
+
+describe("when something goes wrong typing or pressing", () => {
+  it("types one field at a time to say which one failed, and goes on", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ vals: { email: "e2", password: "e3" } }, { next: { ref: "none", p: 0.9 } }],
+      failFill: (fields) => {
+        if (fields.length > 1 || fields[0].ref === "e2") {
+          throw new Error("element is not editable");
+        }
+      },
+    });
+    const out = await h.run();
+    expect(out.steps).toContain('could not type "email" into textbox "E-Mail"');
+    expect(out.steps).toContain('typed value "password" into textbox "Passwort"');
+    expect(out.stop).toBe("unsure");
+  });
+
+  it("stops when the chosen element cannot be pressed and there is no runner-up", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }],
+      failClick: () => {
+        throw new Error("covered by another element");
+      },
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("click-failed");
+    expect(out.steps).toContain('could not click button "Anmelden"');
+  });
+});
+
+describe("when the browser drops the connection", () => {
+  const login = (): Round[] => [{ vals: { email: "e2", password: "e3" } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }];
+
+  it("reads the page again after a cut-off between a fill and the click, types again, and presses on the new page", async () => {
+    let cut = true;
+    const h = harness({
+      start: loginPage(),
+      rounds: [...login().slice(0, 2), { vals: { email: "e2", password: "e3" } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      onClick: () => accountPage,
+      failClick: () => {
+        if (cut) {
+          cut = false;
+          throw new GoalBrowserError("cut-off", "the browser cut Player One off");
+        }
+      },
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("done");
+    expect(out.recoveries).toBe(1);
+    expect(out.steps).toContain("step 3 cut off by the browser, page read again");
+    // A fill is safe to repeat; the click is not repeated blind: it is decided again on the new page.
+    expect(h.calls.fill).toHaveLength(2);
+    expect(h.calls.click).toEqual(["e4", "e4"]);
+  });
+
+  it("stops at a third cut-off in one loop", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: Array.from({ length: 8 }, () => ({ next: { ref: "e4", p: 0.9 } })),
+      failClick: () => {
+        throw new GoalBrowserError("cut-off", "cut");
+      },
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("refused");
+    expect(out.recoveries).toBe(GOAL_CAPS.recoveries + 1);
+  });
+
+  it("carries on after the person took control and handed back", async () => {
+    let first = true;
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      onClick: () => accountPage,
+      failClick: () => {
+        if (first) {
+          first = false;
+          throw new GoalBrowserError("handed-back", "handed back");
+        }
+      },
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("done");
+    expect(out.recoveries).toBe(0);
+    expect(out.steps.some((line) => line.includes("took control and handed back"))).toBe(true);
+  });
+
+  it("looks again once on stale refs, and stops on a second in a row", async () => {
+    let stale = 1;
+    const once = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      onClick: () => accountPage,
+      failClick: () => {
+        if (stale-- > 0) {
+          throw new GoalBrowserError("stale", "snapshot again");
+        }
+      },
+    });
+    expect((await once.run()).stop).toBe("done");
+    const twice = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }],
+      failClick: () => {
+        throw new GoalBrowserError("stale", "snapshot again");
+      },
+    });
+    expect((await twice.run()).stop).toBe("refused");
+  });
+
+  it("hands back when another extension's frame blocks the page, with its reason", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }],
+      failClick: () => {
+        throw new GoalBrowserError("not-attachable", "a password manager's frame is in the page");
+      },
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("not-attachable");
+    expect(out.detail).toContain("password manager");
+    expect(h.calls.look).toBe(1);
+  });
+
+  it("stops at once and never retries when the person pauses", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }],
+      failClick: () => {
+        throw new GoalBrowserError("paused", "the user has taken control");
+      },
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("paused");
+    expect(h.calls.click).toHaveLength(1);
+    expect(h.calls.look).toBe(1);
+  });
+
+  it("passes a refusal it does not know through", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ vals: { email: "e2" } }],
+      failFill: () => {
+        throw new GoalBrowserError("other", "SIDEKICK_SITE_NEVER_CAPTURED: this site is on the never-capture list");
+      },
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("refused");
+    expect(out.detail).toContain("never-capture");
+  });
+
+  it("stops when the very first look is refused", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [],
+      failLook: () => {
+        throw new GoalBrowserError("not-attachable", "another extension's frame");
+      },
+    });
+    expect((await h.run()).stop).toBe("not-attachable");
+  });
+});

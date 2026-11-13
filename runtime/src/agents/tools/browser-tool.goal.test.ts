@@ -1,0 +1,261 @@
+/**
+ * `act` with a goal, as the agent meets it: what it may send, what it gets
+ * back, the refusals, and how the browser's refusals read by code. The browser
+ * and the decision model are fakes; the loop's own rules are in
+ * browser/goal/loop.test.ts.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GoalDeps, GoalOutcome } from "../../browser/goal/loop.js";
+import { GoalBrowserError } from "../../browser/goal/refusal.js";
+import { __testing, executeGoalAct, isGoalRequest, readGoalRequest } from "./browser-tool.goal.js";
+import { createGoalBrowser, type GoalBrowser, toGoalError } from "./browser-tool.goal.browser.js";
+
+const GOAL = { goal: "log in", doneWhen: "the account page is open" };
+
+describe("what a goal request may carry", () => {
+  it("is a request with a goal", () => {
+    expect(isGoalRequest({ goal: "log in" })).toBe(true);
+    expect(isGoalRequest({ kind: "click", find: "x" })).toBe(false);
+  });
+
+  it("needs a goal and what done looks like", () => {
+    expect(() => readGoalRequest({ goal: "log in" })).toThrow(/doneWhen/);
+    expect(() => readGoalRequest({ goal: "  ", doneWhen: "x" })).toThrow(/goal is the task/);
+    expect(() => readGoalRequest({ ...GOAL, goal: "x".repeat(501) })).toThrow(/at most 500/);
+  });
+
+  it("stands on its own, beside no find, steps, ref or expect", () => {
+    for (const other of ["find", "steps", "ref", "expect"]) {
+      expect(() => readGoalRequest({ ...GOAL, [other]: "x" })).toThrow(new RegExp(`not with ${other}`));
+    }
+  });
+
+  it("reads the inputs by key, with short keys and a text each", () => {
+    expect(
+      readGoalRequest({ ...GOAL, inputs: { email: { text: "ada@example.com", describe: " the account email " } } }).inputs,
+    ).toEqual({ email: { text: "ada@example.com", describe: "the account email" } });
+    expect(() => readGoalRequest({ ...GOAL, inputs: { "bad key": { text: "x" } } })).toThrow(/short key/);
+    expect(() => readGoalRequest({ ...GOAL, inputs: { email: "ada@example.com" } })).toThrow(/needs a short key/);
+    expect(() => readGoalRequest({ ...GOAL, inputs: { email: { text: "x".repeat(501) } } })).toThrow(/at most 500/);
+    const many = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`k${i}`, { text: "x" }]));
+    expect(() => readGoalRequest({ ...GOAL, inputs: many })).toThrow(/up to 12 keys/);
+  });
+
+  it("reads the sites as hosts", () => {
+    expect(readGoalRequest({ ...GOAL, sites: ["https://Login.Shop.example/path", "pay.example"] }).sites).toEqual([
+      "login.shop.example",
+      "pay.example",
+    ]);
+    expect(() => readGoalRequest({ ...GOAL, sites: [""] })).toThrow(/site names/);
+    expect(() => readGoalRequest({ ...GOAL, sites: Array(6).fill("a.example") })).toThrow(/up to 5/);
+  });
+});
+
+const OUTCOME: GoalOutcome = {
+  stop: "commit",
+  detail: 'button "Pay now" would commit (pay, order, send, delete or publish), so it was not pressed',
+  steps: ['typed value "name" into textbox "Name"', 'clicked button "Continue", page changed', "stopped: commit"],
+  rounds: 3,
+  calls: 6,
+  actions: 2,
+  pageChanges: 1,
+  ms: 1200,
+  url: "https://shop.example/pay",
+  partial: false,
+  recoveries: 0,
+};
+
+function fakes(over: { outcome?: GoalOutcome; judge?: unknown; snapshot?: () => Promise<unknown> } = {}) {
+  const calls = { loop: 0, snapshot: [] as unknown[], logged: [] as unknown[] };
+  __testing.setDepsForTest({
+    loadGoalRuntime: async () =>
+      ({
+        openGoalJudge: () => over.judge ?? { model: "typesafe/jev-1.13.0", ask: vi.fn(), fits: () => true },
+        logGoal: (_ctx: unknown, outcome: unknown) => calls.logged.push(outcome),
+      }) as never,
+    runGoalLoop: async () => {
+      calls.loop += 1;
+      return over.outcome ?? OUTCOME;
+    },
+    executeSnapshotAction: (async (params: { input: unknown }) => {
+      calls.snapshot.push(params.input);
+      if (over.snapshot) {
+        return (await over.snapshot()) as never;
+      }
+      return { content: [{ type: "text", text: "SNAPSHOT-TEXT" }], details: {} };
+    }) as never,
+  });
+  return calls;
+}
+const run = (request: Record<string, unknown> = GOAL) =>
+  executeGoalAct({ request, baseUrl: "http://browser", profile: "player-one", proxyRequest: null, locate: null });
+const textOf = (result: Awaited<ReturnType<typeof run>>) =>
+  result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+
+afterEach(() => __testing.setDepsForTest(null));
+
+describe("what the agent gets back", () => {
+  it("is the stop and what to do about it, every step, and the page's current snapshot", async () => {
+    const calls = fakes();
+    const result = await run();
+    const text = textOf(result);
+    expect(text).toContain("Stopped before a committing press");
+    expect(text).toContain("press it yourself");
+    expect(text).toContain('1. typed value "name" into textbox "Name"');
+    expect(text).toContain('2. clicked button "Continue", page changed');
+    expect(text).toContain("The page is at https://shop.example/pay.");
+    expect(text).toContain("SNAPSHOT-TEXT");
+    expect(calls.snapshot).toHaveLength(1);
+    expect(result.details).toMatchObject({ ok: false, stop: "commit", actions: 2, rounds: 3, snapshot: true });
+  });
+
+  it("marks the report as page content, because element names come from the page", async () => {
+    fakes();
+    expect(textOf(await run())).toMatch(/Source: Browser/);
+  });
+
+  it("logs the outcome once, and calls a done stop ok", async () => {
+    const calls = fakes({ outcome: { ...OUTCOME, stop: "done", detail: undefined } });
+    const result = await run();
+    expect(calls.logged).toHaveLength(1);
+    expect(result.details).toMatchObject({ ok: true, stop: "done" });
+    expect(textOf(result)).toContain("Probably done");
+  });
+
+  it.each(["paused", "not-attachable"] as const)("takes no snapshot after %s, and says so", async (stop) => {
+    const calls = fakes({ outcome: { ...OUTCOME, stop, detail: "reason" } });
+    const result = await run();
+    expect(calls.snapshot).toEqual([]);
+    expect(result.details).toMatchObject({ snapshot: false });
+  });
+
+  it("says why when the snapshot cannot be taken", async () => {
+    fakes({
+      snapshot: async () => {
+        throw new Error("tab gone");
+      },
+    });
+    const result = await run();
+    expect(textOf(result)).toContain("No snapshot could be taken: tab gone");
+    expect(result.details).toMatchObject({ snapshot: false });
+  });
+});
+
+describe("with no decision model", () => {
+  it("refuses, points to steps, and runs nothing", async () => {
+    const calls = fakes({ judge: { refused: "No decision model is connected here. Use act with steps instead." } });
+    const result = await run();
+    expect(textOf(result)).toContain("Use act with steps instead");
+    expect(result.details).toMatchObject({ ok: false, refused: true });
+    expect(calls.loop).toBe(0);
+    expect(calls.snapshot).toEqual([]);
+  });
+});
+
+describe("the browser's refusals, read by code and never by wording", () => {
+  const refusal = (code: string, extra: Record<string, unknown> = {}) =>
+    Object.assign(new Error(`${code}: some words that may change`), { details: { nodeError: { code, ...extra } } });
+  const kind = (error: unknown) => (toGoalError(error) as GoalBrowserError).kind;
+
+  it("reads a re-observe with a tab as a cut-off, and without as the person handing back", () => {
+    expect(kind(refusal("SIDEKICK_REOBSERVE_REQUIRED", { details: { tabId: 7 } }))).toBe("cut-off");
+    expect(kind(refusal("SIDEKICK_REOBSERVE_REQUIRED"))).toBe("handed-back");
+  });
+
+  it("reads an explicit cause first, once the extension sends one", () => {
+    expect(kind(refusal("SIDEKICK_REOBSERVE_REQUIRED", { details: { cause: "cut-off" } }))).toBe("cut-off");
+    expect(kind(refusal("SIDEKICK_REOBSERVE_REQUIRED", { details: { tabId: 7, cause: "handed-back" } }))).toBe(
+      "handed-back",
+    );
+  });
+
+  it.each([
+    ["SIDEKICK_PAGE_NOT_ATTACHABLE", "not-attachable"],
+    ["SIDEKICK_PAUSED_BY_USER", "paused"],
+    ["SIDEKICK_STALE_ELEMENT", "stale"],
+    ["SIDEKICK_TARGET_NOT_FOUND", "other"],
+    ["SIDEKICK_SITE_NEVER_CAPTURED", "other"],
+    ["SIDEKICK_SOMETHING_NEW", "other"],
+  ])("reads %s as %s", (code, expected) => {
+    expect(kind(refusal(code))).toBe(expected);
+  });
+
+  it("reads a code in a flattened message the same way", () => {
+    expect(kind(new Error("SIDEKICK_PAUSED_BY_USER: the user has taken control"))).toBe("paused");
+  });
+
+  it("passes anything that is not a Sidekick refusal through as it was", () => {
+    const plain = new Error("element is covered");
+    expect(toGoalError(plain)).toBe(plain);
+  });
+});
+
+describe("the loop's hands", () => {
+  const snapshotOf = (snapshot: string) => ({ snapshot, url: "https://shop.example/login", targetId: "tab-1" });
+  function browser(proxy: boolean, over: Partial<Parameters<typeof createGoalBrowser>[1]> = {}) {
+    const acts: unknown[] = [];
+    const asked: unknown[] = [];
+    const goalBrowser: GoalBrowser = createGoalBrowser(
+      { baseUrl: "http://browser", profile: "player-one", proxyRequest: proxy ? (async () => ({})) : null },
+      {
+        takeSnapshot: (async () => snapshotOf('- button "Go" [ref=e1]')) as never,
+        executeActAction: (async ({ request }: { request: unknown }) => {
+          acts.push(request);
+          return { content: [], details: {} };
+        }) as never,
+        browserSecretFields: (async (_base: unknown, opts: unknown) => {
+          asked.push(opts);
+          return { ok: true, targetId: "tab-1", isSecret: { e5: true } };
+        }) as never,
+        pause: async () => {},
+        ...over,
+      },
+    );
+    return { goalBrowser, acts, asked };
+  }
+
+  it("fills with the keys' texts in one request and clicks by ref, on the tab it looked at", async () => {
+    const { goalBrowser, acts } = browser(false);
+    await goalBrowser.look();
+    await goalBrowser.fill([{ ref: "e2", value: "ada@example.com" }]);
+    await goalBrowser.click("e4");
+    expect(acts).toEqual([
+      { kind: "fill", fields: [{ ref: "e2", type: "text", value: "ada@example.com" }], targetId: "tab-1" },
+      { kind: "click", ref: "e4", targetId: "tab-1" },
+    ]);
+  });
+
+  it("asks the managed browser which fields are secret, and the person's browser nothing", async () => {
+    const managed = browser(false);
+    expect(await managed.goalBrowser.probe?.(["e5"])).toEqual({ e5: true });
+    expect(managed.asked).toEqual([{ refs: ["e5"], targetId: undefined, profile: "player-one" }]);
+    expect(browser(true).goalBrowser.probe).toBeNull();
+  });
+
+  it("looks again once at a page that showed no elements, which is a tab not yet attached", async () => {
+    let looks = 0;
+    const pause = vi.fn(async () => {});
+    const { goalBrowser } = browser(false, {
+      takeSnapshot: (async () => snapshotOf(++looks === 1 ? "" : '- button "Go" [ref=e1]')) as never,
+      pause,
+    });
+    expect((await goalBrowser.look()).snapshot).toContain("Go");
+    expect(pause).toHaveBeenCalledWith(800);
+  });
+
+  it("turns a Sidekick refusal into the loop's own error, in every call", async () => {
+    const cut = Object.assign(new Error("SIDEKICK_REOBSERVE_REQUIRED"), { details: { tabId: 3 } });
+    const { goalBrowser } = browser(false, {
+      executeActAction: (async () => {
+        throw cut;
+      }) as never,
+    });
+    await expect(goalBrowser.click("e4")).rejects.toMatchObject({ kind: "cut-off" });
+  });
+});
+
+describe("a goal call through the tool", () => {
+  it("is not an act the tool mistakes for a ref-less click", () => {
+    expect(isGoalRequest({ ...GOAL })).toBe(true);
+  });
+});
