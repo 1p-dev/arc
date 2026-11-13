@@ -51,7 +51,8 @@ const MEMBER_ITEM = {
     summary: { ...TEXT, description: "One line on what it is for in this team; up to 200 characters." },
     description: {
       ...TEXT,
-      description: "Markdown, written for agents choosing who does the work: when to give it this team's work; up to 4,000 characters.",
+      description:
+        "Markdown, written for agents choosing who does the work: when to give it this team's work; up to 4,000 characters.",
     },
   },
   required: ["agent_id"],
