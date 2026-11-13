@@ -4844,6 +4844,131 @@ describe("useChatSync", () => {
     }
   });
 
+  // Every compaction episode ends with `chat.compaction.end`, however it ends. Only a completed one rewrites the
+  // transcript, so only it needs the whole window read again; any other end reads what is new.
+  describe("a compaction end", () => {
+    const rows = [
+      { role: "user", content: [{ type: "text", text: "hello" }], timestamp: Date.now(), __playerOne: { id: "u1", seq: 1 } },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "hi there" }],
+        timestamp: Date.now(),
+        __playerOne: { id: "a1", seq: 2 },
+      },
+    ];
+
+    async function openChat(sessionKey: string) {
+      const gateway = new MockGatewayClient();
+      gateway.historyPayload = { messages: rows, status: null, activeRunId: null };
+      const view = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+        wrapper: createWrapper(gateway),
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(JSON.stringify(view.result.current.messages)).toContain("hi there");
+      return { gateway, ...view };
+    }
+
+    /** What the chat asked the gateway for from now on, as a full read of its window or a read past the cursor. */
+    function watchReads(gateway: MockGatewayClient) {
+      const reads: { method: string; after: unknown }[] = [];
+      gateway.requestObserver = (method, params) => {
+        if (method === "chat.history.page" || method === "chat.history" || method === "sessions.messages.open") {
+          reads.push({ method, after: params.after });
+        }
+      };
+      const isDelta = (read: { method: string; after: unknown }) =>
+        read.method === "chat.history.page" && read.after !== undefined;
+      return { reads, whole: () => reads.filter((read) => !isDelta(read)) };
+    }
+
+    const endEvent = (sessionKey: string, over: Record<string, unknown>) => ({
+      type: "chat.compaction.end",
+      entityId: sessionKey,
+      payload: { sessionKey, episodeId: "cmp-1", ...over },
+    });
+
+    it("reads the whole window again when the compaction completed", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:compaction-end-completed";
+        const { gateway } = await openChat(sessionKey);
+        const watched = watchReads(gateway);
+
+        gateway.orchestrationEvents.push(endEvent(sessionKey, { completed: true }));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3_200);
+        });
+
+        expect(watched.whole().length).toBeGreaterThan(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([
+      ["failed", { completed: false, reason: "provider_failed" }],
+      ["declined", { completed: false, declined: true, reason: "keep_recent_consumed_history" }],
+      ["skipped as needless", { completed: false, declined: true, benign: true, reason: "no_real_history" }],
+      ["interrupted", { completed: false, reason: "interrupted" }],
+    ])("only reads what is new when the compaction %s", async (_label, over) => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:compaction-end-not-completed";
+        const { gateway } = await openChat(sessionKey);
+        const watched = watchReads(gateway);
+
+        gateway.orchestrationEvents.push(endEvent(sessionKey, over));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3_200);
+        });
+
+        expect(watched.reads.length).toBeGreaterThan(0);
+        expect(watched.whole()).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the reply that is being written when an end arrives while the turn streams", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:compaction-end-streaming";
+        const { gateway, result } = await openChat(sessionKey);
+
+        act(() => {
+          gateway.emit("agent", { sessionKey, runId: "run-streaming", stream: "lifecycle", data: { phase: "start" } });
+        });
+        act(() => {
+          gateway.emit("agent", {
+            sessionKey,
+            runId: "run-streaming",
+            stream: "assistant",
+            data: { text: "a partial reply", delta: "a partial reply" },
+          });
+        });
+        // The streamed text reaches the thread on the next frame.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(200);
+        });
+        expect(result.current.isRunning).toBe(true);
+        expect(JSON.stringify(result.current.messages)).toContain("a partial reply");
+
+        // The event feed is read every 2.5 s, so the end is handled by 2.6 s.
+        gateway.orchestrationEvents.push(endEvent(sessionKey, { completed: false, reason: "interrupted" }));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2_600);
+        });
+
+        expect(result.current.isRunning).toBe(true);
+        expect(JSON.stringify(result.current.messages)).toContain("a partial reply");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it("seeds a revisited session from the transcript cache, then reconciles from the open", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: ["sessions.messages.open"], events: [] };

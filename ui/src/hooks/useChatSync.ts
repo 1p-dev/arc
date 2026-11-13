@@ -4569,10 +4569,16 @@ export function useChatSync(
       return;
     }
     if (event.type === "chat.compaction.end") {
-      // Drop any unrelated command overlay and pull fresh history so the
-      // durable terminal row, compaction divider and reply land without reload.
-      setStreamingMessage(null);
-      scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "compaction-end", "reset");
+      // Every episode ends, however it ends: a skip, a refusal, a failure and an
+      // interrupted one send the same event as a compaction that was made.
+      // Only a completed one rewrites the transcript (a new lineage and a
+      // native divider), so only it needs the whole window read again; any
+      // other end has at most a terminal row to add, which a delta sync reads.
+      const completed = (event.payload as { completed?: unknown } | undefined)?.completed === true;
+      // Drop any unrelated command overlay, but never a reply that is being
+      // written: the next turn can be streaming when an end arrives.
+      if (!isRunningRef.current) setStreamingMessage(null);
+      scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "compaction-end", completed ? "reset" : "delta");
       return;
     }
     // The stuck-turn notice (#778) is the activity snapshot's; these say to
