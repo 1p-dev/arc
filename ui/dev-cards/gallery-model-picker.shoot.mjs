@@ -1,0 +1,76 @@
+/**
+ * Shots of the model picker gallery (gallery-model-picker.tsx): the big modal with its sticky Use bar, on a desktop
+ * and a phone, light and dark, open with Use grey, with another model highlighted, and after a Use. Run vite from
+ * `ui/` on a free port first (`VITE_NO_HTTPS=1 npx vite --port 3475 --strictPort`), then, from `ui/`:
+ *
+ *   node dev-cards/gallery-model-picker.shoot.mjs http://127.0.0.1:3475 ../.local/shots/model-picker
+ *
+ * With `SHOTS_AS_BASE64=1` each PNG is also printed as `SHOT <name> <base64>`, for a run on a remote runner whose
+ * files do not come back. Console errors are listed at the end.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { chromium } from "@playwright/test";
+
+const base = process.argv[2] ?? "http://127.0.0.1:3475";
+const out = path.resolve(process.argv[3] ?? "model-picker-shots");
+mkdirSync(out, { recursive: true });
+const errors = [];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"] });
+
+async function shoot(page, name) {
+  const file = path.join(out, `${name}.png`);
+  await page.screenshot({ path: file });
+  if (process.env.SHOTS_AS_BASE64 === "1") console.log(`SHOT ${name} ${readFileSync(file).toString("base64")}`);
+}
+
+async function session(label, size, theme, mobile) {
+  const context = await browser.newContext({ viewport: size, hasTouch: mobile, isMobile: mobile, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(`${label}: ${String(e).slice(0, 300)}`));
+  page.on("console", (m) => m.type() === "error" && errors.push(`${label}: ${m.text().slice(0, 300)}`));
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    try {
+      await page.goto(`${base}/dev-cards/gallery-model-picker.html?theme=${theme}`, { waitUntil: "load", timeout: 60_000 });
+      break;
+    } catch (error) {
+      if (attempt === 29) throw error;
+      await sleep(2000);
+    }
+  }
+  const trigger = page.locator("[data-composer-model-trigger]");
+  await trigger.waitFor({ state: "visible", timeout: 60_000 });
+  await sleep(500);
+  await trigger.click();
+  await page.getByRole("dialog", { name: "Choose a model" }).waitFor();
+  await sleep(700);
+  await shoot(page, `${label}-1-open-use-grey`);
+  const use = page.locator("[data-model-use]");
+  console.log(`${label}: Use disabled on open = ${await use.isDisabled()}`);
+  await page.locator('[data-model-row="anthropic/claude-sonnet-5"] [data-picker-item]').scrollIntoViewIfNeeded().catch(() => {});
+  // The Anthropic provider first, then a row in it.
+  await page.locator('[data-provider="anthropic"]').click();
+  await sleep(300);
+  await page.locator('[data-model-row="anthropic/claude-sonnet-5"] [data-picker-item]').click();
+  await sleep(300);
+  console.log(`${label}: Use disabled with another model highlighted = ${await use.isDisabled()}`);
+  await shoot(page, `${label}-2-highlighted-use-ready`);
+  await use.click();
+  await sleep(500);
+  console.log(`${label}: Use disabled after Use = ${await use.isDisabled()}`);
+  await shoot(page, `${label}-3-after-use-grey`);
+  await page.locator('[role="radio"]', { hasText: "Your routing" }).click();
+  await sleep(300);
+  await shoot(page, `${label}-4-routing-choice`);
+  await context.close();
+}
+
+await session("desktop-light", { width: 1280, height: 860 }, "light", false);
+await session("desktop-dark", { width: 1280, height: 860 }, "dark", false);
+await session("mobile-light", { width: 390, height: 844 }, "light", true);
+await session("mobile-dark", { width: 390, height: 844 }, "dark", true);
+await browser.close();
+writeFileSync(path.join(out, "result.json"), JSON.stringify({ at: new Date().toISOString(), errors }, null, 2));
+console.log(`console errors: ${errors.length}`);
+for (const e of errors.slice(0, 20)) console.log(` - ${e}`);

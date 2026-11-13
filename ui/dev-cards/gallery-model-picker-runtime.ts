@@ -1,0 +1,56 @@
+/**
+ * The model picker gallery's stand-in for the model catalogue and the router (`models.list`, `models.get`,
+ * `routing.test`, `models.purposes`), over the shell gallery's fake gateway, so the composer's real picker opens on a
+ * list as an instance with three providers shows it. `?pin=<provider/id>` starts the chat pinned to a model through
+ * the gallery's own page, not here. Nothing here ships; it sits outside the app's entry graph.
+ */
+import type { GatewayClient } from "../src/gateway/client";
+import type { ResponseFrame } from "../src/gateway/types";
+
+const EFFORT_BAR = { levels: ["low", "medium", "high", "xhigh"], native: "high", default: "high", toggles: { fast: true } };
+const EFFORT_SWITCH = { levels: ["off", "high"], native: "off", default: "high" };
+
+function row(provider: string, id: string, name: string, extra: Record<string, unknown> = {}) {
+  return {
+    provider,
+    id,
+    name,
+    connected: true,
+    contextWindow: 1_000_000,
+    reasoning: true,
+    input: ["text", "image"],
+    releasedAt: "2026-09-01",
+    capabilities: { agentic: "native", coding: "native" },
+    effort: EFFORT_BAR,
+    ...extra,
+  };
+}
+
+export const MODELS = [
+  row("anthropic", "claude-opus-5", "Claude Opus 5", { tagline: "The most capable model for long, careful work", recommended: true }),
+  row("anthropic", "claude-sonnet-5", "Claude Sonnet 5", { tagline: "Fast and strong for everyday agent work", releasedAt: "2026-08-01" }),
+  row("anthropic", "claude-haiku-5", "Claude Haiku 5", { tagline: "The quick, light tier", releasedAt: "2026-07-01", effort: EFFORT_SWITCH }),
+  row("openai-codex", "gpt-6-sol", "GPT-6 Sol", { tagline: "OpenAI's flagship, on your ChatGPT plan", recommended: true }),
+  row("openai-codex", "gpt-6-mini", "GPT-6 Mini", { tagline: "Cheaper and quicker", effort: EFFORT_SWITCH, releasedAt: "2026-08-10" }),
+  row("ollama", "nemotron-3-super", "Nemotron 3 Super", { tagline: "Runs on your own server", contextWindow: 262_144, capabilities: { agentic: "limited" }, effort: EFFORT_SWITCH, releasedAt: "2026-06-01" }),
+];
+
+export function installModelsRuntime(gateway: GatewayClient, routed = "openai-codex/gpt-6-sol"): void {
+  const original = gateway.request.bind(gateway);
+  const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
+  const [provider, model] = routed.split("/");
+  gateway.request = async (method: string, params: Record<string, unknown> = {}) => {
+    if (method === "models.list") return reply(method, { models: MODELS });
+    if (method === "models.get") {
+      const found = MODELS.find((m) => m.provider === params.provider && m.id === params.id);
+      return reply(method, { model: found ?? null });
+    }
+    if (method === "routing.test") {
+      return reply(method, { route: { primary: { provider, model } }, effort: [{ model: routed, level: "high", source: "model-default" }] });
+    }
+    if (method === "models.purposes") {
+      return reply(method, { purposes: { judgement: { providers: [{ usable: true, default: "anthropic/claude-haiku-5" }] } } });
+    }
+    return original(method, params);
+  };
+}
