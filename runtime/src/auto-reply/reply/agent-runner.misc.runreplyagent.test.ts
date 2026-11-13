@@ -18,6 +18,23 @@ const runEmbeddedPiAgentMock = vi.fn();
 const runCliAgentMock = vi.fn();
 const runWithModelFallbackMock = vi.fn();
 const runtimeErrorMock = vi.fn();
+// Accounts a test connects, by provider: the agent's auth store holds them, and
+// the footer reads a run's price mode from there (a key on a config row is retired).
+const connectedAccounts = vi.hoisted(() => new Map<string, { type: "api_key"; provider: string; key: string }>());
+
+vi.mock("../../agents/auth-profiles.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/auth-profiles.js")>();
+  return {
+    ...actual,
+    ensureAuthProfileStore: (...args: Parameters<typeof actual.ensureAuthProfileStore>) => {
+      const store = actual.ensureAuthProfileStore(...args);
+      if (connectedAccounts.size === 0) {
+        return store;
+      }
+      return { ...store, profiles: { ...store.profiles, ...Object.fromEntries(connectedAccounts) } };
+    },
+  };
+});
 
 vi.mock("../../agents/model-fallback.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../agents/model-fallback.js")>();
@@ -113,6 +130,7 @@ beforeEach(() => {
   runCliAgentMock.mockClear();
   runWithModelFallbackMock.mockClear();
   runtimeErrorMock.mockClear();
+  connectedAccounts.clear();
   loadCronStoreMock.mockClear();
   vi.mocked(enqueueFollowupRun).mockReset();
   // Default: no cron jobs in store.
@@ -2034,12 +2052,17 @@ describe("runReplyAgent response usage footer", () => {
   });
 
   it("estimates a run served by an account on a plan at zero, and a per-token run at its price", async () => {
-    // The fixture's priced provider with the plan switch, keyed and priced in config.
+    // The fixture's priced provider with the plan switch, priced in config and
+    // connected through an account in the agent's auth store.
+    connectedAccounts.set("player-one-fixture-l5-plan:p1", {
+      type: "api_key",
+      provider: "player-one-fixture-l5-plan",
+      key: "fixture-account-key", // secret-scan-ok: inert fixture
+    });
     const config = {
       models: {
         providers: {
           "player-one-fixture-l5-plan": {
-            apiKey: "test-key", // secret-scan-ok: test fixture
             baseUrl: "https://fixture.invalid/v1",
             models: [{ id: "plan-priced", cost: { input: 3, output: 15, cacheRead: 0, cacheWrite: 0 } }],
           },
