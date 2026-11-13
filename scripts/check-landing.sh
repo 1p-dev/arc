@@ -248,6 +248,10 @@ platform_whole |= {p for p in live if p.startswith("platform-tests/") and is_run
 # The ci-* tests walk the repository, so the rules select them for every change.
 ci_changed = any(CI_PATH.search(p) for p in changed)
 platform_whole = {p for p in platform_whole if not os.path.basename(p).startswith("ci-")}
+# The smoke tests need .env.test and a live runtime (PLAYER_ONE_URL), and the unit
+# lane (`vitest run --dir unit`) never runs them; the rules' reference walk can
+# still reach one, and a path they cannot narrow adds every test under the tree.
+platform_whole = {p for p in platform_whole if not p.startswith("platform-tests/smoke/")}
 
 lists = {
     "lint": [p[len("runtime/"):] for p in runtime_changed if MODULE.search(p) and not p.startswith("runtime/.generated/")],

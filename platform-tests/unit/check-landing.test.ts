@@ -113,6 +113,18 @@ describe("check-landing", () => {
     }, 120_000);
   });
 
+  it("never selects a platform smoke test, which needs a live runtime", () => {
+    // v4.0.25: a change to a recovery tool and its test pulled in
+    // smoke/compaction-harness.test.ts, which stops at "PLAYER_ONE_URL is required".
+    const out = plan(
+      "runtime/src/agents/tools/sessions/session-recovery.ts",
+      "platform-tests/unit/session-delete-trash.test.ts",
+      "platform-tests/smoke/compaction-harness.test.ts",
+    );
+    expect(out).toContain("platform whole-tree tests");
+    expect(out).not.toContain("smoke/");
+  });
+
   it("refuses paths and --since together", () => {
     expect(() =>
       execFileSync("bash", [SCRIPT, "--list", "--since", "HEAD", "AGENTS.md"], {
