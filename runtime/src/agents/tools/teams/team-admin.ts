@@ -34,7 +34,7 @@ import { createTeamViewer, type TeamViewer } from "./view.js";
 export const TEAM_ADMIN_TOOL_NAME = "team_admin";
 
 export const TEAM_ADMIN_TOOL_DESCRIPTION =
-  "Make, change and remove teams and their members. create makes a team in this chat's project, with members if given; update changes its name, summary or description; delete removes it; set_member adds an agent or changes its role, title, notes or who it reports to; remove_member takes it out. The main agent changes any team and is the only one that creates or deletes; a member whose role in a team is manager changes that team. A member need not be in the project: the answer warns and says how to add it.";
+  "Make, change and remove teams and their members. create makes a team in this chat's project, with members if given; update changes its name, summary or description; delete removes it; set_member adds an agent or changes its role, title, notes or who it reports to; remove_member takes it out. A team's and a member's description is markdown, written for the agents who read it when choosing who does the work. The main agent changes any team and is the only one that creates or deletes; a member whose role in a team is manager changes that team. A member need not be in the project: the answer warns and says how to add it.";
 
 type Changer = TeamCaller & { agentKey: string };
 

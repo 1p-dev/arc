@@ -30,11 +30,13 @@ When work is placed (`teammate` start without an agent), the decision model read
 - **Summary**: one line on what it is for in this team.
 - **Description**: when to give it this team's work, and when another member is the better choice, in the words a brief would use.
 
+A team's description and each member's are markdown written for agents: the Teams page does not show them, and the operator edits them as notes for agents.
+
 Say what the agent is for in this team. What it is in general stays on the agent, and placement reads that too when it looks beyond the team.
 
 ## Reports to
 
-`reports_to` names the member it reports to, or nobody. It decides where the member is drawn on the chart and nothing more: a team needs no manager, and a loop is refused.
+`reports_to` names the member it reports to, or nobody: name one of the team's managers, the only members the Teams page offers. It decides where the member is drawn on the chart and nothing more: a team needs no manager, and a loop is refused.
 
 ## A member not in the project
 

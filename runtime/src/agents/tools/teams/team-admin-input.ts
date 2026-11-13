@@ -49,7 +49,10 @@ const MEMBER_ITEM = {
     agent_id: { ...ID, description: "The member's agent id." },
     ...memberFields(""),
     summary: { ...TEXT, description: "One line on what it is for in this team; up to 200 characters." },
-    description: { ...TEXT, description: "When to give it this team's work; up to 4,000 characters." },
+    description: {
+      ...TEXT,
+      description: "Markdown, written for agents choosing who does the work: when to give it this team's work; up to 4,000 characters.",
+    },
   },
   required: ["agent_id"],
   additionalProperties: false,
@@ -69,7 +72,7 @@ export const TEAM_ADMIN_PARAMETERS = {
     description: {
       ...TEXT,
       description:
-        "Up to 4,000 characters: the team's for create and update; when to give the agent this team's work for set_member.",
+        "Markdown, written for agents choosing who does the work, up to 4,000 characters: the team's for create and update; when to give the agent this team's work for set_member.",
     },
     members: {
       type: "array",

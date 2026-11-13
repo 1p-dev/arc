@@ -3,7 +3,8 @@ import { TEAM_LIMITS } from "../../../teams/types.js";
 import { ToolInputError } from "../common.js";
 import { assertToolArguments } from "../tool-arguments.js";
 import { readTeamAdminInput, TEAM_ADMIN_PARAMETERS } from "./team-admin-input.js";
-import { createTeamAdminTool } from "./team-admin.js";
+import { createTeamAdminTool, TEAM_ADMIN_TOOL_DESCRIPTION } from "./team-admin.js";
+import { TEAM_LIST_TOOL_DESCRIPTION } from "./team-list.js";
 
 const TOOL = createTeamAdminTool({ agentId: "main", sessionKey: "agent:main:chat" });
 
@@ -116,5 +117,21 @@ describe("team_admin's schema at the tool boundary", () => {
     expect(() =>
       assertToolArguments(TOOL, { action: "create", name: "X", members: [{ agent_id: "a", reportsTo: "b" }] }),
     ).toThrow();
+  });
+});
+
+describe("what the team tools tell an agent about a description", () => {
+  // The UI shows no team's or member's description: it is markdown, written for the agents that choose who does
+  // the work, and only they read it (team_list hands it to them with the rest of the team).
+  it("says it is markdown, written for agents, in each tool and on each description field", () => {
+    const members = TEAM_ADMIN_PARAMETERS.properties.members.items.properties;
+    for (const text of [
+      TEAM_ADMIN_TOOL_DESCRIPTION,
+      TEAM_LIST_TOOL_DESCRIPTION,
+      TEAM_ADMIN_PARAMETERS.properties.description.description,
+      members.description.description,
+    ]) {
+      expect(text).toMatch(/markdown, written for (agents|the agents|you)/i);
+    }
   });
 });
