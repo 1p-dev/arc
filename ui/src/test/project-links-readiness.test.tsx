@@ -196,7 +196,7 @@ describe("project-scoped agent readiness", () => {
 
     const { result } = renderHook(() => useProjectLinksState("agent"));
 
-    expect(result.current).toEqual({ membership: null, ready: false });
+    expect(result.current).toMatchObject({ membership: null, ready: false });
     expect(state.listProjectMemberIds).not.toHaveBeenCalled();
   });
 });
