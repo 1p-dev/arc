@@ -1,6 +1,7 @@
 import { loadConfig } from "../config/config.js";
+import { clearAgentRunContext, registerAgentRunContext } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import type { CompactionActivityOutcome } from "./compaction-activity.js";
+import { type CompactionActivityOutcome, compactionBroadcastKey } from "./compaction-activity.js";
 import { COMPACT_ONLY_TIMEOUT_MS } from "./compaction-deadlines.js";
 import { latchCompactionRequest, releaseCompactionRequest } from "./compaction-service.js";
 import {
@@ -285,6 +286,26 @@ export async function runCompactOnlyTurn(params: {
   }
   const turn = bound.turn;
   const route = request.route;
+  const runId = `compact-${episodeId}`;
+  // Its frames name the chat, as a turn's do. It emits no lifecycle end to
+  // clear the context, so it is cleared here.
+  registerAgentRunContext(runId, { sessionKey: compactionBroadcastKey(request.sessionKey) });
+  try {
+    return await runRegisteredCompactOnly({ turn, config, route, request, episodeId, runId });
+  } finally {
+    clearAgentRunContext(runId);
+  }
+}
+
+async function runRegisteredCompactOnly(params: {
+  turn: SessionLastTurn;
+  config: ReturnType<typeof loadConfig>;
+  route: CompactionRoute | undefined;
+  request: SessionCompactionRequest;
+  episodeId: string;
+  runId: string;
+}): Promise<CompactOnlyOutcome> {
+  const { turn, config, route, request, episodeId } = params;
   const result = await runEmbeddedPiAgent({
     ...turn,
     config,
@@ -297,7 +318,7 @@ export async function runCompactOnlyTurn(params: {
         }
       : {}),
     prompt: "",
-    runId: `compact-${episodeId}`,
+    runId: params.runId,
     timeoutMs: COMPACT_ONLY_TIMEOUT_MS,
     compactOnly: {
       operationId: episodeId,

@@ -106,4 +106,21 @@ describe("the run that only compacts", () => {
     expect(outcome).toEqual({ compacted: false, reason: "last_turn_refused", detail: "no_row" });
     expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
   });
+
+  it("names the chat on its run while it runs, so its frames reach the chat, and forgets it after, even on a throw", async () => {
+    const { getAgentRunContext } = await import("../infra/agent-events.js");
+    const seen: Array<string | undefined> = [];
+    runEmbeddedPiAgent.mockImplementationOnce(async (params: { runId: string }) => {
+      seen.push(getAgentRunContext(params.runId)?.sessionKey);
+      return { compactOnly: { compacted: true } };
+    });
+
+    await runCompactOnlyTurn({ turn: turn(), request, episodeId: "cmp-1" });
+    expect(seen).toEqual([SESSION_KEY]);
+    expect(getAgentRunContext("compact-cmp-1")).toBeUndefined();
+
+    runEmbeddedPiAgent.mockRejectedValueOnce(new Error("lane withdrawn"));
+    await expect(runCompactOnlyTurn({ turn: turn(), request, episodeId: "cmp-2" })).rejects.toThrow();
+    expect(getAgentRunContext("compact-cmp-2")).toBeUndefined();
+  });
 });

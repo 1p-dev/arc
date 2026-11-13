@@ -7,6 +7,7 @@ import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
 import {
   closeCompactionActivity,
   type CompactionActivityOutcome,
+  compactionBroadcastKey,
   compactionEdgeOutcome,
   openCompactionActivity,
 } from "./compaction-activity.js";
@@ -254,11 +255,15 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
     void forgetHydratedRecord(params.sessionKey);
   }
   if (params.signalRunId && params.state !== "requested") {
-    emitCompactionActivity(
-      params.state === "running"
-        ? { runId: params.signalRunId, phase: "start" }
-        : { runId: params.signalRunId, phase: "end", completed: params.state === "completed" },
-    );
+    // Named for the chat, so its tab hears the frame whatever run carries it.
+    const signalSessionKey = params.sessionKey?.trim() ? compactionBroadcastKey(params.sessionKey.trim()) : undefined;
+    emitCompactionActivity({
+      runId: params.signalRunId,
+      ...(params.state === "running"
+        ? { phase: "start" as const }
+        : { phase: "end" as const, completed: params.state === "completed" }),
+      ...(signalSessionKey ? { sessionKey: signalSessionKey } : {}),
+    });
   }
   return result;
 }

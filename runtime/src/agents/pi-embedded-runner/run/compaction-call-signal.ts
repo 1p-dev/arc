@@ -1,4 +1,5 @@
 import { readCompactingEpisodeId } from "../../../gateway/session-activity.js";
+import { compactionBroadcastKey } from "../../compaction-activity.js";
 import { recordCompactionEdge } from "../../compaction-service.js";
 import { emitCompactionActivity } from "../../compaction-status.js";
 
@@ -26,7 +27,8 @@ export function compactionCallSignalId(runId: string): string {
 export function openCompactionCallSignal(params: { sessionKey?: string; runId: string }): void {
   const key = params.sessionKey?.trim();
   if (key && readCompactingEpisodeId(key) !== undefined) {
-    emitCompactionActivity({ runId: params.runId, phase: "start" });
+    // Named for the chat: a run that only compacts has no run context of its own to lend the frame one.
+    emitCompactionActivity({ runId: params.runId, phase: "start", sessionKey: compactionBroadcastKey(key) });
     return;
   }
   recordCompactionEdge({

@@ -25,9 +25,20 @@ export const COMPACTION_STATUS_ROLLUP_KEY = "compaction:status";
  * remembering only one of the two is the mistake this pairing exists to make
  * obvious.
  */
-export function emitCompactionActivity(params: { runId: string; phase: "start" | "end"; completed?: boolean }): void {
+export function emitCompactionActivity(params: {
+  runId: string;
+  phase: "start" | "end";
+  completed?: boolean;
+  /**
+   * The chat's canonical key. A turn's run registers its own, but a run that
+   * only compacts or the separate compactor may have none, and a chat drops a
+   * frame that names no session.
+   */
+  sessionKey?: string;
+}): void {
   emitAgentEvent({
     runId: params.runId,
+    ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
     stream: "compaction",
     data: {
       phase: params.phase,

@@ -78,7 +78,7 @@ function announced(): Map<string, AnnouncedEpisode> {
 }
 
 /** The canonical key clients filter on; the key as given where it cannot be resolved. */
-function broadcastKeyOf(sessionKey: string): string {
+export function compactionBroadcastKey(sessionKey: string): string {
   try {
     return canonicalSessionKeyForBroadcast(sessionKey) ?? sessionKey;
   } catch {
@@ -117,7 +117,7 @@ export function openCompactionActivity(params: {
   if (!key) {
     return;
   }
-  const broadcastKey = broadcastKeyOf(key);
+  const broadcastKey = compactionBroadcastKey(key);
   const map = announced();
   const existing = map.get(broadcastKey);
   if (existing) {
@@ -165,7 +165,7 @@ export function closeCompactionActivity(params: {
   if (!key) {
     return;
   }
-  const broadcastKey = broadcastKeyOf(key);
+  const broadcastKey = compactionBroadcastKey(key);
   const map = announced();
   const existing = map.get(broadcastKey);
   if (

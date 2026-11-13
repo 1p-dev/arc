@@ -352,6 +352,31 @@ describe("the open/closed phase", () => {
   });
 });
 
+describe("a compaction's live frame names its chat", () => {
+  it("carries the chat's key on a run no context names, as a run that only compacts is", () => {
+    const keys: Array<string | undefined> = [];
+    const stop = onAgentEvent((event: AgentEventPayload) => {
+      if (event.stream === "compaction") {
+        keys.push(event.sessionKey);
+      }
+    });
+    try {
+      for (const state of ["running", "completed"] as const) {
+        recordCompactionEdge({
+          sessionKey: SESSION_KEY,
+          signalRunId: "compact-cmp-keyed",
+          operationId: "cmp-keyed",
+          state,
+        });
+      }
+    } finally {
+      stop();
+    }
+    // A chat's tab drops a frame whose key is not its own (ui useChatSync).
+    expect(keys).toEqual([SESSION_KEY, SESSION_KEY]);
+  });
+});
+
 describe("boot reconciliation", () => {
   it("closes an episode the restart interrupted", () => {
     // A compaction cannot outlive the process running it. Left open, the entry

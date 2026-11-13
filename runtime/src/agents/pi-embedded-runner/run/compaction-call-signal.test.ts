@@ -6,10 +6,13 @@ import {
 } from "../../../gateway/session-activity.js";
 import { recordCompactionEdge } from "../../compaction-service.js";
 
-const emitted = vi.hoisted(() => [] as Array<{ runId: string; phase: string; completed?: boolean }>);
+const emitted = vi.hoisted(
+  () => [] as Array<{ runId: string; phase: string; completed?: boolean; sessionKey?: string }>,
+);
 vi.mock("../../compaction-status.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../compaction-status.js")>()),
-  emitCompactionActivity: (signal: { runId: string; phase: string; completed?: boolean }) => emitted.push(signal),
+  emitCompactionActivity: (signal: { runId: string; phase: string; completed?: boolean; sessionKey?: string }) =>
+    emitted.push(signal),
 }));
 
 const { closeCompactionCallSignalIfOpen, compactionCallSignalId, openCompactionCallSignal } =
@@ -31,8 +34,8 @@ describe("the attempt's compaction call signal", () => {
     expect(closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-1", aborted: false })).toBe(false);
     expect(readCompactingEpisodeId(SESSION)).toBeUndefined();
     expect(emitted).toEqual([
-      { runId: "run-1", phase: "start" },
-      { runId: "run-1", phase: "end", completed: false },
+      { runId: "run-1", phase: "start", sessionKey: SESSION },
+      { runId: "run-1", phase: "end", completed: false, sessionKey: SESSION },
     ]);
   });
 
@@ -49,7 +52,7 @@ describe("the attempt's compaction call signal", () => {
 
     expect(closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-1", aborted: false })).toBe(false);
     expect(emitted.filter((signal) => signal.phase === "end")).toEqual([
-      { runId: "run-1", phase: "end", completed: true },
+      { runId: "run-1", phase: "end", completed: true, sessionKey: SESSION },
     ]);
   });
 
@@ -60,6 +63,6 @@ describe("the attempt's compaction call signal", () => {
 
     expect(readCompactingEpisodeId(SESSION)).toBe("episode-requested");
     expect(closeCompactionCallSignalIfOpen({ sessionKey: SESSION, runId: "run-1", aborted: true })).toBe(false);
-    expect(emitted).toEqual([{ runId: "run-1", phase: "start" }]);
+    expect(emitted).toEqual([{ runId: "run-1", phase: "start", sessionKey: SESSION }]);
   });
 });
