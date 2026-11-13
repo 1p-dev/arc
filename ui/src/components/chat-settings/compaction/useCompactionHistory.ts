@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import type { CompactionReportRow } from "@/lib/compaction-report-rows";
+import { lastSeen } from "../last-seen";
 import { loadPastCompactions } from "./compaction-history";
 
 /** The list as the tab shows it: loading, failed to load, or its rows. */
@@ -16,10 +17,16 @@ export type CompactionHistory =
  */
 const LATE_READ_MS = 3_000;
 
+/** The rows each chat last showed, so History opens on them while it reads them again. */
+const LAST_ROWS = lastSeen<readonly CompactionReportRow[]>();
+
 /** The chat's finished compactions for the tab, read on open and again on `reload` (a compaction ended). */
 export function useCompactionHistory(sessionKey: string) {
   const gateway = useGateway();
-  const [history, setHistory] = useState<CompactionHistory>({ status: "loading" });
+  const [history, setHistory] = useState<CompactionHistory>(() => {
+    const rows = LAST_ROWS.get(sessionKey);
+    return rows ? { status: "ready", rows } : { status: "loading" };
+  });
   const alive = useRef(true);
   const lateRead = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -41,6 +48,10 @@ export function useCompactionHistory(sessionKey: string) {
       if (lateRead.current) clearTimeout(lateRead.current);
     };
   }, [read]);
+
+  useEffect(() => {
+    if (history.status === "ready") LAST_ROWS.set(sessionKey, history.rows);
+  }, [history, sessionKey]);
 
   const reload = useCallback(() => {
     void read();

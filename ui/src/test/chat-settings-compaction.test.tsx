@@ -672,9 +672,10 @@ describe("the compaction tab's settings", () => {
   });
 
   describe("loading", () => {
-    it("says so while the read is on its way", async () => {
+    it("says so while the read is on its way, once it is 300 ms late and not before", async () => {
       fake.read.mockImplementation(() => new Promise(() => {}));
       render(<CompactionSettings sessionKey={KEY} readOnly={false} />);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(await screen.findByRole("status")).toHaveTextContent("Loading settings…");
     });
 

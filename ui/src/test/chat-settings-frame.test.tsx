@@ -338,6 +338,9 @@ describe("the chat settings frame", () => {
     const slow: ChatSettingsSection = { id: "slow", label: "Slow", pages: [page("page", "Slow page", { component: Slow })] };
     render(<Harness sections={[slow]} initial="slow" />);
 
+    // Nothing at once: a page whose code comes quickly never flashes the line.
+    await screen.findByRole("dialog");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(await screen.findByRole("status")).toHaveTextContent("Loading…");
 
     release(placeholder("Slow"));

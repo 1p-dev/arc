@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { cn } from "@/lib/utils";
+import { LoadingLine } from "../LoadingLine";
 import type { PinnedList } from "./pins-answer";
 import { heavyText, totalText } from "./pinned-words";
 import type { PinnedLoad } from "./usePinnedItems";
@@ -56,12 +56,7 @@ export function PinnedIntro({
         </Notice>
       ) : null}
 
-      {load.status === "loading" && (
-        <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
-          Loading pinned items…
-        </p>
-      )}
+      {load.status === "loading" && <LoadingLine>Loading pinned items…</LoadingLine>}
 
       {load.status === "failed" && (
         <Notice tone="danger" accent role="alert">

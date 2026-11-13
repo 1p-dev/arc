@@ -130,6 +130,47 @@ describe("the section's place in the modal", () => {
   });
 });
 
+// Frank, 2026-11-13: "get rid of the ugly 'loading pinned items' that flickers when i change tab - never do that".
+describe("while the list is on its way", () => {
+  it("shows nothing for the first 300 ms, and only then says it is loading", () => {
+    vi.useFakeTimers();
+    try {
+      fake.gateway.request.mockImplementation(() => new Promise(() => {}));
+      render(<PinnedItemsPage sessionKey={KEY} readOnly={false} />);
+      act(() => {
+        vi.advanceTimersByTime(299);
+      });
+      expect(screen.queryByText("Loading pinned items…")).not.toBeInTheDocument();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.getByRole("status")).toHaveTextContent("Loading pinned items…");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens again on the list it last showed, at once, and reads it afresh behind it", async () => {
+    const first = await renderTab();
+    first.unmount();
+    // Another page and back: the read is slow this time.
+    let answer: (value: unknown) => void = () => {};
+    fake.gateway.request.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const again = render(<AddPinnedItemPage sessionKey={KEY} readOnly={false} />);
+    expect(screen.getByRole("heading", { name: "Add an item" })).toBeInTheDocument();
+    expect(document.querySelector("[data-pinned-total]")?.textContent).toBe("Total 9.5 KB of 150 KB");
+    again.unmount();
+    render(<PinnedItemsPage sessionKey={KEY} readOnly={false} />);
+    expect(rowValues("Files and texts")).toEqual(["file:aaaa0001", "text:aaaa0002", "file:aaaa0003"]);
+    expect(screen.queryByText("Loading pinned items…")).not.toBeInTheDocument();
+    // The fresh read replaces it when it comes.
+    rows = rows.filter((row) => row.id !== "text:aaaa0002");
+    await act(async () => answer({ ok: true, payload: { ok: true, ...state(), ...place } }));
+    expect(rowValues("Files and texts")).toEqual(["file:aaaa0001", "file:aaaa0003"]);
+  });
+});
+
 describe("the list", () => {
   it("shows the files and texts in the order the model reads them, then the skills and tools, with who added each", async () => {
     await renderTab();

@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef } from "react";
-import { ChevronRight, Loader2, X } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
@@ -10,6 +10,7 @@ import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { firstPageOf, pagePlace, resolvePage } from "./chat-settings-address";
 import { takeChatSettingsOpener } from "./chat-settings-opener";
 import { ChatSettingsNav } from "./ChatSettingsNav";
+import { LoadingLine } from "./LoadingLine";
 import type { ChatSettingsArea, ChatSettingsChat } from "./contract";
 import { BODY_DESKTOP, BODY_PHONE, FRAME_DESKTOP, FRAME_PHONE, PHONE_HEADER, RAIL } from "./frame-layout";
 
@@ -174,14 +175,8 @@ export function ChatSettingsDialog({
               </div>
             ) : null}
             <TabsContent value={active.address} className={wide ? BODY_DESKTOP : BODY_PHONE}>
-              <Suspense
-                fallback={
-                  <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
-                    Loading…
-                  </p>
-                }
-              >
+              {/* A page's code the first time it opens: nothing for a moment, then the line (`LoadingLine`). */}
+              <Suspense fallback={<LoadingLine>Loading…</LoadingLine>}>
                 {/* Keyed on the chat and the page: a page's own state never carries to another chat or page. */}
                 <ActivePage key={`${chat.sessionKey} ${active.address}`} sessionKey={chat.sessionKey} readOnly={chat.readOnly} />
               </Suspense>

@@ -4,6 +4,7 @@ import { SubsectionHeader } from "@/components/SectionHeader";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { utf8ByteLength } from "@/lib/bytes";
 import { cn } from "@/lib/utils";
 import type { PinnedPlace, PinsChangeAnswer } from "./pins-answer";
@@ -45,6 +46,8 @@ export function AddPinnedItem({
   const fieldId = useId();
   const hintId = useId();
   const [mode, setMode] = useState<Mode>(place.filesRefused ? "text" : "file");
+  // The button's spinner waits as a page's loader does, so a quick add never flickers it.
+  const showBusy = useDelayedTrue(busy, LOADER_DELAY_MS);
   const [path, setPath] = useState("");
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -153,7 +156,7 @@ export function AddPinnedItem({
                   aria-disabled={!canAdd || undefined}
                   data-pinned-add-button
                 >
-                  {busy ? (
+                  {showBusy ? (
                     <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
                   ) : (
                     <Plus aria-hidden className="h-3.5 w-3.5" />

@@ -1,8 +1,8 @@
 import { useId, useState } from "react";
-import { Loader2 } from "lucide-react";
 import { SECTION_LIST_CLASS, SubsectionHeader } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { LoadingLine } from "../LoadingLine";
 import { PastCompactionRow } from "./PastCompactionRow";
 import type { CompactionHistory } from "./useCompactionHistory";
 
@@ -31,12 +31,7 @@ export function PastCompactions({ history, onRetry }: { history: CompactionHisto
         description="Each time this chat shortened its older conversation. Open one to read the summary that replaced it."
       />
 
-      {history.status === "loading" && (
-        <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
-          Loading past compactions…
-        </p>
-      )}
+      {history.status === "loading" && <LoadingLine>Loading past compactions…</LoadingLine>}
 
       {history.status === "failed" && (
         <Notice tone="danger" accent role="alert">

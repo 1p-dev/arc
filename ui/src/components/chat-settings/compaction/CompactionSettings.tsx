@@ -1,8 +1,8 @@
 import { useId } from "react";
-import { Loader2 } from "lucide-react";
 import { SECTION_LIST_CLASS, SubsectionHeader } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { LoadingLine } from "../LoadingLine";
 import { PERCENT_HELP, notApplicableText } from "./compaction-text";
 import { IdleSettingRow } from "./IdleSettingRow";
 import { SettingNote } from "./SettingNote";
@@ -36,12 +36,7 @@ export function CompactionSettings({ sessionKey, readOnly }: { sessionKey: strin
         }
       />
 
-      {status === "loading" && (
-        <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
-          Loading settings…
-        </p>
-      )}
+      {status === "loading" && <LoadingLine>Loading settings…</LoadingLine>}
 
       {status === "failed" && (
         <Notice tone="danger" accent role="alert">

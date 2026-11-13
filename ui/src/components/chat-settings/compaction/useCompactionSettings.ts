@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
+import { lastSeen } from "../last-seen";
 import { applyCompactionPatch } from "./compaction-patch";
 import { readCompaction } from "./compaction-read";
 import type { CompactionPatch, CompactionRead } from "./compaction-types";
 import { saveCompaction } from "./compaction-write";
 
 type Load = { status: "loading" } | { status: "failed" } | { status: "ready"; read: CompactionRead };
+
+/** The settings each chat last showed (saves included), so Settings opens on them while it reads them again. */
+const LAST_READ = lastSeen<CompactionRead>();
 
 /**
  * A chat's compaction settings for the tab: the one read, and saves through
@@ -17,7 +21,10 @@ type Load = { status: "loading" } | { status: "failed" } | { status: "ready"; re
  */
 export function useCompactionSettings(sessionKey: string) {
   const gateway = useGateway();
-  const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [load, setLoad] = useState<Load>(() => {
+    const read = LAST_READ.get(sessionKey);
+    return read ? { status: "ready", read } : { status: "loading" };
+  });
   const [pending, setPending] = useState<readonly CompactionPatch[]>([]);
   const [saveFailed, setSaveFailed] = useState(false);
   const alive = useRef(true);
@@ -42,6 +49,10 @@ export function useCompactionSettings(sessionKey: string) {
   useEffect(() => {
     void read();
   }, [read]);
+
+  useEffect(() => {
+    if (load.status === "ready") LAST_READ.set(sessionKey, load.read);
+  }, [load, sessionKey]);
 
   const retry = useCallback(() => {
     setLoad({ status: "loading" });

@@ -293,13 +293,14 @@ describe("the list of past compactions", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("says it is loading while the list is on its way", async () => {
+  it("says it is loading while the list is on its way, once it is 300 ms late and not before", async () => {
     fake.gateway.request.mockImplementation((method: string) =>
       method === "chat.reports.list"
         ? new Promise(() => {})
         : Promise.resolve({ ok: true, payload: method === "sessions.compaction.get" ? SETTINGS_ANSWER : {} }),
     );
     render(<CompactionHistoryPage sessionKey={KEY} readOnly={false} />);
+    expect(screen.queryByText("Loading past compactions…")).not.toBeInTheDocument();
     expect(await screen.findByText("Loading past compactions…")).toBeInTheDocument();
   });
 });

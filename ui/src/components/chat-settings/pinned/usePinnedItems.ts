@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
+import { lastSeen } from "../last-seen";
 import type { PinnedList, PinsChangeAnswer } from "./pins-answer";
 import { addPinned, listPinned, removePinned } from "./pins-api";
 
@@ -10,6 +11,9 @@ export type PinnedLoad =
   | { status: "unavailable" }
   | { status: "ready"; list: PinnedList };
 
+/** The list each chat last showed, so its pages open on it while they read it again. */
+const LAST_LIST = lastSeen<PinnedList>();
+
 /**
  * A chat's pinned items for the tab: the one read (`pins.list`) when the tab opens, and adds and removes through
  * `pins.add` and `pins.remove`. Each change answers with the items as they now stand, which replace the list, so
@@ -18,7 +22,10 @@ export type PinnedLoad =
  */
 export function usePinnedItems(sessionKey: string) {
   const gateway = useGateway();
-  const [load, setLoad] = useState<PinnedLoad>({ status: "loading" });
+  const [load, setLoad] = useState<PinnedLoad>(() => {
+    const list = LAST_LIST.get(sessionKey);
+    return list ? { status: "ready", list } : { status: "loading" };
+  });
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
 
@@ -43,6 +50,10 @@ export function usePinnedItems(sessionKey: string) {
   useEffect(() => {
     void read();
   }, [read]);
+
+  useEffect(() => {
+    if (load.status === "ready") LAST_LIST.set(sessionKey, load.list);
+  }, [load, sessionKey]);
 
   const retry = useCallback(() => {
     setLoad({ status: "loading" });
