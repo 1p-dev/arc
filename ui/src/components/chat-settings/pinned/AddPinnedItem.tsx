@@ -101,15 +101,18 @@ export function AddPinnedItem({
             void submit();
           }}
         >
-          <SegmentedFilter
-            value={mode}
-            onChange={(next) => {
-              setMode(next);
-              setProblem(null);
-            }}
-            options={MODES}
-            label="What to add"
-          />
+          {/* In a flex row the track takes its words' width, as the Compaction tab's choices do, not the form's. */}
+          <div className="flex">
+            <SegmentedFilter
+              value={mode}
+              onChange={(next) => {
+                setMode(next);
+                setProblem(null);
+              }}
+              options={MODES}
+              label="What to add"
+            />
+          </div>
           {filesClosed ? (
             <p className="max-w-2xl text-sm text-muted-foreground">{place.filesRefused}</p>
           ) : (

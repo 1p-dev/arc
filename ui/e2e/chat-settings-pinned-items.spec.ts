@@ -24,6 +24,16 @@ async function openTab(page: Page, query: Record<string, string> = {}): Promise<
   return dialog;
 }
 
+/**
+ * Opened from the address, focus lands on the open tab with no press before it, which the browser shows with the
+ * keyboard's ring; a person opens the modal with a press, which leaves none. The shots press the title and then the
+ * open tab, as chat-settings-layout.spec.ts does.
+ */
+async function pressAsAPointerDoes(dialog: Locator): Promise<void> {
+  await dialog.locator("h2").first().click();
+  await dialog.locator("[role=tab][aria-selected=true]").click();
+}
+
 const rowIds = (list: Locator) => list.locator("[data-pinned-item]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-pinned-item")));
 const section = (dialog: Locator, name: string) => dialog.locator("section").filter({ has: dialog.page().getByRole("heading", { name, exact: true }) });
 
@@ -151,6 +161,7 @@ test("shots: light and dark, on a desktop and a 390px phone", async ({ browser }
       const context = await browser.newContext({ viewport, ...(name === "phone" ? { hasTouch: true, isMobile: true } : {}) });
       const page = await context.newPage();
       const dialog = await openTab(page, { theme });
+      await pressAsAPointerDoes(dialog);
       await page.waitForTimeout(400);
       await dialog.screenshot({ path: path.join(dir as string, `pinned-items-${name}-${theme}.png`) });
       if (name === "desktop") {
@@ -162,6 +173,7 @@ test("shots: light and dark, on a desktop and a 390px phone", async ({ browser }
         await page.waitForTimeout(250);
         await dialog.screenshot({ path: path.join(dir as string, `pinned-items-picker-${theme}.png`) });
         const readOnly = await openTab(page, { theme, readonly: "1" });
+        await pressAsAPointerDoes(readOnly);
         await page.waitForTimeout(400);
         await readOnly.screenshot({ path: path.join(dir as string, `pinned-items-readonly-${theme}.png`) });
       }
