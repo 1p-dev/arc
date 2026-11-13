@@ -259,7 +259,7 @@ try {
         box: box(list),
       },
       tab: {
-        ...read(tab, ["borderBottomWidth", "borderBottomColor", "marginBottom", "height", "outlineStyle", "outlineWidth", "boxShadow"]),
+        ...read(tab, ["borderBottomWidth", "borderBottomColor", "marginBottom", "height", "outlineStyle", "outlineWidth", "outlineColor", "outlineOffset", "boxShadow"]),
         box: box(tab),
       },
     };
@@ -271,6 +271,12 @@ try {
   });
   await strip.close();
   await keys.close();
+
+  // The open tab as the modal opens, four times as large, so its focus ring can be counted.
+  const zoom = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 4 });
+  const zoomed = await openModal(zoom, {});
+  await shoot(zoomed, "tab-focus-zoom-light", { x: 300, y: 160, width: 180, height: 70 });
+  await zoom.close();
 } finally {
   result.finishedAt = new Date().toISOString();
   writeFileSync(path.join(out, "result.json"), JSON.stringify(result, null, 2));

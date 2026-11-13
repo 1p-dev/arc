@@ -81,6 +81,16 @@ describe("the chat settings frame", () => {
     expect(within(dialog).queryByText("Beta body")).not.toBeInTheDocument();
   });
 
+  it("marks itself for the site assistant with the tab on screen, so the assistant knows where the person is", async () => {
+    render(<Harness tabs={[ALPHA, BETA]} />);
+    const dialog = await screen.findByRole("dialog", { name: "Chat settings" });
+    expect(dialog).toHaveAttribute("data-assist-surface", "Chat settings › Alpha");
+
+    fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "Beta" }), { button: 0 });
+
+    await waitFor(() => expect(dialog).toHaveAttribute("data-assist-surface", "Chat settings › Beta"));
+  });
+
   it("gives the open tab the chat's session key and whether it is read-only, and nothing else", async () => {
     render(<Harness tabs={[ALPHA]} chat={{ sessionKey: "agent:scout:thread-9", readOnly: true }} />);
     await screen.findByText("Alpha body");
@@ -171,6 +181,18 @@ describe("the chat settings frame", () => {
 
     render(<Harness tabs={[ALPHA, BETA]} initial="beta" />);
     await waitFor(() => expect(screen.getByRole("tab", { name: "Beta" })).toHaveFocus());
+  });
+
+  // The strip scrolls sideways, so a ring outside a tab is cut. One ring, inside the tab: the primitive's
+  // `outline-none` leaves the page's outline transparent, and the inset ring is the only one drawn.
+  it("draws one focus ring on the open tab, inside it", async () => {
+    render(<Harness tabs={[ALPHA]} />);
+    const tab = await screen.findByRole("tab", { name: "Alpha" });
+    const classes = tab.className.split(/\s+/);
+    expect(classes).toContain("focus-visible:outline-none");
+    expect(classes).toContain("focus-visible:ring-2");
+    expect(classes).toContain("focus-visible:ring-inset");
+    expect(classes).toContain("focus-visible:ring-offset-0");
   });
 
   it("gives focus back to the control that opened it", async () => {

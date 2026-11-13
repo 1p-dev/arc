@@ -61,6 +61,8 @@ export function ChatSettingsDialog({
     >
       <DialogContent
         data-chat-settings-dialog
+        // The site assistant's location marker for a new modal (building-page-assistant), naming the tab on screen.
+        data-assist-surface={`Chat settings › ${active.label}`}
         // The chat's own controls float above every dialog (they stand at z-60 over the page), 10px down and 32px
         // tall: on a phone the dialog keeps 44px above and below, so its title is never under them.
         className="flex h-[calc(100dvh-5.5rem)] max-h-[calc(100dvh-5.5rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:h-[min(42rem,85vh)] sm:max-h-[85vh] sm:w-[calc(100vw-2rem)] sm:max-w-2xl"
