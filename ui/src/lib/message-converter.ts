@@ -2634,11 +2634,17 @@ function foldApprovalLifecycles(messages: RawChatMessage[]): RawChatMessage[] {
  * `context-notice` tells the agent how full its context is (60, 80, 90%). The
  * runtime places it between two calls of one reply, after a tool batch, as it
  * places the pinned files.
+ *
+ * `compaction-warning` is the warning that the conversation is near its compaction point: a passive entry for the model
+ * alone, placed the same way, between two calls of one reply. It draws no card (`ENTRY_TYPES_WITH_NO_CARD`,
+ * system-entry-visibility.ts), but a row that draws nothing still stands between rows, so it is dropped here: it never
+ * splits a reply, or a run of settings notices that are collapsed to the newest.
  */
 const MODEL_ONLY_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "agent-turn-context",
   "pinned-files",
   "context-notice",
+  "compaction-warning",
   "panel-event",
   "card-edit",
   "share-announcement",

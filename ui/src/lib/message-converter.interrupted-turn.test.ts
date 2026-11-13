@@ -222,7 +222,26 @@ describe("interruption notices next to each other", () => {
     expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-4", "msg-seq-5"]);
   });
 
-  it.each([...ENTRY_TYPES_WITH_NO_CARD])("is not parted by an entry of type %s, which has no card", (type) => {
+  // The entries the converter drops before the fold, as for the model alone (MODEL_ONLY_SYSTEM_ENTRY_TYPES): they are
+  // no row at all, so they stand between nothing, rather than a row that draws nothing.
+  const DROPPED_AS_MODEL_ONLY = new Set<string>(["compaction-warning"]);
+
+  it.each([...ENTRY_TYPES_WITH_NO_CARD].filter((type) => !DROPPED_AS_MODEL_ONLY.has(type)))(
+    "is not parted by an entry of type %s, which has no card",
+    (type) => {
+      const thread = convert([
+        user(1, "list the files"),
+        reply(2, "Looking."),
+        stopNotice(3),
+        systemEntry(4, type),
+        restartNotice(5),
+      ]);
+
+      expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-4", "msg-seq-5"]);
+    },
+  );
+
+  it.each([...DROPPED_AS_MODEL_ONLY])("is not parted by an entry of type %s, which is no row at all", (type) => {
     const thread = convert([
       user(1, "list the files"),
       reply(2, "Looking."),
@@ -231,7 +250,7 @@ describe("interruption notices next to each other", () => {
       restartNotice(5),
     ]);
 
-    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-4", "msg-seq-5"]);
+    expect(noticesIn(thread).map((notice) => notice.id)).toEqual(["msg-seq-5"]);
   });
 
   it("is not parted by a row that draws nothing", () => {
