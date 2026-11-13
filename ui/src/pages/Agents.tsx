@@ -31,7 +31,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
 import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
-import { agentsKind } from "@/components/projects/add-existing";
+import { agentsKind } from "@/components/projects/add-existing-kinds";
 import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import {
   ResponsiveTab,
@@ -400,7 +400,7 @@ function ResolvedAgents() {
     scopeProjectId,
   } = projectContext;
   const createAgentGuard = useProjectActionGuard("create");
-  const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("agent");
+  const { membership: projectLinks, ready: projectLinksReady, reload: reloadProjectLinks } = useProjectLinksState("agent");
   const allAgents = useMemo(() => data?.agents ?? [], [data?.agents]);
   const { query } = useHeaderSearch();
   const { tags: allTags, refetch: refetchTags } = useAllTags();
@@ -531,6 +531,7 @@ function ResolvedAgents() {
     [allTags, gw, refetchTags, visibleTagTabs],
   );
 
+  const headerNewAgentRef = useRef<HTMLButtonElement>(null);
   const startNewAgent = useCallback(async () => {
     if (createAgentGuard.disabled) return;
     const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
@@ -556,6 +557,7 @@ function ResolvedAgents() {
   const newAgent = (place: "header" | "empty") => (
     <ProjectActionGuardTooltip reason={createAgentGuard.reason}>
       <Button
+        ref={place === "header" ? headerNewAgentRef : undefined}
         type="button"
         size={place === "header" ? "sm" : EMPTY_STATE_BUTTON_SIZE}
         className={place === "header" ? "h-8 gap-1.5 px-3 text-xs" : undefined}
@@ -568,7 +570,11 @@ function ResolvedAgents() {
     </ProjectActionGuardTooltip>
   );
   const existingAgents = useMemo(() => agentsKind(allAgents), [allAgents]);
-  const addExisting = useAddExisting(existingAgents, { makeWith: "New agent" });
+  const addExisting = useAddExisting(existingAgents, {
+    makeWith: "New agent",
+    onAdded: reloadProjectLinks,
+    returnFocus: () => headerNewAgentRef.current,
+  });
 
   // Lead with what an agent IS. The old copy described the page's controls,
   // which only helps someone who already knew why they wanted one.

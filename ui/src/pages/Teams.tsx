@@ -7,7 +7,7 @@ import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
-import { teamsKind } from "@/components/projects/add-existing";
+import { teamsKind } from "@/components/projects/add-existing-kinds";
 import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";

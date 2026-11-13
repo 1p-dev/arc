@@ -1101,15 +1101,13 @@ export function useJobsApi() {
 
       // Raw server-paged list (filter by raw status). summary:true so each row is
       // a lean JobSummary. Used by callers that just want N recent/active jobs.
+      // A failed read rejects: an empty answer would read as "no jobs" (useJobList keeps what it showed).
       listJobsPaged: (params: ListJobsParams): Promise<ListJobsResult> =>
         gw.request("job.list", { ...params, summary: true }).then((r) => {
-          const fallback: ListJobsResult = {
-            jobs: [],
-            total: 0,
-            offset: params.offset ?? 0,
-            limit: params.limit ?? 20,
-          };
-          if (!r.ok || !r.payload) return fallback;
+          if (!r.ok || !r.payload) {
+            const payload = r.payload as { message?: string } | undefined;
+            throw new Error(payload?.message || r.error?.message || "Failed to list jobs.");
+          }
           // Handle both paged response and legacy plain-array response
           const payload = r.payload as ListJobsResult | JobSummary[];
           if (Array.isArray(payload)) {

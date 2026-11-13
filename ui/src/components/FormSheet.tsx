@@ -79,7 +79,8 @@ export function FormSheetFoot({
   saveLabel,
   onCancel,
 }: {
-  refusal: string | null;
+  /** A sentence, or for several refusals at once (Add existing) a list of them. */
+  refusal: ReactNode;
   start?: ReactNode;
   saving: boolean;
   canSave: boolean;

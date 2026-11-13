@@ -1,22 +1,12 @@
-import { useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { FormSheet, FormSheetFoot, type SheetGuard } from "@/components/FormSheet";
 import { EMPTY_STATE_BUTTON_SIZE } from "@/components/ProjectScopedEmptyState";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { ShellSearchField } from "@/components/shell/ShellSearchField";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -24,15 +14,20 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import { projectsMonitor } from "@/monitors/instances";
 import { cn } from "@/lib/utils";
-import { ConfirmationNeeded, type AddOutcome, type ExistingItem, type ExistingKind } from "./add-existing";
+import { QuestionDialog } from "./QuestionDialog";
+import { ConfirmationNeeded, type AddOutcome, type ExistingItem, type ExistingKind, type Question, type ReadContext } from "./add-existing";
 
 const NAMES = new Intl.ListFormat("en-GB", { type: "conjunction" });
+/** How long typing rests before a search the runtime runs (jobs) is sent. */
+const SERVER_SEARCH_REST_MS = 250;
 
 /**
  * Add existing, for a page's empty state in a project with none of its items:
- * the button for the empty state's row and the sheet it opens, which the page
- * renders outside the empty state (adding fills the list, and the empty state
- * goes). `onAdded` is the page's own read again, where an event does not do it.
+ * the button for the empty state's row and the sheet it opens. The page
+ * renders the sheet once, outside the empty state and in every branch it
+ * returns, so a list that reloads or fills does not take the sheet away.
+ * `onAdded` is the page's own read again; `returnFocus` is where focus goes
+ * when the button has gone (the page's header New, or its heading).
  */
 export function useAddExisting(
   kind: ExistingKind,
@@ -68,13 +63,16 @@ export function useAddExisting(
   };
 }
 
+type Asking = { question: Question; proceed: () => void };
+
 /**
  * Every item of the kind in every project, read without moving the project
  * selector. Each row is the item's name and its projects on one line, cut
  * with an ellipsis and whole in its title; an item already here, or one that
- * cannot be added on its own, is shown, says so, and has no tick. Adding makes
- * the kind's own call; a change the runtime asks to confirm is confirmed as
- * the Project page confirms it, and a refusal is shown in its words.
+ * cannot be added on its own, is shown, says so, and has no tick. Adding asks
+ * first where the kind says to (a job's move) and where the runtime asks, as
+ * the Project page asks; afterwards the items are read again, what went in
+ * leaves the selection, and every refusal is listed in the runtime's words.
  */
 function AddExistingForm({
   kind,
@@ -91,25 +89,39 @@ function AddExistingForm({
 }) {
   const gateway = useGateway();
   const { scopeProjectId, selectedProject, projects } = useProject();
+  const [query, setQuery] = useState("");
+  const [serverQuery, setServerQuery] = useState("");
+  // One opening's reads share each project's members, so a search or a read after adding asks again only for the list.
+  const context = useRef<ReadContext>({ search: "", memberships: new Map() });
+  useEffect(() => {
+    if (!kind.serverSearch) return;
+    const timer = window.setTimeout(() => setServerQuery(query.trim()), SERVER_SEARCH_REST_MS);
+    return () => window.clearTimeout(timer);
+  }, [kind.serverSearch, query]);
   const all = useQuery({
-    queryKey: ["add-existing", kind.key],
-    queryFn: () => kind.read(gateway, projects),
+    queryKey: ["add-existing", kind.key, serverQuery],
+    queryFn: () => kind.read(gateway, projects, { ...context.current, search: serverQuery }),
+    placeholderData: keepPreviousData,
     gcTime: 0,
     retry: false,
   });
-  const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<ConfirmationNeeded | null>(null);
+  const [refusals, setRefusals] = useState<string[]>([]);
+  const [asking, setAsking] = useState<Asking | null>(null);
   guard.current = { dirty: chosen.size > 0, saving };
 
   const projectName = selectedProject?.name ?? "this project";
   const names = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
-  const items = useMemo(() => all.data ?? [], [all.data]);
+  const nameOf = (id: string) => names.get(id) ?? id;
+  const items = useMemo(() => all.data?.items ?? [], [all.data]);
+  const unread = all.data?.unread ?? [];
+  const total = all.data?.total;
   const needle = query.trim().toLowerCase();
   const shown = needle ? items.filter((item) => item.name.toLowerCase().includes(needle)) : items;
   const here = (item: ExistingItem) => scopeProjectId !== undefined && item.projectIds.includes(scopeProjectId);
+  const pickable = (item: ExistingItem) => chosen.has(item.id) && !here(item) && !item.locked;
+  const ticked = items.filter(pickable).length;
 
   const toggle = (id: string, on: boolean) =>
     setChosen((current) => {
@@ -119,23 +131,43 @@ function AddExistingForm({
       return next;
     });
 
-  const run = async (call: () => Promise<AddOutcome>, picked: ExistingItem[]) => {
-    setSaving(true);
-    setRefusal(null);
-    try {
-      const { refused } = await call();
-      if (refused) {
-        setRefusal(refused);
-        return;
-      }
-      const words = picked.length > 3 ? `${picked.length} ${kind.many}` : NAMES.format(picked.map((item) => item.name));
-      toast.success(`Added ${words} to ${projectName}`);
+  const words = (picked: readonly ExistingItem[]) =>
+    picked.length > 3 ? `${picked.length} ${kind.many}` : NAMES.format(picked.map((item) => item.name));
+
+  const settle = (outcome: AddOutcome, picked: readonly ExistingItem[]) => {
+    const added = picked.filter((item) => outcome.added.includes(item.id));
+    if (added.length > 0) {
+      const undo = outcome.undo;
+      toast.success(`Added ${words(added)} to ${projectName}`, undo ? {
+        action: {
+          label: "Undo",
+          onClick: () => void undo().then(
+            () => { toast.success(`Moved ${words(added)} back`); void projectsMonitor.refresh().catch(() => undefined); onAdded?.(); },
+            (cause: unknown) => toast.error(cause instanceof Error ? cause.message : "Could not move them back."),
+          ),
+        },
+      } : undefined);
+    }
+    if (outcome.refused.length === 0) {
       onDone();
+      return;
+    }
+    // Some went in and some did not: what went in leaves the selection, the list is read again, every refusal shows.
+    setRefusals(outcome.refused);
+    setChosen((current) => new Set([...current].filter((id) => !outcome.added.includes(id))));
+    context.current.memberships.clear();
+    void all.refetch();
+  };
+
+  const run = async (call: () => Promise<AddOutcome>, picked: readonly ExistingItem[]) => {
+    setSaving(true);
+    setRefusals([]);
+    try {
+      settle(await call(), picked);
     } catch (cause) {
-      if (cause instanceof ConfirmationNeeded) setConfirming(cause);
-      else setRefusal(cause instanceof Error ? cause.message : `Could not add the ${kind.many}.`);
+      if (cause instanceof ConfirmationNeeded) setAsking({ question: cause.question, proceed: () => void run(cause.confirm, picked) });
+      else setRefusals([cause instanceof Error ? cause.message : `Could not add the ${kind.many}.`]);
     } finally {
-      // Some may have gone in before a refusal, so the page reads again either way.
       setSaving(false);
       await projectsMonitor.refresh().catch(() => undefined);
       onAdded?.();
@@ -143,9 +175,12 @@ function AddExistingForm({
   };
 
   const add = () => {
-    const picked = items.filter((item) => chosen.has(item.id) && !here(item) && !item.locked);
+    const picked = items.filter(pickable);
     if (!scopeProjectId || picked.length === 0 || saving) return;
-    void run(() => kind.add(gateway, scopeProjectId, picked.map((item) => item.id)), picked);
+    const proceed = () => void run(() => kind.add(gateway, scopeProjectId, picked), picked);
+    const question = kind.ask?.(picked, nameOf, scopeProjectId);
+    if (question) setAsking({ question, proceed });
+    else proceed();
   };
 
   return (
@@ -158,7 +193,7 @@ function AddExistingForm({
           </SheetDescription>
         </SheetHeader>
         <div className="mt-6 space-y-4">
-          {items.length > 0 ? (
+          {items.length > 0 || query ? (
             <ShellSearchField
               type="search"
               value={query}
@@ -169,6 +204,16 @@ function AddExistingForm({
               aria-label={`Search ${kind.many}`}
               className="w-full"
             />
+          ) : null}
+          {total !== undefined && total > items.length ? (
+            <p className="text-xs text-muted-foreground">
+              Showing the newest {items.length.toLocaleString("en-GB")} of {total.toLocaleString("en-GB")}. Search to find the others.
+            </p>
+          ) : null}
+          {unread.length > 0 ? (
+            <p className="text-xs text-muted-foreground" data-add-existing-unread>
+              Could not read which {kind.many} are in {NAMES.format(unread.map(nameOf))}, so the lines below leave {unread.length === 1 ? "it" : "them"} out.
+            </p>
           ) : null}
           {all.isPending ? (
             <div role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
@@ -182,7 +227,7 @@ function AddExistingForm({
               </p>
               <Button type="button" size="sm" variant="secondary" onClick={() => void all.refetch()}>Try again</Button>
             </div>
-          ) : items.length === 0 ? (
+          ) : items.length === 0 && !query ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
               There are no {kind.many} in any project yet.{makeWith ? ` Make one with ${makeWith}.` : ""}
             </p>
@@ -191,7 +236,7 @@ function AddExistingForm({
           ) : (
             <ul aria-label={`${kind.many} in every project`} className={SECTION_LIST_CLASS}>
               {shown.map((item) => {
-                const where = NAMES.format(item.projectIds.map((id) => names.get(id) ?? id));
+                const where = NAMES.format(item.projectIds.map(nameOf));
                 const mark = here(item) ? "In this project" : item.locked;
                 // Shown, but not offered: no tick, and words saying why.
                 const Row = mark ? "div" : "label";
@@ -227,38 +272,24 @@ function AddExistingForm({
           )}
         </div>
         <FormSheetFoot
-          refusal={refusal}
+          refusal={refusals.length === 0 ? null : refusals.length === 1 ? refusals[0] : (
+            <ul className="list-disc space-y-1 pl-4">{refusals.map((refusal, index) => <li key={index}>{refusal}</li>)}</ul>
+          )}
           saving={saving}
-          canSave={chosen.size > 0}
-          saveLabel={chosen.size > 1 ? `Add ${chosen.size} ${kind.many}` : `Add ${kind.one}`}
+          canSave={ticked > 0}
+          saveLabel={ticked > 1 ? `Add ${ticked} ${kind.many}` : `Add ${kind.one}`}
           onCancel={onDone}
         />
       </form>
-      <AlertDialog open={confirming !== null} onOpenChange={(next) => { if (!next) setConfirming(null); }}>
-        <AlertDialogContent data-assist-surface="Confirm this project change">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Confirm this project change</AlertDialogTitle>
-            <AlertDialogDescription>Review these warnings before updating the project.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <ul className="space-y-2 text-sm text-muted-foreground">
-            {confirming?.messages.map((message) => <li key={message}>{message}</li>)}
-          </ul>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="min-h-11">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="min-h-11"
-              onClick={() => {
-                const pending = confirming;
-                setConfirming(null);
-                const picked = items.filter((item) => chosen.has(item.id));
-                if (pending) void run(pending.confirm, picked);
-              }}
-            >
-              Confirm project change
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <QuestionDialog
+        question={asking?.question ?? null}
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          const pending = asking;
+          setAsking(null);
+          pending?.proceed();
+        }}
+      />
     </>
   );
 }

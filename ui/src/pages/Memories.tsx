@@ -82,7 +82,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useProjectLinksState } from "@/hooks/useProjectLinks";
 import { memorySystemMatchesProject } from "@/lib/memory-scope";
 import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
-import { memorySpacesKind } from "@/components/projects/add-existing";
+import { memorySpacesKind } from "@/components/projects/add-existing-kinds";
 import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import {
@@ -338,7 +338,7 @@ export default function Memories() {
     allProjects,
     scopeProjectId,
   } = useProject();
-  const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("memory");
+  const { membership: projectLinks, ready: projectLinksReady, reload: reloadProjectLinks } = useProjectLinksState("memory");
   const { membership: agentProjectLinks, ready: agentProjectLinksReady } = useProjectLinksState("agent");
   const concreteProjectScope = projectsEnabled && !allProjects && scopeProjectId !== undefined;
   const resourceScopeReady = projectScopeReady
@@ -456,7 +456,12 @@ export default function Memories() {
   }
 
   const existingSpaces = useMemo(() => memorySpacesKind(systems), [systems]);
-  const addExisting = useAddExisting(existingSpaces, { makeWith: "New Memory Space" });
+  const headerNewRef = useRef<HTMLButtonElement>(null);
+  const addExisting = useAddExisting(existingSpaces, {
+    makeWith: "New Memory Space",
+    onAdded: reloadProjectLinks,
+    returnFocus: () => headerNewRef.current,
+  });
 
   if (routeSlug) {
     return (
@@ -544,7 +549,7 @@ export default function Memories() {
               <Archive className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
               <span className="hidden sm:inline">Trash</span>
             </Button>
-            <Button size="sm" onClick={openCreateChat} className="px-2 sm:px-3 h-8 sm:h-9">
+            <Button ref={headerNewRef} size="sm" onClick={openCreateChat} className="px-2 sm:px-3 h-8 sm:h-9">
               <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
               <span className="text-xs sm:text-sm">New</span>
             </Button>

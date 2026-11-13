@@ -49,7 +49,7 @@ import { useProjectLinksState } from "@/hooks/useProjectLinks";
 import { projectResourceMatchesProject } from "@/lib/project-resource-scope";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
-import { workspacesKind } from "@/components/projects/add-existing";
+import { workspacesKind } from "@/components/projects/add-existing-kinds";
 import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
@@ -425,7 +425,7 @@ export default function WorkspaceSelector() {
   const remoteScopeProjectId = projectsEnabled ? scopeProjectId : lastProjectId;
   const projectActionGuard = useProjectActionGuard();
   const createProjectGuard = useProjectActionGuard("create");
-  const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("workspace");
+  const { membership: projectLinks, ready: projectLinksReady, reload: reloadProjectLinks } = useProjectLinksState("workspace");
   const { membership: agentProjectLinks, ready: agentProjectLinksReady } = useProjectLinksState("agent");
   const [details, setDetails] = useState<Map<string, NamedWorkspaceDetail>>(new Map());
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
@@ -557,7 +557,12 @@ export default function WorkspaceSelector() {
     [agentProjectLinks, concreteProjectScope, projectLinks, resourceScopeReady, scopeProjectId, workspaces],
   );
   const existingWorkspaces = useMemo(() => workspacesKind(workspaces), [workspaces]);
-  const addExisting = useAddExisting(existingWorkspaces, { makeWith: "New workspace" });
+  const headerNewWorkspaceRef = useRef<HTMLButtonElement>(null);
+  const addExisting = useAddExisting(existingWorkspaces, {
+    makeWith: "New workspace",
+    onAdded: reloadProjectLinks,
+    returnFocus: () => headerNewWorkspaceRef.current,
+  });
 
   const projectScopedFoldProjects = useMemo(() => {
     const foldProjectIds = new Set(
@@ -733,6 +738,7 @@ export default function WorkspaceSelector() {
       />
       <ProjectActionGuardTooltip reason={createProjectGuard.reason}>
         <button
+          ref={headerNewWorkspaceRef}
           type="button"
           onClick={() => setShowCreate(true)}
           disabled={createProjectGuard.disabled}

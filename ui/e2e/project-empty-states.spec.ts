@@ -19,7 +19,7 @@ const GARDEN = "project-garden";
 const PAGES = [
   { page: "agents", title: "No agents in this project", row: ["New agent", "Add existing…"], many: "agents", one: "agent", item: "Scout", id: "scout", locked: null },
   { page: "memories", title: "No memories in this project", row: ["New Memory Space", "Add existing…"], many: "Memory Spaces", one: "Memory Space", item: "Recipes", id: "recipes", locked: "scout-notes" },
-  { page: "jobs", title: "No jobs in this project", row: ["Add existing…"], many: "jobs", one: "job", item: "Quarterly report", id: "job-report", locked: null },
+  { page: "jobs", title: "No jobs in this project", row: ["Add existing…"], many: "jobs", one: "job", item: "Quarterly report", id: "job-report", locked: null, moves: true },
   { page: "workspaces", title: "No workspaces in this project", row: ["New workspace", "Add existing…"], many: "Workspaces", one: "Workspace", item: "Handbook", id: "handbook", locked: "scout-ws" },
 ] as const;
 
@@ -89,6 +89,12 @@ for (const kind of PAGES) {
       await sheet.getByRole("searchbox", { name: `Search ${kind.many}` }).fill(kind.item.toUpperCase());
       await sheet.getByRole("checkbox", { name: kind.item }).click();
       await sheet.getByRole("button", { name: `Add ${kind.one}` }).click();
+      if ("moves" in kind) {
+        // A job is in one project: the move is asked first, naming the job and the project it leaves.
+        const question = page.getByRole("alertdialog", { name: "Move this job to Garden?" });
+        await expect(question).toContainText(`${kind.item} leaves Default Project.`);
+        await question.getByRole("button", { name: "Move job" }).click();
+      }
       await expect(sheet).toBeHidden();
       await expect(page.getByText(kind.title, { exact: true }), "the empty state gives way to the list").toHaveCount(0);
       await expect(page.getByText(kind.item, { exact: true }).first(), "the added item is on the page").toBeVisible();

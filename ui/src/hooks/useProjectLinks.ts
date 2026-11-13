@@ -93,7 +93,10 @@ function projectLinksSnapshot(
   };
 }
 
-export function useProjectLinksState(entityType: ProjectEntityType): ProjectLinksState {
+export function useProjectLinksState(entityType: ProjectEntityType): ProjectLinksState & {
+  /** Reads the membership again now, past the cache: after a change this page made, not waiting for its event. */
+  reload: () => void;
+} {
   const gateway = useGateway();
   const {
     enabled,
@@ -154,9 +157,15 @@ export function useProjectLinksState(entityType: ProjectEntityType): ProjectLink
     };
   }, [bypassReady, cacheKey, entityType, gateway, membershipEnabled, refresh]);
 
+  const reload = useCallback(() => {
+    invalidateProjectMembership(entityType);
+    void refresh();
+  }, [entityType, refresh]);
+
   return {
     membership: currentSnapshot.membership,
     ready: currentSnapshot.ready,
+    reload,
   };
 }
 

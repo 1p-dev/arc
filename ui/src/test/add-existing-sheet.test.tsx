@@ -42,12 +42,15 @@ function kindWith(overrides: Partial<ExistingKind>): ExistingKind {
     key: "things",
     one: "agent",
     many: "agents",
-    read: async () => [
-      { id: "alpha", name: "Alpha agent", projectIds: ["project-a"] },
-      { id: "beta", name: "Beta agent", projectIds: ["project-b", "project-c"] },
-      { id: "notes", name: "Beta notes", projectIds: ["project-b"], locked: "Follows its agent" },
-    ],
-    add: vi.fn(async () => ({ refused: null })),
+    read: vi.fn(async () => ({
+      unread: [],
+      items: [
+        { id: "alpha", name: "Alpha agent", projectIds: ["project-a"] },
+        { id: "beta", name: "Beta agent", projectIds: ["project-b", "project-c"] },
+        { id: "notes", name: "Beta notes", projectIds: ["project-b"], locked: "Follows its agent" },
+      ],
+    })),
+    add: vi.fn(async () => ({ added: ["beta"], refused: [] })),
     ...overrides,
   };
 }
@@ -99,7 +102,7 @@ describe("Add existing", () => {
   });
 
   it("says there are none in any project, and points to the page's New", async () => {
-    const sheet = await openSheet(kindWith({ read: async () => [] }));
+    const sheet = await openSheet(kindWith({ read: async () => ({ unread: [], items: [] }) }));
     expect(await sheet.findByText("There are no agents in any project yet. Make one with New agent.")).toBeInTheDocument();
     expect(sheet.queryByRole("searchbox")).not.toBeInTheDocument();
   });
@@ -110,7 +113,7 @@ describe("Add existing", () => {
     const sheet = await openSheet(kind, onAdded);
     fireEvent.click(await sheet.findByRole("checkbox", { name: "Beta agent" }));
     fireEvent.click(sheet.getByRole("button", { name: "Add agent" }));
-    await waitFor(() => expect(kind.add).toHaveBeenCalledWith(gateway, "project-a", ["beta"]));
+    await waitFor(() => expect(kind.add).toHaveBeenCalledWith(gateway, "project-a", [expect.objectContaining({ id: "beta" })]));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add existing agents" })).not.toBeInTheDocument());
     await waitFor(() => expect(onAdded).toHaveBeenCalled());
     expect(state.setSelectedProjectId).not.toHaveBeenCalled();
@@ -118,8 +121,9 @@ describe("Add existing", () => {
   });
 
   it("asks the runtime's confirmation before the change, and makes it once confirmed", async () => {
-    const confirm = vi.fn(async () => ({ refused: null }));
-    const kind = kindWith({ add: vi.fn(async () => { throw new ConfirmationNeeded(["Beta agent is sandboxed."], confirm); }) });
+    const confirm = vi.fn(async () => ({ added: ["beta"], refused: [] }));
+    const question = { title: "Confirm this project change", messages: ["Beta agent is sandboxed."], confirmLabel: "Confirm project change" };
+    const kind = kindWith({ add: vi.fn(async () => { throw new ConfirmationNeeded(question, confirm); }) });
     const sheet = await openSheet(kind);
     fireEvent.click(await sheet.findByRole("checkbox", { name: "Beta agent" }));
     fireEvent.click(sheet.getByRole("button", { name: "Add agent" }));
@@ -131,11 +135,55 @@ describe("Add existing", () => {
   });
 
   it("keeps the sheet open with the runtime's refusal in its own words", async () => {
-    const kind = kindWith({ add: vi.fn(async () => ({ refused: "Front desk serves the public and cannot join a project." })) });
+    const kind = kindWith({ add: vi.fn(async () => ({ added: [], refused: ["Front desk serves the public and cannot join a project."] })) });
     const sheet = await openSheet(kind);
     fireEvent.click(await sheet.findByRole("checkbox", { name: "Beta agent" }));
     fireEvent.click(sheet.getByRole("button", { name: "Add agent" }));
     expect(await sheet.findByText("Front desk serves the public and cannot join a project.")).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Add existing agents" })).toBeInTheDocument();
+  });
+
+  it("after some go in and some are refused, lists every refusal, reads the list again and keeps only the refused ticked", async () => {
+    const items = [
+      { id: "beta", name: "Beta agent", projectIds: ["project-b"] },
+      { id: "front", name: "Front desk", projectIds: ["project-b"] },
+      { id: "lobby", name: "Lobby", projectIds: ["project-c"] },
+    ];
+    const kind = kindWith({
+      read: vi.fn(async () => ({ unread: [], items })),
+      add: vi.fn(async () => ({ added: ["beta"], refused: ["Front desk serves the public.", "Lobby serves the public."] })),
+    });
+    const sheet = await openSheet(kind);
+    for (const name of ["Beta agent", "Front desk", "Lobby"]) fireEvent.click(await sheet.findByRole("checkbox", { name }));
+    fireEvent.click(sheet.getByRole("button", { name: "Add 3 agents" }));
+    expect(await sheet.findByText("Front desk serves the public.")).toBeInTheDocument();
+    expect(sheet.getByText("Lobby serves the public.")).toBeInTheDocument();
+    await waitFor(() => expect(kind.read).toHaveBeenCalledTimes(2));
+    expect(sheet.getByRole("checkbox", { name: "Beta agent" })).not.toBeChecked();
+    expect(sheet.getByRole("checkbox", { name: "Front desk" })).toBeChecked();
+    expect(sheet.getByRole("button", { name: "Add 2 agents" })).toBeEnabled();
+  });
+
+  it("says which projects it could not read, and how many there are past the newest it shows", async () => {
+    const sheet = await openSheet(kindWith({
+      read: async () => ({ unread: ["project-c"], total: 1500, items: [{ id: "beta", name: "Beta agent", projectIds: ["project-b"] }] }),
+    }));
+    expect(await sheet.findByText("Could not read which agents are in Gamma Project, so the lines below leave it out.")).toBeInTheDocument();
+    expect(sheet.getByText("Showing the newest 1 of 1,500. Search to find the others.")).toBeInTheDocument();
+    expect(sheet.getByRole("checkbox", { name: "Beta agent" })).toBeInTheDocument();
+  });
+
+  it("asks the kind's own question before it adds anything (a job leaving its project)", async () => {
+    const kind = kindWith({
+      ask: (picked, projectName, here) => ({ title: `Move to ${projectName(here)}?`, messages: picked.map((item) => `${item.name} leaves ${projectName(item.projectIds[0])}.`), confirmLabel: "Move job" }),
+    });
+    const sheet = await openSheet(kind);
+    fireEvent.click(await sheet.findByRole("checkbox", { name: "Beta agent" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Add agent" }));
+    const dialog = within(await screen.findByRole("alertdialog", { name: "Move to Alpha Project?" }));
+    expect(dialog.getByText("Beta agent leaves Beta Project.")).toBeInTheDocument();
+    expect(kind.add).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: "Move job" }));
+    await waitFor(() => expect(kind.add).toHaveBeenCalledTimes(1));
   });
 });
