@@ -157,7 +157,10 @@ describe("a text pin at the boundary", () => {
 describe("the size check's advice to the operator", () => {
   it("says what to do without the pins tool's syntax or the bare word pin", () => {
     const one = { label: "skill tiny", bytes: 1 };
-    const tooMany = pinsSizeVerdict(Array.from({ length: MAX_PINS + 1 }, () => one), "operator");
+    const tooMany = pinsSizeVerdict(
+      Array.from({ length: MAX_PINS + 1 }, () => one),
+      "operator",
+    );
     expect(!tooMany.ok && tooMany.message).toBe(
       `A session holds at most ${MAX_PINS} pinned files, texts and skills together. Remove one first.`,
     );

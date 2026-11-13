@@ -12,8 +12,8 @@
  */
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { MAX_PINS } from "../../sessions/pinned-files.js";
 import { resolvePinnedFilesRoot } from "../../sessions/pinned-files-root.js";
+import { MAX_PINS } from "../../sessions/pinned-files.js";
 import { pinnedFilesRootRefusal } from "../../sessions/session-hand-over.js";
 import { MAX_PIN_TEXT_BYTES, PINS_REFUSE_BYTES, PINS_WARNING_BYTES } from "../../sessions/session-pins.js";
 import { resolveWorkspaceFolder } from "../session-project-workspace.js";

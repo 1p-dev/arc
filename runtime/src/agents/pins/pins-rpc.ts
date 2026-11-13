@@ -12,9 +12,9 @@
  * message }`, as `journal.*` answers.
  */
 import { loadConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import { ErrorCodes, errorShape } from "../../gateway/protocol/index.js";
 import { invalidRequest, readRequestParams, readSessionKeyParam } from "../../gateway/server-methods/request-params.js";
-import type { SessionEntry } from "../../config/sessions/types.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { OPERATOR_PINNER, PIN_KINDS, type PinKind } from "../../sessions/session-pins.js";

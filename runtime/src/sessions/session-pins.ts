@@ -183,8 +183,10 @@ export function pinsSizeVerdict(
   if (total > PINS_REFUSE_BYTES) {
     const advice = {
       agent: "Shorten or remove one first, or pin one short index file that names the others to read when needed.",
-      start: "Pin fewer or shorter files, texts and skills, or pin one short index file that names the others to read when needed.",
-      operator: "Shorten or remove one first, or add one short index file that names the others for the agent to read when needed.",
+      start:
+        "Pin fewer or shorter files, texts and skills, or pin one short index file that names the others to read when needed.",
+      operator:
+        "Shorten or remove one first, or add one short index file that names the others for the agent to read when needed.",
     }[advise];
     return {
       ok: false,

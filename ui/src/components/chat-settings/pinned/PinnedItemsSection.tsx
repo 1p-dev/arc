@@ -60,7 +60,7 @@ export function PinnedItemsSection({
         </ul>
       ) : empty ? (
         <div className={cn("mt-3", SECTION_LIST_CLASS)}>
-          <p className="px-4 py-3 text-sm text-muted-foreground">{empty}</p>
+          <p className="px-5 py-3 text-sm text-muted-foreground">{empty}</p>
         </div>
       ) : null}
       {children}

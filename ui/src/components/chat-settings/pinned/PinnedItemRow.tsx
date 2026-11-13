@@ -42,7 +42,7 @@ export function PinnedItemRow({
       data-pinned-item={item.id}
       data-pinned-kind={item.kind}
       className={cn(
-        "flex min-w-0 items-start gap-3 px-4 py-3",
+        "flex min-w-0 items-start gap-3 px-5 py-3",
         isNew && "animate-in fade-in-0 zoom-in-95 duration-200 motion-reduce:animate-none",
       )}
     >
