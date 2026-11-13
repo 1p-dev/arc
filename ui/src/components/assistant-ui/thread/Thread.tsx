@@ -25,7 +25,7 @@ import { createPortal, flushSync } from "react-dom";
 import { usePhoneLaneSlot } from "@/components/shell/phone-lane";
 import { ThreadRibbonBand } from "./RibbonBand";
 import { workingAnimationActive } from "./working-animation-active";
-import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState, useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { RemoteReplyWaitingLine } from "@/components/chat/RemoteReplyWaitingLine";
 import { StuckReplyLine } from "@/components/chat/StuckReplyLine";
 import { WakeCardSlot } from "@/components/sharing/WakeCardSlot";
@@ -706,6 +706,9 @@ const Thread = ({
   // Share it with the composer below so this thread adds no duplicate listener.
   const keyboardOpen = useKeyboardOpen();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
+  // A compaction is the platform working on the conversation, not the agent: the compaction card says so, and the
+  // cube swarm that plays while the agent works stays out of it.
+  const isCompacting = useChatIsCompacting();
   const [voiceResponseActive, setVoiceResponseActive] = useState(false);
 
   // Open reveal (see the settle-then-reveal effect below, after the viewport
@@ -1494,7 +1497,7 @@ const Thread = ({
   // is speaking, but not beside tabs. One flag, two placements (desktop band / phone band).
   const ribbonsActive = workingAnimationActive({
     besideTabs: !!squeezed,
-    running: Boolean(threadIsRunning),
+    running: Boolean(threadIsRunning) && !isCompacting,
     voiceSpeaking: Boolean(voiceMode && voiceResponseActive),
   });
 

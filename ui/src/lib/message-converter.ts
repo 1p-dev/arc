@@ -43,6 +43,7 @@ import {
   type CompactionCompletion,
   type CompactionEpisode,
   type CompactionStatusEdge,
+  type LiveCompaction,
 } from "./compaction-episode";
 
 // ---------------------------------------------------------------------------
@@ -1744,6 +1745,13 @@ function stableMessageId(msg: RawChatMessage, index: number): string {
     ];
     return `msg-team-${parts.map(encodeURIComponent).join(":")}`;
   }
+  // A compaction episode is keyed by its operation id: the row the live record
+  // stands in with and the durable row that replaces it are one React node, so
+  // the card's light does not restart and its row does not fade out and in again
+  // at the hand-over (see compaction-episode.ts).
+  if (msg.compactionEpisode?.operationId) {
+    return `msg-compaction-${encodeURIComponent(msg.compactionEpisode.operationId)}`;
+  }
   // Same problem, same answer, for an ordinary send. The optimistic bubble and
   // its durable transcript row are different storage objects with different
   // ids, so correlate on the client id both of them carry. Keying the preview
@@ -2649,12 +2657,72 @@ function isModelOnlySystemEntry(message: RawChatMessage): boolean {
   return message.system !== undefined && MODEL_ONLY_SYSTEM_ENTRY_TYPES.has(message.system.type);
 }
 
-export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
+/** How far from the tail a compaction's entries are looked for: its few entries sit with the last rows. */
+const COMPACTION_EDGE_LOOKBACK = 400;
+
+/**
+ * The status entries a transcript holds for one compaction episode, as their states in order.
+ * Empty when it holds none, which is how the tab knows its live record is still all there is
+ * of the episode. Looks from the tail, where a compaction's entries are.
+ */
+export function compactionEdgeStatesFor(messages: readonly RawChatMessage[], operationId: string): string[] {
+  const states: string[] = [];
+  const wanted = operationId.trim();
+  if (!wanted) return states;
+  for (let index = messages.length - 1; index >= 0 && messages.length - index <= COMPACTION_EDGE_LOOKBACK; index--) {
+    const message = messages[index];
+    const state = readCompactionStatus(message);
+    if (state && readCompactionOperationId(message) === wanted) states.unshift(state);
+  }
+  return states;
+}
+
+/**
+ * The status row that stands in for a compaction whose durable entries are not written yet (see
+ * `LiveCompaction`): no transcript sequence, so it sorts after everything the transcript holds, and
+ * the same shape the runtime's own entries have, so the fold below treats it as the episode's edge.
+ */
+function liveCompactionRow(live: LiveCompaction): RawChatMessage {
+  return {
+    role: "system",
+    content: `[system] Conversation compaction ${live.stage === "requested" ? "requested" : "running"}.`,
+    messageId: "live-compaction",
+    entryLocators: [{ entryId: "live-compaction" }],
+    system: {
+      type: "compaction",
+      severity: "info",
+      data: {
+        source: "compaction",
+        event: "status",
+        state: live.stage,
+        ...(live.operationId ? { operationId: live.operationId } : {}),
+        ...(live.requestSource ? { requestSource: live.requestSource } : {}),
+        ...(live.autoCause ? { autoCause: live.autoCause } : {}),
+      },
+    },
+  } as RawChatMessage;
+}
+
+export type ConvertOptions = {
+  /**
+   * The compaction the tab is showing from live signals: drawn as one more status row at the tail,
+   * and dropped the moment the transcript holds an entry with the same operation id, so the card
+   * is one component through one path whichever of the two knows the episode.
+   */
+  liveCompaction?: LiveCompaction | null;
+};
+
+export function convertToThreadMessages(messages: RawChatMessage[], options: ConvertOptions = {}): ThreadMessageLike[] {
   // First pass: drop what is for the model alone, so it can never stand
   // between two rows of one reply; then reduce durable approval and
   // compaction lifecycle rows to their latest visible state.
   const withApprovals = foldApprovalLifecycles(messages.filter((message) => !isModelOnlySystemEntry(message)));
-  const withCompactionStatus = foldCompactionStatusLifecycle(withApprovals);
+  const live = options.liveCompaction;
+  const withLive =
+    live && !(live.operationId && compactionEdgeStatesFor(withApprovals, live.operationId).length > 0)
+      ? [...withApprovals, liveCompactionRow(live)]
+      : withApprovals;
+  const withCompactionStatus = foldCompactionStatusLifecycle(withLive);
 
   // Second pass: pair tool_result content with preceding assistant messages
   const paired = pairToolResults(withCompactionStatus);

@@ -580,6 +580,7 @@ export function AgentRuntimeProvider({
     queuedCount,
     isRunning,
     isCompacting,
+    liveCompaction,
     replyStuck,
     isLoadingHistory,
     initialHistoryReady,
@@ -978,17 +979,20 @@ export function AgentRuntimeProvider({
   // Convert raw messages to ThreadMessageLike for assistant-ui
   const threadMessages = useMemo(
     () => {
-      if (!chatDebug.enabled) return convertToThreadMessages(windowedMessages);
+      // The compaction the tab shows from live signals while its entries are late
+      // (hooks/useLiveCompaction.ts) joins the conversion as one more status row.
+      const options = { liveCompaction };
+      if (!chatDebug.enabled) return convertToThreadMessages(windowedMessages, options);
       // Phase 0 instrumentation: time the windowed conversion. Only the
       // windowed slice (INITIAL_WINDOW) is converted, so this isolates
       // client-side convert cost from the server round-trip.
       const t0 = Date.now();
-      const out = convertToThreadMessages(windowedMessages);
+      const out = convertToThreadMessages(windowedMessages, options);
       chatDebug.log("perf", "convert", { data: { windowed: windowedMessages.length, total: totalMessages, ms: Date.now() - t0 } },
         `${Date.now() - t0}ms · ${windowedMessages.length}/${totalMessages} msgs`);
       return out;
     },
-    [windowedMessages, totalMessages],
+    [windowedMessages, totalMessages, liveCompaction],
   );
   const navigationTarget = useMemo(
     () => navigationFocusEntryId

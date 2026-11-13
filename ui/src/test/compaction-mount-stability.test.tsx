@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -72,6 +72,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 import type { ReactElement } from "react";
 import { InlineSystemTimeline, SystemMessage } from "@/components/assistant-ui/thread/SystemMessage";
 import { convertToThreadMessages, type RawChatMessage } from "@/lib/message-converter";
+import type { LiveCompaction } from "@/lib/compaction-episode";
 import {
   findThreadEntryElement,
   findThreadNavigationTargetByEntryId,
@@ -163,8 +164,8 @@ function refetched(rows: RawChatMessage[]): RawChatMessage[] {
  * rendered by the real `SystemMessage` and the folded system markers by the
  * real `InlineSystemTimeline`.
  */
-function MiniThread({ rows }: { rows: RawChatMessage[] }): ReactElement {
-  const messages = convertToThreadMessages(rows);
+function MiniThread({ rows, live }: { rows: RawChatMessage[]; live?: LiveCompaction | null }): ReactElement {
+  const messages = convertToThreadMessages(rows, { liveCompaction: live ?? null });
   const Provider = (holder.MessageContext as React.Context<unknown>).Provider;
   return (
     <div data-testid="thread">
@@ -220,7 +221,7 @@ describe("the compaction episode mounts once", () => {
     const { rerender } = render(<MiniThread rows={[...base, requested]} />);
     const node = shell();
     const sweep = ribbon();
-    expect(node).toHaveAttribute("data-compaction-episode", "s-live-req");
+    expect(node).toHaveAttribute("data-compaction-episode", "op-live");
     expect(node).toHaveAttribute("data-phase", "compacting");
     expect(sweep).not.toBeNull();
 
@@ -332,14 +333,14 @@ describe("the compaction episode mounts once", () => {
     const { rerender } = render(<MiniThread rows={[...base, requested, running]} />);
     const node = shell();
     const sweep = ribbon();
-    expect(node).toHaveAttribute("data-compaction-episode", "s-order-req");
+    expect(node).toHaveAttribute("data-compaction-episode", "op-order");
 
     // The same two edges, the running one first. The episode's identity is the
     // REQUEST's, wherever the request sits in the delivered page.
     rerender(<MiniThread rows={[...base, running, requested]} />);
     expect(shell(), "out-of-order refetch").toBe(node);
     expect(ribbon(), "out-of-order refetch").toBe(sweep);
-    expect(shell()).toHaveAttribute("data-compaction-episode", "s-order-req");
+    expect(shell()).toHaveAttribute("data-compaction-episode", "op-order");
   });
 
   it("keeps one node when a refetch duplicates the request row", () => {
@@ -394,7 +395,7 @@ describe("the compaction episode mounts once", () => {
     const { rerender } = render(<MiniThread rows={[...base, requested, running]} />);
     const node = shell();
     const sweep = ribbon();
-    expect(node).toHaveAttribute("data-compaction-episode", "s-gap-req");
+    expect(node).toHaveAttribute("data-compaction-episode", "op-gap");
 
     // The end event lands first. The transcript has not moved yet.
     compactionFlags.live = false;
@@ -408,6 +409,94 @@ describe("the compaction episode mounts once", () => {
     rerender(<MiniThread rows={[...base, requested, running, marker, completed]} />);
     expect(shell(), "outcome after the end event").toBe(node);
     expect(node).toHaveAttribute("data-phase", "completed");
+  });
+
+  it("keeps one node from the live card, through the entries that replace it, to the result", () => {
+    // A run that only compacts writes its entries after its call, so the card is first drawn from the tab's live
+    // record (hooks/useLiveCompaction.ts), keyed by the episode's operation id, which is the id the entries carry.
+    // The hand-over to them must not remount it: that restarts the light and fades the row out and in again, at the
+    // most visible moment of the compaction.
+    const base = [
+      assistantRow({ entryId: "a-handoff-1", seq: 600, text: "Earlier reply." }),
+      userRow({ entryId: "u-handoff-1", seq: 601, text: "/compact" }),
+    ];
+    const live: LiveCompaction = { operationId: "op-handoff", stage: "running", requestSource: "user" };
+    const requested = statusRow({
+      entryId: "s-handoff-req",
+      seq: 602,
+      state: "requested",
+      operationId: "op-handoff",
+      requestSource: "user",
+    });
+    const running = statusRow({ entryId: "s-handoff-run", seq: 603, state: "running", operationId: "op-handoff" });
+    const marker = markerRow({ entryId: "cmp-handoff", seq: 604 });
+    const completed = statusRow({
+      entryId: "s-handoff-done",
+      seq: 605,
+      state: "completed",
+      operationId: "op-handoff",
+      reductiveness: REDUCTION,
+    });
+
+    compactionFlags.live = true;
+    thread.isRunning = false;
+    const { rerender } = render(<MiniThread rows={base} live={live} />);
+    const node = shell();
+    const sweep = ribbon();
+    expect(node).toHaveAttribute("data-compaction-episode", "op-handoff");
+    expect(node).toHaveAttribute("data-phase", "compacting");
+    expect(document.querySelectorAll("[data-compaction-episode]"), "one card").toHaveLength(1);
+
+    // The entries land (the live record has not been cleared yet): the live row yields, the card stays.
+    rerender(<MiniThread rows={[...base, requested, running]} live={live} />);
+    expect(shell(), "the first entries land").toBe(node);
+    expect(ribbon(), "the first entries land").toBe(sweep);
+    expect(document.querySelectorAll("[data-compaction-episode]"), "one card, not two").toHaveLength(1);
+
+    // The record is cleared with the entries still open, then the compaction and its outcome.
+    rerender(<MiniThread rows={[...base, requested, running]} live={null} />);
+    expect(shell(), "the record clears").toBe(node);
+    rerender(<MiniThread rows={[...base, requested, running, marker, completed]} live={null} />);
+    expect(shell(), "the outcome").toBe(node);
+    expect(ribbon(), "the outcome").toBe(sweep);
+    expect(node).toHaveAttribute("data-phase", "completed");
+  });
+
+  it("keeps one node when the live record names its episode after the card is drawn, and a stage changes", () => {
+    const base = [userRow({ entryId: "u-named-1", seq: 610, text: "/compact" })];
+    compactionFlags.live = true;
+    thread.isRunning = false;
+    const { rerender } = render(<MiniThread rows={base} live={{ operationId: "op-named", stage: "requested" }} />);
+    const node = shell();
+    const sweep = ribbon();
+
+    // The runtime's start moves the same episode to its running stage: a CSS cross-fade, not a new element.
+    rerender(<MiniThread rows={base} live={{ operationId: "op-named", stage: "running", requestSource: "user" }} />);
+    expect(shell()).toBe(node);
+    expect(ribbon()).toBe(sweep);
+    expect(node).toHaveAttribute("data-phase", "compacting");
+    expect(screen.getByRole("status")).toHaveTextContent("Compacting");
+  });
+
+  it("draws one card, and no second, when the live record has not named its episode yet", () => {
+    const base = [userRow({ entryId: "u-unnamed-1", seq: 620, text: "/compact" })];
+    compactionFlags.live = true;
+    const { rerender } = render(<MiniThread rows={base} live={{ stage: "requested", requestSource: "user" }} />);
+    expect(document.querySelectorAll("[data-compaction-episode]")).toHaveLength(1);
+
+    // Naming the episode is the one time the key changes: one card still, never two.
+    rerender(<MiniThread rows={base} live={{ operationId: "op-unnamed", stage: "running", requestSource: "user" }} />);
+    expect(document.querySelectorAll("[data-compaction-episode]")).toHaveLength(1);
+    expect(shell()).toHaveAttribute("data-compaction-episode", "op-unnamed");
+  });
+
+  it("draws the live card although no turn runs, because the chat says a compaction does", () => {
+    // The stale guard stands an open durable row down when nothing says it is live. The live record is what says so.
+    const base = [userRow({ entryId: "u-guard-1", seq: 630, text: "/compact" })];
+    thread.isRunning = false;
+    compactionFlags.live = true;
+    render(<MiniThread rows={base} live={{ operationId: "op-guard", stage: "running" }} />);
+    expect(shell()).not.toBeNull();
   });
 
   it("stands down an open episode that has never been live", () => {

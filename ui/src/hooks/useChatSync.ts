@@ -45,7 +45,10 @@ import {
   isExecResumeEntry,
 } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
+import type { LiveCompaction } from "@/lib/compaction-episode";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
+import { useLiveCompaction } from "./useLiveCompaction";
 import {
   appendAttachmentManifest,
   buildAttachmentManifestRefs,
@@ -386,8 +389,20 @@ export interface UseChatSyncResult {
    * snapshot -- by which time its terminal pair has arrived too, so a
    * compaction that took 79 seconds rendered as though it never happened. This
    * flag is the live signal.
+   *
+   * It also holds while the tab has a live compaction record (`liveCompaction`):
+   * this tab's own `/compact` from the moment it is sent, and an episode the
+   * runtime has announced, until its end. The chat shows no working state for any
+   * of them (no running swarm, no progress line, no empty reply), and Stop reads
+   * "Compacting".
    */
   isCompacting: boolean;
+  /**
+   * The compaction the thread draws as a card from live signals while its durable
+   * entries are late (`hooks/useLiveCompaction.ts`), once it has waited out its
+   * hold; null when there is none. The converter adds it as one more status row.
+   */
+  liveCompaction: LiveCompaction | null;
   /**
    * The runtime says this chat's turn has made no progress for its stuck
    * threshold (#778): the thread shows a quiet "looks stuck" line pointing at
@@ -2933,6 +2948,23 @@ export function useChatSync(
     isCompactingRef.current = v;
     _setIsCompacting(v);
   }, []);
+  // The compaction the tab shows from live signals while its durable entries are
+  // late (hooks/useLiveCompaction.ts): this tab's own `/compact`, the runtime's
+  // announced start and end, and the chat's activity. It is a module of its own
+  // so this file does not grow by its rules.
+  const liveCompactionState = useLiveCompaction({ gateway, sessionKey, messages: serverMessages });
+  const {
+    begin: liveCompactionBegin,
+    settle: liveCompactionSettle,
+    onStart: liveCompactionStarted,
+    onEnd: liveCompactionEnded,
+    onCompacting: liveCompactionSeen,
+    onStopped: liveCompactionStopped,
+  } = liveCompactionState;
+  // This tab's own `/compact` is on its way and has not come back. The runtime answers a chat.send at once
+  // ("accepted") and compacts after it, and the chat is not working in the way a reply is: nothing here
+  // makes the working state (a running turn, the empty reply placeholder) for it.
+  const compactSendInFlightRef = useRef(false);
   // The runtime's stuck-turn notice (#778). The ref keeps the per-event clear
   // below to a comparison: a live delta must not cost a state update.
   const [replyStuck, _setReplyStuck] = useState(false);
@@ -2951,10 +2983,12 @@ export function useChatSync(
     if (v && !wasRunning) runAdoptedAtRef.current = Date.now();
     if (!v) {
       setIsCompacting(false);
+      // A compaction in the run that stopped, that no start has named, is over with it.
+      liveCompactionStopped();
       setReplyStuck(false);
     }
     _setIsRunning(v);
-  }, [setIsCompacting, setReplyStuck]);
+  }, [liveCompactionStopped, setIsCompacting, setReplyStuck]);
   const streamTextRef = useRef("");           // Full target text from runtime
   const displayedTextRef = useRef("");        // Currently displayed (animated) text
   const streamToolsRef = useRef<ActiveTool[]>([]);
@@ -3467,11 +3501,14 @@ export function useChatSync(
       if (!isRunningRef.current) streamGenRef.current += 1;
       setIsRunning(true);
       setReplyStuck(activity.stuck);
-      setStreamingMessage((prev) => prev ?? {
-        role: "assistant",
-        content: [],
-        createdAt: new Date(),
-      });
+      // No empty reply for a compaction: its card says what is happening.
+      if (activity.compacting !== true && !compactSendInFlightRef.current) {
+        setStreamingMessage((prev) => prev ?? {
+          role: "assistant",
+          content: [],
+          createdAt: new Date(),
+        });
+      }
       chatDebug.log("state", "activity-active", {
         sessionKey: key,
         runId: activity.activeRunId,
@@ -3810,6 +3847,7 @@ export function useChatSync(
       // end frame, and setIsRunning(false).
       if (activity?.compacting === true) {
         setIsCompacting(true);
+        liveCompactionSeen();
       }
       const recentlyClearedRun = Date.now() - lastRunClearedAtRef.current < 5000;
       const serverRunning = activity ? activity.active : result.status === "running";
@@ -3879,11 +3917,15 @@ export function useChatSync(
         // Inject an empty streaming message so assistant-ui has an
         // in-progress message to render the thinking equalizer on.
         // Without this, isRunning=true but no message shows the animation.
-        setStreamingMessage({
-          role: "assistant",
-          content: [],
-          createdAt: new Date(),
-        });
+        // Not for a compaction: the card says what is happening, and an empty
+        // reply beside it is the "working" the chat must not show for one.
+        if (activity?.compacting !== true && !compactSendInFlightRef.current) {
+          setStreamingMessage({
+            role: "assistant",
+            content: [],
+            createdAt: new Date(),
+          });
+        }
       } else if (!serverRunning && isRunningRef.current) {
         // Server says no run is active but we think one is -- the run
         // ended without us receiving lifecycle:end (WS disconnect, etc.).
@@ -3941,6 +3983,7 @@ export function useChatSync(
     resetStreamState,
     settleTimelinePreviewAnchors,
     setIsRunning,
+    liveCompactionSeen,
   ]);
 
   const runDeltaTranscriptSync = useCallback(async (
@@ -4565,10 +4608,15 @@ export function useChatSync(
     // Pull the durable start row promptly; reset after completion because
     // compaction rewrites transcript lineage and adds a native divider.
     if (event.type === "chat.compaction.start") {
+      // The runtime has announced the episode. Its durable entries come after the call, so the card is drawn from
+      // this until they do (hooks/useLiveCompaction.ts), keyed by the episode id the entries will carry.
+      liveCompactionStarted(event.payload);
       scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "compaction-start");
       return;
     }
     if (event.type === "chat.compaction.end") {
+      // In any outcome: a skip with no entries at all ends the card here, and a made one hands over to its entries.
+      liveCompactionEnded(event.payload);
       // Every episode ends, however it ends: a skip, a refusal, a failure and an
       // interrupted one send the same event as a compaction that was made.
       // Only a completed one rewrites the transcript (a new lineage and a
@@ -4641,7 +4689,7 @@ export function useChatSync(
       }
       return;
     }
-  }, [scheduleActivityReconcile, scheduleMutationReconcile, setReplyStuck]));
+  }, [liveCompactionEnded, liveCompactionStarted, scheduleActivityReconcile, scheduleMutationReconcile, setReplyStuck]));
 
   // Runtime reconnection: repair both the lifecycle snapshot and any transcript
   // gap. The transcript request is cursor-bounded, not a recent-window replay.
@@ -4998,19 +5046,19 @@ export function useChatSync(
         const phase = p.data?.phase;
         if (phase === "start") {
           setIsCompacting(true);
-          if (!isRunningRef.current) {
-            streamGenRef.current += 1;
-            setIsRunning(true);
-            setStreamingMessage((prev) => prev ?? {
-              role: "assistant",
-              content: [],
-              createdAt: new Date(),
-            });
-          }
+          // The compaction's card says what is happening (hooks/useLiveCompaction.ts), so this frame no
+          // longer makes the chat look like it is working: no running turn and no empty reply for it. A
+          // turn that is running (a compaction at its seam) already has its own.
+          liveCompactionSeen();
           chatDebug.log("state", "compaction-start", { sessionKey, runId: p.runId },
             `gen=${streamGenRef.current}`);
         } else if (phase === "end") {
           setIsCompacting(false);
+          liveCompactionStopped();
+          // The call is over and the entries it wrote are in the transcript (the frame is a push; the announcer's end
+          // is up to 2.5 s behind it). A turn that compacted at its seam goes on at once, so read them now: until
+          // they are, the live card stands at the tail, below the reply that resumed.
+          scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "compaction-frame-end");
           chatDebug.log("state", "compaction-end", { sessionKey, runId: p.runId },
             `completed=${String(p.data?.completed)}`);
         }
@@ -5216,9 +5264,12 @@ export function useChatSync(
     emitStreamingMsg,
     getActiveAutoContinuationPending,
     ingestLiveToolEvent,
+    liveCompactionSeen,
+    liveCompactionStopped,
     markAutoContinuationPending,
     resetStreamState,
     scheduleActivityReconcile,
+    scheduleMutationReconcile,
     setIsRunning,
     setReplyStuck,
     startAnimation,
@@ -5635,8 +5686,11 @@ export function useChatSync(
       // Set-only, for the same reason as the history path above.
       if (activity?.compacting === true) {
         setIsCompacting(true);
+        liveCompactionSeen();
       }
-      if (activity?.state === "queued" && activity.active && !isRunningRef.current) {
+      // The runtime accepts this tab's own `/compact` before it compacts, and a queued, active chat is how that
+      // reads. It is not a reply being waited for: the card says what is happening, not a running turn.
+      if (activity?.state === "queued" && activity.active && !isRunningRef.current && !compactSendInFlightRef.current) {
         activeRunIdRef.current = null;
         queuedSendGraceUntilRef.current = 0;
         streamGenRef.current += 1;
@@ -5741,6 +5795,7 @@ export function useChatSync(
     clearAutoContinuationPending,
     doFetch,
     getActiveAutoContinuationPending,
+    liveCompactionSeen,
     markAutoContinuationPending,
     refreshSessionSettings,
     resetStreamState,
@@ -5963,11 +6018,20 @@ export function useChatSync(
     // excluded: its indicator is the durable typed transcript entry emitted by
     // the runtime, never a browser-only streaming sentinel.
     const commandName = pending.text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    const isCompactCommand = isCompactionRequestText(pending.text);
     setStreamingMessage(
       commandName === "/compact"
         ? null
         : buildStreamingMessage(`Running \`${commandName}\`…`, []),
     );
+    // The compaction's card stands in from here, in its first stage, until the runtime announces the episode and
+    // its entries land (hooks/useLiveCompaction.ts): a run that only compacts writes them after its call, about
+    // twenty seconds on. The send is no running reply meanwhile, so none is made for it.
+    let compactOutcome: "final" | "error" | "timeout" = "error";
+    if (isCompactCommand) {
+      compactSendInFlightRef.current = true;
+      liveCompactionBegin();
+    }
 
     try {
       const res = await gateway.request("chat.send", {
@@ -5996,14 +6060,14 @@ export function useChatSync(
         restoreUnpersistedSend(pending, "invalid response: no runId");
         return;
       }
-      await new Promise<void>((resolve) => {
+      compactOutcome = await new Promise<"final" | "error" | "timeout">((resolve) => {
         let settled = false;
-        const settle = () => {
+        const settle = (outcome: "final" | "error" | "timeout") => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
           unsub();
-          resolve();
+          resolve(outcome);
         };
         const unsub = gateway.on("chat", (raw: unknown) => {
           const evt = raw as { runId?: string; state?: string } | undefined;
@@ -6011,10 +6075,10 @@ export function useChatSync(
             evt?.runId === runId &&
             (evt.state === "final" || evt.state === "error" || evt.state === "aborted")
           ) {
-            settle();
+            settle(evt.state === "final" ? "final" : "error");
           }
         });
-        const timer = setTimeout(settle, 120_000);
+        const timer = setTimeout(() => settle("timeout"), 120_000);
       });
     } catch (err) {
       restoreUnpersistedSend(pending, err);
@@ -6023,11 +6087,22 @@ export function useChatSync(
       resetStreamState();
       queuedSendGraceUntilRef.current = 0;
       setIsRunning(false);
-      void syncTranscriptDelta("slash-command-complete");
+      const synced = syncTranscriptDelta("slash-command-complete");
+      if (isCompactCommand) {
+        compactSendInFlightRef.current = false;
+        // The card hands over to its entries once they are read, so it is not let go before them: a compaction that
+        // made none (a skip, a refusal) is what is left for the send to end.
+        void Promise.resolve(synced).then(
+          () => liveCompactionSettle(compactOutcome),
+          () => liveCompactionSettle(compactOutcome),
+        );
+      }
     }
   }, [
     gateway,
     handleInlineUserTurnRejection,
+    liveCompactionBegin,
+    liveCompactionSettle,
     resetStreamState,
     restoreUnpersistedSend,
     setIsRunning,
@@ -7855,7 +7930,8 @@ export function useChatSync(
     queuedMessages,
     queuedCount,
     isRunning,
-    isCompacting,
+    isCompacting: isCompacting || liveCompactionState.compacting,
+    liveCompaction: liveCompactionState.card,
     replyStuck,
     isLoadingHistory,
     initialHistoryReady,

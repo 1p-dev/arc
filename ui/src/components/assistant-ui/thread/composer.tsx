@@ -69,6 +69,7 @@ import {
   getContinueListeningReplyAction,
 } from "@/lib/continue-listening-lifecycle";
 import { useChatComposer, useChatIsCompacting, useChatRemoteReplyWaiting, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
 import { useAgentList, splitModelRef } from "@/monitors/hooks";
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
@@ -384,6 +385,16 @@ export const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
     if (msgs.length === 0) return null;
     const last = msgs[msgs.length - 1];
     if (last?.role !== "user") return null;
+    // A `/compact` is a command, not a message a reply is coming to: nothing answers it but the compaction's own card
+    // (the echo draws nothing). Taken for one, it kept the chat reading "a reply is on its way" for the grace window
+    // after the compaction ended: Stop offered with nothing to stop, and the send button saying "Add to queue".
+    const content = last.content as unknown;
+    const words = typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content.map((part) => (part as { type?: string; text?: string }).type === "text" ? (part as { text?: string }).text ?? "" : "").join("")
+        : "";
+    if (isCompactionRequestText(words)) return null;
     const ca = (last as { createdAt?: unknown }).createdAt;
     if (ca instanceof Date) return ca.getTime();
     if (typeof ca === "number") return ca;
@@ -422,7 +433,9 @@ export const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
 
   return (
     <div className="flex items-center gap-1.5">
-      {(isRunning || waitingForRemoteReply) && (
+      {/* A compaction shows the same disabled Stop, "Compacting", whether or not a turn runs with it: a `/compact`
+          sent from here and an announced episode make no running reply. */}
+      {(isRunning || waitingForRemoteReply || isCompacting) && (
         <StopReplyButton isCompacting={isCompacting} isProcessingAudio={isProcessingAudio} />
       )}
       {showQueueButton && (

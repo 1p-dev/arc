@@ -111,7 +111,7 @@ describe("deriving an episode", () => {
       { id: "e3", state: "completed", operationId: "op-1" },
     ];
     expect(deriveCompactionEpisode(edges)).toMatchObject({
-      id: "e1",
+      id: "op-1",
       operationId: "op-1",
       state: "completed",
       phase: "completed",
@@ -156,7 +156,7 @@ describe("deriving an episode", () => {
       { id: "b1", state: "requested", operationId: "op-2" },
       { id: "b2", state: "completed", operationId: "op-2" },
     ]);
-    expect(episodes.map((episode) => episode.id)).toEqual(["a1", "b1"]);
+    expect(episodes.map((episode) => episode.id)).toEqual(["op-1", "op-2"]);
   });
 
   it("never merges entries that carry no join key", () => {
@@ -180,7 +180,7 @@ describe("the converter's episode fold", () => {
       statusRow({ entryId: "e3", seq: 4, state: "completed", operationId: "op-1" }),
     ]);
     expect(episodes).toHaveLength(1);
-    expect(episodes[0]).toMatchObject({ id: "e1", phase: "completed" });
+    expect(episodes[0]).toMatchObject({ id: "op-1", phase: "completed" });
   });
 
   it("anchors on the episode's FIRST edge at every phase", () => {
@@ -205,10 +205,10 @@ describe("the converter's episode fold", () => {
       return { id: episode?.id, phase: episode?.phase };
     };
 
-    expect(scenario("q", ["requested"])).toEqual({ id: "q1", phase: "compacting" });
-    expect(scenario("r", ["requested", "running"])).toEqual({ id: "r1", phase: "compacting" });
-    expect(scenario("s", ["requested", "running", "completed"])).toEqual({ id: "s1", phase: "completed" });
-    expect(scenario("t", ["requested", "running", "failed"])).toEqual({ id: "t1", phase: "failed" });
+    expect(scenario("q", ["requested"])).toEqual({ id: "op-q", phase: "compacting" });
+    expect(scenario("r", ["requested", "running"])).toEqual({ id: "op-r", phase: "compacting" });
+    expect(scenario("s", ["requested", "running", "completed"])).toEqual({ id: "op-s", phase: "completed" });
+    expect(scenario("t", ["requested", "running", "failed"])).toEqual({ id: "op-t", phase: "failed" });
   });
 
   it("retires an unclosed episode that a later durable row proves stale", () => {
@@ -236,7 +236,7 @@ describe("the converter's episode fold", () => {
     const episodes = episodesIn(rows);
     expect(episodes).toHaveLength(1);
     expect(episodes[0]).toMatchObject({
-      id: "m1",
+      id: "op-m",
       phase: "completed",
       compactionEntryId: "cmp-m",
       completion: { operationId: "op-m", reduction: REDUCTION, reportStatus: "persisted" },
@@ -259,7 +259,7 @@ describe("the converter's episode fold", () => {
     ];
     const episodes = episodesIn(rows);
     expect(episodes).toHaveLength(1);
-    expect(episodes[0]).toMatchObject({ id: "n1", phase: "compacting", compactionEntryId: "cmp-n" });
+    expect(episodes[0]).toMatchObject({ id: "op-n", phase: "compacting", compactionEntryId: "cmp-n" });
     expect(dividersIn(rows)).toHaveLength(0);
   });
 
@@ -303,14 +303,14 @@ describe("the converter's episode fold", () => {
     // cache has to see the derived phase or it keeps serving "compacting".
     const request = statusRow({ entryId: "c1", seq: 1, state: "requested", operationId: "op-c", requestSource: "user" });
     const running = statusRow({ entryId: "c2", seq: 2, state: "running", operationId: "op-c" });
-    expect(episodesIn([request, running])[0]).toMatchObject({ id: "c1", phase: "compacting" });
+    expect(episodesIn([request, running])[0]).toMatchObject({ id: "op-c", phase: "compacting" });
     const after = episodesIn([
       request,
       running,
       markerRow({ entryId: "cmp-c", seq: 3 }),
       statusRow({ entryId: "c3", seq: 4, state: "completed", operationId: "op-c", reductiveness: REDUCTION }),
     ]);
-    expect(after[0]).toMatchObject({ id: "c1", phase: "completed", compactionEntryId: "cmp-c" });
+    expect(after[0]).toMatchObject({ id: "op-c", phase: "completed", compactionEntryId: "cmp-c" });
     expect(after[0].completion?.reduction).toEqual(REDUCTION);
   });
 });
@@ -375,5 +375,111 @@ describe("the episode component", () => {
     );
     expect(episodeRoot()).toHaveAttribute("data-phase", "failed");
     expect(screen.getByRole("status")).toHaveTextContent("Compaction failed");
+  });
+});
+
+describe("the live compaction in the converter", () => {
+  // A run that only compacts writes its entries after its call, so for that time the tab draws the card from its
+  // live record (hooks/useLiveCompaction.ts): one more status row at the tail, in the same fold, until an entry with
+  // the same operation id exists.
+  type Slots = { id: string; custom?: Record<string, unknown> };
+  const slotsOf = (messages: RawChatMessage[], live: Parameters<typeof convertToThreadMessages>[1]): Slots[] =>
+    convertToThreadMessages(messages, live).flatMap((message) => {
+      const custom = (message.metadata?.custom ?? {}) as { timelineBefore?: Slots[]; timelineAfter?: Slots[] };
+      return [{ id: String(message.id), custom }, ...(custom.timelineBefore ?? []), ...(custom.timelineAfter ?? [])];
+    });
+  const episodeSlots = (slots: Slots[]) => slots.filter((slot) => slot.custom?.compactionEpisode);
+  const convo = (prefix: string): RawChatMessage[] => [
+    { role: "assistant", content: "Earlier reply.", messageId: `${prefix}-a`, transcriptSeqs: [10] } as RawChatMessage,
+    { role: "user", content: "/compact", messageId: `${prefix}-u`, transcriptSeqs: [11] } as RawChatMessage,
+  ];
+
+  it("draws the first stage from this tab's own /compact, at the tail, before any entry exists", () => {
+    const slots = episodeSlots(slotsOf(convo("lv1"), { liveCompaction: { stage: "requested", requestSource: "user" } }));
+    expect(slots).toHaveLength(1);
+    expect(slots[0].custom?.compactionEpisode).toMatchObject({ state: "requested", phase: "compacting", requestSource: "user" });
+  });
+
+  it("draws the running stage with the episode's id, who asked and why, from the runtime's start", () => {
+    const slots = episodeSlots(
+      slotsOf(convo("lv2"), {
+        liveCompaction: { operationId: "cmp-live-2", stage: "running", requestSource: "auto", autoCause: "idle" },
+      }),
+    );
+    expect(slots[0].custom?.compactionEpisode).toMatchObject({
+      id: "cmp-live-2",
+      operationId: "cmp-live-2",
+      state: "running",
+      requestSource: "auto",
+      autoCause: "idle",
+    });
+  });
+
+  it("draws nothing for no live record", () => {
+    expect(episodeSlots(slotsOf(convo("lv3"), { liveCompaction: null }))).toHaveLength(0);
+    expect(episodeSlots(slotsOf(convo("lv3b"), {}))).toHaveLength(0);
+  });
+
+  it("gives way to a durable entry of the same episode, which draws the card alone", () => {
+    const live = { liveCompaction: { operationId: "op-live-4", stage: "running" as const } };
+    const durable = [
+      ...convo("lv4"),
+      statusRow({ entryId: "lv4-r", seq: 12, state: "requested", operationId: "op-live-4", requestSource: "user" }),
+      statusRow({ entryId: "lv4-g", seq: 13, state: "running", operationId: "op-live-4" }),
+    ];
+    const slots = episodeSlots(slotsOf(durable, live));
+    expect(slots).toHaveLength(1);
+    expect(slots[0].custom?.compactionEpisode).toMatchObject({ operationId: "op-live-4", requestSource: "user" });
+    // Even the first durable entry is enough: the live row is dropped, not drawn twice.
+    const first = [...convo("lv4c"), statusRow({ entryId: "lv4c-g", seq: 13, state: "running", operationId: "op-live-4" })];
+    expect(episodeSlots(slotsOf(first, live))).toHaveLength(1);
+  });
+
+  it("does not give way to the entries of another episode", () => {
+    const rows = [
+      ...convo("lv5"),
+      statusRow({ entryId: "lv5-old", seq: 12, state: "requested", operationId: "op-earlier", requestSource: "user" }),
+      statusRow({ entryId: "lv5-old2", seq: 13, state: "completed", operationId: "op-earlier", reductiveness: REDUCTION }),
+    ];
+    const slots = episodeSlots(slotsOf(rows, { liveCompaction: { operationId: "op-live-5", stage: "running" } }));
+    expect(slots.map((slot) => (slot.custom?.compactionEpisode as CompactionEpisode).operationId).sort()).toEqual([
+      "op-earlier",
+      "op-live-5",
+    ]);
+  });
+
+  it("keys the card by the episode's operation id, so the live row and its entries are one React node", () => {
+    const operationId = "op-live-6";
+    const live = slotsOf(convo("lv6"), { liveCompaction: { operationId, stage: "running" } });
+    const entries = slotsOf(
+      [
+        ...convo("lv6d"),
+        statusRow({ entryId: "lv6-r", seq: 12, state: "requested", operationId, requestSource: "user" }),
+        statusRow({ entryId: "lv6-g", seq: 13, state: "running", operationId }),
+        markerRow({ entryId: "lv6-cmp", seq: 14 }),
+        statusRow({ entryId: "lv6-c", seq: 15, state: "completed", operationId, reductiveness: REDUCTION }),
+      ],
+      { liveCompaction: null },
+    );
+    const liveCard = episodeSlots(live)[0];
+    const durableCard = episodeSlots(entries)[0];
+    expect(liveCard.id).toBe(`msg-compaction-${operationId}`);
+    expect(durableCard.id).toBe(liveCard.id);
+    expect((durableCard.custom?.compactionEpisode as CompactionEpisode).id).toBe(operationId);
+  });
+
+  it("keeps the old key, the request entry's, for an entry written before there was an operation id", () => {
+    const slots = episodeSlots(
+      slotsOf([...convo("lv7"), statusRow({ entryId: "lv7-r", seq: 12, state: "running" })], { liveCompaction: null }),
+    );
+    expect(slots[0].id).not.toMatch(/^msg-compaction-/);
+    expect((slots[0].custom?.compactionEpisode as CompactionEpisode).id).toBe("lv7-r");
+  });
+
+  it("draws the live card when the tab holds no rows at all", () => {
+    const slots = convertToThreadMessages([], { liveCompaction: { stage: "running" } });
+    expect(slots).toHaveLength(1);
+    expect(slots[0].role).toBe("system");
+    expect((slots[0].metadata?.custom as { compactionEpisode?: CompactionEpisode }).compactionEpisode?.state).toBe("running");
   });
 });

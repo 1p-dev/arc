@@ -2958,7 +2958,9 @@ describe("useChatSync", () => {
     });
 
     await waitFor(() => expect(result.current.isCompacting).toBe(true));
-    expect(result.current.isRunning).toBe(true);
+    // The compaction is the activity: it makes no running reply of its own. Its card says what is happening, and the
+    // chat shows no working state for it (hooks/useLiveCompaction.ts).
+    expect(result.current.isRunning).toBe(false);
 
     act(() => {
       gateway.emit("agent", {
@@ -4963,6 +4965,328 @@ describe("useChatSync", () => {
 
         expect(result.current.isRunning).toBe(true);
         expect(JSON.stringify(result.current.messages)).toContain("a partial reply");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  // A run that only compacts writes its durable entries after its call (about twenty seconds), so the chat draws the
+  // compaction's card from a live record meanwhile (hooks/useLiveCompaction.ts) and shows no working state for it: no
+  // running turn, no empty reply, Stop disabled as "Compacting".
+  describe("a live compaction", () => {
+    const rows = [
+      { role: "user", content: [{ type: "text", text: "hello" }], timestamp: Date.now(), __playerOne: { id: "lc-u1", seq: 1 } },
+      { role: "assistant", content: [{ type: "text", text: "hi there" }], timestamp: Date.now(), __playerOne: { id: "lc-a1", seq: 2 } },
+    ];
+
+    async function openChat(sessionKey: string, activity?: Record<string, unknown>) {
+      const gateway = new MockGatewayClient();
+      gateway.historyPayload = { messages: rows, status: null, activeRunId: null, ...(activity ? { sessionActivity: activity } : {}) };
+      const original = gateway.request.getMockImplementation()!;
+      gateway.request.mockImplementation(async (method, params) => {
+        if (method === "chat.send") return { ok: true, payload: { runId: "run-compact" } };
+        return original(method, params);
+      });
+      const view = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper: createWrapper(gateway) });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      return { gateway, ...view };
+    }
+
+    /** What the thread is told: the orchestration feed is read every 2.5 s. */
+    async function announce(
+      gateway: MockGatewayClient,
+      sessionKey: string,
+      type: "chat.compaction.start" | "chat.compaction.end",
+      payload: Record<string, unknown>,
+    ) {
+      gateway.orchestrationEvents.push({ type, entityId: sessionKey, payload: { sessionKey, ...payload } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_600);
+      });
+    }
+
+    const assistantRows = (messages: Array<{ role: string }>) => messages.filter((message) => message.role === "assistant");
+
+    it("a typed /compact: the card's first stage from the send, then running at the start, then gone at the end", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-typed";
+        const { gateway, result } = await openChat(sessionKey);
+        const before = assistantRows(result.current.messages).length;
+
+        let send: Promise<void> | undefined;
+        act(() => {
+          send = result.current.sendMessage("/compact");
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(50);
+        });
+
+        // Stood down at once; the card waits out its hold.
+        expect(result.current.isCompacting).toBe(true);
+        expect(result.current.liveCompaction).toBeNull();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+        expect(result.current.liveCompaction).toEqual({ stage: "requested", requestSource: "user" });
+
+        // The runtime accepts the send at once, and the chat reads as queued and active until it compacts.
+        act(() => {
+          gateway.emit("sessions.changed", {
+            sessionKey,
+            phase: "accepted",
+            sessionActivity: {
+              sessionKey,
+              state: "queued",
+              active: true,
+              compacting: false,
+              awaitingUser: false,
+              source: "queued",
+              updatedAt: Date.now(),
+            },
+          });
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(result.current.isRunning, "no running turn for a compaction").toBe(false);
+        expect(assistantRows(result.current.messages), "no empty reply").toHaveLength(before);
+
+        // The runtime latches it and says so.
+        await announce(gateway, sessionKey, "chat.compaction.start", { episodeId: "cmp-typed-1", requestSource: "user" });
+        expect(result.current.liveCompaction).toEqual({ operationId: "cmp-typed-1", stage: "running", requestSource: "user" });
+        expect(result.current.isCompacting).toBe(true);
+        expect(result.current.isRunning).toBe(false);
+
+        // Its end, in any outcome; a skip leaves no entries, so the card goes.
+        await announce(gateway, sessionKey, "chat.compaction.end", { episodeId: "cmp-typed-1", completed: false, benign: true });
+        expect(result.current.liveCompaction).toBeNull();
+        act(() => {
+          gateway.emit("chat", { sessionKey, runId: "run-compact", state: "final" });
+        });
+        await act(async () => {
+          await send;
+        });
+        expect(result.current.isCompacting).toBe(false);
+        expect(result.current.isRunning).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a typed /compact that the runtime declines at once leaves no card at all", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-instant";
+        const { gateway, result } = await openChat(sessionKey);
+
+        let send: Promise<void> | undefined;
+        act(() => {
+          send = result.current.sendMessage("/compact");
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        // The command comes straight back (nothing to compact): its final, inside the hold.
+        act(() => {
+          gateway.emit("chat", { sessionKey, runId: "run-compact", state: "final" });
+        });
+        await act(async () => {
+          await send;
+          await vi.advanceTimersByTimeAsync(1_000);
+        });
+
+        expect(result.current.liveCompaction).toBeNull();
+        expect(result.current.isCompacting).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a compaction nobody here asked for (Compact now, idle, the trigger): drawn from the runtime's start, until its end", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-announced";
+        const { gateway, result } = await openChat(sessionKey);
+        expect(result.current.liveCompaction).toBeNull();
+
+        await announce(gateway, sessionKey, "chat.compaction.start", {
+          episodeId: "cmp-idle-1",
+          requestSource: "auto",
+          autoCause: "idle",
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+        expect(result.current.liveCompaction).toEqual({
+          operationId: "cmp-idle-1",
+          stage: "running",
+          requestSource: "auto",
+          autoCause: "idle",
+        });
+        expect(result.current.isCompacting).toBe(true);
+        expect(result.current.isRunning).toBe(false);
+        expect(assistantRows(result.current.messages)).toHaveLength(1);
+
+        // A compaction that was made: the chat stops standing down for it at once, and its card waits for its entries.
+        await announce(gateway, sessionKey, "chat.compaction.end", { episodeId: "cmp-idle-1", completed: true });
+        expect(result.current.isCompacting).toBe(false);
+        expect(result.current.liveCompaction).toMatchObject({ operationId: "cmp-idle-1" });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5_200);
+        });
+        expect(result.current.liveCompaction).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("an end for another episode does not end it, and an end that comes with its start in one batch ends it", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-batch";
+        const { gateway, result } = await openChat(sessionKey);
+
+        // Start and end in one poll: an instant skip. Nothing is left, and nothing was drawn.
+        gateway.orchestrationEvents.push(
+          { type: "chat.compaction.start", entityId: sessionKey, payload: { sessionKey, episodeId: "cmp-b-1" } },
+          { type: "chat.compaction.end", entityId: sessionKey, payload: { sessionKey, episodeId: "cmp-b-1", completed: false } },
+        );
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2_600);
+        });
+        expect(result.current.liveCompaction).toBeNull();
+        expect(result.current.isCompacting).toBe(false);
+
+        await announce(gateway, sessionKey, "chat.compaction.start", { episodeId: "cmp-b-2" });
+        await announce(gateway, sessionKey, "chat.compaction.end", { episodeId: "cmp-b-1", completed: true });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+        expect(result.current.liveCompaction).toMatchObject({ operationId: "cmp-b-2" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a tab opened in the middle of one: drawn from the chat's activity, with no working state", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-reload";
+        const { result } = await openChat(sessionKey, {
+          sessionKey,
+          state: "running",
+          active: true,
+          compacting: true,
+          awaitingUser: false,
+          source: "active_run",
+          updatedAt: Date.now(),
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+
+        expect(result.current.isCompacting).toBe(true);
+        expect(result.current.liveCompaction).toEqual({ stage: "running" });
+        // The chat is active (the compaction run is a run), and still no reply is made up for it.
+        expect(assistantRows(result.current.messages)).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("the card hands over to the entries when they land, and is not drawn twice", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-handoff";
+        const { gateway, result } = await openChat(sessionKey);
+        await announce(gateway, sessionKey, "chat.compaction.start", { episodeId: "cmp-h-1", requestSource: "user" });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+        expect(result.current.liveCompaction).toMatchObject({ operationId: "cmp-h-1" });
+
+        const status = (state: string, seq: number) => ({
+          role: "system",
+          content: `[system] Conversation compaction ${state}.`,
+          timestamp: Date.now(),
+          playerOneSystem: {
+            type: "compaction",
+            severity: "info",
+            data: { source: "compaction", event: "status", state, operationId: "cmp-h-1" },
+          },
+          __playerOne: { id: `cmp-h-${seq}`, seq },
+        });
+        gateway.historyPayload = {
+          messages: [...rows, status("requested", 3), status("running", 4), status("completed", 5)],
+          status: null,
+          activeRunId: null,
+        };
+        gateway.orchestrationEvents.push({
+          type: "session_index.updated",
+          entityId: sessionKey,
+          payload: { action: "append_message" },
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3_200);
+        });
+
+        expect(result.current.liveCompaction).toBeNull();
+        expect(result.current.isCompacting).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a compacting frame no longer makes a running reply", async () => {
+      vi.useFakeTimers();
+      try {
+        const sessionKey = "agent:test:aa:live-frame";
+        const { gateway, result } = await openChat(sessionKey);
+
+        act(() => {
+          gateway.emit("agent", { sessionKey, runId: "compact-cmp-f-1", stream: "compaction", data: { phase: "start" } });
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+        expect(result.current.isCompacting).toBe(true);
+        expect(result.current.isRunning).toBe(false);
+        expect(result.current.liveCompaction).toEqual({ stage: "running" });
+        expect(assistantRows(result.current.messages)).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a chat switch starts again", async () => {
+      vi.useFakeTimers();
+      try {
+        const first = "agent:test:aa:live-switch-1";
+        const gateway = new MockGatewayClient();
+        gateway.historyPayload = { messages: rows, status: null, activeRunId: null };
+        const view = renderHook(({ key }) => useChatSync(key, { agentId: "test" }), {
+          wrapper: createWrapper(gateway),
+          initialProps: { key: first },
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        await announce(gateway, first, "chat.compaction.start", { episodeId: "cmp-s-1" });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(450);
+        });
+        expect(view.result.current.liveCompaction).not.toBeNull();
+
+        view.rerender({ key: "agent:test:aa:live-switch-2" });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+
+        expect(view.result.current.liveCompaction).toBeNull();
       } finally {
         vi.useRealTimers();
       }

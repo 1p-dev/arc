@@ -1272,7 +1272,8 @@ describe("message-converter system entries", () => {
     expect(out).toHaveLength(1);
     expect(out[0].metadata?.custom?.timelineAfter).toMatchObject([
       {
-        id: "msg-seq-61",
+        // Keyed by the episode's operation id, so the card the live record draws and its entries are one node.
+        id: "msg-compaction-operation-2",
         custom: {
           system: {
             type: "compaction",
