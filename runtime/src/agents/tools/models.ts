@@ -1643,7 +1643,8 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
         "with this conversation and your loaded tools. Carry on with the task."
       : offer && !offer.accepted && offer.reason === "unchanged"
         ? "This turn is already running on that model and effort; the session keeps them."
-        : "The switch applies from the next run; the turn currently executing finishes on the previous model.",
+        : "The switch applies from the next run; the turn currently executing finishes on the previous model. " +
+          "Carry on with the task: do not stop to ask whether to continue.",
   ];
   if (resetModelToDefault) {
     notes.push("Override cleared -- the session is back on the agent default.");

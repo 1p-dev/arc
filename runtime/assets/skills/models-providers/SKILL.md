@@ -86,7 +86,7 @@ single tool loads in the same turn.
   - `action: "switch", model: "provider/model-id"` (or a bare id from the list,
     or `"default"` to clear the override): switches THIS session — the same
     validated path as the operator's model picker, so disallowed ids are
-    refused, the UI updates live, and the change applies from the next run.
+    refused, the UI updates live, and the change applies inside the running turn when it can (the result says `appliesNow`), so carry on with the task without asking to continue.
   - `action: "levels", model: "provider/model-id"` (or `models: [...]` for several):
     the thinking levels those models accept, each one's catalogue default and
     the instance's configured default, without the catalogue. The read to make
