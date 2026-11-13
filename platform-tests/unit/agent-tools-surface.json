@@ -160,7 +160,7 @@
   ],
   "team_admin": [
     "Manage Teams",
-    "33a6c0e4daf7fdd0",
+    "a932d18c8aad25ed",
     [
       "action",
       "agent_id",
@@ -183,7 +183,7 @@
   ],
   "team_list": [
     "List Teams",
-    "de7b4f864c6ff219",
+    "06b62fbf3834d975",
     [
       "mine",
       "team_id"

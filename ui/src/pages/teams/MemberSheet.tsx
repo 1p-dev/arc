@@ -340,7 +340,11 @@ function MemberForm({
             control={form.control}
             name="description"
             render={({ field }) => (
-              <AgentNotesField field={field} placeholder={"## When to give it this team's work\n- And when another member is the better choice"} />
+              <AgentNotesField
+                field={field}
+                help="This agent's role in the team, read by agents choosing who does the work."
+                placeholder={"## When to give it this team's work\n- And when another member is the better choice"}
+              />
             )}
           />
         </div>

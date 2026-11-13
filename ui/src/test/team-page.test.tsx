@@ -663,7 +663,7 @@ describe("the notes for agents", () => {
     const sheet = within(await screen.findByRole("dialog", { name: "Edit team" }));
     const notes = sheet.getByLabelText("Notes for agents (markdown)");
     expect(notes).toHaveValue("Reads the sources a brief names.");
-    expect(notes).toHaveAccessibleDescription("Read by agents choosing who does the work.");
+    expect(notes).toHaveAccessibleDescription("The team's remit, read by agents choosing who does the work.");
     expect(notes).toHaveAttribute("maxLength", "4000");
     expect(sheet.queryByLabelText("Description")).not.toBeInTheDocument();
     fireEvent.change(notes, { target: { value: "## Sources\n\n- Read **each** one" } });
@@ -698,7 +698,7 @@ describe("the notes for agents", () => {
     save(sheet);
     const notes = sheet.getByLabelText("Notes for agents (markdown)");
     await waitFor(() => expect(notes).toHaveAttribute("aria-invalid", "true"));
-    expect(notes).toHaveAccessibleDescription(`Read by agents choosing who does the work. ${sentence}`);
+    expect(notes).toHaveAccessibleDescription(`The team's remit, read by agents choosing who does the work. ${sentence}`);
     expect(notes).toHaveValue("Too much");
   });
 
@@ -708,7 +708,7 @@ describe("the notes for agents", () => {
     const sheet = await openMember("helper");
     const notes = sheet.getByLabelText("Notes for agents (markdown)");
     expect(notes).toHaveValue("Checks claims.");
-    expect(notes).toHaveAccessibleDescription("Read by agents choosing who does the work.");
+    expect(notes).toHaveAccessibleDescription("This agent's role in the team, read by agents choosing who does the work.");
     expect(sheet.queryByLabelText("Description")).not.toBeInTheDocument();
     fireEvent.change(notes, { target: { value: "Give it **every** claim." } });
     fireEvent.click(sheet.getByRole("radio", { name: "Preview" }));

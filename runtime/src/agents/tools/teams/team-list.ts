@@ -28,7 +28,7 @@ import { createTeamViewer } from "./view.js";
 export const TEAM_LIST_TOOL_NAME = "team_list";
 
 export const TEAM_LIST_TOOL_DESCRIPTION =
-  "List the teams in this chat's project with their members: each member's role, title, notes, who it reports to, and whether it is in the project (if not, a warning says how to add it). A team's and a member's description is markdown, written for you to read when choosing who does the work. team_id reads one team; mine: true lists the teams you are a member of, in every project. A team is advice for choosing who does a piece of work, and binds no one.";
+  "List the teams in this chat's project with their members: each member's role, title, notes, who it reports to, and whether it is in the project (if not, a warning says how to add it). A team's description is markdown on its remit, and a member's is markdown on its role in the team; you read them when choosing who does the work. team_id reads one team; mine: true lists the teams you are a member of, in every project. A team is advice for choosing who does a piece of work, and binds no one.";
 
 const TEAM_LIST_PARAMETERS = {
   type: "object",

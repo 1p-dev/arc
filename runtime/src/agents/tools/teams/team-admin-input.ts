@@ -52,7 +52,7 @@ const MEMBER_ITEM = {
     description: {
       ...TEXT,
       description:
-        "Markdown, written for agents choosing who does the work: when to give it this team's work; up to 4,000 characters.",
+        "Markdown on this agent's role in the team: what it does here, what it owns, when to give it work. Read by agents choosing who does the work; up to 4,000 characters.",
     },
   },
   required: ["agent_id"],
@@ -73,7 +73,7 @@ export const TEAM_ADMIN_PARAMETERS = {
     description: {
       ...TEXT,
       description:
-        "Markdown, written for agents choosing who does the work, up to 4,000 characters: the team's for create and update; when to give the agent this team's work for set_member.",
+        "Markdown, up to 4,000 characters, read by agents choosing who does the work. For create and update it is the team's remit (what it is for, what work belongs to it); for set_member, this agent's role in the team (what it does here, what it owns, when to give it work).",
     },
     members: {
       type: "array",

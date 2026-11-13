@@ -121,17 +121,29 @@ describe("team_admin's schema at the tool boundary", () => {
 });
 
 describe("what the team tools tell an agent about a description", () => {
-  // The UI shows no team's or member's description: it is markdown, written for the agents that choose who does
-  // the work, and only they read it (team_list hands it to them with the rest of the team).
-  it("says it is markdown, written for agents, in each tool and on each description field", () => {
-    const members = TEAM_ADMIN_PARAMETERS.properties.members.items.properties;
-    for (const text of [
-      TEAM_ADMIN_TOOL_DESCRIPTION,
-      TEAM_LIST_TOOL_DESCRIPTION,
-      TEAM_ADMIN_PARAMETERS.properties.description.description,
-      members.description.description,
-    ]) {
-      expect(text).toMatch(/markdown, written for (agents|the agents|you)/i);
+  // The UI shows no team's or member's description: it is markdown, a team's on its remit and a member's on its role
+  // in the team, and only agents read it, when they choose who does the work (team_list hands it to them with the
+  // rest of the team).
+  const members = TEAM_ADMIN_PARAMETERS.properties.members.items.properties;
+  const TEAM_AND_MEMBER = [
+    TEAM_ADMIN_TOOL_DESCRIPTION,
+    TEAM_LIST_TOOL_DESCRIPTION,
+    TEAM_ADMIN_PARAMETERS.properties.description.description,
+  ];
+
+  it("says it is markdown that agents read when choosing who does the work, in each tool and on each description field", () => {
+    for (const text of [...TEAM_AND_MEMBER, members.description.description]) {
+      expect(text).toMatch(/markdown/i);
+      expect(text).toMatch(/(read by|agents read|you read)[^.;]*choosing who does the work/i);
     }
+  });
+
+  it("says a team's description is its remit and a member's is its role in the team", () => {
+    for (const text of TEAM_AND_MEMBER) {
+      expect(text).toMatch(/\bremit\b/i);
+      expect(text).toMatch(/role in the team/i);
+    }
+    expect(members.description.description).toMatch(/role in the team: what it does here, what it owns/i);
+    expect(members.description.description).not.toMatch(/\bremit\b/i);
   });
 });

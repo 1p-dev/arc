@@ -75,7 +75,7 @@ test("Edit team writes the description as notes for agents in markdown, with a p
 
   const notes = sheet.getByLabel("Notes for agents (markdown)");
   await expect(notes).toHaveValue(/^## The work it takes on/);
-  await expect(sheet.getByText("Read by agents choosing who does the work.")).toBeVisible();
+  await expect(sheet.getByText("The team's remit, read by agents choosing who does the work.")).toBeVisible();
   await sheet.getByRole("radio", { name: "Preview" }).click();
   const preview = sheet.locator("[data-agent-notes-preview]");
   await expect(preview).toContainText("Fact checks before anything is published");

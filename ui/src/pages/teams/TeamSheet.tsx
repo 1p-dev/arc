@@ -140,7 +140,11 @@ function TeamForm({ team, guard, onDone }: { team?: Team; guard: MutableRefObjec
             control={form.control}
             name="description"
             render={({ field }) => (
-              <AgentNotesField field={field} placeholder={"## The work it takes on\n- How its members share it"} />
+              <AgentNotesField
+                field={field}
+                help="The team's remit, read by agents choosing who does the work."
+                placeholder={"## The work it takes on\n- How its members share it"}
+              />
             )}
           />
         </div>

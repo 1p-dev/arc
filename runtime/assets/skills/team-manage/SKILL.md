@@ -28,9 +28,9 @@ When work is placed (`teammate` start without an agent), the decision model read
 - **Role**: manager, worker or specialist, or any other short word for the part it plays; worker when left out. A role guides the agent; manager also lets it change this team.
 - **Title**: a short name for what it does here, such as "Legal reviewer".
 - **Summary**: one line on what it is for in this team.
-- **Description**: when to give it this team's work, and when another member is the better choice, in the words a brief would use.
+- **Description**: markdown on its role in the team: what it does here, what it owns, when to give it work, and when another member is the better choice, in the words a brief would use.
 
-A team's description and each member's are markdown written for agents: the Teams page does not show them, and the operator edits them as notes for agents.
+A team's description is markdown on its remit: what the team is for and what work belongs to it. A member's describes its role in the team. Agents read both when choosing who does the work. The Teams page does not show them, and the operator edits them as notes for agents.
 
 Say what the agent is for in this team. What it is in general stays on the agent, and placement reads that too when it looks beyond the team.
 

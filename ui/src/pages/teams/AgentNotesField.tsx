@@ -53,13 +53,16 @@ const BOX = "min-h-[138px] w-full rounded-xl border border-input bg-background p
  * A team's or a member's description in its sheet: markdown written for agents, which `team_list` hands them with
  * the rest of the team when they choose who does a piece of work. It is written as markdown, with a preview beside
  * it, and kept off the page. The text box stops at the runtime's limit; the runtime's refusal shows under the field.
- * Drawn inside a `FormField`, whose `field` it takes.
+ * The sheet says in `help` what the text is: the team's remit, or the agent's role in the team. Drawn inside a
+ * `FormField`, whose `field` it takes.
  */
 export function AgentNotesField<Fields extends FieldValues, Name extends FieldPath<Fields>>({
   field,
+  help,
   placeholder,
 }: {
   field: ControllerRenderProps<Fields, Name>;
+  help: string;
   placeholder: string;
 }) {
   const [view, setView] = useState<NotesView>("markdown");
@@ -71,7 +74,7 @@ export function AgentNotesField<Fields extends FieldValues, Name extends FieldPa
         <FormLabel>Notes for agents (markdown)</FormLabel>
         <SegmentedFilter<NotesView> label="Show the notes as" value={view} onChange={setView} options={VIEWS} />
       </div>
-      <FormDescription className="text-xs">Read by agents choosing who does the work.</FormDescription>
+      <FormDescription className="text-xs">{help}</FormDescription>
       {view === "markdown" ? (
         <FormControl>
           <Textarea {...field} value={text} rows={6} maxLength={TEAM_LIMITS.description} placeholder={placeholder} className="font-mono" />
