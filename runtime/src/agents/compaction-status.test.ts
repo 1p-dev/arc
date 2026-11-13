@@ -4,7 +4,7 @@ import * as path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { __testing, appendCompactionStatusToTranscript } from "./compaction-status.js";
+import { __testing, appendCompactionStatusToTranscript, isNeedlessCompactionSkip } from "./compaction-status.js";
 import { finalizeSystemMessagesForModel, SYSTEM_MESSAGE_MODEL_PREFIX } from "./system-message-context.js";
 
 const skipText = __testing.skippedCompactionStatusText;
@@ -34,6 +34,47 @@ describe("compaction skip copy", () => {
       const text = skipText(reason);
       expect(text).not.toContain("/reset");
       expect(text).not.toContain("larger-context model");
+    }
+  });
+});
+
+describe("a skip that means nothing needed compacting", () => {
+  const needless = [
+    undefined,
+    "no real conversation messages",
+    "no_real_history",
+    // pi's own refusal of a cut that leaves nothing before it: a chat whose
+    // only older turn is one long message (roll 35, single_turn_requires_split).
+    "nothing to compact",
+    "Nothing to compact (session too small)",
+    "nothing_to_compact",
+    "already compacted recently",
+    "below threshold",
+  ];
+  const refusals = [
+    "base_prompt_exceeds_model_window",
+    "newest_turn_exceeds_model_window",
+    "keep_recent_consumed_history",
+    "summary_request_overflow",
+    "no compaction model resolved",
+    "",
+  ];
+
+  it("is told apart from a refusal by one rule", () => {
+    for (const reason of needless) {
+      expect(isNeedlessCompactionSkip(reason), String(reason)).toBe(true);
+    }
+    for (const reason of refusals) {
+      expect(isNeedlessCompactionSkip(reason), reason).toBe(false);
+    }
+  });
+
+  it("reads the same in the entry the chat draws: its text, its mark and its severity", () => {
+    for (const reason of needless) {
+      expect(skipText(reason)).toBe("Conversation compaction was not needed.");
+    }
+    for (const reason of refusals.filter(Boolean)) {
+      expect(skipText(reason)).not.toBe("Conversation compaction was not needed.");
     }
   });
 });
@@ -129,5 +170,30 @@ describe("the resumed run reads the completed entry", () => {
     // The person's own turn is untouched, and the entry follows it.
     expect(texts[0]).toBe("hello");
     expect(texts.indexOf(entry ?? "")).toBeGreaterThan(0);
+  });
+
+  it("marks a needless skip for the chat, informational, and leaves a refusal a warning", () => {
+    for (const [operationId, reason] of [
+      ["cmp-needless", "nothing to compact"],
+      ["cmp-refused", "base_prompt_exceeds_model_window"],
+    ] as const) {
+      expect(appendCompactionStatusToTranscript({ transcriptPath, operationId, state: "skipped", reason }).ok).toBe(
+        true,
+      );
+    }
+
+    const written = fs
+      .readFileSync(transcriptPath, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { message?: { playerOneSystem?: Record<string, unknown> } })
+      .flatMap((line) => (line.message?.playerOneSystem ? [line.message.playerOneSystem] : []));
+    const byOperation = new Map(
+      written.map((meta) => [(meta.data as { operationId?: string }).operationId, meta] as const),
+    );
+
+    expect(byOperation.get("cmp-needless")).toMatchObject({ severity: "info", data: { needless: true } });
+    expect(byOperation.get("cmp-refused")?.severity).toBe("warn");
+    expect(byOperation.get("cmp-refused")?.data).toMatchObject({ needless: false });
   });
 });

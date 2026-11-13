@@ -152,6 +152,22 @@ describe("a compaction someone asks for", () => {
       benign: true,
     });
 
+    // pi's own refusal of a cut that leaves nothing before it is nothing to compact, as the chat says (roll 35).
+    const emptyCut = deps({
+      fallback: vi.fn<NonNullable<SessionCompactionDeps["fallback"]>>(async () => ({
+        ok: true,
+        compacted: false,
+        reason: "nothing to compact",
+      })),
+    });
+    expect(await requestSessionCompaction(request({ instructions: "keep the decisions" }), emptyCut)).toEqual({
+      status: "not_compacted",
+      episodeId: "cmp-first",
+      reason: "nothing to compact",
+      declined: true,
+      benign: true,
+    });
+
     // A refusal is declined, not benign, and keeps the compactor's reason for the chat to word.
     for (const reason of ["base_prompt_exceeds_model_window", "keep_recent_consumed_history"]) {
       const refused = deps({

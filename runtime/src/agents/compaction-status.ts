@@ -329,11 +329,33 @@ type CompactionStatusParams = {
   loadedTools?: readonly string[];
 };
 
-const NEEDLESS_SKIP_REASONS: ReadonlySet<string> = new Set(["no real conversation messages", "no_real_history"]);
+/**
+ * The compactor's reasons for a skip that means nothing needed compacting:
+ * no real conversation, pi's own refusal of a cut that leaves nothing before
+ * it (a chat whose only older turn is one long message), and the request
+ * service's word for a compactor that ran and found nothing.
+ */
+const NEEDLESS_SKIP_REASONS: ReadonlySet<string> = new Set([
+  "no real conversation messages",
+  "no_real_history",
+  "nothing to compact",
+  "nothing_to_compact",
+]);
+/** The same said in a context engine's own words, as `/compact` has always read them. */
+const NEEDLESS_SKIP_PHRASES = ["nothing to compact", "already compacted", "below threshold"] as const;
 
-/** A skip that means nothing needed compacting, as against one that could not reduce the thread. */
+/**
+ * A skip that means nothing needed compacting, as against one that could not
+ * reduce the thread. The one rule: the skipped entry's text and its `needless`
+ * mark, the end of the chat's episode (`benign`) and `/compact`'s silence all
+ * read it, so the chat, the settings modal and the command agree.
+ */
 export function isNeedlessCompactionSkip(reason: string | undefined): boolean {
-  return reason === undefined || NEEDLESS_SKIP_REASONS.has(reason);
+  if (reason === undefined) {
+    return true;
+  }
+  const text = reason.trim().toLowerCase();
+  return NEEDLESS_SKIP_REASONS.has(text) || NEEDLESS_SKIP_PHRASES.some((phrase) => text.includes(phrase));
 }
 
 function skippedCompactionStatusText(reason?: string): string {
@@ -406,7 +428,7 @@ function buildCompactionStatusEntry(params: CompactionStatusParams) {
     type: "compaction" as const,
     text: compactionStatusText(params.state, params.reason, params.loadedTools),
     severity:
-      params.state === "failed" || (params.state === "skipped" && params.reason)
+      params.state === "failed" || (params.state === "skipped" && !isNeedlessCompactionSkip(params.reason))
         ? ("warn" as const)
         : ("info" as const),
     rollupKey: COMPACTION_STATUS_ROLLUP_KEY,
@@ -420,6 +442,9 @@ function buildCompactionStatusEntry(params: CompactionStatusParams) {
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.trigger ? { trigger: params.trigger } : {}),
       ...(params.reason ? { reason: params.reason } : {}),
+      // Whether nothing needed compacting, on every skip: the chat says "not needed" only
+      // for true, words false as a refusal, and an entry with neither predates the mark.
+      ...(params.state === "skipped" ? { needless: isNeedlessCompactionSkip(params.reason) } : {}),
       ...(params.state === "requested" && params.request
         ? {
             requestSource: params.request.requestSource,

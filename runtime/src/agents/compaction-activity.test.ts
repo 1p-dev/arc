@@ -166,6 +166,8 @@ describe("the compaction service announces every episode", () => {
 
   it.each([
     ["a skip because nothing needed it, as benign", "skipped", "no real conversation messages", true],
+    // pi refuses a cut that leaves nothing before it (roll 35: a chat whose only older turn is one long message).
+    ["pi's own refusal of an empty cut, as benign", "skipped", "nothing to compact", true],
     ["a skip that could not reduce the thread", "skipped", "keep_recent_consumed_history", false],
     ["a failure, with its reason", "failed", "interrupted_by_restart", false],
     ["a cancel, by its state", "cancelled", undefined, false],

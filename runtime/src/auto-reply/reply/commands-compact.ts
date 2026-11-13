@@ -1,6 +1,7 @@
 import { resolveAgentDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import { liveSessionCompactionDeps, requestSessionCompaction } from "../../agents/compaction-request.js";
+import { isNeedlessCompactionSkip } from "../../agents/compaction-status.js";
 import { formatCompactionFailureReason } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -13,14 +14,11 @@ import { incrementCompactionCount } from "./session-updates.js";
 /**
  * Compaction outcomes that are harmless no-ops rather than real failures: a
  * duplicate request blocked by the recency guard, an already-small session, or
- * nothing left to compact. These should read as "skipped", not "failed".
+ * nothing left to compact. These read as "skipped", not "failed", by the one
+ * rule the chat and the settings modal read too (isNeedlessCompactionSkip).
  */
-function isBenignCompactionSkip(reason?: string): boolean {
-  const text = (reason ?? "").trim().toLowerCase();
-  if (!text) {
-    return false;
-  }
-  return text.includes("already compacted") || text.includes("nothing to compact") || text.includes("below threshold");
+function isBenignCompactionSkip(reason: string): boolean {
+  return reason.trim().length > 0 && isNeedlessCompactionSkip(reason);
 }
 
 function extractCompactInstructions(params: {
