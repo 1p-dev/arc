@@ -71,10 +71,19 @@ export type CompactionFiguresOnModel = {
   idleThresholdTokens: number;
 };
 
+/**
+ * Why idle does not apply. Besides the setting and the cache
+ * (`IdleNotApplicableReason`): an Engram session; Pi's own compaction mode,
+ * where a run that only compacts makes no call (run/compact-only.ts,
+ * "unavailable"); and a channel history limit, where the run is shown less
+ * than the whole history and makes none either ("history_limited").
+ */
+export type CompactionIdleReason = IdleNotApplicableReason | "memory_session" | "native_mode" | "history_limited";
+
 export type CompactionIdleRead = {
   applies: boolean;
   /** The first reason it does not apply. */
-  reason?: IdleNotApplicableReason | "memory_session";
+  reason?: CompactionIdleReason;
   /** The route idle would compact on: the last request's, else the current model's. Absent with no model. */
   route?: { provider: string; model: string; api?: string; source: "last_request" | "current_model" };
   /** That route's cache lifetime in milliseconds, or "unknown" or "none". */
@@ -128,6 +137,8 @@ export type CompactionSettingsReadInputs = {
   managed: boolean;
   memorySession: boolean;
   serverCompaction: boolean;
+  /** A channel history limit is set for the session's key (agents/pi-embedded-runner/history.ts). */
+  historyLimited?: boolean;
   keepRecentTokens: number;
   reserveTokens: number;
   idleRoute?: CompactionIdleRead["route"];
@@ -248,6 +259,21 @@ export function describeCompactionSettings(inputs: CompactionSettingsReadInputs)
   // What the row stores, as the resolver reads it: each field checked, and
   // nothing the row holds besides the three settings.
   const stored = readCompactionSettings(entry?.compaction);
+  // Idle compacts only by a run that only compacts, which makes no call in
+  // Pi's own mode or for a run shown less than the whole history, so those
+  // keep it off as surely as its own setting or the cache, and the timer
+  // never opens an episode only for it to be declined.
+  const idleReason: CompactionIdleReason | undefined = inputs.memorySession
+    ? "memory_session"
+    : inputs.serverCompaction
+      ? "server_compaction"
+      : !inputs.managed
+        ? "native_mode"
+        : inputs.historyLimited
+          ? "history_limited"
+          : idle.applies
+            ? undefined
+            : idle.reason;
   return {
     ...(stored ? { stored } : {}),
     defaults,
@@ -256,14 +282,7 @@ export function describeCompactionSettings(inputs: CompactionSettingsReadInputs)
     ...(notApplicable ? { notApplicableReason: notApplicable } : {}),
     ...(inputs.model ? { onModel: figuresOnModel({ ...inputs, model: inputs.model }, effective) } : {}),
     idle: {
-      // Idle compacts by the run that only compacts, whatever the compaction
-      // mode, so only a memory session and the provider's own compaction
-      // (in `idle` above) keep it off besides its own setting and the cache.
-      ...(inputs.memorySession
-        ? { applies: false, reason: "memory_session" as const }
-        : idle.applies
-          ? { applies: true }
-          : { applies: false, reason: idle.reason }),
+      ...(idleReason ? { applies: false, reason: idleReason } : { applies: true }),
       ...(inputs.idleRoute ? { route: inputs.idleRoute } : {}),
       cacheLifetime: inputs.idleCacheLifetime,
       minimumCacheLifetimeMs: IDLE_MINIMUM_CACHE_LIFETIME_MS,

@@ -264,7 +264,7 @@ describe("after a gateway restart", () => {
 
     const restartedAt = START + 20 * MINUTE_MS;
     const after = harness({ [CHAT]: row() }, restartedAt);
-    await expect(after.timer.rearmAll()).resolves.toEqual({ scanned: 1, armed: 1 });
+    await expect(after.timer.rearmAll()).resolves.toEqual({ scanned: 1, armed: 1, due: 0, cold: 0 });
     expect(after.listRecentSessions).toHaveBeenCalledWith(restartedAt - LONGEST_PROMPT_CACHE_LIFETIME_MS);
     expect(after.timer.checks(CHAT).nextCheck).toEqual(armedBefore);
     await after.advanceTo(STARTED_AT + 54 * MINUTE_MS);
@@ -277,7 +277,7 @@ describe("after a gateway restart", () => {
       { [CHAT]: row(), warm: row({ startedAt: restartedAt - MINUTE_MS }) },
       restartedAt,
     );
-    await expect(timer.rearmAll()).resolves.toEqual({ scanned: 2, armed: 1 });
+    await expect(timer.rearmAll()).resolves.toEqual({ scanned: 2, armed: 1, due: 0, cold: 0 });
     expect(timer.checks(CHAT)).toEqual({});
     await advanceTo(restartedAt + 60 * MINUTE_MS);
     expect(compact).toHaveBeenCalledTimes(1);
@@ -287,10 +287,35 @@ describe("after a gateway restart", () => {
   it("fires at once for a session past its time whose request the cut still counts on", async () => {
     const restartedAt = STARTED_AT + 55 * MINUTE_MS;
     const { timer, compact, advanceTo } = harness({ [CHAT]: row() }, restartedAt);
-    await timer.rearmAll();
+    await expect(timer.rearmAll()).resolves.toEqual({ scanned: 1, armed: 1, due: 1, cold: 0 });
     expect(timer.checks(CHAT).nextCheck?.at).toBe(restartedAt);
     await advanceTo(restartedAt);
     expect(compact).toHaveBeenCalledTimes(1);
+  });
+
+  it("spreads the checks that fell due meanwhile three at a time, and drops those that would be cold by their turn", async () => {
+    const restartedAt = STARTED_AT + 55 * MINUTE_MS;
+    // Seven chats whose checks fell due while the gateway was down, their
+    // caches going cold 35, 40, 45 ... 65 seconds after the restart.
+    const keys = Array.from({ length: 7 }, (_, index) => `agent:main:chat:due-${index}`);
+    const rows = Object.fromEntries(
+      keys.map((key, index) => [key, row({ startedAt: restartedAt - 57 * MINUTE_MS + 35_000 + index * 5_000 })]),
+    );
+    const { timer, compact, advanceTo } = harness(rows, restartedAt);
+    await expect(timer.rearmAll()).resolves.toEqual({ scanned: 7, armed: 6, due: 7, cold: 1 });
+    // Three start now. The fourth's turn, at 20 seconds, leaves it 30 before
+    // its cache goes cold at 50, too little, so it is dropped and the next
+    // three take the second batch.
+    const startsAfterRestart = keys.map((key) => {
+      const at = timer.checks(key).nextCheck?.at;
+      return at === undefined ? "none" : at - restartedAt;
+    });
+    expect(startsAfterRestart).toEqual([0, 0, 0, "none", 20_000, 20_000, 20_000]);
+    await advanceTo(restartedAt);
+    expect(compact).toHaveBeenCalledTimes(3);
+    await advanceTo(restartedAt + 20_000);
+    expect(compact).toHaveBeenCalledTimes(6);
+    expect(compact.mock.calls.map((call) => call[0].sessionKey)).not.toContain(keys[3]);
   });
 });
 

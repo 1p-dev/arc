@@ -1,7 +1,8 @@
 import type { SessionLastRequest } from "../config/sessions/types.js";
 import { cacheCallMaxRequestAgeMs } from "./compaction-cache-cut.js";
-import type { IdleLastCheck, IdleNextCheck, IdleNotApplicableReason } from "./compaction-idle.js";
+import type { IdleLastCheck, IdleNextCheck } from "./compaction-idle.js";
 import type { SessionCompactionOutcome, SessionCompactionRequest } from "./compaction-request.js";
+import type { CompactionIdleReason } from "./compaction-settings-read.js";
 import type { PromptCacheLifetime } from "./pi-embedded-runner/prompt-cache-lifetime.js";
 import type { SessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
 
@@ -27,7 +28,7 @@ export function idleCheckLeadMs(lifetimeMs: number): number {
 export type IdleCheckFacts = {
   /** Whether idle applies, judged on the route of the last request, and the first reason it does not. */
   applies: boolean;
-  reason?: IdleNotApplicableReason | "memory_session";
+  reason?: CompactionIdleReason;
   /** That route's cache lifetime. */
   cacheLifetime: PromptCacheLifetime;
   /** The idle threshold on that route's window, counted above the base. */
@@ -37,15 +38,16 @@ export type IdleCheckFacts = {
 };
 
 export type IdleNotArmedReason =
-  | IdleNotApplicableReason
-  | "memory_session"
+  | CompactionIdleReason
   /** No measured request on the row for its current transcript. */
   | "no_last_request"
   | "under_threshold"
   /** The request is older than the cut counts on: a compaction now would read nothing from the cache. */
   | "cache_cold";
 
-export type IdleCheckPlan = ({ arm: true } & IdleNextCheck) | { arm: false; reason: IdleNotArmedReason };
+export type IdleCheckPlan =
+  | ({ arm: true; /** From this instant the cut counts on the cache no more. */ coldAt: number } & IdleNextCheck)
+  | { arm: false; reason: IdleNotArmedReason };
 
 /**
  * Pure. Whether to arm the session's check and when it fires. Armed only where
@@ -76,7 +78,37 @@ export function planIdleCheck(facts: IdleCheckFacts, now: number): IdleCheckPlan
     return { arm: false, reason: "cache_cold" };
   }
   const dueAt = request.startedAt + lifetime - idleCheckLeadMs(lifetime);
-  return { arm: true, at: Math.max(dueAt, now), lastRequestStartedAt: request.startedAt };
+  return { arm: true, at: Math.max(dueAt, now), lastRequestStartedAt: request.startedAt, coldAt };
+}
+
+/** After a restart, the checks that fell due meanwhile start this many at a time. */
+export const IDLE_REARM_BATCH_SIZE = 3;
+/** And a batch this long after the one before. */
+export const IDLE_REARM_BATCH_SPACING_MS = 20_000;
+/** A check is given a turn only if it starts this long before its cache goes cold: time to queue, build its request and reach the cut. */
+export const IDLE_REARM_START_MARGIN_MS = 30_000;
+
+/**
+ * Pure. Spreads the checks that fell due while the gateway was down, so a
+ * restart does not compact every one of them at once: a few at a time, a
+ * short spacing apart, the one whose cache goes cold soonest first. A check
+ * whose turn would come too late to find its cache warm is dropped, and frees
+ * its place for the next.
+ */
+export function staggerDueIdleChecks<T extends { coldAt: number }>(
+  due: readonly T[],
+  now: number,
+): Array<{ check: T; at: number } | { check: T; cold: true }> {
+  const ordered = due.toSorted((a, b) => a.coldAt - b.coldAt);
+  let given = 0;
+  return ordered.map((check) => {
+    const at = now + Math.floor(given / IDLE_REARM_BATCH_SIZE) * IDLE_REARM_BATCH_SPACING_MS;
+    if (at + IDLE_REARM_START_MARGIN_MS >= check.coldAt) {
+      return { check, cold: true as const };
+    }
+    given += 1;
+    return { check, at };
+  });
 }
 
 export type IdleSkipReason =
@@ -127,8 +159,10 @@ export function judgeIdleCheck(params: {
 /**
  * Pure. The compaction idle asks for: on the model and account of the last
  * reply, where the cache is, and no other; never joining a turn; repeating
- * the turn stored with that request. No fallback is given with it, so any
- * failure is a skip that writes nothing to the chat.
+ * the turn stored with that request, and `autoCause: "idle"`, which the
+ * episode's start and its requested entry carry. No fallback is given with
+ * it, so any failure is a skip: the episode the service opened ends with it,
+ * and no other compactor runs.
  */
 export function idleCompactionRequest(params: {
   sessionKey: string;

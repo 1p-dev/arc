@@ -8,6 +8,7 @@ import { resolveCompactionCharsPerToken } from "../agents/compaction.js";
 import { resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { resolveExtraParams } from "../agents/pi-embedded-runner/extra-params.js";
+import { getHistoryLimitFromSessionKey } from "../agents/pi-embedded-runner/history.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../agents/pi-embedded-runner/openai-stream-wrappers.js";
 import { resolvePromptCacheLifetime } from "../agents/pi-embedded-runner/prompt-cache-lifetime.js";
 import { readStoredSessionLastTurn } from "../agents/pi-embedded-runner/run/session-last-turn-store.js";
@@ -175,6 +176,7 @@ export function readSessionCompactionSettings(params: {
     managed: isPlayerOneManagedCompactionMode(compactionConfig?.mode),
     memorySession: isEngramAgentId(agentId),
     serverCompaction,
+    historyLimited: getHistoryLimitFromSessionKey(params.sessionKey, cfg) !== undefined,
     keepRecentTokens:
       positiveInteger(compactionConfig?.keepRecentTokens) ?? DEFAULT_PLAYER_ONE_MANAGED_KEEP_RECENT_TOKENS,
     // What Pi's settings come to (pi-settings.ts, applyPiCompactionSettingsFromConfig); read only in Pi's own mode.

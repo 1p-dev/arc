@@ -6,6 +6,7 @@ import {
   idleCompactionRequest,
   judgeIdleCheck,
   planIdleCheck,
+  staggerDueIdleChecks,
 } from "../agents/compaction-idle-timer.js";
 import {
   type IdleCompactionTurn,
@@ -26,11 +27,14 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  * When a turn ends, the session's check is armed from its row: where idle
  * applies and the last measured request is over the idle threshold, it fires
  * a tenth of the route's cache lifetime before the cache's end. A turn queued
- * cancels it. When it fires it checks again, and compacts the session on the
- * route of its last reply through the compaction service, or skips: one
- * attempt, nothing written to the chat, one log line, and the outcome kept
- * for `sessions.compaction.get`. The timers are in memory; after a restart
- * they are armed again from the rows active within the longest cache lifetime.
+ * cancels it. When it fires it checks again. A check that decides to skip
+ * opens no compaction episode, so the chat hears nothing of it; one that
+ * goes on asks the compaction service to compact on the route of its last
+ * reply, which opens one and ends it with its outcome. One attempt, one log
+ * line, and the outcome kept for `sessions.compaction.get`. The timers are in
+ * memory; after a restart they are armed again from the rows active within
+ * the longest cache lifetime, and the checks that fell due meanwhile are
+ * spread out a few at a time.
  *
  * This is the shell. Every decision is in agents/compaction-idle-timer.ts,
  * and every effect, the clock included, comes in through the deps
@@ -66,13 +70,19 @@ export type IdleCompactionTimerDeps = {
 
 export type IdleCompactionChecks = { nextCheck?: IdleNextCheck; lastCheck?: IdleLastCheck };
 
+/** What a re-arm after a restart found: the rows read, the checks armed, those that fell due meanwhile, and those of them dropped as cold. */
+export type IdleRearmSummary = { scanned: number; armed: number; due: number; cold: number };
+
 export type IdleCompactionTimer = {
   observer: IdleCompactionTurnObserver;
   /** Arms the session's check from its row, replacing any armed, and says what was decided. */
   arm: (target: IdleCompactionTurn) => IdleCheckPlan;
   cancel: (sessionKey: string) => void;
-  /** Arms every recent session's check again from its row, as after a gateway restart. */
-  rearmAll: () => Promise<{ scanned: number; armed: number }>;
+  /**
+   * Arms every recent session's check again from its row, as after a gateway
+   * restart, spreading those that fell due meanwhile (staggerDueIdleChecks).
+   */
+  rearmAll: () => Promise<IdleRearmSummary>;
   checks: (sessionKey: string) => IdleCompactionChecks;
   /** Resolves once every check that has fired has finished. */
   settled: () => Promise<void>;
@@ -176,24 +186,72 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
     inFlight.add(run);
   };
 
+  const planFor = (key: string, target: IdleCompactionTurn, now: number): IdleCheckPlan => {
+    const snapshot = stopped ? undefined : deps.readSession({ ...target, sessionKey: key });
+    return snapshot ? planIdleCheck(snapshot.facts, now) : { arm: false, reason: "no_last_request" };
+  };
+
+  const scheduleCheck = (key: string, target: IdleCompactionTurn, next: IdleNextCheck, now: number): void => {
+    const delayMs = Math.max(0, next.at - now);
+    const cancelScheduled = deps.schedule(() => fire(key, { ...target, sessionKey: key }, next), delayMs);
+    armed.set(key, { next, cancel: cancelScheduled });
+    log.debug(`evt=compaction_idle_armed session=${key} at=${new Date(next.at).toISOString()} delayMs=${delayMs}`);
+  };
+
   const arm = (target: IdleCompactionTurn): IdleCheckPlan => {
     const key = target.sessionKey.trim();
     cancel(key);
     const now = deps.now();
-    const snapshot = stopped ? undefined : deps.readSession({ ...target, sessionKey: key });
-    const plan: IdleCheckPlan = snapshot
-      ? planIdleCheck(snapshot.facts, now)
-      : { arm: false, reason: "no_last_request" };
+    const plan = planFor(key, target, now);
     if (!plan.arm) {
       log.debug(`evt=compaction_idle_not_armed reason=${plan.reason} session=${key}`);
       return plan;
     }
-    const next: IdleNextCheck = { at: plan.at, lastRequestStartedAt: plan.lastRequestStartedAt };
-    const delayMs = Math.max(0, plan.at - now);
-    const cancelScheduled = deps.schedule(() => fire(key, { ...target, sessionKey: key }, next), delayMs);
-    armed.set(key, { next, cancel: cancelScheduled });
-    log.debug(`evt=compaction_idle_armed session=${key} at=${new Date(plan.at).toISOString()} delayMs=${delayMs}`);
+    scheduleCheck(key, target, { at: plan.at, lastRequestStartedAt: plan.lastRequestStartedAt }, now);
     return plan;
+  };
+
+  const rearmAll = async (): Promise<IdleRearmSummary> => {
+    const now = deps.now();
+    const targets = await deps.listRecentSessions(now - LONGEST_PROMPT_CACHE_LIFETIME_MS);
+    let armedCount = 0;
+    const due: Array<{ key: string; target: IdleCompactionTurn; lastRequestStartedAt: number; coldAt: number }> = [];
+    for (const target of targets) {
+      if (stopped) {
+        break;
+      }
+      const key = target.sessionKey.trim();
+      try {
+        cancel(key);
+        const plan = planFor(key, target, now);
+        if (!plan.arm) {
+          continue;
+        }
+        if (plan.at > now) {
+          scheduleCheck(key, target, { at: plan.at, lastRequestStartedAt: plan.lastRequestStartedAt }, now);
+          armedCount += 1;
+        } else {
+          // It fell due while the gateway was down: it waits for its place below.
+          due.push({ key, target, lastRequestStartedAt: plan.lastRequestStartedAt, coldAt: plan.coldAt });
+        }
+      } catch (error) {
+        log.warn(`evt=compaction_idle_arm_failed event=rearm session=${key} error=${errorKind(error)}`);
+      }
+    }
+    let cold = 0;
+    for (const slot of staggerDueIdleChecks(due, now)) {
+      if ("cold" in slot) {
+        cold += 1;
+        continue;
+      }
+      const { key, target, lastRequestStartedAt } = slot.check;
+      scheduleCheck(key, target, { at: slot.at, lastRequestStartedAt }, now);
+      armedCount += 1;
+    }
+    log.info(
+      `evt=compaction_idle_rearmed scanned=${targets.length} armed=${armedCount} due=${due.length} cold=${cold}`,
+    );
+    return { scanned: targets.length, armed: armedCount, due: due.length, cold };
   };
 
   const safely = (event: string, run: () => void): void => {
@@ -211,22 +269,7 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
     },
     arm,
     cancel,
-    rearmAll: async () => {
-      const targets = await deps.listRecentSessions(deps.now() - LONGEST_PROMPT_CACHE_LIFETIME_MS);
-      let armedCount = 0;
-      for (const target of targets) {
-        if (stopped) {
-          break;
-        }
-        try {
-          armedCount += arm(target).arm ? 1 : 0;
-        } catch (error) {
-          log.warn(`evt=compaction_idle_arm_failed event=rearm session=${target.sessionKey} error=${errorKind(error)}`);
-        }
-      }
-      log.info(`evt=compaction_idle_rearmed scanned=${targets.length} armed=${armedCount}`);
-      return { scanned: targets.length, armed: armedCount };
-    },
+    rearmAll,
     checks: (sessionKey) => {
       const key = sessionKey.trim();
       const next = armed.get(key)?.next;

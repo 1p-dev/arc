@@ -176,13 +176,37 @@ describe("describeCompactionSettings: where a setting cannot apply", () => {
     expect(read.onModel?.trigger.effectiveTokens).toBe(180_000);
   });
 
+  it("keeps idle off in Pi's own mode and under a channel history limit, where a run that only compacts makes no call", () => {
+    expect(describeCompactionSettings(inputs({ managed: false })).idle).toMatchObject({
+      applies: false,
+      reason: "native_mode",
+    });
+    expect(describeCompactionSettings(inputs({ historyLimited: true })).idle).toMatchObject({
+      applies: false,
+      reason: "history_limited",
+    });
+    // The provider's own compaction is named first, as for the settings.
+    expect(describeCompactionSettings(inputs({ managed: false, serverCompaction: true })).idle.reason).toBe(
+      "server_compaction",
+    );
+  });
+
+  it("gives idle's threshold on the route idle compacts on, its window and its base", () => {
+    const read = describeCompactionSettings(
+      inputs({ idleRouteContextWindowTokens: 50_000, idleRouteBasePromptTokens: 20_000 }), // secret-scan-ok -- token count
+    );
+    // 20,000 + 40% of 30,000.
+    expect(read.idle.thresholdTokens).toBe(32_000);
+    expect(describeCompactionSettings(inputs()).idle.thresholdTokens).toBeUndefined();
+  });
+
   it("keeps everything off for a memory session", () => {
     const read = describeCompactionSettings(inputs({ memorySession: true }));
     expect(read.notApplicableReason).toBe("memory_session");
     expect(read.idle).toMatchObject({ applies: false, reason: "memory_session" });
   });
 
-  it("gives idle's reason and the route's cache, with the next and last check absent until the timer exists", () => {
+  it("gives idle's reason and the route's cache, and no next or last check, which the timer adds", () => {
     const applies = describeCompactionSettings(
       inputs({ lastRequest: { startedAt: 5, provider: "anthropic", model: "claude-test", promptTokens: 120_000 } }),
     ).idle;

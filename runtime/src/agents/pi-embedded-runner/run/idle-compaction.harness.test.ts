@@ -63,6 +63,7 @@ const { LEAN_TOOL_KERNEL } = await import("../../tools/policy/lean-tool-kernel.j
 const { PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER } = await import("../../compaction-prompt.js");
 const { readCompactionStatusEdgeData } = await import("../../compaction-status.js");
 const { peekSystemEventEntries } = await import("../../../infra/system-events.js");
+const { subscribeDomainEvents } = await import("../../../infra/domain-events/bus.js");
 const { createIdleCompactionTimer, installIdleCompactionTimer } = await import("../../../gateway/idle-compaction.js");
 const { liveIdleCompactionDeps } = await import("../../../gateway/idle-compaction-live.js");
 
@@ -168,6 +169,11 @@ describe("idle compaction on a real Pi session", () => {
   let quietChecks: ReturnType<ReturnType<typeof fakeClockTimer>["timer"]["checks"]>;
   let systemEventsBefore = 0;
   let systemEventsAfter = 0;
+  /** The chat's compaction episodes as clients hear them: start and end. */
+  const episodeEvents: Array<{ type: string; payload: unknown }> = [];
+  let eventsOfCompaction: typeof episodeEvents = [];
+  let eventsOfRepeat: typeof episodeEvents = [];
+  let stopEvents: () => void = () => {};
   const delivery = deliverySpies();
 
   beforeAll(async () => {
@@ -280,6 +286,11 @@ describe("idle compaction on a real Pi session", () => {
     rowBefore = getSessionEntry(storePath, CHANNEL_KEY);
     const linesBefore = lines(channelFile).length;
     const requestsBefore = sentBodies(CHANNEL_KEY).length;
+    stopEvents = subscribeDomainEvents((event) => {
+      if (event.type.startsWith("chat.compaction.")) {
+        episodeEvents.push({ type: event.type, payload: event.payload });
+      }
+    });
 
     await current.moveTo(armedAfterRestart?.at ?? Number.POSITIVE_INFINITY);
     compactionRequests = sentBodies(CHANNEL_KEY).slice(requestsBefore);
@@ -287,6 +298,7 @@ describe("idle compaction on a real Pi session", () => {
     checkAfterCompaction = current.timer.checks(CHANNEL_KEY);
     systemEventsAfter = peekSystemEventEntries(CHANNEL_KEY).length;
     rowAfter = getSessionEntry(storePath, CHANNEL_KEY);
+    eventsOfCompaction = episodeEvents.splice(0);
 
     // Armed again for the same request, as a turn's end with no new reply would.
     const requestsBeforeRepeat = sentBodies(CHANNEL_KEY).length;
@@ -294,9 +306,11 @@ describe("idle compaction on a real Pi session", () => {
     await current.runDue();
     requestsOnRepeat = sentBodies(CHANNEL_KEY).length - requestsBeforeRepeat;
     checkAfterRepeat = current.timer.checks(CHANNEL_KEY);
+    eventsOfRepeat = episodeEvents.splice(0);
   }, CASE_BUDGET_MS);
 
   afterAll(async () => {
+    stopEvents();
     stopTimer();
     await stopTestHarnessServer();
     setSessionsDbPathForTests(null);
@@ -360,8 +374,16 @@ describe("idle compaction on a real Pi session", () => {
     expect(systemEventsAfter).toBe(systemEventsBefore);
   });
 
-  it("skips a check armed again for the same request, since the transcript holds the compaction", () => {
+  it("announces one episode to the chat, started as idle's and ended completed", () => {
+    expect(eventsOfCompaction.map((event) => event.type)).toEqual(["chat.compaction.start", "chat.compaction.end"]);
+    const [start, end] = eventsOfCompaction;
+    expect(start?.payload).toMatchObject({ requestSource: "auto", autoCause: "idle" });
+    expect(end?.payload).toMatchObject({ completed: true });
+  });
+
+  it("skips a check armed again for the same request, since the transcript holds the compaction, and opens no episode", () => {
     expect(requestsOnRepeat).toBe(0);
     expect(checkAfterRepeat.lastCheck).toMatchObject({ outcome: "skipped", reason: "compacted_since" });
+    expect(eventsOfRepeat).toEqual([]);
   });
 });

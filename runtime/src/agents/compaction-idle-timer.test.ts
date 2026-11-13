@@ -6,6 +6,7 @@ import {
   idleCompactionRequest,
   judgeIdleCheck,
   planIdleCheck,
+  staggerDueIdleChecks,
 } from "./compaction-idle-timer.js";
 import { compactionThresholdTokens } from "./compaction-threshold.js";
 import type { SessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
@@ -44,6 +45,7 @@ describe("when the idle check fires", () => {
       arm: true,
       at: STARTED_AT + 54 * MINUTE_MS,
       lastRequestStartedAt: STARTED_AT,
+      coldAt: STARTED_AT + 57 * MINUTE_MS,
     });
     expect(planIdleCheck(facts({ cacheLifetime: 30 * MINUTE_MS }), STARTED_AT + 1_000)).toMatchObject({
       arm: true,
@@ -103,6 +105,7 @@ describe("arming the idle check", () => {
       arm: true,
       at: restartedAt,
       lastRequestStartedAt: STARTED_AT,
+      coldAt: STARTED_AT + 57 * MINUTE_MS,
     });
   });
 
@@ -110,6 +113,49 @@ describe("arming the idle check", () => {
     expect(planIdleCheck(facts(), STARTED_AT + 57 * MINUTE_MS - 1)).toMatchObject({ arm: true });
     expect(planIdleCheck(facts(), STARTED_AT + 57 * MINUTE_MS)).toEqual({ arm: false, reason: "cache_cold" });
     expect(planIdleCheck(facts(), STARTED_AT + 3 * HOUR_MS)).toEqual({ arm: false, reason: "cache_cold" });
+  });
+});
+
+describe("the checks that fell due while the gateway was down", () => {
+  const now = STARTED_AT + 55 * MINUTE_MS;
+  const due = (id: string, coldInMs: number) => ({ id, coldAt: now + coldInMs });
+
+  it("start three at a time, twenty seconds apart, the one going cold soonest first", () => {
+    const checks = ["a", "b", "c", "d", "e", "f", "g"].map((id, index) => due(id, 3 * MINUTE_MS - index * 1_000));
+    const slots = staggerDueIdleChecks(checks, now);
+    expect(slots.map((slot) => [slot.check.id, "at" in slot ? slot.at - now : "cold"])).toEqual([
+      ["g", 0],
+      ["f", 0],
+      ["e", 0],
+      ["d", 20_000],
+      ["c", 20_000],
+      ["b", 20_000],
+      ["a", 40_000],
+    ]);
+  });
+
+  it("drop one whose turn would come too late to find its cache warm, and give its place to the next", () => {
+    const slots = staggerDueIdleChecks(
+      [
+        due("a", 10_000),
+        due("b", 45_000),
+        due("c", 45_000),
+        due("d", 45_000),
+        due("e", 45_000),
+        due("f", 2 * MINUTE_MS),
+      ],
+      now,
+    );
+    expect(slots.map((slot) => [slot.check.id, "at" in slot ? slot.at - now : "cold"])).toEqual([
+      // Cold ten seconds from now, inside the thirty a check needs to reach its cut.
+      ["a", "cold"],
+      ["b", 0],
+      ["c", 0],
+      ["d", 0],
+      // Its turn would come at twenty seconds, ten before its cache goes cold.
+      ["e", "cold"],
+      ["f", 20_000],
+    ]);
   });
 });
 
