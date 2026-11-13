@@ -44,6 +44,15 @@ describe("projects skill", () => {
     expect(skill).not.toContain("instructions, project skills and the Vault never pass down");
   });
 
+  // Frank, 2026-11-13: projects keep domains apart, but too many get annoying.
+  it("weighs a project for a separate domain against too many, and asks before making one", () => {
+    expect(skill).toContain("## When a project is worth making");
+    expect(skill).toContain("home, work, a hobby, one business, or a group of businesses");
+    expect(skill).toContain("Too many projects get in the way");
+    expect(skill).toContain("suggest a new project for a genuinely separate domain, and keep related work together in one");
+    expect(skill).toContain("Ask the operator before creating one, and never create one unprompted");
+  });
+
   it("prices the visibility marks so no agent spends the prompt by accident", () => {
     expect(skill).toContain("Visibility is prompt budget");
     expect(skill).toContain("15-30 tokens of every prompt");

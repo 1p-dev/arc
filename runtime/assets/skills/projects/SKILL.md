@@ -1,6 +1,6 @@
 ---
 name: projects
-description: "Understanding and managing Player One Projects: what one contains, which project a chat, agent or job belongs to, switching this chat's project or moving chats (with their helpers) to another, putting an agent, job, flow, scheduled task, contact list or team in a project, creating, renaming, nesting as a sub-project or deleting one (setup-project, delete-project), its default workspace, project skills, and Project Knowledge connections for shared memory and workspaces. For any agent; the instance-wide audit is `organize-projects`."
+description: "Understanding and managing Player One Projects: what one contains, when a separate domain (home, work, a hobby, a business or a group of them) is worth a project of its own, which project a chat, agent or job belongs to, switching this chat's project or moving chats (with their helpers) to another, putting an agent, job, flow, scheduled task, contact list or team in a project, creating, renaming, nesting as a sub-project or deleting one (setup-project, delete-project), its default workspace, project skills, and Project Knowledge connections for shared memory and workspaces. For any agent; the instance-wide audit is `organize-projects`."
 metadata:
   player-one:
     emoji: "📁"
@@ -12,6 +12,12 @@ metadata:
 A Project is Player One's context boundary for one initiative. It groups chats, skills and durable entities so lists, search, Activity, the Dashboard, Automations and skill resolution show the relevant work instead of the whole instance.
 
 Projects are the normal context and shared-resource access scope. Agent ownership, explicit Global links, legacy compatibility and sandbox/operator policy still add their own boundaries.
+
+## When a project is worth making
+
+One instance can hold separate domains of a person's life and work: home, work, a hobby, one business, or a group of businesses as sub-projects under one parent. A project keeps each domain's chats, memory, files and teams apart, so its search, lists and agents stay on that domain.
+
+Too many projects get in the way: work scatters across them, the operator keeps switching, and the answer to a question sits in another project, outside this chat's search. So it is a balance: suggest a new project for a genuinely separate domain, and keep related work together in one. Ask the operator before creating one, and never create one unprompted, since a project changes where their work lands and what each chat can see.
 
 ## The model that matters
 

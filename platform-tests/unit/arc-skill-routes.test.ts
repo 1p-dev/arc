@@ -204,6 +204,18 @@ describe("arc skill routes", () => {
     expect(setup).toContain("last of all, after the planner and the ombudsman");
   });
 
+  // Frank, 2026-11-13: setup suggests a project of its own when the arc's domain
+  // needs one, or at least says how projects work, from the projects skill.
+  it("asks which project the arc belongs in, points to projects, and pins again after moving the chat", () => {
+    expect(read("skill-data/arc-setup")).toContain("what finished looks like; whether it needs a project of its own;");
+    const overview = read("skill-data/arc-overview");
+    expect(overview).toContain("**Is it an area of their life or work of its own, or part of one they already keep here?**");
+    expect(overview).toContain("suggest a project of its own, with a sentence on what projects are for (`projects`)");
+    // A project switch drops the chat's skill pins (session-skill-state.ts), and setup pinned two before the interview.
+    expect(overview).toContain("the move drops its skill pins, so pin `arc-manager` and `arc-common` again");
+    expect(read("skills/projects")).toContain("## When a project is worth making");
+  });
+
   // Frank, 2026-11-13: an arc's parts are divisions, which hold divisions, teams
   // or both; a team's lead is its division's manager until it outgrows a shared one.
   it("defines divisions and teams once, and says once that the runtime calls a division a team", () => {
