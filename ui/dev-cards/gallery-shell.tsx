@@ -10,10 +10,11 @@
  * - the landing (`/`): a stand-in for the new-chat page's greeting, under the search pill, with the full corner (B33);
  * - a chat (`/chat/agent/main/chat-2`, the fixture list's "Pottery studio timetable"): the real `Thread` with the
  *   fixture thread (gallery-shell-thread.tsx, shared with the phone gallery) inside the page column, as
- *   ChatArtifactWorkspace mounts it on the desktop, with the chat controls' stand-in in its top-left slot. The thread
- *   reads the sidebar's state itself (`useSidebarCollapse`), so its controls stand 16px in while the sidebar is
- *   pinned and right of the one sidebar icon while it is hidden or peeking (B34), exactly as in the app. No pill on a
- *   chat (B6); the corner is full on a chat route (B33).
+ *   ChatArtifactWorkspace mounts it on the desktop, with the real `ChatHeaderControls` beside the input (the strip, or
+ *   folded into one ⋮ where the thread is under 875px wide) and the real `ChatLiveCallCorner` in its top-left slot.
+ *   The thread reads the sidebar's state itself (`useSidebarCollapse`), so the top-left corner stands 16px in while
+ *   the sidebar is pinned and right of the one sidebar icon while it is hidden or peeking (B34), exactly as in the
+ *   app. No pill on a chat (B6); the corner is full on a chat route (B33).
  *
  * The corner shows the B44 defaults over the fixtures: 3 running agents and 2 running jobs (both "whenActive", B43; the
  * jobs segment carries the spinning count, B67), the provider status (three accounts, "3 ok") and the resources
@@ -29,6 +30,9 @@
  * - `theme=dark`.
  * - `chats=0`: an empty chat list (the first-run look).
  * - `controls=0`: no control strip (for shots).
+ * - `call=1`: a telephone call live on the chat, so the "Live call" badge shows at its top left.
+ * - `readonly=1`: the chat is a transcript nobody can write in (its note in place of the composer).
+ * - `settings=<tab>`: the chat's address carries `?settings=<tab>`, which opens the "Chat settings" modal on that tab.
  *
  * The control strip at the bottom right sets the same five states live and switches the page (a reload with
  * `?page=`). "Peeking" lasts until the pointer moves off the sidebar's box, as the real controller decides (the strip
@@ -75,7 +79,9 @@ import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { chatPathForSessionKey } from "../src/lib/chat-routes";
 import { usePanelsOpen } from "../src/lib/panels-open-store";
 import { createShellGateway } from "./gallery-shell-gateway";
-import { ControlsStandIn, GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
+import { ChatHeaderControls } from "../src/components/assistant-ui/thread/ChatHeaderControls";
+import { ChatLiveCallCorner } from "../src/components/assistant-ui/thread/ChatLiveCallCorner";
+import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads, publishGalleryCall } from "./gallery-shell-thread";
 
 type ShellState = "pinned" | "hidden" | "peek" | "account" | "corner";
 type ShellPage = "landing" | "chat";
@@ -89,7 +95,10 @@ const initialState: ShellState = STATES.find((state) => state === requested) ?? 
 const page: ShellPage = params.get("page") === "chat" ? "chat" : "landing";
 const withChats = params.get("chats") !== "0";
 const withControls = params.get("controls") !== "0";
+const readOnly = params.get("readonly") === "1";
+const settings = params.get("settings");
 document.documentElement.classList.toggle("dark", theme === "dark");
+if (params.get("call") === "1") publishGalleryCall();
 
 // The remembered choice is what the provider reads on mount (B8); the gallery
 // is its own origin on the dev server, so nothing of the app's is touched.
@@ -106,8 +115,10 @@ const gateway = createShellGateway({ chats: withChats });
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 /** The chat page's chat: the fixture list's "Pottery studio timetable", the conversation the fixture thread is. */
-const CHAT_SESSION_KEY = "agent:main:chat-2";
-const INITIAL_ENTRY = page === "chat" ? chatPathForSessionKey(CHAT_SESSION_KEY) : "/";
+const CHAT_SESSION_KEY = GALLERY_SESSION_KEY;
+const INITIAL_ENTRY = page === "chat"
+  ? `${chatPathForSessionKey(CHAT_SESSION_KEY)}${settings === null ? "" : `?settings=${encodeURIComponent(settings)}`}`
+  : "/";
 /** What Layout reads from its header stats (runsActive, scheduledTasksEnabled) for the corner. */
 const ACTIVE_JOBS = 2;
 const SCHEDULED_TASKS = 3;
@@ -175,10 +186,12 @@ const noop = () => {};
 /**
  * The chat page: the real Thread with the fixture thread, as ChatArtifactWorkspace mounts it on the desktop with no
  * tabs open (its panel group's relative box, then the panel's flex column), the composer's providers around it as
- * Index.tsx and AgentRuntimeProvider give them. The controls in the top-left slot are ChatHeaderControls' stand-in.
+ * Index.tsx and AgentRuntimeProvider give them, the chat's real controls beside the input and its Live call corner at
+ * the top left, as ChatArtifactWorkspace hands them over.
  */
 function ChatPage() {
-  const controls = useMemo(() => <ControlsStandIn />, []);
+  const controls = useMemo(() => <ChatHeaderControls sessionKey={CHAT_SESSION_KEY} readOnly={readOnly} onOpenPreview={noop} />, []);
+  const corner = useMemo(() => <ChatLiveCallCorner sessionKey={CHAT_SESSION_KEY} />, []);
   if (!THREADS) return null;
   return (
     <VoiceSettingsProvider>
@@ -187,7 +200,9 @@ function ChatPage() {
           <div className="relative h-full min-h-0 min-w-0 w-full overflow-hidden">
             <div className="flex h-full min-h-0 flex-col">
               <Thread
-                topLeft={controls}
+                topLeft={corner}
+                chatControls={controls}
+                readOnly={readOnly}
                 placeholder="Write to Mai..."
                 agentName="main"
                 onForkAtMessage={noop}

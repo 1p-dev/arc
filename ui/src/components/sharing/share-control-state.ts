@@ -1,0 +1,22 @@
+import { shareCountBadge } from "./share-counts";
+import { useChatShares } from "./useChatShares";
+
+/**
+ * What the chat's Share control says, wherever it stands (the strip's Share button, the folded ⋮'s "Share…"): whether
+ * a share bound to this chat or asked from it is asked or active, the count of join requests waiting on the chat's
+ * owned shares (null when none), and its accessible name, which says the members and the requests.
+ */
+export function useShareControlState(sessionKey: string): { sharing: boolean; badge: string | null; name: string } {
+  const chat = useChatShares(sessionKey);
+  const sharing = chat.active;
+  const badge = sharing ? shareCountBadge(chat.pendingRequests) : null;
+  const members = chat.members.length;
+  const name = sharing
+    ? [
+        "Sharing",
+        `${members} ${members === 1 ? "member" : "members"}`,
+        ...(badge ? [`${badge} ${chat.pendingRequests === 1 ? "request" : "requests"} waiting`] : []),
+      ].join(", ")
+    : "Share";
+  return { sharing, badge, name };
+}

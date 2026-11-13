@@ -1,9 +1,9 @@
 /**
  * The Chat settings modal's layout, measured in a real browser (operator, 2026-11-13: "the modal can be bigger"; frame-layout.ts):
  *
- * - Desktop: a large dialog, 56rem by 44rem at most, kept 2rem off the window's sides and 3rem off its top and bottom,
- *   so it clears the chat's own controls, which float above every dialog; a 14rem rail of the sidebar's rows down its
- *   left and the open tab's title over the pane, level with the close.
+ * - Desktop: a large dialog, 56rem by 44rem at most, kept 2rem off the window's sides and 3rem off its top and bottom;
+ *   the chat's own controls, which stand beside the chat input since 2026-11-13, lie under it and never over it; a
+ *   14rem rail of the sidebar's rows down its left and the open tab's title over the pane, level with the close.
  * - Phone (390px): a sheet the whole width and the whole height under the 52px floating row, rising on the vertical
  *   axis only.
  * - The rows line up: every setting's name, control and default start at one left edge, "Use default" ends at one
@@ -63,6 +63,20 @@ async function openModal(page: Page, query: Record<string, string> = {}): Promis
   return dialog;
 }
 
+/** Whether the chat's own controls show anywhere over the modal: they stand by the input, under its overlay. */
+async function controlsShowOverTheModal(page: Page): Promise<boolean> {
+  const controls = await box(page.getByTestId("chat-header-controls"));
+  return page.evaluate((b) => {
+    for (const fx of [0.25, 0.5, 0.75]) {
+      for (const fy of [0.1, 0.5, 0.9]) {
+        const at = document.elementFromPoint(b.x + b.width * fx, b.y + b.height * fy);
+        if (at?.closest("[data-testid=chat-header-controls]")) return true;
+      }
+    }
+    return false;
+  }, controls);
+}
+
 const near = (actual: number, expected: number, what: string) =>
   expect(Math.abs(actual - expected), `${what}: ${actual} against ${expected}`).toBeLessThanOrEqual(1);
 
@@ -73,7 +87,7 @@ function sameValue(values: number[], what: string): void {
 test.describe("on a desktop", () => {
   test.use({ viewport: { width: 1280, height: 860 } });
 
-  test("is a large dialog, 56rem by 44rem, centred, clear of the chat's own controls", async ({ page }) => {
+  test("is a large dialog, 56rem by 44rem, centred, with the chat's own controls under it", async ({ page }) => {
     const dialog = await openModal(page);
     await shoot(page, "chat-settings-desktop");
     const frame = await box(dialog);
@@ -83,8 +97,7 @@ test.describe("on a desktop", () => {
     near(frame.y, (860 - 704) / 2, "top");
     expect(await dialog.getAttribute("data-chat-settings-layout")).toBe("rail");
 
-    const controls = await box(page.getByTestId("chat-header-controls"));
-    expect(controls.y + controls.height, "the chat's controls end above the dialog").toBeLessThanOrEqual(frame.y);
+    expect(await controlsShowOverTheModal(page), "the chat's controls show over the dialog").toBe(false);
 
     const look = await dialog.evaluate((element) => {
       const style = getComputedStyle(element);
@@ -102,8 +115,7 @@ test.describe("on a desktop", () => {
     near(frame.width, 900 - 64, "width");
     near(frame.height, 640 - 96, "height");
     expect(frame.y).toBeGreaterThanOrEqual(48 - 1);
-    const controls = await box(page.getByTestId("chat-header-controls"));
-    expect(controls.y + controls.height).toBeLessThanOrEqual(frame.y);
+    expect(await controlsShowOverTheModal(page), "the chat's controls show over the dialog").toBe(false);
   });
 
   test("has a rail of the sidebar's rows and the open tab's title level with the close", async ({ page }) => {
@@ -238,8 +250,7 @@ test.describe("on a phone", () => {
     near(sheet.width, 390, "width");
     near(sheet.y, PHONE_ROW, "top");
     near(sheet.y + sheet.height, 844, "bottom");
-    const controls = await box(page.getByTestId("chat-header-controls"));
-    expect(controls.y + controls.height, "the chat's controls end above the sheet").toBeLessThanOrEqual(sheet.y);
+    expect(await controlsShowOverTheModal(page), "the chat's controls show over the sheet").toBe(false);
 
     // It rises on the vertical axis only, and does not scale.
     const enter = await dialog.evaluate((element) => {

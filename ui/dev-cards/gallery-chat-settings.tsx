@@ -1,6 +1,6 @@
 /**
  * The chat settings gallery (private-repo/1p/plans/session-compaction-strategies/, tasks 5.5 to 5.7): the real chat page's
- * `Thread` with the real `ChatHeaderControls` in its top-left slot (Share, information, the gear, the actions
+ * `Thread` with the real `ChatHeaderControls` beside its input (information, the gear, Share, the actions
  * menu) and the real "Chat settings" modal with its Compaction and Pinned items tabs, over the shell gallery's fake
  * gateway and the stand-ins for the compaction runtime (gallery-chat-settings-runtime.ts) and the pins
  * (gallery-chat-settings-pins.ts). Nothing here ships; it sits outside the app's entry
@@ -76,7 +76,7 @@ function ChatPage() {
           <div className="relative h-full min-h-0 min-w-0 w-full overflow-hidden">
             <div className="flex h-full min-h-0 flex-col">
               <Thread
-                topLeft={controls}
+                chatControls={controls}
                 placeholder="Write to Mai..."
                 agentName="main"
                 onForkAtMessage={noop}

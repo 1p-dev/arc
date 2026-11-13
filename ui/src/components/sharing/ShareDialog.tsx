@@ -11,7 +11,7 @@
  * right.
  */
 
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -32,6 +32,7 @@ export function ShareDialog({
   onOpenChange,
   hostedChat = false,
   stagedTabIds,
+  returnFocusTo,
 }: {
   sessionKey: string;
   open: boolean;
@@ -39,6 +40,8 @@ export function ShareDialog({
   hostedChat?: boolean;
   /** Tabs to start a new share with (the tab menu's "New share…"). */
   stagedTabIds?: readonly string[];
+  /** Where focus goes when the dialog closes, when what opened it has gone (a menu item); otherwise what had focus. */
+  returnFocusTo?: RefObject<HTMLElement | null>;
 }) {
   const chat = useChatShares(open ? sessionKey : null);
   const limit = useShareAction(sessionKey);
@@ -79,7 +82,15 @@ export function ShareDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="flex max-h-[100dvh] w-[calc(100vw-1rem)] max-w-xl flex-col gap-0 overflow-hidden p-0 sm:max-h-[85vh] sm:rounded-2xl">
+      <DialogContent
+        className="flex max-h-[100dvh] w-[calc(100vw-1rem)] max-w-xl flex-col gap-0 overflow-hidden p-0 sm:max-h-[85vh] sm:rounded-2xl"
+        onCloseAutoFocus={(event) => {
+          const target = returnFocusTo?.current;
+          if (!target) return;
+          event.preventDefault();
+          target.focus();
+        }}
+      >
         <DialogHeader className={cn("shrink-0 space-y-1 px-5 pb-3 pt-5 pr-12 text-left", !bodyEmpty && "border-b border-border")}>
           <DialogTitle className="text-base font-semibold leading-6">Share</DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">

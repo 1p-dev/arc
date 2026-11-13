@@ -11,6 +11,8 @@
  *   one exchange that fits.
  * - `theme=dark`.
  * - `controls=0`: no chat controls (a chat with no session key, the Bootstrap gate).
+ * - `call=1`: a telephone call live on the chat, so the "Live call" badge stands in the lane's middle.
+ * - `readonly=1`: the chat is a transcript nobody can write in (its note in place of the composer).
  * - `model=<provider/id>`: the replies' model (default `anthropic/claude-opus-4-6`), for a footer with a long name.
  * - `when=old`: every message three days old, so a footer's time carries its date ("9:41 AM (Oct 9)") and leaves the
  *   model and usage a narrower line.
@@ -29,10 +31,11 @@
  * The composer is the real one: type into it (a focused field is the keyboard open, so the shell drops the tab bar, as
  * Layout.tsx does) and shrink the window by the keyboard's height to emulate a phone with its keyboard up.
  *
- * The fixture thread, its runtime and the chat controls' stand-in (a copy of `ChatHeaderControls`' panel, because the
- * real one reads the session, project and folder stores; copied, so it can drift) are shared with the desktop shell
- * gallery's chat page (gallery-shell-thread.tsx). The thread measures nothing of the controls but their box, which is
- * the same.
+ * The fixture thread and its runtime are shared with the desktop shell gallery's chat page (gallery-shell-thread.tsx).
+ * The chat's controls are the real `ChatHeaderControls`, folded into one ⋮ above the input's right corner as on every
+ * phone, and the lane's middle holds the real `ChatLiveCallCorner`, as ChatArtifactWorkspace hands them to the thread.
+ * They read the session, project and folder stores, so they sit in the drawer's stand-in gateway and providers
+ * (GatewayScope); the thread keeps its own.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -64,7 +67,9 @@ import { SidebarCollapseProvider } from "../src/contexts/SidebarCollapseContext"
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { INSTALLED_APP_CLASS } from "../src/lib/installed-app";
 import { createShellGateway } from "./gallery-shell-gateway";
-import { ControlsStandIn, GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
+import { ChatHeaderControls } from "../src/components/assistant-ui/thread/ChatHeaderControls";
+import { ChatLiveCallCorner } from "../src/components/assistant-ui/thread/ChatLiveCallCorner";
+import { GALLERY_SESSION_KEY, GalleryChat, createGalleryThreads, publishGalleryCall } from "./gallery-shell-thread";
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
@@ -72,6 +77,8 @@ const threadKind = params.get("thread") === "short" ? "short" : "long";
 const withControls = params.get("controls") !== "0";
 const ROUNDS = Math.max(0, Math.min(6, Number(params.get("rounds") ?? 2) || 0));
 const withDrawer = params.get("drawer") === "1";
+const readOnly = params.get("readonly") === "1";
+if (params.get("call") === "1") publishGalleryCall();
 document.documentElement.classList.toggle("dark", theme === "dark");
 document.documentElement.classList.toggle(INSTALLED_APP_CLASS, params.get("app") === "installed");
 
@@ -113,12 +120,8 @@ function CornerStandIn() {
 const drawerGateway = createShellGateway();
 const drawerQueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-/** The stand-in gateway and the providers the sidebar reads (the shell gallery's stack), around the drawer only. */
-function DrawerScope({ children }: { children: ReactNode }) {
-  useEffect(() => {
-    agentsMonitor.start(drawerGateway);
-    return () => agentsMonitor.stop();
-  }, []);
+/** The stand-in gateway and the providers the sidebar and the chat's controls read (the shell gallery's stack). */
+function GatewayScope({ children }: { children: ReactNode }) {
   return (
     <GatewayContext.Provider value={drawerGateway}>
       <QueryClientProvider client={drawerQueryClient}>
@@ -140,6 +143,15 @@ function DrawerScope({ children }: { children: ReactNode }) {
       </QueryClientProvider>
     </GatewayContext.Provider>
   );
+}
+
+/** The gateway scope around the drawer, with the agents the sidebar lists. */
+function DrawerScope({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    agentsMonitor.start(drawerGateway);
+    return () => agentsMonitor.stop();
+  }, []);
+  return <GatewayScope>{children}</GatewayScope>;
 }
 
 /** `?drawer=1`: Layout.tsx's phone drawer, its trigger at the sidebar icon's place, its edge region and its sidebar. */
@@ -233,7 +245,13 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false 
 
 function Page() {
   const isMobile = useIsMobile();
-  const controls = useMemo(() => (withControls ? <ControlsStandIn /> : undefined), []);
+  const controls = useMemo(
+    () => (withControls
+      ? <GatewayScope><ChatHeaderControls sessionKey={GALLERY_SESSION_KEY} readOnly={readOnly} onOpenPreview={noop} /></GatewayScope>
+      : undefined),
+    [],
+  );
+  const corner = useMemo(() => (withControls ? <ChatLiveCallCorner sessionKey={GALLERY_SESSION_KEY} /> : undefined), []);
   return (
     <QueryClientProvider client={queryClient}>
     <VoiceSettingsProvider>
@@ -249,7 +267,9 @@ function Page() {
               {/* ChatArtifactWorkspace's two mounts: `compact` on a phone, the plain desktop thread otherwise. */}
               <Thread
                 compact={isMobile}
-                topLeft={controls}
+                topLeft={corner}
+                chatControls={controls}
+                readOnly={readOnly}
                 placeholder="Write to Mai..."
                 onForkAtMessage={noop}
                 onDeleteMessage={noop}

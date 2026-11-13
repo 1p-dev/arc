@@ -233,8 +233,8 @@ describe("the flap that collapses the tabs", () => {
     );
     await act(async () => {});
     expect(screen.queryByTestId("panel-host")).toBeNull();
-    // The chat's Files control, handed to the thread as its top-left controls.
-    const controls = mocks.threadProps.at(-1)?.topLeft as { props: { onOpenPreview?: () => void } } | undefined;
+    // The chat's Files control, handed to the thread as its controls beside the input.
+    const controls = mocks.threadProps.at(-1)?.chatControls as { props: { onOpenPreview?: () => void } } | undefined;
     const onOpenPreview = controls?.props.onOpenPreview;
     expect(onOpenPreview).toBeTypeOf("function");
     await act(async () => onOpenPreview?.());

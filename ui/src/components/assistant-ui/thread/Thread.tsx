@@ -40,6 +40,8 @@ import { CompactLayoutContext, HiddenSystemNoticesContext, HomeNoticesSlotContex
 import { MIN_HOME_NOTICE_ROOM_PX, useRoomAboveTranscript } from "./home-notices-slot";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
+import { ChatControlsDock } from "./ChatControlsDock";
+import { useRoomForChatStrip, type ChatControlsPlacement } from "./chat-controls-placement";
 import { LiveTelephoneCallBanner } from "@/components/chat/TelephoneCallCard";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
@@ -284,8 +286,13 @@ interface ThreadProps {
    *  right-side user avatar (keeps the name), and prevents horizontal scroll.
    *  Distinct from `compact` (mobile) so the other chat forms stay untouched. */
   squeezed?: boolean;
+  /** The conversation's top-left corner. In a chat, the "Live call" badge while a telephone call is live
+   *  (ChatLiveCallCorner); the chat's own controls are `chatControls`. */
   topLeft?: ReactNode;
   topRight?: ReactNode;
+  /** The chat's own controls (ChatHeaderControls): a strip just outside the input's right edge where the thread has
+   *  room, otherwise one ⋮ above the input's right corner (ChatControlsDock decides and tells them which). */
+  chatControls?: ReactNode;
   /** Keep the transcript scrollable without showing its persistent scrollbar. */
   hideScrollbar?: boolean;
   /** Reports whether the transcript is scrolled away from its top, i.e. whether
@@ -660,6 +667,7 @@ const Thread = ({
   squeezed,
   topLeft,
   topRight,
+  chatControls,
   hideScrollbar = false,
   onScrolledChange,
   scrollToBottomSignal,
@@ -1537,6 +1545,20 @@ const Thread = ({
   const squeezedBand = !!squeezed && !isMobile && !sidekickPanel && !centered && (topLeft != null || topRight != null);
   const floatingCorners = !isMobile && !sidekickPanel && !centered && !squeezedBand && (topLeft != null || topRight != null);
   const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && (sidebarOff || sidebarHidden);
+  // The composer's column, by composer.tsx's own rule: edge to edge (flat) on a phone, beside tabs, in the sidebar-
+  // hidden embed and in the side panel once its chat has started; otherwise the centred 795px column. The agent strip
+  // above the composer and the chat's controls beside it stand in it, so they line up with the input.
+  const composerFlat = sidebarHidden || !!squeezed || isMobile || (sidekickPanel && messageCount > 0);
+  const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto";
+  // The chat's controls (ChatControlsDock): the strip beside the centred input where the thread is wide enough for it
+  // on both sides (CHAT_STRIP_MIN_THREAD_PX), the one ⋮ above the input's right corner wherever the input is edge to
+  // edge or the thread is narrower. A read-only chat's note stands in the same column as the input would.
+  const composerAreaRef = useRef<HTMLDivElement>(null);
+  const roomForChatStrip = useRoomForChatStrip(composerAreaRef);
+  const chatControlsPlacement: ChatControlsPlacement = roomForChatStrip && !composerFlat && !compact ? "strip" : "fold";
+  // Folded, the ⋮ stands in the room the pills keep at the thread's end, which a phone and the narrow chat beside tabs
+  // already keep; a desktop thread keeps it too while its controls are folded, so at rest the ⋮ covers nothing.
+  const chatControlsFolded = chatControls != null && chatControlsPlacement === "fold";
 
   return (
     <MessageCallbacksContext.Provider value={callbacks}>
@@ -1703,6 +1725,8 @@ const Thread = ({
                   : cn("p-4", !hideScrollbar && "[scrollbar-gutter:stable_both-edges]"),
             // The clear band under the floating corners (see floatingCorners).
             floatingCorners && "pt-16",
+            // The room the folded controls stand in at the thread's end (see chatControlsFolded).
+            chatControlsFolded && !centered && THREAD_PILL_ROOM_CLASS,
             // While an opened chat settles, nothing in the transcript shows:
             // the loading overlay above paints no fill of its own, so the
             // page's wash runs unbroken behind the transcript and the composer.
@@ -1789,7 +1813,7 @@ const Thread = ({
           hand-tuned offset and no keyboard transform: it is positioned by the
           composer and follows it. */}
       {!isMobile && <ThreadRibbonBand active={ribbonsActive} placement="thread-bottom" />}
-      <div className="relative">
+      <div ref={composerAreaRef} data-thread-composer-area className="relative">
         <ThreadNavigationPills
           viewportRef={viewportRef}
           contentRef={contentRef}
@@ -1812,11 +1836,7 @@ const Thread = ({
               // higher still on hover), and a stacking context here would cap
               // that lift.
               // The side panel is flat once the chat has started (composer.tsx, `flat`).
-              sidebarHidden || squeezed || isMobile || (sidekickPanel && messageCount > 0)
-                ? "px-0 w-full"
-                : compact
-                  ? "px-1 w-full"
-                  : "px-3 w-full max-w-[795px] mx-auto",
+              composerColumnClass,
               // Keep AgentSlider mounted so its shared group request can
               // resolve in parallel, but hide its avatars until the transcript
               // overlay has gone.
@@ -1868,6 +1888,17 @@ const Thread = ({
             <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
           </div>
         )}
+        {/* The chat's own controls, laid over the composer's column (or the read-only note's, the same centred
+            column) and never inside the composer: beside the input's right edge, or folded above its right corner. */}
+        {chatControls != null ? (
+          <ChatControlsDock
+            placement={chatControlsPlacement}
+            columnClass={readOnly ? "px-3 w-full max-w-[795px] mx-auto" : composerColumnClass}
+            readOnly={readOnly}
+          >
+            {chatControls}
+          </ChatControlsDock>
+        ) : null}
       </div>
       {!readOnly && centered && centerFooter}
 
