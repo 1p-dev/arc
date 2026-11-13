@@ -101,6 +101,16 @@ function readWith(db: DatabaseSync, teamId: string): TeamRecord | undefined {
   return row ? records(db, [row])[0] : undefined;
 }
 
+function hasTeam(db: DatabaseSync, teamId: string): boolean {
+  return db.prepare(`SELECT 1 FROM ${TEAMS_TABLE} WHERE id = ? LIMIT 1`).get(teamId) !== undefined;
+}
+
+function insertTeamRow(db: DatabaseSync, team: TeamFields & { id: string }, now: string): void {
+  db.prepare(
+    `INSERT INTO ${TEAMS_TABLE} (id, name, summary, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(team.id, team.name, team.summary, team.description, now, now);
+}
+
 export function readTeamRecord(teamId: string): TeamRecord | undefined {
   return readWith(getPlayerOneDb(), teamId);
 }
@@ -113,7 +123,7 @@ export function listTeamRecords(): TeamRecord[] {
 }
 
 export function teamExists(teamId: string): boolean {
-  return getPlayerOneDb().prepare(`SELECT 1 FROM ${TEAMS_TABLE} WHERE id = ? LIMIT 1`).get(teamId) !== undefined;
+  return hasTeam(getPlayerOneDb(), teamId);
 }
 
 export function listTeamIds(): string[] {
@@ -202,17 +212,57 @@ export async function insertTeamRecord<R>(
     inTransaction(
       db,
       (): TeamInsertOutcome<R> => {
-        if (db.prepare(`SELECT 1 FROM ${TEAMS_TABLE} WHERE id = ? LIMIT 1`).get(team.id) !== undefined) {
+        if (hasTeam(db, team.id)) {
           return { kind: "exists" };
         }
-        db.prepare(
-          `INSERT INTO ${TEAMS_TABLE} (id, name, summary, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-        ).run(team.id, team.name, team.summary, team.description, now, now);
+        insertTeamRow(db, team, now);
         writeMembers(db, team.id, team.members, now);
         const refusal = alongside();
         return refusal === null ? { kind: "inserted" } : { kind: "refused", refusal };
       },
       (outcome) => outcome.kind === "inserted",
+    ),
+  );
+}
+
+export type TeamCopyOutcome<R> =
+  | { kind: "copied" }
+  | { kind: "exists" }
+  | { kind: "missing" }
+  | { kind: "refused"; refusal: R };
+
+/**
+ * A new team copied from another, in one transaction: its own id and name,
+ * and the source's summary, description and every member row as they stand
+ * in the write lock (`reports_to` names an agent, so it holds in the copy).
+ * Nothing links the copy to the source. `alongside` runs once the rows are in,
+ * as `insertTeamRecord`'s does, given the source. Nothing is written when the
+ * copy's id is taken (a resent duplicate) or the source is not there.
+ */
+export async function copyTeamRecord<R>(
+  sourceId: string,
+  copy: { id: string; name: string },
+  now: string,
+  alongside: (source: TeamRecord) => R | null,
+): Promise<TeamCopyOutcome<R>> {
+  const db = getPlayerOneDb();
+  return runPlayerOneDbWrite(() =>
+    inTransaction(
+      db,
+      (): TeamCopyOutcome<R> => {
+        if (hasTeam(db, copy.id)) {
+          return { kind: "exists" };
+        }
+        const source = readWith(db, sourceId);
+        if (!source) {
+          return { kind: "missing" };
+        }
+        insertTeamRow(db, { ...copy, summary: source.summary, description: source.description }, now);
+        writeMembers(db, copy.id, source.members, now);
+        const refusal = alongside(source);
+        return refusal === null ? { kind: "copied" } : { kind: "refused", refusal };
+      },
+      (outcome) => outcome.kind === "copied",
     ),
   );
 }

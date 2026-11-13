@@ -84,6 +84,16 @@ export function linkNewTeam(teamId: string, projectIds: readonly string[]): Team
   return null;
 }
 
+/**
+ * The projects a copy of this team is linked to: the source's that are there
+ * (a link a removed project left behind is the boot purge's to clear), else
+ * the Default Project.
+ */
+export function teamCopyProjectIds(sourceId: string): string[] {
+  const linked = (teamProjectIds()[sourceId] ?? []).filter((projectId) => getProject(projectId) !== null);
+  return linked.length > 0 ? linked : [DEFAULT_PROJECT_ID];
+}
+
 /** A removed team's links go with it. */
 export function unlinkRemovedTeam(teamId: string): void {
   deleteLinksForEntity("team", teamId);

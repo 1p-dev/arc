@@ -87,10 +87,11 @@ afterEach(() => {
 describe("the teams.* gateway methods", () => {
   // That they are in the core handler table and the hello frame is pinned by
   // gateway/server-methods-list.test.ts, which derives the frame from the table.
-  it("are the seven of the contract", () => {
+  it("are the eight of the contract", () => {
     expect(Object.keys(handlers).toSorted()).toEqual([
       "teams.create",
       "teams.delete",
+      "teams.duplicate",
       "teams.get",
       "teams.list",
       "teams.member.remove",
@@ -105,7 +106,14 @@ describe("the teams.* gateway methods", () => {
     for (const method of ["teams.list", "teams.get"]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(READ_SCOPE);
     }
-    for (const method of ["teams.create", "teams.update", "teams.delete", "teams.member.set", "teams.member.remove"]) {
+    for (const method of [
+      "teams.create",
+      "teams.duplicate",
+      "teams.update",
+      "teams.delete",
+      "teams.member.set",
+      "teams.member.remove",
+    ]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
     }
   });
@@ -204,8 +212,45 @@ describe("the teams.* gateway methods", () => {
     expect(((await call("teams.list", {})).result as { teams: unknown[] }).teams).toHaveLength(1);
   });
 
+  it("teams.duplicate copies a team with its members into its projects, and announces the copy", async () => {
+    const id = await legal();
+    const answer = await call("teams.duplicate", { teamId: id, name: "Legal copy" });
+    expect(answer.ok).toBe(true);
+    const source = (await call("teams.get", { id })).result as { team: { members: unknown[]; projectIds: string[] } };
+    const copy = (answer.result as { team: { id: string; members: unknown[]; projectIds: string[] } }).team;
+    expect(answer.result).toMatchObject({ ok: true, team: { name: "Legal copy", summary: "Contracts" } });
+    expect(copy.id).not.toBe(id);
+    expect(copy.members).toEqual(source.team.members);
+    expect(copy.projectIds).toEqual(source.team.projectIds);
+    expect(announced).toEqual([[copy.id]]);
+  });
+
+  it("teams.duplicate refuses a name the source's project already has, naming the field, and writes nothing", async () => {
+    const id = await legal();
+    const before = rows();
+    expect((await call("teams.duplicate", { teamId: id, name: " legal " })).result).toMatchObject({
+      ok: false,
+      code: "team_name_taken",
+      field: "name",
+      message: expect.stringContaining("already has a team named Legal"),
+    });
+    expect(rows()).toEqual(before);
+    expect(announced).toEqual([]);
+  });
+
+  it("make one copy of a teams.duplicate sent twice with the caller's own id", async () => {
+    const teamId = await legal();
+    const params = { teamId, id: "0b9a3c1e-2f4d-4a5b-8c6d-7e8f9a0b1c2d", name: "Legal copy" };
+    const first = await call("teams.duplicate", params);
+    expect(first.result).toMatchObject({ ok: true, team: { id: params.id } });
+    expect((await call("teams.duplicate", params)).result).toEqual(first.result);
+    expect(((await call("teams.list", {})).result as { teams: unknown[] }).teams).toHaveLength(2);
+    expect(announced).toEqual([[params.id]]);
+  });
+
   it.each([
     ["teams.get", { id: " " }],
+    ["teams.duplicate", { teamId: " ", name: "T" }],
     ["teams.update", { id: "  ", name: "T" }],
     ["teams.delete", { id: " " }],
     ["teams.member.set", { teamId: " ", agentId: "scout" }],
@@ -248,6 +293,10 @@ describe("the teams.* gateway methods", () => {
     ["teams.create", (_id: string) => ({ id: "not-a-uuid", name: "T" })],
     ["teams.create", (_id: string) => ({ id: "0B9A3C1E-2F4D-4A5B-8C6D-7E8F9A0B1C2D", name: "T" })],
     ["teams.create", (_id: string) => ({ id: 7, name: "T" })],
+    ["teams.duplicate", (id: string) => ({ teamId: id })],
+    ["teams.duplicate", (id: string) => ({ teamId: id, name: "T", id: "not-a-uuid" })],
+    ["teams.duplicate", (id: string) => ({ teamId: id, name: "T", members: [] })],
+    ["teams.duplicate", (id: string) => ({ id, name: "T" })],
     ["teams.get", (_id: string) => ({ id: "" })],
     ["teams.get", (_id: string) => ({ id: 7 })],
     ["teams.list", (_id: string) => ({ projectId: "p".repeat(129) })],

@@ -319,6 +319,7 @@ const ADVERTISED = [
   // Teams (private-repo/1p/plans/teams/PLAN.md): teams of agents and their members.
   "teams.create",
   "teams.delete",
+  "teams.duplicate",
   "teams.get",
   "teams.list",
   "teams.member.remove",

@@ -1,5 +1,6 @@
 /**
- * Changing teams: create, update, delete, and setting or removing one member.
+ * Changing teams: create, duplicate, update, delete, and setting or removing
+ * one member.
  * The one path the gateway methods (and the agent tools of the next round)
  * take, so every write is checked the same way and announced once
  * (`teams.changed`).
@@ -16,7 +17,8 @@ import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { liveTeamAgentFacts, teamMemberAgentRefusal, type TeamAgentFacts } from "./eligibility.js";
 import { emitTeamsChanged } from "./events.js";
-import { linkNewTeam, teamCreationProjectIds, unlinkRemovedTeam } from "./project-links.js";
+import { teamNameTakenRefusal } from "./names.js";
+import { linkNewTeam, teamCopyProjectIds, teamCreationProjectIds, unlinkRemovedTeam } from "./project-links.js";
 import { answerTeam, teamNotFound } from "./read.js";
 import {
   applyMemberRemove,
@@ -28,6 +30,7 @@ import {
 } from "./roster.js";
 import {
   changeTeam,
+  copyTeamRecord,
   deleteTeamRecord,
   insertTeamRecord,
   readTeamRecord,
@@ -126,6 +129,52 @@ export async function createTeam(
     return outcome.refusal;
   }
   if (outcome.kind === "inserted") {
+    emitTeamsChanged([id]);
+  }
+  const record = readTeamRecord(id);
+  return record ? answerTeam(record) : teamNotFound(id);
+}
+
+/**
+ * Copy a team (private-repo 1p/plans/arc/decisions/2026-nov/general.md, "A
+ * division or a team clones in one step"): a new team under a new id and the
+ * name given, with the source's summary, description, projects and every
+ * member, the same agents in the same roles, titles, notes and chart. Nothing
+ * else is copied and nothing links the copy back, so changing either later
+ * leaves the other as it is; the agents are shared, and keep what they learn
+ * across both. A name a team in any of those projects already has is refused.
+ * The members are copied as they are and not checked again: a member is
+ * checked when it joins, and these joined the source. `id`, when given, is the
+ * caller's own, as on `createTeam`: a resent duplicate makes one copy.
+ */
+export async function duplicateTeam(
+  input: { teamId: string; name: string; id?: string },
+  deps: TeamWriteDeps = LIVE,
+): Promise<TeamAnswer> {
+  if (input.id !== undefined) {
+    const made = readTeamRecord(input.id);
+    if (made) {
+      return answerTeam(made);
+    }
+  }
+  const texts = checkTeamTexts({ name: input.name }, ["name"] as const);
+  if (!texts.ok) {
+    return texts;
+  }
+  const name = texts.values.name ?? "";
+  const sourceId = input.teamId.trim();
+  const id = input.id ?? deps.newId();
+  const outcome = await copyTeamRecord(sourceId, { id, name }, deps.now(), (source) => {
+    const projectIds = teamCopyProjectIds(source.id);
+    return teamNameTakenRefusal(name, projectIds, id) ?? linkNewTeam(id, projectIds);
+  });
+  if (outcome.kind === "missing") {
+    return teamNotFound(sourceId);
+  }
+  if (outcome.kind === "refused") {
+    return outcome.refusal;
+  }
+  if (outcome.kind === "copied") {
     emitTeamsChanged([id]);
   }
   const record = readTeamRecord(id);

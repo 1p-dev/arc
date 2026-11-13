@@ -19,7 +19,7 @@ import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js"
 import { getTeam, listTeams } from "./read.js";
 import { TEAMS_RPC_PARAMS as PARAMS } from "./rpc-schema.js";
 import { TEAMS_RPC_METHODS, type TeamsRpcMethod } from "./types.js";
-import { createTeam, deleteTeam, removeTeamMember, setTeamMember, updateTeam } from "./write.js";
+import { createTeam, deleteTeam, duplicateTeam, removeTeamMember, setTeamMember, updateTeam } from "./write.js";
 
 type Respond = Parameters<GatewayRequestHandlers[string]>[0]["respond"];
 
@@ -53,6 +53,7 @@ export function createTeamsHandlers(): GatewayRequestHandlers {
     [M.list]: handler(M.list, PARAMS.list, (p) => listTeams(p)),
     [M.get]: handler(M.get, PARAMS.get, (p) => getTeam(p)),
     [M.create]: handler(M.create, PARAMS.create, (p) => createTeam(p)),
+    [M.duplicate]: handler(M.duplicate, PARAMS.duplicate, (p) => duplicateTeam(p)),
     [M.update]: handler(M.update, PARAMS.update, (p) => updateTeam(p)),
     [M.delete]: handler(M.delete, PARAMS.delete, (p) => deleteTeam(p)),
     [M.memberSet]: handler(M.memberSet, PARAMS.memberSet, (p) => setTeamMember(p)),

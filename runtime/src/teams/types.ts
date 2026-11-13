@@ -12,6 +12,7 @@ export const TEAMS_RPC_METHODS = {
   list: "teams.list",
   get: "teams.get",
   create: "teams.create",
+  duplicate: "teams.duplicate",
   update: "teams.update",
   delete: "teams.delete",
   memberSet: "teams.member.set",
@@ -82,6 +83,7 @@ export type TeamMemberInput = {
 export type TeamRefusalCode =
   | "team_not_found"
   | "team_text_invalid"
+  | "team_name_taken"
   | "team_too_many_members"
   | "team_member_duplicate"
   | "team_member_not_found"
@@ -97,7 +99,7 @@ export type TeamRefusal = {
   ok: false;
   code: TeamRefusalCode;
   message: string;
-  /** For `team_text_invalid`: which field. */
+  /** For `team_text_invalid`, and `team_name_taken` (the name): which field. */
   field?: string;
 };
 

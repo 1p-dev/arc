@@ -522,6 +522,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Teams (private-repo/1p/plans/teams/PLAN.md): every change, as every
     // `project.*` mutation is WRITE.
     "teams.create",
+    "teams.duplicate",
     "teams.update",
     "teams.delete",
     "teams.member.set",
