@@ -19,14 +19,17 @@ export const FRAME_DESKTOP =
 
 /**
  * The sheet on a phone. The primitive centres a dialog and zooms it in from the middle; a sheet stands at the
- * bottom and slides up, so its entrance and exit move on the vertical axis only (the bottom and right slides come
- * after the primitive's top and left ones in the stylesheet, so they win) and do not scale.
+ * bottom and slides up, so its entrance and exit move on the vertical axis only and do not scale. The primitive's
+ * slides and zoom set the same animation variables, and tailwind-merge keeps both sets (it does not know the
+ * animation plugin's classes), so the stylesheet's order would decide, and it put the primitive's arbitrary
+ * `slide-in-from-top-[48%]` after `slide-in-from-bottom-full`: the overrides are `!important`
+ * (e2e/chat-settings-layout.spec.ts reads the variables off the sheet).
  */
 export const FRAME_PHONE =
   "inset-x-0 bottom-0 top-[52px] flex h-auto max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-b-none rounded-t-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-b-none sm:rounded-t-[20px] " +
   "ease-[cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:duration-300 data-[state=open]:duration-500 " +
-  "data-[state=open]:slide-in-from-bottom-full data-[state=open]:slide-in-from-right-0 data-[state=open]:zoom-in-100 " +
-  "data-[state=closed]:slide-out-to-bottom-full data-[state=closed]:slide-out-to-right-0 data-[state=closed]:zoom-out-100 " +
+  "data-[state=open]:!slide-in-from-bottom-full data-[state=open]:!slide-in-from-right-0 data-[state=open]:!zoom-in-100 " +
+  "data-[state=closed]:!slide-out-to-bottom-full data-[state=closed]:!slide-out-to-right-0 data-[state=closed]:!zoom-out-100 " +
   "motion-reduce:data-[state=closed]:animate-none motion-reduce:data-[state=open]:animate-none";
 
 /** The rail: the sidebar's tone, its title row's type, its rows. */

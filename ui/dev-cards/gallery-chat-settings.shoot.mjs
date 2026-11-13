@@ -59,6 +59,10 @@ async function openModal(context, query) {
   await dialogOf(page).getByRole("heading", { name: "When to compact" }).waitFor({ timeout: 30_000 });
   await dialogOf(page).getByRole("heading", { name: /Past compactions/ }).waitFor({ timeout: 30_000 });
   await sleep(500);
+  // Opened from the address, focus lands on the open tab with no press before it, which a browser shows with the
+  // keyboard ring. A person opens it with a press (the gear, a tap): press the open tab, as that leaves it.
+  await dialogOf(page).locator("[role=tab][aria-selected=true]").click();
+  await sleep(150);
   return page;
 }
 
@@ -347,6 +351,10 @@ try {
   // The open tab as the modal opens, four times as large, so its focus ring can be counted.
   const zoom = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 4 });
   const zoomed = await openModal(zoom, {});
+  // The keyboard's ring: Tab away and back.
+  await zoomed.keyboard.press("Tab");
+  await zoomed.keyboard.press("Shift+Tab");
+  await sleep(150);
   const tabBox = await zoomed.locator("[data-chat-settings-dialog] [role=tab]").first().boundingBox();
   await shoot(zoomed, "tab-focus-zoom-light", { x: tabBox.x - 12, y: tabBox.y - 12, width: tabBox.width + 24, height: tabBox.height + 24 });
   await zoom.close();
