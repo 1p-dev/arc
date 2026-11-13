@@ -154,6 +154,39 @@ describe("stamping the jobs the earlier passes could not source, from their reco
   });
 });
 
+describe("a job a channel sender created, by that channel's owner list", () => {
+  const OWNER = "777";
+  const channelJob = (id: string, sessionKey: string, senderId: string) =>
+    ({
+      ...JOBS[2],
+      id,
+      sessionKey,
+      createdBy: { provider: "telegram", senderId },
+      payload: { kind: "agentTurn", message: "remind me" },
+    }) as unknown as CronJob;
+
+  it("is the operator's for the owner's direct chat, a contact's for anyone else, and unchanged from a group", async () => {
+    await saveCronStore(cronStorePath, {
+      version: 1,
+      jobs: [
+        channelJob("owner-dm", "agent:main:telegram:direct:777", OWNER),
+        channelJob("other-dm", "agent:main:telegram:direct:555", "555"),
+        channelJob("owner-in-group", "agent:main:telegram:group:-100123", OWNER),
+      ],
+    });
+    const isChannelOwner = (createdBy: { provider: string; senderId: string }) =>
+      createdBy.provider === "telegram" && createdBy.senderId === OWNER;
+
+    await boot([
+      createScheduledJobOriginsMigration({ ...deps(), isChannelOwner }, SCHEDULED_JOB_CREATOR_ORIGINS_MIGRATION_ID),
+    ]);
+
+    expect(await storedOrigin("owner-dm")).toBe("operator");
+    expect(await storedOrigin("other-dm")).toBe("contact");
+    expect(await storedOrigin("owner-in-group")).toBe("contact");
+  });
+});
+
 describe("the origin a job's recorded creator names, which a run reads where the job has no stamp", () => {
   it("is the operator's for the operator's own dashboard, a contact's for a channel's sender, and none otherwise", () => {
     expect(originOfCronCreator({ provider: "webchat", senderId: "operator" })).toBe("operator");

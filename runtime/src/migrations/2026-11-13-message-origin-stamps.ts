@@ -30,8 +30,10 @@
 import { queuedSessionInputsToStamp, stampQueuedSessionInputOrigins } from "../agents/session-input/store.js";
 import { readSourceSessionOrigin } from "../agents/turn-origin.js";
 import { loadConfig } from "../config/config.js";
+import { isCronCreatorChannelOwner } from "../cron/creator-owner.js";
 import { cronJobsToStamp, stampCronJobOrigins } from "../cron/origin-migration.js";
 import { loadCronStore, resolveCronStorePath, saveCronStore } from "../cron/store.js";
+import type { CronJobCreatedBy } from "../cron/types.js";
 import type { MessageOrigin } from "../sessions/message-origin.js";
 import type { PlayerOneMigration, PlayerOneMigrationContext } from "./types.js";
 
@@ -42,11 +44,14 @@ type Prepared = { cronJobsLeft: number };
 
 type Deps = {
   sourceOrigin: (sessionKey: string) => MessageOrigin | undefined;
+  /** Is a job's channel creator on that channel's owner list (`cron/creator-owner.ts`)? */
+  isChannelOwner?: (createdBy: CronJobCreatedBy) => boolean;
   cronStorePath: () => string;
 };
 
 const defaultDeps: Deps = {
   sourceOrigin: readSourceSessionOrigin,
+  isChannelOwner: (createdBy) => isCronCreatorChannelOwner(loadConfig(), createdBy),
   cronStorePath: () => resolveCronStorePath(loadConfig().cron?.store),
 };
 
@@ -64,12 +69,12 @@ export function createMessageOriginStampsMigration(deps: Deps = defaultDeps): Pl
       const storePath = deps.cronStorePath();
       const store = await loadCronStore(storePath);
       const jobs = store.jobs;
-      const stamped = stampCronJobOrigins(jobs, deps.sourceOrigin);
+      const stamped = stampCronJobOrigins(jobs, deps.sourceOrigin, deps.isChannelOwner);
       if (stamped > 0) {
         await saveCronStore(storePath, store);
         log.info(`message origins: stamped ${stamped} scheduled job(s) with their creator's origin`);
       }
-      return { cronJobsLeft: cronJobsToStamp(jobs, deps.sourceOrigin).length } satisfies Prepared;
+      return { cronJobsLeft: cronJobsToStamp(jobs, deps.sourceOrigin, deps.isChannelOwner).length } satisfies Prepared;
     },
     run: (context) => {
       if (!readPrepared(context)) {

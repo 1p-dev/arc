@@ -72,6 +72,7 @@ import {
 } from "../../security/external-content.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
+import { isCronCreatorChannelOwner } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { originOfCronCreator } from "../origin-migration.js";
 import type { CronJob, CronRunDeliveryOutcome, CronRunOutcome, CronRunTelemetry } from "../types.js";
@@ -741,7 +742,13 @@ export async function runCronIsolatedAgentTurn(params: {
             // it (its stamp, else its recorded creator), and as a scheduled job's
             // own (outside) when that is unknown.
             messageOrigin:
-              params.messageOrigin ?? params.job.payload.origin ?? originOfCronCreator(params.job.createdBy) ?? "cron",
+              params.messageOrigin ??
+              params.job.payload.origin ??
+              originOfCronCreator(params.job.createdBy, {
+                isChannelOwner: (createdBy) => isCronCreatorChannelOwner(params.cfg, createdBy),
+                creatingSession: params.job.sessionKey ?? undefined,
+              }) ??
+              "cron",
             // Cron runs execute inside the runtime process and need the same
             // explicit subagent late-binding as other runtime-owned runners.
             allowGatewaySubagentBinding: true,
