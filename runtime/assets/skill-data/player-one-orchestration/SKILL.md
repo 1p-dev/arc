@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Jobs and orchestration
 
-> **"Orchestrate this" is not a request for a job.** When the operator asks you to orchestrate, coordinate or lead work while they are in the conversation, you are the orchestrator: load `orchestrating-parallel-agents` and run helpers from this chat. A job hands the orchestrating to a background coordinator, a different agent, and is for work that runs without the operator. If you think a job is the better shape, say so and ask first, before working; if they say they are leaving or going offline, or have told you to get on with it, move it to a job without asking (the job rule in `work-router`). `work-router` has the test (ORCHESTRATE against JOB).
+> **"Orchestrate this" is not a request for a job.** When the operator asks you to orchestrate, coordinate or lead work while they are in the conversation, you are the orchestrator: load `orchestrating-parallel-agents` and run helpers from this chat. A job hands the orchestrating to a background coordinator, a different agent, and is for work that runs without the operator. If you think a job is the better shape, say so and ask first, before working, or keep leading it here if they have told you to get on with it; if they say they are leaving or going offline, move it to a job without asking (the job rule in `work-router`). `work-router` has the test (ORCHESTRATE against JOB).
 
 When work is too big for a single turn — spans multiple agents, takes minutes or hours, needs planning, or wants operator approval along the way — run it as a **job**. A job is the platform's way of coordinating multi-agent work with a plan, a team, a timeline, and an audit trail.
 

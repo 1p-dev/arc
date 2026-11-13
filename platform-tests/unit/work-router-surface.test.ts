@@ -173,7 +173,7 @@ describe("work router surface", () => {
     expect(router).toContain("**Ask early:** a question is the first thing in your reply, before any long thinking, research or work");
     expect(router).not.toContain("a job still follows its rule");
     for (const home of ["skill-data/nano-follow-through", "skills/deep-research-pro"]) {
-      expect(skill(home), home).toMatch(/before you start|before any searching/);
+      expect(skill(home), home).toMatch(/asked the moment you see it, never after a long stretch of work|in your first reply and before any searching/);
     }
     expect(router).toContain("Moving inline or orchestrated work to a job mid-task follows the same rule");
     expect(router).not.toContain("unambiguously big and clearly belongs in the background");
