@@ -20,6 +20,7 @@ import {
   type HelperKind,
   type HelperStep,
 } from "../agents/routing/helper-model.js";
+import { fenceExternalLines } from "../security/external-content.js";
 import type { JudgementQuestions, JudgementResult } from "../canon/judgement-contract.js";
 import type { Candidate, CandidateKind } from "./context-search-candidates.js";
 
@@ -717,6 +718,8 @@ export type RankedRow = {
   kind: string;
   id: string;
   label: string;
+  /** Set when the label is a stranger's words, given here bare: `rankedRowLines` puts the row in the list's one shared fence. */
+  untrusted?: true;
 };
 
 const ID_COLUMN = 28;
@@ -729,6 +732,21 @@ export function formatRankedRow(row: RankedRow, kindWidth: number): string {
   const label = row.label === row.id ? "" : row.label;
   const probability = row.below !== undefined ? `<${row.below}`.padEnd(4) : row.probability.toFixed(2);
   return `${probability}  ${row.kind.padEnd(kindWidth)}  ${id}  ${label}`.trimEnd();
+}
+
+/**
+ * The rows as lines. A row with a stranger's words in its label goes inside
+ * ONE fence for the whole list, after the other rows, instead of carrying a
+ * fence and its boilerplate of its own; each is kept to one line so it cannot
+ * start a row or a header of its own. The meaning of the fence is said once,
+ * outside it (`UNTRUSTED_CHAT_NOTICE`).
+ */
+export function rankedRowLines(rows: readonly RankedRow[], kindWidth: number): string[] {
+  const own = rows.filter((row) => !row.untrusted).map((row) => formatRankedRow(row, kindWidth));
+  const strangers = rows
+    .filter((row) => row.untrusted)
+    .map((row) => formatRankedRow(row, kindWidth).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " "));
+  return strangers.length > 0 ? [...own, fenceExternalLines(strangers)] : own;
 }
 
 /**
@@ -767,9 +785,7 @@ export function renderRankedResult(params: {
     }
     lines.push("");
     const kindWidth = Math.max(...rows.map((row) => row.kind.length));
-    for (const row of rows) {
-      lines.push(formatRankedRow(row, kindWidth));
-    }
+    lines.push(...rankedRowLines(rows, kindWidth));
   } else {
     lines.push(params.limitZero ? LIMIT_ZERO_LINE : "None of them scored high enough to show.");
   }

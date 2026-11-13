@@ -84,6 +84,9 @@ export type Candidate = {
   /** Chats: its text is a visitor's, an external sender's or a public chat's,
    *  so its label and the ranker's text are fenced as untrusted. */
   untrusted?: boolean;
+  /** When untrusted: the label as it reads with no fence round it, for a list
+   *  that fences all its such rows once (`rankedRowLines`). */
+  bareLabel?: string;
   /** The caller named it (`hasExactName`, #868), or the search's `query` or
    *  `keywords` appears in it as a phrase (`hasExactPhrase`, #855): shown
    *  whatever the ranker scores it. */
@@ -839,7 +842,9 @@ function buildChat(rows: UnifiedResult[]): Built {
       budgetSource: sourceOf(first),
       names: namesOf(title),
       contentKey: messages.map((message) => message.text.toLowerCase()).join("\n"),
-      ...(untrusted ? { untrusted: true } : {}),
+      ...(untrusted
+        ? { untrusted: true, bareLabel: `[${chatTag} · ${lead.kind === "agent" ? "the agent" : lead.label}] ${label}` }
+        : {}),
     },
   };
 }

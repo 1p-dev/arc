@@ -328,6 +328,21 @@ export function wrapExternalContent(content: string, options: WrapExternalConten
 }
 
 /**
+ * Several one-line items inside ONE fence, with no metadata of its own: the
+ * caller says once what the fence means, outside it. The marker id is drawn
+ * at random for each block and any marker an item holds is sanitised, so no
+ * item can close the block early.
+ */
+export function fenceExternalLines(lines: readonly string[]): string {
+  const markerId = createExternalContentMarkerId();
+  return [
+    createExternalContentStartMarker(markerId),
+    replaceMarkers(lines.join("\n")),
+    createExternalContentEndMarker(markerId),
+  ].join("\n");
+}
+
+/**
  * Builds a safe prompt for handling external content.
  * Combines the security-wrapped content with contextual information.
  */

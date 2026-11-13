@@ -358,7 +358,8 @@ function pointerRow(
     probability,
     kind: `${kind}${candidate.exact ? `, exact ${candidate.exact}` : ""}`,
     id: candidate.id,
-    label: `${candidate.label}${memorySpaceTag(candidate, fan, agentId)}`,
+    label: `${candidate.untrusted && candidate.bareLabel ? candidate.bareLabel : candidate.label}${memorySpaceTag(candidate, fan, agentId)}`,
+    ...(candidate.untrusted && candidate.bareLabel ? { untrusted: true as const } : {}),
     ...(sizeBytes > 0 ? { sizeBytes } : {}),
   };
 }

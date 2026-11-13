@@ -650,7 +650,8 @@ async function finishRankedSearch(input: {
           : candidate.kind
     }${candidate.exact ? `, exact ${candidate.exact}` : ""}`,
     id: candidate.id,
-    label: `${candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
+    label: `${candidate.untrusted && candidate.bareLabel ? candidate.bareLabel : candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
+    ...(candidate.untrusted && candidate.bareLabel ? { untrusted: true as const } : {}),
   }));
 
   // No "Fold hits are index summaries" line here, unlike raw mode: a ranked

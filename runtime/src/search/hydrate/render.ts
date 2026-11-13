@@ -16,7 +16,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { formatRankedRow, RANKER_THRESHOLDS, type RankedRow } from "../context-search-rankers.js";
+import { RANKER_THRESHOLDS, rankedRowLines, type RankedRow } from "../context-search-rankers.js";
 import type { HydrateAccount } from "./plan.js";
 
 export type AttachedToolLine = { name: string; description: string };
@@ -129,14 +129,16 @@ export function accountLine(
 
 function pointerLines(pointers: readonly PointerRow[]): string[] {
   const kindWidth = Math.max(...pointers.map((row) => row.kind.length));
-  return pointers.map(({ sizeBytes, ...row }) => {
-    if (!sizeBytes || sizeBytes <= 0) {
-      return formatRankedRow(row, kindWidth);
-    }
-    const size = `(${formatSize(sizeBytes)})`;
-    const label = row.label && row.label !== row.id ? `${row.label} ${size}` : size;
-    return formatRankedRow({ ...row, label }, kindWidth);
-  });
+  return rankedRowLines(
+    pointers.map(({ sizeBytes, ...row }) => {
+      if (!sizeBytes || sizeBytes <= 0) {
+        return row;
+      }
+      const size = `(${formatSize(sizeBytes)})`;
+      return { ...row, label: row.label && row.label !== row.id ? `${row.label} ${size}` : size };
+    }),
+    kindWidth,
+  );
 }
 
 /** A fence token none of `bodies` holds: eight random hex characters, drawn again on a clash. */

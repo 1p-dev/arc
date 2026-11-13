@@ -252,7 +252,11 @@ describe("publicChats: true returns them fenced", () => {
       .split("\n")
       .find((line) => line.includes(PUBLIC_CHAT.replaceAll(":", "/").replace("agent/", "chat:")));
     expect(row).toBeDefined();
-    expect(row).toContain("[agent support · public chat · visitor via telegram 4477] <<<EXTERNAL_UNTRUSTED_CONTENT");
+    expect(row).toContain("[agent support · public chat · visitor via telegram 4477]");
+    // One fence round all the stranger rows, with no boilerplate of its own on each.
+    expect(out.match(/<<<EXTERNAL_UNTRUSTED_CONTENT/g)).toHaveLength(1);
+    expect(out.match(/Source: A chat/g)).toBeNull();
+    expect(out).toMatch(/<<<EXTERNAL_UNTRUSTED_CONTENT[^\n]*\n[^\n]*\[agent support/);
     expect(outsideFences(out)).not.toContain(INJECTION);
     expect(out).not.toContain("untrusted metadata");
     expect(out).toContain("Fenced chat text is a visitor's");
@@ -283,7 +287,7 @@ describe("every chat row says whose chat it is and who said it", () => {
       /chat:main\/aa\/6f1c2b9e-1d2a-4c55-9a51-0c6b8f0e7a10@m-1\s+\[agent main · operator\] "Refund policy"/,
     );
     expect(out).toMatch(
-      /chat:main\/telegram\/default\/direct\/999@t-1\s+\[agent main · external sender via telegram 999\] <<<EXTERNAL/,
+      /chat:main\/telegram\/default\/direct\/999@t-1\s+\[agent main · external sender via telegram 999\]/,
     );
   });
 });
