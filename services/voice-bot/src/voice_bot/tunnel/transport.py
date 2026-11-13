@@ -18,12 +18,17 @@ class TunnelStream(httpx.AsyncByteStream):
 
     Yields raw bytes (SSE lines) from the tunnel queue until a
     stream_end sentinel (None) is received.
+
+    However the reader leaves, by reaching the end, by being cancelled or by
+    closing the response, it releases the stream; the connection decides
+    whether that was an abandonment the runtime must hear about
+    (tunnel/connection.py).
     """
 
-    def __init__(self, queue: asyncio.Queue[bytes | None], correlation_id: str, cleanup) -> None:
+    def __init__(self, queue: asyncio.Queue[bytes | None], correlation_id: str, release) -> None:
         self._queue = queue
         self._correlation_id = correlation_id
-        self._cleanup = cleanup
+        self._release = release
 
     async def __aiter__(self):
         try:
@@ -33,10 +38,10 @@ class TunnelStream(httpx.AsyncByteStream):
                     break
                 yield chunk
         finally:
-            self._cleanup(self._correlation_id)
+            self._release(self._correlation_id)
 
     async def aclose(self) -> None:
-        self._cleanup(self._correlation_id)
+        self._release(self._correlation_id)
 
 
 class TunnelTransport(httpx.AsyncBaseTransport):
@@ -75,7 +80,7 @@ class TunnelTransport(httpx.AsyncBaseTransport):
             correlation_id, queue = await tunnel.request_stream(
                 method, headers=headers, body=body,
             )
-            stream = TunnelStream(queue, correlation_id, tunnel.unregister_stream)
+            stream = TunnelStream(queue, correlation_id, tunnel.release_stream)
             return httpx.Response(
                 status_code=200,
                 headers={"content-type": "text/event-stream"},

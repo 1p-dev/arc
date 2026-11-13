@@ -1,3 +1,37 @@
+"""One gateway's end of the voice tunnel, and the one owner of its streams.
+
+How a streaming model request works. request_stream sends a `request` and
+registers a queue under its correlation id; dispatch puts each `stream_chunk`
+on that queue, and the reader (transport.TunnelStream) yields them. The stream
+is then in one of four states, and only this module moves it between them:
+
+- open: registered in _streams, so its chunks are queued.
+- ended: the runtime sent `stream_end`. The entry goes and the reader gets the
+  end sentinel.
+- dropped: the tunnel went away (fail_all). Every entry goes and every reader
+  gets the end sentinel. The runtime aborts what it had in flight when its
+  socket closes, so nothing is sent.
+- abandoned: the reader left before the end: its task was cancelled, the
+  response was closed or the generator was finalised. A caller's barge-in
+  ends a model call this way. release_stream takes the entry out and sends
+  the runtime one `{"type": "cancel", "id": <correlation id>}`; the runtime
+  aborts its local request, and its endpoint's disconnect handler aborts the
+  run behind it.
+
+The reader calls release_stream however it leaves, and only an open stream is
+abandoned, so a cancel goes at most once per request and never for a stream
+that ended or was dropped. Chunks and a `stream_end` arriving after the cancel
+find no entry and are dropped.
+
+The abandoning task is usually being cancelled, and a `finally` under
+CancelledError cannot safely await, so the cancel goes from a task of its own,
+held in _cancel_sends until it finishes. A failed send is logged and never
+raised into the pipeline: the send fails only when the socket is going, and
+the runtime aborts everything in flight when it goes.
+
+An old runtime ignores the `cancel` type, so its run carries on as before.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -39,6 +73,8 @@ class TunnelConnection:
         self.last_pong = time.monotonic()
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._streams: dict[str, asyncio.Queue[bytes | None]] = {}
+        # Cancels being sent, held so a send is not collected before it runs.
+        self._cancel_sends: set[asyncio.Task[None]] = set()
         self._lock = asyncio.Lock()
 
     # ------------------------------------------------------------------
@@ -93,11 +129,47 @@ class TunnelConnection:
         correlation_id = str(uuid4())
         queue: asyncio.Queue[bytes | None] = asyncio.Queue()
         self._streams[correlation_id] = queue
-        await self.send_request(correlation_id, method=method, headers=headers, body=body)
+        try:
+            await self.send_request(correlation_id, method=method, headers=headers, body=body)
+        except BaseException:
+            # Cancelled mid-send, the request may have reached the runtime;
+            # a cancel for an id it never saw is ignored there.
+            self.release_stream(correlation_id)
+            raise
         return correlation_id, queue
 
-    def unregister_stream(self, correlation_id: str) -> None:
-        self._streams.pop(correlation_id, None)
+    def release_stream(self, correlation_id: str) -> None:
+        """The reader is done with this stream, at its end or before it.
+
+        Before its end means it was abandoned, and the runtime is told to stop
+        (see the module docstring). Safe to call more than once.
+        """
+        if self._streams.pop(correlation_id, None) is None:
+            # Ended, dropped, or already released.
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            logger.warning(
+                "tunnel %s: stream %s abandoned outside the event loop; no cancel sent",
+                log_safe(self.gateway_id),
+                log_safe(correlation_id),
+            )
+            return
+        task = loop.create_task(self._send_cancel(correlation_id))
+        self._cancel_sends.add(task)
+        task.add_done_callback(self._cancel_sends.discard)
+
+    async def _send_cancel(self, correlation_id: str) -> None:
+        try:
+            await self.websocket.send_text(json.dumps({"type": "cancel", "id": correlation_id}))
+        except Exception:
+            logger.warning(
+                "tunnel %s: cancel for stream %s not sent",
+                log_safe(self.gateway_id),
+                log_safe(correlation_id),
+                exc_info=True,
+            )
 
     # ------------------------------------------------------------------
     # Receiving messages from the runtime
