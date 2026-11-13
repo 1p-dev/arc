@@ -3,8 +3,12 @@
 // "Compact now" in the Compaction tab (private-repo/1p/plans/session-compaction-strategies/
 // sections/05-outside-a-live-turn.md and 08-the-session-modal.md). `chat.compact` answers once the request is
 // placed and never says how it ends; the chat's own events do: `chat.compaction.start` when an episode
-// latches, whoever asked, and one `chat.compaction.end` for it with { episodeId, completed, benign?, reason? }.
-// These tests send only the answers and the events the runtime sends.
+// latches, whoever asked, and one `chat.compaction.end` for it with { sessionKey, episodeId, completed, benign?,
+// reason? }. These tests send only the answers and the events the runtime sends (runtime/src/agents/
+// compaction-activity.ts, compaction-request.ts and gateway/server-methods/chat-compact.ts): `started` and
+// `joined` name an episode (a `joined` one can name none, an empty string), `joined_turn` names none and the start
+// that follows carries an id `chat.compact` never gave, and a chat with no transcript is answered `no_session`
+// with no events at all. Every event names its chat as the entity and as `sessionKey`.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -46,8 +50,9 @@ let calls: string[];
 let holdAnswer: boolean;
 let release: (payload?: unknown) => void;
 
+/** An event as the runtime publishes it: the chat's key is the entity and is in the payload too. */
 function emit(type: "chat.compaction.start" | "chat.compaction.end", payload: Record<string, unknown> = {}, entityId = KEY) {
-  act(() => fake.handler?.({ type, entityId, payload }));
+  act(() => fake.handler?.({ type, entityId, payload: { sessionKey: entityId, ...payload } }));
 }
 const end = (episodeId: string, over: Record<string, unknown> = {}) =>
   emit("chat.compaction.end", { episodeId, completed: true, ...over });
@@ -140,6 +145,19 @@ describe("a press", () => {
     expect(await idleButton()).toBeInTheDocument();
   });
 
+  it("joins a compaction under way that the runtime names with no episode, and ends with any end", async () => {
+    // The service answers an empty id when the compaction in flight was latched without one.
+    answer = { ok: true, key: KEY, status: "joined", episodeId: "" };
+    await renderSection();
+
+    pressCompact();
+    expect(await busyButton()).toBeInTheDocument();
+    await waitFor(() => expect(status()).toHaveTextContent("Compacting this chat."));
+
+    end("ep-under-way");
+    expect(await idleButton()).toBeInTheDocument();
+  });
+
   it("says a compaction waits for the turn that is running, and shows it compacting once it starts", async () => {
     answer = { ok: true, key: KEY, status: "joined_turn" };
     await renderSection();
@@ -152,10 +170,26 @@ describe("a press", () => {
     end("ep-earlier");
     expect(status()).toHaveTextContent("Compacting at the next step.");
 
-    start("ep-5");
+    // The start names an episode `chat.compact` never gave (the turn's seam or the run queued behind it); it is
+    // this chat's, so it is the one the press waits for.
+    start("cmp-run-scoped-1");
     await waitFor(() => expect(status()).toHaveTextContent("Compacting this chat."));
-    end("ep-5");
+    end("ep-earlier");
+    expect(status()).toHaveTextContent("Compacting this chat.");
+    end("cmp-run-scoped-1");
     expect(await idleButton()).toBeInTheDocument();
+  });
+
+  it("does not take another chat's start for the one a press waits on a turn for", async () => {
+    answer = { ok: true, key: KEY, status: "joined_turn" };
+    await renderSection();
+    pressCompact();
+    await busyButton();
+
+    emit("chat.compaction.start", { episodeId: "cmp-other-1" }, "agent:main:another-chat");
+    await act(async () => {});
+
+    expect(status()).toHaveTextContent("Compacting at the next step.");
   });
 
   it("tells a compaction that made nothing from one that failed, from the end's own words", async () => {
@@ -177,16 +211,10 @@ describe("a press", () => {
     // The runtime's own wording is not shown.
     expect(screen.queryByText(/provider_failed/)).not.toBeInTheDocument();
 
+    // The runtime's own needless skip reason, which it marks benign.
     pressCompact();
     await busyButton();
-    end("ep-1", { completed: false, benign: true, reason: "no_session" });
-    await idleButton();
-    expect(status()).toHaveTextContent("There was nothing to compact yet.");
-
-    // no_session is nothing to compact even when the end does not call it benign.
-    pressCompact();
-    await busyButton();
-    end("ep-1", { completed: false, reason: "no_session" });
+    end("ep-1", { completed: false, benign: true, reason: "no_real_history" });
     await idleButton();
     expect(status()).toHaveTextContent("There was nothing to compact yet.");
   });
@@ -289,12 +317,13 @@ describe("an end for another compaction", () => {
 });
 
 describe("a press that places nothing", () => {
-  it("says there was nothing to compact for a chat with no transcript, as the runtime answers it", async () => {
-    answer = { ok: true, key: KEY, status: "not_compacted", reason: "no_session" };
+  it("says there was nothing to compact for a chat with no transcript, as the runtime answers it, with no event to wait for", async () => {
+    answer = { ok: true, key: KEY, status: "not_compacted", reason: "no_session", benign: true };
     await renderSection();
 
     pressCompact();
 
+    // No start and no end follow, so the answer alone settles it.
     await waitFor(() => expect(status()).toHaveTextContent("There was nothing to compact yet."));
     expect(screen.getByRole("button", { name: "Compact now" })).not.toHaveAttribute("aria-disabled");
   });
@@ -330,7 +359,7 @@ describe("a press that places nothing", () => {
   });
 
   it("is not a compaction in progress: no second press is refused afterwards", async () => {
-    answer = { ok: true, key: KEY, status: "not_compacted", reason: "no_session" };
+    answer = { ok: true, key: KEY, status: "not_compacted", reason: "no_session", benign: true };
     await renderSection();
 
     pressCompact();

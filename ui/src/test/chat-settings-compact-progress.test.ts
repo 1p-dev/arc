@@ -30,8 +30,10 @@ describe("the answer to a press", () => {
   it.each([
     [{ status: "started", episodeId: "ep-1" }, { kind: "running", episodeId: "ep-1", waitingForTurn: false }],
     [{ status: "joined", episodeId: "ep-0" }, { kind: "running", episodeId: "ep-0", waitingForTurn: false }],
+    // The service answers an empty id for an in-flight compaction latched without one.
+    [{ status: "joined", episodeId: "" }, { kind: "running", episodeId: null, waitingForTurn: false }],
     [{ status: "joined_turn" }, { kind: "running", episodeId: null, waitingForTurn: true }],
-    [{ status: "not_compacted", reason: "no_session" }, { kind: "nothing" }],
+    [{ status: "not_compacted", reason: "no_session", benign: true }, { kind: "nothing" }],
   ])("reads %j", (payload, expected) => {
     expect(readCompactAnswer(payload)).toEqual(expected);
   });
@@ -73,8 +75,9 @@ describe("the chat's own events", () => {
     });
   });
 
-  it("takes no_session for benign whether or not the end says so, and a payload that does not say it failed for completed", () => {
-    expect(readCompactEnd({ episodeId: "ep-1", completed: false, reason: "no_session" }).benign).toBe(true);
+  it("takes an end as benign only when it says so, and a payload that does not say it failed for completed", () => {
+    expect(readCompactEnd({ episodeId: "ep-1", completed: false, reason: "provider_failed" }).benign).toBe(false);
+    expect(readCompactEnd({ episodeId: "ep-1", completed: false, benign: true, reason: "no_real_history" }).benign).toBe(true);
     expect(readCompactEnd({ episodeId: "ep-1" }).completed).toBe(true);
     expect(readCompactEnd(undefined)).toEqual({ episodeId: null, completed: true, benign: false, reason: null });
   });
@@ -221,8 +224,44 @@ describe("a compaction the press did not start", () => {
   });
 
   it("is told by the start event while the press waits for its answer: the answer is what names the press's own", () => {
+    // The runtime publishes a request's start as it latches, before it answers, so this is the usual order.
     const asking = run([{ type: "press" }]);
-    expect(reduceCompact(asking, { type: "started", episodeId: "ep-1" })).toBe(asking);
+    const told = reduceCompact(asking, { type: "started", episodeId: "ep-1" });
+    expect(told).toMatchObject({ phase: "asking", episodeId: null, heldStarts: ["ep-1"] });
+    expect(reduceCompact(told, { type: "answer", answer: started("ep-1") })).toMatchObject({
+      phase: "running",
+      episodeId: "ep-1",
+      heldStarts: [],
+    });
+  });
+
+  it("takes the start that came while a press that joined a running turn waited, since the answer names no episode", () => {
+    // The turn's compaction began before the answer arrived. Its episode is one `chat.compact` never gave.
+    const asking = run([{ type: "press" }, { type: "started", episodeId: "cmp-seam-1" }]);
+    const running = reduceCompact(asking, { type: "answer", answer: started(null, true) });
+    expect(running).toMatchObject({ phase: "running", episodeId: "cmp-seam-1", pressed: true, heldStarts: [] });
+
+    // Its end ends it, and is said because the press asked for it.
+    const done = reduceCompact(running, ended("cmp-seam-1", { completed: false, benign: true }));
+    expect(done).toMatchObject({ phase: "idle", notice: "nothing", ended: 1 });
+  });
+
+  it("is over at once when the turn's compaction both began and ended before the joined-turn answer arrived", () => {
+    const asking = run([
+      { type: "press" },
+      { type: "started", episodeId: "cmp-seam-1" },
+      ended("cmp-seam-1", { completed: false, reason: "provider_failed" }),
+    ]);
+    const state = reduceCompact(asking, { type: "answer", answer: started(null, true) });
+    expect(state).toMatchObject({ phase: "idle", notice: "failed", ended: 1 });
+  });
+
+  it("keeps waiting for a turn when only an earlier compaction's end came while the press waited", () => {
+    const asking = run([{ type: "press" }, ended("cmp-earlier")]);
+    expect(reduceCompact(asking, { type: "answer", answer: started(null, true) })).toMatchObject({
+      phase: "waiting_for_turn",
+      episodeId: null,
+    });
   });
 
   it("is already under way when the tab opens, and then any end ends it", () => {

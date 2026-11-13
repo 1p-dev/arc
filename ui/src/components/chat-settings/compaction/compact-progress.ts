@@ -11,6 +11,9 @@ import type { CompactAnswer, CompactEnd } from "./compact-now";
  *   arrive while a press waits for its answer or after it.
  * - An end that arrives while the press waits for its answer is held. The answer
  *   names the episode, and if the held end is that one the compaction is over.
+ *   A start held the same way matters only to a press that joined a running turn:
+ *   that answer names no episode, and the turn's compaction may have begun
+ *   before the answer arrived.
  * - How it ended is said only for a compaction the press asked for. One the
  *   trigger, idle or an agent started is shown while it runs and nothing more.
  */
@@ -25,6 +28,8 @@ export type CompactState = {
   pressed: boolean;
   /** Ends that came while the press waited for its answer. */
   heldEnds: readonly CompactEnd[];
+  /** Episodes that started while the press waited for its answer (null: a start that named none). */
+  heldStarts: readonly (string | null)[];
   notice: CompactNotice;
   /** How many compactions have ended here: the list of past compactions reads again when it rises. */
   ended: number;
@@ -47,6 +52,7 @@ export const IDLE_COMPACT_STATE: CompactState = {
   episodeId: null,
   pressed: false,
   heldEnds: [],
+  heldStarts: [],
   notice: null,
   ended: 0,
   quiet: 0,
@@ -74,17 +80,25 @@ export function reduceCompact(state: CompactState, action: CompactAction): Compa
       if (answer.kind === "nothing") return { ...IDLE_COMPACT_STATE, notice: "nothing", ended: state.ended };
       const early = answer.episodeId ? state.heldEnds.find((end) => end.episodeId === answer.episodeId) : undefined;
       if (early) return finish(state, noticeFor(early));
+      if (answer.waitingForTurn && state.heldStarts.length > 0) {
+        // The turn's compaction began before this answer arrived, and its start named the episode.
+        const begun = state.heldStarts[state.heldStarts.length - 1];
+        const over = begun ? state.heldEnds.find((end) => end.episodeId === begun) : undefined;
+        if (over) return finish(state, noticeFor(over));
+        return { ...state, phase: "running", episodeId: begun, heldEnds: [], heldStarts: [] };
+      }
       return {
         ...state,
         phase: answer.waitingForTurn ? "waiting_for_turn" : "running",
         episodeId: answer.episodeId,
         heldEnds: [],
+        heldStarts: [],
       };
     }
 
     case "started":
-      // While the press waits, its answer says which compaction is its own.
-      if (state.phase === "asking") return state;
+      // While the press waits, its answer says which compaction is its own; a start is held for one that names none.
+      if (state.phase === "asking") return { ...state, heldStarts: [...state.heldStarts, action.episodeId].slice(-8) };
       if (state.phase === "waiting_for_turn") return { ...state, phase: "running", episodeId: action.episodeId, quiet: 0 };
       if (state.phase === "idle") {
         return { ...IDLE_COMPACT_STATE, phase: "running", episodeId: action.episodeId, ended: state.ended };

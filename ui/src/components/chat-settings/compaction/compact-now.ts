@@ -7,15 +7,22 @@
  * and one `chat.compaction.end` for it, which carries `completed` and, when it
  * made nothing, whether that was benign (`compact-progress.ts` folds them).
  *
- * What the answer can be, and what each means here:
- * - `started`, with the episode: this press latched a new compaction.
+ * What the answer can be, and what each means here (checked against
+ * runtime/src/agents/compaction-request.ts and gateway/server-methods/chat-compact.ts):
+ * - `started`, with the episode: this press latched a new compaction. Its start
+ *   event came first or comes next, and one end follows.
  * - `joined`, with the episode: a compaction was already under way and the press
- *   joined it.
+ *   joined it; the episode's own end ends it. The id is an empty string when the
+ *   compaction in flight was latched without one, which reads as no episode known.
  * - `joined_turn`: a turn is running, and the compaction is made at its next safe
- *   point. It has no episode yet; its start event says which one it is.
- * - `not_compacted` with the reason `no_session`: the chat has no transcript yet,
- *   so nothing was latched and no event will follow.
- * Anything else, a refusal included, is a failure to place the request.
+ *   point or by a run queued straight after the turn. It has no episode here, and
+ *   the start that follows names one `chat.compact` never gave (the seam's or the
+ *   queued run's), so the tab takes the next start for this chat as its own.
+ * - `not_compacted` with the reason `no_session` (and `benign`): the chat has no
+ *   transcript yet, so nothing was latched and no event will follow.
+ * Anything else, a refusal included, is a failure to place the request. (The
+ * method answers `compacted` or an episode's `not_compacted` only after its
+ * `started` has answered, so neither can be the answer to read.)
  */
 export type CompactAnswer =
   | { kind: "running"; episodeId: string | null; waitingForTurn: boolean }
@@ -58,7 +65,7 @@ export function readCompactEnd(payload: Record<string, unknown> | undefined): Co
   return {
     episodeId: episodeOf(payload?.episodeId),
     completed: payload?.completed !== false,
-    benign: payload?.benign === true || reason === "no_session",
+    benign: payload?.benign === true,
     reason,
   };
 }
