@@ -5,6 +5,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
 import type { ModelInputType } from "../model-catalog.js";
 import { NEED_CHAIN_CAP, type NeedPick, type NeedPicked, pickChainEntries, pickFor } from "../model-picks.js";
 import {
@@ -17,7 +18,6 @@ import {
   resolveModelRefFromString,
   type ThinkLevel,
 } from "../model-selection.js";
-import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { emitRouteEvent } from "./events.js";
