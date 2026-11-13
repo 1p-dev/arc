@@ -16,7 +16,7 @@
  */
 import type { PlayerOneConfig } from "../config/config.js";
 import { type PinnedFileFailure, loadPinnedFiles } from "./pinned-file-read.js";
-import { resolvePinnedFilesRoot } from "./pinned-files-root.js";
+import { type PinnedFilesRoot, resolvePinnedFilesRoot } from "./pinned-files-root.js";
 import { MAX_PIN_BYTES, MAX_PINS, readPinnedFiles } from "./pinned-files.js";
 import { readTextPin } from "./session-pins.js";
 import { readStartSkills } from "./start-skills.js";
@@ -113,6 +113,13 @@ const FAILURE_WORDS: Record<PinnedFileFailure, string> = {
   "not-text": "is not UTF-8 text",
 };
 
+/** Why no file can be pinned to a session whose pinned-files root does not resolve: the add's refusal, and what the operator's surface says before one. */
+export function pinnedFilesRootRefusal(reason: Extract<PinnedFilesRoot, { ok: false }>["reason"]): string {
+  return reason === "sandboxed"
+    ? "Files cannot be pinned to a session that runs in a sandbox."
+    : "Files cannot be pinned: the session has no workspace to read them from.";
+}
+
 /**
  * Every file must be readable from the session's workspace now, and each
  * one's size is returned for the add's size check. Called once the session's
@@ -133,13 +140,7 @@ export async function checkPinnedFiles(params: {
     spawnedWorkspaceDir: params.spawnedWorkspaceDir,
   });
   if (!root.ok) {
-    return {
-      ok: false,
-      message:
-        root.reason === "sandboxed"
-          ? "Files cannot be pinned to a session that runs in a sandbox."
-          : "Files cannot be pinned: the session has no workspace to read them from.",
-    };
+    return { ok: false, message: pinnedFilesRootRefusal(root.reason) };
   }
   const reads = await loadPinnedFiles({ root: root.root, pins: params.pins });
   const failed = reads.flatMap((read) =>

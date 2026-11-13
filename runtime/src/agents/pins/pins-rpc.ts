@@ -1,9 +1,11 @@
 /**
- * The gateway's pins methods, for the operator's own surfaces (the UI will
- * show and manage pins: operator, 2026-11-10): `pins.list` (READ),
- * `pins.add` and `pins.remove` (ADMIN). Thin callers of `pins-service.ts`,
- * the one implementation; the caller is an operator connection, so a pin
- * made here is recorded as the operator's and any session may be named.
+ * The gateway's pins methods, for the operator's own surfaces (the chat
+ * settings modal's Pinned items tab shows and manages them: operator,
+ * 2026-11-10): `pins.list` (READ), `pins.add` and `pins.remove` (ADMIN). Thin
+ * callers of `pins-service.ts`, the one implementation; the caller is an
+ * operator connection, so a pin made here is recorded as the operator's and
+ * any session may be named. `pins.list` also answers with the limits and
+ * where files and texts can come from (`pins-operator-view.ts`).
  *
  * A malformed param is an `INVALID_REQUEST` frame; a session the store does
  * not hold, or a pin the service refuses, is an answer `{ ok: false, code,
@@ -12,9 +14,11 @@
 import { loadConfig } from "../../config/config.js";
 import { ErrorCodes, errorShape } from "../../gateway/protocol/index.js";
 import { invalidRequest, readRequestParams, readSessionKeyParam } from "../../gateway/server-methods/request-params.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { OPERATOR_PINNER, PIN_KINDS, type PinKind } from "../../sessions/session-pins.js";
+import { pinsOperatorView } from "./pins-operator-view.js";
 import { addPin, listPins, type PinContext, removePin } from "./pins-service.js";
 
 export const PINS_RPC_METHODS = { list: "pins.list", add: "pins.add", remove: "pins.remove" } as const;
@@ -33,7 +37,7 @@ type Handler = GatewayRequestHandlers[string];
  */
 function handler(
   method: string,
-  run: (params: Record<string, unknown>, ctx: PinContext) => Promise<{ ok: boolean }> | string,
+  run: (params: Record<string, unknown>, ctx: PinContext, entry: SessionEntry) => Promise<{ ok: boolean }> | string,
 ): Handler {
   return async ({ params: raw, respond }) => {
     const params = readRequestParams(raw, PARAMS[method] ?? new Set(), method);
@@ -60,7 +64,7 @@ function handler(
       now: Date.now(),
     };
     try {
-      const result = run(params.value, ctx);
+      const result = run(params.value, ctx, entry);
       if (typeof result === "string") {
         return invalidRequest(respond, result);
       }
@@ -78,7 +82,10 @@ function handler(
 
 export function createPinsHandlers(): GatewayRequestHandlers {
   return {
-    [PINS_RPC_METHODS.list]: handler(PINS_RPC_METHODS.list, (_params, ctx) => listPins(ctx)),
+    [PINS_RPC_METHODS.list]: handler(PINS_RPC_METHODS.list, async (_params, ctx, entry) => {
+      const listed = await listPins(ctx);
+      return listed.ok ? { ...listed, ...pinsOperatorView(ctx.cfg, ctx.sessionKey, entry) } : listed;
+    }),
     [PINS_RPC_METHODS.add]: handler(PINS_RPC_METHODS.add, ({ kind, value }, ctx) =>
       PIN_KINDS.includes(kind as PinKind) && typeof value === "string" && value
         ? addPin(ctx, { kind: kind as PinKind, value })

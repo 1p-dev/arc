@@ -15,11 +15,18 @@ import { loadSessionEntry } from "../../gateway/session-utils.js";
 
 const rootMock = vi.hoisted(() => vi.fn());
 vi.mock("../../sessions/pinned-files-root.js", () => ({ resolvePinnedFilesRoot: rootMock }));
+// The registered workspace the root is in, which the orchestration store answers (session-project-workspace.test.ts).
+const folderMock = vi.hoisted(() => vi.fn());
+vi.mock("../session-project-workspace.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../session-project-workspace.js")>()),
+  resolveWorkspaceFolder: folderMock,
+}));
 
 const { createPinsHandlers, PINS_RPC_METHODS: M } = await import("./pins-rpc.js");
 const { resolveRequiredOperatorScopeForMethod } = await import("../../gateway/method-scopes.js");
 
 const WORKER = "agent:main:subagent:worker";
+const HARNESS = "agent:main:acp:coder";
 let tempRoot = "";
 let previousStateDir: string | undefined;
 
@@ -55,6 +62,7 @@ beforeEach(async () => {
     path.join(dir, "sessions.json"),
     JSON.stringify({
       [WORKER]: { sessionId: "s-worker", updatedAt: 1, label: "writer" } satisfies Partial<SessionEntry>,
+      [HARNESS]: { sessionId: "s-harness", updatedAt: 1, label: "coder" } satisfies Partial<SessionEntry>,
     }),
   );
   clearConfigCache();
@@ -62,6 +70,8 @@ beforeEach(async () => {
   clearConfigCache();
   rootMock.mockReset();
   rootMock.mockReturnValue({ ok: true, root: workspace });
+  folderMock.mockReset();
+  folderMock.mockReturnValue({ workspaceId: "ws-writer", path: "" });
 });
 
 afterEach(() => {
@@ -120,5 +130,64 @@ describe("pins.add, pins.list and pins.remove", () => {
     const result = await call(method, params);
     expect(result.ok).toBe(false);
     expect(result.error?.message).toBeTruthy();
+  });
+});
+
+describe("what pins.list adds for the operator's surface", () => {
+  // The chat settings modal's Pinned items tab shows the total against the limit and offers the session's own files
+  // (ui/src/components/chat-settings/pinned/): the answer carries both, so the UI restates neither.
+  it("the limits an add is judged against, and the workspace folder a file's path is relative to", async () => {
+    folderMock.mockReturnValue({ workspaceId: "ws-writer", path: "teams/writer" });
+    const listed = await call(M.list, { sessionKey: WORKER });
+    expect(listed.result).toMatchObject({
+      ok: true,
+      pins: [],
+      totalBytes: 0,
+      limits: { pins: 20, bytes: 150 * 1024, warningBytes: 64 * 1024 },
+      filesRoot: { workspaceId: "ws-writer", path: "teams/writer" },
+    });
+    expect(listed.result).not.toHaveProperty("refused");
+    expect(listed.result).not.toHaveProperty("filesRefused");
+    expect(folderMock).toHaveBeenCalledWith(rootMock.mock.results[0]?.value.root);
+  });
+
+  it("a root no registered workspace holds gives no folder: a path can still be typed", async () => {
+    folderMock.mockReturnValue(null);
+    const listed = await call(M.list, { sessionKey: WORKER });
+    expect(listed.result).toMatchObject({ ok: true });
+    expect(listed.result).not.toHaveProperty("filesRoot");
+  });
+
+  it("a sandboxed session says why no file can be added, and texts still can", async () => {
+    rootMock.mockReturnValue({ ok: false, reason: "sandboxed" });
+    const listed = await call(M.list, { sessionKey: WORKER });
+    expect(listed.result?.filesRefused).toBe("Files cannot be pinned to a session that runs in a sandbox.");
+    expect(listed.result).not.toHaveProperty("refused");
+    expect(listed.result).not.toHaveProperty("filesRoot");
+    // The same words the add itself refuses with.
+    const added = await call(M.add, { sessionKey: WORKER, kind: "file", value: "arc/DIRECTIVE.md" });
+    expect(added.result).toMatchObject({ ok: false, message: listed.result?.filesRefused });
+  });
+
+  it("a coding-harness session says why neither a file nor a text can reach it", async () => {
+    const listed = await call(M.list, { sessionKey: HARNESS });
+    expect(listed.result?.refused).toMatch(/coding-harness session/);
+    expect(listed.result).not.toHaveProperty("filesRoot");
+    const added = await call(M.add, { sessionKey: HARNESS, kind: "text", value: "Keep it short." });
+    expect(added.result).toMatchObject({ ok: false, message: listed.result?.refused });
+  });
+
+  it("the agents' own list is unchanged: only the gateway's answer carries these", async () => {
+    const { listPins } = await import("./pins-service.js");
+    const { loadConfig } = await import("../../config/config.js");
+    const own = await listPins({
+      cfg: loadConfig(),
+      sessionKey: WORKER,
+      self: true,
+      pinnedBy: { sessionKey: WORKER },
+      ownerRuns: false,
+      now: Date.now(),
+    });
+    expect(Object.keys(own).toSorted()).toEqual(["ok", "pins", "totalBytes"]);
   });
 });

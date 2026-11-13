@@ -76,16 +76,42 @@ export function resolveSessionProjectWorkspace(sessionKey: string | undefined): 
  * reason as above: this only ever decorates a result that has already happened.
  */
 export function resolveWorkspaceByPath(dir: string | undefined): WorkspaceIdentity | null {
+  const found = registeredAncestor(dir);
+  return found
+    ? { workspaceId: found.row.id, workspaceName: found.row.name || found.row.id, agentId: found.row.agentId || null }
+    : null;
+}
+
+/**
+ * The workspace a directory belongs to and where the directory is inside it,
+ * as a `/`-separated path ("" for the workspace's own root), or `null` when
+ * nothing knows. For a surface that lists the files a path relative to that
+ * directory can name, through the workspace's own file methods.
+ */
+export function resolveWorkspaceFolder(dir: string | undefined): { workspaceId: string; path: string } | null {
+  const found = registeredAncestor(dir);
+  if (!found) {
+    return null;
+  }
+  const inside = nodePath.relative(found.at, found.dir);
+  return { workspaceId: found.row.id, path: inside.split(nodePath.sep).filter(Boolean).join("/") };
+}
+
+/** The nearest directory at or above `dir` that is a registered workspace, walking up to the filesystem root. */
+function registeredAncestor(
+  dir: string | undefined,
+): { row: { id: string; name?: string; agentId?: string | null }; at: string; dir: string } | null {
   if (!dir) {
     return null;
   }
   try {
     const statement = getOrchestrationDb().prepare("SELECT id, name, agentId FROM workspaces WHERE localPath = ?");
-    let current = nodePath.resolve(dir);
+    const start = nodePath.resolve(dir);
+    let current = start;
     for (;;) {
       const row = statement.get(current) as { id?: string; name?: string; agentId?: string | null } | undefined;
       if (row?.id) {
-        return { workspaceId: row.id, workspaceName: row.name || row.id, agentId: row.agentId || null };
+        return { row: { ...row, id: row.id }, at: current, dir: start };
       }
       const parent = nodePath.dirname(current);
       if (parent === current) {
