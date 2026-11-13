@@ -141,14 +141,18 @@ describe("arc skill routes", () => {
     expect(common).toContain("Work questions still go to your own manager.");
   });
 
-  it("has the main chat start the ombudsman at setup beside the planner, holding operator_notify", () => {
+  it("has the main chat start the ombudsman at setup beside the planner, holding operator_notify, with the operator's word on using it in its directive", () => {
     const setup = read("skill-data/arc-setup");
     // The label setup gives it is the one arc-common tells every session to send to.
     expect(setup).toContain("with the label `<arc name>-ombudsman`");
     expect(setup).toContain("a specialist in the top division beside the planner");
     expect(setup).toContain("Start it before the first manager");
     expect(setup).toContain("`arc-ombudsman` beside `arc-worker` and `arc-common` in its skills, and `operator_notify` beside the usual tools");
-    expect(setup).toContain("- [ ] The ombudsman added beside it, with `operator_notify` among its tools, and its label in `ARC.md`");
+    // A report about the main chat cannot go through the main chat, so the ombudsman's notify is its own question.
+    // Every ordinary agent keeps operator_notify on its floor (tools/policy/visibility.ts), so the answer goes in the directive.
+    expect(setup).toContain("Ask separately whether the ombudsman may use `operator_notify`, even when nothing else may go outside, since a report about this chat cannot go through it");
+    expect(setup).toContain("anything the operator has said they want to hear from it, and whether it may use `operator_notify`");
+    expect(setup).toContain("- [ ] The ombudsman added beside it, with `operator_notify` among its tools, its directive saying whether it may use it, and its label in `ARC.md`");
   });
 
   it("has a manager answer what the ombudsman sends and never ask who reported", () => {
@@ -194,7 +198,8 @@ describe("arc skill routes", () => {
     expect(setup).toContain("which agents exist and which must be designed first, with their profiles, skills, access and keys");
     expect(setup).toContain("where finished work goes, with any limits on budget, deadlines or approvals");
     expect(setup).toContain("Then judge, from the answers and not from a count: an arc has no size threshold.");
-    expect(setup).toContain("say plainly that Arc is for heavy planning across several divisions, and offer a regular chat, a helper (`delegate`) or a job (`work-router`) instead");
+    expect(setup).toContain("say plainly that Arc is for heavy planning across several divisions, and offer a regular chat, a helper (`delegate`) or a job (`work-router`) instead, naming all three");
+    expect(read("skill-data/arc-overview")).toContain("one piece of work, however large, is a chat, a helper (`delegate`) or a job (`work-router`)");
     expect(setup).toContain("Change it as they ask, and build only once they confirm it.");
     expect(setup).toContain("last of all, after the planner and the ombudsman");
   });
@@ -232,6 +237,9 @@ describe("arc skill routes", () => {
     expect(clone).toContain("**Never the work:** no task, request, decision, journal entry, research, memory or work in progress.");
     expect(clone).toContain("start each position with the agent that holds it in the original");
     expect(clone).toContain("**No link back:** nothing you copied names the original's labels, folders or files.");
+    // Test arc of 2026-11-13: main founded the clone itself, so two sessions wrote in its folder.
+    expect(clone).toContain("The new division's memory space is the main chat's to make, since only it holds `memory_system_create`");
+    expect(clone).toContain("you mint its id and write its line in `ARC.md`, its folder, its arc-repo area and its own `goal.md`, with the memory space your directive names");
     expect(read("skill-data/arc-manager")).toContain("`arc-clone-division`");
   });
 
@@ -244,7 +252,7 @@ describe("arc skill routes", () => {
     expect(setup).toContain("setup is not finished without it");
     expect(setup).toContain("the memory spaces it saves to and searches, each with the reason to check it; and the tone of the project");
     expect(read("skill-data/arc-new-team")).toContain("A division gets a memory space of its own when it is made");
-    expect(read("skill-data/arc-new-team")).toContain("the memory spaces it saves to and searches, each by slug and Fold source with the reason to check it");
+    expect(read("skill-data/arc-new-team")).toContain("under a `## Memory` heading as in a brief, the memory spaces it saves to and searches, each by slug and Fold source with the reason to check it");
     expect(read("skill-data/arc-hand-down")).toContain("## Memory       each space to save to or search, by slug and Fold source, and the reason to check it");
     const common = read("skill-data/arc-common");
     expect(common).toContain("What you learn about your role goes in your own memory, which goes with you to every arc.");
@@ -256,5 +264,39 @@ describe("arc skill routes", () => {
     expect(read("skill-data/arc-setup")).toContain("Each distinct role gets an agent of its own");
     expect(read("skill-data/arc-new-team")).toContain("Each distinct role has an agent of its own, and an agent is reused only for the same role");
     expect(read("skill-data/arc-hand-down")).toContain("Each distinct role has an agent of its own");
+  });
+
+  // Test arc of 2026-11-13 on the dev host (ombudsman, interview, divisions,
+  // cloning, memory spaces): every check passed, with slips. The layout came in
+  // the same message as the questions, the ombudsman acknowledged after it had
+  // routed, a repeat from a second division had no rule, the stop woke sessions
+  // that were done, and work-router sent a long project to Arc without the
+  // pre-release warning.
+  it("routes a long project to Arc only when the operator says build me an arc", () => {
+    const work = read("skills/work-router");
+    expect(work).toContain("only for an operator who says 'build me an arc'");
+    expect(work).toContain("The operator says \"build me an arc\" -> **ARC**. Load `arc-router`. Arc is pre-release: only those words lead here.");
+    expect(work).toContain("Any other long project, however big, gets a job or helpers (JOB, ORCHESTRATE), and you do not mention Arc");
+  });
+
+  it("sends the interview's questions on their own, with the layout in a later message", () => {
+    const setup = read("skill-data/arc-setup");
+    expect(setup).toContain("Send the questions on their own and wait for the answers: the layout goes in the next message, never with the questions, even when the first message already describes the work.");
+    expect(setup).toContain("- [ ] The interview's questions sent on their own");
+  });
+
+  it("has the ombudsman acknowledge first, send a repeat by division, and keep a report about the main chat out of it without operator_notify", () => {
+    const ombudsman = read("skill-data/arc-ombudsman");
+    expect(ombudsman).toContain("Your first call on a report is the acknowledgment, a line to the reporter with `teammate_send` giving it a new id, in a call of its own, before you read the register or write a file");
+    expect(ombudsman).toContain("A repeat from another division goes to that division's manager with what the first one chose, once it has chosen; a repeat from the same division of a closed matter reopens it and goes a level higher");
+    expect(ombudsman).toContain("When your role directive says you may not use `operator_notify`, a serious matter is raised to the main chat for the operator, and one about the main chat never goes there: write it in your own chat");
+    expect(ombudsman).toContain("Status: open, routed, raised, for the operator or closed.");
+    expect(ombudsman).toContain("A fault in what a manager wrote, such as two briefs that disagree, is a work question; a fault in how a manager works, such as ignoring reports, is yours.");
+  });
+
+  it("sends a stop to a session running or with a session running under it, and none to one that is done with nothing running under it", () => {
+    const stopping = read("skill-data/arc-stopping");
+    expect(stopping).toContain("- [ ] The stop sent only to the sessions directly below you still on a task, read from `oc_subagents({ action: \"list\", below: 8 })`: a session whose row says `running`, or that has a `running` row anywhere under it.");
+    expect(stopping).toContain("One in any other state, `done` or `idle` included, with nothing running under it, gets nothing, since a message only wakes it; with nothing below you running at all, say so to whoever asked and stop there.");
   });
 });
