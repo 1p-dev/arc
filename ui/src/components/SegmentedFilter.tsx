@@ -19,6 +19,7 @@ export function SegmentedFilter<Value extends string>({
   options,
   label,
   describedBy,
+  disabled,
 }: {
   value: Value;
   onChange: (value: Value) => void;
@@ -26,11 +27,14 @@ export function SegmentedFilter<Value extends string>({
   label: string;
   /** The id of a line on screen that says what the choice does. */
   describedBy?: string;
+  /** The choice is shown and cannot be changed (a read-only chat). */
+  disabled?: boolean;
 }) {
   return (
     <ToggleGroup
       type="single"
       value={value}
+      disabled={disabled}
       onValueChange={(next) => {
         if (next) onChange(next as Value);
       }}

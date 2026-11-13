@@ -1,3 +1,4 @@
+import { COMPACTION_TAB } from "./compaction/compaction-tab";
 import type { ChatSettingsTab } from "./contract";
 
 /**
@@ -5,7 +6,7 @@ import type { ChatSettingsTab } from "./contract";
  * tab is added by one entry here: its id, its label, its component (a lazy one
  * keeps its code out of the chat page) and `appliesTo` (see `contract.ts`). The
  * frame (`ChatSettingsDialog`) reads this list and nothing else about its tabs.
- * While the list is empty nothing offers the modal: no gear, no menu item and
- * no link.
+ *
+ * A "Pinned items" tab is the next entry (another session builds it).
  */
-export const CHAT_SETTINGS_TABS: readonly ChatSettingsTab[] = [];
+export const CHAT_SETTINGS_TABS: readonly ChatSettingsTab[] = [COMPACTION_TAB];

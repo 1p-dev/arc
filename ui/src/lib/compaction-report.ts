@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { formatExactTokens } from "./exact-tokens";
 
 /**
  * Loading a compaction's durable history report and holding the expanded
@@ -146,8 +147,4 @@ export function useCompactionReport(keys: CompactionReportKeys, load: Compaction
   return { loading, data, error, fetchSummary, turnLabel };
 }
 
-const exactTokenFormatter = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
-
-export function formatExactTokens(value: number): string {
-  return exactTokenFormatter.format(value);
-}
+export { formatExactTokens };
