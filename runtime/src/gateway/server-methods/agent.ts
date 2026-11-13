@@ -142,6 +142,11 @@ function resolveAllowRemoteAuthorFromClient(client: GatewayRequestHandlerOptions
   return client?.internal?.allowRemoteAuthorAttribution === true;
 }
 
+/** Only the runtime states where a message came from: its backend connection, its queue, its plugin runtime. */
+function resolveAllowMessageOriginFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
+  return client?.internal?.allowMessageOrigin === true || client?.internal?.allowRemoteAuthorAttribution === true;
+}
+
 /**
  * Name a chat's generation in its catalogue row as a turn starts, when the row
  * does not name one yet.
@@ -613,6 +618,18 @@ export const agentHandlers: GatewayRequestHandlers = {
         false,
         undefined,
         errorShape(ErrorCodes.INVALID_REQUEST, "hosted-chat owner attribution is not authorized for this caller."),
+      );
+      return;
+    }
+    // AND WHERE THE MESSAGE CAME FROM (`sessions/message-origin.ts`): the
+    // runtime stamps it, on its own connection, its queue and its plugin
+    // runtime. A connection stating one would be choosing what its own
+    // message may reach, so it is refused.
+    if (request.inputProvenance?.origin !== undefined && !resolveAllowMessageOriginFromClient(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "message origin is stamped by the runtime, not by this caller."),
       );
       return;
     }

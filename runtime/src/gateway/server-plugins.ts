@@ -244,6 +244,7 @@ function createSyntheticOperatorClient(params?: {
   allowInternalSystemEntry?: boolean;
   allowEphemeralSessionDelete?: boolean;
   allowRemoteAuthorAttribution?: boolean;
+  allowMessageOrigin?: boolean;
   engramAdmission?: object;
   trustedRunAuthority?: "owner";
   ownerTurnAuthority?: true;
@@ -267,6 +268,7 @@ function createSyntheticOperatorClient(params?: {
       allowInternalSystemEntry: params?.allowInternalSystemEntry === true,
       allowEphemeralSessionDelete: params?.allowEphemeralSessionDelete === true,
       allowRemoteAuthorAttribution: params?.allowRemoteAuthorAttribution === true,
+      allowMessageOrigin: params?.allowMessageOrigin === true,
       ...(params?.trustedRunAuthority ? { trustedRunAuthority: params.trustedRunAuthority } : {}),
       ...(params?.ownerTurnAuthority ? { ownerTurnAuthority: params.ownerTurnAuthority } : {}),
       ...(params?.engramAdmission ? { engramAdmission: params.engramAdmission } : {}),
@@ -325,6 +327,7 @@ async function dispatchGatewayMethod<T>(
     allowInternalSystemEntry?: boolean;
     allowEphemeralSessionDelete?: boolean;
     allowRemoteAuthorAttribution?: boolean;
+    allowMessageOrigin?: boolean;
     engramAdmission?: object;
     trustedRunAuthority?: "owner";
     ownerTurnAuthority?: true;
@@ -348,6 +351,7 @@ async function dispatchGatewayMethod<T>(
         allowInternalSystemEntry: options?.allowInternalSystemEntry === true,
         allowEphemeralSessionDelete: options?.allowEphemeralSessionDelete === true,
         allowRemoteAuthorAttribution: options?.allowRemoteAuthorAttribution === true,
+        allowMessageOrigin: options?.allowMessageOrigin === true,
         engramAdmission: options?.engramAdmission,
         trustedRunAuthority: options?.trustedRunAuthority,
         ownerTurnAuthority: options?.ownerTurnAuthority,
@@ -358,6 +362,7 @@ async function dispatchGatewayMethod<T>(
     options?.allowInternalSystemEntry === true ||
     options?.allowEphemeralSessionDelete === true ||
     options?.allowRemoteAuthorAttribution === true ||
+    options?.allowMessageOrigin === true ||
     options?.engramAdmission !== undefined ||
     options?.trustedRunAuthority !== undefined ||
     options?.ownerTurnAuthority !== undefined;
@@ -370,6 +375,7 @@ async function dispatchGatewayMethod<T>(
             ...(options?.allowInternalSystemEntry ? { allowInternalSystemEntry: true } : {}),
             ...(options?.allowEphemeralSessionDelete ? { allowEphemeralSessionDelete: true } : {}),
             ...(options?.allowRemoteAuthorAttribution ? { allowRemoteAuthorAttribution: true } : {}),
+            ...(options?.allowMessageOrigin ? { allowMessageOrigin: true } : {}),
             ...(options?.engramAdmission ? { engramAdmission: options.engramAdmission } : {}),
             ...(options?.trustedRunAuthority ? { trustedRunAuthority: options.trustedRunAuthority } : {}),
             ...(options?.ownerTurnAuthority ? { ownerTurnAuthority: options.ownerTurnAuthority } : {}),
@@ -797,6 +803,10 @@ function createGatewaySubagentRuntime(options?: {
           // only a row the ingress wrote has an authenticated peer behind the
           // name. Ambient request scope grants nothing here.
           allowRemoteAuthorAttribution: durableSessionInput,
+          // The origin a message carries comes from the runtime: a durable
+          // row's from the turn that queued it, and this in-process run's
+          // from the code that asked for it (`sessions/message-origin.ts`).
+          allowMessageOrigin: true,
           forceSyntheticClient: options?.sessionInputRow !== undefined,
         },
       );

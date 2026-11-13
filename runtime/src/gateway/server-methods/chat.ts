@@ -1231,6 +1231,16 @@ export const chatHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // Where a message came from is the runtime's to stamp
+    // (`sessions/message-origin.ts`), never a caller's, the bridge's included.
+    if (p.systemInputProvenance?.origin !== undefined) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "message origin is stamped by the runtime, not by this caller."),
+      );
+      return;
+    }
     // A CODING HARNESS, calling through `/mcp` with its API key. Its words are
     // never the operator's, so it never takes the direct run below: it goes
     // through the attributed-peer door onto the durable queue, named as itself

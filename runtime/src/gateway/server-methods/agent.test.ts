@@ -381,6 +381,49 @@ describe("gateway agent handler", () => {
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
   });
 
+  it("refuses a message origin from a connection and takes one from the runtime's own", async () => {
+    const inputProvenance = {
+      kind: "inter_session" as const,
+      sourceSessionKey: "agent:main:main",
+      sourceTool: "teammate",
+      origin: "operator" as const,
+    };
+
+    mocks.agentCommand.mockClear();
+    const refused = await invokeAgent({
+      message: "hello",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "origin-from-a-connection",
+      inputProvenance,
+    });
+    expect(refused).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "message origin is stamped by the runtime, not by this caller." }),
+    );
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+
+    for (const internal of [{ allowMessageOrigin: true }, { allowRemoteAuthorAttribution: true }]) {
+      mockMainSessionEntry({});
+      mocks.agentCommand.mockClear();
+      mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }] });
+      await invokeAgent(
+        {
+          message: "hello",
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          idempotencyKey: `origin-from-the-runtime-${Object.keys(internal)[0]}`,
+          inputProvenance,
+        },
+        {
+          client: { connect: { scopes: ["operator.write"] }, internal } as AgentHandlerArgs["client"],
+        },
+      );
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    }
+  });
+
   it("rejects an invalid explicit agent id before dispatch", async () => {
     mocks.agentCommand.mockClear();
     const respond = await invokeAgent({
