@@ -199,6 +199,49 @@ describe("1p.db Fold-source store", () => {
     ).toBeNull();
   });
 
+  it("gives a discovered row back as discovery left it when the source made from it is deleted", () => {
+    const discoveredConfig = {
+      slug: "own-fold",
+      projectId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      url: "https://fold.example.test",
+      tokenVar: "FOLD_TOKEN",
+    };
+    upsertFoldSource({ id: "fold:own-fold", name: "Own Fold", description: "From Fold", config: discoveredConfig });
+    const identity = { endpointUrl: "https://fold.example.test", foldProjectId: discoveredConfig.projectId };
+
+    const promoted = createOrPromoteManualFoldSource({
+      ...identity,
+      name: "Roll own Fold",
+      config: {
+        slug: "custom-slug",
+        credentialRef: { source: "vault", provider: "player-one", id: "captured" },
+        // A caller cannot choose what a delete restores.
+        discovered: { name: "Forged", config: {} },
+      },
+    });
+    expect(promoted).toMatchObject({ id: "fold:own-fold", name: "Roll own Fold", isManual: true });
+    // Neither an edit nor a second create on the same identity replaces what was saved.
+    updateManualFoldSource(promoted.id, { ...identity, name: "Renamed", config: { slug: "renamed" } });
+    createOrPromoteManualFoldSource({ ...identity, name: "Created again" });
+
+    expect(deleteManualFoldSource(promoted.id)).toBe(true);
+    expect(getFoldSource(promoted.id)).toMatchObject({
+      name: "Own Fold",
+      description: "From Fold",
+      isManual: false,
+      config: discoveredConfig,
+    });
+
+    // A source nobody discovered keeps its own name: there is nothing to restore.
+    const opaque = createManualFoldSource({
+      name: "Added by hand",
+      endpointUrl: "https://other-fold.example.test",
+      foldProjectId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    });
+    expect(deleteManualFoldSource(opaque.id)).toBe(true);
+    expect(getFoldSource(opaque.id)).toMatchObject({ name: "Added by hand", isManual: false });
+  });
+
   it("manages direct project edges atomically and keeps effective resolution behind one seam", () => {
     const project = createProject({ name: "Search context" });
     for (const [id, foldProjectId] of [

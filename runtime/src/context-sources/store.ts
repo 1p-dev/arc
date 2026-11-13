@@ -461,6 +461,37 @@ function requireConnectableSource(db: DatabaseSync, sourceId: string): FoldSourc
   throw new Error("fold_source_not_manual");
 }
 
+/**
+ * Where a discovered row that somebody made their own keeps what discovery
+ * wrote: its name, description and config. Deleting the source gives the row
+ * back as discovery left it, rather than leaving the custom name and settings
+ * on a project nobody added.
+ */
+const DISCOVERED_KEY = "discovered";
+
+type DiscoveredRow = { name: string; description: string | null; config: Record<string, unknown> };
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function withoutDiscovered(config: Record<string, unknown> | undefined): Record<string, unknown> {
+  const { [DISCOVERED_KEY]: _discovered, ...rest } = config ?? {};
+  return rest;
+}
+
+function readDiscoveredRow(config: Record<string, unknown>): DiscoveredRow | null {
+  const value = config[DISCOVERED_KEY];
+  if (!isPlainRecord(value) || typeof value.name !== "string" || !value.name.trim() || !isPlainRecord(value.config)) {
+    return null;
+  }
+  return {
+    name: value.name,
+    description: typeof value.description === "string" ? value.description : null,
+    config: value.config,
+  };
+}
+
 function manualConfig(
   current: Record<string, unknown>,
   input: ManualFoldSourceInput,
@@ -469,7 +500,7 @@ function manualConfig(
 ): Record<string, unknown> {
   return {
     ...current,
-    ...input.config,
+    ...withoutDiscovered(input.config),
     url: endpointUrl,
     projectId: foldProjectId,
   };
@@ -541,6 +572,16 @@ export function createOrPromoteManualFoldSource(
     if (matching) {
       sourceId = matching.id;
       const current = rowToFoldSource(matching).config as Record<string, unknown>;
+      const config = manualConfig(current, input, endpointUrl, foldProjectId);
+      if (matching.is_manual !== 1) {
+        // Promotion: keep the row as discovery wrote it, for a delete to restore.
+        const discovered: DiscoveredRow = {
+          name: matching.name,
+          description: matching.description,
+          config: withoutDiscovered(current),
+        };
+        config[DISCOVERED_KEY] = discovered;
+      }
       db.prepare(
         `UPDATE fold_sources
             SET name = ?, description = ?, config_json = ?, endpoint_url = ?,
@@ -549,7 +590,7 @@ export function createOrPromoteManualFoldSource(
       ).run(
         name,
         input.description ?? null,
-        serializeConfig(manualConfig(current, input, endpointUrl, foldProjectId)),
+        serializeConfig(config),
         endpointUrl,
         foldProjectId,
         new Date().toISOString(),
@@ -653,7 +694,9 @@ export function countFoldSourceProjectLinks(sourceId: string): number {
 /**
  * Remove a source from the manual registry without destroying its catalogue
  * row. This preserves any resource-derived binding which may use the same Fold
- * identity. Direct project links must be removed explicitly first.
+ * identity. Direct project links must be removed explicitly first. A row that
+ * was discovered before somebody made it their own gets back the name,
+ * description and config discovery gave it.
  */
 export function demoteManualFoldSource(sourceIdValue: string): boolean {
   const sourceId = sourceIdValue.trim();
@@ -663,9 +706,7 @@ export function demoteManualFoldSource(sourceIdValue: string): boolean {
   const db = getPlayerOneDb();
   db.exec("BEGIN IMMEDIATE");
   try {
-    const row = db.prepare("SELECT is_manual FROM fold_sources WHERE id = ?").get(sourceId) as
-      | { is_manual: number }
-      | undefined;
+    const row = db.prepare(selectFoldSourceSql("WHERE id = ?")).get(sourceId) as FoldSourceRow | undefined;
     if (!row || row.is_manual !== 1) {
       db.exec("COMMIT");
       return false;
@@ -673,10 +714,25 @@ export function demoteManualFoldSource(sourceIdValue: string): boolean {
     if (db.prepare("SELECT 1 FROM project_fold_sources WHERE source_id = ? LIMIT 1").get(sourceId)) {
       throw new Error("fold_source_in_use");
     }
-    db.prepare("UPDATE fold_sources SET is_manual = 0, updated_at = ? WHERE id = ?").run(
-      new Date().toISOString(),
-      sourceId,
-    );
+    const discovered = readDiscoveredRow(rowToFoldSource(row).config);
+    if (discovered) {
+      db.prepare(
+        `UPDATE fold_sources
+            SET is_manual = 0, name = ?, description = ?, config_json = ?, updated_at = ?
+          WHERE id = ?`,
+      ).run(
+        discovered.name,
+        discovered.description,
+        serializeConfig(discovered.config),
+        new Date().toISOString(),
+        sourceId,
+      );
+    } else {
+      db.prepare("UPDATE fold_sources SET is_manual = 0, updated_at = ? WHERE id = ?").run(
+        new Date().toISOString(),
+        sourceId,
+      );
+    }
     db.exec("COMMIT");
     return true;
   } catch (error) {
