@@ -305,6 +305,7 @@ import {
   registerRunModelSwitch,
   wrapStreamFnModelSwitchSeam,
 } from "./model-switch-seam.js";
+import { nextTurnToolNames } from "./next-turn-tool-order.js";
 import { createPromptDryRunCapture } from "./prompt-dry-run.js";
 import {
   createEmbeddedRunQueueHandle,
@@ -2729,6 +2730,22 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         allowedToolNames,
         loadableToolNames,
         toolPlan: turnToolPlan,
+        // Where the next turn renders a tool loaded now, so the attach puts it
+        // there and the next turn, and a compaction, read the cache. A model
+        // with a declared universe appends nothing, and keeps its own order.
+        ...(isRunToolPlanActive(turnToolPlan)
+          ? {}
+          : {
+              nextTurnToolOrder: (attached: readonly string[]) =>
+                nextTurnToolNames({
+                  inputs: toolVisibilityInputs,
+                  options: turnToolUniverseOptions,
+                  attached,
+                  toolsPhaseResult,
+                  runToolNames: allToolNames,
+                  bundleToolNames: bundleTools.map((tool) => tool.name),
+                }),
+            }),
         runId: params.runId,
         sessionKey: params.sessionKey,
       });
