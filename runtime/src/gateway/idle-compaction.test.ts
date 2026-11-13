@@ -5,13 +5,15 @@ import { LONGEST_PROMPT_CACHE_LIFETIME_MS } from "../agents/pi-embedded-runner/p
 import type { RunEmbeddedPiAgentParams } from "../agents/pi-embedded-runner/run/params.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { idleSessionSnapshot } from "./idle-compaction-session.js";
 import {
-  createIdleCompactionTimer,
-  type IdleCompactionTimerDeps,
+  configChangeConcernsIdle,
   installIdleCompactionTimer,
   readIdleCompactionChecks,
-} from "./idle-compaction.js";
+  rearmIdleCompactionCheck,
+  rearmIdleCompactionChecks,
+} from "./idle-compaction-running.js";
+import { idleSessionSnapshot } from "./idle-compaction-session.js";
+import { createIdleCompactionTimer, type IdleCompactionTimerDeps } from "./idle-compaction.js";
 
 /**
  * The idle timer's shell, with a fake clock and the real read of a session's
@@ -64,7 +66,7 @@ function row(
     updatedAt: startedAt,
     modelProvider: "anthropic",
     model: "claude-test",
-    // A base of 20,000: the threshold at 40% is 92,000.
+    // A base of 20,000: the threshold at the default 60% is 128,000.
     measuredBasePrompt: { tokens: 20_000, provider: "anthropic", model: "claude-test" },
     lastTurn: {
       sessionId: "s-1",
@@ -94,6 +96,8 @@ function row(
 type Scheduled = { run: () => void; at: number; cancelled: boolean; ran: boolean };
 
 function harness(initialRows: Record<string, SessionEntry>, startAt = START) {
+  // The live configuration, which a test may change as a reload would.
+  const config = { current: CONFIG };
   const rows = new Map(Object.entries(initialRows));
   const clock = { now: startAt };
   const scheduled: Scheduled[] = [];
@@ -119,7 +123,7 @@ function harness(initialRows: Record<string, SessionEntry>, startAt = START) {
     },
     readSession: ({ sessionKey }) =>
       idleSessionSnapshot({
-        cfg: CONFIG,
+        cfg: config.current,
         sessionKey,
         entry: rows.get(sessionKey),
         agentId: "main",
@@ -141,7 +145,7 @@ function harness(initialRows: Record<string, SessionEntry>, startAt = START) {
     await timer.settled();
   };
   const live = () => scheduled.filter((item) => !item.cancelled && !item.ran);
-  return { timer, rows, clock, compact, compactedSince, listRecentSessions, advanceTo, live };
+  return { timer, rows, clock, config, compact, compactedSince, listRecentSessions, advanceTo, live };
 }
 
 let uninstall: (() => void) | undefined;
@@ -163,7 +167,7 @@ describe("arming the idle check", () => {
 
   it("arms nothing for a chat under its threshold with the base counted, or one turned off", () => {
     const { timer } = harness({
-      under: row({ promptTokens: 91_999 }), // secret-scan-ok -- token count
+      under: row({ promptTokens: 127_999 }), // secret-scan-ok -- token count
       off: row({ compaction: { idle: { enabled: false } } }),
     });
     expect(timer.arm({ sessionKey: "under" })).toEqual({ arm: false, reason: "under_threshold" });
@@ -346,6 +350,112 @@ describe("after a gateway restart", () => {
     await advanceTo(restartedAt + 20_000);
     expect(compact).toHaveBeenCalledTimes(6);
     expect(compact.mock.calls.map((call) => call[0].sessionKey)).not.toContain(keys[3]);
+  });
+});
+
+/** The test configuration with the default's idle setting changed, as a reload would bring it. */
+function withIdleDefault(idle: Record<string, unknown>): PlayerOneConfig {
+  const defaults = CONFIG.agents?.defaults;
+  return {
+    ...CONFIG,
+    agents: { ...CONFIG.agents, defaults: { ...defaults, compaction: { ...defaults?.compaction, idle } } },
+  } as PlayerOneConfig;
+}
+
+describe("when a session's settings or the configuration's default change", () => {
+  it("switching idle on arms a chat that is already idle and over its threshold, without waiting for a turn", () => {
+    const { timer, rows, live } = harness({ [CHAT]: row({ compaction: { idle: { enabled: false } } }) });
+    uninstall = installIdleCompactionTimer(timer);
+    timer.observer.turnEnded({ sessionKey: CHAT });
+    expect(readIdleCompactionChecks([CHAT])).toEqual({});
+    // The operator turns it on in the modal, or the agent with its tool: sessions.patch { compaction }.
+    rows.set(CHAT, row({ compaction: { idle: { enabled: true } } }));
+    rearmIdleCompactionCheck(CHAT);
+    expect(readIdleCompactionChecks([CHAT]).nextCheck).toEqual({
+      at: STARTED_AT + 54 * MINUTE_MS,
+      lastRequestStartedAt: STARTED_AT,
+    });
+    expect(live()).toHaveLength(1);
+  });
+
+  it("switching idle off cancels an armed check at once", async () => {
+    const { timer, rows, live, compact, advanceTo } = harness({ [CHAT]: row() });
+    uninstall = installIdleCompactionTimer(timer);
+    timer.observer.turnEnded({ sessionKey: CHAT });
+    expect(live()).toHaveLength(1);
+    rows.set(CHAT, row({ compaction: { idle: { enabled: false } } }));
+    rearmIdleCompactionCheck(CHAT);
+    expect(readIdleCompactionChecks([CHAT])).toEqual({});
+    expect(live()).toHaveLength(0);
+    await advanceTo(STARTED_AT + 54 * MINUTE_MS);
+    expect(compact).not.toHaveBeenCalled();
+  });
+
+  it("a new percent keeps the check's time, cancels it once the chat is under it, and arms it once it is over", () => {
+    const { timer, rows } = harness({ [CHAT]: row({ promptTokens: 100_000 }) }); // secret-scan-ok -- token count
+    uninstall = installIdleCompactionTimer(timer);
+    // 100,000 is under the default's 128,000.
+    timer.observer.turnEnded({ sessionKey: CHAT });
+    expect(readIdleCompactionChecks([CHAT])).toEqual({});
+    // At 30% the threshold is 74,000.
+    rows.set(CHAT, row({ promptTokens: 100_000, compaction: { idle: { percent: 30 } } })); // secret-scan-ok -- token count
+    rearmIdleCompactionCheck(CHAT);
+    const armed = readIdleCompactionChecks([CHAT]).nextCheck;
+    expect(armed?.at).toBe(STARTED_AT + 54 * MINUTE_MS);
+    // At 50% (110,000) it is under again.
+    rows.set(CHAT, row({ promptTokens: 100_000, compaction: { idle: { percent: 50 } } })); // secret-scan-ok -- token count
+    rearmIdleCompactionCheck(CHAT);
+    expect(readIdleCompactionChecks([CHAT])).toEqual({});
+  });
+
+  it("a change to the configuration's default re-plans the chats that follow it, and leaves one with its own setting", async () => {
+    const own = "agent:main:chat:own";
+    const { timer, config, listRecentSessions } = harness({
+      [CHAT]: row(),
+      [own]: row({ compaction: { idle: { enabled: true } } }),
+    });
+    uninstall = installIdleCompactionTimer(timer);
+    timer.observer.turnEnded({ sessionKey: CHAT });
+    timer.observer.turnEnded({ sessionKey: own });
+    config.current = withIdleDefault({ enabled: false });
+    await rearmIdleCompactionChecks();
+    expect(listRecentSessions).toHaveBeenCalled();
+    expect(readIdleCompactionChecks([CHAT])).toEqual({});
+    expect(readIdleCompactionChecks([own]).nextCheck).toBeDefined();
+    // Turned back on by the default, at a percent the conversation is past.
+    config.current = withIdleDefault({ enabled: true, percent: 20 });
+    await rearmIdleCompactionChecks();
+    expect(readIdleCompactionChecks([CHAT]).nextCheck?.at).toBe(STARTED_AT + 54 * MINUTE_MS);
+  });
+
+  it("keeps the exceptions off when the default is turned on: a contact's DM, an app on the API, a hook", async () => {
+    const { timer, config } = harness({
+      "agent:main:telegram:direct:77": row({ turn: { senderIsOwner: false } }),
+      "agent:main:openai:5f7c": row({
+        turn: { inputProvenance: { kind: "external_user", sourceChannel: "openai-http" } },
+      }),
+      "agent:main:hook:2c9e": row({ turn: { trigger: "cron" } }),
+    });
+    uninstall = installIdleCompactionTimer(timer);
+    config.current = withIdleDefault({ percent: 20 });
+    await rearmIdleCompactionChecks();
+    for (const key of ["agent:main:telegram:direct:77", "agent:main:openai:5f7c", "agent:main:hook:2c9e"]) {
+      expect(readIdleCompactionChecks([key])).toEqual({});
+    }
+  });
+
+  it("re-plans only on a change to the compaction default, not on every reload", () => {
+    expect(configChangeConcernsIdle(["agents.defaults.compaction.idle.percent"])).toBe(true);
+    expect(configChangeConcernsIdle(["agents.defaults.compaction"])).toBe(true);
+    expect(configChangeConcernsIdle(["agents.defaults.compactionNotes", "agents.defaults.model", "bindings"])).toBe(
+      false,
+    );
+  });
+
+  it("does nothing before the gateway has started its timer", async () => {
+    rearmIdleCompactionCheck(CHAT);
+    await expect(rearmIdleCompactionChecks()).resolves.toBeUndefined();
+    expect(readIdleCompactionChecks([CHAT])).toEqual({});
   });
 });
 

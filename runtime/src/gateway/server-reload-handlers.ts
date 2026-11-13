@@ -21,6 +21,7 @@ import type { ChannelHealthMonitor } from "./channel-health-monitor.js";
 import type { ChannelKind } from "./config-reload-plan.js";
 import type { GatewayReloadPlan } from "./config-reload.js";
 import { resolveHooksConfig } from "./hooks.js";
+import { configChangeConcernsIdle, rearmIdleCompactionChecks } from "./idle-compaction-running.js";
 import { reloadBrowserControl, startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { buildGatewayCronService, type GatewayCronState } from "./server-cron.js";
 import type { HookClientIpConfig } from "./server-http.js";
@@ -240,6 +241,12 @@ export function createGatewayReloadHandlers(params: {
       void reconcileMainChatLinks({ cfg: nextConfig, log: (message) => params.logReload.info(message) }).catch(
         (err: unknown) => params.logReload.warn(`main chat links not reconciled: ${String(err)}`),
       );
+    }
+
+    // A change to the compaction default re-plans every recent idle check at
+    // once, for the sessions that follow it. Detached: it never rejects.
+    if (configChangeConcernsIdle(plan.changedPaths)) {
+      void rearmIdleCompactionChecks();
     }
 
     if (plan.hotReasons.length > 0) {

@@ -70,6 +70,7 @@ import {
 } from "../chat-trash-permanent-delete.js";
 import { captureChatTrashProof, verifyCapturedChatTrashGenerationsAbsent } from "../chat-trash-proof.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
+import { rearmIdleCompactionCheck } from "../idle-compaction-running.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { isControlUiClientId } from "../protocol/client-info.js";
 import {
@@ -1786,6 +1787,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         delta: applied.changes,
         ...(p.initiatedBy ? { initiatedBy: p.initiatedBy } : {}),
       });
+      // Idle's check follows the new settings now, not at the chat's next turn.
+      if (applied.changes.compaction) {
+        rearmIdleCompactionCheck(target.canonicalKey);
+      }
     }
     emitSessionsChanged(context, {
       sessionKey: target.canonicalKey,

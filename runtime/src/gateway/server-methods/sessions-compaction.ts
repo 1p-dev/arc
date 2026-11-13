@@ -1,6 +1,6 @@
 import type { CompactionSettingsRead } from "../../agents/compaction-settings-read.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { readIdleCompactionChecks } from "../idle-compaction.js";
+import { readIdleCompactionChecks } from "../idle-compaction-running.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { readSessionCompactionSettings } from "../session-compaction-read.js";
 import { loadSessionEntry } from "../session-utils.js";

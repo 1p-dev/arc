@@ -8,17 +8,12 @@ import {
   planIdleCheck,
   staggerDueIdleChecks,
 } from "../agents/compaction-idle-timer.js";
-import {
-  type IdleCompactionTurn,
-  type IdleCompactionTurnObserver,
-  setIdleCompactionTurnObserver,
-} from "../agents/compaction-idle-turns.js";
+import type { IdleCompactionTurn, IdleCompactionTurnObserver } from "../agents/compaction-idle-turns.js";
 import type { IdleLastCheck, IdleNextCheck } from "../agents/compaction-idle.js";
 import type { SessionCompactionOutcome, SessionCompactionRequest } from "../agents/compaction-request.js";
 import { LONGEST_PROMPT_CACHE_LIFETIME_MS } from "../agents/pi-embedded-runner/prompt-cache-lifetime.js";
 import type { SessionLastRequest } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /**
  * The idle timer (private-repo/1p/plans/session-compaction-strategies/sections/06-idle.md#the-timer).
@@ -74,6 +69,9 @@ export type IdleCompactionChecks = { nextCheck?: IdleNextCheck; lastCheck?: Idle
 /** What a re-arm after a restart found: the rows read, the checks armed, those that fell due meanwhile, and those of them dropped as cold. */
 export type IdleRearmSummary = { scanned: number; armed: number; due: number; cold: number };
 
+/** Why every recent check is armed again: a gateway boot, or a change to the configuration's compaction default. */
+export type IdleRearmCause = "boot" | "config";
+
 export type IdleCompactionTimer = {
   observer: IdleCompactionTurnObserver;
   /** Arms the session's check from its row, replacing any armed, and says what was decided. */
@@ -81,9 +79,10 @@ export type IdleCompactionTimer = {
   cancel: (sessionKey: string) => void;
   /**
    * Arms every recent session's check again from its row, as after a gateway
-   * restart, spreading those that fell due meanwhile (staggerDueIdleChecks).
+   * restart or a change to the configuration's default, spreading those that
+   * fell due meanwhile (staggerDueIdleChecks).
    */
-  rearmAll: () => Promise<IdleRearmSummary>;
+  rearmAll: (cause?: IdleRearmCause) => Promise<IdleRearmSummary>;
   checks: (sessionKey: string) => IdleCompactionChecks;
   /** Resolves once every check that has fired has finished. */
   settled: () => Promise<void>;
@@ -207,7 +206,7 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
     return plan;
   };
 
-  const rearmAll = async (): Promise<IdleRearmSummary> => {
+  const rearmAll = async (cause: IdleRearmCause = "boot"): Promise<IdleRearmSummary> => {
     const targets = await deps.listRecentSessions(deps.now() - LONGEST_PROMPT_CACHE_LIFETIME_MS);
     // Read after the scan, so every plan and delay below is from the same instant.
     const now = deps.now();
@@ -246,7 +245,7 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
       armedCount += 1;
     }
     log.info(
-      `evt=compaction_idle_rearmed scanned=${targets.length} armed=${armedCount} due=${due.length} cold=${cold}`,
+      `evt=compaction_idle_rearmed cause=${cause} scanned=${targets.length} armed=${armedCount} due=${due.length} cold=${cold}`,
     );
     return { scanned: targets.length, armed: armedCount, due: due.length, cold };
   };
@@ -286,36 +285,4 @@ export function createIdleCompactionTimer(deps: IdleCompactionTimerDeps): IdleCo
       armed.clear();
     },
   };
-}
-
-const running = resolveGlobalSingleton(Symbol.for("player-one.idleCompactionTimer"), () => ({
-  timer: undefined as IdleCompactionTimer | undefined,
-}));
-
-/** Makes the timer the gateway's: turns reach it and the read shows its checks. Returns what stops it. */
-export function installIdleCompactionTimer(timer: IdleCompactionTimer): () => void {
-  running.timer?.stop();
-  running.timer = timer;
-  const clearObserver = setIdleCompactionTurnObserver(timer.observer);
-  return () => {
-    clearObserver();
-    timer.stop();
-    if (running.timer === timer) {
-      running.timer = undefined;
-    }
-  };
-}
-
-/** The next and last idle check of a session under any of its keys, for `sessions.compaction.get`. */
-export function readIdleCompactionChecks(sessionKeys: readonly string[]): IdleCompactionChecks {
-  const timer = running.timer;
-  if (!timer) {
-    return {};
-  }
-  let found: IdleCompactionChecks = {};
-  for (const key of sessionKeys) {
-    const checks = timer.checks(key);
-    found = { ...checks, ...found };
-  }
-  return found;
 }

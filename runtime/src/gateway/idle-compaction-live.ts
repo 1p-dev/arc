@@ -1,17 +1,14 @@
 import { readCompactedSinceRequest } from "../agents/compaction-idle-transcript.js";
 import { liveSessionCompactionDeps, requestSessionCompaction } from "../agents/compaction-request.js";
 import type { BootJobs } from "./boot-jobs.js";
+import { installIdleCompactionTimer } from "./idle-compaction-running.js";
 import {
   countIdleCompaction,
   listRecentIdleSessions,
   loadIdleSessionTurn,
   readIdleSession,
 } from "./idle-compaction-session.js";
-import {
-  createIdleCompactionTimer,
-  installIdleCompactionTimer,
-  type IdleCompactionTimerDeps,
-} from "./idle-compaction.js";
+import { createIdleCompactionTimer, type IdleCompactionTimerDeps } from "./idle-compaction.js";
 
 // The idle timer's live effects (gateway/idle-compaction.ts): the clock, the
 // session's row, the end of its transcript and the compaction service. The

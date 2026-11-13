@@ -64,7 +64,8 @@ const { PLAYER_ONE_COMPACTION_CACHE_CALL_PURPOSE_MARKER } = await import("../../
 const { readCompactionStatusEdgeData } = await import("../../compaction-status.js");
 const { peekSystemEventEntries } = await import("../../../infra/system-events.js");
 const { subscribeDomainEvents } = await import("../../../infra/domain-events/bus.js");
-const { createIdleCompactionTimer, installIdleCompactionTimer } = await import("../../../gateway/idle-compaction.js");
+const { createIdleCompactionTimer } = await import("../../../gateway/idle-compaction.js");
+const { installIdleCompactionTimer } = await import("../../../gateway/idle-compaction-running.js");
 const { liveIdleCompactionDeps } = await import("../../../gateway/idle-compaction-live.js");
 
 const AGENT_ID = "dev";
