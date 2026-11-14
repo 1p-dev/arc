@@ -628,7 +628,7 @@ describe("image tool implicit imageModel config", () => {
     });
   });
 
-  it("pairs a text-only minimax-portal primary with the plan's own image row (and fallbacks) when auth exists", async () => {
+  it("pairs a text-only minimax-portal primary with the plan's own image row, the API keys beside it kept out", async () => {
     await withTempAgentDir(async (agentDir) => {
       await connectWithApiKeys(agentDir, ["openai", "anthropic"], {
         "minimax-portal:default": {
@@ -651,11 +651,12 @@ describe("image tool implicit imageModel config", () => {
           },
         },
       };
-      const chain = curatedImageChainFor(["anthropic", "openai", "minimax-portal"]);
-      expect(chain).toContain(minimaxImageRef("minimax-portal"));
+      // A sign-in serves image description, so an API key is not routable for it (canon `keyKeptOutOfKind`): the
+      // OpenAI and Anthropic keys stay out of the list, and the plan's own row is all there is, with no fallbacks.
+      // The sibling test above has no sign-in, so there the keys pair as fallbacks.
+      expect(minimaxImageRef("minimax-portal")).toBeTruthy();
       expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual({
-        primary: chain[0],
-        fallbacks: chain.slice(1),
+        primary: minimaxImageRef("minimax-portal"),
       });
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });
