@@ -481,7 +481,11 @@ describe("the data-terms box's links", () => {
 });
 
 describe("the provider panel", () => {
-  const panel = (props: { catalogueAccount?: ReturnType<typeof parseAccountNotes>; onPlan?: boolean }) =>
+  const panel = (props: {
+    catalogueAccount?: ReturnType<typeof parseAccountNotes>;
+    onPlan?: boolean;
+    uses?: Array<{ kind: "chat"; phrase: "pay_per_use" }>;
+  }) =>
     render(
       <ProviderDetailModal
         open
@@ -493,16 +497,24 @@ describe("the provider panel", () => {
       />,
     );
 
+  /** The value the billing card gives a fact, by its label. */
+  const billingFact = (label: string) => {
+    const card = document.querySelector("[data-provider-billing]") as HTMLElement;
+    const term = Array.from(card.querySelectorAll("dt")).find((dt) => dt.textContent === label);
+    return term?.nextElementSibling?.textContent;
+  };
+
   it("shows the notes as plain text, and whether this account is on a plan", () => {
     panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(plan)), onPlan: true });
     expect(screen.getByText(planAccount.termsNote).textContent).toBe(`Terms: ${planAccount.termsNote}`);
-    expect(screen.getByText(planAccount.billingNote)).toBeInTheDocument();
-    expect(screen.getByText("yes").textContent).toBe("On a plan: yes");
+    // With no phrase for the account, the catalogue's billing note leads the Billing card.
+    expect(screen.getByText(planAccount.billingNote).closest("[data-provider-billing]")).not.toBeNull();
+    expect(billingFact("On a plan")).toBe("Yes");
   });
 
   it("answers no for an account left off the plan, and says nothing of a plan the provider does not offer", () => {
     panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(plan)), onPlan: false });
-    expect(screen.getByText("no").textContent).toBe("On a plan: no");
+    expect(billingFact("On a plan")).toBe("No");
     cleanup();
 
     panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(notes)), onPlan: false });
@@ -510,9 +522,17 @@ describe("the provider panel", () => {
     expect(screen.queryByText(/On a plan/)).not.toBeInTheDocument();
   });
 
+  it("puts the shared billing chip in place of the note when the account's phrase is known", () => {
+    panel({ catalogueAccount: parseAccountNotes(fixtureProviderAccount(plan)), uses: [{ kind: "chat", phrase: "pay_per_use" }] });
+    const card = document.querySelector("[data-provider-billing]") as HTMLElement;
+    expect(card.querySelector('[data-billing="pay_per_use"]')?.textContent).toBe("Pay per use");
+    expect(screen.queryByText(planAccount.billingNote)).not.toBeInTheDocument();
+  });
+
   it("shows nothing extra for a provider whose catalogue declares no notes", () => {
     panel({});
-    expect(document.querySelector("[data-provider-account-notes]")).toBeNull();
+    expect(document.querySelector("[data-provider-billing]")).toBeNull();
+    expect(document.querySelector("[data-provider-terms]")).toBeNull();
     expect(document.querySelector("[data-provider-links]")).toBeNull();
   });
 

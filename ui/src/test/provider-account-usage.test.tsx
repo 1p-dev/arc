@@ -133,6 +133,49 @@ describe("provider detail: this account's usage", () => {
     expect(screen.getByText(/Last known figures/)).toBeInTheDocument();
   });
 
+  // Two columns on a desktop (Frank, 2026-11-14): what the account does on the
+  // left, what it is on the right. The split itself is a container query a
+  // real browser proves (the gallery's shooter); this pins which card goes where.
+  it("puts usage and billing in one column and the account's facts in the other", () => {
+    state.usage = {
+      updatedAt: Date.now(),
+      providers: [
+        {
+          provider: "openai-codex",
+          displayName: "ChatGPT",
+          profileId: PROFILE_ID,
+          windows: [{ label: "5-hour limit", usedPercent: 62 }],
+        },
+      ],
+    };
+
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="openai-codex"
+        profileId={PROFILE_ID}
+        title="ChatGPT"
+        account={{ provider: "openai-codex", profileId: PROFILE_ID, profileSource: "oauth", email: "owner@example.com", planLabel: "ChatGPT Plus", fetchedAt: 1 }}
+        uses={[
+          { kind: "chat", phrase: "in_your_plan" },
+          { kind: "image-generation", phrase: "plan_can_cost_extra" },
+          { kind: "pdf-reading", phrase: "in_your_plan" },
+        ]}
+      />,
+    );
+
+    const use = document.querySelector('[data-provider-detail-column="use"]') as HTMLElement;
+    const facts = document.querySelector('[data-provider-detail-column="facts"]') as HTMLElement;
+    expect(use.querySelector("[data-provider-usage]")).not.toBeNull();
+    // A chip per phrase, each naming the uses that bill that way.
+    const billing = use.querySelector("[data-provider-billing]") as HTMLElement;
+    expect(billing.querySelector('[data-billing="in_your_plan"]')?.parentElement?.textContent).toBe("In your planChat and reading PDFs");
+    expect(billing.querySelector('[data-billing="plan_can_cost_extra"]')?.parentElement?.textContent).toBe("Plan, can cost extraMaking images");
+    expect(facts.textContent).toContain("owner@example.com");
+    expect(facts.querySelector("[data-provider-usage]")).toBeNull();
+  });
+
   // Callers with no account context (and anything rendering this modal for a
   // credential rather than an account) must be unaffected.
   it("shows no usage section when the caller passes no profile", () => {

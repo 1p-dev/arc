@@ -1,0 +1,134 @@
+/**
+ * Screenshots of the provider account detail modal (`gallery-provider-detail.html`), light and dark, at a desktop
+ * width and at 390 px on a touch device: each account's details opened from its Providers row (a Claude Max sign-in
+ * with its own name, a ChatGPT Plus sign-in, an OpenAI API key, a SuperGrok sign-in and a keyless Ollama endpoint),
+ * the Claude one again with its name being renamed, and on the phone the Claude one scrolled to its end. Each shot
+ * logs what a person would notice: the dialog's width and column count, sideways scroll, page errors, and touch
+ * targets under 44 px. Run vite from `ui/` on a free port, then:
+ *
+ *   node dev-cards/gallery-provider-detail.shoot.mjs http://127.0.0.1:3434 /path/to/out
+ *
+ * Meant for a runner (RUN_ON_IMAGE=browser): never start vite on the dev machine.
+ */
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("@playwright/test");
+
+const base = process.argv[2] ?? "http://127.0.0.1:3434";
+const out = process.argv[3] ?? "shots";
+mkdirSync(out, { recursive: true });
+
+const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });
+// A phone's coarse pointer and no hover, which the 44 px targets key on ([@media(pointer:coarse)]).
+const phoneBrowser = await chromium.launch({
+  args: ["--no-first-run", "--disable-gpu", "--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1"],
+});
+const SIZES = [
+  ["desktop", 1280, 900, false],
+  ["phone", 390, 844, true],
+];
+const ACCOUNTS = [
+  ["claude", "anthropic:max"],
+  ["chatgpt", "openai-codex:plus"],
+  ["api-key", "openai:default"],
+  ["supergrok", "xai:supergrok"],
+  ["local", "ollama:config"],
+];
+const url = (theme) => `${base}/dev-cards/gallery-provider-detail.html?theme=${theme}`;
+
+/** What a person would notice in the open dialog. */
+async function measure(page, touch) {
+  return page.evaluate((touch) => {
+    const dialog = document.querySelector("[data-provider-detail]");
+    if (!dialog) return { dialog: null };
+    const grid = dialog.querySelector("[data-provider-detail-column]")?.parentElement;
+    const body = grid?.parentElement;
+    const small = [];
+    if (touch) {
+      for (const el of dialog.querySelectorAll('button, a[href], input')) {
+        const box = el.getBoundingClientRect();
+        if (box.width === 0) continue;
+        // A 32px round control reaches 44px through its ShellTouchReach span.
+        const reach = el.querySelector("[data-shell-touch-reach]")?.getBoundingClientRect();
+        const h = Math.max(box.height, reach?.height ?? 0);
+        const w = Math.max(box.width, reach?.width ?? 0);
+        if (Math.min(h, Math.max(w, 44)) < 44) small.push(`${el.getAttribute("aria-label") ?? el.textContent?.trim()}: ${Math.round(w)}x${Math.round(h)}`);
+      }
+    }
+    const rect = dialog.getBoundingClientRect();
+    return {
+      dialog: { width: Math.round(rect.width), height: Math.round(rect.height), top: Math.round(rect.top) },
+      columns: grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").length : 0,
+      bodySideways: body ? body.scrollWidth - body.clientWidth : null,
+      pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      title: dialog.querySelector("h2")?.textContent,
+      sections: Array.from(dialog.querySelectorAll("h3")).map((h) => h.textContent),
+      small,
+    };
+  }, touch);
+}
+
+async function openDetails(page, id) {
+  await page.locator(`[data-routing-row="${id}"] [role="button"][aria-label$=": details"]`).click();
+  await page.locator("[data-provider-detail]").waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(450);
+}
+
+async function closeDetails(page) {
+  await page.keyboard.press("Escape");
+  await page.locator("[data-provider-detail]").waitFor({ state: "detached" });
+}
+
+for (const theme of ["light", "dark"]) {
+  for (const [name, width, height, touch] of SIZES) {
+    const context = await (touch ? phoneBrowser : browser).newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, colorScheme: theme, deviceScaleFactor: 2 });
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    const tag = `${name}-${theme}`;
+
+    await page.goto(url(theme), { waitUntil: "networkidle" });
+    await page.waitForSelector("body[data-gallery-ready]");
+    for (const [, id] of ACCOUNTS) await page.locator(`[data-routing-row="${id}"]`).waitFor();
+
+    for (const [label, id] of ACCOUNTS) {
+      await openDetails(page, id);
+      await page.screenshot({ path: path.join(out, `${tag}-${label}.png`) });
+      console.log(JSON.stringify({ shot: `${tag}-${label}`, ...(await measure(page, touch)) }));
+      if (label === "claude" && touch) {
+        // The phone stacks the columns: the facts follow usage and billing, down to the provider's own pages.
+        await page.evaluate(() => {
+          const body = document.querySelector("[data-provider-detail-column]")?.parentElement?.parentElement;
+          if (body) body.scrollTop = body.scrollHeight;
+        });
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: path.join(out, `${tag}-${label}-end.png`) });
+      }
+      if (label === "claude") {
+        // Renamed in place: a press on the name opens the field over the title.
+        await page.getByRole("button", { name: "Rename connection" }).click();
+        await page.getByRole("textbox", { name: "Connection name" }).waitFor();
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: path.join(out, `${tag}-${label}-renaming.png`) });
+        console.log(JSON.stringify({ shot: `${tag}-${label}-renaming`, ...(await measure(page, touch)) }));
+        // Escape leaves the field, not the dialog.
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(150);
+        const stillOpen = await page.locator("[data-provider-detail]").count();
+        const focused = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+        console.log(JSON.stringify({ check: `${tag}-escape-in-field`, dialogOpen: stillOpen === 1, focused }));
+      }
+      await closeDetails(page);
+    }
+
+    console.log(JSON.stringify({ tag, errors }));
+    await context.close();
+  }
+}
+await browser.close();
+await phoneBrowser.close();

@@ -2344,6 +2344,7 @@ export function ProvidersSection({
           catalogueAccount={detailProvider.catalogueAccount}
           catalogueLinks={detailProvider.catalogueLinks}
           accountKind={detailProvider.accountKind}
+          uses={usedFor[detailProvider.id]?.rows}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
           onRename={
             detailProvider.source === "profile"
@@ -2351,7 +2352,7 @@ export function ProvidersSection({
               : undefined
           }
           credential={{
-            authType: credTypeBadge(detailProvider),
+            authType: detailProvider.keyless ? "No key (a keyless endpoint)" : credTypeBadge(detailProvider),
             keyPreview: detailProvider.preview,
             source:
               detailProvider.source === "env"
