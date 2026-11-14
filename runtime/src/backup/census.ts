@@ -277,6 +277,18 @@ export const CENSUS: readonly CensusEntry[] = [
     "provider-readd-notice.json",
     "What this instance's re-add check last announced in its bell; the target's check announces its own.",
   ),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "new-models-notice.json",
+    "The catalogue models this instance's new-models notice already announced in its bell; the target's notice keeps its own.",
+  ),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "routable-keys-notice.json",
+    "The accounts this instance's routable-keys notice already asked the operator to place; the target asks about its own.",
+  ),
 
   // -------------------------------------------------------------------------
   // state/: databases
