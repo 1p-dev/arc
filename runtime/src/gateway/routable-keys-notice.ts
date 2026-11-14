@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { accountKindForCredential } from "../agents/account-plan-predicate.js";
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
-import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { setAccountPlace } from "../agents/auth-profiles/account-place.js";
 import { otherPlanAccountServesChat, providerServesChat } from "../agents/auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
+import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import { providersNamedInWrittenChains } from "../agents/routing/written-providers.js";
@@ -93,7 +93,9 @@ export function findKeysToPlace(params?: { agentDir?: string; now?: number }): K
     if (
       accountKindForCredential(credential.provider, credential) !== "api" ||
       // A local endpoint's stand-in key (Ollama) bills nothing and is never placed.
-      (credential.type === "api_key" && typeof credential.key === "string" && isNonSecretApiKeyMarker(credential.key)) ||
+      (credential.type === "api_key" &&
+        typeof credential.key === "string" &&
+        isNonSecretApiKeyMarker(credential.key)) ||
       store.accountPlace?.[profileId] !== undefined ||
       isOperatorDisableActive(store.operatorDisabled?.[profileId], now) ||
       !providerServesChat(credential.provider)
