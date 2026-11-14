@@ -1,0 +1,75 @@
+/**
+ * Canon fact: how a row bills, in one of five phrases (routing experience,
+ * section 05, "The words"; Frank, 2026-11-14).
+ *
+ * A row is a model on its account for one kind, and the phrase is a fact of the
+ * ROW, not of the account: the same subscription can serve one kind inside the
+ * plan and another charged apart. The account's own kind (API, Subscription,
+ * Included, `account-kind.ts`) stays on the account; the phrase is derived from
+ * it and from what the runtime knows of the use.
+ *
+ * | Phrase | It means | Can add to a bill |
+ * | In your plan | A subscription serves it inside the plan | No |
+ * | Included | Player One provides it | No |
+ * | Free | A keyless or local provider | No |
+ * | Pay per use | An API key | Yes |
+ * | Plan, can cost extra | A subscription serves it, and this use is charged apart from the plan, or the account is drawing on paid extra usage | Yes |
+ *
+ * In 4.0.29 "Plan, can cost extra" shows only where the runtime already knows an
+ * account is drawing on paid extra usage (Claude's). The catalogue has no word
+ * yet for a kind a plan charges apart, so `chargedApart` is false until it does.
+ *
+ * "Anything that can bill asks once": switching on, or allowing, a row whose
+ * phrase can bill opens one dialog. {@link phraseCanBill} is the one answer to
+ * "can this add to a bill".
+ */
+
+import type { AccountKind } from "./account-kind.js";
+
+export const BILLING_PHRASES = ["in_your_plan", "included", "free", "pay_per_use", "plan_can_cost_extra"] as const;
+export type BillingPhrase = (typeof BILLING_PHRASES)[number];
+
+/** The words the pages show. */
+export const BILLING_PHRASE_LABELS: Readonly<Record<BillingPhrase, string>> = {
+  in_your_plan: "In your plan",
+  included: "Included",
+  free: "Free",
+  pay_per_use: "Pay per use",
+  plan_can_cost_extra: "Plan, can cost extra",
+};
+
+export function isBillingPhrase(value: unknown): value is BillingPhrase {
+  return typeof value === "string" && (BILLING_PHRASES as readonly string[]).includes(value);
+}
+
+/** Whether a row with this phrase can add to a bill. */
+export function phraseCanBill(phrase: BillingPhrase): boolean {
+  return phrase === "pay_per_use" || phrase === "plan_can_cost_extra";
+}
+
+/**
+ * How one row bills. `accountKind` is the account's (`account-kind.ts`);
+ * `keyless` is a provider that needs no account (a local endpoint, DuckDuckGo,
+ * the Microsoft voice): free. An account whose kind the rule cannot tell (a
+ * sign-in on a provider with no catalogue file) is read as pay per use: the
+ * answer that can bill is the one never to be wrong the other way.
+ */
+export function billingPhraseOfRow(facts: {
+  accountKind: AccountKind | undefined;
+  keyless?: boolean;
+  /** The kind is one this plan charges apart, or the account is drawing on paid extra usage. */
+  chargedApart?: boolean;
+}): BillingPhrase {
+  if (facts.keyless === true) {
+    return "free";
+  }
+  switch (facts.accountKind) {
+    case "included":
+      return "included";
+    case "subscription":
+      return facts.chargedApart === true ? "plan_can_cost_extra" : "in_your_plan";
+    case "api":
+    case undefined:
+      return "pay_per_use";
+  }
+}

@@ -7,7 +7,7 @@ import { resolveAuthProfileOrder } from "./order.js";
 import { upsertAuthProfileWithLock } from "./profiles.js";
 import {
   chatRoutabilityOfProfile,
-  newAccountPlace,
+  newAccountPlacements,
   otherPlanAccountServesChat,
   partitionRoutableProfiles,
   providerHasPlanAccount,
@@ -17,6 +17,11 @@ import {
 import { selectAuthProfile } from "./select.js";
 import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
+
+/** Where a key added now goes for chat: the phase 1 question, one kind of the placements. */
+function newAccountPlace(params: { store: AuthProfileStore; profileId: string }): "routable" | "not_routable" {
+  return newAccountPlacements(params).find((placement) => placement.kind === "chat")?.place ?? "routable";
+}
 
 // The real catalogue: a Claude sign-in is a subscription and an Anthropic key
 // bills per token; the ChatGPT sign-in is `openai-codex`, the OpenAI key is `openai`.

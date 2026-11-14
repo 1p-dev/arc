@@ -2,6 +2,7 @@ import fs from "node:fs";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { isAccountPlace } from "../../canon/account-routability.js";
 import { normalizeLegacyAuthProfileStore } from "../../canon/legacy-names.js";
+import { isRoutingKind } from "../../canon/routing-kinds.js";
 import { resolveOAuthPath } from "../../config/paths.js";
 import { isValidEnvSecretRefId } from "../../config/types.secrets.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
@@ -18,7 +19,7 @@ import { environmentReferenceOf } from "./credential-state.js";
 import { syncExternalCliCredentials } from "./external-cli-sync.js";
 import { reconcileAuthProfileStoreReferences } from "./integrity.js";
 import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
-import type { AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
+import type { AccountKindPlaces, AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
 
 type LegacyAuthStore = Record<string, AuthProfileCredential>;
 type CredentialRejectReason = "non_object" | "invalid_type" | "missing_provider" | "environment_reference";
@@ -52,6 +53,7 @@ const GATEWAY_STORE_KEYS = new Set([
   "usageStats",
   "operatorDisabled",
   "accountPlace",
+  "accountKindPlaces",
 ]);
 
 /**
@@ -437,6 +439,7 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
         : undefined,
     operatorDisabled: coerceOperatorDisabled(record.operatorDisabled),
     accountPlace: coerceAccountPlace(record.accountPlace),
+    accountKindPlaces: coerceAccountKindPlaces(record.accountKindPlaces),
   };
 }
 
@@ -450,6 +453,32 @@ export function coerceAccountPlace(raw: unknown): AuthProfileStore["accountPlace
     if (isAccountPlace(value)) {
       entries[profileId] = value;
     }
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
+}
+
+/** Keep only well-formed per-kind places; a malformed one degrades to "never placed", never a failed load. */
+export function coerceAccountKindPlaces(raw: unknown): AuthProfileStore["accountKindPlaces"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const entries: NonNullable<AuthProfileStore["accountKindPlaces"]> = {};
+  for (const [profileId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      continue;
+    }
+    const record = value as Record<string, unknown>;
+    const places: NonNullable<AccountKindPlaces["places"]> = {};
+    if (record.places && typeof record.places === "object" && !Array.isArray(record.places)) {
+      for (const [kind, place] of Object.entries(record.places as Record<string, unknown>)) {
+        if (isRoutingKind(kind) && kind !== "chat" && isAccountPlace(place)) {
+          places[kind] = place;
+        }
+      }
+    }
+    const stepOpenAt =
+      typeof record.stepOpenAt === "number" && Number.isFinite(record.stepOpenAt) ? record.stepOpenAt : undefined;
+    entries[profileId] = { places, ...(stepOpenAt !== undefined ? { stepOpenAt } : {}) };
   }
   return Object.keys(entries).length > 0 ? entries : undefined;
 }
@@ -505,7 +534,8 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     !override.lastGood &&
     !override.usageStats &&
     !override.operatorDisabled &&
-    !override.accountPlace
+    !override.accountPlace &&
+    !override.accountKindPlaces
   ) {
     reconcileAuthProfileStoreReferences(base);
     return base;
@@ -520,6 +550,7 @@ function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileSto
     usageStats: mergeRecord(base.usageStats, override.usageStats),
     operatorDisabled: mergeRecord(base.operatorDisabled, override.operatorDisabled),
     accountPlace: mergeRecord(base.accountPlace, override.accountPlace),
+    accountKindPlaces: mergeRecord(base.accountKindPlaces, override.accountKindPlaces),
   };
   reconcileAuthProfileStoreReferences(merged);
   return merged;
@@ -1047,6 +1078,7 @@ function overlayFreshAvailabilityState(
     // The account's place is changed from a page and a tool while the runtime
     // runs; the frozen snapshot must not keep answering with the old one.
     target.accountPlace = fresh.accountPlace;
+    target.accountKindPlaces = fresh.accountKindPlaces;
   } catch {
     // Keep the snapshot's values on any read failure -- never blank cooldowns
     // or resurrect/drop a disable from a failed read.
@@ -1097,6 +1129,7 @@ export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string)
     usageStats: store.usageStats ?? undefined,
     operatorDisabled: store.operatorDisabled ?? undefined,
     accountPlace: store.accountPlace ?? undefined,
+    accountKindPlaces: store.accountKindPlaces ?? undefined,
   } satisfies AuthProfileStore;
   saveJsonFileAtomic(authPath, payload);
   writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), payload);

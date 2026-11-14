@@ -1,22 +1,28 @@
 // The kinds that read an account's place have two copies in packages with no
-// import path between them: the canon owner (account-routability.ts) and the
+// import path between them: the canon's one list (routing-kinds.ts) and the
 // Providers page's copy (ui/src/lib/provider-kinds.ts), which says on each
-// account row what it is kept from. If a kind joins one and not the other, the
-// page tells the operator an account is still picked for a kind it has been
-// kept from. The UI module imports nothing and is loaded by a computed path so
-// the runtime's type-check never follows it out of the package (TS6059).
+// account row what it is kept from. The UI module imports nothing and is loaded
+// by a computed path so the runtime's type-check never follows it out of the
+// package (TS6059).
+//
+// Until the Providers page draws every kind (the routing experience's lane 5),
+// its copy is the kinds it knew, chat first: a subset of the canon's list, in
+// the canon's order. Lane 5 replaces its copy with the whole list and this pin
+// with an equality check.
 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ROUTABLE_KINDS } from "./account-routability.js";
+import { ROUTING_KINDS } from "./routing-kinds.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiModule = path.resolve(here, "..", "..", "..", "ui", "src", "lib", "provider-kinds.ts");
 
 describe("routable kinds, runtime and UI", () => {
-  it("are the same kinds, in the same order", async () => {
+  it("are kinds the canon knows, in the canon's order", async () => {
     const ui = (await import(uiModule)) as { ROUTABLE_KINDS: readonly string[] };
-    expect([...ui.ROUTABLE_KINDS]).toEqual([...ROUTABLE_KINDS]);
+    const known = ui.ROUTABLE_KINDS.map((kind) => (ROUTING_KINDS as readonly string[]).indexOf(kind));
+    expect(known.every((index) => index >= 0)).toBe(true);
+    expect(known).toEqual([...known].toSorted((a, b) => a - b));
   });
 });

@@ -4,7 +4,6 @@ import {
   setAuthProfileOrder,
   upsertAuthProfileWithLock,
 } from "../../agents/auth-profiles.js";
-import { clearAccountPlace, setAccountPlace } from "../../agents/auth-profiles/account-place.js";
 import {
   authProfileDisplayName,
   PROVIDER_ACCOUNT_NAME_MAX_LENGTH,
@@ -50,7 +49,6 @@ import { validateTypeSafeProviderCredential } from "../../agents/providers/types
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
-import { providerFromProfileId } from "../../canon/provider-account-subject.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
 import {
   curatedProviderAccount,
@@ -60,7 +58,6 @@ import {
 import { curatedProviderOffers, type ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
@@ -86,16 +83,12 @@ import {
   validateProvidersSetEnabledParams,
   validateProvidersSetAccountOrderParams,
   validateProvidersClearAccountDisabledParams,
-  validateProvidersSetAccountPlaceParams,
-  validateProvidersRedeemPlaceGrantParams,
   validateProvidersSetAccountDisabledParams,
   validateProvidersSetAccountNameParams,
   validateProvidersSetParams,
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
 } from "../protocol/index.js";
-import { redeemRoutableGrant } from "../routable-keys-notice.js";
-import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export function providerConnectErrorShape(error: unknown): ErrorShape {
@@ -176,6 +169,7 @@ const RAW_PROVIDER_CREDENTIAL_FIELDS = new Set([
 const PROVIDER_CONNECT_FIELDS = new Set([
   "accountPlan",
   "credentialRef",
+  "holdBillingUses",
   "profileLabel",
   "projectId",
   "provider",
@@ -269,10 +263,15 @@ export function connectCardFields(providerId: string): {
   };
 }
 
-function parseConnectParams(
-  params: Record<string, unknown>,
-):
-  | { ok: true; credentialRef: VaultRef; projectId?: string; accountPlan?: boolean; requestedBy?: string }
+function parseConnectParams(params: Record<string, unknown>):
+  | {
+      ok: true;
+      credentialRef: VaultRef;
+      projectId?: string;
+      accountPlan?: boolean;
+      holdBillingUses?: boolean;
+      requestedBy?: string;
+    }
   | { ok: false; message: string } {
   if (hasRawProviderCredentialField(params)) {
     return { ok: false, message: RAW_PROVIDER_CREDENTIAL_REJECTION };
@@ -300,6 +299,10 @@ function parseConnectParams(
   if (accountPlan !== undefined && typeof accountPlan !== "boolean") {
     return { ok: false, message: "accountPlan must be true or false" };
   }
+  const holdBillingUses = params.holdBillingUses;
+  if (holdBillingUses !== undefined && typeof holdBillingUses !== "boolean") {
+    return { ok: false, message: "holdBillingUses must be true or false" };
+  }
   const parsedProject = parseProjectId(projectId);
   if (!parsedProject.ok) {
     return parsedProject;
@@ -314,6 +317,7 @@ function parseConnectParams(
       credentialRef: parseProviderVaultRef(credentialRef),
       projectId: parsedProject.value,
       ...(accountPlan !== undefined ? { accountPlan } : {}),
+      ...(holdBillingUses === true ? { holdBillingUses } : {}),
       ...(requestedBy.value ? { requestedBy: requestedBy.value } : {}),
     };
   } catch (error) {
@@ -456,8 +460,6 @@ export function resolveUpsertEnabled(params: {
 }): boolean {
   return params.requested ?? params.existing ?? true;
 }
-
-const placeLog = createSubsystemLogger("gateway/providers");
 
 export const providersHandlers: GatewayRequestHandlers = {
   "providers.list": async ({ params, respond }) => {
@@ -803,107 +805,6 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
   },
 
-  // An account's place: whether Player One may pick it by itself (canon
-  // account-routability). Its own store key beside the order and the switch.
-  //
-  // Moving an account DOWN is open to an agent (the `providers` tool's
-  // set_place). Moving one UP (a place of "routable", or null, which takes it
-  // back to the default, and the default is routable) makes a per-token key a
-  // failover whenever a subscription is at its limit: the operator's call, from
-  // Settings -> Providers. An agent makes a key routable only through
-  // providers.redeemPlaceGrant, with the one-time grant the notice's chat holds.
-  "providers.setAccountPlace": async ({ params, respond, client }) => {
-    if (!validateProvidersSetAccountPlaceParams(params)) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `invalid providers.setAccountPlace params: ${formatValidationErrors(
-            validateProvidersSetAccountPlaceParams.errors,
-          )}`,
-        ),
-      );
-      return;
-    }
-    const { profileId, place } = params as { profileId: string; place: "routable" | "not_routable" | null };
-    if (place !== "not_routable" && !isOperatorCaller(client)) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "making an account routable is the operator's: they do it in Settings -> Providers, or hand an agent the notice's grant",
-        ),
-      );
-      return;
-    }
-    try {
-      const agentDir = resolvePlayerOneCodingAgentDir();
-      if (place === null) {
-        await clearAccountPlace({ profileId, agentDir });
-      } else if (!(await setAccountPlace({ profileId, place, agentDir }))) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
-        return;
-      }
-      emitCatalogChanged("providers.setAccountPlace");
-      placeLog.info(
-        `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} place=${place ?? "default"}`,
-      );
-      respond(true, { ok: true, profileId, place }, undefined);
-    } catch (err) {
-      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
-    }
-  },
-
-  // An agent may not move an API key into the routable list on its own: it
-  // billed per token whenever a subscription is at its limit. The chat the
-  // routable-keys notice's button opens holds a one-time grant for exactly the
-  // accounts the notice named; this redeems it and places the account.
-  "providers.redeemPlaceGrant": async ({ params, respond }) => {
-    if (!validateProvidersRedeemPlaceGrantParams(params)) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `invalid providers.redeemPlaceGrant params: ${formatValidationErrors(
-            validateProvidersRedeemPlaceGrantParams.errors,
-          )}`,
-        ),
-      );
-      return;
-    }
-    const { profileId, grant } = params as { profileId: string; grant: string };
-    try {
-      // Check first, use it up only once the account is placed: an unknown account
-      // must not burn the grant.
-      if (!(await redeemRoutableGrant({ token: grant, profileId, dryRun: true }))) {
-        respond(
-          false,
-          undefined,
-          errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            "that grant does not cover this account: the operator makes a key routable with the notice's button or on the Providers page",
-          ),
-        );
-        return;
-      }
-      if (!(await setAccountPlace({ profileId, place: "routable", agentDir: resolvePlayerOneCodingAgentDir() }))) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
-        return;
-      }
-      await redeemRoutableGrant({ token: grant, profileId });
-      emitCatalogChanged("providers.redeemPlaceGrant");
-      placeLog.info(
-        `evt=account_place provider=${providerFromProfileId(profileId) ?? "unknown"} place=routable via=grant`,
-      );
-      respond(true, { ok: true, profileId, place: "routable" }, undefined);
-    } catch (err) {
-      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
-    }
-  },
-
   "providers.test": async ({ params, respond }) => {
     if (!validateProvidersTestParams(params)) {
       respond(
@@ -1095,6 +996,8 @@ export const providersHandlers: GatewayRequestHandlers = {
           ...(credentialInput.accountPlan !== undefined ? accountPlanMetadata(credentialInput.accountPlan) : {}),
         }),
         agentDir: resolvePlayerOneCodingAgentDir(),
+        // A new key's uses that can bill start off until the last step of adding confirms them.
+        ...(credentialInput.holdBillingUses ? { holdBillingUses: true } : {}),
       });
       if (!authStore) {
         throw new Error(`Unable to update auth profile ${providerId}:${label}`);

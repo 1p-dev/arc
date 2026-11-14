@@ -53,6 +53,14 @@ export interface AutoCandidateParams {
    * one. Absent: none.
    */
   notRoutable?: ReadonlySet<string>;
+  /**
+   * Connected providers whose every account is kept out of automatic use for
+   * chat, and the models the operator allowed one by one. A model of a kept-out
+   * provider is offered only when it is allowed (canon/model-routability.ts);
+   * the rest of a provider's rows follow their account and stay out.
+   */
+  keptOutProviders?: ReadonlySet<string>;
+  allowed?: ReadonlySet<string>;
   /** An Auto pick's listed model keys: only these rows are offered. Absent or empty: every eligible row. */
   only?: ReadonlySet<string>;
   kindOf: (provider: string) => AccountKind | undefined;
@@ -63,7 +71,9 @@ export interface AutoCandidateParams {
 /** The models Auto may choose, in the providers' order. Empty when nothing is eligible. */
 export function autoModelChoices(params: AutoCandidateParams): AutoModelChoice[] {
   const rowsOf = params.rowsOf ?? curatedAutoModelRows;
-  const providers = [...new Set(params.providers)];
+  const providers = [
+    ...new Set([...params.providers, ...(params.allowed?.size ? (params.keptOutProviders ?? []) : [])]),
+  ];
   const byKey = new Map<string, AutoModelRow[]>();
   for (const provider of providers) {
     for (const row of rowsOf(provider)) {
@@ -71,6 +81,7 @@ export function autoModelChoices(params: AutoCandidateParams): AutoModelChoice[]
       if (
         params.ignored.has(key) ||
         params.notRoutable?.has(key) ||
+        (params.keptOutProviders?.has(provider) && !params.allowed?.has(key)) ||
         (params.only && params.only.size > 0 && !params.only.has(key))
       ) {
         continue;

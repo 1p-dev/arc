@@ -30,7 +30,7 @@ describe("the kind resolver's default order", () => {
   });
 
   it("is what an operator who placed nothing gets", () => {
-    const order = resolveKindOrder({ rows, stored: none, facts: facts() });
+    const order = resolveKindOrder({ kind: "judgement", rows, stored: none, facts: facts() });
     expect(keys(order.routable)).toEqual(["b/1", "c/1", "a/1", "d/1"]);
     expect(order.candidates.map((candidate) => candidate.key)).toEqual(["b/1", "c/1", "a/1", "d/1"]);
     expect(order.customised).toBe(false);
@@ -42,7 +42,12 @@ describe("what the operator placed", () => {
   const rows = [row("a/1"), row("b/1"), row("c/1"), row("o/1", { offeredOnly: true })];
 
   it("goes first in its order, with the rows nobody placed behind it in the default order", () => {
-    const order = resolveKindOrder({ rows, stored: { routable: ["c/1"], notRoutable: [] }, facts: facts() });
+    const order = resolveKindOrder({
+      kind: "judgement",
+      rows,
+      stored: { routable: ["c/1"], notRoutable: [] },
+      facts: facts(),
+    });
     expect(keys(order.routable)).toEqual(["c/1", "a/1", "b/1"]);
     expect(order.placedFirst?.key).toBe("c/1");
     expect(order.customised).toBe(true);
@@ -50,7 +55,12 @@ describe("what the operator placed", () => {
   });
 
   it("keeps a row in the not routable list out of the candidates, and out of the default remainder", () => {
-    const order = resolveKindOrder({ rows, stored: { routable: [], notRoutable: ["a/1"] }, facts: facts() });
+    const order = resolveKindOrder({
+      kind: "judgement",
+      rows,
+      stored: { routable: [], notRoutable: ["a/1"] },
+      facts: facts(),
+    });
     expect(keys(order.routable)).toEqual(["b/1", "c/1"]);
     expect(keys(order.notRoutable)).toEqual(["a/1", "o/1"]);
     expect(order.candidates.map((candidate) => candidate.key)).toEqual(["b/1", "c/1"]);
@@ -61,22 +71,29 @@ describe("what the operator placed", () => {
   });
 
   it("offers a row that is reached only on purpose in the lower list until the operator moves it up", () => {
-    const base = resolveKindOrder({ rows, stored: none, facts: facts() });
+    const base = resolveKindOrder({ kind: "judgement", rows, stored: none, facts: facts() });
     expect(keys(base.notRoutable)).toEqual(["o/1"]);
-    const up = resolveKindOrder({ rows, stored: { routable: ["o/1"], notRoutable: [] }, facts: facts() });
+    const up = resolveKindOrder({
+      kind: "judgement",
+      rows,
+      stored: { routable: ["o/1"], notRoutable: [] },
+      facts: facts(),
+    });
     expect(keys(up.routable)).toEqual(["o/1", "a/1", "b/1", "c/1"]);
     expect(up.notRoutable).toEqual([]);
   });
 
-  it("ignores a placed key that is no longer a row, and a key placed in both lists stays routable", () => {
+  it("ignores a placed key that is no longer a row, and a key that is ordered and blocked stays blocked", () => {
+    // The order and the switches are stored apart, so a block set after a drag finds the key still in the order.
     const order = resolveKindOrder({
+      kind: "judgement",
       rows,
       stored: { routable: ["gone/1", "b/1"], notRoutable: ["b/1", "gone/2"] },
       facts: facts(),
     });
-    expect(keys(order.routable)).toEqual(["b/1", "a/1", "c/1"]);
-    expect(order.placedFirst?.key).toBe("b/1");
-    expect(keys(order.notRoutable)).toEqual(["o/1"]);
+    expect(keys(order.routable)).toEqual(["a/1", "c/1"]);
+    expect(order.placedFirst).toBeUndefined();
+    expect(keys(order.notRoutable)).toEqual(["b/1", "o/1"]);
   });
 });
 
@@ -85,6 +102,7 @@ describe("what keeps a row from being picked", () => {
 
   it("passes over a provider that cannot serve, in its place, and says why", () => {
     const order = resolveKindOrder({
+      kind: "judgement",
       rows,
       stored: { routable: ["a/1"], notRoutable: [] },
       facts: facts({ providerBlock: (candidate) => (candidate.provider === "a" ? "switched-off" : undefined) }),
@@ -97,6 +115,7 @@ describe("what keeps a row from being picked", () => {
 
   it("passes over an ignored model, whichever list it is in", () => {
     const order = resolveKindOrder({
+      kind: "judgement",
       rows,
       stored: { routable: [], notRoutable: ["c/1"] },
       facts: facts({ ignored: (candidate) => candidate.key === "a/1" || candidate.key === "c/1" }),
@@ -110,6 +129,7 @@ describe("what keeps a row from being picked", () => {
 
   it("reports off before not routable: a switched-off provider's row in the lower list says it is off", () => {
     const order = resolveKindOrder({
+      kind: "judgement",
       rows,
       stored: { routable: [], notRoutable: ["a/1"] },
       facts: facts({ providerBlock: (candidate) => (candidate.provider === "a" ? "not-connected" : undefined) }),
@@ -119,6 +139,7 @@ describe("what keeps a row from being picked", () => {
 
   it("composes the account's place with the model's through the canon's rule, account first", () => {
     const order = resolveKindOrder({
+      kind: "judgement",
       rows,
       stored: { routable: [], notRoutable: ["a/1"] },
       facts: facts({
@@ -139,6 +160,7 @@ describe("what keeps a row from being picked", () => {
 
   it("puts a row whose account is not routable in the lower list even when its provider cannot serve, saying it is off", () => {
     const order = resolveKindOrder({
+      kind: "judgement",
       rows,
       stored: none,
       facts: facts({
@@ -154,6 +176,7 @@ describe("what keeps a row from being picked", () => {
 
   it("puts a row whose account is not routable in the lower list when its model is ignored too", () => {
     const order = resolveKindOrder({
+      kind: "judgement",
       rows,
       stored: none,
       facts: facts({
@@ -166,7 +189,12 @@ describe("what keeps a row from being picked", () => {
   });
 
   it("answers no candidate when nothing can serve, and still lists every row", () => {
-    const order = resolveKindOrder({ rows, stored: none, facts: facts({ providerBlock: () => "not-connected" }) });
+    const order = resolveKindOrder({
+      kind: "judgement",
+      rows,
+      stored: none,
+      facts: facts({ providerBlock: () => "not-connected" }),
+    });
     expect(order.candidates).toEqual([]);
     expect(keys(order.routable)).toEqual(["a/1", "b/1", "c/1"]);
   });
@@ -193,5 +221,75 @@ describe("the kinds that have two lists", () => {
     expect(isListedKind("speech")).toBe(false);
     expect(isListedKind("embedding")).toBe(true);
     expect(isListedKind("live-voice")).toBe(true);
+  });
+});
+
+describe("a model's own switch: allowed, the account, blocked (canon order)", () => {
+  const rows = [row("a/1"), row("b/1"), row("c/1"), row("o/1", { offeredOnly: true })];
+  const accountOut = (keys: string[]) => ({
+    accountReason: (candidate: KindRow) =>
+      keys.includes(candidate.key) ? ("placed_not_routable" as const) : undefined,
+  });
+
+  it("keeps a row of a kept-out account in the lower list, saying the account decided", () => {
+    const order = resolveKindOrder({ kind: "judgement", rows, stored: none, facts: facts(accountOut(["b/1"])) });
+    expect(keys(order.routable)).toEqual(["a/1", "c/1"]);
+    expect(keys(order.notRoutable)).toEqual(["o/1", "b/1"]);
+    expect(order.notRoutable.find((state) => state.row.key === "b/1")).toMatchObject({
+      decidedBy: "account",
+      kept: { drop: "account_not_routable" },
+    });
+  });
+
+  it("serves an allowed row although its account is kept out, saying the allowed level decided", () => {
+    const order = resolveKindOrder({
+      kind: "judgement",
+      rows,
+      stored: { routable: [], notRoutable: [], allowed: ["b/1"] },
+      facts: facts(accountOut(["b/1"])),
+    });
+    expect(keys(order.routable)).toEqual(["a/1", "b/1", "c/1"]);
+    expect(order.candidates.map((candidate) => candidate.key)).toContain("b/1");
+    expect(order.routable.find((state) => state.row.key === "b/1")).toMatchObject({
+      decidedBy: "allowed",
+      placed: true,
+    });
+    expect(order.customised).toBe(true);
+  });
+
+  it("serves a row offered only on purpose once it is allowed, and not by ordering alone being a switch", () => {
+    const allowed = resolveKindOrder({
+      kind: "judgement",
+      rows,
+      stored: { routable: [], notRoutable: [], allowed: ["o/1"] },
+      facts: facts(),
+    });
+    expect(keys(allowed.routable)).toEqual(["a/1", "b/1", "c/1", "o/1"]);
+    expect(keys(allowed.notRoutable)).toEqual([]);
+  });
+
+  it("does not let an order lift a kept-out row: only a switch does", () => {
+    const order = resolveKindOrder({
+      kind: "judgement",
+      rows,
+      stored: { routable: ["b/1", "a/1"], notRoutable: [] },
+      facts: facts(accountOut(["b/1"])),
+    });
+    expect(keys(order.routable)).toEqual(["a/1", "c/1"]);
+    expect(keys(order.notRoutable)).toContain("b/1");
+  });
+
+  it("reports a blocked row as blocked, and off before the others", () => {
+    const order = resolveKindOrder({
+      kind: "judgement",
+      rows,
+      stored: { routable: [], notRoutable: ["a/1"] },
+      facts: facts({ ignored: (candidate) => candidate.key === "c/1" }),
+    });
+    expect(order.notRoutable.find((state) => state.row.key === "a/1")).toMatchObject({ decidedBy: "blocked" });
+    expect(order.routable.find((state) => state.row.key === "c/1")).toMatchObject({
+      decidedBy: "off",
+      kept: { drop: "model_ignored" },
+    });
   });
 });

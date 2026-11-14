@@ -74,6 +74,7 @@ import { projectAvatarHandlers } from "./server-methods/project-avatars.js";
 import { projectSetupHandlers } from "./server-methods/project-setup.js";
 import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
+import { providerPlacesHandlers } from "./server-methods/providers-places.js";
 import { providersHandlers } from "./server-methods/providers.js";
 import { pushHandlers } from "./server-methods/push.js";
 import {
@@ -239,6 +240,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   // status for this instance, and the operator's button to start one.
   ...platformUpgradeHandlers,
   ...providersHandlers,
+  ...providerPlacesHandlers,
   ...providerHealthHandlers,
   ...observeHandlers,
   ...operatorHandlers,

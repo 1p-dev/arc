@@ -38,6 +38,7 @@ export function liveVoiceKindOrder(deps: LiveVoiceDeps): KindOrder {
   }));
   const connected = new Set(deps.connected);
   return resolveKindOrder({
+    kind: "live-voice",
     rows,
     stored: sources.stored(),
     facts: {

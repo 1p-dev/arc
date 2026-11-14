@@ -80,6 +80,7 @@ export function speechKindOrder(
     tier: provider.connection ? 0 : 1,
   }));
   return resolveKindOrder({
+    kind: "spoken-replies",
     rows,
     stored: sources.stored(),
     facts: {

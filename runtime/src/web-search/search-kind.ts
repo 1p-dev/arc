@@ -75,6 +75,7 @@ export function webSearchKindOrder(params: {
     tier: provider.connection ? 0 : 1,
   }));
   return resolveKindOrder({
+    kind: "web-search",
     rows,
     stored: sources.stored(),
     facts: {

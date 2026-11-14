@@ -1,23 +1,26 @@
 /**
- * providers.setAccountPlace (routable model lists plan, phase 2b): the
- * Providers page moves an account up and down, so the RPC takes both from the
- * operator; an agent's request, which arrives as the runtime's own backend
- * client, may only move one down. Making a per-token key routable spends money
- * whenever a subscription is at its limit.
+ * providers.setAccountPlace (routable model lists plan, phase 2b, and the
+ * routing experience): the Providers page moves an account up and down for one
+ * kind at a time, so the RPC takes both from the operator; an agent's request,
+ * which arrives as the runtime's own backend client, may only move one down,
+ * for any kind. Making a per-token key routable spends money whenever it is
+ * picked, so no kind is the agent's to move up.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ROUTING_KINDS, type RoutingKind } from "../../canon/routing-kinds.js";
 import { ErrorCodes } from "../protocol/index.js";
 import type { GatewayClient } from "./types.js";
 
 const place = vi.hoisted(() => ({
-  setAccountPlace: vi.fn(async () => true),
+  placeAccountForKind: vi.fn(async (_params: unknown) => ({ found: true, clearedAllowed: [] as string[] })),
   clearAccountPlace: vi.fn(async () => true),
+  confirmAccountPlaces: vi.fn(async () => ({ found: true, closed: true, places: {} })),
 }));
 
 vi.mock("../../agents/auth-profiles/account-place.js", () => place);
 vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn() }));
 
-const { providersHandlers } = await import("./providers.js");
+const { providerPlacesHandlers } = await import("./providers-places.js");
 
 function client(id: string, displayName?: string, internal?: GatewayClient["internal"]): GatewayClient {
   return {
@@ -34,10 +37,10 @@ const capabilityHolder = client("cli", "cli", {
   localRuntimeCapability: {} as never,
 });
 
-async function setPlace(who: GatewayClient | null, place: "routable" | "not_routable" | null) {
+async function setPlace(who: GatewayClient | null, place: "routable" | "not_routable" | null, kind?: RoutingKind) {
   const respond = vi.fn();
-  await providersHandlers["providers.setAccountPlace"]({
-    params: { profileId: "anthropic:key", place },
+  await providerPlacesHandlers["providers.setAccountPlace"]({
+    params: { profileId: "anthropic:key", place, ...(kind ? { kind } : {}) },
     respond: respond as never,
     context: {} as never,
     client: who,
@@ -49,7 +52,7 @@ async function setPlace(who: GatewayClient | null, place: "routable" | "not_rout
 
 describe("providers.setAccountPlace: who may move an account up", () => {
   beforeEach(() => {
-    place.setAccountPlace.mockClear();
+    place.placeAccountForKind.mockClear();
     place.clearAccountPlace.mockClear();
   });
 
@@ -57,9 +60,10 @@ describe("providers.setAccountPlace: who may move an account up", () => {
     expect((await setPlace(operatorUi, "routable"))[0]).toBe(true);
     expect((await setPlace(operatorUi, "not_routable"))[0]).toBe(true);
     expect((await setPlace(operatorUi, null))[0]).toBe(true);
-    expect(place.setAccountPlace.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
-      { profileId: "anthropic:key", place: "routable", agentDir: expect.any(String) },
-      { profileId: "anthropic:key", place: "not_routable", agentDir: expect.any(String) },
+    // No kind named is chat, the one place there was before.
+    expect(place.placeAccountForKind.mock.calls.map((call) => call[0])).toEqual([
+      { profileId: "anthropic:key", kind: "chat", place: "routable", agentDir: expect.any(String) },
+      { profileId: "anthropic:key", kind: "chat", place: "not_routable", agentDir: expect.any(String) },
     ]);
     expect(place.clearAccountPlace).toHaveBeenCalledOnce();
   });
@@ -76,12 +80,37 @@ describe("providers.setAccountPlace: who may move an account up", () => {
       expect(error?.code).toBe(ErrorCodes.INVALID_REQUEST);
       expect(error?.message).toMatch(/operator/);
     }
-    expect(place.setAccountPlace).not.toHaveBeenCalled();
+    expect(place.placeAccountForKind).not.toHaveBeenCalled();
     expect(place.clearAccountPlace).not.toHaveBeenCalled();
   });
 
+  it.each(ROUTING_KINDS)(
+    "refuses an agent's move up for %s, and lets it move the account down for it",
+    async (kind) => {
+      for (const up of ["routable", null] as const) {
+        const [ok, , error] = await setPlace(agentTool, up, kind);
+        expect(ok).toBe(false);
+        expect(error?.message).toMatch(/operator/);
+      }
+      expect(place.placeAccountForKind).not.toHaveBeenCalled();
+      expect((await setPlace(agentTool, "not_routable", kind))[0]).toBe(true);
+      expect(place.placeAccountForKind).toHaveBeenCalledWith(expect.objectContaining({ kind, place: "not_routable" }));
+    },
+  );
+
   it("lets an agent move an account down, which costs nothing", async () => {
     expect((await setPlace(agentTool, "not_routable"))[0]).toBe(true);
-    expect(place.setAccountPlace).toHaveBeenCalledOnce();
+    expect(place.placeAccountForKind).toHaveBeenCalledOnce();
+  });
+
+  it("tells the caller which allowed models switching the last account off also switched off", async () => {
+    place.placeAccountForKind.mockResolvedValueOnce({ found: true, clearedAllowed: ["openai/gpt-6-mini"] });
+    const [ok, result] = await setPlace(operatorUi, "not_routable", "spoken-replies");
+    expect(ok).toBe(true);
+    expect(result).toMatchObject({
+      kind: "spoken-replies",
+      place: "not_routable",
+      clearedAllowed: ["openai/gpt-6-mini"],
+    });
   });
 });

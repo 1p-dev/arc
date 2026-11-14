@@ -1,0 +1,139 @@
+/**
+ * The last step of adding an account over the RPCs (the routing experience):
+ * `providers.usedFor` answers a row for each kind the account serves, and
+ * `providers.confirmPlaces` stores the person's switches. Switching a use that
+ * can bill on is the operator's yes, so an agent may confirm only places that
+ * are off, and uses that cannot bill.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import type { GatewayClient } from "./types.js";
+
+const place = vi.hoisted(() => ({
+  placeAccountForKind: vi.fn(async (_params: unknown) => ({ found: true, clearedAllowed: [] as string[] })),
+  clearAccountPlace: vi.fn(async () => true),
+  confirmAccountPlaces: vi.fn(async (_params: unknown) => ({ found: true, closed: true, places: {} })),
+}));
+const storeRef = vi.hoisted(() => ({ store: undefined as unknown as AuthProfileStore }));
+
+vi.mock("../../agents/auth-profiles/account-place.js", () => place);
+vi.mock("../../agents/auth-profiles/store.js", () => ({ ensureAuthProfileStore: () => storeRef.store }));
+vi.mock("../../agents/providers/events.js", () => ({ emitCatalogChanged: vi.fn() }));
+
+const { providerPlacesHandlers } = await import("./providers-places.js");
+
+function client(id: string, displayName?: string): GatewayClient {
+  return { connect: { client: { id, displayName, version: "1", platform: "test", mode: "ui" } } } as GatewayClient;
+}
+const operatorUi = client("player-one-control-ui", "Player One");
+const agentTool = client("gateway-client", "agent");
+
+async function call(
+  method: "providers.usedFor" | "providers.confirmPlaces",
+  params: unknown,
+  who: GatewayClient | null,
+) {
+  const respond = vi.fn();
+  await providerPlacesHandlers[method]({
+    params,
+    respond: respond as never,
+    context: {} as never,
+    client: who,
+    req: { type: "req", id: "1", method },
+    isWebchatConnect: () => false,
+  } as never);
+  return respond.mock.calls[0] as [boolean, Record<string, unknown>?, { message?: string }?];
+}
+
+const HOUR = 60 * 60 * 1000;
+
+beforeEach(() => {
+  place.confirmAccountPlaces.mockClear();
+  storeRef.store = {
+    version: 1,
+    profiles: {
+      "openai-codex:me": {
+        type: "oauth",
+        provider: "openai-codex",
+        access: "a",
+        refresh: "r",
+        expires: Date.now() + HOUR,
+      },
+      "openai:key": { type: "api_key", provider: "openai", key: "sk-o" }, // secret-scan-ok
+    },
+    accountPlace: { "openai:key": "not_routable" },
+    accountKindPlaces: {
+      "openai:key": { places: { "spoken-replies": "not_routable" }, stepOpenAt: Date.now() },
+    },
+  };
+});
+
+describe("providers.usedFor", () => {
+  it("answers a row for each kind the account serves, with the phrase and what the default proposes", async () => {
+    const [ok, result] = await call("providers.usedFor", { profileId: "openai:key" }, operatorUi);
+    expect(ok).toBe(true);
+    expect(result).toMatchObject({ stepOpen: true });
+    const rows = (result as { rows: Array<{ kind: string; phrase: string; held?: true; proposed?: string }> }).rows;
+    expect(rows.find((row) => row.kind === "spoken-replies")).toMatchObject({
+      phrase: "pay_per_use",
+      held: true,
+      proposed: "routable",
+    });
+    expect(rows.find((row) => row.kind === "chat")).toMatchObject({ proposed: "not_routable" });
+  });
+
+  it("answers a sign-in's rows as in your plan, on at once", async () => {
+    const [, result] = await call("providers.usedFor", { profileId: "openai-codex:me" }, agentTool);
+    const rows = (result as { rows: Array<{ phrase: string; routable: boolean }> }).rows;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.phrase === "in_your_plan" && row.routable)).toBe(true);
+  });
+
+  it("refuses an account that does not exist", async () => {
+    expect((await call("providers.usedFor", { profileId: "nope:none" }, operatorUi))[0]).toBe(false);
+  });
+});
+
+describe("providers.confirmPlaces", () => {
+  it("lets the operator switch a use that can bill on, and stores it", async () => {
+    const [ok] = await call(
+      "providers.confirmPlaces",
+      { profileId: "openai:key", places: [{ kind: "spoken-replies", place: "routable" }] },
+      operatorUi,
+    );
+    expect(ok).toBe(true);
+    expect(place.confirmAccountPlaces).toHaveBeenCalledWith(
+      expect.objectContaining({ profileId: "openai:key", places: { "spoken-replies": "routable" } }),
+    );
+  });
+
+  it("refuses an agent that would switch a use that can bill on, and writes nothing", async () => {
+    const [ok, , error] = await call(
+      "providers.confirmPlaces",
+      { profileId: "openai:key", places: [{ kind: "spoken-replies", place: "routable" }] },
+      agentTool,
+    );
+    expect(ok).toBe(false);
+    expect(error?.message).toMatch(/operator/);
+    expect(place.confirmAccountPlaces).not.toHaveBeenCalled();
+  });
+
+  it("lets an agent close the step with every use that bills off", async () => {
+    const [ok] = await call(
+      "providers.confirmPlaces",
+      { profileId: "openai:key", places: [{ kind: "spoken-replies", place: "not_routable" }] },
+      agentTool,
+    );
+    expect(ok).toBe(true);
+    expect(place.confirmAccountPlaces).toHaveBeenCalledOnce();
+  });
+
+  it("lets an agent confirm a sign-in's uses, which cannot bill", async () => {
+    const [ok] = await call(
+      "providers.confirmPlaces",
+      { profileId: "openai-codex:me", places: [{ kind: "chat", place: "routable" }] },
+      agentTool,
+    );
+    expect(ok).toBe(true);
+  });
+});

@@ -215,6 +215,7 @@ export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConf
   };
 
   return resolveKindOrder({
+    kind,
     rows,
     stored,
     facts: {

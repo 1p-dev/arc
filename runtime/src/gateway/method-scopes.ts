@@ -143,6 +143,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "routing.session.get",
     "providers.list",
     "providers.get",
+    // What each account is used for, kind by kind, with how each use bills: a
+    // projection of the credential store's places, with no secret in it.
+    "providers.usedFor",
     "providers.available",
     "providers.test",
     // Cheap local projection of router/account state.
@@ -973,6 +976,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "routing.model.setIgnored",
     "routing.model.setNotRoutable",
     "routing.kind.set",
+    "routing.kind.order.set",
+    "routing.model.setSwitch",
     "routing.kind.reset",
     // The operator's confirmed rebuild of a memory index on another model: billed, and search is blind meanwhile.
     "memory.embedding.rebuild",
@@ -989,6 +994,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.setAccountDisabled",
     "providers.clearAccountDisabled",
     "providers.setAccountPlace",
+    "providers.confirmPlaces",
     "providers.redeemPlaceGrant",
     // Accepts a credential (writes the api_key to auth-profiles) + saves the
     // connection, so it is admin-gated like the other provider mutations.

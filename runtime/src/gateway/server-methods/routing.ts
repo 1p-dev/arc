@@ -12,6 +12,7 @@ import {
   deleteSessionRoutingRows,
   getSessionRoute,
   readRoutingTable,
+  readAllowedModelKeys,
   readNotRoutableModelKeys,
   readUnavailableModels,
   setModelIgnored,
@@ -109,6 +110,8 @@ export const routingHandlers: GatewayRequestHandlers = {
         // The models the operator keeps out of automatic use (the lower list on
         // Agent Models): `provider/model` keys, in no order.
         notRoutableModels: [...notRoutableModels].toSorted(),
+        // The chat models the operator allowed one by one: used automatically although their account is kept out.
+        allowedModels: [...readAllowedModelKeys("chat")].toSorted(),
         diagnostics: diagnoseRoutingTable(table, notRoutableModels),
         // The valid role vocabulary, inline. Callers that cannot reach
         // `routing.providers` (the agent-facing `routing` tool exposes no such

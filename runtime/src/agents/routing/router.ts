@@ -40,6 +40,7 @@ import {
   getSessionRoute,
   maintainRoutingStore,
   purgeStaleUnavailable,
+  readAllowedModelKeys,
   readNotRoutableModelKeys,
   readOperatorIgnoredModelKeys,
   readRetryableUnavailableModelKeys,
@@ -296,6 +297,11 @@ type CompiledRoutes = {
    * serves when chosen on purpose.
    */
   notRoutableModels: ReadonlySet<string>;
+  /**
+   * The chat models the operator ALLOWED one by one (canon/model-routability.ts):
+   * automatic even when their account is kept out. Store data, so revision-keyed.
+   */
+  allowedModels: ReadonlySet<string>;
   /**
    * Connected providers as of this compile, used ONLY to decide whether a
    * catalogue miss is worth recording. Never to shape a chain: that stays at
@@ -814,6 +820,7 @@ function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
     retryableUnavailable: readRetryableUnavailableModelKeys(),
     operatorIgnored: readOperatorIgnoredModelKeys(),
     notRoutableModels: readNotRoutableModelKeys(),
+    allowedModels: readAllowedModelKeys("chat"),
     ...(() => {
       const connectivity = resolveProviderConnectivity(cfg);
       return {
@@ -1058,6 +1065,8 @@ function restrictToConnectedProviders(params: {
    * by `resolveRowRoutability`, the one rule: account before model.
    */
   notRoutableModels?: ReadonlySet<string>;
+  /** The models the operator allowed one by one: automatic although their account is kept out. */
+  allowedModels?: ReadonlySet<string>;
   /**
    * The chain's first row is a choice on purpose (the first model of a rule
    * the operator wrote): a not-routable MODEL leading it stays. Every other
@@ -1079,9 +1088,11 @@ function restrictToConnectedProviders(params: {
     const noConnectionData = params.connected.size === 0;
     if (noConnectionData || params.connected.has(ref.provider)) {
       const verdict = resolveRowRoutability({
+        kind: "chat",
         modelKey: key,
         accountReason: params.keptOut?.get(ref.provider),
-        notRoutableModels,
+        allowedModels: params.allowedModels,
+        blockedModels: notRoutableModels,
       });
       const writtenFirst = index === 0 && key === params.chain.firstEntryKey;
       if (verdict.routable || (verdict.level === "model" && writtenFirst && params.firstRowOnPurpose)) {
@@ -1153,13 +1164,27 @@ function orderConnectedProviders(connectedIds: string[], providerOrder?: string[
  * agents/auto-model).
  */
 export function connectedProvidersInRoutingOrder(cfg: PlayerOneConfig): string[] {
+  return autoProvidersInRoutingOrder(cfg).providers;
+}
+
+/**
+ * The providers Auto may offer, in routing's order. Auto chooses by itself, so
+ * it offers a provider whose accounts Player One may pick by itself, as the
+ * implicit default does; `keptOut` are the connected providers kept out for
+ * chat, which Auto offers only the models the operator allowed one by one
+ * (canon/model-routability.ts), and which are not in `providers`.
+ */
+export function autoProvidersInRoutingOrder(cfg: PlayerOneConfig): {
+  providers: string[];
+  keptOut: ReadonlySet<string>;
+} {
   const ids = resolveProviderConnectivity(cfg).ids;
   const ordered = orderConnectedProviders(ids, compileRoutes(cfg).providerOrder);
-  // Auto chooses by itself, so it offers only providers with an account Player
-  // One may pick by itself, as the implicit default does. With none it offers
-  // none: the chat reads "Select a model".
   const keptOut = resolveKeptOutProviders({ connectedIds: ids });
-  return ordered.filter((id) => !keptOut.has(id));
+  return {
+    providers: ordered.filter((id) => !keptOut.has(id)),
+    keptOut: new Set(ordered.filter((id) => keptOut.has(id))),
+  };
 }
 
 function implicitDefaultChain(
@@ -1169,6 +1194,7 @@ function implicitDefaultChain(
   unavailable: ReadonlySet<string> = new Set(),
   keptOut: ReadonlyMap<string, NotRoutableReason> = new Map(),
   notRoutableModels: ReadonlySet<string> = NO_MODELS,
+  allowedModels: ReadonlySet<string> = NO_MODELS,
 ): CompiledChain {
   const orderedIds = orderConnectedProviders(connectedIds, providerOrder);
   // A provider whose every account is kept out of automatic use never leads
@@ -1192,7 +1218,8 @@ function implicitDefaultChain(
     if (!flagship || unavailable.has(modelKey(providerId, flagship))) {
       continue;
     }
-    if (keptOut.has(providerId)) {
+    // A provider kept out still leads with a flagship the operator allowed one by one.
+    if (keptOut.has(providerId) && !allowedModels.has(modelKey(providerId, flagship))) {
       dropped.push({ ref: modelKey(providerId, flagship), reason: "account_not_routable" });
       continue;
     }
@@ -1779,6 +1806,7 @@ function resolveRouteTier(params: { cfg: PlayerOneConfig | undefined; context: R
           report: !rule.catalogueDerived,
           keptOut: keptOut(),
           notRoutableModels: compiled.notRoutableModels,
+          allowedModels: compiled.allowedModels,
           // The first model of a rule the operator wrote is a choice on purpose.
           firstRowOnPurpose: !rule.catalogueDerived && !rule.chain.auto,
         });
@@ -1890,6 +1918,7 @@ function resolveBelowNeedTiers(params: {
         report: false,
         keptOut: keptOut(),
         notRoutableModels: compiled.notRoutableModels,
+        allowedModels: compiled.allowedModels,
       });
     if (chain && chain.refs.length > 0) {
       return toResolved({
@@ -1915,6 +1944,7 @@ function resolveBelowNeedTiers(params: {
           report: true,
           keptOut: keptOut(),
           notRoutableModels: compiled.notRoutableModels,
+          allowedModels: compiled.allowedModels,
         })
       : null;
   if (defaultChain && defaultChain.refs.length > 0) {
@@ -1937,6 +1967,7 @@ function resolveBelowNeedTiers(params: {
     compiled.unavailable,
     keptOut(),
     compiled.notRoutableModels,
+    compiled.allowedModels,
   );
   // A configured default chain that lost EVERY entry lands here; keep its
   // dropped report so the collapse stays visible on the resolved route.

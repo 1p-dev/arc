@@ -1,5 +1,5 @@
 /**
- * The connected providers Player One may not pick by itself for chat, because
+ * The connected providers Player One may not pick by itself for a kind (chat when not said), because
  * every account it could use was placed in the not-routable list (routable
  * model lists plan, phase 1; the rule is canon/account-routability.ts, and the
  * place is decided once, when an account is added).
@@ -9,7 +9,7 @@
  * can never strip an instance of its providers.
  */
 
-import type { NotRoutableReason } from "../../canon/account-routability.js";
+import type { NotRoutableReason, RoutableKind } from "../../canon/account-routability.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { providerRoutability } from "../auth-profiles/routability.js";
@@ -35,26 +35,35 @@ export type KeptOutProviders = ReadonlyMap<string, NotRoutableReason>;
 
 export const NOTHING_KEPT_OUT: KeptOutProviders = new Map();
 
-export function resolveKeptOutProviders(params: { connectedIds: readonly string[]; now?: number }): KeptOutProviders {
+/** The providers kept out for `kind` (chat when not said: the router's own question). */
+export function resolveKeptOutProviders(params: {
+  connectedIds: readonly string[];
+  kind?: RoutableKind;
+  now?: number;
+}): KeptOutProviders {
   const now = params.now ?? Date.now();
-  const key = [...params.connectedIds].toSorted().join("|");
+  const kind = params.kind ?? "chat";
+  const key = `${kind}:${[...params.connectedIds].toSorted().join("|")}`;
   if (memo && memo.key === key && now - memo.at < KEPT_OUT_TTL_MS && now >= memo.at) {
     return memo.value;
   }
-  const value = readKeptOutProviders(params.connectedIds, now);
+  const value = readKeptOutProviders(params.connectedIds, kind, now);
   memo = { key, at: now, value };
   return value;
 }
 
-function readKeptOutProviders(connectedIds: readonly string[], now: number): KeptOutProviders {
+function readKeptOutProviders(connectedIds: readonly string[], kind: RoutableKind, now: number): KeptOutProviders {
   try {
     const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
-    if (!store.accountPlace || Object.keys(store.accountPlace).length === 0) {
+    if (
+      (!store.accountPlace || Object.keys(store.accountPlace).length === 0) &&
+      (!store.accountKindPlaces || Object.keys(store.accountKindPlaces).length === 0)
+    ) {
       return NOTHING_KEPT_OUT;
     }
     const keptOut = new Map<string, NotRoutableReason>();
     for (const provider of connectedIds) {
-      const answer = providerRoutability({ store, provider, kind: "chat", now });
+      const answer = providerRoutability({ store, provider, kind, now });
       if (!answer.routable) {
         keptOut.set(provider, answer.reason);
       }

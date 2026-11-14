@@ -1,4 +1,4 @@
-import type { AccountPlace } from "../../canon/account-routability.js";
+import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SecretRef } from "../../config/types.secrets.js";
 
@@ -213,6 +213,28 @@ export type AuthProfileStore = {
    * off switch: a not-routable account still serves when named.
    */
   accountPlace?: Record<string, AccountPlace>;
+  /**
+   * An account's place for every kind but chat, and whether the last step of
+   * adding it is still open (routing experience, section 05). Chat's place is
+   * `accountPlace` above, kept as it always was so the previous image reads it
+   * after a rollback; the reader (`readAccountPlace` in routability.ts) is the
+   * one way to ask either. Kept with the credentials beside it, for the same
+   * reasons: not inside `usageStats`, and not the switch.
+   */
+  accountKindPlaces?: Record<string, AccountKindPlaces>;
+};
+
+/** One account's entry in {@link AuthProfileStore.accountKindPlaces}. */
+export type AccountKindPlaces = {
+  /** The place for each kind other than chat the account was placed for. A kind with no entry is routable. */
+  places?: Partial<Record<Exclude<RoutableKind, "chat">, AccountPlace>>;
+  /**
+   * When the account was added with its uses that can bill held (a number: the
+   * time). Present until the last step of adding confirms them. A held use is
+   * stored not routable, so nothing reads this to decide a choice; the pages
+   * read it to offer the step again.
+   */
+  stepOpenAt?: number;
 };
 
 export type AuthProfileIdRepairResult = {

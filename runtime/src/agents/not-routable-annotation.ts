@@ -20,7 +20,7 @@ import { providerRoutability } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import { modelKey } from "./model-key.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
-import { readNotRoutableModelKeys } from "./routing/store.js";
+import { readAllowedModelKeys, readNotRoutableModelKeys } from "./routing/store.js";
 
 export type NotRoutableAnnotation =
   /** The provider's accounts are all kept out. */
@@ -34,8 +34,10 @@ export type NotRoutableLookup = (provider: string, modelId?: string) => NotRouta
 export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?: number }): NotRoutableLookup {
   let accountFor: (provider: string) => NotRoutableAnnotation | undefined = () => undefined;
   let notRoutableModels: ReadonlySet<string> = new Set();
+  let allowedModels: ReadonlySet<string> = new Set();
   try {
     notRoutableModels = readNotRoutableModelKeys();
+    allowedModels = readAllowedModelKeys("chat");
   } catch {
     // Degraded: no model is marked, as the list was before.
   }
@@ -64,9 +66,11 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
     const account = accountFor(provider);
     // One rule for a row, account before model, as the router and the walk ask it.
     const verdict = resolveRowRoutability({
+      kind: "chat",
       modelKey: modelId ? modelKey(provider, modelId) : "",
       ...(account?.level === "account" ? { accountReason: account.reason } : {}),
-      notRoutableModels,
+      allowedModels,
+      blockedModels: notRoutableModels,
     });
     if (verdict.routable) {
       return undefined;

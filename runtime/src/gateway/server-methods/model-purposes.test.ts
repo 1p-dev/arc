@@ -104,17 +104,19 @@ function deps(
     kindSources: sourcesOf,
     // The fixture catalogue's providers have no image adapter registered: the Generation list has no rows here.
     imageGenerationOrder: () =>
-      resolveKindOrder({ rows: [], stored: placed?.["image-generation"] ?? none, facts: facts() }),
+      resolveKindOrder({ kind: "judgement", rows: [], stored: placed?.["image-generation"] ?? none, facts: facts() }),
     // What the provider access seam answers: connected and not switched off is usable.
     connectionAccess: access,
     judgementOrder: () =>
       resolveKindOrder({
+        kind: "judgement",
         rows: [{ key: `${JUDGE}/${fixtureModel("media-judge").id}`, provider: JUDGE }],
         stored: placed?.judgement ?? none,
         facts: facts(),
       }),
     webSearchOrder: (_cfg, plugins) =>
       resolveKindOrder({
+        kind: "judgement",
         rows: plugins.map((plugin) => ({
           key: plugin.id,
           provider: plugin.connection ?? plugin.id,
@@ -486,6 +488,7 @@ describe("models.purposes", () => {
   describe("live voice", () => {
     const order = (block?: () => string) => () =>
       resolveKindOrder({
+        kind: "live-voice",
         rows: [{ key: KINDS, provider: KINDS }],
         stored: { routable: [], notRoutable: [] },
         facts: { providerOrder: [], ...(block ? { providerBlock: block } : {}) },

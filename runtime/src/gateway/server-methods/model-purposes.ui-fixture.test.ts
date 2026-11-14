@@ -109,6 +109,7 @@ function fixturePayload() {
     // Image generation: one image row on the fixture's specialist provider, whose connection serves.
     imageGenerationOrder: () =>
       resolveKindOrder({
+        kind: "judgement",
         rows: [{ key: `${JUDGE}/media-image`, provider: JUDGE }],
         stored: { routable: [], notRoutable: [] },
         facts: { providerOrder: [] },
@@ -131,6 +132,7 @@ function fixturePayload() {
     // The Live voice list: the fixture's one voice provider, whose connection serves a live call.
     liveVoiceOrder: () =>
       resolveKindOrder({
+        kind: "live-voice",
         rows: [{ key: KINDS, provider: KINDS }],
         stored: { routable: [], notRoutable: [] },
         facts: { providerOrder: [] },
@@ -143,12 +145,14 @@ function fixturePayload() {
     ],
     judgementOrder: () =>
       resolveKindOrder({
+        kind: "judgement",
         rows: [{ key: `${JUDGE}/${fixtureModel("media-judge").id}`, provider: JUDGE }],
         stored: { routable: [], notRoutable: [] },
         facts: { providerOrder: [] },
       }),
     webSearchOrder: (_cfg, plugins) =>
       resolveKindOrder({
+        kind: "judgement",
         rows: plugins.map((plugin) => ({
           key: plugin.id,
           provider: plugin.connection ?? plugin.id,

@@ -88,7 +88,7 @@ import {
   markRouteModelUnavailable,
   resolveRoute,
 } from "./routing/router.js";
-import { readNotRoutableModelKeys } from "./routing/store.js";
+import { readAllowedModelKeys, readNotRoutableModelKeys } from "./routing/store.js";
 
 const log = createSubsystemLogger("model-fallback");
 
@@ -1136,6 +1136,15 @@ function readNotRoutableModelKeysSafely(): ReadonlySet<string> {
   }
 }
 
+/** The models the operator allowed one by one for chat, or none when the routing store cannot be read. */
+function readAllowedModelKeysSafely(): ReadonlySet<string> {
+  try {
+    return readAllowedModelKeys("chat");
+  } catch {
+    return new Set();
+  }
+}
+
 export async function runWithModelFallback<T>(params: {
   cfg: PlayerOneConfig | undefined;
   provider: string;
@@ -1221,6 +1230,7 @@ export async function runWithModelFallback<T>(params: {
     }),
     store: authStore,
     notRoutableModels: readNotRoutableModelKeysSafely(),
+    allowedModels: readAllowedModelKeysSafely(),
   });
   const priorTrace: ReadonlyArray<TraceStep> = [...(params.priorTrace ?? []), ...notRoutablePassedOver];
   const attempts: FallbackAttempt[] = [];

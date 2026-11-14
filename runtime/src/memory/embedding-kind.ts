@@ -102,6 +102,7 @@ export function embeddingKindOrder(params: { cfg: PlayerOneConfig; agentDir?: st
       return status.ok ? undefined : status.reason;
     });
   return resolveKindOrder({
+    kind: "embedding",
     rows,
     stored,
     facts: {

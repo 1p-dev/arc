@@ -17,18 +17,52 @@ import type { AccountKind } from "../../canon/account-kind.js";
 import {
   type AccountPlace,
   type AccountRoutability,
+  type NewAccountPlacement,
   type NotRoutableReason,
-  placementForNewAccount,
+  placementsForNewAccount,
   resolveAccountRoutability,
   type RoutableKind,
 } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
+import { type BillingPhrase, billingPhraseOfRow, phraseCanBill } from "../../canon/billing-phrase.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { curatedAutoModelRows, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
+import { kindsServedByAccount } from "../../catalog/provider-offers.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
+import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import type { AuthProfileStore } from "./types.js";
+
+/**
+ * THE ONE READER of an account's place (routing experience): where the account
+ * is placed for `kind`, or undefined when it never was (routable). Chat's place
+ * is the old `accountPlace` field, kept as it was so a rollback reads it; every
+ * other kind's is in `accountKindPlaces`. Nothing else reads either field.
+ */
+export function readAccountPlace(
+  store: AuthProfileStore,
+  profileId: string,
+  kind: RoutableKind,
+): AccountPlace | undefined {
+  return kind === "chat" ? store.accountPlace?.[profileId] : store.accountKindPlaces?.[profileId]?.places?.[kind];
+}
+
+/** Whether the last step of adding this account is still open: its uses that can bill are held off. */
+export function isPlaceStepOpen(store: AuthProfileStore, profileId: string): boolean {
+  return store.accountKindPlaces?.[profileId]?.stepOpenAt !== undefined;
+}
+
+/** The kinds a stored account serves: a key every kind its provider offers, a sign-in the kinds a plan runs. */
+export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: string): RoutableKind[] {
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  return credential
+    ? kindsServedByAccount({
+        provider: credential.provider,
+        signIn: credential.type === "oauth" || credential.type === "token",
+      })
+    : [];
+}
 
 /** The accounts a provider has in the store, in store order. */
 export function profileIdsOfProvider(store: AuthProfileStore, provider: string): string[] {
@@ -109,7 +143,7 @@ export function resolveProviderAccountRoutability(params: {
   for (const profileId of servingProfileIds(params.store, params.provider, now)) {
     verdicts.set(
       profileId,
-      resolveAccountRoutability({ kind: params.kind, place: params.store.accountPlace?.[profileId] }),
+      resolveAccountRoutability({ kind: params.kind, place: readAccountPlace(params.store, profileId, params.kind) }),
     );
   }
   return verdicts;
@@ -188,17 +222,19 @@ export function providerRoutability(params: {
 }
 
 /**
- * Whether a subscription or included account, other than `excludeProfileId`,
- * serves chat: eligible or lapsed (a sign-in that needs reconnecting is still
- * the account the operator chose) and not switched off. A cooling plan account
- * counts. This is what the add-time rule asks.
+ * The kinds a plan covers: a subscription or included account, other than
+ * `excludeProfileId`, that serves the kind, is eligible or lapsed (a sign-in
+ * that needs reconnecting is still the account the operator chose) and is not
+ * switched off. A cooling plan account counts. A free provider is no plan and
+ * covers nothing. This is what the add-time rule asks, for each kind.
  */
-export function otherPlanAccountServesChat(params: {
+export function planCoveredKinds(params: {
   store: AuthProfileStore;
   excludeProfileId?: string;
   now?: number;
-}): boolean {
+}): Set<RoutableKind> {
   const now = params.now ?? Date.now();
+  const covered = new Set<RoutableKind>();
   for (const [profileId, credential] of Object.entries(params.store.profiles ?? {})) {
     if (profileId === params.excludeProfileId) {
       continue;
@@ -207,62 +243,198 @@ export function otherPlanAccountServesChat(params: {
     if (kind !== "subscription" && kind !== "included") {
       continue;
     }
-    if (
-      !providerServesChat(credential.provider) ||
-      isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now)
-    ) {
+    if (isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now)) {
       continue;
     }
     const eligibility = evaluateStoredCredentialEligibility({ credential, now });
-    if (eligibility.eligible || eligibility.reasonCode === "expired") {
-      return true;
+    if (!eligibility.eligible && eligibility.reasonCode !== "expired") {
+      continue;
+    }
+    for (const served of servedKindsOfStoredProfile(params.store, profileId)) {
+      covered.add(served);
     }
   }
-  return false;
+  return covered;
+}
+
+/** Whether a plan account, other than `excludeProfileId`, serves chat: the phase 1 question, one kind of {@link planCoveredKinds}. */
+export function otherPlanAccountServesChat(params: {
+  store: AuthProfileStore;
+  excludeProfileId?: string;
+  now?: number;
+}): boolean {
+  return planCoveredKinds(params).has("chat");
+}
+
+/** Whether a stored API key is a local endpoint's stand-in: it bills nothing. */
+export function isKeylessStoredProfile(store: AuthProfileStore, profileId: string): boolean {
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  return (
+    credential?.type === "api_key" && typeof credential.key === "string" && isNonSecretApiKeyMarker(credential.key)
+  );
 }
 
 /**
- * Where a newly added account goes (canon `placementForNewAccount`), read from
- * the store the account was just written to. The store's add stores it for an
- * API key; every other kind has no stored place and is routable.
+ * Where a newly added account goes, for each kind it serves (canon
+ * `placementsForNewAccount`), read from the store the account was just written
+ * to. With `holdBillingUses`, a use that can bill is held off until the last
+ * step of adding confirms it.
  */
-export function newAccountPlace(params: { store: AuthProfileStore; profileId: string; now?: number }): AccountPlace {
+export function newAccountPlacements(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  holdBillingUses?: boolean;
+  now?: number;
+}): NewAccountPlacement[] {
   const credential = params.store.profiles?.[params.profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
   if (!credential) {
-    return "routable";
+    return [];
   }
-  return placementForNewAccount({
+  return placementsForNewAccount({
     accountKind: accountKindForCredential(credential.provider, credential),
-    servesChat: providerServesChat(credential.provider),
-    otherPlanAccountServesChat: otherPlanAccountServesChat({
-      store: params.store,
-      excludeProfileId: params.profileId,
-      now: params.now,
-    }),
+    keyless: isKeylessStoredProfile(params.store, params.profileId),
+    servedKinds: servedKindsOfStoredProfile(params.store, params.profileId),
+    planCoveredKinds: planCoveredKinds({ store: params.store, excludeProfileId: params.profileId, now: params.now }),
+    holdBillingUses: params.holdBillingUses === true,
   });
 }
 
-/** What a page or a tool says about one stored account's place for chat. */
-export type ProfileChatRoutability = {
-  /** Where the account was placed, when it was. */
+/**
+ * Store a newly added API key's places, one for each kind it serves, decided
+ * once. Mutates the store in hand (the writer holds the lock). A key that
+ * already has a place is left as it is: the add is a reconnect. Returns the
+ * placements written.
+ */
+export function writeNewAccountPlacements(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  holdBillingUses?: boolean;
+  now?: number;
+}): NewAccountPlacement[] {
+  const { store, profileId } = params;
+  if (store.accountPlace?.[profileId] !== undefined || store.accountKindPlaces?.[profileId] !== undefined) {
+    return [];
+  }
+  const placements = newAccountPlacements(params);
+  const places: Partial<Record<Exclude<RoutableKind, "chat">, AccountPlace>> = {};
+  let chatPlace: AccountPlace = "routable";
+  for (const placement of placements) {
+    if (placement.kind === "chat") {
+      chatPlace = placement.place;
+    } else {
+      places[placement.kind] = placement.place;
+    }
+  }
+  store.accountPlace = { ...store.accountPlace, [profileId]: chatPlace };
+  store.accountKindPlaces = {
+    ...store.accountKindPlaces,
+    [profileId]: {
+      places,
+      ...(placements.some((placement) => placement.held) ? { stepOpenAt: params.now ?? Date.now() } : {}),
+    },
+  };
+  return placements;
+}
+
+/** What a page or a tool says about one stored account's place for a kind. */
+export type ProfileKindRoutability = {
+  kind: RoutableKind;
+  /** Where the account was placed for this kind, when it was. */
   place?: AccountPlace;
   routable: boolean;
   reason?: NotRoutableReason;
 };
+
+/** One account's verdict as an automatic choice for `kind` reads it: its stored place for the kind. */
+export function profileRoutabilityOfKind(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  kind: RoutableKind;
+}): ProfileKindRoutability | undefined {
+  if (!params.store.profiles?.[params.profileId]) {
+    return undefined;
+  }
+  const place = readAccountPlace(params.store, params.profileId, params.kind);
+  const verdict = resolveAccountRoutability({ kind: params.kind, place });
+  return {
+    kind: params.kind,
+    ...(place ? { place } : {}),
+    routable: verdict.routable,
+    ...(verdict.routable ? {} : { reason: verdict.reason }),
+  };
+}
+
+/** What a page or a tool says about one stored account's place for chat. */
+export type ProfileChatRoutability = Omit<ProfileKindRoutability, "kind">;
 
 /** One account's verdict as an automatic choice for chat reads it: its stored place. */
 export function chatRoutabilityOfProfile(params: {
   store: AuthProfileStore;
   profileId: string;
 }): ProfileChatRoutability | undefined {
-  if (!params.store.profiles?.[params.profileId]) {
+  const answer = profileRoutabilityOfKind({ ...params, kind: "chat" });
+  if (!answer) {
     return undefined;
   }
-  const place = params.store.accountPlace?.[params.profileId];
-  const verdict = resolveAccountRoutability({ kind: "chat", place });
-  return {
-    ...(place ? { place } : {}),
-    routable: verdict.routable,
-    ...(verdict.routable ? {} : { reason: verdict.reason }),
-  };
+  const { kind: _kind, ...rest } = answer;
+  return rest;
+}
+
+/** One row of an account's Used for answer: a kind it serves, where it is placed, and how the use bills. */
+export type AccountUsedForRow = {
+  kind: RoutableKind;
+  /** Where the account is placed for the kind now: the stored place, routable when never stored. */
+  place: AccountPlace;
+  /** Whether the account is used automatically for the kind (place is routable). */
+  routable: boolean;
+  /** How the use bills. */
+  phrase: BillingPhrase;
+  /** The phrase can add to a bill. */
+  canBill: boolean;
+  /** What the default proposes for the kind, for the last step of adding while its uses that can bill are held. */
+  proposed?: AccountPlace;
+  /** The use is held off until the last step of adding confirms it. */
+  held?: true;
+  reason?: NotRoutableReason;
+};
+
+/**
+ * The Used for answer for one account: a row for each kind it serves, in the
+ * canon's order. While the last step of adding is open, `proposed` says what
+ * the default proposes for each use that is held, so the step can show its
+ * switches already set; `held` marks the uses that bill. The page draws the
+ * rows and derives none of them.
+ */
+export function accountUsedFor(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  now?: number;
+}): AccountUsedForRow[] | undefined {
+  const { store, profileId } = params;
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  if (!credential) {
+    return undefined;
+  }
+  const stepOpen = isPlaceStepOpen(store, profileId);
+  const accountKind = accountKindForCredential(credential.provider, credential);
+  const phrase = billingPhraseOfRow({ accountKind, keyless: isKeylessStoredProfile(store, profileId) });
+  const canBill = phraseCanBill(phrase);
+  const proposals = stepOpen
+    ? new Map(newAccountPlacements({ store, profileId, now: params.now }).map((entry) => [entry.kind, entry.proposed]))
+    : undefined;
+  return servedKindsOfStoredProfile(store, profileId).map((kind) => {
+    const place = readAccountPlace(store, profileId, kind) ?? "routable";
+    const verdict = resolveAccountRoutability({ kind, place });
+    const proposed = proposals?.get(kind);
+    return {
+      kind,
+      place,
+      routable: verdict.routable,
+      phrase,
+      canBill,
+      ...(proposed ? { proposed } : {}),
+      ...(stepOpen && canBill && proposed === "routable" && place === "not_routable" ? { held: true as const } : {}),
+      ...(verdict.routable ? {} : { reason: verdict.reason }),
+    };
+  });
 }

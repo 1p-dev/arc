@@ -2,6 +2,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { normalizeLegacyModelRef, normalizeLegacyProviderId } from "../../canon/legacy-names.js";
+import type { ModelSwitch } from "../../canon/model-routability.js";
+import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { resolveStateDir } from "../../config/paths.js";
 import type { ModelRoutingConfig, RoutingList, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -227,6 +229,22 @@ function migrate(db: DatabaseSync): void {
       kind TEXT NOT NULL,
       row_key TEXT NOT NULL,
       place TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      PRIMARY KEY (kind, row_key)
+    );
+    -- A model's own switch for one kind (routing experience, section 05): "always" (the operator allowed it) or "never"
+    -- (blocked). Apart from the kind's order, so a drag sets no switch. The two tables above are what the 4.0.29
+    -- upgrade read these from; nothing writes them now, and the previous image still reads them after a rollback.
+    CREATE TABLE IF NOT EXISTS routing_model_switches (
+      kind TEXT NOT NULL,
+      row_key TEXT NOT NULL,
+      model_switch TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (kind, row_key)
+    );
+    CREATE TABLE IF NOT EXISTS routing_kind_order (
+      kind TEXT NOT NULL,
+      row_key TEXT NOT NULL,
       position INTEGER NOT NULL,
       PRIMARY KEY (kind, row_key)
     );
@@ -1068,99 +1086,135 @@ export function setModelIgnored(modelKey: string, ignored: boolean): boolean {
   return true;
 }
 
-// ── Not-routable models and the grants to pin one ───────────────────────────
+// ── A model's switch, and a kind's order ────────────────────────────────────
 
 /**
- * Put a model in, or take it out of, the Not routable list on Agent Models
- * (canon/model-routability.ts). Kept beside the ignore but in its own table:
- * an ignore is a hard block read everywhere, and this is not. A model here is
- * never picked by itself and still serves when chosen on purpose, so it must
- * not reach the readers of `routing_unavailable`. Returns whether it changed.
+ * A model's own switch for one kind (canon/model-routability.ts): "always" is
+ * the operator allowing it, "never" is blocking it, null takes the switch away
+ * so the model follows its account again. One switch per model and kind, kept
+ * apart from the kind's order (`writeKindOrder`): a drag writes the order and
+ * never a switch. Returns whether anything changed. Throws when the store is
+ * unavailable: a write must never silently do nothing.
  */
-export function setModelNotRoutable(modelKey: string, notRoutable: boolean): boolean {
+export function setModelSwitch(kind: RoutingKind, rowKey: string, modelSwitch: ModelSwitch | null): boolean {
   const s = open();
   if (!s) {
     throw new Error("routing store unavailable");
   }
-  const result = notRoutable
-    ? s.db
-        .prepare(`INSERT INTO routing_not_routable_models (model_key, created_at) VALUES (?, ?) ON CONFLICT DO NOTHING`)
-        .run(modelKey, Date.now())
-    : s.db.prepare(`DELETE FROM routing_not_routable_models WHERE model_key = ?`).run(modelKey);
-  if (Number(result.changes ?? 0) === 0) {
+  const existing = s.db
+    .prepare(`SELECT model_switch FROM routing_model_switches WHERE kind = ? AND row_key = ?`)
+    .get(kind, rowKey) as { model_switch: string } | undefined;
+  if ((existing?.model_switch ?? null) === modelSwitch) {
     return false;
+  }
+  if (modelSwitch === null) {
+    s.db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND row_key = ?`).run(kind, rowKey);
+  } else {
+    s.db
+      .prepare(
+        `INSERT INTO routing_model_switches (kind, row_key, model_switch, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(kind, row_key) DO UPDATE SET model_switch = excluded.model_switch, created_at = excluded.created_at`,
+      )
+      .run(kind, rowKey, modelSwitch, Date.now());
   }
   bump(s);
   return true;
 }
 
-/** The operator's not-routable models, as `provider/model` keys. Empty when the store cannot be read. */
-export function readNotRoutableModelKeys(): Set<string> {
+/** The switches the operator set for a kind: the keys allowed and the keys blocked, oldest first. Empty when the store cannot be read. */
+export function readModelSwitches(kind: RoutingKind): { allowed: string[]; blocked: string[] } {
   const s = open();
   if (!s) {
-    return new Set();
+    return { allowed: [], blocked: [] };
   }
-  const rows = s.db.prepare(`SELECT model_key FROM routing_not_routable_models`).all() as Array<{
-    model_key: string;
-  }>;
-  return new Set(rows.map((r) => r.model_key));
-}
-
-// ── A kind's two lists ──────────────────────────────────────────────────────
-
-/** A kind's two lists as the operator placed them: row keys, in order. Empty lists are the kind's default order. */
-export type KindListsValue = { routable: string[]; notRoutable: string[] };
-
-/**
- * What the operator placed in a kind's two lists (routable model lists plan,
- * phase 4; the order and the lists' meaning are agents/routing/kind-resolver.ts).
- * A key is `provider/model` for a model kind and a search provider's id for web
- * search. Both lists empty means nothing was placed: the kind's default order.
- * Empty when the store cannot be read.
- */
-export function readKindLists(kind: string): KindListsValue {
-  const s = open();
-  if (!s) {
-    return { routable: [], notRoutable: [] };
-  }
-  const rows = stmt(s, `SELECT row_key, place FROM routing_kind_rows WHERE kind = ? ORDER BY position`).all(
-    kind,
-  ) as Array<{
-    row_key: string;
-    place: string;
-  }>;
+  const rows = s.db
+    .prepare(`SELECT row_key, model_switch FROM routing_model_switches WHERE kind = ? ORDER BY created_at, rowid`)
+    .all(kind) as Array<{ row_key: string; model_switch: string }>;
   return {
-    routable: rows.filter((row) => row.place === "routable").map((row) => row.row_key),
-    notRoutable: rows.filter((row) => row.place === "not_routable").map((row) => row.row_key),
+    allowed: rows.filter((row) => row.model_switch === "always").map((row) => row.row_key),
+    blocked: rows.filter((row) => row.model_switch === "never").map((row) => row.row_key),
   };
 }
 
+/** The models the operator allowed for a kind, as the kind's row keys. */
+export function readAllowedModelKeys(kind: RoutingKind = "chat"): Set<string> {
+  return new Set(readModelSwitches(kind).allowed);
+}
+
 /**
- * Replace a kind's two lists, in one transaction that takes the write lock
- * first (so a competing writer's wait is the safe writer's, not a blocked
- * event loop). A key in both lists stays in the routable one. Writing both
- * lists empty is the same as `resetKindLists`. Throws when the store is
- * unavailable: a write must never silently do nothing.
+ * Block a model for chat, or take the block away (the Agent Models page's and
+ * `routing.model.setNotRoutable`'s old write): the chat kind's "never" switch.
+ * Taking a block away leaves an "always" alone. Returns whether it changed.
  */
-export async function writeKindLists(kind: string, lists: KindListsValue): Promise<void> {
+export function setModelNotRoutable(modelKey: string, notRoutable: boolean): boolean {
+  if (notRoutable) {
+    return setModelSwitch("chat", modelKey, "never");
+  }
+  return readModelSwitches("chat").blocked.includes(modelKey) ? setModelSwitch("chat", modelKey, null) : false;
+}
+
+/** The operator's blocked chat models, as `provider/model` keys. Empty when the store cannot be read. */
+export function readNotRoutableModelKeys(): Set<string> {
+  return new Set(readModelSwitches("chat").blocked);
+}
+
+/**
+ * Switch off the models allowed one by one for a kind whose key is `provider`
+ * itself or `provider/<model>`: what switching a provider's last account off
+ * for the kind does ("the last word"). Returns the keys it cleared.
+ */
+export function clearAllowedModelsOfProvider(kind: RoutingKind, provider: string): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const target = provider.trim().toLowerCase();
+  const cleared = readModelSwitches(kind).allowed.filter((key) => {
+    const slash = key.indexOf("/");
+    return (slash > 0 ? key.slice(0, slash) : key).toLowerCase() === target;
+  });
+  for (const key of cleared) {
+    s.db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND row_key = ?`).run(kind, key);
+  }
+  if (cleared.length > 0) {
+    bump(s);
+  }
+  return cleared;
+}
+
+/** The operator's order for a kind, as row keys. Empty is the kind's default order, and when the store cannot be read. */
+export function readKindOrder(kind: string): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const rows = stmt(s, `SELECT row_key FROM routing_kind_order WHERE kind = ? ORDER BY position`).all(kind) as Array<{
+    row_key: string;
+  }>;
+  return rows.map((row) => row.row_key);
+}
+
+/**
+ * Replace a kind's order, in one transaction that takes the write lock first (so
+ * a competing writer's wait is the safe writer's, not a blocked event loop).
+ * Writes no switch. An empty order is the default order. Throws when the store
+ * is unavailable.
+ */
+export async function writeKindOrder(kind: string, keys: readonly string[]): Promise<void> {
   const s = open();
   if (!s) {
     throw new Error("routing store unavailable");
   }
-  const routable = [...new Set(lists.routable)];
-  const notRoutable = [...new Set(lists.notRoutable)].filter((key) => !routable.includes(key));
+  const order = [...new Set(keys)];
   await runSqliteWrite({
     db: s.db,
     busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
     run: () => {
       s.db.exec("BEGIN IMMEDIATE");
       try {
-        s.db.prepare(`DELETE FROM routing_kind_rows WHERE kind = ?`).run(kind);
-        const insert = s.db.prepare(
-          `INSERT INTO routing_kind_rows (kind, row_key, place, position) VALUES (?, ?, ?, ?)`,
-        );
-        routable.forEach((key, position) => insert.run(kind, key, "routable", position));
-        notRoutable.forEach((key, position) => insert.run(kind, key, "not_routable", routable.length + position));
+        s.db.prepare(`DELETE FROM routing_kind_order WHERE kind = ?`).run(kind);
+        const insert = s.db.prepare(`INSERT INTO routing_kind_order (kind, row_key, position) VALUES (?, ?, ?)`);
+        order.forEach((key, position) => insert.run(kind, key, position));
         s.db.exec("COMMIT");
       } catch (err) {
         s.db.exec("ROLLBACK");
@@ -1171,9 +1225,89 @@ export async function writeKindLists(kind: string, lists: KindListsValue): Promi
   bump(s);
 }
 
-/** Return a kind to its default order. */
+// ── A kind's order with its switches ────────────────────────────────────────
+
+/**
+ * What the operator set for a kind, in the shape the kind resolver reads:
+ * `routable` is the kind's ORDER (the rows the operator ordered, first to
+ * last), `notRoutable` the models blocked, `allowed` the models allowed (absent
+ * when none are). The
+ * names are the older two lists': a caller that reads only `routable` and
+ * `notRoutable` still gets the operator's order and blocks.
+ */
+export type KindListsValue = { routable: string[]; notRoutable: string[]; allowed?: string[] };
+
+/**
+ * What the operator set for a kind (routable model lists plan, phase 4; the
+ * routing experience split the two lists into an order and the models'
+ * switches; the meaning is agents/routing/kind-resolver.ts). A key is
+ * `provider/model` for a model kind and a search provider's id for web search.
+ * Nothing set is the kind's default order. Empty when the store cannot be read.
+ */
+export function readKindLists(kind: string): KindListsValue {
+  if (!isRoutingKind(kind)) {
+    return { routable: [], notRoutable: [] };
+  }
+  const { allowed, blocked } = readModelSwitches(kind);
+  return { routable: readKindOrder(kind), notRoutable: blocked, ...(allowed.length > 0 ? { allowed } : {}) };
+}
+
+/**
+ * Replace a kind's order and its blocked models in one call, the older writer
+ * the seed, `/tts provider` and the previous page used: `routable` becomes the
+ * order, `notRoutable` the blocked models (a key in both is in the order and not
+ * blocked), and models allowed one by one are left as they are. It sets no
+ * "always": a row put above the line by this call is allowed only by
+ * `setModelSwitch`. Writing both lists empty clears the order and the blocks,
+ * the same as `resetKindLists`. Throws when the store is unavailable.
+ */
+export async function writeKindLists(kind: string, lists: KindListsValue): Promise<void> {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  if (!isRoutingKind(kind)) {
+    throw new Error(`${kind} is not a routing kind`);
+  }
+  const routable = [...new Set(lists.routable)];
+  const notRoutable = [...new Set(lists.notRoutable)].filter((key) => !routable.includes(key));
+  await runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    run: () => {
+      s.db.exec("BEGIN IMMEDIATE");
+      try {
+        s.db.prepare(`DELETE FROM routing_kind_order WHERE kind = ?`).run(kind);
+        const insertOrder = s.db.prepare(`INSERT INTO routing_kind_order (kind, row_key, position) VALUES (?, ?, ?)`);
+        routable.forEach((key, position) => insertOrder.run(kind, key, position));
+        s.db.prepare(`DELETE FROM routing_model_switches WHERE kind = ? AND model_switch = 'never'`).run(kind);
+        const now = Date.now();
+        const insertBlock = s.db.prepare(
+          `INSERT INTO routing_model_switches (kind, row_key, model_switch, created_at) VALUES (?, ?, 'never', ?)
+           ON CONFLICT(kind, row_key) DO UPDATE SET model_switch = 'never', created_at = excluded.created_at`,
+        );
+        for (const key of notRoutable) {
+          insertBlock.run(kind, key, now);
+        }
+        s.db.exec("COMMIT");
+      } catch (err) {
+        s.db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  });
+  bump(s);
+}
+
+/** Return a kind to its default order: the order and every switch of the kind are cleared. */
 export async function resetKindLists(kind: string): Promise<void> {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
   await writeKindLists(kind, { routable: [], notRoutable: [] });
+  s.db.prepare(`DELETE FROM routing_model_switches WHERE kind = ?`).run(kind);
+  bump(s);
 }
 
 /** What the seed read into a kind's lists, and when: the value of the old setting it carried, so it is carried once. */

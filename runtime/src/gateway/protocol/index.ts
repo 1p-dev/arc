@@ -182,6 +182,10 @@ import {
   RoutingKindResetParamsSchema,
   type RoutingKindSetParams,
   RoutingKindSetParamsSchema,
+  type RoutingKindOrderSetParams,
+  RoutingKindOrderSetParamsSchema,
+  type RoutingModelSetSwitchParams,
+  RoutingModelSetSwitchParamsSchema,
   type RoutingModelSetNotRoutableParams,
   RoutingModelSetNotRoutableParamsSchema,
   type RoutingProvidersParams,
@@ -214,6 +218,10 @@ import {
   ProvidersClearAccountDisabledParamsSchema,
   type ProvidersSetAccountPlaceParams,
   ProvidersSetAccountPlaceParamsSchema,
+  type ProvidersUsedForParams,
+  ProvidersUsedForParamsSchema,
+  type ProvidersConfirmPlacesParams,
+  ProvidersConfirmPlacesParamsSchema,
   type ProvidersRedeemPlaceGrantParams,
   ProvidersRedeemPlaceGrantParamsSchema,
   type ProvidersTestParams,
@@ -502,6 +510,12 @@ export const validateRoutingModelSetNotRoutableParams = compileLazily<RoutingMod
   RoutingModelSetNotRoutableParamsSchema,
 );
 export const validateRoutingKindSetParams = compileLazily<RoutingKindSetParams>(RoutingKindSetParamsSchema);
+export const validateRoutingKindOrderSetParams = compileLazily<RoutingKindOrderSetParams>(
+  RoutingKindOrderSetParamsSchema,
+);
+export const validateRoutingModelSetSwitchParams = compileLazily<RoutingModelSetSwitchParams>(
+  RoutingModelSetSwitchParamsSchema,
+);
 export const validateRoutingKindResetParams = compileLazily<RoutingKindResetParams>(RoutingKindResetParamsSchema);
 export const validateRoutingTestParams = compileLazily<RoutingTestParams>(RoutingTestParamsSchema);
 export const validateRoutingProvidersParams = compileLazily<RoutingProvidersParams>(RoutingProvidersParamsSchema);
@@ -531,6 +545,10 @@ export const validateProvidersClearAccountDisabledParams = compileLazily<Provide
 );
 export const validateProvidersSetAccountPlaceParams = compileLazily<ProvidersSetAccountPlaceParams>(
   ProvidersSetAccountPlaceParamsSchema,
+);
+export const validateProvidersUsedForParams = compileLazily<ProvidersUsedForParams>(ProvidersUsedForParamsSchema);
+export const validateProvidersConfirmPlacesParams = compileLazily<ProvidersConfirmPlacesParams>(
+  ProvidersConfirmPlacesParamsSchema,
 );
 export const validateProvidersRedeemPlaceGrantParams = compileLazily<ProvidersRedeemPlaceGrantParams>(
   ProvidersRedeemPlaceGrantParamsSchema,

@@ -7,6 +7,8 @@ import {
   EXISTING_KEYS_TAKE_NEW_DEFAULT,
   placementAtUpgrade,
   placementForNewAccount,
+  placementsForNewAccount,
+  type RoutableKind,
   resolveAccountRoutability,
 } from "./account-routability.js";
 
@@ -30,33 +32,85 @@ describe("the routable-account rule (canon): the stored place is the whole answe
   });
 });
 
-describe("where an account goes when it is added (decided once)", () => {
-  const key = { accountKind: "api" as const, servesChat: true };
+describe("the rule takes the kind: one account, two kinds, two places", () => {
+  it("answers each kind from the place stored for it", () => {
+    expect(resolveAccountRoutability({ kind: "chat", place: "not_routable" }).routable).toBe(false);
+    expect(resolveAccountRoutability({ kind: "spoken-replies", place: "routable" }).routable).toBe(true);
+    expect(resolveAccountRoutability({ kind: "spoken-replies" }).routable).toBe(true);
+  });
+});
 
-  it("puts an API key in routable when no other account serves chat on a plan", () => {
-    expect(placementForNewAccount({ ...key, otherPlanAccountServesChat: false })).toBe("routable");
+describe("where an account goes when it is added, for each kind (decided once)", () => {
+  const key = { accountKind: "api" as const, servesKind: true };
+
+  it("puts an API key in routable for a kind no plan covers", () => {
+    expect(placementForNewAccount({ ...key, kind: "spoken-replies", planCoversKind: false })).toBe("routable");
   });
 
-  it("puts an API key in not routable when a subscription or included account serves chat", () => {
-    expect(placementForNewAccount({ ...key, otherPlanAccountServesChat: true })).toBe("not_routable");
+  it("puts an API key in not routable for a kind a subscription or included account covers", () => {
+    expect(placementForNewAccount({ ...key, kind: "chat", planCoversKind: true })).toBe("not_routable");
   });
 
   it("puts a subscription, an included account and an account with no kind in routable", () => {
     for (const accountKind of ["subscription", "included", undefined] as const) {
-      expect(placementForNewAccount({ accountKind, servesChat: true, otherPlanAccountServesChat: true })).toBe(
+      expect(placementForNewAccount({ kind: "chat", accountKind, servesKind: true, planCoversKind: true })).toBe(
         "routable",
       );
     }
   });
 
-  it("puts a key for a provider that serves no chat in routable", () => {
-    expect(placementForNewAccount({ accountKind: "api", servesChat: false, otherPlanAccountServesChat: true })).toBe(
+  it("puts a key for a provider that does not serve the kind in routable", () => {
+    expect(placementForNewAccount({ accountKind: "api", kind: "chat", servesKind: false, planCoversKind: true })).toBe(
       "routable",
     );
   });
 });
 
-describe("the upgrade places the keys already connected once, by the same rule (Frank's answers)", () => {
+describe("the placements of a new account, one for each kind it serves", () => {
+  const key = {
+    accountKind: "api" as const,
+    servedKinds: ["chat", "spoken-replies", "image-description"] as RoutableKind[],
+    planCoveredKinds: new Set<RoutableKind>(["chat", "image-description"]),
+  };
+
+  it("takes the default for each kind: off where a plan covers it, on where none does", () => {
+    const placements = placementsForNewAccount({ ...key, holdBillingUses: false });
+    expect(placements.map((p) => [p.kind, p.place, p.held])).toEqual([
+      ["chat", "not_routable", false],
+      ["spoken-replies", "routable", false],
+      ["image-description", "not_routable", false],
+    ]);
+  });
+
+  it("holds a use that can bill off until the last step confirms it, and says what the default proposed", () => {
+    const placements = placementsForNewAccount({ ...key, holdBillingUses: true });
+    const speech = placements.find((p) => p.kind === "spoken-replies");
+    expect(speech).toMatchObject({ proposed: "routable", place: "not_routable", held: true, phrase: "pay_per_use" });
+    expect(placements.find((p) => p.kind === "chat")).toMatchObject({ proposed: "not_routable", held: false });
+  });
+
+  it("never holds a subscription's, an included account's or a free provider's uses", () => {
+    for (const accountKind of ["subscription", "included"] as const) {
+      const placements = placementsForNewAccount({
+        accountKind,
+        servedKinds: ["chat"],
+        planCoveredKinds: new Set(),
+        holdBillingUses: true,
+      });
+      expect(placements[0]).toMatchObject({ place: "routable", held: false });
+    }
+    const free = placementsForNewAccount({
+      accountKind: "api",
+      keyless: true,
+      servedKinds: ["chat"],
+      planCoveredKinds: new Set(),
+      holdBillingUses: true,
+    });
+    expect(free[0]).toMatchObject({ place: "routable", held: false, phrase: "free" });
+  });
+});
+
+describe("the phase 1 upgrade places the keys already connected once, by the same rule (Frank's answers)", () => {
   const base = { accountKind: "api" as const, servesChat: true, otherPlanAccountServesChat: true };
 
   it("answers 2: the keys take the rule, so a key beside a subscription goes in not routable", () => {

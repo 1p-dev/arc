@@ -246,6 +246,7 @@ export function judgementKindOrder(deps: JudgeServiceDeps): KindOrder {
     (ref, at, all) => !inChain.has(ref) && all.indexOf(ref) === at,
   );
   return resolveKindOrder({
+    kind: "judgement",
     rows: [
       // The native rows are the first tier, where the operator's provider order applies. Every other chain row
       // is a tier of its own, so the order the chain gave them (rank, endpoints first) is never reshuffled.

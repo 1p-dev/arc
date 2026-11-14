@@ -1,3 +1,4 @@
+import { type RoutingKind, ROUTING_KINDS, SIGN_IN_KINDS, signInServesImageGeneration } from "../canon/routing-kinds.js";
 import {
   curatedDefaultFor,
   curatedProviderFileId,
@@ -67,4 +68,80 @@ function offers(provider: string, kind: ProviderOfferKind): boolean {
 export function curatedProviderOffers(provider: string): ProviderOfferKind[] {
   const id = provider.trim() ? curatedProviderFileId(provider) : undefined;
   return id ? PROVIDER_OFFER_KINDS.filter((kind) => offers(id, kind)) : [];
+}
+
+/**
+ * The routing kinds (canon `routing-kinds.ts`) a provider's catalogue file
+ * serves, in the canon's order: the provider offers above, named as the kind
+ * resolver names them, and the three kinds that run on a chat model, which no
+ * offer lists: describing an image (a chat row that takes images), describing
+ * a video (the file's marked default) and reading a PDF (a chat row that takes
+ * a document or an image, the PDF tool's extraction). Empty for a provider the
+ * catalogue has no file for.
+ */
+export function curatedProviderRoutingKinds(provider: string): RoutingKind[] {
+  const id = provider.trim() ? curatedProviderFileId(provider) : undefined;
+  if (!id) {
+    return [];
+  }
+  const offered = new Set<ProviderOfferKind>(PROVIDER_OFFER_KINDS.filter((kind) => offers(id, kind)));
+  const dispatchable = curatedRowsForProvider(id).filter((row) => row.api && !isCuratedChatUnsupported(id, row.id));
+  const served = new Set<RoutingKind>();
+  if (offered.has("chat")) {
+    served.add("chat");
+  }
+  if (offered.has("judgement")) {
+    served.add("judgement");
+  }
+  if (offered.has("web-search")) {
+    served.add("web-search");
+  }
+  if (offered.has("image-generation")) {
+    served.add("image-generation");
+  }
+  if (offered.has("transcription")) {
+    served.add("transcription");
+  }
+  if (offered.has("speech")) {
+    served.add("spoken-replies");
+  }
+  if (offered.has("realtime-voice")) {
+    served.add("live-voice");
+  }
+  if (offered.has("embedding")) {
+    served.add("embedding");
+  }
+  if (dispatchable.some((row) => row.input.includes("image"))) {
+    served.add("image-description");
+  }
+  if (curatedDefaultFor(id, "video-description") !== undefined) {
+    served.add("video-description");
+  }
+  if (dispatchable.some((row) => row.input.includes("document") || row.input.includes("image"))) {
+    served.add("pdf-reading");
+  }
+  return ROUTING_KINDS.filter((kind) => served.has(kind));
+}
+
+/**
+ * The kinds ONE account serves: a key serves every kind its provider offers; a
+ * sign-in (an OAuth or token credential) serves chat and what runs as chat
+ * does, describing images and reading PDFs, and making images where an adapter
+ * signs in with it (ChatGPT's). The one answer the placement at add time, the
+ * Used for panel and the tools read; the Providers page restated it and was
+ * wrong for making and describing images.
+ */
+export function kindsServedByAccount(params: { provider: string; signIn: boolean }): RoutingKind[] {
+  const offered = curatedProviderRoutingKinds(params.provider);
+  if (!params.signIn) {
+    // A provider with no catalogue file (a custom endpoint) serves chat on its key.
+    return offered.length > 0 ? offered : ["chat"];
+  }
+  const kinds = new Set<RoutingKind>(
+    offered.length > 0 ? offered.filter((kind) => SIGN_IN_KINDS.includes(kind)) : ["chat"],
+  );
+  if (signInServesImageGeneration(params.provider)) {
+    kinds.add("image-generation");
+  }
+  return ROUTING_KINDS.filter((kind) => kinds.has(kind));
 }

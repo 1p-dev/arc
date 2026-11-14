@@ -31,6 +31,8 @@ export function passOverNotRoutableFallbacks(params: {
   store: AuthProfileStore | null;
   /** The operator's Not routable models (canon/model-routability.ts); absent: none. */
   notRoutableModels?: ReadonlySet<string>;
+  /** The operator's allowed chat models: automatic although their account is kept out. */
+  allowedModels?: ReadonlySet<string>;
   now?: number;
 }): { candidates: ModelCandidate[]; passedOver: TraceStep[]; passedOverCandidates: ModelCandidate[] } {
   const { store } = params;
@@ -48,9 +50,11 @@ export function passOverNotRoutableFallbacks(params: {
         : { routable: true as const };
       // The one rule for a row, the router's too: account before model.
       const verdict = resolveRowRoutability({
+        kind: "chat",
         modelKey: modelKey(candidate.provider, candidate.model),
         ...(account.routable ? {} : { accountReason: account.reason }),
-        notRoutableModels,
+        allowedModels: params.allowedModels,
+        blockedModels: notRoutableModels,
       });
       if (!verdict.routable) {
         passedOver.push({

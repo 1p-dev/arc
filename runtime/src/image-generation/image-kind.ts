@@ -120,6 +120,7 @@ export function imageGenerationKindOrder(
   const planServes = [...adapters.values()].some((adapter) => adapter.auth === "sign-in" && accessOf(adapter).ok);
 
   return resolveKindOrder({
+    kind: "image-generation",
     rows,
     stored,
     facts: {

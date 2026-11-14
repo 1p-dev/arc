@@ -1,5 +1,8 @@
 import { Type } from "@sinclair/typebox";
 import { AGENT_EXECUTION_KINDS, type AgentExecutionKind } from "../../../canon/agent-execution-kind.js";
+import { BILLING_PHRASES, type BillingPhrase } from "../../../canon/billing-phrase.js";
+import { DECIDING_LEVELS, type DecidingLevel } from "../../../canon/model-routability.js";
+import { ROUTING_KINDS, type RoutingKind } from "../../../canon/routing-kinds.js";
 import { NonEmptyString } from "./primitives.js";
 
 /**
@@ -13,6 +16,22 @@ import { NonEmptyString } from "./primitives.js";
 const AgentExecutionKindSchema = Type.Unsafe<AgentExecutionKind>(
   Type.Union(AGENT_EXECUTION_KINDS.map((kind) => Type.Literal(kind))),
 );
+
+/**
+ * The routing experience's vocabularies on the wire (section 05), built from
+ * their canon lists as the execution kinds above are: the kinds an account's
+ * place and a model's switch are kept for, how a row bills, and the level that
+ * decided a row. The UI keeps copies pinned by the parity tests of the lanes
+ * that draw them.
+ */
+export const RoutingKindSchema = Type.Unsafe<RoutingKind>(Type.Union(ROUTING_KINDS.map((kind) => Type.Literal(kind))));
+export const BillingPhraseSchema = Type.Unsafe<BillingPhrase>(
+  Type.Union(BILLING_PHRASES.map((phrase) => Type.Literal(phrase))),
+);
+export const DecidingLevelSchema = Type.Unsafe<DecidingLevel>(
+  Type.Union(DECIDING_LEVELS.map((level) => Type.Literal(level))),
+);
+export const AccountPlaceSchema = Type.Union([Type.Literal("routable"), Type.Literal("not_routable")]);
 
 /** One grade: a whole number from 0 to 10. */
 const GradeSchema = Type.Integer({ minimum: 0, maximum: 10 });
@@ -330,6 +349,47 @@ export const RoutingKindSetParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * A kind's ORDER, written apart from its models' switches (routing experience):
+ * the rows in the order the operator drew them, first to last. It sets no
+ * switch, so a drag never marks a row as placed. Only the kinds with a list are
+ * accepted by the handler.
+ */
+export const RoutingKindOrderSetParamsSchema = Type.Object(
+  {
+    kind: RoutingKindSchema,
+    order: Type.Array(NonEmptyString, { maxItems: 500 }),
+    /** Embeddings only: the operator confirmed the rebuild an order change on it starts. */
+    confirmRebuild: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * One model's switch for one kind: "always" allows it (used automatically even
+ * when its account is kept out for the kind), "never" blocks it, null takes the
+ * switch away so it follows its account. The operator's call to allow one that
+ * can bill (the handler asks the caller to be the operator), free to block.
+ */
+export const RoutingModelSetSwitchParamsSchema = Type.Object(
+  {
+    kind: RoutingKindSchema,
+    modelKey: NonEmptyString,
+    switch: Type.Union([Type.Literal("always"), Type.Literal("never"), Type.Null()]),
+    /** Embeddings only: the operator confirmed the rebuild a switch that moves the first row starts. */
+    confirmRebuild: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+export const RoutingKindWriteResultSchema = Type.Object(
+  {
+    ok: Type.Literal(true),
+    kind: RoutingKindSchema,
+    changed: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
 export const RoutingKindResetParamsSchema = Type.Object(
   {
     kind: NonEmptyString,
@@ -475,7 +535,85 @@ export const ProvidersClearAccountDisabledParamsSchema = Type.Object(
 export const ProvidersSetAccountPlaceParamsSchema = Type.Object(
   {
     profileId: NonEmptyString,
+    /** The kind the place is for; chat when left out (the one place there was before). */
+    kind: Type.Optional(RoutingKindSchema),
     place: Type.Union([Type.Literal("routable"), Type.Literal("not_routable"), Type.Null()]),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * What a place write answers: the place now standing for the kind, and, when
+ * switching the provider's last account off for the kind also switched off the
+ * models allowed one by one, which ones ("the page says how many").
+ */
+export const ProvidersSetAccountPlaceResultSchema = Type.Object(
+  {
+    ok: Type.Literal(true),
+    profileId: NonEmptyString,
+    kind: RoutingKindSchema,
+    place: Type.Union([AccountPlaceSchema, Type.Null()]),
+    clearedAllowed: Type.Array(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
+/** One row of an account's Used for answer: a kind it serves, its place, and how the use bills. */
+export const AccountUsedForRowSchema = Type.Object(
+  {
+    kind: RoutingKindSchema,
+    place: AccountPlaceSchema,
+    /** Used automatically for the kind (the place is routable). */
+    routable: Type.Boolean(),
+    phrase: BillingPhraseSchema,
+    /** The phrase can add to a bill: switching it on asks once. */
+    canBill: Type.Boolean(),
+    /** What the default proposes, while the last step of adding the account is open. */
+    proposed: Type.Optional(AccountPlaceSchema),
+    /** The use bills and is held off until the last step confirms it. */
+    held: Type.Optional(Type.Literal(true)),
+    reason: Type.Optional(Type.Literal("placed_not_routable")),
+  },
+  { additionalProperties: false },
+);
+
+/** The Used for answer for one account: a row for each kind it serves. The page draws it and derives none of it. */
+export const ProvidersUsedForParamsSchema = Type.Object({ profileId: NonEmptyString }, { additionalProperties: false });
+export const ProvidersUsedForResultSchema = Type.Object(
+  {
+    ok: Type.Literal(true),
+    profileId: NonEmptyString,
+    /** The last step of adding the account is still open: its uses that can bill are held off. */
+    stepOpen: Type.Boolean(),
+    rows: Type.Array(AccountUsedForRowSchema),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Confirms the last step of adding an account: the places the person set for
+ * the kinds it serves are stored, a held use not switched on stays off, and the
+ * step closes. Switching a use that can bill on is the operator's yes (an agent
+ * may confirm only places that are off), the same as `providers.setAccountPlace`.
+ */
+export const ProvidersConfirmPlacesParamsSchema = Type.Object(
+  {
+    profileId: NonEmptyString,
+    places: Type.Array(
+      Type.Object({ kind: RoutingKindSchema, place: AccountPlaceSchema }, { additionalProperties: false }),
+      {
+        maxItems: 16,
+      },
+    ),
+  },
+  { additionalProperties: false },
+);
+export const ProvidersConfirmPlacesResultSchema = Type.Object(
+  {
+    ok: Type.Literal(true),
+    profileId: NonEmptyString,
+    closed: Type.Boolean(),
+    rows: Type.Array(AccountUsedForRowSchema),
   },
   { additionalProperties: false },
 );
@@ -537,6 +675,13 @@ export const ProvidersConnectParamsSchema = Type.Object(
      * to every account.
      */
     profileLabel: Type.Optional(NonEmptyString),
+    /**
+     * A NEW key's uses that can bill start off until the last step of adding
+     * confirms them (`providers.confirmPlaces`). The Add provider dialog and an
+     * agent's connect pass it; without it the key takes the default at once, as
+     * the command line does.
+     */
+    holdBillingUses: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

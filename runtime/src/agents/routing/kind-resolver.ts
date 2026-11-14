@@ -23,7 +23,12 @@
  */
 
 import type { NotRoutableReason } from "../../canon/account-routability.js";
-import { resolveRowRoutability, type NotRoutableDropReason } from "../../canon/model-routability.js";
+import {
+  type DecidingLevel,
+  resolveRowRoutability,
+  type NotRoutableDropReason,
+} from "../../canon/model-routability.js";
+import type { RoutingKind } from "../../canon/routing-kinds.js";
 
 /** The kinds that have two lists so far. A kind joins with its phase. */
 export const LISTED_KINDS = [
@@ -81,8 +86,10 @@ export type KindRowState = {
   row: KindRow;
   /** Which level kept the row from being picked, absent when it is a candidate. */
   kept?: KindDrop;
-  /** Placed by the operator or sitting there by default, for a page that says which. */
+  /** The operator ordered, allowed or blocked the row, or it is sitting where the default put it. */
   placed: boolean;
+  /** The level that decided the row, in the canon's order: off, allowed, account, blocked, or nothing above. */
+  decidedBy: DecidingLevel;
 };
 
 export type KindOrder = {
@@ -100,7 +107,18 @@ export type KindOrder = {
   placedFirst?: KindRow;
 };
 
-export type KindStoredLists = { routable: readonly string[]; notRoutable: readonly string[] };
+/**
+ * What the operator set for a kind (`readKindLists`): `routable` is the kind's
+ * ORDER, the rows the operator ordered; `notRoutable` the models blocked
+ * ("never"); `allowed` the models allowed ("always"), which are used
+ * automatically even when their account is kept out. The order and the
+ * switches are stored apart, so ordering a row sets no switch.
+ */
+export type KindStoredLists = {
+  routable: readonly string[];
+  notRoutable: readonly string[];
+  allowed?: readonly string[];
+};
 
 const NO_RANK = Number.MAX_SAFE_INTEGER;
 
@@ -122,62 +140,83 @@ function unique(rows: readonly KindRow[]): KindRow[] {
 }
 
 /**
- * The effective lists. Rows the operator placed come first, in their order;
- * rows nobody placed follow in the default order, so a new catalogue row joins
- * at the end of a customised list rather than disappearing. A placed key that
- * is no longer a row (a retired model) is ignored. Rows offered only on purpose
- * are in the lower list until the operator moves one up.
+ * The effective lists. Rows the operator ordered come first, in their order;
+ * rows nobody ordered follow in the default order, so a new catalogue row joins
+ * at the end of a customised order rather than disappearing. A key that is no
+ * longer a row (a retired model) is ignored.
+ *
+ * Which list a row sits in is the canon rule's alone ({@link
+ * resolveRowRoutability}: allowed, then the account, then blocked), with one
+ * addition that is this resolver's: a row offered only on purpose
+ * (`offeredOnly`) is in the lower list until the operator orders it or allows
+ * it. Blocked rows and rows kept out by their account are in the lower list,
+ * each saying why.
  */
 export function resolveKindOrder(params: {
+  kind: RoutingKind;
   rows: readonly KindRow[];
   stored: KindStoredLists;
   facts: KindFacts;
 }): KindOrder {
-  const { stored, facts } = params;
+  const { kind, stored, facts } = params;
   const rows = unique(params.rows);
   const byKey = new Map(rows.map((row) => [row.key, row] as const));
   const known = (keys: readonly string[]) =>
     [...new Set(keys)].flatMap((key) => (byKey.has(key) ? [byKey.get(key) as KindRow] : []));
 
-  const placedUp = known(stored.routable);
-  const upKeys = new Set(placedUp.map((row) => row.key));
-  const placedDown = known(stored.notRoutable).filter((row) => !upKeys.has(row.key));
-  const placedKeys = new Set([...upKeys, ...placedDown.map((row) => row.key)]);
-  const unplaced = rows.filter((row) => !placedKeys.has(row.key));
+  const blockedRows = known(stored.notRoutable);
+  const blockedKeys = new Set(blockedRows.map((row) => row.key));
+  const allowedKeys = new Set(known(stored.allowed ?? []).map((row) => row.key));
+  const ordered = known(stored.routable).filter((row) => !blockedKeys.has(row.key));
+  const orderedKeys = new Set(ordered.map((row) => row.key));
+  const rest = rows.filter((row) => !orderedKeys.has(row.key) && !blockedKeys.has(row.key));
   const defaults = defaultOrder(
-    unplaced.filter((row) => !row.offeredOnly),
+    rest.filter((row) => !row.offeredOnly || allowedKeys.has(row.key)),
     facts.providerOrder,
   );
-  const offered = unplaced.filter((row) => row.offeredOnly);
+  const offered = rest.filter((row) => row.offeredOnly && !allowedKeys.has(row.key));
 
-  const upper = [...placedUp, ...defaults];
-  const lower = [...placedDown, ...offered];
-  const lowerKeys = new Set(lower.map((row) => row.key));
+  const upper = [...ordered, ...defaults];
+  const lower = [...blockedRows, ...offered];
+  const placedKeys = new Set([...orderedKeys, ...blockedKeys, ...allowedKeys]);
 
-  // Off is reported first (the broadest level), then the account, then the model: the canon's rule. Which list a row
-  // sits in is the account's and the model's verdict alone, so a key kept out of the kind is in the lower list
+  // Off is reported first (the broadest level), then the canon's levels: allowed, the account, blocked. Which list a
+  // row sits in is the account's and the model's verdict alone, so a key kept out of the kind is in the lower list
   // whether or not its provider can serve now.
-  const stateOf = (row: KindRow, placed: boolean): { state: KindRowState; accountOut: boolean } => {
+  // A row offered only on purpose is reported as not routable, as a blocked one is: it is in the lower list.
+  const lowerKeys = new Set([...blockedKeys, ...offered.map((row) => row.key)]);
+  const stateOf = (row: KindRow): { state: KindRowState; accountOut: boolean } => {
     const verdict = resolveRowRoutability({
+      kind,
       modelKey: row.key,
       accountReason: facts.accountReason?.(row),
-      notRoutableModels: lowerKeys,
+      allowedModels: allowedKeys,
+      blockedModels: lowerKeys,
     });
     const accountOut = !verdict.routable && verdict.drop === "account_not_routable";
     const blocked = facts.providerBlock?.(row);
-    const kept: KindDrop | undefined = blocked
-      ? { drop: "provider_unavailable", detail: blocked }
-      : facts.ignored?.(row)
-        ? { drop: "model_ignored" }
-        : verdict.routable
-          ? undefined
-          : { drop: verdict.drop };
-    return { state: { row, placed, ...(kept ? { kept } : {}) }, accountOut };
+    const off = blocked ? ({ drop: "provider_unavailable", detail: blocked } as const) : undefined;
+    const ignored = facts.ignored?.(row) ? ({ drop: "model_ignored" } as const) : undefined;
+    const kept: KindDrop | undefined = off ?? ignored ?? (verdict.routable ? undefined : { drop: verdict.drop });
+    return {
+      state: {
+        row,
+        placed: placedKeys.has(row.key),
+        decidedBy:
+          off || ignored
+            ? "off"
+            : verdict.decidedBy === "blocked" && !blockedKeys.has(row.key)
+              ? "nothing"
+              : verdict.decidedBy,
+        ...(kept ? { kept } : {}),
+      },
+      accountOut,
+    };
   };
 
-  const upperStates = upper.map((row) => stateOf(row, placedKeys.has(row.key)));
-  const lowerStates = lower.map((row) => stateOf(row, placedKeys.has(row.key)).state);
-  // A row whose account is not routable sits in the lower list saying so (section 02).
+  const upperStates = upper.map(stateOf);
+  const lowerStates = lower.map((row) => stateOf(row).state);
+  // A row whose account is kept out sits in the lower list saying so (section 02).
   const accountKept = upperStates.filter((entry) => entry.accountOut).map((entry) => entry.state);
   const routable = upperStates.filter((entry) => !entry.accountOut).map((entry) => entry.state);
   const notRoutable = [...lowerStates, ...accountKept];
@@ -189,10 +228,10 @@ export function resolveKindOrder(params: {
   return {
     routable,
     notRoutable,
-    customised: placedUp.length > 0 || placedDown.length > 0,
+    customised: ordered.length > 0 || blockedRows.length > 0 || allowedKeys.size > 0,
     candidates,
     passedOver,
-    ...(placedUp[0] ? { placedFirst: placedUp[0] } : {}),
+    ...(ordered[0] ? { placedFirst: ordered[0] } : {}),
   };
 }
 
@@ -206,6 +245,6 @@ export function describeKindDrop(drop: KindDrop): string {
     case "account_not_routable":
       return "its account is not routable";
     case "model_not_routable":
-      return "it is in the not routable list";
+      return "the operator blocked it for this kind";
   }
 }
