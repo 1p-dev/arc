@@ -175,7 +175,14 @@ describe("routing: a model that bills per use ahead of the plan asks the operato
     };
     state.models = [
       ...PLAN_AND_KEY,
-      { provider: "fx-key", id: "key-mini", name: "Key Mini", billing: "pay_per_use", connected: true, decidedBy: "nothing" },
+      {
+        provider: "fx-key",
+        id: "key-mini",
+        name: "Key Mini",
+        billing: "pay_per_use",
+        connected: true,
+        decidedBy: "nothing",
+      },
     ];
     expect(await run({ action: "set_agent", agentId: "helper", models: ["fx-key/key-mini"] })).toMatchObject({
       status: "ok",
