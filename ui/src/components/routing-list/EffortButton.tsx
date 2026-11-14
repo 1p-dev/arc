@@ -28,6 +28,8 @@ export function EffortButton({ modelName, spec, level, onChange, disabled = fals
   // The picker's own control shows the model's levels and its one level in force; the default is the catalogue's.
   const body = spec ? (
     <div className="space-y-3">
+      {/* The picker draws the control under its own divider; here it opens the panel, so the divider goes. */}
+      <div className="[&>div]:mt-0 [&>div]:border-t-0">
       <EffortControl
         modelName={modelName}
         spec={{ ...spec, toggles: undefined }}
@@ -39,6 +41,7 @@ export function EffortButton({ modelName, spec, level, onChange, disabled = fals
         onFast={() => undefined}
         compact={mobile}
       />
+      </div>
       <button
         type="button"
         onClick={() => {

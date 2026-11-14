@@ -68,7 +68,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
         "group relative transition-colors first:rounded-t-2xl last:rounded-b-2xl",
         MODEL_ROW_DIVIDER,
         dragging
-          ? "pointer-events-none z-30 rounded-xl bg-card shadow-raised"
+          ? "pointer-events-none z-30 rounded-xl bg-card shadow-raised ring-1 ring-border"
           : cn(MODEL_ROW_HOVER_FILL, greyed && UNAVAILABLE_CONFIG_ROW_CLASSES),
       )}
     >
@@ -93,7 +93,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
             aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
             title="Drag to reorder"
             onKeyDown={props.onGripKeyDown}
-            className="-ml-1.5 flex h-9 w-7 shrink-0 cursor-grab items-center justify-center rounded-lg text-muted-foreground/50 outline-none transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-brand-icon/50 active:cursor-grabbing [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-9"
+            className="-ml-1.5 flex h-9 w-7 shrink-0 cursor-grab items-center justify-center rounded-lg text-muted-foreground/50 outline-none transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-brand-icon/50 active:cursor-grabbing [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           >
             <GripVertical className="size-4" aria-hidden="true" />
           </div>
