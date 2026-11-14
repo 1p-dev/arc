@@ -30,6 +30,7 @@ import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { curatedAutoModelRows, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { kindsServedByAccount } from "../../catalog/provider-offers.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
+import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
@@ -141,9 +142,8 @@ export class AccountKeptOutError extends Error {
   readonly provider: string;
   readonly kind: RoutableKind;
   constructor(provider: string, kind: RoutableKind) {
-    super(
-      `${provider} is kept out of this use (${kind}), so it serves it only when chosen on purpose. Its account's uses are on the Providers page (Settings, Providers).`,
-    );
+    // The provider access seam's own words for `kept-out`, so every refusal of the kind reads the same.
+    super(describeConnectionUnavailable(provider, "kept-out"));
     this.name = "AccountKeptOutError";
     this.provider = provider;
     this.kind = kind;

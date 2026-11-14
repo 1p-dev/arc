@@ -226,7 +226,7 @@ describe("runWithImageModelFallback and the account store", () => {
     expect(automatic.mock.calls.map(([provider]) => provider)).toEqual(["google"]);
     expect(result.attempts[0]).toMatchObject({
       provider: "anthropic",
-      error: expect.stringContaining("kept out of this use"),
+      error: expect.stringContaining("only when it is picked"),
     });
     expect(result.attempts[0]?.dispatched).toBeUndefined();
 
