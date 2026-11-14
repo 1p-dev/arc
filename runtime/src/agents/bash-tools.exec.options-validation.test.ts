@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createExecTool } from "./bash-tools.exec.js";
+import { ToolInputError } from "./tools/common.js";
 
 function enumValues(schema: unknown): unknown[] {
   return (schema as { enum?: unknown[] }).enum ?? [];
@@ -32,5 +33,24 @@ describe("exec option validation", () => {
         [name]: value,
       }),
     ).rejects.toThrow(`Invalid exec ${name} ${JSON.stringify(value)}. Expected one of: ${allowed}.`);
+  });
+
+  // Test arc 7 (dev host, 2026-11-11): a heredoc with NULs as placeholders met
+  // Node's "The argument 'args[1]' must be a string without null bytes".
+  it.each([
+    ["command", { command: "cat > guide.md <<'EOF'\nRun \u0000npm\u0000 first.\nEOF" }, "The command holds a NUL byte"],
+    ["workdir", { command: "pwd", workdir: "/tmp/arc\u0000run" }, "workdir holds a NUL byte"],
+    ["env value", { command: "env", env: { TOKEN: "hunter2\u0000" } }, "An env entry holds a NUL byte"],
+  ] as const)("refuses a %s holding a NUL byte in a sentence, before anything runs", async (_name, args, sentence) => {
+    const tool = createExecTool({ host: "gateway", security: "full", ask: "off" });
+
+    const refusal = await tool.execute("nul-byte", args).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refusal).toBeInstanceOf(ToolInputError);
+    expect((refusal as Error).message).toContain(sentence);
+    expect((refusal as Error).message).not.toContain("hunter2");
+    expect((refusal as Error).message).not.toContain("\u0000");
   });
 });

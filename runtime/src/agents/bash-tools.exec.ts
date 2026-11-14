@@ -67,6 +67,7 @@ import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { enforceProcessInspectionGrant, processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { elevatedNodeHostRefusal, resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
+import { describeExecNulByte } from "./bash-tools.exec-nul-bytes.js";
 import { resolveRequestedOutputFile } from "./bash-tools.exec-output-file.js";
 import {
   DEFAULT_MAX_OUTPUT,
@@ -490,6 +491,10 @@ export function createExecTool(
 
       if (!params.command) {
         throw new Error("Provide a command to start.");
+      }
+      const nulByte = describeExecNulByte(params);
+      if (nulByte) {
+        throw new ToolInputError(nulByte);
       }
       // The agent's own confirmation of a confirm-class command, which needs a
       // reason (exec-confirm/gate.ts). Checked here, before anything is spent.
