@@ -48,6 +48,22 @@ describe("requestOnReusedClient", () => {
     expect(fresh.request).toHaveBeenCalledWith("sessions.list", {});
   });
 
+  it("replaces a client that reconnected but had not finished its handshake, and calls once on the fresh one", async () => {
+    // The runtime answers a first frame that is not `connect` with this and runs nothing.
+    const half = fakeClient(async () => {
+      throw new Error("invalid handshake: first request must be connect");
+    });
+    const fresh = fakeClient(async () => ({ ok: true }));
+    const keep = keeper([half, fresh]);
+
+    await expect(requestOnReusedClient({ ...keep, method: "a2a.pair.code", params: {} })).resolves.toEqual({
+      ok: true,
+    });
+    expect(keep.forgotten).toEqual([half]);
+    expect(half.stopAndWait).toHaveBeenCalledOnce();
+    expect(fresh.request).toHaveBeenCalledOnce();
+  });
+
   it("does not try a refusal again", async () => {
     const refusing = fakeClient(async () => {
       throw new Error("unknown_agent");
