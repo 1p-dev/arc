@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
+import { AgentsMayAskSwitch } from "@/components/settings/AgentsMayAskSwitch";
 import { AlsoUsedAutomatically } from "@/components/settings/AlsoUsedAutomatically";
 import { AutoNoteField } from "@/components/settings/AutoNoteField";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
@@ -36,6 +37,10 @@ export interface AgentModelsDefaultProps {
   onSetSwitch: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
   /** Write a provider's accounts' place for chat; resolves true when written. */
   onSetAccountChat?: (provider: string, on: boolean) => Promise<boolean>;
+  /** "Agents can ask to use models outside routing", as the runtime has it; undefined until read. */
+  agentsMayAsk?: boolean;
+  /** Writes it; throws with the runtime's words when refused. Absent: the switch is not drawn. */
+  onAgentsMayAsk?: (on: boolean) => Promise<void>;
 }
 
 type Pointer = { x: number; y: number };
@@ -49,7 +54,8 @@ function inside(el: Element | null, pointer: Pointer): boolean {
 /**
  * Agent Models' Default tab under its notices (the routing experience, section
  * 05; frame 6): Auto's toggle and its note, the default order on the routing
- * list with no line, and "Also used automatically" under it. A model is in one
+ * list with no line, "Also used automatically" under it, and the switch that
+ * lets agents ask to use models outside routing. A model is in one
  * place: in the order, or in its account's group below. A model's grip below
  * drags it into the order at the place it is dropped, and a row of the order
  * dragged down onto the groups leaves the order, its switch as it was (Frank,
@@ -159,6 +165,9 @@ export function AgentModelsDefault(props: AgentModelsDefaultProps) {
         dropTarget={dropOut}
         disabled={props.saving || asking.writing}
       />
+      {props.onAgentsMayAsk ? (
+        <AgentsMayAskSwitch on={props.agentsMayAsk} onChange={props.onAgentsMayAsk} disabled={props.saving} />
+      ) : null}
       {asking.dialog}
       {dragIn.drag
         ? createPortal(

@@ -209,6 +209,8 @@ export function useRoutingApi() {
     notRoutableModels: string[];
     /** The chat models the operator allowed one by one, switch "always": used by themselves although their account is kept out. */
     allowedModels: string[];
+    /** "Agents can ask to use models outside routing": off unless the operator turned it on. */
+    agentsMayAskOutsideRouting: boolean;
   }> => {
     const res = await gw.request("routing.get", {});
     if (!res.ok) throw new Error(errMessage(res.error, "routing.get failed"));
@@ -219,6 +221,7 @@ export function useRoutingApi() {
       defaultRules?: DefaultRoutingRule[];
       notRoutableModels?: string[];
       allowedModels?: string[];
+      agentsMayAskOutsideRouting?: boolean;
     };
     return {
       table: payload.table ?? {},
@@ -228,8 +231,25 @@ export function useRoutingApi() {
       defaultRules: payload.defaultRules ?? [],
       notRoutableModels: payload.notRoutableModels ?? [],
       allowedModels: payload.allowedModels ?? [],
+      // Off unless the runtime says on: an older runtime has no such switch.
+      agentsMayAskOutsideRouting: payload.agentsMayAskOutsideRouting === true,
     };
   }, [gw]);
+
+  /**
+   * "Agents can ask to use models outside routing". Only the operator's own
+   * connection may turn it on (`operator_only` otherwise); anyone may turn it
+   * off. Resolves with the switch as the runtime now has it; throws with the
+   * runtime's words when refused.
+   */
+  const setAgentsMayAsk = useCallback(
+    async (on: boolean): Promise<boolean> => {
+      const res = await gw.request("routing.agentsMayAsk.set", { on });
+      if (!res.ok) throw new Error(errMessage(res.error, "routing.agentsMayAsk.set failed"));
+      return (res.payload as { agentsMayAskOutsideRouting?: boolean } | undefined)?.agentsMayAskOutsideRouting === true;
+    },
+    [gw],
+  );
 
   const setTable = useCallback(
     async (table: RoutingTable): Promise<{ diagnostics: RoutingDiagnostic[] }> => {
@@ -314,6 +334,7 @@ export function useRoutingApi() {
       setTable,
       setModelIgnored,
       setModelSwitch,
+      setAgentsMayAsk,
       test,
       providers,
       getSessionRoute,
@@ -325,6 +346,7 @@ export function useRoutingApi() {
       setTable,
       setModelIgnored,
       setModelSwitch,
+      setAgentsMayAsk,
       test,
       providers,
       getSessionRoute,

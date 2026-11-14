@@ -1089,6 +1089,8 @@ export function RoutingSection() {
   // one). Display state like the flags above, not part of the draft: it is
   // written by its own call and never by the table's autosave.
   const [switches, setSwitches] = useState<ChatSwitches>(NO_SWITCHES);
+  // "Agents can ask to use models outside routing", as the runtime has it; undefined until read.
+  const [agentsMayAsk, setAgentsMayAskState] = useState<boolean | undefined>(undefined);
   // The built-in default rules (runtime routing/needs.ts), from routing.get.
   const [defaultRules, setDefaultRules] = useState<DefaultRoutingRule[]>([]);
   const [editingRuleIdx, setEditingRuleIdx] = useState<number | null>(null);
@@ -1119,10 +1121,19 @@ export function RoutingSection() {
     setLoading(true);
     try {
       const [
-        { table, unavailable: flags, diagnostics: findings, defaultRules: defaults, notRoutableModels: blocked, allowedModels: allowed },
+        {
+          table,
+          unavailable: flags,
+          diagnostics: findings,
+          defaultRules: defaults,
+          notRoutableModels: blocked,
+          allowedModels: allowed,
+          agentsMayAskOutsideRouting,
+        },
         info,
       ] = await Promise.all([routing.getRouting(), routing.providers()]);
       setSwitches(switchesFrom(blocked, allowed));
+      setAgentsMayAskState(agentsMayAskOutsideRouting);
       setServerTable(table);
       setDraft(clone(table));
       setUnavailable(flags);
@@ -1209,14 +1220,18 @@ export function RoutingSection() {
         // even while an edit of the table is in flight.
         routing
           .getRouting()
-          .then(({ notRoutableModels: blocked, allowedModels: allowed }) => setSwitches(switchesFrom(blocked, allowed)))
+          .then(({ notRoutableModels: blocked, allowedModels: allowed, agentsMayAskOutsideRouting }) => {
+            setSwitches(switchesFrom(blocked, allowed));
+            setAgentsMayAskState(agentsMayAskOutsideRouting);
+          })
           .catch(() => {});
         return;
       }
       routing
         .getRouting()
-        .then(({ table, unavailable: flags, diagnostics: findings, defaultRules: defaults, notRoutableModels: blocked, allowedModels: allowed }) => {
+        .then(({ table, unavailable: flags, diagnostics: findings, defaultRules: defaults, notRoutableModels: blocked, allowedModels: allowed, agentsMayAskOutsideRouting }) => {
           setSwitches(switchesFrom(blocked, allowed));
+          setAgentsMayAskState(agentsMayAskOutsideRouting);
           setUnavailable(flags);
           setDiagnostics(findings);
           setDefaultRules(defaults);
@@ -1478,6 +1493,8 @@ export function RoutingSection() {
             switches={switches}
             onSetSwitch={setModelSwitch}
             onSetAccountChat={setAccountChat}
+            agentsMayAsk={agentsMayAsk}
+            onAgentsMayAsk={async (on) => setAgentsMayAskState(await routing.setAgentsMayAsk(on))}
           />
         </div>
       )}

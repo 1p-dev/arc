@@ -104,6 +104,8 @@ function DefaultTab() {
   const [note, setNote] = useState("");
   const [switches, setSwitches] = useState<ChatSwitches>({ allowed: new Set([keyOf(KEY_MINI)]), blocked: new Set([keyOf(OPUS)]) });
   const [accounts, setAccounts] = useState<ProviderMeta[]>(ACCOUNTS);
+  // `?agents=refuse` answers a turn-on as the runtime answers anyone but the operator.
+  const [agentsMayAsk, setAgentsMayAsk] = useState(false);
   return (
     <AgentModelsDefault
       autoPick={auto}
@@ -122,6 +124,13 @@ function DefaultTab() {
       onSetAccountChat={async (provider, on) => {
         setAccounts((prev) => withProviderChat(prev, provider, on));
         return true;
+      }}
+      agentsMayAsk={agentsMayAsk}
+      onAgentsMayAsk={async (on) => {
+        if (on && new URLSearchParams(window.location.search).get("agents") === "refuse") {
+          throw new Error("Only the operator can let agents ask to use models outside routing, from Agent Models.");
+        }
+        setAgentsMayAsk(on);
       }}
     />
   );
