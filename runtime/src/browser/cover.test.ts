@@ -18,7 +18,7 @@ const el = (node: Node): Element => {
   const self = {
     ...node,
     tagName: node.tagName ?? "DIV",
-    parentElement: node.parent ?? null,
+    parentElement: node.parent ? el(node.parent) : null,
     getAttribute: (name: string) => node.attrs?.[name] ?? null,
     setAttribute: (name: string) => {
       if (name === COVER_ATTRIBUTE) {
@@ -65,7 +65,7 @@ describe("what covers a control", () => {
   });
 
   it("says a covering element that marks itself a dialog is one", () => {
-    for (const attrs of [{ role: "dialog" }, { "aria-modal": "true" }]) {
+    for (const attrs of [{ role: "dialog" }, { "aria-modal": "true" }] as Array<Record<string, string>>) {
       const dialog: Node = { attrs };
       pageWith(el({ parent: dialog }));
       expect(coverProbeInPage(el({}), COVER_ATTRIBUTE)).toEqual({ dialog: true });

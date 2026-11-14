@@ -22,17 +22,24 @@ const BANNER: Extract<GoalCover, { covered: true }> = {
   ].join("\n"),
 };
 const page = { url: "https://news.example/", title: "News" };
+const roundOf = (pressed: ReadonlySet<string> = new Set()) => {
+  const round = buildDismissRound(page, BANNER, pressed);
+  if (!round) {
+    throw new Error("the overlay offered no question");
+  }
+  return round;
+};
 const result = (probabilities: Record<string, number>): Pick<JudgementResult, "answers"> => ({
   answers: { dismiss: { type: "choice", choice: "e23", probabilities, confidence: 0.8 } },
 });
 
 describe("the question about an overlay", () => {
   it("offers the overlay's own controls, none of the page's, and a none option", () => {
-    const round = buildDismissRound(page, BANNER, new Set());
-    expect(round?.options.map((option) => option.ref)).toEqual(["e22", "e23", "e24", "e25"]);
-    const criteria = (round?.request.questions.dismiss as { criteria: object }).criteria;
+    const round = roundOf();
+    expect(round.options.map((option) => option.ref)).toEqual(["e22", "e23", "e24", "e25"]);
+    const criteria = (round.request.questions.dismiss as unknown as { criteria: object }).criteria;
     expect(Object.keys(criteria)).toEqual(["e22", "e23", "e24", "e25", "none"]);
-    expect(JSON.stringify(round?.request.state)).toContain("Wir nutzen Cookies");
+    expect(JSON.stringify(round.request.state)).toContain("Wir nutzen Cookies");
   });
 
   it("puts the order in the question: necessary only, then reject, accept only if neither is listed", () => {
@@ -40,13 +47,12 @@ describe("the question about an overlay", () => {
     expect(text.indexOf("only the necessary")).toBeGreaterThan(-1);
     expect(text.indexOf("only the necessary")).toBeLessThan(text.indexOf("rejects or declines"));
     expect(text.indexOf("rejects or declines")).toBeLessThan(text.indexOf("accepts everything only if neither"));
-    const round = buildDismissRound(page, BANNER, new Set());
-    expect((round?.request.questions.dismiss as { instructions: string }).instructions).toBe(DISMISS_INSTRUCTIONS);
+    expect((roundOf().request.questions.dismiss as { instructions: string }).instructions).toBe(DISMISS_INSTRUCTIONS);
   });
 
   it("leaves out a control already pressed to get past it, so the next preference is offered", () => {
-    const round = buildDismissRound(page, BANNER, new Set(['Nur notwendige', "Ablehnen"]));
-    expect(round?.options.map((option) => option.label)).toEqual(["Alle akzeptieren", "Datenschutzerklärung"]);
+    const round = roundOf(new Set(["Nur notwendige", "Ablehnen"]));
+    expect(round.options.map((option) => option.label)).toEqual(["Alle akzeptieren", "Datenschutzerklärung"]);
   });
 
   it("has no question when the overlay offers nothing to press", () => {

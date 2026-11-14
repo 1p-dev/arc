@@ -253,6 +253,7 @@ describe("the loop's hands", () => {
           takeSnapshot: (async () => snapshotOf("")) as never,
           executeActAction: (async () => ({})) as never,
           browserSecretFields: (async () => ({})) as never,
+          browserCover: (async () => ({})) as never,
           pause: async () => {},
         },
       );
@@ -297,6 +298,7 @@ describe("the loop's hands", () => {
         takeSnapshot: (async () => snapshotOf("")) as never,
         executeActAction: (async () => ({})) as never,
         browserSecretFields: (async () => ({})) as never,
+        browserCover: (async () => ({})) as never,
         pause: async () => {},
       },
     );

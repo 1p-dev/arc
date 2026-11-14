@@ -115,6 +115,7 @@ function harness(opts: {
     click: [] as string[],
     ask: [] as unknown[],
     probe: [] as string[][],
+    cover: [] as string[],
   };
   const script = [...opts.rounds];
   const dismissScript = [...(opts.dismiss ?? [])];
@@ -153,7 +154,8 @@ function harness(opts: {
       if ("dismiss" in request.questions) {
         const probabilities = dismissScript.shift() ?? { none: 1 };
         const choice = Object.entries(probabilities).toSorted((a, b) => b[1] - a[1])[0][0];
-        return { answers: { dismiss: { type: "choice", choice, probabilities, confidence: 0.8 } } };
+        const answers: Answers = { dismiss: { type: "choice", choice, probabilities, confidence: 0.8 } };
+        return { answers };
       }
       if ("commit" in request.questions) {
         const control = String((request.state as { control?: string }).control ?? "");

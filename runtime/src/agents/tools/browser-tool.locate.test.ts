@@ -583,12 +583,17 @@ describe("steps that name a ref", () => {
 
   it("does not look for a new element when a ref went stale: the ref is the agent's to renew", async () => {
     __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => {
+        snapshots.push({});
+        return { ok: true as const, format: "ai" as const, targetId: "tab-1", url: "https://shop.example/", snapshot: SNAPSHOT };
+      }) as never,
       executeActAction: vi.fn(async () => {
         throw new Error("SIDEKICK_STALE_ELEMENT: snapshot again");
       }) as never,
     });
     const result = await run({ steps: [{ kind: "click", ref: "e23" }, { kind: "click", find: "continue to payment" }] });
-    expect(snapshots).toEqual([]);
+    // The one look at the start, for the step that names its element in words, and no second look.
+    expect(snapshots).toHaveLength(1);
     expect(textOf(result)).toContain("click on e23 element \"\" for \"e23\" failed");
   });
 });
