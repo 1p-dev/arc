@@ -12,7 +12,6 @@ import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "..
 import { logVerbose, shouldLogVerbose } from "../globals.js";
 import { mergeInboundPathRoots, resolveIMessageAttachmentRoots } from "../media/inbound-path-policy.js";
 import { getDefaultMediaLocalRoots } from "../media/local-roots.js";
-import { runExec } from "../process/exec.js";
 import {
   MediaAttachmentCache,
   type MediaAttachmentCacheOptions,
@@ -22,10 +21,8 @@ import {
 import { isMediaUnderstandingSkipError } from "./errors.js";
 import { fileExists } from "./fs.js";
 import { mediaKindOrder } from "./media-kind.js";
-import { extractGeminiResponse } from "./output-extract.js";
 import {
   buildMediaUnderstandingRegistry,
-  getMediaUnderstandingProvider,
   normalizeMediaProviderId,
 } from "./provider-registry.js";
 import { resolveConfiguredEntries, resolveScopeDecision } from "./resolve.js";
@@ -80,11 +77,9 @@ export function createMediaAttachmentCache(
 }
 
 const binaryCache = new Map<string, Promise<string | null>>();
-const geminiProbeCache = new Map<string, Promise<boolean>>();
 
 export function clearMediaUnderstandingBinaryCacheForTests(): void {
   binaryCache.clear();
-  geminiProbeCache.clear();
 }
 
 function expandHomeDir(value: string): string {
@@ -182,28 +177,6 @@ async function hasBinary(name: string): Promise<boolean> {
   return Boolean(await findBinary(name));
 }
 
-async function probeGeminiCli(): Promise<boolean> {
-  const cached = geminiProbeCache.get("gemini");
-  if (cached) {
-    return cached;
-  }
-  const resolved = (async () => {
-    if (!(await hasBinary("gemini"))) {
-      return false;
-    }
-    try {
-      const { stdout } = await runExec("gemini", ["--output-format", "json", "ok"], {
-        timeoutMs: 8000,
-      });
-      return Boolean(extractGeminiResponse(stdout) ?? stdout.toLowerCase().includes("ok"));
-    } catch {
-      return false;
-    }
-  })();
-  geminiProbeCache.set("gemini", resolved);
-  return resolved;
-}
-
 async function resolveLocalWhisperCppEntry(): Promise<MediaUnderstandingModelConfig | null> {
   if (!(await hasBinary("whisper-cli"))) {
     return null;
@@ -285,44 +258,6 @@ async function resolveLocalAudioEntry(): Promise<MediaUnderstandingModelConfig |
   return await resolveLocalWhisperEntry();
 }
 
-async function resolveGeminiCliEntry(
-  _capability: MediaUnderstandingCapability,
-): Promise<MediaUnderstandingModelConfig | null> {
-  if (!(await probeGeminiCli())) {
-    return null;
-  }
-  return {
-    type: "cli",
-    command: "gemini",
-    args: [
-      "--output-format",
-      "json",
-      "--allowed-tools",
-      "read_many_files",
-      "--include-directories",
-      "{{MediaDir}}",
-      "{{Prompt}}",
-      "Use read_many_files to read {{MediaPath}} and respond with only the text output.",
-    ],
-  };
-}
-
-function servesCapability(
-  provider: MediaUnderstandingProvider | undefined,
-  capability: MediaUnderstandingCapability,
-): provider is MediaUnderstandingProvider {
-  if (!provider) {
-    return false;
-  }
-  if (capability === "audio") {
-    return typeof provider.transcribeAudio === "function";
-  }
-  if (capability === "image") {
-    return typeof provider.describeImage === "function";
-  }
-  return typeof provider.describeVideo === "function";
-}
-
 /**
  * Whether `providerId` can run this media job now. Audio and video call the
  * provider's API on its connection, so the provider access seam decides, as it
@@ -350,21 +285,21 @@ async function canServeNow(params: {
  * The entries a media job tries when no command-line entry is configured: the
  * kind's routable list in its order (media-kind.ts; the Image Models page's
  * Vision tab for images and video, Voice Models for audio), the first row that
- * can serve first, and the next when it fails. Nothing here orders providers.
+ * can serve first, and the next when it fails. Nothing here orders providers,
+ * and nothing joins the list from outside it: the chat model's own provider
+ * and a command-line Gemini on this machine were tried behind it until 4.0.29,
+ * a choice no list showed and no account's place judged (routing experience,
+ * lane 3). The chat model's provider is a row of the list like any other.
  *
  * Audio tries a local transcriber first and alone, as before: audio that can be
  * transcribed on this machine does not leave it. The recording chain is the
- * list's (`resolveRecordingTranscribers`). For images and video the chat
- * model's own provider joins behind the list once, for when every row fails,
- * and a command-line Gemini on this machine is the last resort when nothing
- * else can serve.
+ * list's (`resolveRecordingTranscribers`).
  */
 async function resolveAutoEntries(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
   providerRegistry: ProviderRegistry;
   capability: MediaUnderstandingCapability;
-  activeModel?: ActiveMediaModel;
 }): Promise<MediaUnderstandingModelConfig[]> {
   const { cfg, agentDir, providerRegistry, capability } = params;
   if (capability === "audio") {
@@ -391,32 +326,18 @@ async function resolveAutoEntries(params: {
       entries.push({ type: "provider", provider: parts.provider, model: parts.model });
     }
   }
-  const activeEntry = await resolveActiveModelEntry(params);
-  // The chat model's provider joins behind them once: never a second try of the same model.
-  const sameAsActive = (entry: MediaUnderstandingModelConfig) =>
-    activeEntry !== null &&
-    normalizeMediaProviderId(entry.provider ?? "") === normalizeMediaProviderId(activeEntry.provider ?? "") &&
-    (entry.model?.trim() ?? "") === (activeEntry.model?.trim() ?? "");
-  if (activeEntry && !entries.some(sameAsActive)) {
-    entries.push(activeEntry);
-  }
-  if (entries.length === 0) {
-    const gemini = await resolveGeminiCliEntry(capability);
-    if (gemini) {
-      return [gemini];
-    }
-  }
   return entries;
 }
 
 /**
  * The model that describes an image for a caller outside the runner (a
- * sticker): the first row of the Vision tab's Images list that can serve now,
- * else the chat model's own provider. Undefined when nothing can.
+ * sticker): the first row of the Vision tab's Images list that can serve now.
+ * Undefined when nothing can.
  */
 export async function resolveAutoImageModel(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
+  /** The sticker cache still names the chat model (extensions/telegram/src/sticker-cache.ts); the list alone decides. */
   activeModel?: ActiveMediaModel;
 }): Promise<ActiveMediaModel | null> {
   const providerRegistry = buildProviderRegistry(undefined, params.cfg);
@@ -425,39 +346,10 @@ export async function resolveAutoImageModel(params: {
     agentDir: params.agentDir,
     providerRegistry,
     capability: "image",
-    activeModel: params.activeModel,
   });
   return first?.type !== "cli" && first?.provider && first.model
     ? { provider: first.provider, model: first.model }
     : null;
-}
-
-async function resolveActiveModelEntry(params: {
-  cfg: PlayerOneConfig;
-  agentDir?: string;
-  providerRegistry: ProviderRegistry;
-  capability: MediaUnderstandingCapability;
-  activeModel?: ActiveMediaModel;
-}): Promise<MediaUnderstandingModelConfig | null> {
-  const activeProviderRaw = params.activeModel?.provider?.trim();
-  if (!activeProviderRaw) {
-    return null;
-  }
-  const providerId = normalizeMediaProviderId(activeProviderRaw);
-  if (!providerId) {
-    return null;
-  }
-  if (!servesCapability(getMediaUnderstandingProvider(providerId, params.providerRegistry), params.capability)) {
-    return null;
-  }
-  if (!(await canServeNow({ providerId, capability: params.capability, cfg: params.cfg, agentDir: params.agentDir }))) {
-    return null;
-  }
-  return {
-    type: "provider",
-    provider: providerId,
-    model: params.activeModel?.model,
-  };
 }
 
 async function runAttachmentEntries(params: {
@@ -653,7 +545,6 @@ export async function runCapability(params: {
         agentDir: params.agentDir,
         providerRegistry: params.providerRegistry,
         capability,
-        activeModel: params.activeModel,
       })
     ).filter(
       (entry) =>

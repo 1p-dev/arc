@@ -480,17 +480,32 @@ export function getTtsProvider(cfg: PlayerOneConfig): TtsProvider {
 /**
  * Put a speech provider first in the Spoken replies list (`/tts provider`,
  * `tts.setProvider`): what choosing a provider is now. The rows already placed
- * keep their order behind it.
+ * keep their order behind it. It refuses what `models set` refuses: a row in
+ * the Not routable list (blocked, or on an account kept out of spoken replies)
+ * is never made first this way, since that would make per-use billing
+ * automatic; only the operator moves it up, on the Voice Models page.
  */
-export async function placeSpeechProviderFirst(provider: TtsProvider): Promise<void> {
+export async function placeSpeechProviderFirst(
+  provider: TtsProvider,
+  cfg?: PlayerOneConfig,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
   // The row's own id: a plugin's alias for a provider is not a row.
-  const registered = getSpeechProvider(provider);
+  const registered = getSpeechProvider(provider, cfg);
   const key = registered ? speechRowKey(registered) : (normalizeSpeechProviderId(provider) ?? provider);
+  const below = readSpeechOrder(cfg ?? {}).order.notRoutable.find((state) => state.row.key === key);
+  if (below) {
+    const name = registered ? speechProviderName(registered) : key;
+    return {
+      ok: false,
+      reason: `${name} is in the Not routable list of Spoken replies (${below.kept ? speechDropWords(below.kept) : "kept out"}), so it is never picked by itself. Only the operator moves it up, on the Voice Models page.`,
+    };
+  }
   const placed = readKindLists("spoken-replies");
   await writeKindLists("spoken-replies", {
     routable: [key, ...placed.routable.filter((other) => other !== key)],
-    notRoutable: placed.notRoutable.filter((other) => other !== key),
+    notRoutable: placed.notRoutable,
   });
+  return { ok: true };
 }
 
 export function getTtsMaxLength(prefsPath: string): number {

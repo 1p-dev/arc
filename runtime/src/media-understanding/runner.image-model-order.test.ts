@@ -115,7 +115,7 @@ describe("image understanding order", () => {
       { agents: { defaults: { imageModel: { primary: describer.ref } } } },
       { failing: [describer.provider] },
     );
-    // The set model first; when it fails, the next row: the chat model's provider, on its own image row.
+    // The set model first; when it fails, the next row of the list: the chat model's provider's own image row.
     expect(describedBy[0]).toBe(describer.ref);
     expect(describedBy[1]?.startsWith(`${chat.provider}/`)).toBe(true);
     expect(result.outputs[0]).toMatchObject({ provider: chat.provider });
@@ -133,7 +133,7 @@ describe("image understanding order", () => {
     expect(result.outputs[0]).toMatchObject({ provider: describer.provider });
   });
 
-  it("with no image model placed, takes the catalogue's order, and the chat model's own provider joins behind", async () => {
+  it("with no image model placed, takes the catalogue's order, and nothing joins it from outside the list", async () => {
     const ids = curatedProviderIds();
     const [first, second] = [chat, describer].toSorted((a, b) => ids.indexOf(a.provider) - ids.indexOf(b.provider));
     const { result, describedBy } = await describeSentImage({}, { failing: [first.provider] });

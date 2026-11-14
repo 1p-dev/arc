@@ -133,13 +133,10 @@ const log = createSubsystemLogger("gateway/provider-readd");
 export async function captureRetiredProviderSettings(
   raw: unknown,
   deps: CaptureDeps = productionCaptureDeps(),
-  /** Settings the boot already carried somewhere else (the one-pick settings read into the kinds' lists, kind-lists-seed.ts). */
-  carried: readonly RetiredSetting[] = [],
 ): Promise<RetiredSetting[]> {
   const found: RetiredSetting[] = [];
   try {
     for (const setting of [
-      ...carried,
       ...retiredProviderSettingsInConfig(raw),
       ...deps.retiredInAgentFiles(),
       ...(deps.envKeysWithoutConnection?.(raw) ?? []),

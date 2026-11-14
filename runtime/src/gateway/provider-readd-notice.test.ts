@@ -135,6 +135,29 @@ describe("the re-add notice in the bell", () => {
     expect(record).toMatchObject({ requestId: rows[0]?.id, announced: ["choice:embedding:voyage:not-connected"] });
   });
 
+  it("never names a pick the seed carried into a list, and takes an older build's notice of them out of the bell", async () => {
+    // Roll 46's record: the seed handed its four carried picks to the check as retired settings, and it announced them.
+    const carried: RetiredSetting[] = [
+      { purpose: "judgement", setting: "agents.defaults.judgementModel" },
+      { purpose: "web-search", setting: "tools.web.search.provider" },
+    ];
+    const withCarried = (state: { embedding: PurposeAnswer }) => ({
+      ...deps(state),
+      carriedPickSettings: () => new Set(carried.map((setting) => setting.setting)),
+    });
+    await runProviderReaddCheck({ retiredAtLoad: carried }, deps({ embedding: { providers: [] } }));
+    expect(pending()).toHaveLength(1);
+    // The next boot knows them for picks: nothing is lost, so the notice leaves the bell and the record empties.
+    await runProviderReaddCheck({ retiredAtLoad: [] }, withCarried({ embedding: { providers: [] } }));
+    expect(pending()).toHaveLength(0);
+    expect(JSON.parse(fs.readFileSync(recordFile, "utf8"))).toMatchObject({ announced: [], retired: [] });
+    // A real loss beside them is still announced, and the picks are not in its prompt.
+    await runProviderReaddCheck({ retiredAtLoad: [] }, withCarried({ embedding: VOYAGE_LOST }));
+    const prompt = promptOf(pending()[0]);
+    expect(prompt).toContain("- embedding: saved choice voyage, reason not-connected");
+    expect(prompt).not.toContain("agents.defaults.judgementModel");
+  });
+
   it("names the retired settings the boot found, and none of their values", async () => {
     const removed = await capture({
       agents: {

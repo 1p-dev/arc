@@ -453,7 +453,16 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       let candidates: SupportedProvider[];
       let list: ReturnType<typeof readSpeechOrder> | undefined;
       const failed: SpeechAttemptFailure[] = [];
-      if (explicit && (SUPPORTED as string[]).includes(explicit)) {
+      if (explicit && !(SUPPORTED as string[]).includes(explicit)) {
+        // A provider the call names is a choice on purpose: one this tool cannot render on is refused, never swapped
+        // for the list's choice.
+        return fail(
+          "unsupported_provider",
+          `audio_say renders on OpenAI or ElevenLabs only, not on ${explicit}. Name one of those, or leave the provider out to use the Spoken replies list.`,
+          { provider: explicit, supportedProviders: SUPPORTED },
+        );
+      }
+      if (explicit) {
         candidates = [explicit as SupportedProvider];
       } else if (own) {
         const status = (SUPPORTED as string[]).includes(own) ? voiceConnectionStatus(own) : undefined;
@@ -522,7 +531,16 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         let apiKey: string;
         let baseUrl: string | undefined;
         try {
-          const connection = await resolveVoiceConnection(provider);
+          // The account is chosen for spoken replies: one kept out of them never renders a row the list chose by
+          // itself. A provider the call or the agent's own voice names, or one the operator allowed, is on purpose.
+          const onPurpose =
+            list === undefined ||
+            list.order.routable.some((state) => state.row.key === provider && state.decidedBy === "allowed");
+          const connection = await resolveVoiceConnection(provider, {
+            kind: "spoken-replies",
+            onPurpose,
+            automatic: !onPurpose,
+          });
           apiKey = connection.apiKey; // secret-scan-ok: the connection's key passed on, no literal
           baseUrl = connection.baseUrl;
         } catch (error) {

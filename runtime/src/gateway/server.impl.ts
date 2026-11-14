@@ -632,13 +632,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // the legacy migration removes them from 1p.json and any config write
   // rewrites an agent's file without them. The re-add check further down
   // tells the operator what they served (one-provider-connection, phase 2).
-  // The one-pick settings for decision models and web search are read into
-  // those kinds' lists first (routable model lists, phase 4), and named with
-  // the retired settings so the check reports what the seed did.
-  const carriedPicks = minimalTestGateway ? [] : await seedKindListsFromConfig(configSnapshot.config);
-  const retiredSettingsAtLoad = minimalTestGateway
-    ? []
-    : await captureRetiredProviderSettings(configSnapshot.parsed, undefined, carriedPicks);
+  // The one-pick settings are read into the kinds' lists first (routable model
+  // lists, phases 4 to 7): a carried pick is no loss, so the check never names
+  // it, and names its row when its provider cannot serve.
+  if (!minimalTestGateway) {
+    await seedKindListsFromConfig(configSnapshot.config);
+  }
+  const retiredSettingsAtLoad = minimalTestGateway ? [] : await captureRetiredProviderSettings(configSnapshot.parsed);
   try {
     await migrateAgentsListToFiles({
       config: configSnapshot.config,

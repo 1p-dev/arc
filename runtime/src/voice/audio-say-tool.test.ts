@@ -175,11 +175,14 @@ describe("what audio_say refuses before it spends anything", () => {
     );
     expect(source).toContain("no_supported_provider");
     credentials.connectedVoiceProviders.mockReturnValue(["deepgram", "openai"]);
-    // A mixed set picks the supported one; an unsupported explicit provider is not a voice provider at all.
+    // A provider the call names is chosen on purpose: one this tool cannot render on is refused, never swapped for the
+    // list's choice.
     stubFetch();
     expect(await run({ text: "hello", provider: "deepgram" })).toMatchObject({
-      provider: "openai",
+      error: "unsupported_provider",
+      provider: "deepgram",
     });
+    expect(await run({ text: "hello" })).toMatchObject({ provider: "openai" });
   });
 
   it("reports a connection that cannot hand over its key, with the seam's reason, and any other failure", async () => {
@@ -882,6 +885,30 @@ describe("one list for the providers it speaks on (routable model lists plan, ph
     const result = await run({ text: "hi" });
     expect(result).toMatchObject({ provider: "elevenlabs" });
     expect(result.notice).toBeUndefined();
+  });
+
+  it("chooses the provider a spoken reply would: both read the one Spoken replies list", async () => {
+    stubProviders();
+    credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai"]);
+    const { readSpeechOrder } = await import("../tts/tts.js");
+    const replyFirst = () =>
+      readSpeechOrder(
+        {},
+        {
+          blockOf: (provider) =>
+            provider.connection && !credentials.connectedVoiceProviders().includes(provider.connection)
+              ? "not-connected"
+              : undefined,
+        },
+      ).candidates[0];
+    for (const order of [
+      ["openai", "elevenlabs"],
+      ["elevenlabs", "openai"],
+    ]) {
+      await placeKindRows({ "spoken-replies": order });
+      expect(replyFirst()).toBe(order[0]);
+      expect(await run({ text: "hi" })).toMatchObject({ provider: order[0] });
+    }
   });
 
   it("speaks on the next row when the first fails, and says which failed and why", async () => {

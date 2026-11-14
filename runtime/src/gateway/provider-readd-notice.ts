@@ -11,11 +11,14 @@ import {
   choiceFindings,
   decideProviderReadd,
   EMPTY_READD_RECORD,
+  findingKey,
   type ReaddFinding,
+  type ReaddRecord,
   type RetiredSetting,
   type SavedDefault,
   savedDefaultFindings,
 } from "./provider-readd-check.js";
+import { KIND_PICK_SETTINGS } from "./kind-lists-seed.js";
 import { type ReaddRecordStore, readdRecordStore } from "./provider-readd-record.js";
 import { modelPurposesPayload } from "./server-methods/model-purposes.js";
 
@@ -46,6 +49,8 @@ export type ProviderReaddDeps = ReaddRecordStore & {
   voiceKeyStoreProviders?: () => string[];
   /** The saved defaults `models.purposes` does not answer. Absent: none; since phase 5 every default is a purpose. */
   savedDefaults?: () => SavedDefault[];
+  /** The settings the seed carries into the kinds' lists, which are no loss. Absent: none. */
+  carriedPickSettings?: () => ReadonlySet<string>;
   isPending: (requestId: string) => boolean;
   notify: (params: NotifyOpenChatParams) => Promise<{ requestId: string }>;
   cancel: (dedupeKey: string, reason: string) => Promise<void>;
@@ -58,6 +63,7 @@ function productionDeps(): ProviderReaddDeps {
     ...readdRecordStore(),
     purposes: () => modelPurposesPayload(),
     voiceKeyStoreProviders: () => retiredVoiceKeyStoreProviders(),
+    carriedPickSettings: () => KIND_PICK_SETTINGS,
     isPending: (requestId) => getOperatorRequest(requestId)?.status === "pending",
     notify: (params) => notifyOpenChat(params),
     cancel: async (dedupeKey, reason) => {
@@ -86,6 +92,24 @@ export function readdPrompt(findings: readonly ReaddFinding[]): string {
 }
 
 /**
+ * The record without the picks an earlier build's seed held as retired
+ * settings: they were carried into the kinds' lists, not lost, and a notice
+ * that names only them is taken out of the bell at the next boot.
+ */
+function withoutCarriedPicks(record: ReaddRecord, carried: ReadonlySet<string>): ReaddRecord {
+  const retired = record.retired.filter((setting) => !carried.has(setting.setting));
+  if (retired.length === record.retired.length) {
+    return record;
+  }
+  const dropped = new Set(
+    record.retired
+      .filter((setting) => carried.has(setting.setting))
+      .map((setting) => findingKey({ kind: "retired", ...setting })),
+  );
+  return { ...record, retired, announced: record.announced.filter((key) => !dropped.has(key)) };
+}
+
+/**
  * Run the check once. `retiredAtLoad`: the retired settings this boot found in
  * the config and the agents' files (captureRetiredProviderSettings), which the
  * record already holds; passed so a setting still in an agent's file counts as
@@ -96,7 +120,7 @@ export async function runProviderReaddCheck(
   deps: ProviderReaddDeps = productionDeps(),
 ): Promise<void> {
   try {
-    const record = await deps.readRecord();
+    const record = withoutCarriedPicks(await deps.readRecord(), deps.carriedPickSettings?.() ?? new Set());
     const noticePending = record.requestId ? deps.isPending(record.requestId) : false;
     const decision = decideProviderReadd({
       record,

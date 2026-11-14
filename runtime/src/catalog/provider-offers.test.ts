@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { useFixtureCatalogue } from "../../test/helpers/models.js";
 import { MODEL_LIST_KINDS } from "../agents/tools/models-kinds.js";
-import { curatedProviderOffers, PROVIDER_OFFER_KINDS } from "./provider-offers.js";
+import { curatedProviderOffers, kindsServedByAccount, PROVIDER_OFFER_KINDS } from "./provider-offers.js";
 
 // What the Providers page shows on each provider comes from its catalogue file
 // alone (plan one-provider-connection, phase 2). The fixture's providers each
@@ -50,5 +50,19 @@ describe("a search block offers web search", () => {
   it("lists web search for Brave, which has no chat models, and for Kimi beside its chat", () => {
     expect(curatedProviderOffers("brave")).toEqual(["web-search"]);
     expect(curatedProviderOffers("moonshot")).toEqual(expect.arrayContaining(["chat", "web-search"]));
+  });
+});
+
+describe("the kinds one account serves, on the real catalogue", () => {
+  it("counts making images for a key whose provider has an image adapter: fal's, and a custom endpoint's", () => {
+    // fal makes images only, by an adapter of its own; its catalogue rows are display-only.
+    expect(kindsServedByAccount({ provider: "fal", signIn: false })).toContain("image-generation");
+    // A provider the catalogue has no file for is a custom connection: chat, and the OpenAI Images adapter it may get.
+    expect(kindsServedByAccount({ provider: "my-endpoint", signIn: false })).toEqual(["chat", "image-generation"]);
+  });
+
+  it("gives a sign-in on a custom endpoint chat alone, and makes images only by ChatGPT's sign-in", () => {
+    expect(kindsServedByAccount({ provider: "my-endpoint", signIn: true })).toEqual(["chat"]);
+    expect(kindsServedByAccount({ provider: "openai-codex", signIn: true })).toContain("image-generation");
   });
 });

@@ -44,9 +44,12 @@ import type { ReaddFeature, RetiredSetting } from "./provider-readd-check.js";
  * The setting stays in the config until the sweep (phase 8) retires its key; no
  * reader looks at it any more. The command-line entries of `tools.media.*`, and
  * its provider entries that carry settings, are not picks and stay where they
- * are, read first as they always were. What the
- * seed carried is reported to the re-add check as a retired setting, by name
- * only, so the operator hears of it.
+ * are, read first as they always were.
+ *
+ * A carried pick is no loss, so the re-add notice never names it: its row is
+ * the kind's first, and the re-add check names it as a saved choice only when
+ * its provider cannot serve (roll 46: the notice said four carried picks "lost
+ * their provider" while each was connected).
  */
 
 const log = createSubsystemLogger("gateway/kind-lists-seed");
@@ -273,6 +276,9 @@ const PICKS: readonly PickSource[] = [
   },
 ];
 
+/** The settings the seed carries into the lists: picks, never losses, whatever an older build's re-add record holds. */
+export const KIND_PICK_SETTINGS: ReadonlySet<string> = new Set(PICKS.map((source) => source.setting));
+
 /** An entry that names no model is the provider's catalogue default for the kind, which is the row the adapter used. */
 function undefinedUnlessDefault(
   provider: string,
@@ -294,8 +300,10 @@ export function kindPicksFromConfig(
 
 /**
  * Carry each old pick into its kind's lists once. Returns the settings it
- * carried this boot (none on a later boot). Never throws: a diagnostic must not
- * cost a boot, and a pick not carried is carried at the next one.
+ * carried this boot, each once (none on a later boot), for the log and the
+ * tests: they are no loss, so the re-add check never hears of them. Never
+ * throws: a diagnostic must not cost a boot, and a pick not carried is carried
+ * at the next one.
  */
 export async function seedKindListsFromConfig(cfg: PlayerOneConfig): Promise<RetiredSetting[]> {
   const carried: RetiredSetting[] = [];
@@ -320,7 +328,9 @@ export async function seedKindListsFromConfig(cfg: PlayerOneConfig): Promise<Ret
         }
       }
       writeKindSeed(marker, pick.value);
-      carried.push({ purpose: source.feature ?? (source.kind as ReaddFeature), setting: source.setting });
+      if (!carried.some((seen) => seen.setting === source.setting)) {
+        carried.push({ purpose: source.feature ?? (source.kind as ReaddFeature), setting: source.setting });
+      }
       log.info(`evt=kind_pick_carried kind=${source.kind}`);
     } catch (err) {
       log.warn(`evt=kind_pick_carry_failed kind=${source.kind} error=${formatErrorMessage(err)}`);

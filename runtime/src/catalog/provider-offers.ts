@@ -124,6 +124,16 @@ export function curatedProviderRoutingKinds(provider: string): RoutingKind[] {
 }
 
 /**
+ * The kinds a key on a provider the catalogue has no file for (a custom
+ * endpoint) serves: chat, and making images, since a custom connection that
+ * speaks the OpenAI Images API gets an image adapter of its own
+ * (image-generation/openai-compatible-provider.ts), as a plugin's provider may.
+ * Its key is placed for the kind when it is added, so it is kept out where a
+ * plan makes images, as every other key is.
+ */
+const CUSTOM_ENDPOINT_KEY_KINDS: readonly RoutingKind[] = ["chat", "image-generation"];
+
+/**
  * The kinds ONE account serves: a key serves every kind its provider offers; a
  * sign-in (an OAuth or token credential) serves chat and what runs as chat
  * does, describing images and reading PDFs, and making images where an adapter
@@ -134,8 +144,7 @@ export function curatedProviderRoutingKinds(provider: string): RoutingKind[] {
 export function kindsServedByAccount(params: { provider: string; signIn: boolean }): RoutingKind[] {
   const offered = curatedProviderRoutingKinds(params.provider);
   if (!params.signIn) {
-    // A provider with no catalogue file (a custom endpoint) serves chat on its key.
-    return offered.length > 0 ? offered : ["chat"];
+    return offered.length > 0 ? offered : [...CUSTOM_ENDPOINT_KEY_KINDS];
   }
   const kinds = new Set<RoutingKind>(
     offered.length > 0 ? offered.filter((kind) => SIGN_IN_KINDS.includes(kind)) : ["chat"],

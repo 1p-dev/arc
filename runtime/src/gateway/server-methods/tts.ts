@@ -109,8 +109,12 @@ export const ttsHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      // Choosing a provider puts it first in the Spoken replies list.
-      await placeSpeechProviderFirst(provider);
+      // Choosing a provider puts it first in the Spoken replies list, unless it is kept out of it.
+      const placed = await placeSpeechProviderFirst(provider, cfg);
+      if (!placed.ok) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, placed.reason));
+        return;
+      }
       respond(true, { provider });
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));

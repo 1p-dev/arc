@@ -181,7 +181,10 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
     }
 
     const nextProvider = normalizeSpeechProviderId(requested) ?? requested;
-    await placeSpeechProviderFirst(nextProvider);
+    const placed = await placeSpeechProviderFirst(nextProvider, params.cfg);
+    if (!placed.ok) {
+      return { shouldContinue: false, reply: { text: `❌ ${placed.reason}` } };
+    }
     return {
       shouldContinue: false,
       reply: { text: `✅ TTS provider set to ${nextProvider}: it is first in the Spoken replies list (Voice Models).` },

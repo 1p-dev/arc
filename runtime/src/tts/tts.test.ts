@@ -689,6 +689,18 @@ describe("tts", () => {
       expect(getTtsProvider(baseCfg)).toBe("elevenlabs");
       expect(tts.readSpeechOrder(baseCfg).candidates).toEqual(["elevenlabs", "microsoft", "openai"]);
     });
+
+    it("refuses to put first a provider in the Not routable list, as models set does, and lifts no block", async () => {
+      access.state.set("openai", "ok");
+      access.state.set("elevenlabs", "ok");
+      const { readKindLists, writeKindLists } = await import("../agents/routing/store.js");
+      await writeKindLists("spoken-replies", { routable: ["openai"], notRoutable: ["elevenlabs"] });
+      const answer = await tts.placeSpeechProviderFirst("elevenlabs", baseCfg);
+      expect(answer).toMatchObject({ ok: false });
+      expect(answer.ok ? "" : answer.reason).toContain("Voice Models page");
+      expect(readKindLists("spoken-replies")).toMatchObject({ routable: ["openai"], notRoutable: ["elevenlabs"] });
+      expect(getTtsProvider(baseCfg)).toBe("openai");
+    });
   });
 
   describe("resolveTtsConfig provider normalization", () => {

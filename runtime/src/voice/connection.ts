@@ -17,6 +17,7 @@ import { connectionProviderName, describeConnectionUnavailable } from "../agents
 import {
   type ProviderAccessDeps,
   type ProviderAccessReason,
+  type ProviderAccessUse,
   productionProviderAccessDeps,
   providerAccessStatus,
   providerEndpoint,
@@ -143,11 +144,18 @@ export function connectedVoiceProviders(
  */
 export async function resolveVoiceConnection(
   provider: string,
-  params: { cfg?: PlayerOneConfig; preferredProfile?: string } = {},
+  params: { cfg?: PlayerOneConfig; preferredProfile?: string } & ProviderAccessUse = {},
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): Promise<VoiceConnection> {
   const access = await resolveProviderAccess(
-    { provider, cfg: configOrNone(params.cfg), preferredProfile: params.preferredProfile },
+    {
+      provider,
+      cfg: configOrNone(params.cfg),
+      preferredProfile: params.preferredProfile,
+      kind: params.kind,
+      onPurpose: params.onPurpose,
+      automatic: params.automatic,
+    },
     deps,
   );
   if (!access.ok) {

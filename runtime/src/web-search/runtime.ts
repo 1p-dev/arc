@@ -155,6 +155,40 @@ function failoverNotice(failed: readonly SearchFailure[], used: string): string 
 
 type SearchFailure = { label: string; reason: string };
 
+/**
+ * The rows of the list ahead of the one that answered that the list passed
+ * over, as the speech notice names them (tts/speech-kind.ts): switched off,
+ * kept out, blocked, or unable to serve. A provider nobody connected for
+ * search and nobody placed was never in use, so it is not named: an instance
+ * with one search provider would otherwise say so under every answer.
+ */
+function passedOverAhead(
+  order: KindOrder,
+  used: string,
+  providers: readonly PluginWebSearchProviderEntry[],
+): SearchFailure[] {
+  const ahead: SearchFailure[] = [];
+  for (const state of order.routable) {
+    if (state.row.key === used) {
+      break;
+    }
+    const kept = state.kept;
+    if (
+      !kept ||
+      (!state.placed &&
+        kept.drop === "provider_unavailable" &&
+        (kept.detail === "not-connected" || kept.detail === "needs-api-key"))
+    ) {
+      continue;
+    }
+    ahead.push({
+      label: providers.find((provider) => provider.id === state.row.key)?.label ?? state.row.key,
+      reason: kept.drop === "provider_unavailable" ? kept.detail : describeKindDrop(kept),
+    });
+  }
+  return ahead;
+}
+
 /** An answer that is the provider's own failure: the connection's reason, which the next provider may not share. */
 function failureReasonOf(result: Record<string, unknown>): string | undefined {
   return typeof result.error === "string" && result.error.startsWith("provider_") ? result.error : undefined;
@@ -200,7 +234,9 @@ async function attemptSearch(params: {
 
 /**
  * The tool that walks the candidates: the first provider answers, and when it
- * fails the next does, with a `notice` saying which failed. A call that names
+ * fails the next does, with a `notice` saying which failed, and which rows
+ * ahead of it the list passed over (a provider switched off says so, as a
+ * speech provider does). A call that names
  * its provider has one candidate and no fallback. When every provider failed
  * the first one's own failure is the answer (its thrown error, or the seam's
  * reason as a value), as it was when the first provider was the only one.
@@ -212,6 +248,8 @@ function withFailover(params: {
   providers: PluginWebSearchProviderEntry[];
   /** The operator put the first provider first on purpose: a keyless one needs no apology. */
   keylessIsChosen: boolean;
+  /** The list the candidates came from, for the rows it passed over. Absent: the call named its provider. */
+  order?: KindOrder;
   config?: PlayerOneConfig;
 }): WebSearchProviderToolDefinition {
   const { candidates, create, head, config } = params;
@@ -227,8 +265,9 @@ function withFailover(params: {
           : { ok: false, reason: "it has no search tool here" };
         if (attempt.ok) {
           const keyless = !entry.provider.connection;
-          if (failed.length > 0) {
-            return { ...attempt.result, notice: failoverNotice(failed, entry.provider.label) };
+          const passed = params.order ? passedOverAhead(params.order, entry.provider.id, params.providers) : [];
+          if (passed.length > 0 || failed.length > 0) {
+            return { ...attempt.result, notice: failoverNotice([...passed, ...failed], entry.provider.label) };
           }
           return keyless && !params.keylessIsChosen
             ? { ...attempt.result, notice: noConnectedSearchProviderNotice(params.providers, entry.provider.label) }
@@ -306,6 +345,7 @@ export function resolveWebSearchDefinition(
         head,
         providers,
         keylessIsChosen: named !== undefined || order.placedFirst?.key === lead.id,
+        ...(named ? {} : { order }),
         config: options?.config,
       }),
     };

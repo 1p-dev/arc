@@ -199,18 +199,3 @@ describe("the record on disk", () => {
     expect(parsed.announced.length).toBeLessThanOrEqual(64);
   });
 });
-
-describe("the settings the boot carried somewhere else", () => {
-  it("are recorded with the retired ones, by name, once, so the check reports what the seed did", async () => {
-    const carried: RetiredSetting[] = [
-      { purpose: "judgement", setting: "agents.defaults.judgementModel" },
-      { purpose: "web-search", setting: "tools.web.search.provider" },
-    ];
-    const deps = { ...readdRecordFile(recordFile), retiredInAgentFiles: () => [] as RetiredSetting[] };
-    expect(await captureRetiredProviderSettings({}, deps, carried)).toEqual(carried);
-    expect((await readdRecordFile(recordFile).readRecord()).retired).toEqual(carried);
-    // A second boot that carried nothing finds nothing, and the record still holds them until the notice settles.
-    expect(await captureRetiredProviderSettings({}, deps)).toEqual([]);
-    expect((await readdRecordFile(recordFile).readRecord()).retired).toEqual(carried);
-  });
-});

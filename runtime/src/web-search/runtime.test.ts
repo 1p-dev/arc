@@ -191,8 +191,28 @@ describe("web search runs on its provider's connection", () => {
     const { provider, result } = await runWebSearch({ config: {}, args: { query: "placed brave" } });
 
     expect(provider).toBe("gemini");
-    expect(result).toEqual({ query: "placed brave", provider: "gemini" });
+    expect(result).toMatchObject({ query: "placed brave", provider: "gemini" });
+    // The operator placed it, so the answer says it was passed over, as a speech provider's does.
+    expect(String(result.notice)).toContain("brave (not-connected)");
     expect(executed.map((entry) => entry.provider)).toEqual(["gemini"]);
+  });
+
+  it("says so when a provider ahead in the list is switched off, and says nothing of one never connected", async () => {
+    access.state.set("brave", "switched-off");
+    access.state.set("google", "ok");
+    activate(bundledLikeProviders(executed));
+
+    const { provider, result } = await runWebSearch({ config: {}, args: { query: "brave off" } });
+
+    expect(provider).toBe("gemini");
+    expect(result).toMatchObject({ query: "brave off", provider: "gemini" });
+    expect(String(result.notice)).toContain("brave (switched-off)");
+    expect(String(result.notice)).toContain("next provider in the Web Search list");
+
+    // Nothing switched off: a provider that was never connected is not named.
+    access.state.set("brave", "not-connected");
+    const quiet = await runWebSearch({ config: {}, args: { query: "brave never" } });
+    expect(quiet.result).toEqual({ query: "brave never", provider: "gemini" });
   });
 
   it("a provider placed first that is connected runs on its connection, with no notice", async () => {
