@@ -23,6 +23,7 @@ import { buildSandboxConstraints } from "../../orchestration/sandbox-constraints
 import type { Job, Run, Task, WorkspaceRef } from "../../orchestration/types.js";
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { initLocalWorkspace } from "../../workspaces/files.js";
+import { workspaceFailureMessage } from "../../workspaces/tools/failure-message.js";
 import { saveJob } from "../store/jobs.js";
 
 export function workspaceErrorMessage(error: unknown): string {
@@ -56,7 +57,10 @@ export function workspaceErrorMessage(error: unknown): string {
       if (/\bE(ACCES|PERM)\b/.test(error.message)) {
         return "Permission denied — this file is owned by another system user. If it arrived via cloud sync, the rclone daemon is running as the wrong user (it must run as the gateway user).";
       }
-      return error.message || "workspace_operation_failed";
+      // A failed fs call carries the absolute host path in its message. The
+      // caller addresses files by workspace-relative path, so an errno becomes
+      // a sentence and any other absolute path is removed.
+      return error.message ? workspaceFailureMessage(error) : "workspace_operation_failed";
   }
 }
 

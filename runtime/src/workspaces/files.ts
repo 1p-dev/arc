@@ -2463,6 +2463,9 @@ export async function moveWorkspacePath(
   }
   const from = pinWorkspaceEntry(ref, relativePath, expectedFolder);
   try {
+    // The destination folder is made, as `moveWorkspaceFile` and a copy make it,
+    // through the nearest existing folder held open. Source refusals all come first.
+    mkdirContained(root, destAbs);
     const into = pinContainedDirectorySync(fsSync.realpathSync(root), destAbs, undefined, expectedInto);
     try {
       await fs.rename(from.entry, into.entry(path.basename(srcAbs)));

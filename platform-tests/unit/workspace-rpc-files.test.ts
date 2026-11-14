@@ -261,6 +261,38 @@ describe("a failed read does not name the host path", () => {
   );
 });
 
+describe("moving into a folder that does not exist yet", () => {
+  // The browser made the folder first, so the RPC never did, and an agent's
+  // move (`workspace_move_file`) and `workspace.files.copy` both create it.
+  it("workspace.files.move makes the missing folders, as copy does", async () => {
+    const ws = await makeWorkspace("Move target");
+    writeFileSync(join(ws.localPath, "a.md"), "hello\n");
+
+    expect(await ok("workspace.files.move", { workspaceId: ws.id, path: "a.md", destPath: "new/deeper" }))
+      .toMatchObject({ path: "new/deeper/a.md" });
+
+    expect(existsSync(join(ws.localPath, "a.md"))).toBe(false);
+    expect(readFileSync(join(ws.localPath, "new", "deeper", "a.md"), "utf8")).toBe("hello\n");
+  });
+
+  it("a move that fails on the filesystem answers a workspace-relative sentence, never the host path", async () => {
+    const ws = await makeWorkspace("Move failure");
+    writeFileSync(join(ws.localPath, "a.md"), "hello\n");
+    writeFileSync(join(ws.localPath, "file.md"), "a file, not a folder\n");
+
+    // A parent that is a file: the filesystem refuses, and its message carries the absolute path.
+    const [success, payload] = await call("workspace.files.move", {
+      workspaceId: ws.id, path: "a.md", destPath: "file.md/inside",
+    });
+
+    expect(success).toBe(false);
+    const rendered = JSON.stringify(payload);
+    expect(rendered).not.toContain(directory);
+    expect(rendered).not.toContain(ws.localPath);
+    expect(existsSync(join(ws.localPath, "a.md"))).toBe(true);
+  });
+});
+
 describe("the two refusal shapes, both kept as they are", () => {
   it("a protected path refuses through the frame's error argument, not the payload", async () => {
     // Protection is a property of the WORKSPACE, not of the filename: a plain
