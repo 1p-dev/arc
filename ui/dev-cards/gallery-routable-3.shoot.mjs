@@ -47,7 +47,8 @@ for (const theme of ["light", "dark"]) {
     await page.screenshot({ path: path.join(out, `${tag}-1-default-tab.png`), fullPage: true });
 
     // Every group open: each model is drawn once on the tab, and nothing scrolls sideways.
-    for (const header of await page.locator("[data-chat-group] > button[aria-expanded=false]").all()) await header.click();
+    const closed = page.locator("[data-chat-group] > button[aria-expanded=false]");
+    while ((await closed.count()) > 0) await closed.first().click();
     await page.waitForTimeout(150);
     const facts = await page.evaluate(() => {
       const names = [

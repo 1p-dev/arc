@@ -28,12 +28,14 @@ const theme = params.get("theme") === "dark" ? "dark" : "light";
 const only = params.get("only")?.split(",");
 document.documentElement.classList.toggle("dark", theme === "dark");
 
+// A decision model is ready, so Auto's switch shows as it does on a real instance.
+const PURPOSES = { revision: 1, purposes: { judgement: { providers: [{ provider: "openai-codex", rows: [], default: "gpt-5", usable: true }] } } };
 const gateway = {
   status: "connected",
   features: new Set<string>(),
   on: () => () => {},
   onStatus: () => () => {},
-  request: async () => ({ ok: true, payload: {} }),
+  request: async (method: string) => ({ ok: true, payload: method === "models.purposes" ? PURPOSES : {} }),
 };
 
 const BAR = { levels: ["low", "medium", "high"], native: "medium", default: "medium" };
