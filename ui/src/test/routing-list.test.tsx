@@ -132,7 +132,7 @@ describe("the place to drop", () => {
 
   it("a drop on the middle of the lower list lands between its rows", () => {
     render(<Page start={[...three(), row("y", "notRoutable")]} />);
-    drag("Reorder a", 0, 40 * 4 + 25);
+    drag("Reorder a", 0, 40 * 4 + 10);
     expect(names(listOf("Only when you pick it"))).toEqual(["x", "a", "y"]);
   });
 
