@@ -768,7 +768,13 @@ describe("an overlay on top of the control it chose", () => {
   });
 
   it("asks again, with accepting allowed, only when nothing in the consent order was chosen", async () => {
-    const h = withBanner({ closes: ["e22"], dismiss: [{ e23: 0.2, e24: 0.1, none: 0.7 }, { e22: 0.8, none: 0.2 }] });
+    const h = withBanner({
+      closes: ["e22"],
+      dismiss: [
+        { e23: 0.2, e24: 0.1, none: 0.7 },
+        { e22: 0.8, none: 0.2 },
+      ],
+    });
     const out = await h.run();
     expect(h.calls.click).toEqual(["e22", "e4"]);
     const asked = h.calls.ask.filter((request) => "dismiss" in (request as { questions: object }).questions) as Array<{
