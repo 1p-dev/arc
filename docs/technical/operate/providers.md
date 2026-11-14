@@ -200,6 +200,8 @@ One state wins the row. While an account is off the cooling tag and the red fail
 
 Confirm the toast names which of the two orders was saved, and that the order holds when you leave the page and return.
 
+The accounts are drawn in two lists. **Routable**, on top, is the automatic order: Player One picks the first account that can serve, and the next when it fails. **Not routable**, below, is never picked by itself and never a failover, and still serves when chosen on purpose (a model pinned in a chat). Each row says what it serves and, in the lower list, what it is kept from. Dragging a row between the lists, or pressing its arrow that crosses them, calls `providers.setAccountPlace`, which only the operator's own connection may use to move an account up: the runtime refuses it from an agent's tool and from the runtime's own backend client, since a per-token key made routable bills whenever a subscription is at its limit. An agent moves an account down with the `providers` tool's `set_place`, and up only with the one-time grant the re-add notice's button puts in its chat (`providers.redeemPlaceGrant`). The providers have one order: the routing table's `providerOrder`, which also orders decisions endpoints; the provider row's own `position` is only the order it was added in.
+
 Failover exhausts every usable account on a provider before the chain moves to the next model, and it never serves one account's traffic on another's credentials.
 
 ## Choose the default chain, the effort and the image model
