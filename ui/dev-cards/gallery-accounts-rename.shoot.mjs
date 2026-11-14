@@ -71,7 +71,8 @@ for (const [name, width, height, touch] of SIZES) {
   await page.waitForTimeout(150);
 
   // The account window: D1's details, then its title renamed in place.
-  await row.locator('[role="button"][aria-label$=": details"]').click();
+  // The row's body opens the account; the title line is the rename's, so press on the logo's side of it.
+  await row.locator('[role="button"][aria-label$=": details"]').click({ position: { x: 52, y: 22 } });
   await page.locator("[data-provider-detail]").waitFor();
   await page.waitForTimeout(500);
   await page.getByRole("button", { name: "Rename connection" }).click();
