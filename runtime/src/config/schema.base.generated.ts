@@ -2027,10 +2027,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     },
                     additionalProperties: false,
                   },
-                  fallback: {
-                    type: "string",
-                    minLength: 1,
-                  },
                   model: {
                     type: "string",
                   },
@@ -3624,10 +3620,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                         },
                       },
                       additionalProperties: false,
-                    },
-                    fallback: {
-                      type: "string",
-                      minLength: 1,
                     },
                     model: {
                       type: "string",
@@ -13288,12 +13280,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.memorySearch.multimodal": {
       label: "Memory Search Multimodal",
-      help: 'Optional multimodal memory settings for indexing image and audio files from configured extra paths. Keep this off unless your embedding model explicitly supports cross-modal embeddings, and set `memorySearch.fallback` to "none" while it is enabled. Matching files are uploaded to the configured remote embedding provider during indexing.',
+      help: "Optional multimodal memory settings for indexing image and audio files from configured extra paths. Keep this off unless your embedding model explicitly supports cross-modal embeddings. Matching files are uploaded to the configured remote embedding provider during indexing.",
       tags: ["advanced"],
     },
     "agents.defaults.memorySearch.multimodal.enabled": {
       label: "Enable Memory Search Multimodal",
-      help: "Enables image/audio memory indexing from extraPaths. This requires the gemini provider with an embedding model that embeds the chosen media (the model catalogue's Gemini multimodal embedding model), keeps the default memory roots Markdown-only, disables memory-search fallback providers, and uploads matching binary content to the configured remote embedding provider.",
+      help: "Enables image/audio memory indexing from extraPaths. This requires the gemini provider with an embedding model that embeds the chosen media (the model catalogue's Gemini multimodal embedding model), keeps the default memory roots Markdown-only, and uploads matching binary content to the configured remote embedding provider.",
       tags: ["advanced"],
     },
     "agents.defaults.memorySearch.multimodal.modalities": {
@@ -13313,7 +13305,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.memorySearch.provider": {
       label: "Memory Search Provider",
-      help: 'Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or the id of a custom provider connection. A remote provider embeds on its provider\'s connection (Providers page), with no key or endpoint of its own; unset picks the first connected provider that embeds.',
+      help: 'Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or the id of a custom provider connection. A remote provider embeds on its provider\'s connection (Providers page), with no key or endpoint of its own. An agent\'s own entry is a choice of its own; the installation\'s embedding model is the first row of Admin > Embedding Models, which this key only seeded, and an index that is built stays on the model it was built with whatever this says.',
       tags: ["advanced"],
     },
     "agents.defaults.memorySearch.remote.batch.enabled": {
@@ -13348,13 +13340,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.memorySearch.outputDimensionality": {
       label: "Memory Search Output Dimensionality",
-      help: "Gemini only: chooses the output vector size for memory embeddings, one of the lengths the model's catalogue row lists (768, 1536 or 3072 today; unset keeps the model's default length). Expect a full reindex when you change it because stored vector dimensions must stay consistent.",
+      help: "Gemini only: chooses the output vector size for memory embeddings, one of the lengths the model's catalogue row lists (768, 1536 or 3072 today; unset keeps the model's default length). An index that is built keeps the length it was built with; a new index uses this one.",
       tags: ["advanced"],
-    },
-    "agents.defaults.memorySearch.fallback": {
-      label: "Memory Search Fallback",
-      help: 'Backup provider used when primary embeddings fail: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or "none". Set a real fallback for production reliability; use "none" only if you prefer explicit failures.',
-      tags: ["reliability"],
     },
     "agents.defaults.memorySearch.local.modelPath": {
       label: "Local Embedding Model Path",

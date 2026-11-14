@@ -202,10 +202,6 @@ describe("no failover during a call", () => {
     walk(src);
     // The start (voice.session.start) chooses; the Voice Models page's answer draws the same order; the tunnel, the
     // sessions, the voice-bot's path and the reconnect never read it.
-    expect(readers.toSorted()).toEqual([
-      "gateway/server-methods/model-purposes.ts",
-      "gateway/server-methods/voice.ts",
-      "voice/live-voice-kind.ts",
-    ]);
+    expect(readers.toSorted()).toEqual(["gateway/server-methods/model-purposes.ts", "gateway/server-methods/voice.ts"]);
   });
 });
