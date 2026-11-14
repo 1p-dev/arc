@@ -104,6 +104,33 @@ describe("the upgrade places the API keys already connected, once", () => {
     expect(calls.notify).toHaveBeenCalledTimes(1);
   });
 
+  it("marks the record raised before ringing, and never rings again, whatever became of the notice", async () => {
+    const { deps, calls, record } = harness([WORK]);
+    calls.notify.mockImplementationOnce(async () => {
+      // A restart here finds the marker and the grant already held.
+      expect(record().raisedAt).toBeTruthy();
+      expect(record().grants).toHaveLength(1);
+      return { requestId: "req-1" };
+    });
+    await runRoutableKeysCheck(deps);
+    expect(record()).toMatchObject({ requestId: "req-1", pending: [] });
+    // Even pending keys never ring a second notice once the record is marked raised (a crash after the write).
+    await announceKeptOutKeys({ ...deps, readRecord: async () => ({ ...record(), pending: [WORK] }) });
+    await runRoutableKeysCheck(deps);
+    expect(calls.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not marked raised when the bell failed: nothing was shown, so the next boot may raise it", async () => {
+    const { deps, calls, record } = harness([WORK]);
+    calls.notify.mockRejectedValueOnce(new Error("bell down"));
+    await runRoutableKeysCheck(deps);
+    expect(record().raisedAt).toBeUndefined();
+    expect(record().pending.map((key) => key.profileId)).toEqual(["anthropic:work"]);
+    await announceKeptOutKeys(deps);
+    expect(calls.notify).toHaveBeenCalledTimes(2);
+    expect(record().raisedAt).toBeTruthy();
+  });
+
   it("says nothing when every key went in routable", async () => {
     const { deps, calls } = harness([GOOGLE]);
     await runRoutableKeysCheck(deps);

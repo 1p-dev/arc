@@ -135,6 +135,50 @@ describe("the re-add notice in the bell", () => {
     expect(record).toMatchObject({ requestId: rows[0]?.id, announced: ["choice:embedding:voyage:not-connected"] });
   });
 
+  it("is not raised again after a reboot, with the record read from its file each time", async () => {
+    const state = { embedding: VOYAGE_LOST };
+    await runProviderReaddCheck({ retiredAtLoad: [] }, deps(state));
+    const record = parseReaddRecord(JSON.parse(fs.readFileSync(recordFile, "utf8")));
+    expect(record.raisedAt).toBeTruthy();
+    // Opened, dismissed or ignored: nothing raises it again at any later boot.
+    await cancelOperatorRequestByDedupeKey({ dedupeKey: PROVIDER_READD_DEDUPE_KEY, reason: "dismissed" });
+    for (let boot = 0; boot < 3; boot += 1) {
+      await runProviderReaddCheck({ retiredAtLoad: [] }, deps(state));
+    }
+    expect(bell()).toHaveLength(1);
+    expect(pending()).toEqual([]);
+  });
+
+  it("is not raised again after a re-add while items stay open, nor for a loss that comes later", async () => {
+    const state = { embedding: VOYAGE_LOST };
+    const both = (embedding: PurposeAnswer) => ({
+      ...deps({ embedding }),
+      savedDefaults: () => [{ purpose: "image-generation" as const, provider: "xai", reason: "needs-api-key" as const }],
+    });
+    await runProviderReaddCheck({ retiredAtLoad: [] }, both(state.embedding));
+    // Voyage is re-added; the image default is still open. The bell copy is cleared by nobody: still the one.
+    await runProviderReaddCheck({ retiredAtLoad: [] }, both(VOYAGE_BACK));
+    expect(bell()).toHaveLength(1);
+    expect(pending()).toHaveLength(1);
+    // Voyage goes missing again, a new loss beside the open one: still the one notice.
+    await runProviderReaddCheck({ retiredAtLoad: [] }, both(VOYAGE_LOST));
+    expect(bell()).toHaveLength(1);
+  });
+
+  it("raises it once for a new record: a later upgrade's retired setting", async () => {
+    const state = { embedding: VOYAGE_LOST };
+    await runProviderReaddCheck({ retiredAtLoad: [] }, deps(state));
+    await cancelOperatorRequestByDedupeKey({ dedupeKey: PROVIDER_READD_DEDUPE_KEY, reason: "dismissed" });
+    // The later upgrade retires a setting no record has named.
+    const found = await capture(MEMORY_KEY_CONFIG);
+    for (let boot = 0; boot < 3; boot += 1) {
+      await runProviderReaddCheck({ retiredAtLoad: boot === 0 ? found : [] }, deps(state));
+    }
+    expect(bell()).toHaveLength(2);
+    expect(pending()).toHaveLength(1);
+    expect(promptOf(pending()[0])).toContain("agents.defaults.memorySearch.remote.apiKey");
+  });
+
   it("never names a pick the seed carried into a list, and takes an older build's notice of them out of the bell", async () => {
     // Roll 46's record: the seed handed its four carried picks to the check as retired settings, and it announced them.
     const carried: RetiredSetting[] = [
@@ -193,21 +237,23 @@ describe("the re-add notice in the bell", () => {
     expect(bell().find((row) => row.status === "cancelled")?.cancelReason).toBe("superseded");
   });
 
-  it("is taken out of the bell once nothing is missing, and raised again for a later loss", async () => {
+  it("is taken out of the bell once nothing is missing, and not raised again for a later loss", async () => {
     const state = { embedding: VOYAGE_LOST };
     await runProviderReaddCheck({ retiredAtLoad: [] }, deps(state));
     state.embedding = VOYAGE_BACK;
     await runProviderReaddCheck({ retiredAtLoad: [] }, deps(state));
     expect(pending()).toEqual([]);
     expect(bell()[0]?.cancelReason).toBe("resolved");
-    expect(parseReaddRecord(JSON.parse(fs.readFileSync(recordFile, "utf8")))).toEqual({
-      version: 1,
-      announced: [],
+    // The record keeps what it announced and the marker that it was shown.
+    expect(parseReaddRecord(JSON.parse(fs.readFileSync(recordFile, "utf8")))).toMatchObject({
+      announced: ["choice:embedding:voyage:not-connected"],
       retired: [],
+      raisedAt: expect.any(String),
     });
     state.embedding = VOYAGE_LOST;
     await runProviderReaddCheck({ retiredAtLoad: [] }, deps(state));
-    expect(pending()).toHaveLength(1);
+    expect(pending()).toEqual([]);
+    expect(bell()).toHaveLength(1);
   });
 
   it("stays quiet after the operator dismissed it, while the same thing is missing", async () => {
@@ -219,12 +265,12 @@ describe("the re-add notice in the bell", () => {
     expect(bell()).toHaveLength(1);
   });
 
-  it("names the default image model on a provider that cannot serve, raising the notice again for it (mai, roll 32)", async () => {
+  it("names the default image model only in the one notice, never raising a second for it (mai, roll 32)", async () => {
     // Boot one, as roll 32 left mai: the bell named what models.purposes answers, not the image default.
     const state = { embedding: VOYAGE_LOST };
     await runProviderReaddCheck({ retiredAtLoad: [] }, deps(state));
     expect(promptOf(pending()[0])).not.toContain("image-generation");
-    // Boot two, with the image default read: the notice gives way to one that lists both.
+    // Boot two, with the image default read: the record was shown once, so the bell keeps the one notice.
     await runProviderReaddCheck(
       { retiredAtLoad: [] },
       {
@@ -232,11 +278,9 @@ describe("the re-add notice in the bell", () => {
         savedDefaults: () => [{ purpose: "image-generation", provider: "xai", reason: "needs-api-key" }],
       },
     );
+    expect(bell()).toHaveLength(1);
     expect(pending()).toHaveLength(1);
-    const prompt = promptOf(pending()[0]);
-    expect(prompt).toContain("- image-generation: saved choice xai, reason needs-api-key");
-    expect(prompt).toContain("- embedding: saved choice voyage, reason not-connected");
-    expect(bell().find((row) => row.status === "cancelled")?.cancelReason).toBe("superseded");
+    expect(promptOf(pending()[0])).not.toContain("image-generation");
   });
 
   it("says nothing of a default image model whose provider serves", async () => {
@@ -264,6 +308,8 @@ describe("the re-add notice in the bell", () => {
     };
     await runProviderReaddCheck({ retiredAtLoad: removed }, failing);
     expect(bell()).toEqual([]);
+    // Nothing was shown, so the record is not marked shown.
+    expect(parseReaddRecord(JSON.parse(fs.readFileSync(recordFile, "utf8"))).raisedAt).toBeUndefined();
     await runProviderReaddCheck({ retiredAtLoad: [] }, deps({ embedding: { providers: [] } }));
     expect(promptOf(pending()[0])).toContain("agents.defaults.memorySearch.remote.apiKey");
   });
