@@ -60,6 +60,6 @@ export function lastStepDoneLabel(rows: readonly UsedForRow[], on: Readonly<Part
   const billing = rows.filter((row) => row.canBill && on[row.kind]);
   if (billing.length === 0) return "Done";
   const uses = billing.length === 1 ? "1 use" : `${billing.length} uses`;
-  const extra = billing.every((row) => row.phrase === "plan_extra");
+  const extra = billing.every((row) => row.phrase === "plan_can_cost_extra");
   return `Done: ${uses} ${extra ? "can cost extra" : "will bill per use"}`;
 }

@@ -109,7 +109,7 @@ export function AccountUsedForPanel({
           }}
           biller={biller}
           // The runtime said it can bill; a phrase that disagrees still asks, as the one that bills per use.
-          phrase={asking.phrase === "plan_extra" ? "plan_extra" : "per_use"}
+          phrase={asking.phrase === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use"}
           uses={[{ label: `${askingLabel}, on ${accountName}` }]}
           confirmLabel={`Use for ${askingLabel.toLowerCase()}`}
           onConfirm={() => {

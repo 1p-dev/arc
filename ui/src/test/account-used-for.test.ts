@@ -26,8 +26,8 @@ describe("reading the Used for answer", () => {
       profileId: "openai:default",
       stepOpen: true,
       rows: [
-        { kind: "spoken-replies", place: "not_routable", routable: false, phrase: "per_use", canBill: true, proposed: "routable", held: true },
-        { kind: "chat", place: "routable", routable: true, phrase: "in_plan", canBill: false },
+        { kind: "spoken-replies", place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, proposed: "routable", held: true },
+        { kind: "chat", place: "routable", routable: true, phrase: "in_your_plan", canBill: false },
       ],
     });
   });
@@ -57,9 +57,9 @@ describe("reading the Used for answer", () => {
 
 describe("what the switches write", () => {
   const rows: UsedForRow[] = [
-    { kind: "chat", place: "not_routable", routable: false, phrase: "per_use", canBill: true, proposed: "not_routable" },
-    { kind: "embedding", place: "not_routable", routable: false, phrase: "per_use", canBill: true, proposed: "routable", held: true },
-    { kind: "pdf-reading", place: "routable", routable: true, phrase: "in_plan", canBill: false },
+    { kind: "chat", place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, proposed: "not_routable" },
+    { kind: "embedding", place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, proposed: "routable", held: true },
+    { kind: "pdf-reading", place: "routable", routable: true, phrase: "in_your_plan", canBill: false },
   ];
 
   it("start where the default proposes while the step is open, else where the account is", () => {

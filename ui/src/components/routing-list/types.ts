@@ -131,8 +131,8 @@ export interface BillingConfirmDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Who bills ("OpenAI", "your OpenAI key"). */
   biller: string;
-  /** The phrase of what is being switched on: "per_use" or "plan_extra". */
-  phrase: Extract<BillingPhrase, "per_use" | "plan_extra">;
+  /** The phrase of what is being switched on: "pay_per_use" or "plan_can_cost_extra". */
+  phrase: Extract<BillingPhrase, "pay_per_use" | "plan_can_cost_extra">;
   /** What it will be used for, in counts: `{ label: "Spoken replies", count: 1 }`, `{ label: "models", count: 31 }`. */
   uses: ReadonlyArray<{ label: string; count?: number }>;
   /** The yes button's words. Defaults to "Use it automatically". */

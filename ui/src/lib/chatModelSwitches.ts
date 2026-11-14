@@ -10,7 +10,7 @@
  * and keeps the switches it has just written, so a switch answers at once
  * without waiting for the catalogue to be read again.
  */
-import { billingCanCost, type BillingPhrase } from "@/lib/billingPhrase";
+import { billingCanCost, billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
 import { modelKey } from "@/lib/modelKey";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 
@@ -20,11 +20,21 @@ export type DecidingLevel = "off" | "allowed" | "account" | "blocked" | "nothing
 /** A model's own switch for chat: "always" allows it, "never" blocks it, null follows its account. */
 export type ChatModelSwitch = "always" | "never" | null;
 
-/** A `models.list` row with what the routing experience added to it: how it bills and the level that decided it. */
-export type ChatModelRow = ModelChoice & { billing?: BillingPhrase; decidedBy?: DecidingLevel };
+/**
+ * A `models.list` row with what the routing experience added to it: how it bills and the level that decided it.
+ * `billing` is the phrase as the wire carries it; read it through {@link chatModelBilling}, never raw, so a phrase
+ * this build does not know draws no chip rather than a wrong one, and a pay-per-use model always asks before it is
+ * switched on.
+ */
+export type ChatModelRow = ModelChoice & { billing?: unknown; decidedBy?: DecidingLevel };
 
 /** An `onboard.status` row with the account's verdict for chat. */
-type AccountRow = ProviderMeta & { routable?: boolean; billing?: BillingPhrase };
+type AccountRow = ProviderMeta & { routable?: boolean };
+
+/** How a chat model bills: the runtime's phrase off its `models.list` row, or none when it sent one this build does not know. */
+export function chatModelBilling(model: { billing?: unknown } | undefined): BillingPhrase | undefined {
+  return billingPhraseFromWire(model?.billing);
+}
 
 export interface ChatSwitches {
   allowed: ReadonlySet<string>;
@@ -87,9 +97,13 @@ export function switchWrite(level: DecidingLevel, on: boolean, keptOut: boolean)
   return keptOut ? null : "never";
 }
 
-/** A write that lets Player One use a model that can add to a bill by itself: it asks once first. */
+/**
+ * Whether a write asks first: allowing a model whose phrase can add to a bill.
+ * A model whose phrase is missing or unknown to this build asks too, since the
+ * answer that can bill is the one never to be wrong the other way.
+ */
 export function switchAsks(write: ChatModelSwitch | undefined, billing: BillingPhrase | undefined): boolean {
-  return write === "always" && billingCanCost(billing);
+  return write === "always" && (billing === undefined || billingCanCost(billing));
 }
 
 /** The switches after one write, as the runtime will hold them. */
@@ -149,7 +163,7 @@ export function chatModelGroups(
     groups.push({
       provider,
       keptOut,
-      billing: list.find((model) => model.billing)?.billing,
+      billing: list.map(chatModelBilling).find((phrase) => phrase !== undefined),
       entries,
       onCount: entries.filter((entry) => entry.on).length,
     });

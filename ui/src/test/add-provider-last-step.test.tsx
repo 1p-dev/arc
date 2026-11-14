@@ -159,7 +159,7 @@ describe("the Done button's words", () => {
   });
 
   it("count the uses switched on that can bill, and say a plan's extra as such", () => {
-    const rows = [row("chat", "plan_extra", true), row("pdf-reading", "in_plan", false)];
+    const rows = [row("chat", "plan_can_cost_extra", true), row("pdf-reading", "in_your_plan", false)];
     expect(lastStepDoneLabel(rows, { chat: true, "pdf-reading": true })).toBe("Done: 1 use can cost extra");
     expect(lastStepDoneLabel(rows, { chat: false, "pdf-reading": true })).toBe("Done");
   });

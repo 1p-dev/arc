@@ -37,12 +37,12 @@ import { fixtureModel } from "@/test/helpers/models";
 
 const keyOf = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`;
 // A key whose account is kept out for chat: it bills per use.
-const FLAGSHIP = { ...fixtureModel("api-flagship"), billing: "per_use" } as ModelChoice;
-const MINI = { ...fixtureModel("api-mini"), billing: "per_use" } as ModelChoice;
-const THINKER = { ...fixtureModel("api-thinker"), billing: "per_use" } as ModelChoice;
+const FLAGSHIP = { ...fixtureModel("api-flagship"), billing: "pay_per_use" } as ModelChoice;
+const MINI = { ...fixtureModel("api-mini"), billing: "pay_per_use" } as ModelChoice;
+const THINKER = { ...fixtureModel("api-thinker"), billing: "pay_per_use" } as ModelChoice;
 // Plans, used automatically.
-const PLAN = { ...fixtureModel("plan-default"), billing: "in_plan" } as ModelChoice;
-const ALWAYS = { ...fixtureModel("always-default"), billing: "in_plan" } as ModelChoice;
+const PLAN = { ...fixtureModel("plan-default"), billing: "in_your_plan" } as ModelChoice;
+const ALWAYS = { ...fixtureModel("always-default"), billing: "in_your_plan" } as ModelChoice;
 const MODELS = [FLAGSHIP, MINI, THINKER, PLAN, ALWAYS];
 // onboard.status rows carry each account's verdict for chat.
 const ACCOUNTS: Array<ProviderMeta & { routable: boolean }> = [
@@ -147,6 +147,42 @@ describe("Agent Models' Default tab", () => {
     fireEvent.click(switchFor(MINI));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Keep it/ }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(onSetSwitch).not.toHaveBeenCalled();
+  });
+
+  it("reads how a model bills as models.list sends it: a pay-per-use model wears its chip, asks before it is switched on, and Cancel writes nothing", async () => {
+    const { onSetSwitch } = renderDefault();
+    expect(within(group(FLAGSHIP.provider)).getByText("Pay per use")).toHaveAttribute("data-billing", "pay_per_use");
+    openGroup(FLAGSHIP.provider);
+    fireEvent.click(switchFor(THINKER));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Pay per use");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Keep it/ }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(onSetSwitch).not.toHaveBeenCalled();
+  });
+
+  it("asks before allowing a model whose phrase this build does not know, and draws no chip for it", async () => {
+    const odd = { ...MINI, billing: "per_use" } as ModelChoice;
+    const onSetSwitch = vi.fn(async (_key: string, _value: ChatModelSwitch) => true);
+    render(
+      <AgentModelsDefault
+        autoPick={false}
+        onAutoPick={vi.fn()}
+        autoNote=""
+        onAutoNote={vi.fn()}
+        chain={[keyOf(ALWAYS)]}
+        onChainChange={vi.fn()}
+        connectedModels={[odd, ALWAYS]}
+        connectedProviders={ACCOUNTS}
+        switches={NONE}
+        onSetSwitch={onSetSwitch}
+      />,
+    );
+    expect(within(group(odd.provider)).queryByText("Pay per use")).toBeNull();
+    openGroup(odd.provider);
+    fireEvent.click(switchFor(odd));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
     expect(onSetSwitch).not.toHaveBeenCalled();
   });
 

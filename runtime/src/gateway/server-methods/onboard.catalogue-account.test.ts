@@ -158,6 +158,18 @@ describe("onboard.status rows, for the provider panel", () => {
     expect(rows.get("self-hosted-endpoint:default")).not.toHaveProperty("catalogueIncluded");
   });
 
+  it("carry each stored account's own kind, so a page draws the runtime's answer for every account alike", async () => {
+    state.store.profiles = {
+      [`${api}:default`]: apiKey(api),
+      [`${plan}:sub`]: { type: "oauth", provider: plan, access: "a", refresh: "r", expires: Date.now() + 3_600_000 },
+      ["player-one-fixture-l18:default"]: apiKey("player-one-fixture-l18"),
+    };
+    const rows = new Map((await status()).map((row) => [row.id, row]));
+    expect(rows.get(`${api}:default`)?.accountKind).toBe("api");
+    expect(rows.get(`${plan}:sub`)?.accountKind).toBe("subscription");
+    expect(rows.get("player-one-fixture-l18:default")?.accountKind).toBe("included");
+  });
+
   it("carry the kinds of model each provider's catalogue file offers, and none for a provider with no file", async () => {
     state.store.profiles = {
       [`${api}:default`]: apiKey(api),

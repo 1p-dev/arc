@@ -28,14 +28,14 @@ const params = new URLSearchParams(window.location.search);
 const only = params.get("only");
 
 const KIND: RoutingRow[] = [
-  { id: "gpt-image-2", name: "gpt-image-2", provider: "openai", account: "ChatGPT", accountKind: "subscription", billing: "in_plan", place: "routable" },
+  { id: "gpt-image-2", name: "gpt-image-2", provider: "openai", account: "ChatGPT", accountKind: "subscription", billing: "in_your_plan", place: "routable" },
   {
     id: "gemini-image",
     name: "Gemini image",
     provider: "google",
     account: "Google AI",
     accountKind: "subscription",
-    billing: "plan_extra",
+    billing: "plan_can_cost_extra",
     note: "Images are charged apart from the plan.",
     place: "routable",
   },
@@ -45,7 +45,7 @@ const KIND: RoutingRow[] = [
     provider: "openai",
     account: "OpenAI API key",
     accountKind: "api",
-    billing: "per_use",
+    billing: "pay_per_use",
     note: "Off for images on this key: ChatGPT covers images.",
     place: "notRoutable",
   },
@@ -53,24 +53,24 @@ const KIND: RoutingRow[] = [
 
 const EFFORT: ModelEffortSpec = { levels: ["low", "medium", "high", "xhigh"], native: "medium", default: "medium" };
 const CHAIN: RoutingRow[] = [
-  { id: "sonnet", name: "Claude Sonnet 5.5", provider: "anthropic", account: "Claude", accountKind: "subscription", billing: "in_plan", place: "routable" },
-  { id: "gpt", name: "GPT 5.5", provider: "openai-codex", account: "ChatGPT", accountKind: "subscription", billing: "in_plan", place: "routable" },
-  { id: "mini", name: "GPT 5.5 mini", provider: "openai", account: "OpenAI API key", accountKind: "api", billing: "per_use", place: "routable" },
+  { id: "sonnet", name: "Claude Sonnet 5.5", provider: "anthropic", account: "Claude", accountKind: "subscription", billing: "in_your_plan", place: "routable" },
+  { id: "gpt", name: "GPT 5.5", provider: "openai-codex", account: "ChatGPT", accountKind: "subscription", billing: "in_your_plan", place: "routable" },
+  { id: "mini", name: "GPT 5.5 mini", provider: "openai", account: "OpenAI API key", accountKind: "api", billing: "pay_per_use", place: "routable" },
 ];
 
 const FIX: RoutingRow[] = [
-  { id: "claude", name: "Claude", provider: "anthropic", account: "Max", accountKind: "subscription", billing: "in_plan", place: "routable" },
+  { id: "claude", name: "Claude", provider: "anthropic", account: "Max", accountKind: "subscription", billing: "in_your_plan", place: "routable" },
   {
     id: "signed-out",
     name: "ChatGPT",
     provider: "openai-codex",
     account: "Plus",
     accountKind: "subscription",
-    billing: "in_plan",
+    billing: "in_your_plan",
     place: "routable",
     fix: { reason: "Signed out.", action: <a className="underline underline-offset-2" href="#sign-in">Sign in again</a> },
   },
-  { id: "key", name: "OpenAI API key", provider: "openai", account: "Studio", accountKind: "api", billing: "per_use", place: "routable" },
+  { id: "key", name: "OpenAI API key", provider: "openai", account: "Studio", accountKind: "api", billing: "pay_per_use", place: "routable" },
 ];
 
 const TESTS: Array<[string, TestState | undefined]> = [
@@ -179,7 +179,7 @@ function Dialog() {
         open={open}
         onOpenChange={setOpen}
         biller="OpenAI"
-        phrase="per_use"
+        phrase="pay_per_use"
         uses={[{ label: "Spoken replies" }, { label: "Memory search" }, { label: "models", count: 31 }]}
         onConfirm={() => setOpen(false)}
       />

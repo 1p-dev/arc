@@ -21,6 +21,7 @@ import {
   usedAutomatically,
   type ChatModelRow,
   type ChatModelSwitch,
+  chatModelBilling,
   type ChatSwitches,
 } from "@/lib/chatModelSwitches";
 import { clampEffortToSpec, effortLabel } from "@/lib/effort";
@@ -188,12 +189,14 @@ export function ModelRoutingEditor({
       onChange(next);
       return;
     }
-    if (switchAsks(write, model.billing)) {
+    const billing = chatModelBilling(model);
+    if (switchAsks(write, billing)) {
       setPendingAllow({
         key: chatModelKey(model),
         name: displayModelName(model),
         biller: resolveProviderFamily(model.provider).label,
-        billing: model.billing as BillingPhrase,
+        // A phrase this build does not know asks as one that bills per use.
+        billing: billing ?? "pay_per_use",
         next,
       });
       return;
@@ -311,7 +314,7 @@ export function ModelRoutingEditor({
       provider,
       account: provider ? resolveProviderFamily(provider).label : undefined,
       accountKind: entryAccountKind(raw) ?? (provider ? accountKindFor(providerRow(providerRows, provider)) : undefined),
-      billing: model?.billing,
+      billing: chatModelBilling(model),
       note,
       muted: state.unavailable,
       fix:
@@ -516,7 +519,7 @@ export function ModelRoutingEditor({
           if (!open) setPendingAllow(null);
         }}
         biller={pendingAllow?.biller ?? ""}
-        phrase={pendingAllow?.billing === "plan_extra" ? "plan_extra" : "per_use"}
+        phrase={pendingAllow?.billing === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use"}
         uses={[{ label: pendingAllow ? `${pendingAllow.name} for chat, by itself and as a fallback` : "" }]}
         confirmLabel="Allow for chat"
         onConfirm={() => {

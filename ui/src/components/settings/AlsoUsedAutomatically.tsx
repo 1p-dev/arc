@@ -7,7 +7,6 @@ import { ProviderLogo } from "@/components/ProviderLogo";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
 import { Switch } from "@/components/ui/switch";
-import type { BillingPhrase } from "@/lib/billingPhrase";
 import {
   chatModelGroups,
   switchAsks,
@@ -16,6 +15,7 @@ import {
   type ChatModelGroup,
   type ChatModelRow,
   type ChatModelSwitch,
+  chatModelBilling,
   type ChatSwitches,
 } from "@/lib/chatModelSwitches";
 import { availabilityPresentation } from "@/lib/modelAvailability";
@@ -103,7 +103,7 @@ export function AlsoUsedAutomatically({
   const flip = (entry: ChatModelEntry, group: ChatModelGroup, next: boolean) => {
     const value = switchWrite(entry.level, next, group.keptOut);
     if (value === undefined) return;
-    if (switchAsks(value, entry.model.billing)) {
+    if (switchAsks(value, chatModelBilling(entry.model))) {
       setAsking({ entry, group });
       return;
     }
@@ -152,7 +152,7 @@ export function AlsoUsedAutomatically({
           if (!open) setAsking(null);
         }}
         biller={asking ? resolveProviderFamily(asking.group.provider).label : ""}
-        phrase={asking?.entry.model.billing === "plan_extra" ? "plan_extra" : "per_use"}
+        phrase={chatModelBilling(asking?.entry.model) === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use"}
         uses={[{ label: asking ? `${displayModelName(asking.entry.model)} for chat, by itself and as a fallback` : "" }]}
         confirmLabel="Allow for chat"
         onConfirm={() => {
@@ -218,7 +218,7 @@ function GroupView({
             <span className="block text-xs text-muted-foreground">Its account is used for chat only when you pick it.</span>
           ) : null}
         </span>
-        <BillingChip phrase={group.billing as BillingPhrase | undefined} className="shrink-0" />
+        <BillingChip phrase={group.billing} className="shrink-0" />
       </button>
       {open ? (
         <div id={panelId} role="group" aria-label={`${label} models`} className="pb-1.5">

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import type { AccountKind } from "@/lib/accountKind";
-import type { WireBillingPhrase } from "@/lib/billingPhrase";
+import type { BillingPhrase } from "@/lib/billingPhrase";
 
 /**
  * `models.purposes`, the admin model pages' one read. For each job a model
@@ -117,8 +117,8 @@ export type PurposeListRow = {
   ignored?: true;
   /** The operator placed this row, rather than the catalogue's order leaving it there. */
   placed: boolean;
-  /** How the row bills, in one of the five phrases, in the runtime's ids (its canon `billing-phrase.ts`): read through `billingPhraseFromWire`. */
-  billing?: WireBillingPhrase;
+  /** How the row bills, in one of the five phrases (the canon's ids, `billing-phrase.ts`): read through `billingPhraseFromWire`, which drops one this build does not know. */
+  billing?: BillingPhrase;
   /** The level that decided which list the row is in: off, allowed, the account, blocked, or nothing above. */
   decidedBy?: DecidingLevel;
 };

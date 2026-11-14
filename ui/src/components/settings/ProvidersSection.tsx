@@ -54,7 +54,7 @@ import {
 } from "@/lib/modelAvailability";
 import { isDisableStanding } from "@/gateway/providerAccounts";
 import { parseAccountNotes, type ProviderAccountNotes } from "@/lib/providerConnectCards";
-import type { AccountKind } from "@/lib/accountKind";
+import { ACCOUNT_KINDS, type AccountKind } from "@/lib/accountKind";
 import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
 import { configEntryRunsWithoutKey } from "@/lib/keyless-config-provider";
@@ -384,6 +384,10 @@ function maskAccountIdentity(value: string): string {
   return `${value.slice(0, 3)}**${value.slice(-3)}`;
 }
 
+function isAccountKind(value: unknown): value is AccountKind {
+  return typeof value === "string" && (ACCOUNT_KINDS as readonly string[]).includes(value);
+}
+
 /** The account as the list, its Used for panel and the last step name it: the operator's own name, else the provider's, a key named as one. */
 function accountDisplayName(info: Pick<ProviderInfo, "provider" | "customName" | "accountKind">): string {
   if (info.customName) return info.customName;
@@ -696,7 +700,9 @@ export function ProvidersSection({
         const lastSignIn = parseLastSignIn(rawLastSignIn);
         // The card's kind comes from its own credential: two accounts of one
         // provider (an API key and a Claude Max sign-in) say different things.
-        const accountKind = accountKindFor(row as AccountKindEvidence);
+        // A stored account carries the runtime's answer; a row it has none for
+        // (an environment key, a keyless endpoint) is read from its evidence.
+        const accountKind = isAccountKind(row.accountKind) ? row.accountKind : accountKindFor(row as AccountKindEvidence);
         return {
           ...rest,
           ...(notes ? { catalogueAccount: notes } : {}),

@@ -70,7 +70,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
 
   const rows = answer?.rows ?? [];
   const canBill = rows.some((row) => row.canBill);
-  const perUse = rows.some((row) => row.canBill && row.phrase === "per_use");
+  const perUse = rows.some((row) => row.canBill && row.phrase === "pay_per_use");
 
   const confirm = async (which: "done" | "picked") => {
     setSaving(which);

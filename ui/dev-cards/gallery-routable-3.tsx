@@ -72,15 +72,15 @@ const model = (provider: string, id: string, name: string, billing: string, extr
     ...extra,
   }) as ModelChoice;
 
-const SONNET = model("anthropic", "claude-sonnet-5", "Claude Sonnet", "in_plan");
-const OPUS = model("anthropic", "claude-opus-5", "Claude Opus", "in_plan");
-const HAIKU = model("anthropic", "claude-haiku-5", "Claude Haiku", "in_plan");
-const GPT = model("openai-codex", "gpt-5", "GPT-5", "in_plan", { effort: { levels: ["low", "medium", "high", "xhigh"], native: "medium", default: "medium" } });
-const CODEX = model("openai-codex", "gpt-5-codex", "GPT-5 Codex", "in_plan");
-const CODEX_MINI = model("openai-codex", "gpt-5-codex-mini", "GPT-5 Codex mini", "in_plan");
-const KEY_MINI = model("openai", "gpt-5-mini", "GPT-5 mini", "per_use");
-const KEY_NANO = model("openai", "gpt-5-nano", "GPT-5 nano", "per_use");
-const KEY_FULL = model("openai", "gpt-5-pro", "GPT-5 pro", "per_use");
+const SONNET = model("anthropic", "claude-sonnet-5", "Claude Sonnet", "in_your_plan");
+const OPUS = model("anthropic", "claude-opus-5", "Claude Opus", "in_your_plan");
+const HAIKU = model("anthropic", "claude-haiku-5", "Claude Haiku", "in_your_plan");
+const GPT = model("openai-codex", "gpt-5", "GPT-5", "in_your_plan", { effort: { levels: ["low", "medium", "high", "xhigh"], native: "medium", default: "medium" } });
+const CODEX = model("openai-codex", "gpt-5-codex", "GPT-5 Codex", "in_your_plan");
+const CODEX_MINI = model("openai-codex", "gpt-5-codex-mini", "GPT-5 Codex mini", "in_your_plan");
+const KEY_MINI = model("openai", "gpt-5-mini", "GPT-5 mini", "pay_per_use");
+const KEY_NANO = model("openai", "gpt-5-nano", "GPT-5 nano", "pay_per_use");
+const KEY_FULL = model("openai", "gpt-5-pro", "GPT-5 pro", "pay_per_use");
 const MODELS = [SONNET, OPUS, HAIKU, GPT, CODEX, CODEX_MINI, KEY_MINI, KEY_NANO, KEY_FULL];
 const keyOf = (m: ModelChoice) => `${m.provider}/${m.id}`;
 

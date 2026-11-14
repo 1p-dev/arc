@@ -241,18 +241,18 @@ describe("empty states, rows and the words", () => {
     render(
       <Page
         start={[
-          row("a", "routable", { billing: "in_plan", account: "Claude", accountKind: "subscription" }),
-          row("b", "routable", { billing: "per_use", fix: { reason: "Signed out", action: <a href="/admin/providers">Sign in</a> } }),
+          row("a", "routable", { billing: "in_your_plan", account: "Claude", accountKind: "subscription" }),
+          row("b", "routable", { billing: "pay_per_use", fix: { reason: "Signed out", action: <a href="/admin/providers">Sign in</a> } }),
         ]}
         renderControls={(r) => <span data-testid={`control-${r.id}`}>control</span>}
         renderFooter={(r) => <span data-testid={`footer-${r.id}`}>footer</span>}
       />,
     );
     const a = screen.getAllByRole("listitem")[0];
-    expect(within(a).getByText("In your plan")).toHaveAttribute("data-billing", "in_plan");
+    expect(within(a).getByText("In your plan")).toHaveAttribute("data-billing", "in_your_plan");
     expect(within(a).getByText("Subscription")).toBeInTheDocument();
     const b = screen.getAllByRole("listitem")[1];
-    expect(within(b).getByText("Pay per use")).toHaveAttribute("data-billing", "per_use");
+    expect(within(b).getByText("Pay per use")).toHaveAttribute("data-billing", "pay_per_use");
     expect(within(b).getByText("Signed out")).toBeInTheDocument();
     expect(within(b).getByRole("link", { name: "Sign in" })).toBeInTheDocument();
     expect(within(b).getByLabelText("Reorder b")).toBeInTheDocument();

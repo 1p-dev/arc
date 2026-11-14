@@ -5,63 +5,51 @@
  * the same row everywhere.
  *
  * The phrase is a fact of the row (the model on its account, for one kind) and
- * its owner is the runtime's canon; this is the UI's copy of the words and of
- * which phrases can add to a bill. A page takes the phrase from the runtime's
- * answer and never works it out from an account's kind. Pinned to the canon by
- * a parity test beside it once the canon file lands (lane 1).
+ * its owner is the runtime's canon (`runtime/src/canon/billing-phrase.ts`).
+ * This is the UI's copy of its ids, its words and which phrases can add to a
+ * bill: the ids are the canon's, so a phrase on the wire is the phrase the page
+ * draws, with no table between them. Pinned to the canon by
+ * `runtime/src/canon/billing-phrase.ui-parity.test.ts`. A page takes the phrase
+ * from the runtime's answer and never works it out from an account's kind.
  *
- * Imports nothing, so a parity test can load it directly.
+ * Imports nothing, so the parity test can load it directly.
  */
 
-export type BillingPhrase = "in_plan" | "included" | "free" | "per_use" | "plan_extra";
+export const BILLING_PHRASES = ["in_your_plan", "included", "free", "pay_per_use", "plan_can_cost_extra"] as const;
 
-export const BILLING_PHRASES: readonly BillingPhrase[] = ["in_plan", "included", "free", "per_use", "plan_extra"];
+export type BillingPhrase = (typeof BILLING_PHRASES)[number];
 
 export const BILLING_LABELS: Readonly<Record<BillingPhrase, string>> = {
-  in_plan: "In your plan",
+  in_your_plan: "In your plan",
   included: "Included",
   free: "Free",
-  per_use: "Pay per use",
-  plan_extra: "Plan, can cost extra",
+  pay_per_use: "Pay per use",
+  plan_can_cost_extra: "Plan, can cost extra",
 };
 
 export const BILLING_MEANINGS: Readonly<Record<BillingPhrase, string>> = {
-  in_plan: "A subscription serves it inside the plan.",
+  in_your_plan: "A subscription serves it inside the plan.",
   included: "Player One provides it.",
   free: "A keyless or local provider serves it.",
-  per_use: "An API key serves it, and the provider bills each use.",
-  plan_extra: "A subscription serves it, but this use is charged apart from the plan, or the account is drawing on paid extra usage.",
+  pay_per_use: "An API key serves it, and the provider bills each use.",
+  plan_can_cost_extra:
+    "A subscription serves it, but this use is charged apart from the plan, or the account is drawing on paid extra usage.",
 };
+
+export function isBillingPhrase(value: unknown): value is BillingPhrase {
+  return typeof value === "string" && (BILLING_PHRASES as readonly string[]).includes(value);
+}
+
+/** A phrase as the runtime sent it; undefined for none, or for one this build does not know. */
+export function billingPhraseFromWire(value: unknown): BillingPhrase | undefined {
+  return isBillingPhrase(value) ? value : undefined;
+}
 
 /** True for the two phrases that can add to a bill. Switching one of these on asks once. */
 export function billingCanCost(phrase: BillingPhrase | undefined): boolean {
-  return phrase === "per_use" || phrase === "plan_extra";
+  return phrase === "pay_per_use" || phrase === "plan_can_cost_extra";
 }
 
 export function billingTitle(phrase: BillingPhrase): string {
   return `${BILLING_LABELS[phrase]}: ${BILLING_MEANINGS[phrase]}`;
-}
-
-/**
- * The runtime's ids for the five phrases (its canon `billing-phrase.ts`), as
- * `models.purposes` and the other answers carry them, to this copy's. A page
- * reads a row's phrase through `billingPhraseFromWire` once, where the row
- * becomes a list row. Pinned to the canon by the runtime's
- * `canon/billing-phrase.ui-parity.test.ts`.
- */
-export const BILLING_PHRASE_FROM_WIRE = {
-  in_your_plan: "in_plan",
-  included: "included",
-  free: "free",
-  pay_per_use: "per_use",
-  plan_can_cost_extra: "plan_extra",
-} as const satisfies Readonly<Record<string, BillingPhrase>>;
-
-export type WireBillingPhrase = keyof typeof BILLING_PHRASE_FROM_WIRE;
-
-/** A phrase as the runtime sent it, in this copy's ids; undefined for none, or for one this build does not know. */
-export function billingPhraseFromWire(value: string | undefined): BillingPhrase | undefined {
-  return value !== undefined && Object.hasOwn(BILLING_PHRASE_FROM_WIRE, value)
-    ? BILLING_PHRASE_FROM_WIRE[value as WireBillingPhrase]
-    : undefined;
 }

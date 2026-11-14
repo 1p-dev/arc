@@ -175,7 +175,7 @@ export function KindLists(props: Props) {
         renderFooter={withSource(props.renderFooter)}
         footer={footer}
       />
-      {asked && (askedPhrase === "per_use" || askedPhrase === "plan_extra") ? (
+      {asked && (askedPhrase === "pay_per_use" || askedPhrase === "plan_can_cost_extra") ? (
         <BillingConfirmDialog
           open
           onOpenChange={(open) => (open ? undefined : answer(false))}

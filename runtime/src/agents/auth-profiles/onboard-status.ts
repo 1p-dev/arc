@@ -23,6 +23,7 @@
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
+import type { AccountKind } from "../../canon/account-kind.js";
 import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { type BillingPhrase, billingPhraseOfRow } from "../../canon/billing-phrase.js";
@@ -61,20 +62,20 @@ import type {
 function routabilityFields(
   store: AuthProfileStore,
   profileId: string,
-): Pick<ProviderInfo, "place" | "routable" | "notRoutableReason" | "billing" | "placeStepOpen"> {
+): Pick<ProviderInfo, "place" | "routable" | "notRoutableReason" | "billing" | "accountKind" | "placeStepOpen"> {
   const core = store as unknown as CoreAuthProfileStore;
   const answer = chatRoutabilityOfProfile({ store: core, profileId });
   if (!answer) {
     return {};
   }
+  const accountKind = accountKindOfStoredProfile(core, profileId);
   return {
     ...(answer.place ? { place: answer.place } : {}),
     routable: answer.routable,
     ...(answer.reason ? { notRoutableReason: answer.reason } : {}),
-    billing: billingPhraseOfRow({
-      accountKind: accountKindOfStoredProfile(core, profileId),
-      keyless: isKeylessStoredProfile(core, profileId),
-    }),
+    billing: billingPhraseOfRow({ accountKind, keyless: isKeylessStoredProfile(core, profileId) }),
+    // The account's own kind, from its credential and its provider's catalogue facts: the tag the pages draw.
+    ...(accountKind ? { accountKind } : {}),
     ...(isPlaceStepOpen(core, profileId) ? { placeStepOpen: true as const } : {}),
   };
 }
@@ -318,6 +319,8 @@ export type ProviderInfo = {
   notRoutableReason?: "placed_not_routable";
   /** How this account bills, in one of the five phrases (canon `billing-phrase.ts`). */
   billing?: BillingPhrase;
+  /** The account's kind ("api", "subscription" or "included", canon `account-kind.ts`), when the rule has an answer. */
+  accountKind?: AccountKind;
   /** The last step of adding this account is still open: its uses that can bill are held off until it confirms them. */
   placeStepOpen?: true;
   /** The operator switched this row's PROVIDER off (providers store

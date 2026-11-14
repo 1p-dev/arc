@@ -1,5 +1,5 @@
-import { billingPhraseFromWire, type BillingPhrase } from "../lib/billingPhrase";
-import { isRoutingKind, type RoutingKind } from "../lib/provider-kinds";
+import { billingPhraseFromWire, type BillingPhrase } from "@/lib/billingPhrase";
+import { isRoutingKind, type RoutingKind } from "@/lib/provider-kinds";
 
 /**
  * What one account is used for, kind by kind (routing experience, section 05):
@@ -11,10 +11,6 @@ import { isRoutingKind, type RoutingKind } from "../lib/provider-kinds";
  * serves, where it is placed, how each use bills and whether it can add to a
  * bill are the runtime's facts. This module only reads them off the wire and
  * says what the person's switches write.
- *
- * Imports no value but the import-free kinds and billing phrase modules, which
- * read the wire's phrase ids into the UI's (`billingPhraseFromWire`, pinned to
- * the canon by `runtime/src/canon/billing-phrase.ui-parity.test.ts`).
  */
 
 export type AccountPlace = "routable" | "not_routable";
@@ -54,7 +50,7 @@ function isPlace(value: unknown): value is AccountPlace {
 function parseRow(value: unknown): UsedForRow | undefined {
   if (!value || typeof value !== "object") return undefined;
   const row = value as Record<string, unknown>;
-  const phrase = typeof row.phrase === "string" ? billingPhraseFromWire(row.phrase) : undefined;
+  const phrase = billingPhraseFromWire(row.phrase);
   if (!isRoutingKind(row.kind) || !isPlace(row.place) || !phrase || typeof row.routable !== "boolean") {
     return undefined;
   }

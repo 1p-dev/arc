@@ -100,6 +100,31 @@ describe("the Providers page's account rows", () => {
   });
 });
 
+describe("the runtime's own answer for an account's kind", () => {
+  it("is the tag a row draws, for a sign-in whose catalogue facts did not come with it as for any other", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              { id: "anthropic:max", provider: "anthropic", source: "profile", type: "oauth", ...SIGN_IN_IS_PLAN, accountKind: "subscription" },
+              { id: "openai-codex:plus", provider: "openai-codex", source: "profile", type: "oauth", accountKind: "subscription" },
+              { id: "openai:default", provider: "openai", source: "profile", type: "api_key", accountKind: "api" },
+            ],
+          },
+        };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      return { ok: true, payload: {} };
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const kinds = rows().map((row) => row.querySelector("[data-account-kind]")?.textContent ?? null);
+    expect(kinds).toEqual(["Subscription", "Subscription", "API"]);
+  });
+});
+
 describe("what each account is used for", () => {
   it("is never worked out on the page from what its provider offers: with no answer from the runtime, no kind is drawn", async () => {
     state.request.mockImplementation(async (method: string) => {

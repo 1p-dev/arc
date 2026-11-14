@@ -23,12 +23,12 @@ describe("the billing phrase", () => {
       "Pay per use",
       "Plan, can cost extra",
     ]);
-    expect(BILLING_PHRASES.filter((p) => billingCanCost(p))).toEqual(["per_use", "plan_extra"]);
+    expect(BILLING_PHRASES.filter((p) => billingCanCost(p))).toEqual(["pay_per_use", "plan_can_cost_extra"]);
   });
 
   it("the chip carries the phrase and says whether it can bill; with none it draws nothing", () => {
-    const { container, rerender } = render(<BillingChip phrase="per_use" />);
-    expect(screen.getByText("Pay per use")).toHaveAttribute("data-billing", "per_use");
+    const { container, rerender } = render(<BillingChip phrase="pay_per_use" />);
+    expect(screen.getByText("Pay per use")).toHaveAttribute("data-billing", "pay_per_use");
     rerender(<BillingChip phrase={undefined} />);
     expect(container).toBeEmptyDOMElement();
   });
@@ -43,7 +43,7 @@ describe("the dialog for anything that can bill", () => {
         open
         onOpenChange={onOpenChange}
         biller="OpenAI"
-        phrase="per_use"
+        phrase="pay_per_use"
         uses={[{ label: "Spoken replies" }, { label: "models", count: 31 }]}
         onConfirm={onConfirm}
       />,
