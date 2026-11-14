@@ -287,17 +287,19 @@ describe("an act with steps", () => {
         acts.push(request);
         return { content: [], details: { ok: true } };
       }) as never,
-      locateSteps: vi.fn(async (_ctx: unknown, params: LocateParams): Promise<LocateOutcome> => ({
-        decisions: params.steps.map((_, i) => ({
-          kind: "act" as const,
-          candidate: candidate(i === 0 ? "e22" : "e23", "x"),
-          p: 0.9,
-          via: "judgement" as const,
-        })),
-        route: "judgement",
-        candidateCount: 9,
-        calls: 1,
-      })),
+      locateSteps: vi.fn(
+        async (_ctx: unknown, params: LocateParams): Promise<LocateOutcome> => ({
+          decisions: params.steps.map((_, i) => ({
+            kind: "act" as const,
+            candidate: candidate(i === 0 ? "e22" : "e23", "x"),
+            p: 0.9,
+            via: "judgement" as const,
+          })),
+          route: "judgement",
+          candidateCount: 9,
+          calls: 1,
+        }),
+      ),
     });
     const result = await run({
       steps: [
@@ -311,7 +313,10 @@ describe("an act with steps", () => {
   });
 
   it("looks once more before giving up on a step after typing, and finds what the typing opened", async () => {
-    const calls = scriptLocator([["e14", "?"], ["e50"]], [SNAPSHOT, `${SNAPSHOT}\n  - option "Walk the dog" [ref=e50]`]);
+    const calls = scriptLocator(
+      [["e14", "?"], ["e50"]],
+      [SNAPSHOT, `${SNAPSHOT}\n  - option "Walk the dog" [ref=e50]`],
+    );
     await run({
       steps: [
         { kind: "type", find: "search", text: "Walk" },

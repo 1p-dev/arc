@@ -487,7 +487,8 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
     let locatedPage: { snapshot: string; url: string } | null = null;
     const changedSinceLocated = (page: { snapshot: string; url: string }): boolean =>
       !locatedPage ||
-      pageStructureFingerprint(page.url, page.snapshot) !== pageStructureFingerprint(locatedPage.url, locatedPage.snapshot);
+      pageStructureFingerprint(page.url, page.snapshot) !==
+        pageStructureFingerprint(locatedPage.url, locatedPage.snapshot);
     /** Something was acted on since the page was last looked at. */
     let actedSinceLook = false;
     /**

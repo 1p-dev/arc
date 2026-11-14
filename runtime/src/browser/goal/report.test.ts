@@ -18,8 +18,6 @@ const OUTCOME: GoalOutcome = {
 
 describe("what the goal result says about speed", () => {
   it("gives the whole call and each decision-model answer", () => {
-    expect(goalReportLines(OUTCOME)).toContain(
-      "Took 1.4 s in all; decision model: 297 ms, 248 ms, 196 ms.",
-    );
+    expect(goalReportLines(OUTCOME)).toContain("Took 1.4 s in all; decision model: 297 ms, 248 ms, 196 ms.");
   });
 });
