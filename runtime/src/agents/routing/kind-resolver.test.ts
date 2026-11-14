@@ -137,6 +137,19 @@ describe("what keeps a row from being picked", () => {
     expect(order.candidates.map((candidate) => candidate.key)).toEqual(["c/1"]);
   });
 
+  it("puts a row whose account is not routable in the lower list even when its provider cannot serve, saying it is off", () => {
+    const order = resolveKindOrder({
+      rows,
+      stored: none,
+      facts: facts({
+        providerBlock: (candidate) => (candidate.provider === "a" ? "switched-off" : undefined),
+        accountReason: (candidate) => (candidate.provider === "a" ? "placed_not_routable" : undefined),
+      }),
+    });
+    expect(keys(order.routable)).toEqual(["b/1", "c/1"]);
+    expect(order.notRoutable.map((state) => [state.row.key, state.kept?.drop])).toEqual([["a/1", "provider_unavailable"]]);
+  });
+
   it("answers no candidate when nothing can serve, and still lists every row", () => {
     const order = resolveKindOrder({ rows, stored: none, facts: facts({ providerBlock: () => "not-connected" }) });
     expect(order.candidates).toEqual([]);

@@ -1,10 +1,9 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import { providerRoutability } from "../agents/auth-profiles/routability.js";
-import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { modelKey } from "../agents/model-key.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
 import { productionKindSources, splitKindKey, type KindSources } from "../agents/routing/kind-sources.js";
+import { keyKeptOutOfKind } from "../canon/model-routability.js";
 import { curatedImageGenerationChain, curatedImageModelIdsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { imageGenerationProviderAccess } from "./access.js";
@@ -26,12 +25,12 @@ import type { ImageGenerationProvider } from "./types.js";
  *
  * The three levels are asked here, once, for every caller: the provider's
  * switch and connection (the seam's reason; a sign-in adapter is asked for its
- * switch as well, which it never was), the model ignore, and the account's
- * place. A key's place is decided against chat, so it is read for this kind
- * only while a plan account serves image generation (a connected sign-in
- * adapter): the rule is "routable only where no plan account also serves the
- * kind". A row the operator placed in the routable list is theirs and is not
- * asked.
+ * switch as well, which it never was), the model ignore, and the account. An
+ * adapter on a provider's connection runs on an API key, and a key is routable
+ * only where no plan account also serves the kind (canon `keyKeptOutOfKind`):
+ * while a sign-in adapter can be called, every key row is in the lower list,
+ * whatever place the key holds for chat. A row the operator placed in the
+ * routable list is theirs, for that model alone.
  */
 
 export type ImageKindDeps = {
@@ -119,15 +118,6 @@ export function imageGenerationKindOrder(
       imageGenerationProviderAccess({ provider, cfg, agentDir: params.agentDir, authStore: params.authStore }));
   // A plan account serves this kind when a sign-in adapter can be called now.
   const planServes = [...adapters.values()].some((adapter) => adapter.auth === "sign-in" && accessOf(adapter).ok);
-  let store: AuthProfileStore | undefined;
-  const readStore = () => {
-    try {
-      return (store ??= params.authStore ?? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }));
-    } catch {
-      // No readable credential store: nothing is kept out, so a read error never strips an instance of its providers.
-      return undefined;
-    }
-  };
 
   return resolveKindOrder({
     rows,
@@ -143,17 +133,13 @@ export function imageGenerationKindOrder(
         return access.ok ? undefined : access.reason;
       },
       ignored: (row) => ignored.has(row.key),
-      accountReason: (row) => {
-        if (!planServes || placedUp.has(row.key)) {
-          return undefined;
-        }
-        const accountStore = readStore();
-        if (!accountStore) {
-          return undefined;
-        }
-        const answer = providerRoutability({ store: accountStore, provider: row.provider, kind: "chat" });
-        return answer.routable ? undefined : answer.reason;
-      },
+      accountReason: (row) =>
+        keyKeptOutOfKind({
+          // An adapter on the provider's connection runs on an API key, whatever else the provider holds (the seam hands out keys only).
+          paidPerUse: (adapterOf(row.provider)?.auth ?? "connection") === "connection",
+          planServesKind: planServes,
+          placedByOperator: placedUp.has(row.key),
+        }),
     },
   });
 }

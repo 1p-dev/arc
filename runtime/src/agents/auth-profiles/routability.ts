@@ -67,6 +67,24 @@ function servingProfileIds(store: AuthProfileStore, provider: string, now: numbe
   });
 }
 
+/** Whether a provider's accounts that could serve are all API keys: it has at least one, and none is a subscription or an included account. */
+export function providerHoldsOnlyApiKeys(params: { store: AuthProfileStore; provider: string; now?: number }): boolean {
+  const ids = servingProfileIds(params.store, params.provider, params.now ?? Date.now());
+  return ids.length > 0 && ids.every((profileId) => accountKindOfStoredProfile(params.store, profileId) === "api");
+}
+
+/** Whether a provider has a subscription or an included account that could serve now and is not switched off. */
+export function providerHasPlanAccount(params: { store: AuthProfileStore; provider: string; now?: number }): boolean {
+  const now = params.now ?? Date.now();
+  return servingProfileIds(params.store, params.provider, now).some((profileId) => {
+    const kind = accountKindOfStoredProfile(params.store, profileId);
+    return (
+      (kind === "subscription" || kind === "included") &&
+      !isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now)
+    );
+  });
+}
+
 /**
  * The verdict for each account of one provider that could serve, keyed by
  * profile id: the stored place, nothing else.

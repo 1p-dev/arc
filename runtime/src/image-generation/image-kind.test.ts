@@ -65,13 +65,21 @@ describe("image generation's lists", () => {
   });
 
   it("puts the ChatGPT sign-in's image row ahead of the OpenAI key's, and the other providers' after, in catalogue order", () => {
-    const answer = order({ connected: { "openai-codex": true, openai: true, google: true } });
+    // The sign-in cannot be called: the keys serve, and each contributes its leading row, the sign-in's still first.
+    const answer = order({ connected: { "openai-codex": "not-connected", openai: true, google: true } });
     const candidates = answer.candidates.map((row) => row.key);
-    expect(candidates[0]).toBe(leading("openai-codex"));
-    expect(candidates.indexOf(leading("openai-codex"))).toBeLessThan(candidates.indexOf(leading("openai")));
-    // Each provider contributes its leading row; its other rows are offered, in the lower list.
-    expect(candidates).toContain(leading("google"));
+    expect(candidates).toEqual(expect.arrayContaining([leading("openai"), leading("google")]));
+    expect(keys(answer.routable)[0]).toBe(leading("openai-codex"));
+    expect(keys(answer.routable).indexOf(leading("openai-codex"))).toBeLessThan(
+      keys(answer.routable).indexOf(leading("openai")),
+    );
     expect(keys(answer.notRoutable)).not.toContain(leading("openai"));
+  });
+
+  it("keeps the keys' leading rows in the lower list while the sign-in can be called", () => {
+    const answer = order({ connected: { "openai-codex": true, openai: true, google: true } });
+    expect(answer.candidates.map((row) => row.key)).toEqual([leading("openai-codex")]);
+    expect(keys(answer.notRoutable)).toEqual(expect.arrayContaining([leading("openai"), leading("google")]));
   });
 
   it("follows the operator's provider order inside a tier, and what the operator placed before both", () => {
@@ -124,6 +132,39 @@ describe("image generation's lists", () => {
       stored: { routable: [leading("openai")], notRoutable: [] },
     });
     expect(placed.candidates.map((row) => row.key)).toEqual([leading("openai"), leading("openai-codex")]);
+  });
+
+  it("on an install with a ChatGPT sign-in beside a Google key and a switched-off OpenRouter key: the old xAI pick first, the sign-in's row routable, the keys in Not routable", () => {
+    const pick = leading("xai");
+    // No account of either key holds a place: the upgrade skipped the switched-off OpenRouter key and never saw Google as an image provider.
+    const answer = order({
+      connected: { xai: true, "openai-codex": true, openai: true, google: true, openrouter: "switched-off" },
+      stored: { routable: [pick], notRoutable: [] },
+      authStore: { version: 1, profiles: {} } as unknown as AuthProfileStore,
+    });
+    expect(keys(answer.routable)).toEqual([pick, leading("openai-codex")]);
+    expect(answer.candidates.map((row) => row.key)).toEqual([pick, leading("openai-codex")]);
+    const lower = keys(answer.notRoutable);
+    for (const provider of ["google", "openai", "openrouter"]) {
+      expect(lower).toContain(leading(provider));
+    }
+    // Off is reported before not routable, and the row still sits in the lower list.
+    expect(answer.notRoutable.find((state) => state.row.key === leading("openrouter"))?.kept).toMatchObject({
+      drop: "provider_unavailable",
+      detail: "switched-off",
+    });
+    expect(answer.notRoutable.find((state) => state.row.key === leading("google"))?.kept).toEqual({
+      drop: "account_not_routable",
+    });
+  });
+
+  it("counts a placed row as the operator's for that model alone", () => {
+    const connected = { "openai-codex": true, google: true };
+    const placed = order({ connected, stored: { routable: [leading("google")], notRoutable: [] } });
+    expect(keys(placed.routable)).toContain(leading("google"));
+    const siblings = keys(placed.notRoutable).filter((key) => key.startsWith("google/"));
+    expect(siblings.length).toBeGreaterThan(0);
+    expect(siblings).not.toContain(leading("google"));
   });
 
   it("leaves a key routable when no plan account serves images, whatever its stored place", () => {

@@ -149,29 +149,32 @@ export function resolveKindOrder(params: {
   const lower = [...placedDown, ...offered];
   const lowerKeys = new Set(lower.map((row) => row.key));
 
-  // Off first (the broadest level), then the account, then the model: the canon's rule.
-  const stateOf = (row: KindRow, placed: boolean): KindRowState => {
-    const blocked = facts.providerBlock?.(row);
-    if (blocked) {
-      return { row, placed, kept: { drop: "provider_unavailable", detail: blocked } };
-    }
-    if (facts.ignored?.(row)) {
-      return { row, placed, kept: { drop: "model_ignored" } };
-    }
+  // Off is reported first (the broadest level), then the account, then the model: the canon's rule. Which list a row
+  // sits in is the account's and the model's verdict alone, so a key kept out of the kind is in the lower list
+  // whether or not its provider can serve now.
+  const stateOf = (row: KindRow, placed: boolean): { state: KindRowState; accountOut: boolean } => {
     const verdict = resolveRowRoutability({
       modelKey: row.key,
       accountReason: facts.accountReason?.(row),
       notRoutableModels: lowerKeys,
     });
-    return verdict.routable ? { row, placed } : { row, placed, kept: { drop: verdict.drop } };
+    const accountOut = !verdict.routable && verdict.drop === "account_not_routable";
+    const blocked = facts.providerBlock?.(row);
+    const kept: KindDrop | undefined = blocked
+      ? { drop: "provider_unavailable", detail: blocked }
+      : facts.ignored?.(row)
+        ? { drop: "model_ignored" }
+        : verdict.routable
+          ? undefined
+          : { drop: verdict.drop };
+    return { state: { row, placed, ...(kept ? { kept } : {}) }, accountOut };
   };
 
-  const placedSet = placedKeys;
-  const upperStates = upper.map((row) => stateOf(row, placedSet.has(row.key)));
-  const lowerStates = lower.map((row) => stateOf(row, placedSet.has(row.key)));
+  const upperStates = upper.map((row) => stateOf(row, placedKeys.has(row.key)));
+  const lowerStates = lower.map((row) => stateOf(row, placedKeys.has(row.key)).state);
   // A row whose account is not routable sits in the lower list saying so (section 02).
-  const accountKept = upperStates.filter((state) => state.kept?.drop === "account_not_routable");
-  const routable = upperStates.filter((state) => state.kept?.drop !== "account_not_routable");
+  const accountKept = upperStates.filter((entry) => entry.accountOut).map((entry) => entry.state);
+  const routable = upperStates.filter((entry) => !entry.accountOut).map((entry) => entry.state);
   const notRoutable = [...lowerStates, ...accountKept];
 
   const candidates = routable.filter((state) => !state.kept).map((state) => state.row);

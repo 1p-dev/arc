@@ -101,6 +101,43 @@ describe("image description's list", () => {
   });
 });
 
+describe("image description's list, a key beside a plan account", () => {
+  const profile = (provider: string, type: "api_key" | "oauth") =>
+    type === "api_key"
+      ? { type, provider, key: "fixture-key" } // secret-scan-ok: inert fixture
+      : { type, provider, access: "fixture-access", refresh: "fixture-refresh", expires: Date.now() + 3_600_000 }; // secret-scan-ok: inert fixture
+
+  it("keeps a key with no place out while a connected plan account serves it, and keeps a placed row in", () => {
+    const store = {
+      version: 1,
+      profiles: { "openai:default": profile("openai", "api_key"), "google:oauth": profile("google", "oauth") },
+    } as unknown as AuthProfileStore;
+    const kept = order("image-description", { connected: ["openai", "google"], authStore: store });
+    expect(providers(kept.candidates)).toEqual(["google"]);
+    expect(kept.notRoutable.find((state) => state.row.provider === "openai")?.kept).toEqual({
+      drop: "account_not_routable",
+    });
+    const key = `openai/${defaultImageModelFor("openai")}`;
+    expect(
+      order("image-description", {
+        connected: ["openai", "google"],
+        authStore: store,
+        stored: { routable: [key], notRoutable: [] },
+      }).candidates[0]?.key,
+    ).toBe(key);
+  });
+
+  it("leaves a key routable when no plan account serves it", () => {
+    const store = {
+      version: 1,
+      profiles: { "openai:default": profile("openai", "api_key") },
+    } as unknown as AuthProfileStore;
+    expect(providers(order("image-description", { connected: ["openai"], authStore: store }).candidates)).toEqual([
+      "openai",
+    ]);
+  });
+});
+
 describe("video description's list", () => {
   it("has a row for each provider that describes video, in the catalogue's order, and passes over one that cannot serve", () => {
     const row = `google/${defaultVideoModelFor("google")}`;
