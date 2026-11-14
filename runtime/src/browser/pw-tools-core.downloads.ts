@@ -6,13 +6,13 @@ import { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js"
 import { writeViaSiblingTempPath } from "./output-atomic.js";
 import { DEFAULT_UPLOAD_DIR, resolveStrictExistingPathsWithinRoot } from "./paths.js";
 import { ensurePageState, getPageForTargetId, refLocator, restoreRoleRefsForTarget } from "./pw-session.js";
+import { friendlyError } from "./pw-tools-core.friendly-error.js";
 import {
   bumpDialogArmId,
   bumpDownloadArmId,
   bumpUploadArmId,
   normalizeTimeoutMs,
   requireRef,
-  toAIFriendlyError,
 } from "./pw-tools-core.shared.js";
 import { sanitizeUntrustedFileName } from "./safe-filename.js";
 
@@ -262,7 +262,7 @@ export async function downloadViaPlaywright(opts: {
     try {
       await locator.click({ timeout });
     } catch (err) {
-      throw toAIFriendlyError(err, ref);
+      throw await friendlyError(err, ref, locator, page);
     }
     return await awaitDownloadPayload({ waiter, state, armId, outPath });
   } catch (err) {
