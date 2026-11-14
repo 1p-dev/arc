@@ -1,42 +1,29 @@
-import { useCallback, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { useCallback, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { resolveProviderFamily } from "@/components/modelProviders";
 import { useGateway } from "@/gateway/hooks";
-import { useModelPurposes } from "@/gateway/modelPurposesApi";
-import { ModelChoiceList, type ModelChoicePick } from "@/components/settings/model-lists/ModelChoiceList";
+import { type PurposeListRow, useModelPurposes } from "@/gateway/modelPurposesApi";
+import { KindLists, listRowProviderTitle } from "@/components/settings/model-lists/KindLists";
 import { testDecisionModel } from "@/components/settings/model-lists/decision-model-test";
-import { NOT_USABLE_TEST_REASON } from "@/components/settings/model-lists/model-test";
 import { ModelTestLine, type ModelTestState } from "@/components/settings/model-lists/ModelTestLine";
-import {
-  choiceKey,
-  patchConfig,
-  purposeGroups,
-  saveErrorText,
-  savedProvider,
-  selectedChoice,
-} from "@/components/settings/model-lists/purposes";
+import { unusableText } from "@/components/settings/model-lists/purposes";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { Notice, NoticeText } from "@/components/ui/notice";
 
-// Admin > Decision Models: the model the decide tool answers with when a
-// call names none. Rows, defaults and the saved choice are the runtime's
-// (`models.purposes`, `judgement`: the catalogue's decision model rows of the
-// providers the judge can call). A pick writes `agents.defaults.judgementModel`
-// (`provider/model`); Automatic clears it, so the judge takes the catalogue's
-// leading decision model of the first usable provider. The judge reads the
-// pick only while its provider is connected and switched on.
+// Admin > Decision Models: the models the decide tool answers with when a call
+// names none, as two lists (routable model lists plan, phase 4). The upper list
+// is the order the judge tries them in: the first model that can serve answers,
+// and the next takes over when it fails. The lower list is never picked by
+// itself, and still answers a call that names its model. Rows and the order are
+// the runtime's (`models.purposes`, `judgement`: `lists`); a move writes both
+// lists (`routing.kind.set`), and Reset returns the catalogue's order. A switched
+// off provider or an ignored model is passed over, and says so.
 //
-// Each card carries a Test button: one real yes-or-no question to that model
+// Each row carries a Test button: one real yes-or-no question to that model
 // through the judge's own path (`judge.probe`), answered with the reply and the
-// time, or the reason it could not answer. A test writes nothing and does not
-// choose the model.
+// time, or the reason it could not answer. A test writes nothing.
 
 const NEEDS_PROVIDER = "Needs a decision model provider connected under Admin > Providers.";
-// Automatic takes the first usable provider's default; a provider whose models are all offered only by choice has none.
-const AUTOMATIC_HAS_NONE =
-  "Automatic has no decision model provider to use. Pick a model below to use it, or connect a decision model provider under Admin > Providers.";
 
 const DECISION_ASSIST_DEF = defineAssist({
   id: "settings-decision-models",
@@ -44,15 +31,16 @@ const DECISION_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "The assistant calls decision models with the decide tool and can explain them; choosing the installation's " +
-      "decision model on this page is the operator's pick (one config setting), and Test checks that a model " +
-      "answers right now.",
+      "The assistant calls decision models with the decide tool and can explain them; ordering the decision " +
+      "models on this page is the operator's choice, and Test checks that a model answers right now.",
   },
   summary:
-    "Admin → Decision Models: the model the decide tool answers typed questions with when a call names " +
-    "none, a group per decision model provider, or Automatic (the catalogue's lead). Providers not connected are " +
-    "greyed out with the reason. A call that pins a model still wins. Each model has a Test button that sends it " +
-    "one real question and shows the reply and the time, or why it could not answer.",
+    "Admin → Decision Models: the models the decide tool answers typed questions with when a call names " +
+    "none, in two lists. The routable list is the order the judge tries them in: the first model that can " +
+    "serve answers, and the next takes over when it fails. The Not routable list is never picked by itself. " +
+    "Rows whose provider cannot serve are greyed with the reason. A call that pins a model still wins. Each " +
+    "model has a Test button that sends it one real question and shows the reply and the time, or why it " +
+    "could not answer.",
   skills: ["ui-decision-models"],
   panel: {
     autoOpen: true,
@@ -75,41 +63,17 @@ export function DecisionModelsSection() {
   useAssistDefinition(DECISION_ASSIST_DEF, "tab");
   const gw = useGateway();
   const { purposes, loading, error, refresh } = useModelPurposes();
-  const [saving, setSaving] = useState<string | null>(null);
-  // Each card's last Test, by `provider/model`.
+  // Each row's last Test, by `provider/model`.
   const [tests, setTests] = useState<Record<string, ModelTestState>>({});
-  const answer = purposes?.purposes.judgement;
-  const groups = useMemo(() => {
-    const all = purposeGroups(answer);
-    return [...all.filter((group) => group.usable), ...all.filter((group) => !group.usable)];
-  }, [answer]);
-  const saved = savedProvider(answer);
-  const anyUsable = groups.some((group) => group.usable);
-  const automaticRuns = groups.some((group) => group.usable && group.defaultId);
-
-  const apply = useCallback(
-    async (pick: ModelChoicePick | null) => {
-      const ref = pick ? choiceKey(pick.group.provider, pick.row.id) : null;
-      setSaving(ref ?? "automatic");
-      try {
-        await patchConfig(gw, { agents: { defaults: { judgementModel: ref } } });
-        await refresh();
-        toast.success(pick ? `Decisions will be made with ${pick.row.name}` : "Decision model set to automatic");
-      } catch (err) {
-        toast.error(saveErrorText("the decision model", err));
-      } finally {
-        setSaving(null);
-      }
-    },
-    [gw, refresh],
-  );
+  const lists = purposes?.purposes.judgement.lists;
+  const anyRow = (lists?.routable.length ?? 0) + (lists?.notRoutable.length ?? 0) > 0;
+  const serves = lists?.routable.some((row) => row.usable) ?? false;
 
   const test = useCallback(
-    async (pick: ModelChoicePick) => {
-      const ref = choiceKey(pick.group.provider, pick.row.id);
-      setTests((prev) => ({ ...prev, [ref]: { status: "testing" } }));
-      const outcome = await testDecisionModel(gw, pick.group.provider, pick.row.id);
-      setTests((prev) => ({ ...prev, [ref]: outcome }));
+    async (row: PurposeListRow) => {
+      setTests((prev) => ({ ...prev, [row.key]: { status: "testing" } }));
+      const outcome = await testDecisionModel(gw, row.provider, row.id ?? "");
+      setTests((prev) => ({ ...prev, [row.key]: outcome }));
     },
     [gw],
   );
@@ -129,60 +93,35 @@ export function DecisionModelsSection() {
     <section className="space-y-4" aria-labelledby="decision-models-heading">
       <div>
         <h2 id="decision-models-heading" className="text-lg font-semibold">
-          Decision model
+          Decision models
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
-          The model your agents and automations ask typed questions about a piece of text (which option fits, where
-          it sits on a scale, whether a statement is true), answered with probabilities in well under a second. A
-          call that names its own model still uses that one.
+          The models your agents and automations ask typed questions about a piece of text (which option fits, where
+          it sits on a scale, whether a statement is true), answered with probabilities in well under a second. The
+          first model in the routable list that can serve answers, and the next one does when it fails. A call that
+          names its own model still uses that one.
         </p>
       </div>
-      {groups.length > 0 && !automaticRuns ? (
+      {!anyRow || !serves ? (
         <Notice>
-          <NoticeText>{anyUsable ? AUTOMATIC_HAS_NONE : NEEDS_PROVIDER}</NoticeText>
+          <NoticeText>{NEEDS_PROVIDER}</NoticeText>
         </Notice>
       ) : null}
-      {saved?.current?.status === "replaced" ? (
-        <Notice tone="warning" accent>
-          <NoticeText>
-            The saved model {saved.current.saved} was replaced by{" "}
-            {saved.rows.find((row) => row.id === saved.current?.row)?.name ?? saved.current.row}, which is used
-            instead.
-          </NoticeText>
-        </Notice>
-      ) : null}
-      {saved?.current?.status === "not-offered" ? (
-        <Notice tone="warning" accent>
-          <NoticeText>
-            The saved model {saved.current.saved} is not one the catalogue lists, so the judge may not use it. Pick
-            one here, or choose Automatic.
-          </NoticeText>
-        </Notice>
-      ) : null}
-      <ModelChoiceList
-        label="Decision models"
-        groups={groups}
-        selected={selectedChoice(answer)}
-        automatic={{
-          title: "Automatic",
-          description: "The catalogue's leading decision model, on the first decision model provider that is connected.",
-          // A saved model the catalogue does not list is still sent, so Automatic is not what runs.
-          selected: selectedChoice(answer) === null && saved?.current?.status !== "not-offered",
-        }}
-        onPick={(pick) => void apply(pick)}
-        saving={saving}
-        empty={<>{NEEDS_PROVIDER}</>}
-        renderFooter={(pick) => {
-          const title = pick.group.label ?? resolveProviderFamily(pick.group.provider).label;
-          return (
-            <ModelTestLine
-              label={`Test ${pick.row.name}, ${title}`}
-              state={tests[choiceKey(pick.group.provider, pick.row.id)]}
-              disabledReason={pick.group.usable ? undefined : (pick.group.unusableText ?? NOT_USABLE_TEST_REASON)}
-              onTest={() => void test(pick)}
-            />
-          );
-        }}
+      <KindLists
+        kind="judgement"
+        lists={lists}
+        refresh={refresh}
+        what="the decision models"
+        routableHint="Tried first to last. The first model that can serve answers, and the next one takes over when it fails."
+        notRoutableHint="Never picked by itself or as a failover. Still answers a call that names it."
+        renderFooter={(row) => (
+          <ModelTestLine
+            label={`Test ${row.name}, ${listRowProviderTitle(row)}`}
+            state={tests[row.key]}
+            disabledReason={row.usable ? undefined : row.ignored ? undefined : unusableText(row.reason)}
+            onTest={() => void test(row)}
+          />
+        )}
       />
     </section>
   );

@@ -89,14 +89,51 @@ export type PurposeProvider = {
   accountKind?: AccountKind;
 };
 
+/**
+ * One row of a kind's list (decision models, web search): a model on a
+ * provider, or a search provider. Mirrors the runtime's PurposeListRow
+ * (gateway/server-methods/model-purpose-lists.ts).
+ */
+export type PurposeListRow = {
+  /** The row's key in the lists: `provider/model`, or a search provider's id. */
+  key: string;
+  /** The catalogue provider the row runs on. */
+  provider: string;
+  /** The model id, for a model kind. */
+  id?: string;
+  settingId?: string;
+  /** The model's name, or the search provider's. */
+  name: string;
+  /** A display name for a provider the catalogue has no file for. */
+  label?: string;
+  accountKind?: AccountKind;
+  /** The provider can serve it now and its model is not ignored. A row that cannot is still in its list, marked. */
+  usable: boolean;
+  reason?: PurposeUnusableReason;
+  /** The operator ignored the model: off, whichever list it is in. */
+  ignored?: true;
+  /** The operator placed this row, rather than the catalogue's order leaving it there. */
+  placed: boolean;
+};
+
+/** A kind's two lists: the routable one in the order a call picks in, and the one never picked by itself. */
+export type PurposeLists = {
+  routable: PurposeListRow[];
+  notRoutable: PurposeListRow[];
+  /** The operator placed at least one row. False is the default order, with nothing to reset. */
+  customised: boolean;
+};
+
 export type PurposeAnswer = {
   providers: PurposeProvider[];
   /** The setting holds something a list cannot show as one pick. */
   custom?: true;
-  /** Web search: the search provider the config names, when it names one listed. */
+  /** Web search: the first search provider the operator placed in the routable list. */
   configured?: string;
-  /** Web search: the search provider in effect, configured or auto-detected. */
+  /** Web search: the search provider that answers first: the first in the routable list that can serve. */
   active?: string;
+  /** Decision models and web search: the kind's two lists, which the page draws. */
+  lists?: PurposeLists;
 };
 
 export type ModelPurposes = {

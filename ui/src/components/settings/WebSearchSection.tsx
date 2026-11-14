@@ -1,31 +1,19 @@
-import { useCallback, useMemo, useState } from "react";
-import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
-import { useGateway } from "@/gateway/hooks";
-import { useModelPurposes, type PurposeProvider } from "@/gateway/modelPurposesApi";
-import { resolveProviderFamily } from "@/components/modelProviders";
-import { ModelChoiceList, type ModelChoicePick } from "@/components/settings/model-lists/ModelChoiceList";
-import {
-  patchConfig,
-  purposeGroups,
-  saveErrorText,
-  savedProvider,
-  selectedChoice,
-  settingProviderId,
-} from "@/components/settings/model-lists/purposes";
+import { useModelPurposes } from "@/gateway/modelPurposesApi";
+import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-import { Notice, NoticeText } from "@/components/ui/notice";
 
-// Agent Models > Web Search: which search provider the web_search tool uses,
-// shown as the model each search provider runs on (one row per provider: the
-// catalogue marks a single web-search model for each). A pick writes
-// `tools.web.search.provider`; Automatic clears it, and the tool then takes the
-// first search provider whose connection can serve. Every search provider runs
-// on its provider's one connection from the Providers page, so a provider that
-// cannot serve says why in that connection's words. A search service that runs
-// no model of its own (Brave, Kimi, Tavily and the like) is never a row; when it
-// is the one in use, the page says so.
+// Agent Models > Web Search: the search providers the web_search tool uses, as
+// two lists (routable model lists plan, phase 4). The upper list is the order
+// they are tried in: the first that can serve searches, and when it fails the
+// next does and the answer says so. The lower list is never picked by itself.
+// Rows and the order are the runtime's (`models.purposes`, `web-search`:
+// `lists`); a move writes both lists (`routing.kind.set`), and Reset returns the
+// default order. Every search provider runs on its provider's one connection
+// from the Providers page, so a provider that cannot serve says why in that
+// connection's words. A provider that needs no key (DuckDuckGo) is a row like
+// the others, last by default.
 
 const WEB_SEARCH_ASSIST_DEF = defineAssist({
   id: "settings-models-web-search",
@@ -33,12 +21,13 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "The assistant searches the web with its web_search tool; choosing which provider and model the tool uses " +
-      "is the operator's pick on this tab (one config setting).",
+      "The assistant searches the web with its web_search tool; ordering the search providers on this tab is " +
+      "the operator's choice.",
   },
   summary:
-    "Admin → Agent Models → Web Search: pick the model the web_search tool searches with, one per search " +
-    "provider that runs a model, or Automatic (the first connected search provider). Each search provider " +
+    "Admin → Agent Models → Web Search: the search providers the web_search tool uses, in two lists. The " +
+    "routable list is the order they are tried in: the first that can serve searches, and when it fails the " +
+    "next does and the answer says so. The Not routable list is never picked by itself. Each search provider " +
     "runs on its provider's connection from the Providers page; one that cannot serve (not connected, " +
     "switched off, connected only by a sign-in) is greyed out with the reason.",
   skills: ["ui-models"],
@@ -59,49 +48,10 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
   ],
 });
 
-function providerLabel(provider: PurposeProvider): string {
-  return provider.label ?? resolveProviderFamily(provider.provider).label;
-}
-
 export function WebSearchSection() {
   useAssistDefinition(WEB_SEARCH_ASSIST_DEF, "tab");
-  const gw = useGateway();
   const { purposes, loading, error, refresh } = useModelPurposes();
-  const [saving, setSaving] = useState<string | null>(null);
-  const answer = purposes?.purposes["web-search"];
-  const groups = useMemo(() => {
-    const all = purposeGroups(answer);
-    return [...all.filter((group) => group.usable), ...all.filter((group) => !group.usable)];
-  }, [answer]);
-
-  // The search provider in effect, and the one the config names, by their setting ids.
-  const bySetting = useMemo(
-    () => new Map((answer?.providers ?? []).map((provider) => [settingProviderId(provider), provider])),
-    [answer],
-  );
-  const configured = answer?.configured ? bySetting.get(answer.configured) : undefined;
-  const active = answer?.active ? bySetting.get(answer.active) : undefined;
-  const configuredWithoutModel = configured && configured.rows.length === 0 ? configured : undefined;
-  const saved = savedProvider(answer);
-  const selected = selectedChoice(answer);
-
-  const apply = useCallback(
-    async (pick: ModelChoicePick | null) => {
-      const provider = pick ? answer?.providers.find((entry) => entry.provider === pick.group.provider) : undefined;
-      const setting = provider ? settingProviderId(provider) : null;
-      setSaving(pick ? `${pick.group.provider}/${pick.row.id}` : "automatic");
-      try {
-        await patchConfig(gw, { tools: { web: { search: { provider: setting } } } });
-        await refresh();
-        toast.success(pick && provider ? `Web search set to ${providerLabel(provider)}` : "Web search set to automatic");
-      } catch (err) {
-        toast.error(saveErrorText("the web search provider", err));
-      } finally {
-        setSaving(null);
-      }
-    },
-    [answer, gw, refresh],
-  );
+  const lists = purposes?.purposes["web-search"].lists;
 
   return (
     <section className="space-y-4" aria-labelledby="web-search-heading">
@@ -110,27 +60,12 @@ export function WebSearchSection() {
           Web search
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
-          The model your agents search the web with. Each search provider runs one model, so picking a model picks
-          its provider. Each search provider runs on the connection of the provider behind it: connect that provider
-          once on the Providers page and its search comes with it.
+          The search providers your agents search the web with. The first one in the routable list that can serve
+          searches, and when it fails the next one does and the answer says so. Each search provider runs on the
+          connection of the provider behind it: connect that provider once on the Providers page and its search
+          comes with it.
         </p>
       </div>
-      {configuredWithoutModel ? (
-        <Notice>
-          <NoticeText>
-            Web search uses {providerLabel(configuredWithoutModel)}, a search service that runs no model of its own.
-            Pick a model below to search with it instead, or choose Automatic.
-          </NoticeText>
-        </Notice>
-      ) : null}
-      {saved?.current?.status === "not-offered" ? (
-        <Notice tone="warning" accent>
-          <NoticeText>
-            {providerLabel(saved)} searches with {saved.current.saved}, set by hand in the config, which the
-            catalogue does not list for web search.
-          </NoticeText>
-        </Notice>
-      ) : null}
       {loading && !purposes ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading models…
@@ -138,20 +73,13 @@ export function WebSearchSection() {
       ) : error && !purposes ? (
         <p className="text-sm text-destructive">{error}</p>
       ) : (
-        <ModelChoiceList
-          label="Web search models"
-          groups={groups}
-          selected={selected}
-          automatic={{
-            title: "Automatic",
-            selected: selected === null && !configuredWithoutModel,
-            description: active
-              ? `The first connected search provider. Now: ${providerLabel(active)}.`
-              : "The first connected search provider.",
-          }}
-          onPick={(pick) => void apply(pick)}
-          saving={saving}
-          empty={<>No search provider that runs a model is available here yet.</>}
+        <KindLists
+          kind="web-search"
+          lists={lists}
+          refresh={refresh}
+          what="the web search providers"
+          routableHint="Tried first to last. The first that can serve searches, and the next takes over when it fails."
+          notRoutableHint="Never picked by itself or as a failover."
         />
       )}
     </section>
