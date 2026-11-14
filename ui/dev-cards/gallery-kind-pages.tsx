@@ -115,7 +115,7 @@ const KINDS: Record<string, Lists> = {
   embedding: lists(
     [
       row({ key: "openai/text-embedding-3-small", provider: "openai", id: "text-embedding-3-small", name: "text-embedding-3-small", label: "OpenAI API key", accountKind: "api", billing: "pay_per_use" }),
-      row({ key: "gemini/gemini-embedding-2", provider: "google", settingId: "gemini", id: "gemini-embedding-2", name: "Gemini Embedding 2", label: "Google AI", accountKind: "api", billing: "pay_per_use", usable: false, reason: "unavailable" }),
+      row({ key: "gemini/gemini-embedding-2", provider: "google", settingId: "gemini", id: "gemini-embedding-2", name: "Gemini Embedding 2", label: "Google AI", accountKind: "api", billing: "pay_per_use", usable: false, reason: "switched-off" }),
     ],
     [row({ key: "local/embeddinggemma-300m", provider: "local", id: "embeddinggemma-300m", name: "EmbeddingGemma 300M", label: "On this machine", billing: "free", decidedBy: "blocked" })],
   ),
@@ -196,7 +196,8 @@ const gateway = {
             "audio-description": { providers: [] },
             embedding: {
               providers: [
-                { provider: "openai", rows: [{ id: "text-embedding-3-small", name: "text-embedding-3-small" }], default: "text-embedding-3-small", usable: true, accountKind: "api" },
+                { provider: "openai", rows: [{ id: "text-embedding-3-small", name: "Text Embedding 3 Small" }], default: "text-embedding-3-small", usable: true, accountKind: "api" },
+                { provider: "google", settingId: "gemini", rows: [{ id: "gemini-embedding-2", name: "Gemini Embedding 2" }], default: "gemini-embedding-2", usable: false, reason: "switched-off", accountKind: "api" },
               ],
               lists: KINDS.embedding,
             },
@@ -207,10 +208,32 @@ const gateway = {
       };
     }
     if (method === "memory.embedding.indexes") {
-      return { ok: true, payload: { indexes: [{ agentId: "main", built: { provider: "openai", model: "text-embedding-3-small" }, wants: { provider: "openai", model: "text-embedding-3-small" }, own: false, state: "current" }] } };
+      // Frank's three: memory on Gemini (switched off, the list now leads elsewhere), main behind the list, voice up to date.
+      const openai = { provider: "openai", model: "text-embedding-3-small" };
+      const gemini = { provider: "gemini", model: "gemini-embedding-2" };
+      return {
+        ok: true,
+        payload: {
+          indexes: [
+            { agentId: "memory", built: gemini, wants: openai, own: false, state: "differs" },
+            { agentId: "main", built: { provider: "openai", model: "text-embedding-3-large" }, wants: openai, own: false, state: "differs" },
+            { agentId: "voice", built: openai, wants: openai, own: false, state: "current" },
+          ],
+        },
+      };
     }
     if (method === "doctor.memory.status") {
-      return { ok: true, payload: { model: "text-embedding-3-small", embedding: { ok: true } } };
+      return {
+        ok: true,
+        payload: {
+          model: "gemini-embedding-2",
+          embedding: {
+            ok: false,
+            error: "The memory index is built on gemini-embedding-2, and Google Gemini is switched off on the Accounts page.",
+            unavailable: { reason: "index-bound", provider: "google", model: "gemini-embedding-2", cause: "switched-off" },
+          },
+        },
+      };
     }
     if (method === "config.get") return { ok: true, payload: { hash: "h", config: {} } };
     if (method.startsWith("routing.")) {

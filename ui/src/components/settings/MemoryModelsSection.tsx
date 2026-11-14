@@ -11,7 +11,8 @@ import { listRowProviderTitle } from "@/components/settings/model-lists/purposes
 import { TestButton, TestResult } from "@/components/routing-list/TestControl";
 import { testAnswered } from "@/components/routing-list/test-state";
 import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
-import { IndexNotices, RebuildDialog } from "@/components/settings/embedding-indexes";
+import { RebuildDialog, SearchIndexesCard } from "@/components/settings/embedding-indexes";
+import { textOnlyNotice } from "@/components/settings/embedding-index-words";
 import { agentNames, builtOn, useEmbeddingState, type IndexState } from "@/components/settings/embedding-index-state";
 import { cn } from "@/lib/utils";
 import { Notice, NoticeText } from "@/components/ui/notice";
@@ -19,8 +20,10 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 // Embedding Models: the model a new search index is built on, on the routing list (routable model lists plan, phase 7,
-// the bound kinds; the routing experience, section 05, frame 3). "Right now" names the model a new index would be built
-// on. The upper list is the order: the first model that can serve is the one a NEW index is built on, and the row an
+// the bound kinds; the routing experience, section 05, frame 3). One line says the rule; at most one notice says when
+// search has no model to embed with; one Search indexes card gives each agent's index, the model it is built on, its
+// state and "Rebuild…" (Frank, 2026-11-14: "this is all messy and repetitive"). "Right now" names the model a new index
+// would be built on. The upper list is the order: the first model that can serve is the one a NEW index is built on, and the row an
 // index is built on says "Built on this". An index
 // that is built is bound to the model that made its vectors, and never moves by itself: not when another row becomes the
 // first, not when a provider is connected or switched off, and not when indexing fails (the old "fallback" setting is
@@ -141,19 +144,21 @@ export function MemoryModelsSection() {
     [gw],
   );
 
+  // At most one notice, and only when the operator must act: search has no model to embed with.
+  const textOnly = textOnlyNotice(health);
+
   return (
     <section className="space-y-6" aria-label="Embedding models">
       <p className="text-sm text-muted-foreground">
-        The first model that can serve is the one a new search index is built on. An index that is built stays on its model:
-        it never moves when another model becomes the first, when a provider connects or goes, or when indexing fails.
-        Agents with their own embedding setting keep theirs.
+        A new search index is built on the first model that can serve. Built indexes stay on their model until you rebuild
+        them.
       </p>
-      {health && !health.embedding.ok && health.embedding.unavailable ? (
-        <Notice tone="warning" accent>
+      {textOnly ? (
+        <Notice tone="warning" accent data-text-only-notice>
           <NoticeText>
-            {health.embedding.error ?? "No embedding provider is connected, so memory search matches by text only."}{" "}
+            {textOnly}{" "}
             <Link to="/admin/accounts" className="underline underline-offset-2">
-              Providers
+              Open Accounts
             </Link>
           </NoticeText>
         </Notice>
@@ -164,7 +169,7 @@ export function MemoryModelsSection() {
           </NoticeText>
         </Notice>
       ) : null}
-      <IndexNotices indexes={indexes} answer={answer} busy={rebuilding} onRebuild={(entry) => void rebuild(entry)} />
+      <SearchIndexesCard indexes={indexes} answer={answer} busy={rebuilding} onRebuild={(entry) => void rebuild(entry)} />
       {error && !purposes ? (
         <p className="text-sm text-destructive">{error}</p>
       ) : (
