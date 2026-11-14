@@ -260,6 +260,12 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "work_required",
   "reason_required",
   "set_refused",
+  // `models` ask_pin that cannot be asked (a chat that may not ask the operator),
+  // and `routing` writing a route whose first model the operator keeps out of
+  // automatic use (`model_not_routable`): the sentence names `ask_pin`, the way
+  // to the operator's yes, and nothing was changed.
+  "ask_pin_refused",
+  "model_not_routable",
   // `task_spawn_worker` with `auto`: no decision model can answer, so Auto
   // cannot choose the worker's model; the sentence says to spawn without it.
   "auto_unavailable",
