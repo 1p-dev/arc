@@ -34,7 +34,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any, AsyncGenerator
+from collections.abc import AsyncGenerator
+from typing import Any
 from urllib.parse import urlencode
 
 from pipecat.frames.frames import ErrorFrame, Frame, TTSStartedFrame, TTSStoppedFrame
@@ -94,7 +95,7 @@ class GuardedElevenLabsDialogueTTSService(GuardedElevenLabsTTSService):
             )
             await self._open_context(KEEPALIVE_CONTEXT_ID)
             await self._call_event_handler("on_connected")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - as pipecat's parent: any failure is reported, not raised
             self._websocket = None
             await self.push_error(error_msg=f"Unknown error occurred: {e}", exception=e)
             await self._call_event_handler("on_connection_error", f"{e}")
@@ -173,12 +174,12 @@ class GuardedElevenLabsDialogueTTSService(GuardedElevenLabsTTSService):
                     self._partial_word_start_time = 0.0
                 await self._send_text(text, context_id)
                 await self.start_tts_usage_metrics(text)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - as pipecat's parent: the reply ends with an error frame
                 yield TTSStoppedFrame(context_id=context_id)
                 yield ErrorFrame(error=f"Unknown error occurred: {e}")
                 return
             yield None
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - as pipecat's parent: the reply ends with an error frame
             yield ErrorFrame(error=f"Unknown error occurred: {e}")
 
     # -- Receiving -------------------------------------------------------------

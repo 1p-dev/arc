@@ -27,7 +27,11 @@ from voice_bot.elevenlabs_dialogue import (
 )
 from voice_bot.models import SessionDescriptor
 from voice_bot.providers import GuardedElevenLabsTTSService, build_tts_service
-from voice_bot.wire import CAPABILITY_TEXT_TO_DIALOGUE, TEXT_TO_DIALOGUE_SOCKET, TUNNEL_CAPABILITIES
+from voice_bot.wire import (
+    CAPABILITY_TEXT_TO_DIALOGUE,
+    TEXT_TO_DIALOGUE_SOCKET,
+    TUNNEL_CAPABILITIES,
+)
 
 MODEL = "dialogue-model"
 VOICE = "voice-1"
