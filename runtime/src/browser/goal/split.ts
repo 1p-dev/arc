@@ -24,7 +24,12 @@ type Ask = (request: {
   questions: JudgementQuestions;
 }) => Promise<Pick<JudgementResult, "answers" | "chat">>;
 
-/** A locate answer as the `next` choice the loop reads: the winner and the runners-up it kept, each with its own probability. */
+/**
+ * A locate answer as the `next` choice the loop reads: the winner and the runners-up it kept, each with its
+ * own probability. The "none" option is not among them (locate's ranking leaves it out), so the lead over
+ * the runner-up can read larger than a whole request's would. It never changes what the loop does: the
+ * winner needs 0.6, which leaves at most 0.4 for everything else, and a lead of 0.2 clears the 0.10 line.
+ */
 function choiceFromAnswer(answer: LocateAnswer): ChoiceAnswer {
   return {
     type: "choice",
