@@ -236,7 +236,7 @@ describe("what running it does and says", () => {
     expect(asked).toEqual(["anthropic/claude-sonnet-5-5"]);
     expect(outcome).toEqual({
       notice:
-        "Model not changed: anthropic/claude-sonnet-5-5 is used only when picked and may bill per use, and the operator has not allowed agents to ask for it (\"Agents can ask to use models outside routing\" is off), so only the operator can pin it, from the model picker.",
+        'Model not changed: anthropic/claude-sonnet-5-5 is used only when picked and may bill per use, and the operator has not allowed agents to ask for it ("Agents can ask to use models outside routing" is off), so only the operator can pin it, from the model picker.',
       changed: false,
       lineDrawn: false,
       inChat: true,

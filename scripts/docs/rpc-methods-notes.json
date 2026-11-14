@@ -30,6 +30,7 @@
     "pins.remove": "Removes one of a session's pins by id.",
     "providers.redeemPlaceGrant": "Spends one account of the one-time grant the upgrade notice's button puts in its chat, the only way an agent makes an account used automatically for chat. No other agent call moves an account up.",
     "providers.setAccountPlace": "Sets one account's place for one kind (`kind`, chat when left out): used automatically (`routable`) or only when picked (`not_routable`); null takes it back to the default. Moving it up is the operator's own call. The answer names the models allowed one by one that a move down switched off (`clearedAllowed`).",
+    "routing.agentsMayAsk.set": "Sets the operator's switch \"Agents can ask to use models outside routing\" (off by default). Only an operator connection turns it on; anyone may turn it off.",
     "routing.kind.order.set": "Writes a kind's order and no model's switch: a drag on a kind's page.",
     "routing.model.setSwitch": "Writes one model's switch for a kind: \"always\" (allowed), \"never\" (blocked) or null. Allowing a model or lifting a block is the operator's own call.",
     "session_index.counts": "Batch message-count lookup for a set of session keys.",

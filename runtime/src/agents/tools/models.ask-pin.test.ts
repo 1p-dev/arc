@@ -118,9 +118,9 @@ describe("models ask_pin", () => {
       question:
         "Helper asks to use Fixture Pin Flagship, which is used only when picked, for itself or for what it starts",
     });
-    // The answer warns that it bills per token and is not to be done unasked, and names the switch's state.
+    // The answer warns that it may bill per use and is not to be done unasked, and names the switch's state.
     expect(String(result.warning)).toContain(`${FLAGSHIP} is used only when picked`);
-    expect(String(result.warning)).toContain("bill per token");
+    expect(String(result.warning)).toContain("bill per use");
     expect(String(result.warning)).toContain("Do not choose a model like this unless the operator asked for it.");
     expect(String(result.warning)).toContain("has allowed agents to ask");
     const [request] = listPermissionRequests();
@@ -160,7 +160,7 @@ describe("models ask_pin when the operator named the model, and the switch", () 
     releaseText = holdRunOperatorText(RUN, "Use Fixture Pin Flagship for the review, please.");
     const result = await ask({ model: FLAGSHIP, reason: "The operator asked for it" });
     expect(result).toMatchObject({ status: "ok", asked: false, model: FLAGSHIP });
-    expect(String(result.warning)).toContain("bill per token");
+    expect(String(result.warning)).toContain("bill per use");
     expect(String(result.warning)).toContain("You chose it because the operator's message in this turn names it.");
     expect(listPermissionRequests()).toEqual([]);
     // ask_pin pins nothing, so it opens no pin another agent could spend: switch checks the message again and pins.
@@ -175,7 +175,7 @@ describe("models ask_pin when the operator named the model, and the switch", () 
     const again = await ask({ model: FLAGSHIP, reason: "x" });
     expect(again).toMatchObject({ status: "ok", asked: false });
     expect(String(again.note)).toContain("is waiting");
-    expect(String(again.warning)).toContain("bill per token");
+    expect(String(again.warning)).toContain("bill per use");
     expect(listPermissionRequests().filter((entry) => entry.status === "pending")).toEqual([]);
   });
 
@@ -217,7 +217,7 @@ describe("models allow", () => {
   it("asks on the model-allow card, and the yes allows the model for the kind", async () => {
     const result = await allow({ model: FLAGSHIP, reason: "The operator wants it used automatically" });
     expect(result).toMatchObject({ status: "ok", asked: true, pending: true, kind: "chat", model: FLAGSHIP });
-    expect(String(result.warning)).toContain("bill per token");
+    expect(String(result.warning)).toContain("bill per use");
     const [request] = listPermissionRequests();
     expect(request?.change).toMatchObject({ kind: "model-allow", routingKind: "chat", rowKey: FLAGSHIP });
     await resolvePermissionRequest({ id: request?.id ?? "", decision: "approve", resolvedBy: "operator" });
