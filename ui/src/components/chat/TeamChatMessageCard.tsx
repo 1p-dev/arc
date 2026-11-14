@@ -312,7 +312,15 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // The handle is in the tooltip: the one id of theirs a person is shown.
   const renderRemoteName = (presentation: RemoteAuthorPresentation | null, name: string, className: string) => {
     const contact = presentation?.contact;
-    if (!contact) return <span className={className}>{name}</span>;
+    if (!contact) {
+      // A harness session shows its harness and a short tag; the full key is in the tooltip.
+      const sessionKey = presentation?.harnessSessionKey;
+      return (
+        <span className={className} title={sessionKey ? `Session ${sessionKey}` : undefined} data-harness-session={sessionKey}>
+          {name}
+        </span>
+      );
+    }
     const label = contact.handle ? `Open ${name}'s contact (${contact.handle})` : `Open ${name}'s contact`;
     return (
       <>
