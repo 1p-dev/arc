@@ -107,6 +107,18 @@ describe("PromptTab assembled prompt", () => {
     expect(screen.getByText("~768")).toBeTruthy();
   });
 
+  // A dry run cannot show how a chat grows (test arc 7, dev host, 2026-11-11:
+  // one chat's calls went from about 20k tokens to 165k while the tab read 22k).
+  it("says its figures are a new chat's first call, which later calls grow past", async () => {
+    mount();
+    await screen.findByText("anthropic/claude-sonnet-5-5");
+    expect(screen.getByText("tokens on a first call")).toBeTruthy();
+    expect(screen.getByText("size of a first call")).toBeTruthy();
+    expect(screen.getByText("~768 tokens on a first call")).toBeTruthy();
+    expect(screen.getByText("~768").parentElement?.getAttribute("title")).toMatch(/first call.*later call.*conversation/);
+    expect(screen.queryByText(/per call/)).toBeNull();
+  });
+
   it("does not count deferred tools in the per-call total, and names them apart", async () => {
     mount();
     await screen.findByText("anthropic/claude-sonnet-5-5");

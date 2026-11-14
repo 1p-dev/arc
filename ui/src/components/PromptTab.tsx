@@ -327,8 +327,12 @@ function Section({
 
 import { RefreshCw } from "lucide-react";
 
+// The figures are a dry run of a new chat's first call, so they cannot show
+// how a chat grows: every later call carries the conversation so far as well
+// (test arc 7, dev host, 2026-11-11: one chat's calls went from about 20k
+// tokens to 165k while this tab read 22k at the start and at the end).
 const CALL_TOKENS_HINT =
-  "Estimate of the system prompt and the tools sent in full. A real call adds the conversation, and this estimate runs high.";
+  "Estimate of a new chat's first call: the system prompt and the tools sent in full, and it runs high. Every later call also carries the conversation so far, so a chat's own figure is on its replies.";
 
 /** Kilobytes to one decimal place under 100 KB, whole above. */
 function formatBytes(bytes: number): string {
@@ -366,16 +370,16 @@ function PromptSummaryCard({
                   prompt and the tools sent in full. Deferred tool definitions
                   go out with every request but stay out of the context until
                   loaded, so they are named below and never added in. */}
-              <div>
+              <div title={CALL_TOKENS_HINT}>
                 <div className="text-2xl font-semibold tabular-nums">{formatBytes(counts.callBytes)}</div>
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">size in context per call</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">size of a first call</div>
                 <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
                   {formatBytes(counts.systemBytes)} + {formatBytes(counts.eagerTools.bytes)}
                 </div>
               </div>
               <div title={CALL_TOKENS_HINT}>
                 <div className="text-2xl font-semibold tabular-nums">~{formatCount(counts.callTokens)}</div>
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens in context per call</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens on a first call</div>
                 <div className="text-[10px] font-mono text-muted-foreground tabular-nums mt-0.5">
                   ~{formatCount(counts.systemTokens)} + ~{formatCount(counts.eagerTools.tokens)}
                 </div>
@@ -543,7 +547,7 @@ function AssembledToolsSection({
             {deferredTools.count > 0 && (
               <span
                 className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground tabular-nums"
-                title="Loaded only when the agent needs one, so not counted in context per call"
+                title="Loaded only when the agent needs one, so not counted in a call's context"
               >
                 {deferredTools.count} deferred · {formatBytes(deferredTools.bytes)} · ~{formatCount(deferredTools.tokens)} tok
               </span>
@@ -588,7 +592,7 @@ function AssembledToolsSection({
                   {deferred.has(tool.name) && (
                     <span
                       className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0"
-                      title="Loaded only when the agent needs one, so not counted in context per call"
+                      title="Loaded only when the agent needs one, so not counted in a call's context"
                     >
                       deferred
                     </span>
@@ -817,8 +821,8 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       <SectionHeader
         headingId="agent-prompt-heading"
         title="Prompt"
-        count={assembly ? `~${formatCount(assembly.counts.callTokens)} tokens per call` : undefined}
-        description="What a new web chat with this agent sends its model: the system prompt, its tools and the files it includes. Rebuild assembles it again without calling the model."
+        count={assembly ? `~${formatCount(assembly.counts.callTokens)} tokens on a first call` : undefined}
+        description="What a new web chat with this agent sends its model on its first call: the system prompt, its tools and the files it includes. Later calls carry the conversation too, so a chat grows past this. Rebuild assembles it again without calling the model."
       />
       {/* Prompt size summary card */}
       <PromptSummaryCard
