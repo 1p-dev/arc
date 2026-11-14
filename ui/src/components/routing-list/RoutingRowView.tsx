@@ -1,0 +1,206 @@
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
+import { GripVertical, Minus, Trash2 } from "lucide-react";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { MODEL_ROW_DIVIDER, MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
+import { ProviderLogo } from "@/components/ProviderLogo";
+import { UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
+import { cn } from "@/lib/utils";
+import { BillingChip } from "./BillingChip";
+import { ROUTING_COPY } from "./copy";
+import { RowMenu } from "./RowMenu";
+import type { RoutingRow, RoutingRowContext } from "./types";
+
+type Handle = {
+  onPointerDown: (e: React.PointerEvent<HTMLElement>) => void;
+  onPointerMove: (e: React.PointerEvent<HTMLElement>) => void;
+  onPointerUp: (e: React.PointerEvent<HTMLElement>) => void;
+  onPointerCancel: (e: React.PointerEvent<HTMLElement>) => void;
+  style: CSSProperties;
+};
+
+/** A touch target is 44px wherever the pointer is coarse; the drawn control stays compact. */
+const ICON_BUTTON =
+  "flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 [@media(pointer:coarse)]:size-11";
+
+export interface RoutingRowViewProps {
+  row: RoutingRow;
+  context: RoutingRowContext;
+  line: boolean;
+  disabled: boolean;
+  compact: boolean;
+  dragging: boolean;
+  dragOffsetY: number;
+  /** A line drawn over the row's top or bottom edge: where a dragged row would land. */
+  dropLine?: "before" | "after";
+  handle: Handle;
+  itemProps: Record<string, unknown>;
+  controls?: ReactNode;
+  footer?: ReactNode;
+  onGripKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+  onEarlier: () => void;
+  onLater: () => void;
+  onAcross: () => void;
+  onAcrossFromMenu: () => void;
+  onOpen?: () => void;
+  onRemove?: () => void;
+  removeLabel: string;
+}
+
+/**
+ * One row of the routing list, copied from Agent Models' chain row: the grip,
+ * the rank, the provider's logo, the name with its account and kind under it,
+ * then what a page adds, the billing chip and the buttons. The row never
+ * decides anything; a page gives it the facts and the list gives it the moves.
+ */
+export function RoutingRowView(props: RoutingRowViewProps) {
+  const { row, context, line, disabled, compact, dragging, dragOffsetY, dropLine, handle } = props;
+  const lower = context.place === "notRoutable";
+  const greyed = Boolean(row.fix) || row.muted;
+  const open = props.onOpen;
+  return (
+    <div
+      role="listitem"
+      data-routing-row={row.id}
+      data-place={context.place}
+      {...props.itemProps}
+      style={dragging ? { transform: `translateY(${dragOffsetY}px)` } : undefined}
+      className={cn(
+        "group relative transition-colors first:rounded-t-2xl last:rounded-b-2xl",
+        MODEL_ROW_DIVIDER,
+        dragging
+          ? "pointer-events-none z-30 rounded-xl bg-card shadow-raised"
+          : cn(MODEL_ROW_HOVER_FILL, greyed && UNAVAILABLE_CONFIG_ROW_CLASSES),
+      )}
+    >
+      {dropLine ? (
+        <span
+          aria-hidden="true"
+          data-drop-line={dropLine}
+          className={cn("pointer-events-none absolute inset-x-3 z-20 h-0.5 rounded-full bg-primary", dropLine === "before" ? "-top-px" : "-bottom-px")}
+        />
+      ) : null}
+      <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3", compact ? "py-2" : "py-2.5")}>
+        {/* The grip is the drag source, so the rest of the row stays scrollable on touch. It takes focus for the keyboard. */}
+        {row.locked ? (
+          <span className="w-6 shrink-0" aria-hidden="true" />
+        ) : (
+          <div
+            {...handle}
+            role="button"
+            tabIndex={disabled ? -1 : 0}
+            aria-disabled={disabled || undefined}
+            aria-label={`Reorder ${row.name}`}
+            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+            title="Drag to reorder"
+            onKeyDown={props.onGripKeyDown}
+            className="-ml-1.5 flex h-9 w-7 shrink-0 cursor-grab items-center justify-center rounded-lg text-muted-foreground/50 outline-none transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-brand-icon/50 active:cursor-grabbing [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-9"
+          >
+            <GripVertical className="size-4" aria-hidden="true" />
+          </div>
+        )}
+
+        {/* Everything between the grip and the controls opens the row, when a page gives it somewhere to go. */}
+        <div
+          role={open ? "button" : undefined}
+          tabIndex={open ? 0 : undefined}
+          aria-label={open ? `${row.name}: details` : undefined}
+          onClick={open}
+          onKeyDown={
+            open
+              ? (e) => {
+                  if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    open();
+                  }
+                }
+              : undefined
+          }
+          className={cn(
+            "flex min-w-[min(100%,11rem)] flex-1 items-center gap-2.5 rounded-lg outline-none",
+            open && "cursor-pointer focus-visible:ring-2 focus-visible:ring-brand-icon/50",
+          )}
+        >
+          <span className={cn("w-4 shrink-0 text-center text-xs font-semibold tabular-nums", context.index === 0 && !lower ? "text-primary" : "text-muted-foreground/50")}>
+            {lower ? "" : context.index + 1}
+          </span>
+          <ProviderLogo providerId={row.provider} name={row.name} className="size-9 rounded-lg border border-border" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-foreground">{row.name}</p>
+            {row.account || row.accountKind ? (
+              <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                {row.account ? <span className="truncate">{row.account}</span> : null}
+                <AccountKindLabel kind={row.accountKind} />
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
+          {props.controls}
+          <BillingChip phrase={row.billing} />
+          {line && !row.locked ? (
+            lower ? (
+              <button
+                type="button"
+                onClick={props.onAcross}
+                disabled={disabled}
+                aria-label={`${ROUTING_COPY.useAutomatically}: ${row.name}`}
+                className="inline-flex h-8 items-center rounded-full bg-muted px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+              >
+                {ROUTING_COPY.useAutomatically}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={props.onAcross}
+                disabled={disabled}
+                aria-label={`${ROUTING_COPY.stopAutomatically}: ${row.name}`}
+                title={ROUTING_COPY.stopAutomatically}
+                className={ICON_BUTTON}
+              >
+                <Minus className="size-4" aria-hidden="true" />
+              </button>
+            )
+          ) : null}
+          {props.onRemove && !lower ? (
+            <button
+              type="button"
+              onClick={props.onRemove}
+              disabled={disabled}
+              aria-label={`${props.removeLabel}: ${row.name}`}
+              title={props.removeLabel}
+              className={cn(ICON_BUTTON, "hover:bg-destructive/10 hover:text-destructive")}
+            >
+              <Trash2 className="size-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
+          {row.locked ? null : (
+            <RowMenu
+              name={row.name}
+              place={context.place}
+              first={context.index === 0}
+              last={context.index === context.count - 1}
+              line={line}
+              disabled={disabled}
+              onEarlier={props.onEarlier}
+              onLater={props.onLater}
+              onAcross={props.onAcrossFromMenu}
+            />
+          )}
+        </div>
+      </div>
+      {row.note || row.fix ? (
+        <div className="space-y-0.5 pb-2.5 pl-[4.5rem] pr-3 text-xs text-muted-foreground">
+          {row.note ? <p>{row.note}</p> : null}
+          {row.fix ? (
+            <p className="flex flex-wrap items-center gap-x-2">
+              <span data-row-fix>{row.fix.reason}</span>
+              {row.fix.action}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {props.footer ? <div className="pb-2.5 pl-[4.5rem] pr-3">{props.footer}</div> : null}
+    </div>
+  );
+}

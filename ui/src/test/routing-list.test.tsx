@@ -1,0 +1,285 @@
+/** @vitest-environment jsdom */
+
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { RoutingList } from "@/components/routing-list/RoutingList";
+import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
+
+// JSDOM has no PointerEvent and no layout. Each row is 40px tall in reading order (the upper place's rows, then the
+// lower place's), so y = 40 * slot + 5 is on a row. A zone is the box of its rows; an empty one sits at 40 * the
+// number of rows before it.
+class TestPointerEvent extends MouseEvent {
+  readonly pointerId: number;
+  readonly pointerType: string;
+  constructor(type: string, props: PointerEventInit = {}) {
+    super(type, props);
+    this.pointerId = props.pointerId ?? 1;
+    this.pointerType = props.pointerType ?? "touch";
+  }
+}
+
+function rect(top: number, bottom: number): DOMRect {
+  return { top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON() {} } as DOMRect;
+}
+
+beforeEach(() => {
+  window.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.hasPointerCapture = vi.fn(() => true);
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const slot = this.getAttribute("data-reorder-item");
+    if (slot !== null) return rect(Number(slot) * 40, Number(slot) * 40 + 40);
+    const zone = this.getAttribute("data-reorder-zone");
+    if (zone === null) return rect(0, 0);
+    const slots = [...this.querySelectorAll("[data-reorder-item]")].map((el) => Number(el.getAttribute("data-reorder-item")));
+    if (slots.length > 0) return rect(Math.min(...slots) * 40, Math.max(...slots) * 40 + 40);
+    // An empty zone: the lower one sits under every row the upper one has.
+    const before = zone === "notRoutable" ? document.querySelectorAll('[data-place="routable"]').length : 0;
+    return rect(before * 40, before * 40 + 112);
+  };
+});
+
+const row = (id: string, place: RoutingRow["place"], extra: Partial<RoutingRow> = {}): RoutingRow => ({ id, name: id, place, ...extra });
+const ids = (rows: readonly RoutingRow[], place: RoutingRow["place"]) => rows.filter((r) => r.place === place).map((r) => r.id);
+
+/** The page: it holds the rows and writes what the list hands back, and records every set it was handed. */
+function Page({
+  start,
+  moves,
+  sets,
+  ...rest
+}: {
+  start: RoutingRow[];
+  moves?: RoutingMove[];
+  sets?: RoutingRow[][];
+} & Partial<React.ComponentProps<typeof RoutingList>>) {
+  const [rows, setRows] = useState(start);
+  return (
+    <RoutingList
+      rows={rows}
+      onChange={(next, move) => {
+        sets?.push(next);
+        moves?.push(move);
+        setRows(next);
+      }}
+      {...rest}
+    />
+  );
+}
+
+const listOf = (name: string) => screen.getByRole("list", { name });
+const names = (list: HTMLElement) => within(list).getAllByRole("listitem").map((el) => el.getAttribute("data-routing-row"));
+
+function drag(label: string, fromSlot: number, toY: number, release = true) {
+  const handle = screen.getByLabelText(label);
+  fireEvent.pointerDown(handle, { pointerId: 1, clientY: fromSlot * 40 + 5, pointerType: "touch" });
+  fireEvent.pointerMove(handle, { pointerId: 1, clientY: toY, pointerType: "touch" });
+  if (release) fireEvent.pointerUp(handle, { pointerId: 1, clientY: toY, pointerType: "touch" });
+}
+
+const three = () => [row("a", "routable"), row("b", "routable"), row("c", "routable"), row("x", "notRoutable")];
+
+describe("one set of rows: an item is never in both lists", () => {
+  it("a row given twice is drawn once", () => {
+    render(<Page start={[row("a", "routable"), row("b", "routable"), row("a", "routable")]} />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("a row given to both places is drawn once, in the one that cannot bill by itself", () => {
+    render(<Page start={[row("a", "routable"), row("b", "routable"), row("b", "notRoutable")]} />);
+    expect(names(listOf("Used automatically"))).toEqual(["a"]);
+    expect(names(listOf("Only when you pick it"))).toEqual(["b"]);
+  });
+
+  it("every move, by every route, hands back a set where no row is in two places", () => {
+    const sets: RoutingRow[][] = [];
+    render(<Page start={three()} sets={sets} />);
+    fireEvent.click(screen.getByRole("button", { name: "Only when I pick it: a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use automatically: x" }));
+    drag("Reorder c", 1, 40 * 5);
+    fireEvent.keyDown(screen.getByLabelText("Reorder b"), { key: "ArrowDown", altKey: true });
+    expect(sets.length).toBeGreaterThanOrEqual(4);
+    for (const set of sets) {
+      expect(new Set(set.map((r) => r.id)).size).toBe(set.length);
+      expect(set).toHaveLength(4);
+    }
+  });
+
+  it("the button across the line moves the row: out of one list, into the other", () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={three()} moves={moves} />);
+    fireEvent.click(screen.getByRole("button", { name: "Only when I pick it: b" }));
+    expect(names(listOf("Used automatically"))).toEqual(["a", "c"]);
+    expect(names(listOf("Only when you pick it"))).toEqual(["b", "x"]);
+    expect(moves[0]).toMatchObject({ kind: "across", id: "b", via: "button", to: { place: "notRoutable", index: 0 } });
+    fireEvent.click(screen.getByRole("button", { name: "Use automatically: b" }));
+    expect(names(listOf("Used automatically"))).toEqual(["a", "c", "b"]);
+    expect(names(listOf("Only when you pick it"))).toEqual(["x"]);
+  });
+});
+
+describe("the place to drop", () => {
+  it("a drop anywhere on the lower list lands there, however far down", () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={[...three(), row("y", "notRoutable")]} moves={moves} />);
+    drag("Reorder a", 0, 40 * 5 + 30);
+    expect(names(listOf("Only when you pick it"))).toEqual(["x", "y", "a"]);
+    expect(moves[0]).toMatchObject({ kind: "across", via: "drag" });
+  });
+
+  it("a drop on the middle of the lower list lands between its rows", () => {
+    render(<Page start={[...three(), row("y", "notRoutable")]} />);
+    drag("Reorder a", 0, 40 * 4 + 25);
+    expect(names(listOf("Only when you pick it"))).toEqual(["x", "a", "y"]);
+  });
+
+  it("an empty lower list is a place to drop, with a clear empty state", () => {
+    render(<Page start={[row("a", "routable"), row("b", "routable")]} />);
+    expect(screen.getByText("Nothing here. Drag a row down to stop using it automatically.")).toBeInTheDocument();
+    drag("Reorder a", 0, 40 * 2 + 50);
+    expect(names(listOf("Only when you pick it"))).toEqual(["a"]);
+    expect(names(listOf("Used automatically"))).toEqual(["b"]);
+  });
+
+  it("the lower list says where it will land while a row is over it, and a line shows the spot", () => {
+    render(<Page start={[row("a", "routable"), row("b", "routable")]} />);
+    drag("Reorder a", 0, 40 * 2 + 50, false);
+    expect(screen.getByText("Drop here to stop using it automatically")).toBeInTheDocument();
+    const dragged = screen.getByLabelText("Reorder a");
+    fireEvent.pointerUp(dragged, { pointerId: 1, clientY: 40 * 2 + 50 });
+    expect(screen.queryByText("Drop here to stop using it automatically")).not.toBeInTheDocument();
+  });
+
+  it("a drag inside the upper list reorders it", () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={three()} moves={moves} />);
+    drag("Reorder a", 0, 40 * 3 - 1);
+    expect(names(listOf("Used automatically"))).toEqual(["b", "c", "a"]);
+    expect(moves[0]).toMatchObject({ kind: "reorder", id: "a", to: { place: "routable", index: 2 } });
+  });
+
+  it("a tap on the grip moves nothing", () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={three()} moves={moves} />);
+    drag("Reorder a", 0, 5);
+    expect(moves).toEqual([]);
+  });
+});
+
+describe("the keyboard", () => {
+  it("Alt with Down moves a row later, and from the last of the upper list across the line, and says so", () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={three()} moves={moves} />);
+    fireEvent.keyDown(screen.getByLabelText("Reorder b"), { key: "ArrowDown", altKey: true });
+    expect(names(listOf("Used automatically"))).toEqual(["a", "c", "b"]);
+    fireEvent.keyDown(screen.getByLabelText("Reorder b"), { key: "ArrowDown", altKey: true });
+    expect(names(listOf("Only when you pick it"))).toEqual(["b", "x"]);
+    expect(screen.getByRole("status")).toHaveTextContent("b: only when you pick it, position 1 of 2");
+    expect(moves.map((m) => m.via)).toEqual(["keyboard", "keyboard"]);
+  });
+
+  it("Alt with Up from the top of the lower list goes back across, to the end of the upper one", () => {
+    render(<Page start={three()} />);
+    fireEvent.keyDown(screen.getByLabelText("Reorder x"), { key: "ArrowUp", altKey: true });
+    expect(names(listOf("Used automatically"))).toEqual(["a", "b", "c", "x"]);
+    expect(screen.getByRole("status")).toHaveTextContent("x: used automatically, position 4 of 4");
+  });
+
+  it("the arrow keys alone do nothing: they scroll the page", () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={three()} moves={moves} />);
+    fireEvent.keyDown(screen.getByLabelText("Reorder b"), { key: "ArrowDown" });
+    expect(moves).toEqual([]);
+  });
+
+  it("the quiet menu on a row moves it earlier or later, or across the line, in words", async () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={three()} moves={moves} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "More for b" }), { key: "Enter" });
+    const later = await screen.findByRole("menuitem", { name: "Move later in the order" });
+    expect(screen.getByRole("menuitem", { name: "Move earlier in the order" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Only when I pick it" })).toBeInTheDocument();
+    fireEvent.click(later);
+    expect(names(listOf("Used automatically"))).toEqual(["a", "c", "b"]);
+    expect(moves[0]).toMatchObject({ via: "menu" });
+  });
+});
+
+describe("no arrows", () => {
+  it("no button, link or menu item is named for an arrow", async () => {
+    render(<Page start={three()} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "More for b" }), { key: "Enter" });
+    await screen.findByRole("menuitem", { name: /earlier/ });
+    const everything = [...screen.queryAllByRole("button"), ...screen.queryAllByRole("menuitem")];
+    for (const el of everything) {
+      const name = el.getAttribute("aria-label") ?? el.textContent ?? "";
+      expect(name, "a control named for an arrow or for up and down").not.toMatch(/arrow|move up|move down/i);
+    }
+  });
+});
+
+describe("empty states, rows and the words", () => {
+  it("says what an empty upper list means, and the section 05 words head both lists", () => {
+    render(<Page start={[row("x", "notRoutable")]} />);
+    expect(screen.getByRole("heading", { name: /Used automatically/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Only when you pick it/ })).toBeInTheDocument();
+    expect(screen.getByText("Tried in this order. The first that can serve answers.")).toBeInTheDocument();
+    expect(screen.getByText(/Nothing is used automatically here/)).toBeInTheDocument();
+  });
+
+  it("with no line there is one list, no lower list and no button across", () => {
+    render(<Page start={[row("a", "routable"), row("b", "notRoutable")]} line={false} label="Default order" />);
+    expect(screen.queryByText("Only when you pick it")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Only when I pick it|Use automatically/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("a row says how it bills, a greyed row says why and keeps its grip, and a page's control sits in the row", () => {
+    render(
+      <Page
+        start={[
+          row("a", "routable", { billing: "in_plan", account: "Claude", accountKind: "subscription" }),
+          row("b", "routable", { billing: "per_use", fix: { reason: "Signed out", action: <a href="/admin/providers">Sign in</a> } }),
+        ]}
+        renderControls={(r) => <span data-testid={`control-${r.id}`}>control</span>}
+        renderFooter={(r) => <span data-testid={`footer-${r.id}`}>footer</span>}
+      />,
+    );
+    const a = screen.getAllByRole("listitem")[0];
+    expect(within(a).getByText("In your plan")).toHaveAttribute("data-billing", "in_plan");
+    expect(within(a).getByText("Subscription")).toBeInTheDocument();
+    const b = screen.getAllByRole("listitem")[1];
+    expect(within(b).getByText("Pay per use")).toHaveAttribute("data-billing", "per_use");
+    expect(within(b).getByText("Signed out")).toBeInTheDocument();
+    expect(within(b).getByRole("link", { name: "Sign in" })).toBeInTheDocument();
+    expect(within(b).getByLabelText("Reorder b")).toBeInTheDocument();
+    expect(screen.getByTestId("control-a")).toBeInTheDocument();
+    expect(screen.getByTestId("footer-b")).toBeInTheDocument();
+  });
+
+  it("a locked row has no grip and no way across", () => {
+    render(<Page start={[row("a", "routable", { locked: true }), row("b", "routable")]} />);
+    expect(screen.queryByLabelText("Reorder a")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Only when I pick it: a" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Reorder b")).toBeInTheDocument();
+  });
+
+  it("holds the space while loading and draws no rows", () => {
+    const { container } = render(<Page start={three()} loading />);
+    expect(container.querySelector("[aria-busy=true]")).not.toBeNull();
+    expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
+  });
+
+  it("a disabled list moves nothing by keyboard", () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={three()} moves={moves} disabled />);
+    act(() => {
+      fireEvent.keyDown(screen.getByLabelText("Reorder a"), { key: "ArrowDown", altKey: true });
+    });
+    expect(moves).toEqual([]);
+    expect(ids(three(), "routable")).toHaveLength(3);
+  });
+});

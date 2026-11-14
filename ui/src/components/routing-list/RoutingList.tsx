@@ -1,0 +1,216 @@
+import { useCallback, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
+import { useReorderDrag, type ReorderDrop } from "@/hooks/useReorderDrag";
+import { moveRoutingRow, normaliseRows, rowsIn } from "@/lib/routableListMove";
+import { cn } from "@/lib/utils";
+import { moveAnnouncement, ROUTING_COPY } from "./copy";
+import { RoutingRowView } from "./RoutingRowView";
+import type { RoutingListProps, RoutingMove, RoutingPlace, RoutingRow } from "./types";
+
+/** No overflow clip: a lifted row crosses from one list to the other, and the rows round their own ends. */
+const LIST_SURFACE = "relative rounded-2xl bg-card shadow-surface";
+
+/**
+ * The one list every routing page draws (section 05, "A kind's page"): the
+ * rows used automatically, in order, then the line, then the rows used only
+ * when picked. It is drawn from ONE set of rows, each with its place, so a row
+ * cannot be in both, and a move moves.
+ *
+ * - The grip drags (Pointer Events; only the grip takes the gesture, so the
+ *   page still scrolls on a phone). The whole of each list is a place to drop.
+ * - A button on each row crosses the line. The keyboard moves a focused grip
+ *   with Alt and the arrow keys, across the line too, and a quiet menu on the
+ *   row does the same for anyone who does not drag. There are no arrow buttons.
+ * - The component is controlled and writes nothing: `onChange` hands back the
+ *   whole set after a move and the page decides (asking first when a row can
+ *   bill, writing, or dropping the move).
+ */
+export function RoutingList(props: RoutingListProps) {
+  const {
+    rows: given,
+    onChange,
+    line = true,
+    disabled = false,
+    loading = false,
+    compact = false,
+    onOpen,
+    onRemove,
+    removeLabel = "Remove",
+  } = props;
+  const rows = useMemo(() => normaliseRows(given), [given]);
+  const upper = useMemo(() => rowsIn(rows, "routable"), [rows]);
+  const lower = useMemo(() => (line ? rowsIn(rows, "notRoutable") : []), [rows, line]);
+  const showSkeleton = useDelayedTrue(loading, LOADER_DELAY_MS);
+  const [announcement, setAnnouncement] = useState("");
+  const headingId = useId();
+
+  // One drag over both places. Slots in reading order: the upper rows, then the lower ones.
+  const slotOf = useCallback((place: RoutingPlace, index: number) => (place === "routable" ? index : upper.length + index), [upper.length]);
+  const bySlot = useMemo(() => [...upper, ...lower], [upper, lower]);
+
+  const commit = useCallback(
+    (row: RoutingRow, to: { place: RoutingPlace; index: number }, via: RoutingMove["via"]) => {
+      const from = { place: row.place, index: rowsIn(rows, row.place).indexOf(row) };
+      const next = moveRoutingRow(rows, row.id, to) as RoutingRow[];
+      if (next === rows) return;
+      const landed = rowsIn(next, to.place).findIndex((r) => r.id === row.id);
+      setAnnouncement(moveAnnouncement(row.name, to.place, landed + 1, rowsIn(next, to.place).length));
+      onChange(next, {
+        kind: from.place === to.place ? "reorder" : "across",
+        id: row.id,
+        from,
+        to: { place: to.place, index: landed },
+        via,
+      });
+    },
+    [rows, onChange],
+  );
+
+  const reorder = useReorderDrag(
+    () => undefined,
+    (fromSlot: number, drop: ReorderDrop) => {
+      const row = bySlot[fromSlot];
+      if (row) commit(row, { place: drop.zone as RoutingPlace, index: drop.index }, "drag");
+    },
+  );
+
+  const across = (row: RoutingRow, via: RoutingMove["via"]) =>
+    commit(row, { place: row.place === "routable" ? "notRoutable" : "routable", index: row.place === "routable" ? 0 : Number.MAX_SAFE_INTEGER }, via);
+
+  // Alt with Up or Down on a focused grip. At the edge of a place the move goes on across the line.
+  const onGripKeyDown = (event: KeyboardEvent<HTMLElement>, row: RoutingRow, index: number, count: number) => {
+    if (disabled || !event.altKey) return;
+    const up = event.key === "ArrowUp";
+    if (!up && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    if (up && index > 0) commit(row, { place: row.place, index: index - 1 }, "keyboard");
+    else if (!up && index < count - 1) commit(row, { place: row.place, index: index + 1 }, "keyboard");
+    else if (line && up && row.place === "notRoutable") commit(row, { place: "routable", index: Number.MAX_SAFE_INTEGER }, "keyboard");
+    else if (line && !up && row.place === "routable") commit(row, { place: "notRoutable", index: 0 }, "keyboard");
+  };
+
+  const section = (place: RoutingPlace, items: RoutingRow[], heading: ReactNode, hint: ReactNode, empty: ReactNode, action?: ReactNode) => {
+    const id = `${headingId}-${place}`;
+    const target = reorder.activeIndex !== null && reorder.drop?.zone === place;
+    // The dragged row is not counted in the drop's index, so the line is found by walking the rest.
+    const rest = items.filter((_, index) => reorder.activeIndex !== slotOf(place, index));
+    let seen = 0;
+    return (
+      <section key={place} aria-labelledby={heading ? id : undefined} data-list={place} className="space-y-2">
+        {heading || hint || action ? (
+          <div className="flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              {heading ? (
+                <h3 id={id} className="flex items-baseline gap-2 text-sm font-semibold text-foreground">
+                  {heading}
+                  <span className="text-xs font-normal tabular-nums text-muted-foreground" data-list-count>
+                    {items.length}
+                  </span>
+                </h3>
+              ) : null}
+              {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+            </div>
+            {action}
+          </div>
+        ) : null}
+        <div
+          {...reorder.zoneProps(place)}
+          className={cn("rounded-2xl transition-shadow", target && "ring-2 ring-primary/40")}
+        >
+          {items.length === 0 ? (
+            <div
+              data-empty-list={place}
+              className={cn(
+                "flex min-h-28 items-center justify-center rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground transition-colors",
+                target ? "border-primary/60 bg-[color-mix(in_srgb,hsl(var(--primary))_7%,hsl(var(--card)))] text-foreground" : "border-border",
+              )}
+            >
+              {target ? (place === "notRoutable" ? ROUTING_COPY.dropHere : ROUTING_COPY.dropHereAutomatic) : empty}
+            </div>
+          ) : (
+            <div role="list" aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : props.label} className={LIST_SURFACE}>
+              {items.map((row, index) => {
+                const slot = slotOf(place, index);
+                const dragging = reorder.activeIndex === slot;
+                let dropLine: "before" | "after" | undefined;
+                if (!dragging) {
+                  if (target && reorder.drop?.index === seen) dropLine = "before";
+                  else if (target && row === rest[rest.length - 1] && reorder.drop?.index === rest.length) dropLine = "after";
+                  seen += 1;
+                }
+                const context = { place, index, count: items.length };
+                return (
+                  <RoutingRowView
+                    key={row.id}
+                    row={row}
+                    context={context}
+                    line={line}
+                    disabled={disabled}
+                    compact={compact}
+                    dragging={dragging}
+                    dragOffsetY={reorder.dragOffsetY}
+                    dropLine={dropLine}
+                    handle={reorder.handleProps(slot)}
+                    itemProps={reorder.itemProps(slot)}
+                    controls={props.renderControls?.(row, context)}
+                    footer={props.renderFooter?.(row, context)}
+                    onGripKeyDown={(e) => onGripKeyDown(e, row, index, items.length)}
+                    onEarlier={() => commit(row, { place, index: index - 1 }, "menu")}
+                    onLater={() => commit(row, { place, index: index + 1 }, "menu")}
+                    onAcross={() => across(row, "button")}
+                    onAcrossFromMenu={() => across(row, "menu")}
+                    onOpen={onOpen ? () => onOpen(row) : undefined}
+                    onRemove={onRemove ? () => onRemove(row) : undefined}
+                    removeLabel={removeLabel}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  };
+
+  if (loading) {
+    // The space is held from the first frame; the skeleton joins after the delay, so a fast load shows nothing.
+    return (
+      <div aria-busy="true" className="min-h-40 space-y-2">
+        {showSkeleton ? (
+          <>
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+          </>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6" aria-label={props.label}>
+      {section(
+        "routable",
+        upper,
+        props.automaticHeading ?? (line ? ROUTING_COPY.automaticHeading : undefined),
+        props.automaticHint ?? (line ? ROUTING_COPY.automaticHint : undefined),
+        props.automaticEmpty ?? ROUTING_COPY.automaticEmpty,
+        props.automaticAction,
+      )}
+      {line
+        ? section(
+            "notRoutable",
+            lower,
+            props.pickedHeading ?? ROUTING_COPY.pickedHeading,
+            props.pickedHint ?? ROUTING_COPY.pickedHint,
+            props.pickedEmpty ?? ROUTING_COPY.pickedEmpty,
+          )
+        : null}
+      {props.footer}
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+    </div>
+  );
+}
