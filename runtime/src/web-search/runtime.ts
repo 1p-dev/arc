@@ -298,7 +298,10 @@ export function resolveWebSearchDefinition(
     return {
       provider: lead,
       definition: withFailover({
-        candidates: chain.map((provider) => ({ provider, ...(provider === lead ? { definition: head as WebSearchProviderToolDefinition } : {}) })),
+        candidates: chain.map((provider) => ({
+          provider,
+          ...(provider === lead ? { definition: head as WebSearchProviderToolDefinition } : {}),
+        })),
         create,
         head,
         providers,

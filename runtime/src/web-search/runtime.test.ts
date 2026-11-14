@@ -231,13 +231,12 @@ describe("web search runs on its provider's connection", () => {
   it("a tool built while nothing could serve looks again when it runs", async () => {
     await writeKindLists("web-search", { routable: [], notRoutable: ["duckduckgo"] });
     activate(bundledLikeProviders(executed));
-    const { createWebSearchTool } = await import("../agents/tools/web-search.js");
-    const tool = createWebSearchTool({ config: {}, sandboxed: true });
-    const none = await tool?.execute?.("call-1", { query: "before" });
-    expect(none?.details).toMatchObject({ error: "no_routable_search_provider" });
+    const { resolveWebSearchDefinition } = await import("./runtime.js");
+    const resolved = resolveWebSearchDefinition({ config: {}, preferRuntimeProviders: true });
+    const none = await resolved?.definition.execute({ query: "before" });
+    expect(none).toMatchObject({ error: "no_routable_search_provider" });
     access.state.set("brave", "ok");
-    const served = await tool?.execute?.("call-2", { query: "after" });
-    expect(served?.details).toMatchObject({ provider: "brave" });
+    expect(await resolved?.definition.execute({ query: "after" })).toEqual({ query: "after", provider: "brave" });
   });
 
   it("DuckDuckGo placed first on purpose answers without an apology", async () => {

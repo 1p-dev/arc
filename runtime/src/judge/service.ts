@@ -1,3 +1,4 @@
+import { modelKey } from "../agents/model-key.js";
 import {
   isProviderSwitchedOff,
   providerAccessStatus,
@@ -5,9 +6,13 @@ import {
   type ProviderAccount,
   resolveProviderAccess,
 } from "../agents/providers/provider-access.js";
-import { modelKey } from "../agents/model-key.js";
 import type { HelperModelContext } from "../agents/routing/helper-model.runtime.js";
-import { describeKindDrop, resolveKindOrder, type KindOrder, type KindStoredLists } from "../agents/routing/kind-resolver.js";
+import {
+  describeKindDrop,
+  resolveKindOrder,
+  type KindOrder,
+  type KindStoredLists,
+} from "../agents/routing/kind-resolver.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "../agents/routing/store.js";
 import {
   validateJudgementRequest,

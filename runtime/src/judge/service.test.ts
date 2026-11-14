@@ -195,10 +195,18 @@ describe("the Decision Models lists", () => {
 
   it("refuses a pin on an ignored model even when another model of its provider is usable", () => {
     const ignored = { ignored: () => new Set([`${LEAD}/judge-a-lead`]) };
-    expect(order({ ...ignored, chain: () => [`${LEAD}/judge-a-lead`, `${LEAD}/judge-a-second`] }, { model: `${LEAD}/judge-a-lead` })).toEqual([]);
-    expect(order({ ...ignored, chain: () => [`${LEAD}/judge-a-lead`, `${LEAD}/judge-a-second`] }, { model: `${LEAD}/judge-a-second` })).toEqual([
-      `${LEAD}/judge-a-second`,
-    ]);
+    expect(
+      order(
+        { ...ignored, chain: () => [`${LEAD}/judge-a-lead`, `${LEAD}/judge-a-second`] },
+        { model: `${LEAD}/judge-a-lead` },
+      ),
+    ).toEqual([]);
+    expect(
+      order(
+        { ...ignored, chain: () => [`${LEAD}/judge-a-lead`, `${LEAD}/judge-a-second`] },
+        { model: `${LEAD}/judge-a-second` },
+      ),
+    ).toEqual([`${LEAD}/judge-a-second`]);
   });
 
   it("still lets a pin name a model of a provider whose lead row is ignored, as it could before", () => {
@@ -211,7 +219,11 @@ describe("the Decision Models lists", () => {
     const tiers = {
       chain: () => chain,
       native: () => [`${LEAD}/judge-a-lead`],
-      adapters: [adapter({ provider: LEAD }), adapter({ provider: OTHER }), adapter({ provider: "player-one-fixture-judge-c" })],
+      adapters: [
+        adapter({ provider: LEAD }),
+        adapter({ provider: OTHER }),
+        adapter({ provider: "player-one-fixture-judge-c" }),
+      ],
     };
     expect(order({ ...tiers, providerOrder: () => ["player-one-fixture-judge-c"] })).toEqual(chain);
   });
