@@ -33,7 +33,11 @@ describe("which candidates of the walk leave it as not routable", () => {
   ];
 
   it("passes over a later candidate whose model is kept out, and says why", () => {
-    const { candidates: kept, passedOver, passedOverCandidates } = passOverNotRoutableFallbacks({
+    const {
+      candidates: kept,
+      passedOver,
+      passedOverCandidates,
+    } = passOverNotRoutableFallbacks({
       candidates,
       store: null,
       notRoutableModels: new Set(["openai/gpt-6-sol"]),
@@ -81,11 +85,11 @@ describe("a walk over models in the Not routable list", () => {
     fallbacks: string[];
     run: (provider: string, model: string) => Promise<string>;
   }) {
-    setRoutingDbPathForTests(":memory:");
-    for (const key of params.notRoutable) {
-      setModelNotRoutable(key, true);
-    }
     return withStateDirEnv("not-routable-walk-", async ({ stateDir }) => {
+      setRoutingDbPathForTests(":memory:");
+      for (const key of params.notRoutable) {
+        setModelNotRoutable(key, true);
+      }
       const agentDir = path.join(stateDir, "agent");
       fs.mkdirSync(agentDir, { recursive: true });
       saveAuthProfileStore(accounts, agentDir);

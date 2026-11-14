@@ -1118,6 +1118,18 @@ export function grantModelPin(modelKey: string, expiresAt: number): void {
     .run(modelKey, expiresAt);
 }
 
+/** Whether a live grant is held for a model, without spending it. */
+export function hasModelPinGrant(modelKey: string, now: number = Date.now()): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  const row = s.db.prepare(`SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
+    | { expires_at: number }
+    | undefined;
+  return row !== undefined && row.expires_at > now;
+}
+
 /** Spend the grant for a model: true once per grant, and false when none is held or it has lapsed. */
 export function redeemModelPinGrant(modelKey: string, now: number = Date.now()): boolean {
   const s = open();

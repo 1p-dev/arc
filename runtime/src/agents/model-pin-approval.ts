@@ -16,9 +16,11 @@
  * tool for a job's model. An operator's own pin never meets it.
  */
 
-import { canonicalModelKey, modelKey } from "./model-key.js";
 import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
-import { readNotRoutableModelKeys, redeemModelPinGrant } from "./routing/store.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { modelKey } from "./model-key.js";
+import { buildModelAliasIndex, resolveModelRefFromString } from "./model-selection.js";
+import { hasModelPinGrant, readNotRoutableModelKeys, redeemModelPinGrant } from "./routing/store.js";
 
 /** How long the operator's yes to one pin stays good. */
 export const MODEL_PIN_GRANT_TTL_MS = 30 * 60 * 1000;
@@ -42,7 +44,10 @@ export function formatNotRoutablePinRefusal(candidate: string): string {
 
 /**
  * Null when an agent may pin this model: it is routable, or the operator has
- * approved one pin of it (the grant is spent here). Fails open on a store that
+ * approved a pin of it. NEVER spends the grant: the pin writer asks this early
+ * and spends the grant (`spendAgentNotRoutablePinGrant`) only when the pin is
+ * actually written, so a later refusal (the context-fit guard, a failed
+ * `cron.add`) does not cost the operator's yes. Fails open on a store that
  * cannot be read, so trouble in the store never refuses every pin.
  */
 export function resolveAgentNotRoutablePinRefusal(params: {
@@ -51,10 +56,7 @@ export function resolveAgentNotRoutablePinRefusal(params: {
 }): AgentNotRoutablePinRefusal | null {
   const candidate = modelKey(params.provider, params.model);
   try {
-    if (!readNotRoutableModelKeys().has(candidate)) {
-      return null;
-    }
-    if (redeemModelPinGrant(candidate)) {
+    if (!readNotRoutableModelKeys().has(candidate) || hasModelPinGrant(candidate)) {
       return null;
     }
   } catch {
@@ -64,19 +66,53 @@ export function resolveAgentNotRoutablePinRefusal(params: {
 }
 
 /**
- * A model a tool was handed as written (`provider/model`, a level on it),
- * answered like a pin: the refusal for a not-routable one, else null. A bare
- * id or an alias names no row here and is left to the tool's own resolution.
+ * Spend the operator's yes for a pin that is now written. A model that is not
+ * kept out has none to spend. False when the grant was spent between the check
+ * and now (another agent's pin got there first): the caller then refuses.
  */
-export function resolveAgentNotRoutableRefRefusal(rawModel: unknown): AgentNotRoutablePinRefusal | null {
-  if (typeof rawModel !== "string") {
+export function spendAgentNotRoutablePinGrant(params: { provider: string; model: string }): boolean {
+  const candidate = modelKey(params.provider, params.model);
+  try {
+    return !readNotRoutableModelKeys().has(candidate) || redeemModelPinGrant(candidate);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * A model a tool was handed as written (`provider/model`, an alias or a bare
+ * id, a level on it), read the way the router reads a chain entry, then asked
+ * like a pin. Null when it names no row, or the row is not kept out or is
+ * approved. Does not spend the grant: `spendAgentNotRoutableRefGrant` does,
+ * once the tool has done its work.
+ */
+export function resolveAgentNotRoutableRefRefusal(
+  rawModel: unknown,
+  cfg?: PlayerOneConfig,
+): AgentNotRoutablePinRefusal | null {
+  const resolved = resolveRefFromTool(rawModel, cfg);
+  return resolved ? resolveAgentNotRoutablePinRefusal(resolved) : null;
+}
+
+export function spendAgentNotRoutableRefGrant(rawModel: unknown, cfg?: PlayerOneConfig): void {
+  const resolved = resolveRefFromTool(rawModel, cfg);
+  if (resolved) {
+    spendAgentNotRoutablePinGrant(resolved);
+  }
+}
+
+function resolveRefFromTool(rawModel: unknown, cfg?: PlayerOneConfig): { provider: string; model: string } | null {
+  if (typeof rawModel !== "string" || !rawModel.trim()) {
     return null;
   }
   const ref = splitTrailingThinkingLevel(rawModel.trim()).ref;
-  if (!ref.includes("/")) {
+  try {
+    const resolved = resolveModelRefFromString({
+      raw: ref,
+      ...(cfg ? { cfg, aliasIndex: buildModelAliasIndex({ cfg }) } : {}),
+    });
+    return resolved ? { provider: resolved.ref.provider, model: resolved.ref.model } : null;
+  } catch {
     return null;
   }
-  const key = canonicalModelKey(ref);
-  const slash = key.indexOf("/");
-  return slash > 0 ? resolveAgentNotRoutablePinRefusal({ provider: key.slice(0, slash), model: key.slice(slash + 1) }) : null;
 }

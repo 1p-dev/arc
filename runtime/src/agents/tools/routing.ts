@@ -26,9 +26,11 @@
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isModelNeed, type RankedModelNeed } from "../../catalog/curated-models.js";
+import { loadConfig } from "../../config/config.js";
 import { AUTO_NOTE_MAX_CHARS } from "../../config/types.model-routing.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { isSubscriptionServed } from "../model-billing.js";
+import { resolveAgentNotRoutableRefRefusal, spendAgentNotRoutableRefGrant } from "../model-pin-approval.js";
 import { parseModelRef } from "../model-selection.js";
 import { listRefModels } from "../routing/list-ref.js";
 import type { DefaultRule } from "../routing/needs.js";
@@ -444,6 +446,28 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
       const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
       const action = typeof params.action === "string" ? params.action : "get";
       try {
+        // An agent's route is a pin by another door: the first model of a rule,
+        // of an agent's route and every model of this chat's own route are
+        // choices on purpose, so a model the operator keeps out of automatic use
+        // needs the operator's yes first (models action ask_pin), as it does for
+        // a switch, a spawn or a job. The fallbacks of a rule and the default
+        // chain are refused by routing.set itself.
+        const pinned =
+          action === "set_chat"
+            ? (parseModels(params) ?? [])
+            : action === "set_agent" || action === "set_rule"
+              ? (parseModels(params) ?? []).slice(0, 1)
+              : [];
+        const cfgForRefs = pinned.length > 0 ? loadConfig() : undefined;
+        for (const entry of pinned) {
+          const refusal = resolveAgentNotRoutableRefRefusal(entry, cfgForRefs);
+          if (refusal) {
+            return err("model_not_routable", refusal.message);
+          }
+        }
+        for (const entry of pinned) {
+          spendAgentNotRoutableRefGrant(entry, cfgForRefs);
+        }
         switch (action) {
           case "get": {
             const { table, unavailable, diagnostics, roles, defaultRules } = await getRoutingState();

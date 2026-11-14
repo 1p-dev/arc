@@ -11,7 +11,10 @@ const codes = (diagnostics: ReturnType<typeof diagnoseRoutingTable>) =>
 
 describe("a routing table that lists a model kept out of automatic use", () => {
   it("refuses it anywhere in the default chain", () => {
-    for (const models of [["openai/gpt-6", "anthropic/opus"], ["anthropic/opus", "openai/gpt-6"]]) {
+    for (const models of [
+      ["openai/gpt-6", "anthropic/opus"],
+      ["anthropic/opus", "openai/gpt-6"],
+    ]) {
       const found = codes(diagnoseRoutingTable({ default: { models } }, kept));
       expect(found).toHaveLength(1);
       expect(found[0]).toMatchObject({ severity: "error", message: expect.stringContaining("openai/gpt-6") });
@@ -54,10 +57,7 @@ describe("a routing table that lists a model kept out of automatic use", () => {
     );
     expect(newRoutingDiagnosticErrors(unrelated, before)).toEqual([]);
     // Adding a second one is.
-    const worse = diagnoseRoutingTable(
-      { default: { models: ["anthropic/opus", "openai/gpt-6", "xai/grok-5"] } },
-      both,
-    );
+    const worse = diagnoseRoutingTable({ default: { models: ["anthropic/opus", "openai/gpt-6", "xai/grok-5"] } }, both);
     expect(newRoutingDiagnosticErrors(worse, before)).toHaveLength(1);
     // Taking it out is.
     const repaired = diagnoseRoutingTable({ default: { models: ["anthropic/opus"] } }, both);

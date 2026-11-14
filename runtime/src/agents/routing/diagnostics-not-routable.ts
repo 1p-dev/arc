@@ -12,25 +12,21 @@
  * locked out of repairing the chains that still name it.
  */
 
-import { canonicalModelKey } from "../model-key.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { ModelRoutingConfig, RoutingDiagnostic, RoutingListRef } from "../../config/types.model-routing.js";
+import { canonicalModelKey } from "../model-key.js";
 
 /** The entries of a chain the router would treat as automatic picks, as keys; `firstOnPurpose` spares the first. */
-function automaticEntries(
-  table: ModelRoutingConfig,
-  use: RoutingListRef,
-  firstOnPurpose: boolean,
-): string[] {
+function automaticEntries(table: ModelRoutingConfig, use: RoutingListRef, firstOnPurpose: boolean): string[] {
   let entries: string[] = [];
   let autoPick = false;
-  if ("models" in use) {
+  if ("auto" in use) {
+    entries = use.models ?? [];
+    autoPick = true;
+  } else if ("models" in use) {
     entries = use.models;
   } else if ("list" in use) {
     entries = table.lists?.[use.list]?.models ?? [];
-  } else if ("auto" in use) {
-    entries = use.models ?? [];
-    autoPick = true;
   }
   const automatic = firstOnPurpose && !autoPick ? entries.slice(1) : entries;
   return automatic.map((entry) => canonicalModelKey(splitTrailingThinkingLevel(entry).ref));

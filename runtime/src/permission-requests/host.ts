@@ -18,6 +18,9 @@
  */
 
 import { agentNameFrom } from "../agents/agent-name.js";
+import { modelKey } from "../agents/model-key.js";
+import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
+import { grantModelPin, readNotRoutableModelKeys } from "../agents/routing/store.js";
 import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
 import { getAgentOwner } from "../agents/sandbox/ownership.js";
 import { isActiveSandboxMode } from "../agents/sandbox/sandboxed-agents.js";
@@ -25,9 +28,6 @@ import { applyWorkspaceShares } from "../agents/sandbox/workspace-shares.js";
 import { applyModelDefaultChange, resolveModelDefaultChange } from "../agents/tools/model-defaults.js";
 import { readToolGroup } from "../agents/tools/policy/agent-groups.js";
 import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agents/tools/rpc.js";
-import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
-import { modelKey } from "../agents/model-key.js";
-import { grantModelPin, readNotRoutableModelKeys } from "../agents/routing/store.js";
 import type { PermissionRequestChange } from "../canon/permission-requests.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
 import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";

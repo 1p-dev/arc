@@ -12,6 +12,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveCanonicalCliHarness } from "./claude-cli-provision.js";
 import { modelKey, type ThinkLevel } from "./model-selection.js";
 import { resolveRoute } from "./routing/router.js";
+import { readNotRoutableModelKeys } from "./routing/store.js";
 
 const log = createSubsystemLogger("agents/harness-model");
 
@@ -113,7 +114,11 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneCon
       });
       return undefined;
     }
-    const recommended = curatedModelsForRole("coding").find((ref) => ref.startsWith(`${provider}/`));
+    // A silent default is an automatic choice: never a model the operator keeps out of automatic use.
+    const keptOut = readNotRoutableModelKeys();
+    const recommended = curatedModelsForRole("coding").find(
+      (ref) => ref.startsWith(`${provider}/`) && !keptOut.has(ref),
+    );
     if (recommended) {
       log.info("harness model: catalogue-recommended default", { harness, model: recommended });
       return { model: recommended, source: "catalogue" };

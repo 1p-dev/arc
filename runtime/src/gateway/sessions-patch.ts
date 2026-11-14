@@ -3,7 +3,11 @@ import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { autoModelUnavailable } from "../agents/auto-model/available.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
-import { resolveAgentNotRoutablePinRefusal } from "../agents/model-pin-approval.js";
+import {
+  formatNotRoutablePinRefusal,
+  resolveAgentNotRoutablePinRefusal,
+  spendAgentNotRoutablePinGrant,
+} from "../agents/model-pin-approval.js";
 import {
   type ModelPinRefusal,
   resolveAllowedModelRef,
@@ -717,6 +721,17 @@ export async function applySessionsPatchToStore(params: {
         if (!fit.ok) {
           modelRefused = fit.refusal;
         }
+      }
+      // The operator's yes is spent only now that the pin is going to be written,
+      // so a refusal above (the fit guard) costs the agent nothing. A grant spent
+      // by another pin in between refuses this one.
+      if (
+        !modelRefused &&
+        patch.initiatedBy === "agent" &&
+        !spendAgentNotRoutablePinGrant({ provider: resolved.ref.provider, model: resolved.ref.model })
+      ) {
+        const candidate = `${resolved.ref.provider}/${resolved.ref.model}`;
+        modelRefused = { kind: "MODEL_NOT_ROUTABLE", candidate, message: formatNotRoutablePinRefusal(candidate) };
       }
       if (!modelRefused) {
         const selectionBefore = `${next.providerOverride ?? ""}/${next.modelOverride ?? ""}`;

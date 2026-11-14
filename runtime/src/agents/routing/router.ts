@@ -1,7 +1,7 @@
 import type { NotRoutableReason } from "../../canon/account-routability.js";
-import { resolveRowRoutability } from "../../canon/model-routability.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { resolveRowRoutability } from "../../canon/model-routability.js";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
@@ -231,6 +231,13 @@ type CompiledChain = {
   /** Configured entries this chain lost at compile time. */
   dropped: RouteDroppedModel[];
   /**
+   * The key of the first entry the operator WROTE, when it parsed, whether or not
+   * it survived compile. Only that entry is a choice on purpose: when the written
+   * first entry was dropped, the row now leading the chain was a fallback and
+   * stays one (`restrictToConnectedProviders`, `collectRoutedModelKeys`).
+   */
+  firstEntryKey?: string;
+  /**
    * The level each configured entry carried, keyed by normalised model key,
    * recorded for every parseable entry (dropped ones included, so a quarantined
    * model restored as a last resort keeps its level). Absent on chains the
@@ -326,6 +333,13 @@ type PrimedCatalog = {
    * providers scan their own models[] the same way.
    */
   firstModelByProvider: Map<string, string>;
+  /**
+   * Every model of a provider, flagship tier first (the order `firstModelByProvider`
+   * takes its one from), so the implicit default can lead with the next row when
+   * the operator keeps the first out of automatic use. Optional: a fixture may
+   * hand in only `firstModelByProvider`.
+   */
+  rankedModelsByProvider?: Map<string, string[]>;
   signature: string;
 };
 
@@ -367,6 +381,7 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
     // Flagship pick per provider, best tier wins: recommended (0) beats
     // generalist (1) beats specialist (2); ties keep the earlier entry.
     const pickTier = new Map<string, number>();
+    const rankedEntries = new Map<string, Array<{ id: string; tier: number }>>();
     const tierOf = (entry: { recommended?: boolean; capabilities?: Record<string, ModelCapabilityGrade> }) =>
       entry.recommended === true ? 0 : isNonAgentic(entry.capabilities) ? 2 : 1;
     for (const entry of catalog) {
@@ -383,6 +398,12 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
         contextWindows.set(key, Math.floor(contextWindow));
       }
       const tier = tierOf(entry);
+      const rankedForProvider = rankedEntries.get(entry.provider);
+      if (rankedForProvider) {
+        rankedForProvider.push({ id: entry.id, tier });
+      } else {
+        rankedEntries.set(entry.provider, [{ id: entry.id, tier }]);
+      }
       if (tier < (pickTier.get(entry.provider) ?? Number.POSITIVE_INFINITY)) {
         firstModelByProvider.set(entry.provider, entry.id);
         pickTier.set(entry.provider, tier);
@@ -396,6 +417,13 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       contextWindows,
       inputs,
       firstModelByProvider,
+      rankedModelsByProvider: new Map(
+        [...rankedEntries].map(([provider, entries]) => [
+          provider,
+          // Array.sort is stable: ties keep the catalogue's order.
+          entries.toSorted((a, b) => a.tier - b.tier).map((entry) => entry.id),
+        ]),
+      ),
       signature,
     };
     if (changed) {
@@ -525,6 +553,7 @@ function compileChain(params: {
   const dropped: RouteDroppedModel[] = [];
   const thinking = new Map<string, ThinkLevel>();
   const seen = new Set<string>();
+  let firstEntryKey: string | undefined;
   for (const [index, value] of params.models.entries()) {
     // The entry's own thinking level comes off first (canon/chain-entry.ts),
     // so aliasing, dedupe and every drop reason below see the plain ref. A
@@ -553,6 +582,9 @@ function compileChain(params: {
       continue;
     }
     const key = modelKey(resolved.ref.provider, resolved.ref.model);
+    if (index === 0) {
+      firstEntryKey = key;
+    }
     if (seen.has(key)) {
       continue;
     }
@@ -624,7 +656,13 @@ function compileChain(params: {
     refs.push(resolved.ref);
     raw.push(key);
   }
-  return { refs, raw, dropped, ...(thinking.size > 0 ? { thinking } : {}) };
+  return {
+    refs,
+    raw,
+    dropped,
+    ...(firstEntryKey ? { firstEntryKey } : {}),
+    ...(thinking.size > 0 ? { thinking } : {}),
+  };
 }
 
 /**
@@ -1045,7 +1083,8 @@ function restrictToConnectedProviders(params: {
         accountReason: params.keptOut?.get(ref.provider),
         notRoutableModels,
       });
-      if (verdict.routable || (verdict.level === "model" && index === 0 && params.firstRowOnPurpose)) {
+      const writtenFirst = index === 0 && key === params.chain.firstEntryKey;
+      if (verdict.routable || (verdict.level === "model" && writtenFirst && params.firstRowOnPurpose)) {
         refs.push(ref);
         raw.push(key);
         continue;
@@ -1077,7 +1116,13 @@ function restrictToConnectedProviders(params: {
   }
   return refs.length === params.chain.refs.length
     ? params.chain
-    : { refs, raw, dropped, ...(params.chain.thinking ? { thinking: params.chain.thinking } : {}) };
+    : {
+        refs,
+        raw,
+        dropped,
+        ...(params.chain.firstEntryKey ? { firstEntryKey: params.chain.firstEntryKey } : {}),
+        ...(params.chain.thinking ? { thinking: params.chain.thinking } : {}),
+      };
 }
 
 /**
@@ -1196,6 +1241,10 @@ function flagshipForProvider(
       return flagship.trim();
     }
   }
+  const ranked = primedCatalog?.rankedModelsByProvider?.get(providerId);
+  if (exclude.size > 0 && ranked) {
+    return ranked.find((id) => !exclude.has(modelKey(providerId, id)));
+  }
   const catalogueFirst = primedCatalog?.firstModelByProvider.get(providerId);
   return catalogueFirst && exclude.has(modelKey(providerId, catalogueFirst)) ? undefined : catalogueFirst;
 }
@@ -1207,12 +1256,13 @@ function flagshipForProvider(
  */
 export function resolveProviderFlagships(cfg: PlayerOneConfig): Record<string, string> {
   const out: Record<string, string> = {};
+  const keptOut = compileRoutes(cfg).notRoutableModels;
   const ids = new Set<string>([
     ...Object.keys(cfg.models?.providers ?? {}),
     ...(primedCatalog?.firstModelByProvider.keys() ?? []),
   ]);
   for (const id of ids) {
-    const flagship = flagshipForProvider(cfg, id);
+    const flagship = flagshipForProvider(cfg, id, keptOut);
     if (flagship) {
       out[id] = flagship;
     }
@@ -1269,7 +1319,8 @@ export function collectRoutedModelKeys(cfg: PlayerOneConfig): Set<string> {
   const keptOutOfAutomatic = compiled.notRoutableModels;
   for (const rule of compiled.rules) {
     for (const [index, key] of reachable(rule.chain).entries()) {
-      if (!keptOutOfAutomatic.has(key) || (index === 0 && !rule.catalogueDerived && !rule.chain.auto)) {
+      const writtenFirst = index === 0 && key === rule.chain.firstEntryKey;
+      if (!keptOutOfAutomatic.has(key) || (writtenFirst && !rule.catalogueDerived && !rule.chain.auto)) {
         keys.add(key);
       }
     }

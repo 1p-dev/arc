@@ -68,7 +68,11 @@ export function autoModelChoices(params: AutoCandidateParams): AutoModelChoice[]
   for (const provider of providers) {
     for (const row of rowsOf(provider)) {
       const key = modelKey(row.provider, row.id);
-      if (params.ignored.has(key) || params.notRoutable?.has(key) || (params.only && params.only.size > 0 && !params.only.has(key))) {
+      if (
+        params.ignored.has(key) ||
+        params.notRoutable?.has(key) ||
+        (params.only && params.only.size > 0 && !params.only.has(key))
+      ) {
         continue;
       }
       const choiceKey = row.family ?? key;

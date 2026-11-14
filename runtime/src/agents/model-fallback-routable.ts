@@ -22,8 +22,8 @@ import { curatedBareModelCandidates } from "../catalog/curated-models.js";
 import { providerRoutability, resolveProviderAccountRoutability } from "./auth-profiles/routability.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
-import { modelKey } from "./model-key.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
+import { modelKey } from "./model-key.js";
 import { normalizeProviderId } from "./provider-id.js";
 
 export function passOverNotRoutableFallbacks(params: {

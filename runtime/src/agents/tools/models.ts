@@ -632,7 +632,8 @@ export function createModelsTool(registrationCtx?: {
         },
         reason: {
           type: "string",
-          description: "set, for any agent but main, and ask_pin: why, in one sentence the operator reads on the approval card.",
+          description:
+            "set, for any agent but main, and ask_pin: why, in one sentence the operator reads on the approval card.",
         },
         confirm: {
           type: "boolean",
@@ -1181,8 +1182,14 @@ async function executeSet(
     ...accountField(change.accountKind),
   };
   const caller = callerOf(sessionKey);
+  // The cheap and fast picks are what background jobs take by themselves. A model
+  // the operator keeps out of automatic use is theirs to allow there, even for
+  // the main agent (the routing store stays out of the tool's static imports).
+  const keptOutPick =
+    (change.setting === "cheap" || change.setting === "fast") &&
+    (await import("../routing/store.js")).readNotRoutableModelKeys().has(ref);
 
-  if (caller.isMain) {
+  if (caller.isMain && !keptOutPick) {
     if (warning && params.confirm !== true) {
       return ok({
         applied: false,
@@ -1204,7 +1211,9 @@ async function executeSet(
   if (!reason) {
     return err(
       "reason_required",
-      "Only the main agent sets an instance default itself. To ask the operator, pass reason: one sentence they read on the card. Nothing was asked.",
+      keptOutPick
+        ? `${ref} is kept out of automatic use by the operator, so making it a background pick needs their yes. Pass reason: one sentence they read on the card. Nothing was asked.`
+        : "Only the main agent sets an instance default itself. To ask the operator, pass reason: one sentence they read on the card. Nothing was asked.",
     );
   }
   const asked = await askForAccess({

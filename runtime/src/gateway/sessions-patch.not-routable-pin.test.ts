@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { closeRoutingStore, grantModelPin, setModelNotRoutable, setRoutingDbPathForTests } from "../agents/routing/store.js";
+import {
+  closeRoutingStore,
+  grantModelPin,
+  setModelNotRoutable,
+  setRoutingDbPathForTests,
+} from "../agents/routing/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { applySessionsPatchToStore } from "./sessions-patch.js";

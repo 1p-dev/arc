@@ -4,9 +4,16 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { RoutingListRef } from "../../config/types.model-routing.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
-import { collectRoutedModelKeys, flushRouterCaches, resolveRoute } from "./router.js";
-import { setModelIgnored, setModelNotRoutable, setRoutingDbPathForTests, setSessionRoute, writeRoutingTable } from "./store.js";
+import { _routerInternals, collectRoutedModelKeys, flushRouterCaches, resolveRoute } from "./router.js";
+import {
+  setModelIgnored,
+  setModelNotRoutable,
+  setRoutingDbPathForTests,
+  setSessionRoute,
+  writeRoutingTable,
+} from "./store.js";
 
 // Routable model lists, phase 3: a model in the Not routable list is never
 // chosen by the default, a role, Auto or a fallback, and still serves when it is
@@ -100,14 +107,14 @@ describe("what the default picks by itself", () => {
     expect(route.dropped).toEqual(
       expect.arrayContaining([
         { ref: A, reason: "operator_ignored", wasPrimary: true },
-        { ref: B, reason: "model_not_routable" },
+        expect.objectContaining({ ref: B, reason: "model_not_routable" }),
       ]),
     );
   });
 });
 
 describe("a rule the operator wrote", () => {
-  const rule = (use: object) => ({
+  const rule = (use: RoutingListRef) => ({
     rules: [{ id: "agent-nova", when: [{ provider: "agent", value: "nova" }], use }],
     default: { models: [B] },
   });
@@ -153,6 +160,48 @@ describe("a rule the operator wrote", () => {
     const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
     expect(route.source).toBe("capability");
     expect(chainOf(route)).toEqual(coders.slice(1));
+  });
+});
+
+describe("only the first entry the operator wrote is a choice on purpose", () => {
+  it("does not keep a fallback that became the leading row because the written first entry was dropped", () => {
+    freshStore();
+    setModelIgnored(A, true);
+    setModelNotRoutable(B, true);
+    writeRoutingTable({
+      rules: [{ id: "agent-nova", when: [{ provider: "agent", value: "nova" }], use: { models: [A, B, C] } }],
+      default: { models: [C] },
+    });
+    const route = resolveRoute({ cfg: {}, context: { agentId: "nova" } });
+    expect(chainOf(route)).toEqual([C]);
+    expect(route.dropped).toEqual(
+      expect.arrayContaining([
+        { ref: A, reason: "operator_ignored", wasPrimary: true },
+        expect.objectContaining({ ref: B, reason: "model_not_routable" }),
+      ]),
+    );
+  });
+});
+
+describe("a provider known only to the catalogue", () => {
+  it("leads with its next ranked model when the flagship is kept out, not with nothing", () => {
+    freshStore();
+    connect("anthropic");
+    _routerInternals.primedCatalogForTests = {
+      known: new Set([A, B]),
+      capabilities: new Map(),
+      contextWindows: new Map(),
+      firstModelByProvider: new Map([["anthropic", "model-a"]]),
+      rankedModelsByProvider: new Map([["anthropic", ["model-a", "model-b"]]]),
+      signature: "ranked-fixture",
+    };
+    try {
+      expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual([A]);
+      setModelNotRoutable(A, true);
+      expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual([B]);
+    } finally {
+      _routerInternals.primedCatalogForTests = null;
+    }
   });
 });
 

@@ -40,11 +40,14 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 useFixtureCatalogue();
 
 const { createModelsTool } = await import("./models.js");
-const { grantModelPin, redeemModelPinGrant, setRoutingDbPathForTests, closeRoutingStore } = await import(
-  "../routing/store.js"
-);
-const { configurePermissionRequests, listPermissionRequests, resetPermissionRequestsForTests, resolvePermissionRequest } =
-  await import("../../permission-requests/registry.js");
+const { grantModelPin, redeemModelPinGrant, setRoutingDbPathForTests, closeRoutingStore } =
+  await import("../routing/store.js");
+const {
+  configurePermissionRequests,
+  listPermissionRequests,
+  resetPermissionRequestsForTests,
+  resolvePermissionRequest,
+} = await import("../../permission-requests/registry.js");
 
 const HELPER = "agent:helper:main";
 const FLAGSHIP = "player-one-fixture-pin/pin-flagship";

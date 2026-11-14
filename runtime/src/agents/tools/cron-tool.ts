@@ -10,8 +10,8 @@ import { isSystemEntryKeptInMemory, isTypedSystemEntry, systemEntryLabel } from 
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import { isRecord, truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
+import { resolveAgentNotRoutableRefRefusal, spendAgentNotRoutableRefGrant } from "../model-pin-approval.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
-import { resolveAgentNotRoutableRefRefusal } from "../model-pin-approval.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
 import { type AnyAgentTool, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions, type GatewayCallOptions } from "./gateway.js";
@@ -602,11 +602,16 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           // the operator's yes (agents/model-pin-approval.ts).
           const jobModelRefusal = resolveAgentNotRoutableRefRefusal(
             isRecord(job) && isRecord(job.payload) ? job.payload.model : undefined,
+            loadConfig(),
           );
           if (jobModelRefusal) {
             throw new Error(jobModelRefusal.message);
           }
           const created = await callGateway("cron.add", gatewayOpts, job);
+          spendAgentNotRoutableRefGrant(
+            isRecord(job) && isRecord(job.payload) ? job.payload.model : undefined,
+            loadConfig(),
+          );
           const createdId = readNonEmptyString(created?.id);
           if (createdId) {
             try {
@@ -670,16 +675,20 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           const patch = normalizeCronJobPatch(params.patch) ?? params.patch;
           const patchModelRefusal = resolveAgentNotRoutableRefRefusal(
             isRecord(patch) && isRecord(patch.payload) ? patch.payload.model : undefined,
+            loadConfig(),
           );
           if (patchModelRefusal) {
             throw new Error(patchModelRefusal.message);
           }
-          return jsonResult(
-            await callGateway("cron.update", gatewayOpts, {
-              id,
-              patch,
-            }),
+          const updated = await callGateway("cron.update", gatewayOpts, {
+            id,
+            patch,
+          });
+          spendAgentNotRoutableRefGrant(
+            isRecord(patch) && isRecord(patch.payload) ? patch.payload.model : undefined,
+            loadConfig(),
           );
+          return jsonResult(updated);
         }
         case "remove": {
           const id = readStringParam(params, "jobId") ?? readStringParam(params, "id");
