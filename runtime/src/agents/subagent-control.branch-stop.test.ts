@@ -666,7 +666,6 @@ describe("a manager's stop keeps its branch stopped", () => {
       [WORKER, ["timer-worker"]],
       [OUTSIDER, ["timer-outsider"]],
       [MAIN, ["timer-main"]],
-      [HARNESS, ["timer-harness"]],
     ]);
     const cancelled: string[] = [];
     const notices: Array<{ sessionKey: string; text: string; idempotencyKey: string }> = [];
@@ -764,7 +763,8 @@ describe("a manager's stop keeps its branch stopped", () => {
       release();
     }
 
-    expect(new Set(cancelled)).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN]));
+    // The harness is asked too, as every session in the branch is; it had nothing pending, so it is left.
+    expect(new Set(cancelled)).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN, HARNESS]));
     expect(wakesOf.has(MANAGER)).toBe(false);
     expect(wakesOf.has(WORKER)).toBe(false);
     expect(new Set(notices.map((notice) => notice.sessionKey))).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN]));
@@ -953,7 +953,7 @@ describe("a manager's stop keeps its branch stopped", () => {
       release();
     }
 
-    expect(new Set(cancelled)).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN, idle]));
+    expect(new Set(cancelled)).toEqual(new Set([MANAGER, WORKER, HELPER, HELPER_RUN, HARNESS, idle]));
     expect(notices.map((notice) => notice.sessionKey)).not.toContain(idle);
     expect(rowOf(idle)?.haltedAt).toBeUndefined();
     // Each session once, though the stopped runs' subtrees overlap.

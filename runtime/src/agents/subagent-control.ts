@@ -17,11 +17,7 @@ import {
   stopGatewaySessionRuns,
 } from "../gateway/session-run-stop.js";
 import { logVerbose } from "../globals.js";
-import {
-  isSubagentSessionKey,
-  parseAgentSessionKey,
-  type ParsedAgentSessionKey,
-} from "../routing/session-key.js";
+import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey } from "../routing/session-key.js";
 import { endSeatKeysOfSession } from "../seat-keys/end.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { originStamp } from "../sessions/message-origin.js";

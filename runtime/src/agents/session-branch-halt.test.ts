@@ -503,17 +503,17 @@ describe("a manager's stop halts its branch", () => {
     }
   });
 
-  it("leaves a stopped harness itself when told to, and halts what is below it", async () => {
+  it("leaves the stopped session itself when told to, as a kill of everything below does, and halts what is below it", async () => {
     const { deps, quieted } = harness();
     await haltSessionBranch({
-      sessionKey: HARNESS,
+      sessionKey: LEAD,
       includeSelf: false,
       stopperKey: MAIN,
       stoppedAtMs: STOPPED_AT,
-      stopped: new Set([LEAD]),
+      stopped: new Set([WORKER]),
       deps,
     });
-    expect(quieted.map((entry) => entry.sessionKey)).not.toContain(HARNESS);
+    expect(quieted.map((entry) => entry.sessionKey)).not.toContain(LEAD);
     expect(quieted.map((entry) => entry.sessionKey)).toContain(WORKER);
   });
 

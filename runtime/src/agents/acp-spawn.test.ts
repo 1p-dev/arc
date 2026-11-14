@@ -1315,8 +1315,9 @@ describe("spawnAcpDirect", () => {
     const agentCallsAtPlacing: number[] = [];
     const afterCreate = vi.fn(async () => {
       agentCallsAtPlacing.push(
-        hoisted.callGatewayMock.mock.calls.filter((call: unknown[]) => (call[0] as { method?: string }).method === "agent")
-          .length,
+        hoisted.callGatewayMock.mock.calls.filter(
+          (call: unknown[]) => (call[0] as { method?: string }).method === "agent",
+        ).length,
       );
     });
 

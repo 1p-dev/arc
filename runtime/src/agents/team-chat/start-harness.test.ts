@@ -156,11 +156,7 @@ describe("teammate start with harness", () => {
     gate.routable = false;
     gate.outcome = "refused";
     const refused = setup();
-    const answer = await startHarnessTeammate(
-      { ...START, model: "anthropic/claude-opus-4-6" },
-      TURN,
-      refused.deps,
-    );
+    const answer = await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, refused.deps);
     expect(answer.status).toBe("error");
     expect(answer.error).toContain("is used only when picked");
     expect(refused.deps.spawn).not.toHaveBeenCalled();
@@ -186,7 +182,9 @@ describe("the model named for a harness, through the one gate", () => {
     gate.routable = false;
     gate.outcome = "ask";
     gate.grant = true;
-    const { deps } = setup({ spawn: vi.fn(async () => ({ status: "error" as const, error: "acpx is not installed" })) });
+    const { deps } = setup({
+      spawn: vi.fn(async () => ({ status: "error" as const, error: "acpx is not installed" })),
+    });
     await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, deps);
     expect(gate.regranted).toEqual(["anthropic/claude-opus-4-6"]);
   });
