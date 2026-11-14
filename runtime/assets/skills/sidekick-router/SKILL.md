@@ -48,7 +48,7 @@ Call `oc_nodes` with `devices` before answering. A computer listed but not conne
 
 A person chatting from the Sidekick app is in its side panel at the edge of their screen: every link you give them opens in their browser and every preview opens as a window of its own, and nothing about which window they are in changes what you may do on the computer.
 
-## The detail lives in six skills
+## The detail lives in seven skills
 
 | Need | Load |
 |---|---|
@@ -58,6 +58,7 @@ A person chatting from the Sidekick app is in its side panel at the edge of thei
 | Where a control is in the app itself: the menu, the Connections and Connection pages, the Access section and its tick boxes, the take control prompt, the setup wizard and the Mac's Permissions card, updates | `ui-sidekick-app` |
 | The side panel and chat windows the app opens, where a Sidekick person chats with you: the agent chips and picker, the chat list, the pin, Open in browser, where a link or a preview opens | `ui-sidekick-panel` |
 | The EXTENSION's own panel in their browser, which is a different surface: the strip, the Connection view, the three accesses and their ticks, naming this browser, the sites Player One never sees, the prompt that asks before a page is used, Stop and Pause | `ui-sidekick-browser-panel` |
+| Not recommended: their own Chrome or Brave driven from the computer's shell over the browser's remote debugging, when they will not install the extension | `sidekick-browser-debugging` |
 
 ## Related
 
