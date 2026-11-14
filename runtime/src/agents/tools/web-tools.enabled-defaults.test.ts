@@ -55,8 +55,15 @@ function installMockFetch(payload: unknown) {
   return mockFetch;
 }
 
+// The provider under test is named on purpose (`providerId`): the one tried, with no fallback. Which provider
+// answers when none is named is the Web Search lists' (web-search/runtime.test.ts).
 function createSearchTool(search: Record<string, unknown>) {
-  return createWebSearchTool({ config: { tools: { web: { search } } }, sandboxed: true });
+  const { provider, ...settings } = search;
+  return createWebSearchTool({
+    config: { tools: { web: { search: settings } } },
+    sandboxed: true,
+    ...(typeof provider === "string" ? { providerId: provider } : {}),
+  });
 }
 
 function createPerplexitySearchTool() {

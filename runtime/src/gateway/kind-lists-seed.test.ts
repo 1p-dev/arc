@@ -11,8 +11,8 @@ import { seedKindListsFromConfig } from "./kind-lists-seed.js";
 
 const cfg = (picks: { judgementModel?: string; searchProvider?: string }): PlayerOneConfig =>
   ({
-    agents: { defaults: { ...(picks.judgementModel ? { judgementModel: picks.judgementModel } : {}) } },
-    tools: { web: { search: { ...(picks.searchProvider ? { provider: picks.searchProvider } : {}) } } },
+    agents: { defaults: { judgementModel: picks.judgementModel } },
+    tools: { web: { search: { provider: picks.searchProvider } } },
   }) as unknown as PlayerOneConfig;
 
 describe("the old one-pick settings read into the kinds' lists", () => {

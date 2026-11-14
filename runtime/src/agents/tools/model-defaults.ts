@@ -36,6 +36,7 @@ import type {
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
 import { accountKindServed } from "../model-billing.js";
+import { isListedKind, type ListedKind } from "../routing/kind-resolver.js";
 
 export type ModelDefaultChange = Extract<PermissionRequestChange, { kind: "model-default" }>;
 
@@ -121,9 +122,6 @@ function listHint(setting: ModelDefaultSetting): string {
     : `models(action=list, kind=${setting}) shows them`;
 }
 
-/** The kinds whose choice is the first row of their two lists, not a config setting. */
-const LISTED_SETTINGS: ReadonlySet<ModelDefaultSetting> = new Set(["judgement", "web-search"]);
-
 /** The row's key in its kind's lists: `provider/model` for decision models, the search provider's id for web search. */
 function listKey(setting: ModelDefaultSetting, resolved: { provider: string; model: string }, settingId: string): string {
   return setting === "web-search" ? settingId : `${resolved.provider}/${resolved.model}`;
@@ -140,7 +138,7 @@ function notRoutableRefusal(
   key: string,
   job: string,
 ): ResolveResult | undefined {
-  return LISTED_SETTINGS.has(setting) && answer?.lists?.notRoutable.some((row) => row.key === key)
+  return isListedKind(setting) && answer?.lists?.notRoutable.some((row) => row.key === key)
     ? {
         ok: false,
         reason: `${key} is in the Not routable list, so it is never picked automatically for ${job}. Only the operator moves it up, on its page`,
@@ -404,8 +402,8 @@ export function modelDefaultPatch(resolved: ResolvedModelDefault, snapshot: Conf
 
 /** Write a resolved change through the operator's own path: `config.get`, then `config.patch` with the base hash. */
 export async function applyResolvedModelDefault(resolved: ResolvedModelDefault): Promise<void> {
-  if (LISTED_SETTINGS.has(resolved.change.setting)) {
-    await applyFirstRow(resolved);
+  if (isListedKind(resolved.change.setting)) {
+    await applyFirstRow(resolved as ResolvedModelDefault & { change: { setting: ListedKind } });
     return;
   }
   await withLoopbackGateway(async (client) => {
@@ -423,7 +421,7 @@ export async function applyResolvedModelDefault(resolved: ResolvedModelDefault):
  * routable list, ahead of whatever the operator placed before. Rows nobody
  * placed stay in their default order behind it, so the write freezes nothing.
  */
-async function applyFirstRow(resolved: ResolvedModelDefault): Promise<void> {
+async function applyFirstRow(resolved: ResolvedModelDefault & { change: { setting: ListedKind } }): Promise<void> {
   const { change, settingId } = resolved;
   const key = listKey(change.setting, change, settingId);
   await withLoopbackGateway(async (client) => {

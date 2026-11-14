@@ -73,6 +73,8 @@ export function createWebSearchTool(options?: {
   runtimeWebSearch?: RuntimeWebSearchMetadata;
   /** The turn's picture store, shared with web_fetch; one of its own otherwise. */
   pictures?: WebPictures;
+  /** A search provider named on purpose: the only one tried, with no fallback. Absent: the Web Search lists decide. */
+  providerId?: string;
 }): AnyAgentTool | null {
   const runtimeProviderId = options?.runtimeWebSearch?.providerConfigured;
   const resolved = resolveWebSearchDefinition({

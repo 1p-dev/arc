@@ -292,7 +292,7 @@ describe("web search runs on its provider's connection", () => {
       const { result } = await runWebSearch({ config: {}, args: { query: "raced" } });
 
       expect(result).toMatchObject({ provider: "gemini" });
-      expect(String(result.notice)).toContain("provider_not_connected");
+      expect(String(result.notice)).toContain("brave (not-connected)");
       expect(executed.map((entry) => entry.provider)).toEqual(["gemini"]);
     });
   });

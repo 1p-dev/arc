@@ -143,10 +143,10 @@ beforeEach(() => {
       active: "fixture-search",
       lists: {
         routable: [
-          { key: "fixture-search", usable: true, placed: false },
-          { key: "brave", usable: false, placed: true },
+          { key: "fixture-search", provider: "fixture-search", name: "Fixture Search", usable: true, placed: false },
+          { key: "brave", provider: "brave", name: "Brave", usable: false, placed: true },
         ],
-        notRoutable: [{ key: "exa", usable: true, placed: true }],
+        notRoutable: [{ key: "exa", provider: "exa", name: "Exa", usable: true, placed: true }],
         customised: true,
       },
     },

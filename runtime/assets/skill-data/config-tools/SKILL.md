@@ -73,7 +73,7 @@ No agent changes permissions, its own or another agent's: a file tool or shell c
 
 ```
 tools.web.search.enabled
-tools.web.search.provider              -- a search provider id, or "auto" (the default)
+tools.web.search.provider              -- an old setting: read once into the Web Search list at boot, then ignored (the page and `models set` choose)
 tools.web.search.maxResults (1-10)
 tools.web.search.timeoutSeconds
 tools.web.search.cacheTtlMinutes
