@@ -119,7 +119,7 @@ export type RouteDroppedModel = {
     | "provider_disabled"
     /** Every account of the provider is kept out of automatic use: the operator placed it in the not-routable
      * list, when it was added or since (canon/account-routability.ts). Routing does not fall back to
-     * it; a choice on purpose (the user's pin) still serves on it. */
+     * it, and a choice on purpose (the user's pin) still serves on it. */
     | "account_not_routable";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;

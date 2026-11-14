@@ -7,7 +7,16 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { loadModelCatalogMock } = vi.hoisted(() => ({ loadModelCatalogMock: vi.fn() }));
+
+// The catalogue is read from the network otherwise: answer with the one row the job names.
+vi.mock("../../agents/model-catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/model-catalog.js")>()),
+  loadModelCatalog: loadModelCatalogMock,
+}));
+
 import { saveAuthProfileStore } from "../../agents/auth-profiles.js";
 import { formatTerminalModelFailureForUser, noRoutableModelFailure } from "../../agents/model-fallback-failure.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
@@ -29,6 +38,8 @@ function prime(): void {
 }
 
 beforeEach(() => {
+  loadModelCatalogMock.mockReset();
+  loadModelCatalogMock.mockResolvedValue([{ provider: "anthropic", id: "flag-a", name: "Flag A" }]);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cron-not-routable-"));
   setRoutingDbPathForTests(path.join(dir, "routing.db"));
   setProvidersDbPathForTests(path.join(dir, "providers.db"));

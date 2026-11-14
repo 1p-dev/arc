@@ -9,7 +9,7 @@ import { NO_ROUTABLE_MODEL_MESSAGE, NO_ROUTABLE_MODEL_TITLE } from "./model-fall
 import { runWithModelFallback } from "./model-fallback.js";
 import { noModelToRunOnFailure, routeIsEmptyBecauseNotRoutable } from "./no-model-failure.js";
 import { setProvidersDbPathForTests, upsertProvider } from "./providers/store.js";
-import { _routerInternals, flushRouterCaches } from "./routing/router.js";
+import { _routerInternals, flushRouterCaches, resolveProviderConnectivity } from "./routing/router.js";
 import { setRoutingDbPathForTests } from "./routing/store.js";
 
 // Every connected account placed out of automatic use: routing names no model,
@@ -96,8 +96,10 @@ describe("a turn with nothing routable to run on", () => {
     await withStateDirEnv("no-model-none-", async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "no-model-empty-"));
       setProvidersDbPathForTests(path.join(dir, "providers.db"));
+      saveAuthProfileStore({ version: 1, profiles: {} });
       flushRouterCaches();
       prime();
+      expect(resolveProviderConnectivity({}).ids).toEqual([]);
       expect(routeIsEmptyBecauseNotRoutable({})).toBe(false);
       expect(noModelToRunOnFailure({}).presentation.title).not.toBe(NO_ROUTABLE_MODEL_TITLE);
     });
