@@ -46,6 +46,8 @@ export interface RoutingRow {
   locked?: boolean;
   /** Greys the row for a different reason than a fault (an ignored model). Free text. */
   muted?: boolean;
+  /** Extra classes for the row's surface (Providers: the heavier grey of a whole provider switched off). */
+  surfaceClassName?: string;
 }
 
 export interface RoutingMove {

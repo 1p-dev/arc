@@ -50,7 +50,7 @@ async function measure(page, scope, touch) {
           if (Math.min(reach, Math.max(box.width, 44)) < 44) small.push(`${el.getAttribute("aria-label") ?? el.textContent?.trim()}: ${Math.round(reach)}px`);
         }
       }
-      return { overflow: document.documentElement.scrollWidth - window.innerWidth, small };
+      return { overflow: document.documentElement.scrollWidth - window.innerWidth, coarse: matchMedia("(pointer: coarse)").matches, small };
     },
     { scope, touch },
   );

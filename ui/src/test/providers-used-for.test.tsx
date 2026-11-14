@@ -110,7 +110,7 @@ function answer(rows: Row[]) {
     }
     if (method === "config.get") return { ok: true, payload: { config: {} } };
     if (method === "providers.usedFor") {
-      const found = usedFor[String(params.profileId)];
+      const found = usedFor[params.profileId as string];
       return found ? { ok: true, payload: { ok: true, profileId: params.profileId, ...found } } : { ok: false, error: { message: "unknown" } };
     }
     if (method === "providers.setAccountPlace") {

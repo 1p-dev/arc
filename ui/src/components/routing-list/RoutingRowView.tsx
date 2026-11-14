@@ -70,7 +70,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
         MODEL_ROW_DIVIDER,
         dragging
           ? "pointer-events-none z-30 rounded-xl bg-card shadow-raised ring-1 ring-border"
-          : cn(MODEL_ROW_HOVER_FILL, greyed && UNAVAILABLE_CONFIG_ROW_CLASSES),
+          : cn(MODEL_ROW_HOVER_FILL, greyed && UNAVAILABLE_CONFIG_ROW_CLASSES, row.surfaceClassName),
       )}
     >
       {dropLine ? (

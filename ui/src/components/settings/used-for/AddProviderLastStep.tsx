@@ -150,11 +150,11 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
 
       <DialogFooter className="gap-2 sm:gap-0">
         {canBill ? (
-          <Button type="button" variant="outline" disabled={saving !== null || !answer} onClick={() => void confirm("picked")}>
+          <Button type="button" variant="outline" className="[@media(pointer:coarse)]:min-h-11" disabled={saving !== null || !answer} onClick={() => void confirm("picked")}>
             {saving === "picked" ? "Saving…" : "Use it only when I pick it"}
           </Button>
         ) : null}
-        <Button type="button" disabled={saving !== null || answer === undefined} onClick={() => (answer ? void confirm("done") : onFinished())}>
+        <Button type="button" className="[@media(pointer:coarse)]:min-h-11" disabled={saving !== null || answer === undefined} onClick={() => (answer ? void confirm("done") : onFinished())}>
           {saving === "done" ? "Saving…" : lastStepDoneLabel(rows, on)}
         </Button>
       </DialogFooter>

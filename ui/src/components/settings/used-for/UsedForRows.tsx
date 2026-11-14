@@ -87,8 +87,8 @@ export function UsedForRowLine({ row, on, accountName, onChange, disabled, linkP
         <span className="min-w-0 flex-1 basis-40" data-used-for-note>
           {note ?? usedForNote(row.kind, on, row.held === true)}
         </span>
-        {linkPage ? <KindPageLink kind={row.kind} /> : null}
         <BillingChip phrase={row.phrase} />
+        {linkPage ? <KindPageLink kind={row.kind} /> : null}
       </div>
     </li>
   );

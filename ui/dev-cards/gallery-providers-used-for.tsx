@@ -82,7 +82,7 @@ function usedFor(profileId: string) {
 const account = (planLabel: string, email: string) => ({ provider: "", profileSource: "oauth", email, planLabel, fetchedAt: LOADED_AT });
 
 function answer(method: string, request: Record<string, unknown>): unknown {
-  const profileId = String(request.profileId ?? "");
+  const profileId = typeof request.profileId === "string" ? request.profileId : "";
   switch (method) {
     case "onboard.status":
       return {
@@ -151,9 +151,9 @@ function answer(method: string, request: Record<string, unknown>): unknown {
 
 const gateway = createShellGateway({ chats: false });
 const shellRequest = gateway.request.bind(gateway) as GatewayClient["request"];
-gateway.request = (async (method: string, request: Record<string, unknown> = {}): Promise<ResponseFrame> => {
-  const own = answer(method, request);
-  return own === undefined ? shellRequest(method, request) : { type: "res", id: method, ok: true, payload: own };
+gateway.request = (async (method: string, request?: Record<string, unknown>): Promise<ResponseFrame> => {
+  const own = answer(method, request ?? {});
+  return own === undefined ? shellRequest(method, request ?? {}) : { type: "res", id: method, ok: true, payload: own };
 }) as GatewayClient["request"];
 
 function Page() {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn, MoreVertical, type LucideIcon } from "lucide-react";
+import { Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, SlidersHorizontal, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn, type LucideIcon } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -33,7 +33,7 @@ import { MigrateConsentDialog } from "@/components/settings/MigrateConsentDialog
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { planReorder, type OrderWrite } from "@/lib/providerAccountLists";
-import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import { AccountUsedForPanel } from "@/components/settings/used-for/AccountUsedForPanel";
 import { usedForOpensByItself } from "@/components/settings/used-for/usedForWords";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
@@ -835,7 +835,8 @@ export function ProvidersSection({
     account: accountIdentity(row),
     accountKind: row.accountKind,
     ...(row.migratable ? { note: "Legacy env key" } : {}),
-    ...(row.providerSwitchedOff ? { muted: true } : {}),
+    // A whole provider switched off wears the heavier grey; it informs and blocks nothing.
+    ...(row.providerSwitchedOff ? { surfaceClassName: GROUP_SWITCHED_OFF_ROW_CLASSES } : {}),
   }));
 
   // A move writes through the operator's own RPCs: the accounts' order (the
@@ -1195,9 +1196,10 @@ export function ProvidersSection({
     setShowModal(true);
   }, []);
 
+  // The last step stays in the dialog while it closes, so the chooser never
+  // flashes in its place; opening the dialog again sets what it shows.
   const closeModal = useCallback(() => {
     setShowModal(false);
-    setLastStep(null);
     setModalProviderId(undefined);
     setModalProfileId(undefined);
     setModalNotice(undefined);
@@ -1718,11 +1720,13 @@ export function ProvidersSection({
                         }}
                       >
                         <PopoverTrigger asChild>
+                          {/* Its own glyph: the list's quiet menu beside it (the dots) is the one that moves the row. */}
                           <button
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground"
+                            className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:size-11"
                             aria-label={`${providerName} account actions`}
+                            title="Test, refresh, turn off or remove this account"
                           >
-                            <MoreVertical className="w-4 h-4" />
+                            <SlidersHorizontal className="size-4" aria-hidden="true" />
                           </button>
                         </PopoverTrigger>
                         <PopoverContent align="end" arrow className="w-60 max-w-[calc(100vw-2rem)] p-2">
@@ -1931,7 +1935,7 @@ export function ProvidersSection({
         {stepOffered ? (
           <Notice tone="warning" compact className="my-1" data-step-offered={p.id}>
             <NoticeText>Not finished: anything it can bill for stays off until you choose what it is used for.</NoticeText>
-            <NoticeEnd>
+            <NoticeText>
               <button
                 type="button"
                 onClick={() => openStep(p)}
@@ -1939,7 +1943,7 @@ export function ProvidersSection({
               >
                 Choose what it is used for
               </button>
-            </NoticeEnd>
+            </NoticeText>
           </Notice>
         ) : null}
         {answer && answer.rows.length > 0 ? (
@@ -2222,7 +2226,11 @@ export function ProvidersSection({
         }}
       >
         <DialogContent
-          className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+          className={cn(
+            "flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0",
+            // The last step's rows lie on one line each from 30rem of room, as frame 2 draws them.
+            lastStep ? "sm:max-w-2xl" : "sm:max-w-lg",
+          )}
           onInteractOutside={(event) => {
             if (modalBusy) event.preventDefault();
           }}
