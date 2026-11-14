@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { rawDataToString } from "../../infra/ws.js";
+import { cdpRelayProfileName, isCdpRelayProfileName } from "../relay-profiles.js";
 import type { CdpServerFrame } from "./contract.js";
 import {
   deliverCdpRelayEventForNode,
@@ -197,6 +198,21 @@ describe("the CDP relay's gateway side", () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(frames.map((frame) => frame.method)).toEqual(["Page.loadEventFired"]);
     socket.close();
+  });
+
+  it("keeps the profile name for the next attachment when the old endpoint closes after it registered", async () => {
+    const node = fakeNodeInvoke();
+    const first = await ensureCdpRelayEndpointForNode({ nodeId: "node-3", label: "Brave", invoke: node.invoke });
+    const name = cdpRelayProfileName("node-3");
+    expect(isCdpRelayProfileName(name)).toBe(true);
+    // The first ends (the extension took the tab back) and a second attaches while the first is still closing:
+    // its close listeners run after the second registered under the same node and name.
+    const closing = first.fail("SIDEKICK_TARGET_NOT_FOUND: Player One is not attached to a tab.");
+    const second = await ensureCdpRelayEndpointForNode({ nodeId: "node-3", label: "Brave", invoke: node.invoke });
+    await closing;
+    expect(second.closed).toBe(false);
+    expect(isCdpRelayProfileName(name), "the new attachment's name still resolves").toBe(true);
+    expect(getCdpRelayEndpointForNode("node-3")).toBe(second);
   });
 
   it("fails a node's endpoint without trying to detach a browser that has gone", async () => {

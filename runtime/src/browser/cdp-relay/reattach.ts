@@ -20,24 +20,26 @@ export const RELAY_REATTACH_DELAYS_MS: readonly number[] = [100, 250, 500];
 
 /** What the retry needs of a relay session. */
 export type RelaySessionLike = {
-  endpoint: { readonly closed: boolean; readonly closedReason: string | null; readonly targetId: string };
+  endpoint: {
+    readonly closed: boolean;
+    readonly closedReason: string | null;
+    readonly targetId: string;
+    readonly repliesDelivered: number;
+  };
 };
 
-/** The endpoint's own wording for the tab being taken from it (`endpoint.ts`, `isTerminalEventFrame`). */
-const DETACHED_REASON = "the browser detached the tab";
-
 /**
- * Whether a relay ended because the tab's debugger went elsewhere, which attaching again undoes. Everything
- * else that ends a relay is a decision (a refusal, a stop, another chat, another tab) or a browser that is
- * gone, and attaching again would override it.
+ * Whether a relay ended because the extension said it is not attached to the tab, which is what its
+ * `browser.proxy` taking the debugger back looks like, and which attaching again undoes. Everything else that
+ * ends a relay is a decision or a browser that is gone, and attaching again would override it: a refusal, a
+ * stop, another chat, another tab, a disconnect. "The browser detached the tab" is left out on purpose, because
+ * it is also what the person pressing Cancel on the debugging banner, closing the tab or opening DevTools
+ * looks like, and none of those is ours to undo.
  */
-export function relayWasTakenBack(endpoint: RelaySessionLike["endpoint"]): boolean {
+export function relayWasTakenBack(endpoint: Pick<RelaySessionLike["endpoint"], "closed" | "closedReason">): boolean {
   const reason = endpoint.closed ? endpoint.closedReason : null;
   if (!reason) {
     return false;
-  }
-  if (reason === DETACHED_REASON) {
-    return true;
   }
   const code = /^([A-Z][A-Z0-9_]+):\s/.exec(reason)?.[1];
   return (
@@ -51,7 +53,8 @@ export function relayWasTakenBack(endpoint: RelaySessionLike["endpoint"]): boole
  * Run `run` over the session, and when it fails because the relay was taken back, attach again and run it
  * again, up to once per delay. The error of the last try is the one that surfaces, and so is anything that is
  * not the relay being taken back, and so is the attach's own refusal. A re-attach that lands on another tab
- * than the one the call was using is let go and not used.
+ * than the one the call was using is let go and not used. A call the browser had answered a command of before
+ * the relay went is NOT run again: it may have clicked or typed, and a second time is not the same call.
  */
 export async function runWithReattach<S extends RelaySessionLike, T>(params: {
   session: S;
@@ -68,11 +71,16 @@ export async function runWithReattach<S extends RelaySessionLike, T>(params: {
   const delays = params.delays ?? RELAY_REATTACH_DELAYS_MS;
   let current = params.session;
   for (let attempt = 0; ; attempt += 1) {
+    const answeredBefore = current.endpoint.repliesDelivered;
     try {
       return await params.run(current);
     } catch (error) {
       const delay = delays[attempt];
-      if (delay === undefined || !relayWasTakenBack(current.endpoint)) {
+      if (
+        delay === undefined ||
+        !relayWasTakenBack(current.endpoint) ||
+        current.endpoint.repliesDelivered !== answeredBefore
+      ) {
         throw error;
       }
       await params.sleep(delay);

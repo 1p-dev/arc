@@ -217,9 +217,14 @@ export async function ensureCdpRelayEndpointForNode(params: {
       // name never resolves to a URL nothing is serving.
       openCdpRelayProfile({ name: profile, cdpUrl: endpoint.cdpUrl });
       endpoint.onClosed(() => {
-        closeCdpRelayProfile(profile);
-        if (attachmentsByNodeId.get(params.nodeId)?.endpoint === endpoint) {
+        // The profile's name is the node's, so it is the NEXT attachment's too: an endpoint that closes after
+        // its successor registered (a re-attach after the extension took the tab back) must not drop the name.
+        const current = attachmentsByNodeId.get(params.nodeId)?.endpoint;
+        if (current === endpoint) {
           attachmentsByNodeId.delete(params.nodeId);
+        }
+        if (current === undefined || current === endpoint) {
+          closeCdpRelayProfile(profile);
         }
       });
       return endpoint;

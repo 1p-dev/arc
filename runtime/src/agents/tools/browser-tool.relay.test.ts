@@ -873,7 +873,7 @@ describe("a relay that the extension took the tab back from", () => {
     const tool = relayTool();
     await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
     node.beforeRelayDispatch(drops());
-    node.beforeRelayDispatch(drops("the browser detached the tab"));
+    node.beforeRelayDispatch(drops());
 
     const result = await tool.execute?.("call-2", clickCall);
 
@@ -894,7 +894,12 @@ describe("a relay that the extension took the tab back from", () => {
   });
 
   it("never retries a relay the chat or another chat ended, or a browser that went", async () => {
-    for (const reason of ["the browser disconnected", "another chat began working in this browser"]) {
+    for (const reason of [
+      "the browser disconnected",
+      "another chat began working in this browser",
+      // The person's Cancel on the banner looks like this, and is theirs.
+      "the browser detached the tab",
+    ]) {
       const node = installFakeNode();
       const tool = relayTool();
       await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });

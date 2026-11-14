@@ -9,13 +9,17 @@ const ended = (reason: string | null, targetId = "TAB-1") => ({
   closed: reason !== null,
   closedReason: reason,
   targetId,
+  repliesDelivered: 0,
 });
+
+const taken = "SIDEKICK_TARGET_NOT_FOUND: Player One is not attached to a tab.";
 
 describe("which ended relays are attached again", () => {
   it.each([
     ["SIDEKICK_TARGET_NOT_FOUND: Player One is not attached to a tab. Attach first.", true],
     ["RIDER_TARGET_NOT_FOUND: Easy Rider is not attached to a tab", true],
-    ["the browser detached the tab", true],
+    // The person's own Cancel on the banner, a closed tab or DevTools looks the same: not ours to undo.
+    ["the browser detached the tab", false],
     ["SIDEKICK_TARGET_NOT_FOUND: tab 12 is closed", false],
     ["SIDEKICK_PAUSED_BY_USER: the person took control", false],
     ["SIDEKICK_SITE_NEVER_CAPTURED: this site is never captured", false],
@@ -29,16 +33,12 @@ describe("which ended relays are attached again", () => {
   });
 
   it("is never true of a relay that is still up", () => {
-    expect(relayWasTakenBack({ closed: false, closedReason: null, targetId: "TAB-1" })).toBe(false);
-    expect(relayWasTakenBack({ closed: false, closedReason: "the browser detached the tab", targetId: "TAB-1" })).toBe(
-      false,
-    );
+    expect(relayWasTakenBack({ closed: false, closedReason: null })).toBe(false);
+    expect(relayWasTakenBack({ closed: false, closedReason: taken })).toBe(false);
   });
 });
 
 describe("running a call again over a fresh relay", () => {
-  const taken = "SIDEKICK_TARGET_NOT_FOUND: Player One is not attached to a tab.";
-
   function harness(runs: Array<"ok" | "taken" | "other">, attachedTargets: string[] = []) {
     const sleeps: number[] = [];
     const sessions: Array<{ id: number; endpoint: ReturnType<typeof ended> }> = [{ id: 0, endpoint: ended(null) }];
@@ -112,6 +112,21 @@ describe("running a call again over a fresh relay", () => {
     const h = harness(["other"]);
     await expect(h.go()).rejects.toThrow("not the relay's");
     expect(h.sleeps).toEqual([]);
+  });
+
+  it("does not run a call again when the browser had answered a command of it before the relay went", async () => {
+    // It may have clicked or typed: a second time is not the same call.
+    const session = { endpoint: ended(null) };
+    const run = vi.fn(async () => {
+      session.endpoint = { ...ended(taken), repliesDelivered: 1 };
+      throw new Error("closed after a click");
+    });
+    const attach = vi.fn(async () => session);
+    await expect(
+      runWithReattach({ session, run, attach, discard: async () => {}, sleep: async () => {} }),
+    ).rejects.toThrow("closed after a click");
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(attach).not.toHaveBeenCalled();
   });
 
   it("does not use a relay that landed on another tab, and lets it go", async () => {
