@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { PurposeAnswer, PurposeProvider, PurposeRow } from "@/gateway/modelPurposesApi";
 import { VoiceModelButton } from "@/components/settings/model-lists/VoiceModelButton";
+import { liveCallSpeech } from "@/components/settings/model-lists/voice-model-rows";
 import { providerFor, providerLabel, type VoicePurpose } from "@/components/settings/voice-model-state";
 import { Notice, NoticeText } from "@/components/ui/notice";
 
@@ -23,6 +24,38 @@ export function SavedPickNotes({ answers }: { answers: Array<PurposeAnswer | und
   if (notes.length === 0) return null;
   return (
     <Notice tone="warning" accent>
+      <NoticeText>
+        <ul className="space-y-1">
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      </NoticeText>
+    </Notice>
+  );
+}
+
+/**
+ * Where a provider's voice model is one a live call cannot stream, so its
+ * calls speak with another (`liveCallSpeech`): on Speech, that the model is
+ * for spoken replies only; on Live calls, why a call speaks with another.
+ */
+export function LiveCallSpeechNotes({ answer, tab }: { answer: PurposeAnswer | undefined; tab: "speech" | "calls" }) {
+  const notes = (answer?.providers ?? []).flatMap((provider) => {
+    if (!providerFor(answer, provider.provider)) return [];
+    const { row, replaced } = liveCallSpeech(provider);
+    if (!replaced) return [];
+    const name = providerLabel(provider);
+    const calls = row ? `so its calls speak with ${row.name}` : "and none of its models can, so its calls cannot speak";
+    return [
+      tab === "speech"
+        ? `${name} speaks replies with ${replaced.name}. A live call cannot stream it, ${calls}.`
+        : `On Speech, ${name} speaks with ${replaced.name}, which a live call cannot stream, ${calls}.`,
+    ];
+  });
+  if (notes.length === 0) return null;
+  return (
+    <Notice data-live-call-speech={tab}>
       <NoticeText>
         <ul className="space-y-1">
           {notes.map((note) => (

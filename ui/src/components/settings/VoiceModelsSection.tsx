@@ -2,7 +2,7 @@ import type { ModelPurposes } from "@/gateway/modelPurposesApi";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { VoiceModelButton } from "@/components/settings/model-lists/VoiceModelButton";
 import type { VoiceSubTab } from "@/components/settings/voice-tabs";
-import { PerProviderPicks, SavedPickNotes } from "@/components/settings/voice-model-picks";
+import { LiveCallSpeechNotes, PerProviderPicks, SavedPickNotes } from "@/components/settings/voice-model-picks";
 import { providerFor, useVoiceModels, type VoicePurpose } from "@/components/settings/voice-model-state";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -18,7 +18,11 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 //   transcribed with (kind `transcription`);
 // - Live calls: the providers a call for an agent with no voice of its own starts
 //   on (kind `live-voice`, bound: a call never switches), with the models each
-//   listens and speaks with on its row, and Fast voice under the list.
+//   listens and speaks with on its row, and Fast voice under the list. A call
+//   speaks with the provider's one voice model, the same pick as on Speech,
+//   when it can stream it; Speaks with shows the model a call really speaks
+//   with, offers only those, and both tabs say when the voice model is for
+//   spoken replies only (ElevenLabs' Eleven v4).
 // Rows, places and order are the runtime's (`models.purposes`); a drag writes the
 // order and a move across the line one switch (`KindLists`). A model on a row is
 // one pick per provider, `agents.defaults.voiceModels.{speech, narration,
@@ -61,8 +65,8 @@ const VOICE_ASSIST_DEF = defineAssist({
 
 type VoiceState = ReturnType<typeof useVoiceModels>;
 
-/** A model button on a list's row, for the row's provider. */
-function rowModel(state: VoiceState, purpose: VoicePurpose, label: string) {
+/** A model button on a list's row, for the row's provider; `liveCalls` for the speech model a call speaks with. */
+function rowModel(state: VoiceState, purpose: VoicePurpose, label: string, liveCalls?: boolean) {
   return (row: { provider: string; name: string }) => {
     const provider = providerFor(state.purposes?.purposes[purpose], row.provider);
     return provider ? (
@@ -71,6 +75,7 @@ function rowModel(state: VoiceState, purpose: VoicePurpose, label: string) {
         providerName={row.name}
         provider={provider}
         saving={state.saving !== null}
+        liveCalls={liveCalls}
         onPick={(choice) => state.pick(purpose, provider, choice)}
       />
     ) : null;
@@ -121,6 +126,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
       <div className="space-y-10">
         <section className="space-y-6" aria-label="Live call providers">
           <SavedPickNotes answers={[answers?.["realtime-transcription"], answers?.["realtime-voice"]]} />
+          <LiveCallSpeechNotes answer={answers?.speech} tab="calls" />
           <KindLists
             {...common}
             kind="live-voice"
@@ -132,7 +138,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
             renderControls={(row) => (
               <>
                 {rowModel(state, "realtime-transcription", "Listens with")(row)}
-                {rowModel(state, "speech", "Speaks with")(row)}
+                {rowModel(state, "speech", "Speaks with", true)(row)}
               </>
             )}
           />
@@ -155,6 +161,7 @@ export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"
     <div className="space-y-10">
       <section className="space-y-6" aria-label="Speech providers">
         <SavedPickNotes answers={[answers?.speech, answers?.narration]} />
+        <LiveCallSpeechNotes answer={answers?.speech} tab="speech" />
         <KindLists
           {...common}
           kind="spoken-replies"

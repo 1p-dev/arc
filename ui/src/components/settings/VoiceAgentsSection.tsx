@@ -4,6 +4,7 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useModelPurposes, type ModelPurposes, type PurposeVoiceDetail } from "@/gateway/modelPurposesApi";
+import { liveCallSpeech, speaksOnLiveCalls } from "@/components/settings/model-lists/voice-model-rows";
 import type { AccountKind } from "@/lib/accountKind";
 import { listProviderVoices, listVoiceConnections } from "@/gateway/voiceGatewayApi";
 import { voiceProviderLabel } from "@/lib/voice-providers";
@@ -99,9 +100,23 @@ function voiceAccountKind(purposes: ModelPurposes | null, provider: string): Acc
   )?.accountKind;
 }
 
-function PinnedModel({ id }: { id?: string }) {
+/**
+ * The model live calls speak with in place of an agent's own speech model, when
+ * a call cannot stream that model (a spoken-reply row the runtime marks, such as
+ * ElevenLabs' Eleven v4); undefined when calls speak with the agent's own.
+ */
+function liveCallsSpeakWith(purposes: ModelPurposes | null, provider: string | undefined, model: string | undefined) {
+  const answer = provider ? purposes?.purposes.speech.providers.find((entry) => entry.provider === provider) : undefined;
+  const pinned = answer?.rows.find((row) => row.id === model);
+  return answer && pinned && !speaksOnLiveCalls(pinned) ? liveCallSpeech(answer).row?.name : undefined;
+}
+
+function PinnedModel({ id, callsWith }: { id?: string; callsWith?: string }) {
   return id ? (
-    <span className="font-mono text-xs">{id}</span>
+    <span>
+      <span className="font-mono text-xs">{id}</span>
+      {callsWith ? <span className="block text-xs text-muted-foreground">Live calls speak with {callsWith}</span> : null}
+    </span>
   ) : (
     <span className="text-xs text-muted-foreground">Follows the defaults</span>
   );
@@ -240,7 +255,7 @@ export function VoiceAgentsSection() {
                       )}
                     </td>
                     <td className="px-3 py-2">
-                      <PinnedModel id={voice.ttsModel} />
+                      <PinnedModel id={voice.ttsModel} callsWith={liveCallsSpeakWith(purposes, provider, voice.ttsModel)} />
                     </td>
                     <td className="px-3 py-2">
                       <PinnedModel id={voice.sttModel} />

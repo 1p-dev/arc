@@ -221,6 +221,24 @@ describe("Admin > Voice Models > Speech", () => {
     expect(within(rowOf("microsoft")).queryByRole("button", { name: /^Voice model/ })).toBeNull();
   });
 
+  it("marks a voice model a live call cannot stream, still offers it, and says calls speak with another while it is in use", async () => {
+    // The runtime marks a spoken-reply row its live-call socket does not serve (ElevenLabs' Eleven v4).
+    const speech = voiceProvider("speech");
+    const inUse = speech.rows.find((row) => row.id === speech.current!.row)!;
+    inUse.liveCalls = false;
+    renderAt("/admin/voice");
+    await waitFor(() => upperList());
+    const note = await screen.findByText(
+      new RegExp(`speaks replies with ${inUse.name}\\. A live call cannot stream it, so its calls speak with ${rowName(speech, speech.default!)}\\.$`),
+    );
+    expect(note.closest("[data-live-call-speech]")?.getAttribute("data-live-call-speech")).toBe("speech");
+    fireEvent.keyDown(within(rowOf("fixture-voice")).getByRole("button", { name: /^Voice model for Fixture Voice/ }), { key: "Enter" });
+    const items = await screen.findAllByRole("menuitemradio");
+    expect(items).toHaveLength(speech.rows.length);
+    const marked = items.filter((item) => item.textContent?.includes("Replies only: a live call cannot stream it"));
+    expect(marked.map((item) => item.textContent?.startsWith(inUse.name))).toEqual([true]);
+  });
+
   it("writes the order and no switch when a provider is dragged, and no config", async () => {
     renderAt("/admin/voice");
     await waitFor(() => upperList());
@@ -327,6 +345,41 @@ describe("Admin > Voice Models > Live calls", () => {
     expect(rightNow().getAttribute("data-right-now")).toBe("player-one-fixture-l6");
   });
 
+  it("speaks with the model a call can stream, offers only those, and a choice there is the one voice model Speech shows", async () => {
+    // Frank's call (2026-11-14): the voice model was ElevenLabs' Eleven v4, which a call cannot stream, so the call spoke
+    // with the default while this row said Eleven v4.
+    const speech = voiceProvider("speech");
+    const inUse = speech.rows.find((row) => row.id === speech.current!.row)!;
+    inUse.liveCalls = false;
+    const spoken = rowName(speech, speech.default!);
+    renderAt("/admin/voice/calls");
+    await waitFor(() => upperList());
+    const trigger = within(rowOf("player-one-fixture-l6")).getByRole("button", { name: new RegExp(`^Speaks with for .*: ${spoken}$`) });
+    expect(
+      screen.getByText(new RegExp(`^On Speech, .* speaks with ${inUse.name}, which a live call cannot stream, so its calls speak with ${spoken}\\.$`)),
+    ).toBeTruthy();
+
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    const items = await screen.findAllByRole("menuitemradio");
+    expect(items.map((item) => item.textContent?.startsWith(inUse.name))).not.toContain(true);
+    expect(items).toHaveLength(speech.rows.length - 1);
+    expect(screen.getByText(/This is also the voice model on Speech, so it changes spoken replies too\./)).toBeTruthy();
+
+    const other = speech.rows.find((row) => row.id !== inUse.id && row.id !== speech.default)!;
+    fireEvent.click(items.find((item) => item.textContent?.startsWith(other.name))!);
+    await waitFor(() =>
+      expect(patches()).toEqual([{ agents: { defaults: { voiceModels: { speech: { [speech.provider]: other.id } } } } }]),
+    );
+  });
+
+  it("shows the voice model on Speech as what a call speaks with, and no note, when a call can stream it", async () => {
+    const speech = voiceProvider("speech");
+    renderAt("/admin/voice/calls");
+    await waitFor(() => upperList());
+    expect(within(rowOf("player-one-fixture-l6")).getByRole("button", { name: new RegExp(`^Speaks with for .*: ${rowName(speech, speech.current!.row!)}$`) })).toBeTruthy();
+    expect(document.querySelector("[data-live-call-speech]")).toBeNull();
+  });
+
   it("puts Fast voice under the list, and says it is each agent's own switch", async () => {
     renderAt("/admin/voice/calls");
     const section = await waitFor(() => screen.getByRole("region", { name: "Fast voice" }));
@@ -401,6 +454,27 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     expect(within(second).getByText("No voice set")).toBeTruthy();
     expect(within(second).getAllByText("Follows the defaults")).toHaveLength(2);
     expect(within(second).getByText("Off")).toBeTruthy();
+  });
+
+  it("says which model live calls speak with under an agent's own speech model a call cannot stream", async () => {
+    const speech = voiceProvider("speech");
+    const pinned = speech.rows.find((row) => row.id !== speech.default && row.id !== speech.current?.row)!;
+    pinned.liveCalls = false;
+    state.agents = [
+      { id: "fixture-agent-a", name: "Fixture Agent A" },
+      { id: "fixture-agent-b", name: "Fixture Agent B" },
+    ];
+    state.voiceConfigs = {
+      "fixture-agent-a": { ttsProvider: speech.provider, ttsModel: pinned.id },
+      "fixture-agent-b": { ttsProvider: speech.provider, ttsModel: speech.default },
+    };
+    renderAgents();
+    const table = await screen.findByRole("table", { name: "Agents' voices" });
+    await waitFor(() => expect(within(table).getByText(pinned.id)).toBeTruthy());
+    const [, first, second] = within(table).getAllByRole("row");
+    // The installation's voice model, which a call can stream, stands in for the agent's own.
+    expect(within(first).getByText(`Live calls speak with ${rowName(speech, speech.current!.row!)}`)).toBeTruthy();
+    expect(within(second).queryByText(/^Live calls speak with/)).toBeNull();
   });
 
   it("says when the account's plan cannot use an agent's voice, with what to do", async () => {
