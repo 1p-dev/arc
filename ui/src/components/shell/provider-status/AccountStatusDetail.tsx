@@ -111,7 +111,8 @@ function AccountTags({
   const active = status === "active";
   return (
     <span className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
-      <PlanTag plan={plan} />
+      {/* In dark the tag's muted fill is the popover's own colour; the Active tone, the chips' dark tone, keeps it a tag. */}
+      <PlanTag plan={plan} className="dark:bg-sidebar-primary" />
       {lines.map((line) => (
         <BillingChip key={line.phrase} phrase={line.phrase} />
       ))}
