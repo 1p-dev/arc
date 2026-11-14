@@ -886,7 +886,7 @@ describe("an overlay on top of the control it chose", () => {
         { done: 0.9 },
       ],
       // "Nur notwendige" is chosen first and commits (a paid reject); accepting is chosen next and does not.
-      commitFor: (control) => (control.includes("Nur notwendige") ? 0.9 : 0.02),
+      commitFor: (control) => (control.startsWith('button "Nur notwendige"') ? 0.9 : 0.02),
       dismiss: [
         { e23: 0.8, none: 0.2 },
         { e22: 0.8, none: 0.2 },
