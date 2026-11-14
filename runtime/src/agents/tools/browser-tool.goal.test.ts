@@ -269,7 +269,13 @@ describe("the loop's hands", () => {
       );
     expect(await proxied(false).probe(["e5"])).toEqual({ e5: true });
     expect(sent).toEqual([
-      { method: "POST", path: "/secret-fields", profile: "player-one", body: { refs: ["e5"], targetId: undefined }, holdToProxy: true },
+      {
+        method: "POST",
+        path: "/secret-fields",
+        profile: "player-one",
+        body: { refs: ["e5"], targetId: undefined },
+        holdToProxy: true,
+      },
     ]);
     // The extension masks its own snapshot: it answers null, and nothing is sent.
     sent.length = 0;
