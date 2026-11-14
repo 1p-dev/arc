@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, SlidersHorizontal, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn, type LucideIcon } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
@@ -19,6 +19,7 @@ import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { AccountRowName } from "@/components/settings/AccountRowName";
 import {
   Dialog,
   DialogContent,
@@ -64,6 +65,7 @@ import { parseAccountNotes, type ProviderAccountNotes } from "@/lib/providerConn
 import { ACCOUNT_KINDS, type AccountKind } from "@/lib/accountKind";
 import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
+import { accountDisplayName } from "@/lib/accountName";
 import { configEntryRunsWithoutKey } from "@/lib/keyless-config-provider";
 import { parseProviderOfferKinds, ROUTING_KIND_LABELS, type ProviderOfferKind, type RoutingKind } from "@/lib/provider-kinds";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
@@ -353,60 +355,63 @@ function credTypeBadge(info: ProviderInfo): string {
   return "Profile";
 }
 
-/** Freemail providers whose domain identifies nothing about the account
- *  owner -- safe to show in full on the providers list. Anything else
- *  (company / personal domains, where the domain IS the identity) gets
- *  partially masked like the local part. */
-const FREEMAIL_DOMAINS = new Set([
-  "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
-  "yahoo.com", "icloud.com", "me.com", "proton.me", "protonmail.com",
-  "aol.com", "msn.com", "gmx.com", "gmx.net", "mail.com", "fastmail.com",
-]);
-
-/** Up to 4 leading chars, always hiding at least one. */
-function maskPart(part: string): string {
-  return part.length <= 2 ? part.slice(0, 1) : part.slice(0, Math.min(4, part.length - 1));
-}
-
-/** Partially censor an account identity for the always-visible providers
- *  list. Freemail domains show in full ("alex**@gmail.com" style) since they
- *  identify nothing; custom/company domains ARE the identity, so they mask
- *  like the local part, keeping the TLD ("m**@exam**.com" style). Enough to
- *  tell accounts apart at a glance without handing shoulder-surfers or
- *  screenshots the whole address; the detail panel shows it in full. */
-function maskAccountIdentity(value: string): string {
-  const at = value.indexOf("@");
-  if (at > 0) {
-    const local = value.slice(0, at);
-    const domain = value.slice(at + 1);
-    if (FREEMAIL_DOMAINS.has(domain.toLowerCase())) {
-      return `${maskPart(local)}**@${domain}`;
-    }
-    const lastDot = domain.lastIndexOf(".");
-    const name = lastDot > 0 ? domain.slice(0, lastDot) : domain;
-    const tld = lastDot > 0 ? domain.slice(lastDot) : "";
-    return `${maskPart(local)}**@${maskPart(name)}**${tld}`;
-  }
-  if (value.length <= 4) return `${value.slice(0, 1)}**`;
-  return `${value.slice(0, 3)}**${value.slice(-3)}`;
-}
-
 function isAccountKind(value: unknown): value is AccountKind {
   return typeof value === "string" && (ACCOUNT_KINDS as readonly string[]).includes(value);
 }
 
-/** The account as the list, its Used for panel and the last step name it: the operator's own name, else the provider's, a key named as one. */
-function accountDisplayName(info: Pick<ProviderInfo, "provider" | "customName" | "accountKind">): string {
-  if (info.customName) return info.customName;
-  const name = providerDisplayName(info.provider);
-  return info.accountKind === "api" ? `${name} API key` : name;
+/**
+ * The account as the list, its Used for panel, the account window and the last
+ * step name it: the operator's name for the connection, else the account's
+ * email (shown in full, this is the operator's own page), else the provider's
+ * name. One rule (`accountDisplayName`, pinned to the runtime's), so a key with
+ * neither reads as its provider.
+ */
+function accountName(info: Pick<ProviderInfo, "provider" | "customName" | "account">): string {
+  return accountDisplayName({
+    accountName: info.customName,
+    email: info.account?.email,
+    providerName: providerDisplayName(info.provider),
+  });
 }
 
-/** The row's second line: who is signed in, partly masked, and on which plan. */
-function accountIdentity(info: ProviderInfo): string | undefined {
-  const parts = [info.account?.email ? maskAccountIdentity(info.account.email) : undefined, info.account?.planLabel].filter(
-    (part): part is string => Boolean(part),
-  );
+type AccountGroup = { position: "start" | "middle" | "end"; kind: AccountKind | undefined };
+
+/** The type an account is grouped by: its provider and its kind. */
+const accountTypeKey = (info: Pick<ProviderInfo, "provider" | "accountKind">) => `${info.provider}\u0000${info.accountKind ?? ""}`;
+
+/**
+ * Which accounts form a group, from the order they are already in. A group is
+ * a run of two or more neighbours of one type; everything else is alone and
+ * gets nothing.
+ */
+function accountGroups(ordered: readonly ProviderInfo[]) {
+  const groups = new Map<string, AccountGroup>();
+  let start = 0;
+  while (start < ordered.length) {
+    let end = start + 1;
+    while (end < ordered.length && accountTypeKey(ordered[end]) === accountTypeKey(ordered[start])) end += 1;
+    if (end - start >= 2) {
+      for (let i = start; i < end; i += 1) {
+        const position = i === start ? "start" : i === end - 1 ? "end" : "middle";
+        groups.set(ordered[i].id, { position, kind: ordered[i].accountKind });
+      }
+    }
+    start = end;
+  }
+  return groups;
+}
+
+/**
+ * The row's second line: the provider when the title is not already the provider
+ * (a grouped row has the provider on its group's header), then the plan. The
+ * email is the title's, never repeated here.
+ */
+function accountIdentity(info: ProviderInfo, grouped: boolean): string | undefined {
+  const providerName = providerDisplayName(info.provider);
+  const parts = [
+    grouped || accountName(info) === providerName ? undefined : providerName,
+    info.account?.planLabel,
+  ].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
@@ -840,22 +845,36 @@ export function ProvidersSection({
   // One list of accounts, in the order they are tried. Where each is used, kind
   // by kind, is its Used for panel; a move here writes an order and nothing else.
   const providerById = new Map(orderedProviders.map((row) => [row.id, row]));
-  const accountRows: RoutingRow[] = orderedProviders.map((row) => ({
-    id: row.id,
-    place: "routable" as const,
-    name: accountDisplayName(row),
-    provider: row.provider,
-    account: accountIdentity(row),
-    accountKind: row.accountKind,
-    ...(row.migratable ? { note: "Legacy env key" } : {}),
-    // A whole provider switched off wears the heavier grey; it informs and blocks nothing.
-    ...(row.providerSwitchedOff ? { surfaceClassName: GROUP_SWITCHED_OFF_ROW_CLASSES } : {}),
-  }));
+  // Groups are accounts of the same TYPE (provider plus account kind) that sit
+  // next to each other in the order: two or more make a group, with a header
+  // that names the type and a chain between its rows. One alone, or two of a
+  // type with another between them, are not grouped: the order is never
+  // re-sorted to make a group. So "xAI subscription" and "xAI API" are two rows
+  // of their own, not xAI's group.
+  const groupOf = accountGroups(orderedProviders);
+  const accountRows: RoutingRow[] = orderedProviders.map((row) => {
+    const group = groupOf.get(row.id);
+    return {
+      id: row.id,
+      place: "routable" as const,
+      name: accountName(row),
+      provider: row.provider,
+      account: accountIdentity(row, group !== undefined),
+      // A group's kind is on its header; a lone row carries its own.
+      ...(group ? {} : { accountKind: row.accountKind }),
+      ...(group ? { group: group.position } : {}),
+      ...(row.migratable ? { note: "Legacy env key" } : {}),
+      // A whole provider switched off wears the heavier grey; it informs and blocks nothing.
+      ...(row.providerSwitchedOff ? { surfaceClassName: GROUP_SWITCHED_OFF_ROW_CLASSES } : {}),
+    };
+  });
 
   // A move writes through the operator's own RPCs: the accounts' order (the
   // credential store) or the providers' order (the routing store,
   // read-modify-write so rules and lists are preserved).
   const [movingAccount, setMovingAccount] = useState(false);
+  // The account whose name is being edited on its row, if any.
+  const [renamingId, setRenamingId] = useState<string | null>(null);
   const writeOrder = useCallback(
     async (order: OrderWrite) => {
       if (order.kind === "accounts") {
@@ -929,7 +948,7 @@ export function ProvidersSection({
   const nameOfAccount = useCallback(
     (profileId: string): string | undefined => {
       const row = providers.find((entry) => entry.id === profileId);
-      return row ? accountDisplayName(row) : undefined;
+      return row ? accountName(row) : undefined;
     },
     [providers],
   );
@@ -939,7 +958,7 @@ export function ProvidersSection({
   // accounts' own answer for chat.
   const billLineAccounts = orderedProviders.flatMap((row) => {
     const answer = usedFor[row.id];
-    return answer ? [{ profileId: row.id, name: accountDisplayName(row), rows: answer.rows }] : [];
+    return answer ? [{ profileId: row.id, name: accountName(row), rows: answer.rows }] : [];
   });
   // Every account on the page has the runtime's answer: a legacy key or a
   // failed read is no evidence that nothing bills, nor that chat has nothing.
@@ -1224,7 +1243,7 @@ export function ProvidersSection({
     setModalProviderId(undefined);
     setModalProfileId(undefined);
     setModalNotice(undefined);
-    setLastStep({ profileId: p.id, name: accountDisplayName(p) });
+    setLastStep({ profileId: p.id, name: accountName(p) });
     setShowModal(true);
   }, []);
 
@@ -1348,7 +1367,7 @@ export function ProvidersSection({
         const provider = connected.profileId.split(":")[0] ?? connected.profileId;
         setLastStep({
           profileId: connected.profileId,
-          name: accountDisplayName({ provider, accountKind: connected.signIn ? "subscription" : "api" }),
+          name: accountName({ provider }),
         });
         return;
       }
@@ -1530,9 +1549,12 @@ export function ProvidersSection({
     // account off, "you turned it off" is the honest reason it is not
     // serving, not whatever the failure bookkeeping also noticed.
     const operatorDisabled = standingOperatorDisable(p);
-    // The provider's switch belongs to the GROUP, and the group has no
-    // element of its own, so it is a band above the group's first account.
-    const isGroupHead = orderedProviders[index - 1]?.provider !== p.provider;
+    // A group is accounts of one TYPE (provider and kind), two or more side by
+    // side; its header, drawn above the group's first account, names the type
+    // and carries the provider's switch. An account alone in its type has no
+    // header and is never drawn as if it belonged to the group above.
+    const group = groupOf.get(p.id);
+    const isGroupHead = group?.position === "start";
     // Consumed, never derived: the runtime normalises aliased ids once.
     const providerSwitchedOff = p.providerSwitchedOff === true;
     // A rate limit reaches this row by two routes (providers.health as an
@@ -1551,29 +1573,22 @@ export function ProvidersSection({
     const weekWindow = providerUsage?.providers
       ?.find((snap) => snap.profileId === p.id)
       ?.windows?.find((w) => w.label === "Week");
-    // The switch shows where the provider/account distinction is real (more
-    // than one account) or when it is already off: the second half is the
-    // recovery guarantee, since a provider switched off by RPC or CLI must stay
-    // reachable here. A lone account's own Turn off is its off switch.
-    const showProviderSwitch =
-      providerSwitchedOff || orderedProviders.filter((entry) => entry.provider === p.provider).length > 1;
     const answer = usedFor[p.id];
     // The last step of adding it was closed early: what can bill is held off
     // until the operator chooses, and the row offers the step again.
     const stepOffered = p.source === "profile" && (p.placeStepOpen === true || answer?.stepOpen === true);
 
-    // The band is drawn where it says something the row does not: a provider
-    // with several accounts, or one that is switched off (whose switch must
-    // stay reachable). A lone account's row already names its provider.
-    const header = isGroupHead && showProviderSwitch ? (
-      /* The provider's own band, above the group's first account: its name and
-         its switch, title left and switch right. When the group is off this is
-         where "Off" is said once. */
+    const header = isGroupHead ? (
+      /* The group's own band, above its first account: the type's name (the
+         provider, then the kind tag every row of the group shares) and the
+         provider's switch, title left and switch right. When the provider is
+         off this is where "Off" is said once. */
       <div
         className={cn(
-          "flex items-center justify-between gap-3 px-3 pb-0.5 pt-3",
+          "flex items-center gap-2 px-3 pb-0.5 pt-3",
           providerSwitchedOff && GROUP_SWITCHED_OFF_ROW_CLASSES,
         )}
+        data-account-group={p.provider}
       >
         <span
           className={cn("min-w-0 truncate text-sm font-semibold", providerSwitchedOff ? "text-muted-foreground" : "text-foreground")}
@@ -1581,7 +1596,8 @@ export function ProvidersSection({
         >
           {providerName}
         </span>
-        <div className="flex shrink-0 items-center gap-2">
+        <AccountKindLabel kind={group?.kind} />
+        <div className="ml-auto flex shrink-0 items-center gap-2">
                     {providerSwitchedOff && (
                       /* Sits immediately LEFT of the switch (operator
                          placement): the state and the control that changes it
@@ -1615,6 +1631,21 @@ export function ProvidersSection({
 
     const controls = (
       <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      {!group && providerSwitchedOff && (
+                        /* The provider's switch lives on a group's header, and an
+                           account alone in its type has none. A provider switched
+                           off must stay reachable from here (the recovery
+                           guarantee), so the way back is on the row. */
+                        <button
+                          type="button"
+                          disabled={switchingProvider === p.provider.toLowerCase()}
+                          onClick={() => void handleToggleProvider(p.provider, true)}
+                          className="inline-flex h-8 items-center rounded-full bg-muted px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                          title={`You switched ${providerName} off. Nothing routes to it and its models cannot be chosen to run.`}
+                        >
+                          {`Switch ${providerName} on`}
+                        </button>
+                      )}
                       {accountIssue && !cooldownSaysIt && (
                         /* THIS is the "ChatGPT is busy" line the operator could
                            not see: a 10px red string with no ground, tucked
@@ -1981,7 +2012,7 @@ export function ProvidersSection({
         {answer && answer.rows.length > 0 ? (
           <AccountUsedForPanel
             answer={answer}
-            accountName={accountDisplayName(p)}
+            accountName={accountName(p)}
             biller={providerName}
             nameOf={nameOfAccount}
             open={panelOpen[p.id] ?? usedForOpensByItself(answer)}
@@ -2159,6 +2190,20 @@ export function ProvidersSection({
   };
 
   const rowParts = new Map(orderedProviders.map((row, index) => [row.id, accountRowParts(row, index)]));
+  const rowTitles = new Map<string, ReactNode>(
+    orderedProviders.map((row): [string, ReactNode] => [
+      row.id,
+      <AccountRowName
+        key={row.id}
+        name={accountName(row)}
+        customName={row.customName}
+        defaultName={accountName({ ...row, customName: undefined })}
+        editing={renamingId === row.id}
+        onEditingChange={(next) => setRenamingId(next ? row.id : null)}
+        onRename={row.source === "profile" ? (name) => handleRenameAccount(row.id, name) : undefined}
+      />,
+    ]),
+  );
 
   return (
     // No card wrapper: this section IS the Accounts page body, so a card here
@@ -2213,7 +2258,7 @@ export function ProvidersSection({
       ) : (
         <div className="space-y-3">
           <RoutingList
-            rows={accountRows}
+            rows={accountRows.map((row) => ({ ...row, title: rowTitles.get(row.id) }))}
             line={false}
             label="Accounts"
             automaticHeading={embedded ? "Accounts" : undefined}
@@ -2340,7 +2385,7 @@ export function ProvidersSection({
           providerId={detailProvider.provider}
           profileId={detailProvider.id}
           title={providerDisplayName(detailProvider.provider)}
-          defaultName={accountDisplayName({ ...detailProvider, customName: undefined })}
+          defaultName={accountName({ ...detailProvider, customName: undefined })}
           account={detailProvider.account ?? null}
           customName={detailProvider.customName}
           catalogueAccount={detailProvider.catalogueAccount}

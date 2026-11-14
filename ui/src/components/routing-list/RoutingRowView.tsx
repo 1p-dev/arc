@@ -1,5 +1,5 @@
 import { useId, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { GripVertical, Minus, Trash2 } from "lucide-react";
+import { GripVertical, Link2, Minus, Trash2 } from "lucide-react";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { MODEL_ROW_DIVIDER, MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -62,6 +62,8 @@ export function RoutingRowView(props: RoutingRowViewProps) {
   const greyed = Boolean(row.fix) || row.muted;
   const open = props.onOpen;
   const gripId = useId();
+  // From the second row of a group on, the divider above is the dotted link, not the solid line.
+  const inGroup = row.group === "middle" || row.group === "end";
   return (
     <div
       role="listitem"
@@ -75,6 +77,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
         dragging
           ? "pointer-events-none z-30 rounded-xl bg-card shadow-raised ring-1 ring-border"
           : cn(MODEL_ROW_HOVER_FILL, greyed && UNAVAILABLE_CONFIG_ROW_CLASSES, row.surfaceClassName),
+        inGroup && "border-t-0",
       )}
     >
       {dropLine ? (
@@ -85,6 +88,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
         />
       ) : null}
       {props.header ? <div data-row-header>{props.header}</div> : null}
+      {inGroup ? <GroupLink /> : null}
       <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3", compact ? "py-2" : "py-2.5")}>
         {/* The grip is the drag source, so the rest of the row stays scrollable on touch. It takes focus for the keyboard.
             A press that is not a drag opens its menu (the list calls `onMenuOpenChange`): the single-pointer way to
@@ -159,7 +163,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
           </span>
           <ProviderLogo providerId={row.provider} name={row.name} className="size-9 rounded-lg border border-border" />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-foreground">{row.name}</p>
+            {row.title ?? <p className="truncate text-sm font-medium text-foreground">{row.name}</p>}
             {row.account || row.accountKind ? (
               <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                 {row.account ? <span className="truncate">{row.account}</span> : null}
@@ -222,6 +226,29 @@ export function RoutingRowView(props: RoutingRowViewProps) {
         </div>
       ) : null}
       {props.footer ? <div className="pb-2.5 pl-[4.5rem] pr-3">{props.footer}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * The link between two rows of a group, drawn at the top of the second: the
+ * full-width solid divider is gone there, and in its place a short dotted
+ * segment, inset from both sides (from the text column to short of the controls),
+ * with a small chain link in its middle. The rows of a group read as chained,
+ * and the solid divider after the group's last row is what ends it. Muted and
+ * thin so it reads as a join and not as a control; it is decoration (the
+ * group's header names the group), so it is hidden from assistive technology.
+ */
+function GroupLink() {
+  return (
+    <div
+      aria-hidden="true"
+      data-group-link
+      className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-3.5 -translate-y-1/2 items-center pl-[4.5rem] pr-24 text-muted-foreground/60 max-sm:pr-6"
+    >
+      <span className="flex-1 border-t border-dotted border-border" />
+      <Link2 className="mx-2 size-3.5 shrink-0" strokeWidth={1.75} />
+      <span className="flex-1 border-t border-dotted border-border" />
     </div>
   );
 }

@@ -1,0 +1,272 @@
+/** @vitest-environment jsdom */
+
+/**
+ * The Accounts page names an account one way and groups accounts by type.
+ *
+ * Name (Frank, 2026-11-14): the operator's name for the connection, else the
+ * account's email, else the provider's name. The second line drops the email and
+ * keeps the plan. The name is renamed where it stands, through the same call as
+ * the account window's title.
+ *
+ * Groups: accounts of the same TYPE (provider and kind) that sit next to each
+ * other, two or more, make a group with a header naming the type and carrying the
+ * kind once. An account alone in its type has no header and is not drawn inside a
+ * group. "xAI subscription" beside "xAI API" is two rows, not xAI's group.
+ */
+
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => {
+  const request = vi.fn();
+  return {
+    request,
+    gateway: { status: "connected", request, on: vi.fn(() => () => {}) },
+    providerOrder: [] as string[],
+    routing: {
+      getTable: vi.fn(async () => ({ providerOrder: [] as string[] })),
+      setTable: vi.fn(async () => undefined),
+    },
+  };
+});
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: "connected" }),
+}));
+vi.mock("@/gateway/routing", () => ({ useRoutingApi: () => state.routing }));
+vi.mock("@/gateway/providerUsage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/providerUsage")>()),
+  invalidateProviderUsage: vi.fn(),
+  clearAccountCooldown: vi.fn(async () => undefined),
+}));
+vi.mock("@/gateway/jobsApi", () => ({
+  useProviderCooldowns: () => ({}),
+  useProviderHealth: () => ({ data: { updatedAt: Date.now(), issues: [] }, loading: false }),
+  useProviderUsage: () => ({ data: { updatedAt: Date.now(), providers: [] }, loading: false }),
+}));
+vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => definition }));
+vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
+vi.mock("@/site-assist/AssistPrompt", () => ({ ASSIST_PILL_CLASS: "", AssistPromptButton: () => null }));
+vi.mock("@/components/setup/ProviderSetupScreen", () => ({ ProviderSetupScreen: () => null }));
+vi.mock("@/components/setup/ProviderHelpVideo", () => ({ ProviderHelpVideo: () => null }));
+vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
+vi.mock("@/components/ProviderDetailModal", () => ({ ProviderDetailModal: () => null }));
+vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true, modelVersion: () => 1 }));
+vi.mock("@/components/ui/popover", () => ({
+  Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  PopoverTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  PopoverContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+import { ProvidersSection } from "@/components/settings/ProvidersSection";
+
+type Row = Record<string, unknown>;
+
+const oauth = (id: string, provider: string, extra: Row = {}): Row => ({
+  id,
+  provider,
+  source: "profile",
+  type: "oauth",
+  accountKind: "subscription",
+  ...extra,
+});
+const key = (id: string, provider: string, extra: Row = {}): Row => ({
+  id,
+  provider,
+  source: "profile",
+  type: "api_key",
+  accountKind: "api",
+  ...extra,
+});
+const account = (provider: string, extra: Row): Row => ({ provider, profileSource: "oauth", fetchedAt: 1, ...extra });
+
+function serve(providers: Row[], providerOrder: string[] = []) {
+  state.routing.getTable.mockResolvedValue({ providerOrder });
+  state.request.mockReset();
+  state.request.mockImplementation(async (method: string) => {
+    if (method === "onboard.status") return { ok: true, payload: { providers } };
+    if (method === "config.get") return { ok: true, payload: { config: {} } };
+    if (method === "routing.flagships") return { ok: true, payload: { flagships: {} } };
+    return { ok: true, payload: {} };
+  });
+}
+
+const rows = () => [...document.querySelectorAll<HTMLElement>("[data-routing-row]")];
+const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-routing-row="${id}"]`)!;
+const headers = () => [...document.querySelectorAll<HTMLElement>("[data-account-group]")];
+const titleOf = (id: string) => rowOf(id).querySelector("[data-rename-account]")?.textContent;
+/** The row's second line: the account line under the name. */
+const secondLine = (id: string) => rowOf(id).querySelector("p.text-xs")?.textContent ?? "";
+
+beforeEach(() => {
+  state.routing.getTable.mockClear();
+});
+
+describe("what an account is called", () => {
+  it("is the connection's name when it has one, whatever else it holds", async () => {
+    serve([oauth("anthropic:a", "anthropic", { customName: "Work", account: account("anthropic", { email: "ada@example.com", planLabel: "Claude Pro" }) })]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(titleOf("anthropic:a")).toBe("Work");
+  });
+
+  it("is the email, in full, when there is no name", async () => {
+    serve([oauth("anthropic:a", "anthropic", { account: account("anthropic", { email: "ada@example.com", planLabel: "Claude Pro" }) })]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(titleOf("anthropic:a")).toBe("ada@example.com");
+  });
+
+  it("is the provider's name when there is neither, as an API key reads", async () => {
+    serve([key("openai:default", "openai"), key("xai:default", "xai")]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(titleOf("openai:default")).toBe("OpenAI");
+    expect(titleOf("xai:default")).toBe("xAI");
+  });
+
+  it("keeps the email off the second line, which holds the plan and the kind", async () => {
+    serve([oauth("anthropic:a", "anthropic", { account: account("anthropic", { email: "ada@example.com", planLabel: "Claude Pro" }) })]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    const line = secondLine("anthropic:a");
+    expect(line).not.toContain("ada@");
+    expect(line).not.toContain("**");
+    expect(line).toContain("Claude Pro");
+    expect(rowOf("anthropic:a").querySelector("[data-account-kind]")?.textContent).toBe("Subscription");
+  });
+
+  it("names the provider on a lone row's second line when the title is not the provider", async () => {
+    serve([oauth("xai:me", "xai", { customName: "ME", account: account("xai", { planLabel: "SuperGrok" }) })]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(secondLine("xai:me")).toContain("xAI");
+    expect(secondLine("xai:me")).toContain("SuperGrok");
+  });
+});
+
+describe("renaming an account on its row", () => {
+  it("saves through the account window's call on Enter", async () => {
+    serve([oauth("anthropic:a", "anthropic", { account: account("anthropic", { email: "ada@example.com" }) })]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    fireEvent.click(rowOf("anthropic:a").querySelector("[data-rename-account]")!);
+    const field = await screen.findByRole("textbox", { name: "Connection name" });
+    expect((field as HTMLInputElement).placeholder).toBe("ada@example.com");
+    fireEvent.change(field, { target: { value: "  Work  " } });
+    fireEvent.submit(field.closest("form")!);
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith("providers.setAccountName", { profileId: "anthropic:a", name: "Work" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Connection name" })).toBeNull());
+    expect(titleOf("anthropic:a")).toBe("Work");
+  });
+
+  it("goes back to the email when the name is saved empty", async () => {
+    serve([oauth("anthropic:a", "anthropic", { customName: "Work", account: account("anthropic", { email: "ada@example.com" }) })]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(titleOf("anthropic:a")).toBe("Work"));
+    fireEvent.click(rowOf("anthropic:a").querySelector("[data-rename-account]")!);
+    const field = await screen.findByRole("textbox", { name: "Connection name" });
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.submit(field.closest("form")!);
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith("providers.setAccountName", { profileId: "anthropic:a", name: null }),
+    );
+    await waitFor(() => expect(titleOf("anthropic:a")).toBe("ada@example.com"));
+  });
+
+  it("leaves the name as it was on Escape, and saves nothing", async () => {
+    serve([oauth("anthropic:a", "anthropic", { customName: "Work" })]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(titleOf("anthropic:a")).toBe("Work"));
+    fireEvent.click(rowOf("anthropic:a").querySelector("[data-rename-account]")!);
+    const field = await screen.findByRole("textbox", { name: "Connection name" });
+    fireEvent.change(field, { target: { value: "Something else" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Connection name" })).toBeNull());
+    expect(titleOf("anthropic:a")).toBe("Work");
+    expect(state.request).not.toHaveBeenCalledWith("providers.setAccountName", expect.anything());
+  });
+});
+
+describe("groups of accounts", () => {
+  it("gives a type with two accounts one header that carries the kind, and none of its rows repeat it", async () => {
+    serve([oauth("anthropic:a", "anthropic"), oauth("anthropic:b", "anthropic"), oauth("anthropic:c", "anthropic")]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(headers()).toHaveLength(1);
+    expect(headers()[0].textContent).toContain("Claude");
+    expect(headers()[0].querySelector("[data-account-kind]")?.textContent).toBe("Subscription");
+    for (const row of rows()) expect(row.querySelector("[data-account-kind]")).toBeNull();
+    // The header is the first row's band, and the dotted link is under it, between the rows.
+    expect(rowOf("anthropic:a").contains(headers()[0])).toBe(true);
+    expect(rowOf("anthropic:a").querySelector("[data-group-link]")).toBeNull();
+    expect(rowOf("anthropic:b").querySelector("[data-group-link]")).not.toBeNull();
+    expect(rowOf("anthropic:c").querySelector("[data-group-link]")).not.toBeNull();
+    expect(rowOf("anthropic:b").querySelector("[data-group-link]")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("gives a lone account no header and does not draw it inside the group above", async () => {
+    // A single ChatGPT account between two multi-account types.
+    serve([
+      oauth("anthropic:a", "anthropic"),
+      oauth("anthropic:b", "anthropic"),
+      oauth("openai-codex:sent", "openai-codex", { customName: "SENT" }),
+      key("openai:g1", "openai"),
+      key("openai:g2", "openai"),
+    ], ["anthropic", "openai-codex", "openai"]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    expect(headers().map((header) => header.getAttribute("data-account-group"))).toEqual(["anthropic", "openai"]);
+    const lone = rowOf("openai-codex:sent");
+    expect(lone.querySelector("[data-account-group]")).toBeNull();
+    expect(lone.querySelector("[data-group-link]")).toBeNull();
+    // It carries its own provider and kind, since no header says them for it.
+    expect(lone.querySelector("[data-account-kind]")?.textContent).toBe("Subscription");
+    expect(secondLine("openai-codex:sent")).toContain("ChatGPT");
+    // Neither group's header sits on it, and the next group starts fresh below it.
+    expect(rowOf("openai:g1").contains(headers()[1])).toBe(true);
+    expect(rowOf("openai:g1").querySelector("[data-group-link]")).toBeNull();
+  });
+
+  it("keeps xAI's subscription and API key as two rows of their own, not xAI's group", async () => {
+    serve([
+      oauth("xai:me", "xai", { customName: "ME", account: account("xai", { planLabel: "SuperGrok" }) }),
+      key("xai:default", "xai"),
+    ]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(headers()).toHaveLength(0);
+    expect(document.querySelector("[data-group-link]")).toBeNull();
+    expect(rowOf("xai:me").querySelector("[data-account-kind]")?.textContent).toBe("Subscription");
+    expect(rowOf("xai:default").querySelector("[data-account-kind]")?.textContent).toBe("API");
+    expect(titleOf("xai:default")).toBe("xAI");
+  });
+
+  it("never re-sorts the order to make a group: two of a type with another between them are not grouped", async () => {
+    serve(
+      [oauth("anthropic:a", "anthropic"), key("anthropic:k", "anthropic"), oauth("anthropic:b", "anthropic")],
+      ["anthropic"],
+    );
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [oauth("anthropic:a", "anthropic"), key("anthropic:k", "anthropic"), oauth("anthropic:b", "anthropic")],
+            accountOrder: { anthropic: ["anthropic:a", "anthropic:k", "anthropic:b"] },
+          },
+        };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      return { ok: true, payload: {} };
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(rows().map((row) => row.getAttribute("data-routing-row"))).toEqual(["anthropic:a", "anthropic:k", "anthropic:b"]);
+    expect(headers()).toHaveLength(0);
+    expect(document.querySelector("[data-group-link]")).toBeNull();
+  });
+});

@@ -30,6 +30,14 @@ export interface RoutingRow {
   place: RoutingPlace;
   /** The row's name ("gpt-image-2", "Claude"). */
   name: string;
+  /** What draws the name, where a page makes it editable in place (Accounts). `name` still names the row for assistive technology. */
+  title?: ReactNode;
+  /**
+   * The row's place in a run of rows that belong together (Accounts of one type): `start`, `middle` or `end`. From the
+   * second row on, the divider above is a short dotted link with a chain glyph, not the solid line. Absent is a row on
+   * its own, with a solid divider.
+   */
+  group?: "start" | "middle" | "end";
   /** A provider id for the logo (`ProviderLogo`); absent draws initials. */
   provider?: string;
   /** The account or provider the row is on ("ChatGPT", "OpenAI API key"). */

@@ -144,9 +144,13 @@ export function ProviderDetailModal({
     lines.length > 0 || Boolean(catalogueAccount?.billingNote) || planAnswer !== undefined || facts.billing.length > 0;
 
   // Who is signed in, or which key: the provider's name leads only when the title is the operator's own name.
-  const identity = account?.email ?? (credential?.keyPreview || undefined);
+  // The title is the operator's name, else the email, else the provider (`accountDisplayName`), so the line under it
+  // never repeats the title: the email follows a name, the provider follows an email, and a key's preview follows the provider.
+  const titleIsName = Boolean(resolvedCustomName);
+  const titleIsEmail = !titleIsName && Boolean(account?.email);
+  const identity = titleIsName ? (account?.email ?? (credential?.keyPreview || undefined)) : titleIsEmail ? undefined : credential?.keyPreview || undefined;
   const nothingToSay = facts.groups.length === 0 && !statusUrl && pageLinks.length === 0 && !catalogueAccount?.termsNote;
-  const subtitle = [resolvedCustomName ? title : undefined, identity].filter((part): part is string => Boolean(part));
+  const subtitle = [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined): ReactNode => {
     const twoColumns = Boolean(usage) || hasBilling;
