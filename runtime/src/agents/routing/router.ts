@@ -39,7 +39,7 @@ import { assessModelForRole, isKnownRole } from "./roles.js";
 import {
   flagModelUnavailable,
   getRouteActivation,
-  getSessionRoute,
+  getSessionRouteEntry,
   maintainRoutingStore,
   purgeStaleUnavailable,
   readAllowedModelKeys,
@@ -1168,19 +1168,47 @@ function restrictToConnectedProviders(params: {
 }
 
 /**
+ * How a written route's first row is held: `chosen`, the first row of a chat's
+ * route the operator set or confirmed, or an agent set from an instruction the
+ * operator wrote, which runs as a pin does, kept out or blocked
+ * (canon/agent-model-choice.ts); `blocked-only`, an activation's or a route a
+ * caller hands in, whose first written model stays when it is only blocked,
+ * as a rule's does; `judged`, a chat's route an agent set, of which no row
+ * runs outside routing.
+ */
+type WrittenFirstRow = "chosen" | "blocked-only" | "judged";
+
+/**
  * A route written for one chat or one activation (a list of models, a list, a
  * role or an Auto pick), asked of the rule like every chain and kept to no
  * connection: what cannot answer fails over in the walk, as before. Its first
- * written model is a choice on purpose unless it is a role (the catalogue's
- * pick) or an Auto pick (Auto chooses by itself).
+ * written row is held as `firstRow` says, unless the route is a role (the
+ * catalogue's pick) or an Auto pick (Auto chooses by itself), where no row is.
  */
-function judgeWrittenRoute(params: { chain: CompiledChain; use: RoutingListRef; judge: ChatRowJudge }): CompiledChain {
-  const firstRowOnPurpose = !("auto" in params.use) && ("models" in params.use || "list" in params.use);
+function judgeWrittenRoute(params: {
+  chain: CompiledChain;
+  use: RoutingListRef;
+  judge: ChatRowJudge;
+  firstRow: WrittenFirstRow;
+}): CompiledChain {
+  const written = !("auto" in params.use) && ("models" in params.use || "list" in params.use);
   return filterChain({
     chain: params.chain,
     report: !("role" in params.use),
-    drop: (ref, key, index) =>
-      notRoutableDrop({ judge: params.judge, chain: params.chain, ref, key, index, firstRowOnPurpose }),
+    drop: (ref, key, index) => {
+      const writtenFirst = written && index === 0 && key === params.chain.firstEntryKey;
+      if (writtenFirst && params.firstRow === "chosen") {
+        return undefined;
+      }
+      return notRoutableDrop({
+        judge: params.judge,
+        chain: params.chain,
+        ref,
+        key,
+        index,
+        firstRowOnPurpose: written && params.firstRow === "blocked-only",
+      });
+    },
   });
 }
 
@@ -1967,12 +1995,12 @@ function resolveRouteTier(params: {
   // written chain asked of the rule (judgeWrittenRoute), so Simulate names what
   // a run would skip and a role, a list or an Auto pick yields no row the rule
   // keeps out.
-  const writtenRoute = (use: RoutingListRef, where: string): CompiledChain | null => {
+  const writtenRoute = (use: RoutingListRef, where: string, firstRow: WrittenFirstRow): CompiledChain | null => {
     const chain = resolveListRef({ use, compiled, where });
     if (!chain) {
       return null;
     }
-    return chain.need ? needChain(chain.need).chain : judgeWrittenRoute({ chain, use, judge });
+    return chain.need ? needChain(chain.need).chain : judgeWrittenRoute({ chain, use, judge, firstRow });
   };
 
   const activation = getRouteActivation(ctx.sessionId);
@@ -1985,7 +2013,7 @@ function resolveRouteTier(params: {
     if (!isLiveVoiceActivation || liveVoiceRouteHasPriority(ctx)) {
       // Activations are short-lived and never rewritten in the store, so a
       // superseded model in one is replaced in memory only.
-      const chain = writtenRoute(supersedeListRef(activation.use) ?? activation.use, "activation");
+      const chain = writtenRoute(supersedeListRef(activation.use) ?? activation.use, "activation", "blocked-only");
       if (chain && chain.refs.length > 0) {
         return toResolved({
           chain,
@@ -2004,14 +2032,22 @@ function resolveRouteTier(params: {
   // A per-chat route naming a superseded model resolves to the successor at
   // once; a stored one is also repaired for this chat alone, by point write off
   // the turn's path. The routing table itself is rewritten at re-prime.
-  const storedSessionRoute = ctx.sessionRouting ? undefined : getSessionRoute(ctx.sessionId);
+  const storedSessionEntry = ctx.sessionRouting ? undefined : getSessionRouteEntry(ctx.sessionId);
+  const storedSessionRoute = storedSessionEntry?.use;
   const sessionRoute = ctx.sessionRouting
     ? (supersedeListRef(ctx.sessionRouting) ?? ctx.sessionRouting)
     : storedSessionRoute && ctx.sessionId
       ? (persistSupersededSessionRoute(ctx.sessionId, storedSessionRoute) ?? storedSessionRoute)
       : storedSessionRoute;
   if (sessionRoute) {
-    const chain = writtenRoute(sessionRoute, "session");
+    // The operator's own route, one they confirmed, or one an agent set from their instruction runs its first row
+    // as a pin does; one an agent set otherwise runs nothing outside routing (canon/agent-model-choice.ts).
+    const firstRow: WrittenFirstRow = ctx.sessionRouting
+      ? "blocked-only"
+      : storedSessionEntry?.setBy
+        ? "chosen"
+        : "judged";
+    const chain = writtenRoute(sessionRoute, "session", firstRow);
     if (chain && chain.refs.length > 0) {
       return toResolved({
         chain: withBypassed(chain),

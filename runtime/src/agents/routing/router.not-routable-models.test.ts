@@ -206,11 +206,11 @@ describe("a provider known only to the catalogue", () => {
 });
 
 describe("a choice on purpose still serves", () => {
-  it("runs a chat's own route on a model kept out", async () => {
+  it("runs a chat's own route the operator set on a model kept out", async () => {
     freshStore();
     writeRoutingTable({ default: { models: [B] } });
     setModelNotRoutable(A, true);
-    await setSessionRoute("agent:main:chat-1", { models: [A] });
+    await setSessionRoute("agent:main:chat-1", { models: [A] }, "operator");
     const route = resolveRoute({ cfg: {}, context: { agentId: "main", sessionId: "agent:main:chat-1" } });
     expect(route.source).toBe("session");
     expect(chainOf(route)).toEqual([A]);

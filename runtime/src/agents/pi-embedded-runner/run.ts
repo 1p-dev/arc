@@ -110,6 +110,7 @@ import {
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
+import { holdRunOperatorText, operatorTextOfRun } from "../run-operator-text.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
@@ -474,6 +475,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // teammate, cron, engram — so one budget bounds them all.
   const turnClass = turnClassForRun(params.lane, globalLane);
   const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey);
+  // The operator's own words, for a tool that checks an agent was told to choose a model (agents/agent-model-choice.ts).
+  const releaseOperatorText = holdRunOperatorText(params.runId, operatorTextOfRun(params));
   // The session lane is where a turn typed during another turn actually waits
   // (#481). Forward the lane's enqueue-time signal so the surface that sent it
   // can say so; the lane fires this only when the turn cannot start at once.
@@ -3143,6 +3146,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   ).finally(() => {
     noteIdleTurnEnded(params);
     releaseTurnOrigin();
+    releaseOperatorText();
   });
   return result;
 }

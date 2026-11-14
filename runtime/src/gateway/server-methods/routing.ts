@@ -11,11 +11,13 @@ import {
   deactivateRoute,
   deleteSessionRoutingRows,
   getSessionRoute,
+  readAgentsMayAskOutsideRouting,
   readRoutingTable,
   readAllowedModelKeys,
   readNotRoutableModelKeys,
   readUnavailableModels,
   setModelIgnored,
+  setAgentsMayAskOutsideRouting,
   setModelNotRoutable,
   setSessionRoute,
   writeRoutingTable,
@@ -29,6 +31,7 @@ import {
   errorShape,
   formatValidationErrors,
   validateRoutingActivateParams,
+  validateRoutingAgentsMayAskSetParams,
   validateRoutingDeactivateParams,
   validateRoutingFlagshipsParams,
   validateRoutingGetParams,
@@ -122,9 +125,45 @@ export const routingHandlers: GatewayRequestHandlers = {
         // rule that covers it, so the routing page lists them without a copy
         // of its own. Additive: an older client ignores it.
         defaultRules: describeDefaultRules(table.rules),
+        // The switch "Agents can ask to use models outside routing" (canon/agent-model-choice.ts): off by default.
+        agentsMayAskOutsideRouting: readAgentsMayAskOutsideRouting(),
       },
       undefined,
     );
+  },
+
+  "routing.agentsMayAsk.set": async ({ params, respond, client }) => {
+    if (!validateRoutingAgentsMayAskSetParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid routing.agentsMayAsk.set params: ${formatValidationErrors(validateRoutingAgentsMayAskSetParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const { on } = params as { on: boolean };
+    // Only the operator turns it on: an agent's call may only turn it off, like any move down.
+    if (on && !isOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "only the operator turns on letting agents ask to use models outside routing, on Agent Models; an agent can only turn it off",
+          { details: { reason: "operator_only" } },
+        ),
+      );
+      return;
+    }
+    try {
+      const changed = setAgentsMayAskOutsideRouting(on);
+      respond(true, { ok: true, agentsMayAskOutsideRouting: on, changed }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
   },
 
   "routing.set": async ({ params, respond }) => {
@@ -412,7 +451,7 @@ export const routingHandlers: GatewayRequestHandlers = {
     respond(true, { use: getSessionRoute(sessionKey) ?? null }, undefined);
   },
 
-  "routing.session.set": async ({ params, respond }) => {
+  "routing.session.set": async ({ params, respond, client }) => {
     if (!validateRoutingSessionSetParams(params)) {
       respond(
         false,
@@ -440,7 +479,9 @@ export const routingHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      await setSessionRoute(sessionKey, parsed.data);
+      // The operator's own route is their pick and is honoured as one; an agent's is asked of the rule
+      // (canon/agent-model-choice.ts), so a route an agent writes never runs a model outside routing by itself.
+      await setSessionRoute(sessionKey, parsed.data, isOperatorCaller(client) ? "operator" : undefined);
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));

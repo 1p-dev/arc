@@ -120,6 +120,7 @@ export type RoutingKindResetParams = SchemaType<"RoutingKindResetParams">;
 export type RoutingKindSetParams = SchemaType<"RoutingKindSetParams">;
 export type RoutingKindOrderSetParams = SchemaType<"RoutingKindOrderSetParams">;
 export type RoutingModelSetSwitchParams = SchemaType<"RoutingModelSetSwitchParams">;
+export type RoutingAgentsMayAskSetParams = SchemaType<"RoutingAgentsMayAskSetParams">;
 export type RoutingKindWriteResult = SchemaType<"RoutingKindWriteResult">;
 export type RoutingModelSetNotRoutableParams = SchemaType<"RoutingModelSetNotRoutableParams">;
 export type RoutingTestParams = SchemaType<"RoutingTestParams">;

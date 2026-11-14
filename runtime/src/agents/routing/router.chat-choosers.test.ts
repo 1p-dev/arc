@@ -212,11 +212,11 @@ describe("a route written for one chat or one activation asks the rule", () => {
     expect(route.dropped).toEqual([{ ref: FLAGSHIP, reason: "account_not_routable" }]);
   });
 
-  it("keeps a blocked model the chat's route names first, and drops it as a fallback", async () => {
+  it("keeps a blocked model the operator's route names first, and drops it as a fallback", async () => {
     arrange(accounts());
     setModelSwitch("chat", FLAGSHIP, "never");
     setModelSwitch("chat", MINI, "never");
-    await setSessionRoute(CHAT, { models: [FLAGSHIP, STRONG, MINI] });
+    await setSessionRoute(CHAT, { models: [FLAGSHIP, STRONG, MINI] }, "operator");
     flushRouterCaches();
     prime();
     const route = forChat();
@@ -224,12 +224,31 @@ describe("a route written for one chat or one activation asks the rule", () => {
     expect(route.dropped).toEqual([{ ref: MINI, reason: "model_not_routable" }]);
   });
 
-  it("drops a first row on a kept-out account, as a rule's, and falls to the next row", async () => {
+  it("runs nothing outside routing from a route an agent set: a kept-out first row drops, and so does a blocked one", async () => {
     arrange(accounts(API_KEPT_OUT));
     await setSessionRoute(CHAT, { models: [FLAGSHIP, STRONG] });
     flushRouterCaches();
     prime();
     expect(chainOf(forChat())).toEqual([STRONG]);
+    arrange(accounts());
+    setModelSwitch("chat", MINI, "never");
+    await setSessionRoute(CHAT, { models: [MINI, STRONG] });
+    flushRouterCaches();
+    prime();
+    expect(chainOf(forChat())).toEqual([STRONG]);
+  });
+
+  it("runs the first row of the operator's route on a kept-out key, as a pin, and of one they confirmed or told", async () => {
+    for (const setBy of ["operator", "confirmed", "told"] as const) {
+      arrange(accounts(API_KEPT_OUT));
+      await setSessionRoute(CHAT, { models: [FLAGSHIP, MINI, STRONG] }, setBy);
+      flushRouterCaches();
+      prime();
+      const route = forChat();
+      // The first row is the operator's pick; the rest are fallbacks, chosen by routing, and follow the rule.
+      expect(chainOf(route), setBy).toEqual([FLAGSHIP, STRONG]);
+      expect(route.dropped, setBy).toEqual([{ ref: MINI, reason: "account_not_routable" }]);
+    }
   });
 
   it("judges an activation's rows the same way", () => {

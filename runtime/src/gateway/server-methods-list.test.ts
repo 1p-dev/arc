@@ -408,6 +408,7 @@ const ADVERTISED = [
   "push.test",
   "queue.pause",
   "routing.activate",
+  "routing.agentsMayAsk.set",
   "routing.deactivate",
   "routing.flagships",
   "routing.get",

@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { decideAgentModelChoice, instructionNamesModel, parseInstructionRef } from "./agent-model-choice.js";
+
+// Frank's rule for an agent's choice of a model outside routing, and the two
+// checks it rests on: which instruction is cited, and whether it names the model.
+
+describe("an agent's choice of a model", () => {
+  it("is free when the rule lets the model run by itself, whatever the switch", () => {
+    for (const agentsMayAsk of [false, true]) {
+      expect(decideAgentModelChoice({ routable: true, agentsMayAsk, told: false })).toBe("free");
+    }
+  });
+
+  it("is refused outside routing while the switch is off, even when the operator named it", () => {
+    expect(decideAgentModelChoice({ routable: false, agentsMayAsk: false, told: true })).toBe("refused");
+    expect(decideAgentModelChoice({ routable: false, agentsMayAsk: false, told: false })).toBe("refused");
+  });
+
+  it("goes ahead when told and asks otherwise, while the switch is on", () => {
+    expect(decideAgentModelChoice({ routable: false, agentsMayAsk: true, told: true })).toBe("told");
+    expect(decideAgentModelChoice({ routable: false, agentsMayAsk: true, told: false })).toBe("ask");
+  });
+});
+
+describe("the instruction an agent cites", () => {
+  it("reads the operator's message and a scheduled job, and counts nothing else", () => {
+    expect(parseInstructionRef(undefined)).toEqual({ kind: "message" });
+    expect(parseInstructionRef("message")).toEqual({ kind: "message" });
+    expect(parseInstructionRef("job:abc-1")).toEqual({ kind: "job", id: "abc-1" });
+    for (const raw of ["pin:p1", "instructions:site", "docs/directive.md", "file:notes.md", "job:"]) {
+      expect(parseInstructionRef(raw), raw).toEqual({ kind: "other", raw });
+    }
+  });
+});
+
+describe("whether an instruction names the model", () => {
+  const sol = { provider: "openai", model: "gpt-6-sol", names: ["GPT-6 Sol"] };
+
+  it("finds the model's id, its name, the provider's id, or the full reference", () => {
+    expect(instructionNamesModel({ ...sol, text: "Please use gpt-6-sol for this." })).toBe(true);
+    expect(instructionNamesModel({ ...sol, text: "Switch to GPT-6 Sol." })).toBe(true);
+    expect(instructionNamesModel({ ...sol, text: "use OpenAI for the review" })).toBe(true);
+    expect(instructionNamesModel({ ...sol, text: "pin openai/gpt-6-sol" })).toBe(true);
+  });
+
+  it("does not find a provider inside another's id, or a model it does not name", () => {
+    expect(instructionNamesModel({ ...sol, text: "use openai-codex" })).toBe(false);
+    expect(instructionNamesModel({ ...sol, text: "use gpt-6-sol-mini" })).toBe(false);
+    expect(instructionNamesModel({ ...sol, text: "write the report" })).toBe(false);
+    expect(instructionNamesModel({ ...sol, text: undefined })).toBe(false);
+  });
+});

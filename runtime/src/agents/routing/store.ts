@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { AGENTS_MAY_ASK_OUTSIDE_ROUTING_DEFAULT } from "../../canon/agent-model-choice.js";
 import { normalizeLegacyModelRef, normalizeLegacyProviderId } from "../../canon/legacy-names.js";
 import type { ModelSwitch } from "../../canon/model-routability.js";
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
@@ -784,14 +785,16 @@ export async function compareAndSwapSessionRoute(
         | { use_json: string }
         | undefined;
       // Compare parsed, not raw: the same route written by another writer may
-      // differ only in formatting.
-      const current = row ? JSON.stringify(parseJson<RoutingListRef>(row.use_json) ?? null) : undefined;
+      // differ only in formatting. Who chose it is kept across the repair.
+      const stored = row ? parseJson<StoredSessionRoute>(row.use_json) : undefined;
+      const { setBy, ...storedUse } = stored ?? {};
+      const current = row ? JSON.stringify(stored ? storedUse : null) : undefined;
       if (current !== expectedJson) {
         db.exec("COMMIT");
         return false;
       }
       db.prepare(`UPDATE routing_sessions SET use_json = ?, updated_at = ? WHERE session_key = ?`).run(
-        JSON.stringify(next),
+        JSON.stringify(setBy ? { ...next, setBy } : next),
         Date.now(),
         sessionKey,
       );
@@ -810,8 +813,29 @@ export async function compareAndSwapSessionRoute(
 
 // ── Per-chat routes ─────────────────────────────────────────────────────────
 
+/**
+ * Who chose a chat's own route, kept beside it (canon/agent-model-choice.ts):
+ * the operator set it (`operator`), confirmed an agent's on a card
+ * (`confirmed`), or an agent set it from an instruction the operator wrote
+ * that names its models (`told`). The router honours such a route's first row
+ * as it honours a pin. A route with none (an agent's, or one an older build
+ * stored) is asked of the rule like any chain.
+ */
+export const SESSION_ROUTE_SET_BY = ["operator", "confirmed", "told"] as const;
+export type SessionRouteSetBy = (typeof SESSION_ROUTE_SET_BY)[number];
+
+type StoredSessionRoute = RoutingListRef & { setBy?: SessionRouteSetBy };
+
 /** Point lookup on the hot path: one cached prepared SELECT by session key. */
 export function getSessionRoute(sessionKey: string | undefined): RoutingListRef | undefined {
+  const entry = getSessionRouteEntry(sessionKey);
+  return entry?.use;
+}
+
+/** A chat's own route and who chose it (`setBy`, absent when an agent did or an older build stored it). */
+export function getSessionRouteEntry(
+  sessionKey: string | undefined,
+): { use: RoutingListRef; setBy?: SessionRouteSetBy } | undefined {
   if (!sessionKey) {
     return undefined;
   }
@@ -822,10 +846,23 @@ export function getSessionRoute(sessionKey: string | undefined): RoutingListRef 
   const row = stmt(s, `SELECT use_json FROM routing_sessions WHERE session_key = ?`).get(sessionKey) as
     | { use_json: string }
     | undefined;
-  return parseJson<RoutingListRef>(row?.use_json);
+  const stored = parseJson<StoredSessionRoute>(row?.use_json);
+  if (!stored) {
+    return undefined;
+  }
+  const { setBy, ...use } = stored;
+  return {
+    use: use as RoutingListRef,
+    ...((SESSION_ROUTE_SET_BY as readonly unknown[]).includes(setBy) ? { setBy } : {}),
+  };
 }
 
-export async function setSessionRoute(sessionKey: string, use: RoutingListRef | null): Promise<void> {
+export async function setSessionRoute(
+  sessionKey: string,
+  use: RoutingListRef | null,
+  /** Who chose it; left out for an agent's route, which the router asks of the rule. */
+  setBy?: SessionRouteSetBy,
+): Promise<void> {
   // ONE export, not a sync/async pair. A twin would move the seam every
   // double of this module names, which is what four gateway tests found the
   // hard way when the external-user stamp grew one: the callers import the
@@ -853,7 +890,7 @@ export async function setSessionRoute(sessionKey: string, use: RoutingListRef | 
             `INSERT INTO routing_sessions (session_key, use_json, updated_at) VALUES (?, ?, ?)
              ON CONFLICT(session_key) DO UPDATE SET use_json = excluded.use_json, updated_at = excluded.updated_at`,
           )
-          .run(sessionKey, JSON.stringify(use), Date.now());
+          .run(sessionKey, JSON.stringify(setBy ? { ...use, setBy } : use), Date.now());
       }
     },
   });
@@ -1151,6 +1188,41 @@ export function setModelNotRoutable(modelKey: string, notRoutable: boolean): boo
     return setModelSwitch("chat", modelKey, "never");
   }
   return readModelSwitches("chat").blocked.includes(modelKey) ? setModelSwitch("chat", modelKey, null) : false;
+}
+
+/** The routing setting that holds the switch "Agents can ask to use models outside routing". */
+const AGENTS_MAY_ASK_SETTING = "agentsMayAskOutsideRouting";
+
+/**
+ * The switch "Agents can ask to use models outside routing"
+ * (canon/agent-model-choice.ts): off unless the operator turned it on. A store
+ * that cannot be read answers off, so trouble in the store never lets an agent
+ * choose a model that bills by itself.
+ */
+export function readAgentsMayAskOutsideRouting(): boolean {
+  try {
+    const s = open();
+    if (!s) {
+      return AGENTS_MAY_ASK_OUTSIDE_ROUTING_DEFAULT;
+    }
+    return readSetting<boolean>(s, AGENTS_MAY_ASK_SETTING) === true;
+  } catch {
+    return AGENTS_MAY_ASK_OUTSIDE_ROUTING_DEFAULT;
+  }
+}
+
+/** Set the switch. Who may turn it on is the caller's question (the RPC asks it). Returns whether it changed. */
+export function setAgentsMayAskOutsideRouting(on: boolean): boolean {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  if (readAgentsMayAskOutsideRouting() === on) {
+    return false;
+  }
+  writeSetting(s, AGENTS_MAY_ASK_SETTING, on ? true : undefined);
+  bump(s);
+  return true;
 }
 
 /** The operator's blocked chat models, as `provider/model` keys. Empty when the store cannot be read. */

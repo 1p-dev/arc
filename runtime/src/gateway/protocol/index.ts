@@ -186,6 +186,8 @@ import {
   RoutingKindOrderSetParamsSchema,
   type RoutingModelSetSwitchParams,
   RoutingModelSetSwitchParamsSchema,
+  type RoutingAgentsMayAskSetParams,
+  RoutingAgentsMayAskSetParamsSchema,
   type RoutingModelSetNotRoutableParams,
   RoutingModelSetNotRoutableParamsSchema,
   type RoutingProvidersParams,
@@ -515,6 +517,9 @@ export const validateRoutingKindOrderSetParams = compileLazily<RoutingKindOrderS
 );
 export const validateRoutingModelSetSwitchParams = compileLazily<RoutingModelSetSwitchParams>(
   RoutingModelSetSwitchParamsSchema,
+);
+export const validateRoutingAgentsMayAskSetParams = compileLazily<RoutingAgentsMayAskSetParams>(
+  RoutingAgentsMayAskSetParamsSchema,
 );
 export const validateRoutingKindResetParams = compileLazily<RoutingKindResetParams>(RoutingKindResetParamsSchema);
 export const validateRoutingTestParams = compileLazily<RoutingTestParams>(RoutingTestParamsSchema);

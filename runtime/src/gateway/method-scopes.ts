@@ -978,6 +978,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "routing.kind.set",
     "routing.kind.order.set",
     "routing.model.setSwitch",
+    "routing.agentsMayAsk.set",
     "routing.kind.reset",
     // The operator's confirmed rebuild of a memory index on another model: billed, and search is blind meanwhile.
     "memory.embedding.rebuild",

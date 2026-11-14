@@ -385,6 +385,18 @@ export const RoutingModelSetSwitchParamsSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+/**
+ * The instance switch "Agents can ask to use models outside routing"
+ * (canon/agent-model-choice.ts). Only the operator turns it on; an agent's call
+ * may turn it off, and is refused turning it on.
+ */
+export const RoutingAgentsMayAskSetParamsSchema = Type.Object(
+  {
+    on: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
 export const RoutingKindWriteResultSchema = Type.Object(
   {
     ok: Type.Literal(true),

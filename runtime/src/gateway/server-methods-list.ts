@@ -104,6 +104,7 @@ const BASE_METHODS = [
   "routing.flagships",
   "routing.session.get",
   "routing.session.set",
+  "routing.agentsMayAsk.set",
   "routing.activate",
   "routing.deactivate",
   "providers.list",
