@@ -18,6 +18,7 @@ vi.mock("@/gateway/jobsApi", () => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const gateway = vi.hoisted(() => ({
   request: vi.fn(async () => ({ ok: true, payload: { request: {} } }) as { ok: boolean; payload?: unknown }),
+  on: () => () => {},
 }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway, useGatewayStatus: () => ({ status: "disconnected" }) }));
 

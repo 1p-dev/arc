@@ -260,7 +260,7 @@ function EntryRow({
   return (
     <div
       data-chat-model={entry.key}
-      className="flex min-h-11 items-center gap-3 rounded-lg py-1 pl-[3.25rem] pr-3 transition-colors hover:bg-muted/50"
+      className={cn("flex min-h-11 items-center gap-3 py-1 pl-[3.25rem] pr-3 transition-colors", MODEL_ROW_HOVER_FILL)}
     >
       <label htmlFor={id} className={cn("flex min-w-0 flex-1 cursor-pointer flex-wrap items-baseline gap-x-3", off && "cursor-default")}>
         <span className={cn("truncate text-sm", off ? "text-muted-foreground" : "text-foreground")}>{name}</span>
