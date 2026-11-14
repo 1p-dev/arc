@@ -26,12 +26,12 @@ function embeddingsWriteGate(
   lists: KindStoredLists | null,
   confirmRebuild: boolean | undefined,
   respond: Respond,
-): { proceed: boolean; rebuild: boolean } {
+): { proceed: boolean; rebuild: StartedTargets } {
   const moved = indexesMovedBy(loadConfig(), {
     sources: { ...productionKindSources("embedding"), stored: () => lists ?? { routable: [], notRoutable: [] } },
   });
   if (moved.length === 0) {
-    return { proceed: true, rebuild: false };
+    return { proceed: true, rebuild: [] };
   }
   if (confirmRebuild !== true) {
     respond(
@@ -48,15 +48,21 @@ function embeddingsWriteGate(
         },
       ),
     );
-    return { proceed: false, rebuild: false };
+    return { proceed: false, rebuild: [] };
   }
-  return { proceed: true, rebuild: true };
+  // The rebuild is of the indexes the operator was asked about, on the models they were shown, and nothing else.
+  return {
+    proceed: true,
+    rebuild: moved.flatMap((entry) => (entry.wants ? [{ agentId: entry.agentId, to: entry.wants }] : [])),
+  };
 }
 
-/** After a confirmed write: the rebuild of each index the new order leaves on another model. Never throws. */
-async function startConfirmedRebuild(): Promise<void> {
+type StartedTargets = Array<{ agentId: string; to: { provider: string; model: string } }>;
+
+/** After a confirmed write: the rebuild of the indexes the operator was asked about. Never throws. */
+async function startConfirmedRebuild(targets: StartedTargets): Promise<void> {
   try {
-    await startEmbeddingRebuild({ cfg: loadConfig(), confirmed: true });
+    await startEmbeddingRebuild({ cfg: loadConfig(), confirmed: true, targets });
   } catch {
     // The write stands; the page shows the index as differing, and the operator can start the rebuild again.
   }
@@ -90,14 +96,14 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
       const gate =
         kind === "embedding"
           ? embeddingsWriteGate({ routable, notRoutable }, confirmRebuild, respond)
-          : { proceed: true, rebuild: false };
+          : { proceed: true, rebuild: [] as StartedTargets };
       if (!gate.proceed) {
         return;
       }
       await writeKindLists(kind, { routable, notRoutable });
       emitRouteEvent({ type: "route.table_updated" });
-      if (gate.rebuild) {
-        await startConfirmedRebuild();
+      if (gate.rebuild.length > 0) {
+        await startConfirmedRebuild(gate.rebuild);
       }
       respond(true, { ok: true, kind }, undefined);
     } catch (err) {
@@ -124,14 +130,16 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
     }
     try {
       const gate =
-        kind === "embedding" ? embeddingsWriteGate(null, confirmRebuild, respond) : { proceed: true, rebuild: false };
+        kind === "embedding"
+          ? embeddingsWriteGate(null, confirmRebuild, respond)
+          : { proceed: true, rebuild: [] as StartedTargets };
       if (!gate.proceed) {
         return;
       }
       await resetKindLists(kind);
       emitRouteEvent({ type: "route.table_updated" });
-      if (gate.rebuild) {
-        await startConfirmedRebuild();
+      if (gate.rebuild.length > 0) {
+        await startConfirmedRebuild(gate.rebuild);
       }
       respond(true, { ok: true, kind }, undefined);
     } catch (err) {

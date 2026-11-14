@@ -14,14 +14,15 @@ import { writeKindLists } from "../../agents/routing/store.js";
 import { curatedProviderIds } from "../../catalog/curated-models.js";
 import { placeKindRows } from "../../test-utils/kind-lists.js";
 
-const { getAgentVoiceConfig, connectedVoiceProviders, resolveVoiceCallConnections, startVoiceSession } = vi.hoisted(
-  () => ({
+const { getAgentVoiceConfig, connectedVoiceProviders, resolveVoiceCallConnections, startVoiceSession, calls } =
+  vi.hoisted(() => ({
     getAgentVoiceConfig: vi.fn(),
     connectedVoiceProviders: vi.fn(),
     resolveVoiceCallConnections: vi.fn(),
     startVoiceSession: vi.fn(),
-  }),
-);
+    // The call a reconnect finds in the registry, when a case is a reconnect.
+    calls: { existing: undefined as undefined | { ttsProvider: string; sttProvider: string } },
+  }));
 
 vi.mock("../system-entry.js", () => ({ appendSystemEntry: vi.fn() }));
 vi.mock("../../voice/realtime-mode.js", () => ({ resolveRealtimeVoiceSession: vi.fn(async () => undefined) }));
@@ -29,7 +30,7 @@ vi.mock("../../voice/sessions.js", () => ({
   armVoiceSessionPreparationLease: vi.fn(),
   browserVoiceSession: (record: Record<string, unknown>) => record,
   endVoiceSession: vi.fn(),
-  getVoiceSession: vi.fn(() => undefined),
+  getVoiceSession: () => calls.existing,
   primeVoiceCall: vi.fn(async () => ({ runId: "prime" })),
   recordVoiceCallEnded: vi.fn(),
   startVoiceSession,
@@ -88,6 +89,7 @@ const catalogueFirst = (providers: string[]) => {
 };
 
 beforeEach(async () => {
+  calls.existing = undefined;
   getAgentVoiceConfig.mockReset().mockReturnValue(undefined);
   connectedVoiceProviders.mockReset().mockReturnValue(["elevenlabs", "openai"]);
   resolveVoiceCallConnections.mockReset().mockResolvedValue({});
@@ -164,7 +166,24 @@ describe("an agent with a voice of its own", () => {
   });
 });
 
+describe("an agent whose voice is set but names no provider the catalogue can tell", () => {
+  it("is not moved to the list's first provider: it is unresolved, as it was with two providers connected", async () => {
+    getAgentVoiceConfig.mockReturnValue({ ttsVoiceId: "a-voice-no-catalogue-row-names", ttsInstructions: "warm" });
+    const outcome = await start();
+    expect(outcome.ok).toBe(false);
+    expect(outcome.error?.message).toMatch(/Voice provider setup is incomplete/);
+    expect(startVoiceSession).not.toHaveBeenCalled();
+  });
+});
+
 describe("no failover during a call", () => {
+  it("keeps a reconnect on the providers its call started on, whatever the list says now", async () => {
+    calls.existing = { ttsProvider: "openai", sttProvider: "openai" };
+    await placeKindRows({ "live-voice": ["elevenlabs", "openai"] });
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "openai", sttProvider: "openai" });
+  });
+
   it("is held by the list being read in one place before the start: no part of the call path reads it", () => {
     const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
     const readers: string[] = [];

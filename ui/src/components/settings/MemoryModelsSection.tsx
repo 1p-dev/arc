@@ -256,10 +256,16 @@ export function MemoryModelsSection() {
 
   const rebuild = useCallback(
     async (entry: IndexState) => {
-      if (!(await ask([entry]))) return;
+      if (!entry.wants || !(await ask([entry]))) return;
       setRebuilding(true);
       try {
-        const res = await gw.request("memory.embedding.rebuild", { confirmed: true, agentId: entry.agentId });
+        // The index and the model the dialog showed: the runtime refuses if either has moved on since.
+        const res = await gw.request("memory.embedding.rebuild", {
+          confirmed: true,
+          agentId: entry.agentId,
+          provider: entry.wants.provider,
+          model: entry.wants.model,
+        });
         if (!res.ok) throw new Error(res.error?.message ?? "The rebuild did not start");
         await reload();
       } catch (err) {

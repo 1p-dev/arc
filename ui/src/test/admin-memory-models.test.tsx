@@ -228,7 +228,12 @@ describe("Embedding Models", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(calls("memory.embedding.rebuild")).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: `Rebuild on ${current.name}` }));
-    await waitFor(() => expect(calls("memory.embedding.rebuild")).toEqual([{ confirmed: true, agentId: "main" }]));
+    // The index and the model the dialog showed.
+    await waitFor(() =>
+      expect(calls("memory.embedding.rebuild")).toEqual([
+        { confirmed: true, agentId: "main", provider: settingProvider(), model: current.id },
+      ]),
+    );
   });
 
   it("says a rebuild is running, and that search is blind until it finishes", async () => {

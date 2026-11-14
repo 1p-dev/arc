@@ -137,7 +137,12 @@ describe("a kind's two lists over the routing RPCs", () => {
       });
       expect(set[0]).toBe(true);
       expect(readKindLists("embedding").routable).toEqual(["gemini/b"]);
-      expect(rebuild.started).toHaveBeenCalledWith({ cfg: {}, confirmed: true });
+      // Only the indexes the operator was asked about, on the models they were shown.
+      expect(rebuild.started).toHaveBeenCalledWith({
+        cfg: {},
+        confirmed: true,
+        targets: [{ agentId: "main", to: { provider: "gemini", model: "b" } }],
+      });
     });
 
     it("never asks about, or rebuilds for, another kind", async () => {

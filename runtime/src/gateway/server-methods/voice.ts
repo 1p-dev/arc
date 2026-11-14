@@ -205,6 +205,11 @@ function inferConfiguredVoiceProvider(
     return byVoice[0];
   }
 
+  // An agent with a voice of its own (a stored model, voice or speech-to-text choice that names no provider the catalogue
+  // can tell) is never moved: it keeps the one-connected-provider answer it always had, and is otherwise unresolved.
+  if (config?.ttsModel?.trim() || config?.ttsVoiceId?.trim() || config?.sttProvider?.trim() || config?.sttModel?.trim()) {
+    return connected.length === 1 ? connected[0] : undefined;
+  }
   // An agent with no voice of its own calls on the first provider of the Live voice list that can serve (the order
   // is read here, before the call starts, so a call's providers are fixed when it starts).
   return chooseLiveVoiceProvider(liveVoiceKindOrder({ connected }));
@@ -457,14 +462,22 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const requestSttProvider = readVoiceParam(params, "sttProvider", "stt_provider") as string | undefined;
       const requestTtsProvider = readVoiceParam(params, "ttsProvider", "tts_provider") as string | undefined;
       const inferredProvider = inferConfiguredVoiceProvider(agentVoice, connected);
+      // A reconnect stays on the providers its call started on: the list is read for a new call only.
       const resolvedTtsProvider = realtime
         ? "openai"
-        : (requestTtsProvider || agentVoice?.ttsProvider || inferredProvider || "").toLowerCase();
+        : (
+            requestTtsProvider ||
+            agentVoice?.ttsProvider ||
+            preexistingCall?.ttsProvider ||
+            inferredProvider ||
+            ""
+          ).toLowerCase();
       const resolvedSttProvider = realtime
         ? "openai"
         : (
             requestSttProvider ||
             agentVoice?.sttProvider ||
+            preexistingCall?.sttProvider ||
             resolvedTtsProvider ||
             inferredProvider ||
             ""
