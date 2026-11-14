@@ -55,6 +55,7 @@ vi.mock("../../sessions/context-usage.js", async (importOriginal) => ({
 }));
 
 const { createModelsTool } = await import("./models.js");
+const { setModelSwitch } = await import("../routing/store.js");
 
 /**
  * The next `sessions.patch` answers with `answer`. A switch to a named model reads the catalogue first (to judge it
@@ -158,7 +159,12 @@ describe("models — the instance-wide actions are the main agent's", () => {
   });
 
   it("still lets a worker switch its OWN session, which is the point of the move", async () => {
-    const result = await run(WORKER, { action: "switch", model: "player-one-dev-fake/echo-128k" });
+    // The dev fake is never used by itself (canon/fixture-providers.ts), and an agent's own switch to a model outside
+    // routing is the gate's to refuse: the operator allows the fake's model, as they turn one on.
+    setModelSwitch("chat", "player-one-dev-fake/echo-128k", "always");
+    const result = await run(WORKER, { action: "switch", model: "player-one-dev-fake/echo-128k" }).finally(() =>
+      setModelSwitch("chat", "player-one-dev-fake/echo-128k", null),
+    );
     expect(result.status).toBe("ok");
     expect(loopbackRequest).toHaveBeenCalledWith(
       "sessions.patch",

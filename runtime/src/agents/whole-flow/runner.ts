@@ -24,6 +24,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { consultDispatchFault } from "../../canon/provider-result.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { clearAllFaults, installDispatchFaultHook, setFault } from "../../faults/injection-store.js";
@@ -32,6 +33,8 @@ import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
 import { resolveAuthStorePath } from "../auth-profiles/paths.js";
 import { FailoverError } from "../failover-error.js";
 import { runWithModelFallback } from "../model-fallback.js";
+import { flushRouterCaches } from "../routing/router.js";
+import { setModelSwitch } from "../routing/store.js";
 import type { TestHarnessStep } from "../test-harness/scenario.js";
 import {
   makeModelFallbackCfg,
@@ -231,6 +234,14 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
 
   resetModelFallbackFixture();
   seedRoutingDefaultChain(scenario.route);
+  // The scenarios route on the test harness, which is never used by itself (canon/fixture-providers.ts): the operator
+  // allows each of its models in the route, as they turn one on, so the fallbacks the walk must reach stay in it.
+  for (const ref of scenario.route) {
+    if (isFixtureProvider(ref.split("/")[0] ?? "")) {
+      setModelSwitch("chat", ref, "always");
+    }
+  }
+  flushRouterCaches();
 
   // A throwaway agent directory per scenario -- with an honest account of what
   // it does and does not buy. Under the single-store DEFAULT, path resolution

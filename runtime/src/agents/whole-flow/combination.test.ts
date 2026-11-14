@@ -26,7 +26,7 @@
  * below the RPC, recorded here as the known gap.
  */
 
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { setLoggerOverride } from "../../logging/logger.js";
 import { MODEL_FIT_DOWNSIZE_MARGIN } from "../../sessions/model-fit-check.js";
 import { collectModelAvailabilityAnnotations } from "../availability-annotation.js";
@@ -34,7 +34,7 @@ import { MODEL_CONTEXT_TOKEN_CACHE } from "../context-cache.js";
 import { runWithModelFallback } from "../model-fallback.js";
 import { formatRouteDropReason, routeDropCause } from "../routing/drop-reason.js";
 import { markRouteModelUnavailable, resolveRoute } from "../routing/router.js";
-import { setModelIgnored, writeRoutingTable } from "../routing/store.js";
+import { setModelIgnored, setModelSwitch, writeRoutingTable } from "../routing/store.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "../test-helpers/model-fallback-config-fixture.js";
 import { captureDecisions } from "./decisions.js";
 
@@ -98,6 +98,17 @@ beforeAll(() => {
 afterEach(() => {
   resetModelFallbackFixture();
 });
+
+/**
+ * The test harness is never used by itself (canon/fixture-providers.ts), so a harness model only a fallback names
+ * would be dropped before the walk. The operator turns each one on, as for any model kept out of automatic use; the
+ * file-level reset above clears the switches with the store.
+ */
+function allowHarnessModels(...refs: string[]): void {
+  for (const ref of refs) {
+    setModelSwitch("chat", ref, "always");
+  }
+}
 
 describe("combination: fallback flow + the reported story (#496 family)", () => {
   it("A1: an operator-ignored primary is dropped CALM -- intent, not fault, end to end", async () => {
@@ -226,6 +237,10 @@ describe("combination: availability-state mixes with fallback (group C)", () => 
   const EXPLICIT = "player-one-test-harness/sol-like";
   const DEFAULT = "player-one-test-harness/opus-like";
   const EXPLICIT_WINDOW = 372_000; // the live codex-surface figure from the sol->opus case
+
+  beforeEach(() => {
+    allowHarnessModels(EXPLICIT, DEFAULT);
+  });
 
   afterEach(() => {
     MODEL_CONTEXT_TOKEN_CACHE.delete(EXPLICIT);
@@ -393,6 +408,10 @@ describe("combination B3: the compiled route and the choosing surface AGREE (rul
 describe("combination: the success record explains the displacement (#497)", () => {
   const REQUESTED = "player-one-test-harness/req";
   const OTHER = "player-one-test-harness/other";
+
+  beforeEach(() => {
+    allowHarnessModels(REQUESTED, OTHER);
+  });
 
   afterEach(() => {
     MODEL_CONTEXT_TOKEN_CACHE.delete(REQUESTED);
