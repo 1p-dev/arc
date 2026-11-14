@@ -797,14 +797,18 @@ function restoreSubagentRunsOnce() {
     // by a SIGUSR1 reload. This runs after a short delay to let the
     // runtime fully bootstrap first. Dynamic import to avoid increasing
     // startup memory footprint. (#47711)
-    void import("./subagent-orphan-recovery.js").then(
-      ({ scheduleOrphanRecovery }) => {
+    // The call sits inside the `then`, so a throw from it is caught too: under
+    // vitest's module runner a cyclic import (the recovery module imports this
+    // one) can hand back the module before its constants exist, which threw
+    // "Cannot access 'DEFAULT_RECOVERY_DELAY_MS' before initialization" as an
+    // unhandled rejection in the v4.0.26 battery.
+    void import("./subagent-orphan-recovery.js")
+      .then(({ scheduleOrphanRecovery }) => {
         scheduleOrphanRecovery({ getActiveRuns: () => subagentRuns });
-      },
-      () => {
-        // Ignore import failures — orphan recovery is best-effort.
-      },
-    );
+      })
+      .catch(() => {
+        // Ignore import and scheduling failures — orphan recovery is best-effort.
+      });
   } catch {
     // ignore restore failures
   }
