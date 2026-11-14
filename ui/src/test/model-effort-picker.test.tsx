@@ -600,7 +600,7 @@ describe("search by provider name", () => {
     renderPicker();
     await openPicker();
     const family = resolveProviderFamily(PLAN.provider);
-    for (const query of [family.label, family.id, family.label.slice(0, 6).toUpperCase()]) {
+    for (const query of [family.label, family.id, family.label.slice(0, -2).toUpperCase()]) {
       search(query);
       expect(rowsShown()).toContain(ref(PLAN));
       expect(rowsShown()).not.toContain(ref(FLAGSHIP));
