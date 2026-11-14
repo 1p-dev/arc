@@ -57,6 +57,8 @@ describe("calls to one browser node", () => {
         }),
       clock,
     );
+    // The head is running before the clock moves, which is what makes it the one the others wait behind.
+    await later(1);
     let sent = false;
     const waiting = runOnBrowserNode(
       "brave",
