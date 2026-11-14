@@ -8,6 +8,7 @@ const gate = vi.hoisted(() => ({
   routable: true,
   outcome: "free" as "free" | "refused" | "told" | "ask",
   grant: false,
+  regranted: [] as string[],
 }));
 vi.mock("../routing/chat-row-routability.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../routing/chat-row-routability.js")>()),
@@ -19,8 +20,15 @@ vi.mock("../agent-model-choice.js", async (importOriginal) => ({
 }));
 vi.mock("../routing/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../routing/store.js")>()),
-  hasModelPinGrant: () => gate.grant,
-  redeemModelPinGrant: () => gate.grant,
+  redeemModelPinGrant: () => {
+    const had = gate.grant;
+    gate.grant = false;
+    return had;
+  },
+  grantModelPin: (key: string) => {
+    gate.regranted.push(key);
+    gate.grant = true;
+  },
 }));
 
 const MANAGER = "agent:main:subagent:manager";
@@ -40,7 +48,7 @@ function setup(overrides: Partial<StartHarnessDeps> = {}) {
       return { status: "accepted" as const, childSessionKey: HARNESS_KEY, runId: "run-1", mode: "session" as const };
     }),
     isTurnFromInside: () => true,
-    readAllowlist: async () => null,
+    mayStartHarness: async () => true,
     chooseModel: chooseHarnessStartModel,
     arcTeams: {
       read: (key) => rows[key],
@@ -69,13 +77,17 @@ beforeEach(() => {
   gate.routable = true;
   gate.outcome = "free";
   gate.grant = false;
+  gate.regranted = [];
 });
+
+/** The options a manager's turn hands the tool. */
+const TURN = { agentSessionKey: MANAGER, runId: "run-0", config: {} };
 
 describe("teammate start with harness", () => {
   it("starts the harness as a worker in the manager's team, in its folder, with its directive", async () => {
     const { deps, written, spawned } = setup();
 
-    const answer = await startHarnessTeammate(START, { agentSessionKey: MANAGER, runId: "run-0" }, deps);
+    const answer = await startHarnessTeammate(START, TURN, deps);
 
     expect(answer).toMatchObject({
       status: "accepted",
@@ -108,7 +120,7 @@ describe("teammate start with harness", () => {
       [{ cwd: undefined }, "cwd is required with harness"],
     ] as const) {
       const { deps } = setup();
-      const answer = await startHarnessTeammate({ ...START, ...extra }, { agentSessionKey: MANAGER }, deps);
+      const answer = await startHarnessTeammate({ ...START, ...extra }, TURN, deps);
       expect(answer.status, JSON.stringify(extra)).toBe("error");
       expect(answer.error).toContain(says);
       expect(deps.spawn).not.toHaveBeenCalled();
@@ -116,30 +128,21 @@ describe("teammate start with harness", () => {
   });
 
   // A harness runs on this machine with full access to its folder.
-  it("starts nothing for a turn from outside the installation, or an agent whose tools hold no harness", async () => {
+  it("starts nothing for a turn from outside the installation, or a session that may not spawn one", async () => {
     const outside = setup({ isTurnFromInside: () => false });
-    expect(await startHarnessTeammate(START, { agentSessionKey: MANAGER }, outside.deps)).toMatchObject({
-      status: "forbidden",
-    });
+    expect(await startHarnessTeammate(START, TURN, outside.deps)).toMatchObject({ status: "forbidden" });
     expect(outside.deps.spawn).not.toHaveBeenCalled();
 
-    const noHarnessTool = setup({ readAllowlist: async () => new Set(["teammate", "exec"]) });
-    expect(await startHarnessTeammate(START, { agentSessionKey: MANAGER }, noHarnessTool.deps)).toMatchObject({
-      status: "forbidden",
-    });
-    expect(noHarnessTool.deps.spawn).not.toHaveBeenCalled();
-
-    const withIt = setup({ readAllowlist: async () => new Set(["teammate", "oc_sessions_spawn"]) });
-    expect(await startHarnessTeammate(START, { agentSessionKey: MANAGER }, withIt.deps)).toMatchObject({
-      status: "accepted",
-    });
+    const mayNot = setup({ mayStartHarness: async () => false });
+    expect(await startHarnessTeammate(START, TURN, mayNot.deps)).toMatchObject({ status: "forbidden" });
+    expect(mayNot.deps.spawn).not.toHaveBeenCalled();
   });
 
   it("passes a spawn's refusal back, and records no team place for it", async () => {
     const { deps } = setup({
       spawn: vi.fn(async () => ({ status: "forbidden" as const, error: "ACP is disabled by policy." })),
     });
-    expect(await startHarnessTeammate(START, { agentSessionKey: MANAGER }, deps)).toEqual({
+    expect(await startHarnessTeammate(START, TURN, deps)).toEqual({
       status: "forbidden",
       error: "ACP is disabled by policy.",
     });
@@ -147,7 +150,7 @@ describe("teammate start with harness", () => {
 
   it("runs the harness on a model the one rule lets run, and starts nothing on one the operator has not allowed", async () => {
     const allowed = setup();
-    await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, { agentSessionKey: MANAGER }, allowed.deps);
+    await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, allowed.deps);
     expect(allowed.spawned[0]?.params.model).toBe("anthropic/claude-opus-4-6");
 
     gate.routable = false;
@@ -155,7 +158,7 @@ describe("teammate start with harness", () => {
     const refused = setup();
     const answer = await startHarnessTeammate(
       { ...START, model: "anthropic/claude-opus-4-6" },
-      { agentSessionKey: MANAGER },
+      TURN,
       refused.deps,
     );
     expect(answer.status).toBe("error");
@@ -165,16 +168,27 @@ describe("teammate start with harness", () => {
 });
 
 describe("the model named for a harness, through the one gate", () => {
-  const choose = (raw = "anthropic/claude-opus-4-6") => chooseHarnessStartModel({ raw, sessionKey: MANAGER });
+  const choose = (raw = "anthropic/claude-opus-4-6") => chooseHarnessStartModel({ raw, sessionKey: MANAGER, cfg: {} });
 
-  it("takes one outside routing when the operator's recorded words name it, or their yes to one pin waits", async () => {
+  it("takes one outside routing when the operator's recorded words name it, or spends their yes to one pin", async () => {
     gate.routable = false;
     gate.outcome = "told";
-    expect(await choose()).toEqual({ ok: true, model: "anthropic/claude-opus-4-6", spendGrant: false });
+    expect(await choose()).toEqual({ ok: true, model: "anthropic/claude-opus-4-6", grantSpent: false });
 
     gate.outcome = "ask";
     gate.grant = true;
-    expect(await choose()).toEqual({ ok: true, model: "anthropic/claude-opus-4-6", spendGrant: true });
+    expect(await choose()).toEqual({ ok: true, model: "anthropic/claude-opus-4-6", grantSpent: true });
+    // One yes is one start: the second asks again.
+    expect((await choose()).ok).toBe(false);
+  });
+
+  it("gives the yes back when the start it was spent on fails", async () => {
+    gate.routable = false;
+    gate.outcome = "ask";
+    gate.grant = true;
+    const { deps } = setup({ spawn: vi.fn(async () => ({ status: "error" as const, error: "acpx is not installed" })) });
+    await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, deps);
+    expect(gate.regranted).toEqual(["anthropic/claude-opus-4-6"]);
   });
 
   it("refuses one outside routing with the way to ask when nothing allows it", async () => {
