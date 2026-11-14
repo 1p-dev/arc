@@ -129,13 +129,18 @@ export function speechDropWords(drop: KindDrop): string {
 }
 
 /** A speech provider that failed when it was tried, and why, in a few words. */
-export type SpeechAttemptFailure = { provider: string; why: string };
+export type SpeechAttemptFailure = {
+  provider: string;
+  why: string;
+  /** What to tell an operator who asks, when it is a sentence of ours (the connection's), never a provider's own message. */
+  detail?: string;
+};
 
 /**
  * The sentence an answer carries when it was spoken on a later row than the
  * list's first, so nothing is spoken on another provider without saying so:
  * every row ahead of the one that spoke, with why it did not (except a
- * provider that was never connected and never placed). The operator changes
+ * provider that was never connected for speech and never placed). The operator changes
  * the order on the Voice Models page.
  */
 export function speechFallbackNotice(params: {
@@ -156,9 +161,14 @@ export function speechFallbackNotice(params: {
     if (state.row.key === used) {
       break;
     }
-    // A provider nobody connected, and nobody placed, is not one the list passed over: it was never in use, and an
-    // instance with one voice provider would otherwise say so under every reply. A placed row is the operator's.
-    if (!state.placed && state.kept?.drop === "provider_unavailable" && state.kept.detail === "not-connected") {
+    // A provider nobody connected for speech (not connected at all, or only by a sign-in, which serves no speech),
+    // and nobody placed, is not one the list passed over: it was never in use, and an instance with one voice provider
+    // would otherwise say so under every reply. A placed row is the operator's.
+    if (
+      !state.placed &&
+      state.kept?.drop === "provider_unavailable" &&
+      (state.kept.detail === "not-connected" || state.kept.detail === "needs-api-key")
+    ) {
       continue;
     }
     const failure = params.failed.find((entry) => entry.provider === state.row.key);

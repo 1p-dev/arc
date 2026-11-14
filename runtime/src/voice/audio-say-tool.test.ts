@@ -888,8 +888,9 @@ describe("one list for the providers it speaks on (routable model lists plan, ph
     const fetchMock = stubProviders(["openai"]);
     const result = await run({ text: "hi" });
     expect(result).toMatchObject({ provider: "elevenlabs" });
-    expect(String(result.notice)).toContain("Spoken on ElevenLabs, not on OpenAI (");
-    expect(String(result.notice)).toContain("quota exceeded");
+    expect(String(result.notice)).toContain("Spoken on ElevenLabs, not on OpenAI (its request failed)");
+    // The provider's own message is for the failure answer, never for a notice.
+    expect(String(result.notice)).not.toContain("quota exceeded");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -919,6 +920,22 @@ describe("one list for the providers it speaks on (routable model lists plan, ph
     expect(await run({ text: "hi" })).toMatchObject({ provider: "openai" });
     stubProviders(["openai"]);
     expect(await run({ text: "hi" })).toMatchObject({ error: "tts_failed", provider: "openai" });
+  });
+
+  it("keeps a voice or a model the call names on the first row: it belongs to one provider", async () => {
+    const fetchMock = stubProviders(["openai"]);
+    expect(await run({ text: "hi", voiceId: "nova" })).toMatchObject({ error: "tts_failed", provider: "openai" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the list when no provider it renders on is left in it", async () => {
+    stubProviders();
+    // Moved to the Not routable list: never picked by itself.
+    const { writeKindLists } = await import("../agents/routing/store.js");
+    await writeKindLists("spoken-replies", { routable: [], notRoutable: ["openai", "elevenlabs"] });
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ error: "no_supported_provider" });
+    expect(String(result.message)).toContain("Spoken replies list");
   });
 
   it("says so when the list's first row is a voice it does not render on, and a later one speaks", async () => {

@@ -1013,9 +1013,29 @@ describe("spoken replies choose by one list (routable model lists plan, phase 6)
     });
   });
 
+  it("says nothing under a reply spoken on the one provider connected for speech, when the other is only a sign-in", async () => {
+    access.state.set("openai", "needs-api-key");
+    await withFetch(async () => {
+      expect((await tts.textToSpeech({ text: TEXT, cfg })).notice).toBeUndefined();
+    });
+  });
+
+  it("puts the notice under the final reply only, not under every block", async () => {
+    access.state.set("openai", "switched-off");
+    const blockCfg: PlayerOneConfig = { ...cfg, messages: { tts: { auto: "always", mode: "all" } } };
+    await withFetch(async () => {
+      const block = await maybeApplyTtsToPayload({ payload: { text: TEXT }, cfg: blockCfg, kind: "block" });
+      expect(block.mediaUrl).toBeDefined();
+      expect(block.text).toBe(TEXT);
+      expect(block.ttsNotice).toBeUndefined();
+      const final = await maybeApplyTtsToPayload({ payload: { text: TEXT }, cfg: blockCfg, kind: "final" });
+      expect(final.ttsNotice).toContain("Spoken on ElevenLabs");
+    });
+  });
+
   it("uses the free Microsoft voice as a row, last, and says why the others were passed over", async () => {
     access.state.set("openai", "switched-off");
-    access.state.set("elevenlabs", "needs-api-key");
+    access.state.set("elevenlabs", "unavailable");
     const microsoft = vi.fn(async () => ({
       audioBuffer: Buffer.from("x"),
       outputFormat: "mp3",
@@ -1026,7 +1046,7 @@ describe("spoken replies choose by one list (routable model lists plan, phase 6)
     const result = await tts.synthesizeSpeech({ text: TEXT, cfg });
     expect(result).toMatchObject({ success: true, provider: "microsoft" });
     expect(result.notice).toContain("OpenAI (switched off)");
-    expect(result.notice).toContain("ElevenLabs (connected by a sign-in");
+    expect(result.notice).toContain("ElevenLabs (no account that can serve right now)");
     expect(microsoft).toHaveBeenCalledTimes(1);
   });
 
@@ -1046,8 +1066,9 @@ describe("spoken replies choose by one list (routable model lists plan, phase 6)
       const result = await tts.synthesizeSpeech({ text: TEXT, cfg });
       expect(elevenlabs).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({ success: true, provider: "openai" });
-      expect(result.notice).toContain("ElevenLabs (");
-      expect(result.notice).toContain("quota exceeded");
+      expect(result.notice).toContain("ElevenLabs (its request failed)");
+      // The provider's own message stays out of what a reply is shown.
+      expect(result.notice).not.toContain("quota exceeded");
     });
   });
 
@@ -1058,6 +1079,7 @@ describe("spoken replies choose by one list (routable model lists plan, phase 6)
       const result = await tts.textToSpeech({ text: TEXT, cfg, agentId: "narrator" });
       expect(result.success).toBe(false);
       expect(result.notSpokenNotice).toContain("own voice is on ElevenLabs");
+      expect(result.notSpokenNotice).toContain("ElevenLabs is not connected");
       expect(result.notSpokenNotice).toContain("never moved to another provider");
       // OpenAI is connected and first in the list, and is never asked.
       expect(fetchMock).not.toHaveBeenCalled();

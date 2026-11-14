@@ -120,7 +120,6 @@ export const ttsHandlers: GatewayRequestHandlers = {
     try {
       const cfg = loadConfig();
       const config = resolveTtsConfig(cfg);
-      const prefsPath = resolveTtsPrefsPath(config);
       respond(true, {
         providers: listSpeechProviders(cfg).map((provider) => ({
           id: provider.id,

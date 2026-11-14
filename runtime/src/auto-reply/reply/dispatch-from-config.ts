@@ -763,12 +763,15 @@ export async function dispatchReplyFromConfig(params: {
           ttsAuto: sessionTtsAuto,
           session: ttsSession,
         });
-        // Only send if TTS was actually applied (mediaUrl exists)
-        if (ttsSyntheticReply.mediaUrl) {
-          // Send TTS-only payload (no text, just audio) so it doesn't duplicate the block content
+        // Only send if TTS was actually applied (mediaUrl exists), or when it has a line to say about how the reply
+        // was spoken (a later provider spoke, or an agent's own voice could not)
+        if (ttsSyntheticReply.mediaUrl || ttsSyntheticReply.ttsNotice) {
+          // Send the TTS-only payload (just audio, and that line) so it doesn't duplicate the block content
           const ttsOnlyPayload: ReplyPayload = {
-            mediaUrl: ttsSyntheticReply.mediaUrl,
-            audioAsVoice: ttsSyntheticReply.audioAsVoice,
+            ...(ttsSyntheticReply.mediaUrl
+              ? { mediaUrl: ttsSyntheticReply.mediaUrl, audioAsVoice: ttsSyntheticReply.audioAsVoice }
+              : {}),
+            ...(ttsSyntheticReply.ttsNotice ? { text: ttsSyntheticReply.ttsNotice } : {}),
           };
           if (shouldRouteToOriginating && originatingChannel && originatingTo) {
             const result = await routeReplyRuntime.routeReply({

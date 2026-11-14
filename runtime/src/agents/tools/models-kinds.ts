@@ -97,10 +97,8 @@ export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
   "audio-description": "the Voice Models, Transcription lists (routing store)",
   transcription: "the Voice Models, Transcription lists (routing store)",
   "realtime-transcription": "agents.defaults.voiceModels.realtimeTranscription.<provider>",
-  speech:
-    "agents.defaults.voiceModels.speech.<provider> (the model each provider speaks with; the order providers speak in is the Voice Models Spoken replies lists, routing store)",
-  narration:
-    "agents.defaults.voiceModels.narration.<provider> (the order providers speak in is the Voice Models Spoken replies lists, routing store)",
+  speech: "agents.defaults.voiceModels.speech.<provider>",
+  narration: "agents.defaults.voiceModels.narration.<provider>",
   "realtime-voice": "agents.defaults.voiceModels.realtimeVoice.<provider>",
   embedding: "agents.defaults.memorySearch",
   judgement: "the Decision Models lists (routing store)",
@@ -412,6 +410,11 @@ export async function executeListKind(params: KindListParams) {
   if (kind === "web-search") {
     notes.push(
       `configured = the first search provider the operator placed in the routable list; active = the one that answers first${answer.active ? ` (${answer.active})` : ""}. A provider that runs no model lists none.`,
+    );
+  }
+  if (kind === "speech") {
+    notes.push(
+      "The models here are each provider's pick. The order providers speak in, for spoken replies, narration and audio_say, is the routable list below (the Voice Models Spoken replies lists, routing store): a provider's id is a row, and the free Microsoft voice is one.",
     );
   }
   if (providers.length === 0) {

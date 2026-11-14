@@ -461,7 +461,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
           return fail(
             "agent_voice_unavailable",
             `This agent's own voice is on ${own}, which ${
-              status && !status.connected ? `cannot speak now: ${status.message}` : "audio_say cannot render"
+              status && !status.connected ? `cannot speak now: ${status.message}` : "audio_say cannot render."
             } The clip was not made on another provider, because a voice is never moved to another provider's. Fix the provider, or change the agent's voice with voice_setup.`,
             { provider: own, ...(status && !status.connected ? { reason: status.reason } : {}) },
           );
@@ -489,17 +489,29 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         }
       }
       if (candidates.length === 0) {
-        return fail("no_supported_provider", "No connected voice provider can render speech.", {
-          supportedProviders: SUPPORTED,
-        });
+        return fail(
+          "no_supported_provider",
+          list
+            ? "No provider in the Spoken replies list (Voice Models) that audio_say renders on can serve now: OpenAI or ElevenLabs must be connected and not moved to the Not routable list."
+            : "No connected voice provider can render speech.",
+          { supportedProviders: SUPPORTED },
+        );
+      }
+      // A voice id or a model id the call names belongs to one provider: sent to the next row it would only fail again.
+      const namedVoiceOrModel =
+        (typeof params.voiceId === "string" && params.voiceId.trim() !== "") ||
+        (typeof params.model === "string" && params.model.trim() !== "" && !isNarrationModelAlias(params.model.trim()));
+      if (list && namedVoiceOrModel) {
+        candidates = candidates.slice(0, 1);
       }
 
       /** One provider's render, start to finish: its connection, voice, model and settings, then the request. */
       const renderOn = async (provider: SupportedProvider): Promise<Rendered> => {
-        const refuse = (code: string, message: string, extra?: Record<string, unknown>): Rendered => ({
+        // `why` is the few fixed words a notice to the operator may carry: never the provider's own message.
+        const refuse = (code: string, message: string, extra?: Record<string, unknown>, why = "its render failed"): Rendered => ({
           ok: false,
           result: fail(code, message, extra),
-          why: message,
+          why,
         });
         // The key and endpoint from the provider's connection.
         let apiKey: string;
@@ -510,9 +522,9 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
           baseUrl = connection.baseUrl;
         } catch (error) {
           if (error instanceof VoiceConnectionError) {
-            return refuse("provider_not_connected", error.message, { provider, reason: error.reason });
+            return refuse("provider_not_connected", error.message, { provider, reason: error.reason }, "its connection cannot serve");
           }
-          return refuse("connection_failed", (error as Error).message);
+          return refuse("connection_failed", (error as Error).message, undefined, "its connection failed");
         }
 
         // Voice + model selection. A stored value is provider-specific, so it
@@ -535,6 +547,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
             "no_model",
             `The model catalogue names no ${provider} ${narrationRoute ? "narration" : "speech"} model. Pass a model id, or store one with voice_setup set_voice.`,
             { provider },
+            "it has no speech model",
           );
         }
         const model = curatedKindDispatchId("speech", provider, chosen);
@@ -603,6 +616,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
               "plan_limit",
               `The ElevenLabs plan on this key does not include this request (${said}). The key works: use a model or setting the plan includes, or ask the operator to upgrade the plan.`,
               { provider, model },
+              "its plan does not include the request",
             );
           }
           if (kind === "voice_needs_paid_plan") {
@@ -610,6 +624,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
               "voice_needs_paid_plan",
               `ElevenLabs will not render voice '${voiceId}' on the account's plan (${said}). The key works and the account is not out of credits: pick a voice the plan includes, such as one of ElevenLabs' premade voices (voice_setup list_voices shows each voice's category), or ask the operator to upgrade the ElevenLabs plan.`,
               { provider, model, voiceId },
+              "its plan cannot use the voice",
             );
           }
           if (kind === "out_of_credits") {
@@ -617,27 +632,34 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
               "out_of_credits",
               `The ElevenLabs account has no credits left for this request (${said}). The key works: the operator can top up or wait for the plan's reset.`,
               { provider, model },
+              "it has no credits left",
             );
           }
-          return refuse("tts_failed", (error as Error).message, { provider, voiceId });
+          return refuse(
+            "tts_failed",
+            (error as Error).message,
+            { provider, voiceId },
+            /timed out/i.test((error as Error).message) ? "it timed out" : "its request failed",
+          );
         }
 
         return { ok: true, provider, voiceId, model, voiceSettings, notSent, mp3 };
       };
 
-      let rendered: Rendered | undefined;
-      let first: Rendered | undefined;
+      let rendered: Extract<Rendered, { ok: true }> | undefined;
+      let first: Extract<Rendered, { ok: false }> | undefined;
       for (const provider of candidates) {
-        rendered = await renderOn(provider);
-        if (rendered.ok) {
+        const attempt = await renderOn(provider);
+        if (attempt.ok) {
+          rendered = attempt;
           break;
         }
-        first ??= rendered;
-        failed.push({ provider, why: rendered.why.replace(/\s+/g, " ").slice(0, 140) });
+        first ??= attempt;
+        failed.push({ provider, why: attempt.why });
       }
-      if (!rendered?.ok) {
+      if (!rendered) {
         // Every provider failed: the first one's own failure is the answer, as it was when it was the only one.
-        return (first ?? (rendered as Rendered & { ok: false })).result;
+        return (first as Extract<Rendered, { ok: false }>).result;
       }
       const { provider, voiceId, model, voiceSettings, notSent, mp3 } = rendered;
       // Spoken on a later row than the list's first: say so, with why each row ahead did not.

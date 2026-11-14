@@ -132,9 +132,11 @@ describe("saying so when a later row spoke", () => {
     expect(notice).toContain("Spoken replies list");
   });
 
-  it("does not count a provider nobody connected and nobody placed, so one voice provider says nothing under every reply", () => {
-    const result = order({ blocked: { openai: "not-connected" } });
-    expect(speechFallbackNotice({ order: result, providers, used: "elevenlabs", failed: [] })).toBeUndefined();
+  it("does not count a provider nobody connected for speech and nobody placed, so one voice provider says nothing under every reply", () => {
+    for (const reason of ["not-connected", "needs-api-key"] as const) {
+      const result = order({ blocked: { openai: reason } });
+      expect(speechFallbackNotice({ order: result, providers, used: "elevenlabs", failed: [] })).toBeUndefined();
+    }
   });
 
   it("does count a not connected provider the operator placed first", () => {

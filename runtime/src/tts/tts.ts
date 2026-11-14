@@ -483,7 +483,9 @@ export function getTtsProvider(cfg: PlayerOneConfig): TtsProvider {
  * keep their order behind it.
  */
 export async function placeSpeechProviderFirst(provider: TtsProvider): Promise<void> {
-  const key = normalizeSpeechProviderId(provider) ?? provider;
+  // The row's own id: a plugin's alias for a provider is not a row.
+  const registered = getSpeechProvider(provider);
+  const key = registered ? speechRowKey(registered) : (normalizeSpeechProviderId(provider) ?? provider);
   const placed = readKindLists("spoken-replies");
   await writeKindLists("spoken-replies", {
     routable: [key, ...placed.routable.filter((other) => other !== key)],
@@ -743,10 +745,13 @@ export async function textToSpeech(params: {
   };
 }
 
-/** A few words of why a provider's try failed, for the notice: the message, never the text spoken. */
-function briefFailure(message: string): string {
-  const oneLine = message.replace(/\s+/g, " ").trim();
-  return oneLine.length > 140 ? `${oneLine.slice(0, 137)}...` : oneLine;
+/**
+ * A few fixed words of why a provider's try failed, for the notice a reply carries. The provider's own message stays
+ * in the log: it can name an endpoint or a key's prefix, which a chat or a channel must never be shown.
+ */
+function failureWords(err: unknown): string {
+  const message = err instanceof Error ? `${err.name} ${err.message}` : String(err);
+  return /abort|timed? ?out/i.test(message) ? "timed out" : "its request failed";
 }
 
 export async function synthesizeSpeech(params: {
@@ -790,7 +795,7 @@ export async function synthesizeSpeech(params: {
         errors,
       });
       if (!ready || "unavailable" in ready) {
-        failed.push({ provider, why: briefFailure(errors.at(-1)?.slice(provider.length + 2) ?? "cannot serve") });
+        failed.push({ provider, why: "it cannot serve now", detail: errors.at(-1)?.slice(provider.length + 2) });
         continue;
       }
       const synthesis = await ready.provider.synthesize({
@@ -819,16 +824,15 @@ export async function synthesizeSpeech(params: {
         ...(notice ? { notice } : {}),
       };
     } catch (err) {
-      const message = formatTtsProviderError(provider, err);
-      errors.push(message);
-      failed.push({ provider, why: briefFailure(message.slice(provider.length + 2)) });
+      errors.push(formatTtsProviderError(provider, err));
+      failed.push({ provider, why: failureWords(err) });
     }
   }
 
   return {
     ...buildTtsFailureResult(errors),
     ...(bound?.why === "agent-voice"
-      ? { notSpokenNotice: notSpokenNotice(bound.provider, params.cfg, failed[0]?.why) }
+      ? { notSpokenNotice: notSpokenNotice(bound.provider, params.cfg, failed[0]?.detail ?? failed[0]?.why) }
       : {}),
   };
 }
@@ -862,7 +866,7 @@ export async function textToSpeechTelephony(params: {
         requireTelephony: true,
       });
       if (!ready || "unavailable" in ready || !ready.provider.synthesizeTelephony) {
-        failed.push({ provider, why: briefFailure(errors.at(-1)?.slice(provider.length + 2) ?? "cannot serve") });
+        failed.push({ provider, why: "it cannot serve now" });
         continue;
       }
       const synthesis = await ready.provider.synthesizeTelephony({
@@ -888,9 +892,8 @@ export async function textToSpeechTelephony(params: {
         sampleRate: synthesis.sampleRate,
       };
     } catch (err) {
-      const message = formatTtsProviderError(provider, err);
-      errors.push(message);
-      failed.push({ provider, why: briefFailure(message.slice(provider.length + 2)) });
+      errors.push(formatTtsProviderError(provider, err));
+      failed.push({ provider, why: failureWords(err) });
     }
   }
 
@@ -933,6 +936,9 @@ function withNotice(text: string | undefined, notice: string): string {
   return text?.trim() ? `${text.trimEnd()}\n\n${notice}` : notice;
 }
 
+/** A reply after its audio was made, with the line that was added to its text, when one was (a later provider spoke, or an own voice could not). */
+export type SpokenReplyPayload = ReplyPayload & { ttsNotice?: string };
+
 export async function maybeApplyTtsToPayload(params: {
   payload: ReplyPayload;
   cfg: PlayerOneConfig;
@@ -942,7 +948,7 @@ export async function maybeApplyTtsToPayload(params: {
   ttsAuto?: string;
   /** The chat this reply answers: a long reply's summary runs on that chat's account. */
   session?: TtsSummarySession;
-}): Promise<ReplyPayload> {
+}): Promise<SpokenReplyPayload> {
   // Compaction notices are informational UI signals — never synthesise them as speech.
   if (params.payload.isCompactionNotice) {
     return params.payload;
@@ -1043,6 +1049,8 @@ export async function maybeApplyTtsToPayload(params: {
     return nextPayload;
   }
 
+  // The notice goes under the final reply only: a block or tool payload that is spoken would repeat it for every one.
+  const saysNotice = !params.kind || params.kind === "final";
   const ttsStart = Date.now();
   const result = await textToSpeech({
     text: textForAudio,
@@ -1054,6 +1062,7 @@ export async function maybeApplyTtsToPayload(params: {
   });
 
   if (result.success && result.audioPath) {
+    const notice = saysNotice ? result.notice : undefined;
     lastTtsAttempt = {
       timestamp: Date.now(),
       success: true,
@@ -1067,8 +1076,8 @@ export async function maybeApplyTtsToPayload(params: {
     const shouldVoice = channelId !== null && VOICE_BUBBLE_CHANNELS.has(channelId) && result.voiceCompatible === true;
     const finalPayload = {
       ...nextPayload,
-      // Spoken on a later row than the first: the reply says so.
-      ...(result.notice ? { text: withNotice(nextPayload.text, result.notice) } : {}),
+      // Spoken on a later row than the first: the reply says so (once, on the final reply, not on every block).
+      ...(notice ? { text: withNotice(nextPayload.text, notice), ttsNotice: notice } : {}),
       mediaUrl: result.audioPath,
       audioAsVoice: shouldVoice || params.payload.audioAsVoice,
     };
@@ -1086,8 +1095,8 @@ export async function maybeApplyTtsToPayload(params: {
   const latency = Date.now() - ttsStart;
   logVerbose(`TTS: conversion failed after ${latency}ms (${result.error ?? "unknown"}).`);
   // An agent with a voice of its own is never moved to another provider's: the reply stays unspoken, and says why.
-  return result.notSpokenNotice
-    ? { ...nextPayload, text: withNotice(nextPayload.text, result.notSpokenNotice) }
+  return result.notSpokenNotice && saysNotice
+    ? { ...nextPayload, text: withNotice(nextPayload.text, result.notSpokenNotice), ttsNotice: result.notSpokenNotice }
     : nextPayload;
 }
 
