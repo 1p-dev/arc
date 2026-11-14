@@ -2067,15 +2067,16 @@ function describeUnavailableMediaProvider(params: {
  * The account order names the kind it chooses for (`kind`: describing images,
  * or reading PDFs; canon/account-routability.ts), so where a provider has an
  * account the kind may use by itself, a key kept out of the kind beside it is
- * neither counted nor reported against. The call's own key pick must name
- * the same kind for both to read the same account.
+ * neither counted nor reported against. Each caller names its kind, the same
+ * one its own key pick names, so the walk's cooldown check and its failure
+ * bookkeeping read the account the call runs on.
  */
 export async function runWithImageModelFallback<T>(params: {
   cfg: PlayerOneConfig | undefined;
   modelOverride?: string;
   agentDir?: string;
-  /** The kind the media call chooses an account for. Absent: describing images. */
-  kind?: Extract<RoutableKind, "image-description" | "pdf-reading">;
+  /** The kind the media call chooses an account for: the kind its own key pick names. */
+  kind: Extract<RoutableKind, "image-description" | "pdf-reading">;
   run: (provider: string, model: string) => Promise<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
@@ -2100,7 +2101,7 @@ export async function runWithImageModelFallback<T>(params: {
           cfg: params.cfg,
           store: authStore,
           provider: candidate.provider,
-          routableFor: params.kind ?? "image-description",
+          routableFor: params.kind,
         })
       : [];
     const availableProfileIds = authStore ? profileIds.filter((id) => !isProfileInCooldown(authStore, id)) : [];

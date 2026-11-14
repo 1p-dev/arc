@@ -47,6 +47,7 @@ let makeCfg: FixtureModule["makeModelFallbackCfg"];
 let resetFixture: FixtureModule["resetModelFallbackFixture"];
 
 const NOW = 1_700_000_000_000;
+const KIND = "image-description";
 const ANTHROPIC_PROFILE = "anthropic:org-oauth";
 const GOOGLE_PROFILE = "google:default";
 
@@ -123,7 +124,7 @@ describe("runWithImageModelFallback and the account store", () => {
     mockedEnsureAuthProfileStore.mockReturnValue(disk);
     const run = mediaRun();
 
-    const result = await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", run });
+    const result = await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", kind: KIND, run });
 
     expect(run.mock.calls.map(([provider]) => provider)).toEqual(["google"]);
     expect(result.provider).toBe("google");
@@ -136,13 +137,13 @@ describe("runWithImageModelFallback and the account store", () => {
     mockedEnsureAuthProfileStore.mockReturnValue(disk);
 
     const first = mediaRun();
-    const firstResult = await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", run: first });
+    const firstResult = await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", kind: KIND, run: first });
     expect(first.mock.calls.map(([provider]) => provider)).toEqual(["anthropic", "google"]);
     expect(firstResult.provider).toBe("google");
     expect(disk.usageStats?.[ANTHROPIC_PROFILE]).toMatchObject({ disabledReason: "auth_permanent" });
 
     const second = mediaRun();
-    await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", run: second });
+    await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", kind: KIND, run: second });
     expect(second.mock.calls.map(([provider]) => provider)).toEqual(["google"]);
   });
 
@@ -151,7 +152,7 @@ describe("runWithImageModelFallback and the account store", () => {
     // Reconnecting signs in to the same refusal; the code says why.
     const disk = makeDisk();
     mockedEnsureAuthProfileStore.mockReturnValue(disk);
-    await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", run: mediaRun() });
+    await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", kind: KIND, run: mediaRun() });
     expect(disk.usageStats?.[ANTHROPIC_PROFILE]).toMatchObject({
       disabledReason: "auth_permanent",
       disabledCode: "oauth_not_allowed_for_organization",
@@ -179,16 +180,36 @@ describe("runWithImageModelFallback and the account store", () => {
     mockedEnsureAuthProfileStore.mockReturnValue(disk);
     const run = vi.fn(async () => "recovered");
 
-    const result = await runWithImageModelFallback({ cfg: mediaCfg([]), agentDir: "/agent", run });
+    const result = await runWithImageModelFallback({ cfg: mediaCfg([]), agentDir: "/agent", kind: KIND, run });
 
     expect(run).toHaveBeenCalledWith("anthropic", "claude-opus-5-5");
     expect(result.result).toBe("recovered");
   });
 
+  it("reads and reports against the account the call's kind picks: a key kept out of reading PDFs is not the PDF's", async () => {
+    // Two Anthropic keys: the first in the account order is kept out of reading PDFs, so the PDF tool's key pick
+    // (kind pdf-reading) runs on the second. The walk names the same kind, so the refusal lands on that second key.
+    const KEPT_OUT = "anthropic:pdf-out";
+    const disk = makeDisk();
+    disk.profiles[KEPT_OUT] = { provider: "anthropic", type: "api_key", key: "test-kept-out", label: "Kept out" };
+    disk.order = { anthropic: [KEPT_OUT, ANTHROPIC_PROFILE] };
+    disk.accountKindPlaces = { [KEPT_OUT]: { places: { "pdf-reading": "not_routable" } } };
+    mockedEnsureAuthProfileStore.mockReturnValue(disk);
+
+    await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", kind: "pdf-reading", run: mediaRun() });
+
+    expect(disk.usageStats?.[ANTHROPIC_PROFILE]).toMatchObject({ disabledReason: "auth_permanent" });
+    expect(disk.usageStats?.[KEPT_OUT]?.disabledReason).toBeUndefined();
+
+    // Describing images may use the first key, so there the same refusal is its.
+    await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", kind: KIND, run: mediaRun() });
+    expect(disk.usageStats?.[KEPT_OUT]).toMatchObject({ disabledReason: "auth_permanent" });
+  });
+
   it("leaves the walk as it was without an account store", async () => {
     const run = mediaRun();
 
-    await runWithImageModelFallback({ cfg: mediaCfg(), run });
+    await runWithImageModelFallback({ cfg: mediaCfg(), kind: KIND, run });
 
     expect(mockedEnsureAuthProfileStore).not.toHaveBeenCalled();
     expect(run.mock.calls.map(([provider]) => provider)).toEqual(["anthropic", "google"]);

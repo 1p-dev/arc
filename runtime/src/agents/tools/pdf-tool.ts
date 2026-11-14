@@ -153,6 +153,8 @@ async function runPdfPrompt(params: {
     cfg: effectiveCfg,
     modelOverride: params.modelOverride,
     agentDir: params.agentDir,
+    // The kind the key pick below names, so the walk counts and reports against the account it runs on.
+    kind: "pdf-reading",
     run: async (provider, modelId) => {
       const resolvedModel = resolveModelFromRegistry({ modelRegistry, provider, modelId });
       // Amazon Bedrock goes through the shaped simple-completion route, as

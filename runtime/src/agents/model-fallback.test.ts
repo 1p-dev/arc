@@ -2065,6 +2065,7 @@ describe("runWithImageModelFallback", () => {
 
     const result = await runWithImageModelFallback({
       cfg,
+      kind: "image-description",
       run,
     });
 

@@ -134,6 +134,8 @@ async function runImagePrompt(params: {
     cfg: effectiveCfg,
     modelOverride: params.modelOverride,
     agentDir: params.agentDir,
+    // The kind the description provider's key pick names (media-understanding's image.ts).
+    kind: "image-description",
     run: async (provider, modelId) => {
       const imageProvider = imageToolProviderDeps.getMediaUnderstandingProvider(
         provider,
