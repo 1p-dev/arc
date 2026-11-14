@@ -303,7 +303,7 @@ export async function executeSnapshotAction(params: {
       ? {
           ...rest,
           nodes: rest.nodes.map((node) =>
-            node.value && VALUE_ROLES.has(node.role.toLowerCase()) ? { ...node, value: MASKED_VALUE } : node,
+            node.value && VALUE_ROLES.has((node.role ?? "").toLowerCase()) ? { ...node, value: MASKED_VALUE } : node,
           ),
         }
       : rest;

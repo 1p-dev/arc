@@ -182,6 +182,35 @@ export async function maskSecretValues(
   probe: SecretFieldProbe,
   targetId?: string,
 ): Promise<{ snapshot: string; masked: number }> {
+  // The existing-session (Chrome MCP) format prints ` value="..."` after the ref and has no route to ask the
+  // page: every value of a value role is masked, because none can be shown to be safe.
+  const mcp = maskChromeMcpValues(snapshot);
+  const result = await maskPlaywrightValues(mcp.snapshot, probe, targetId);
+  return { snapshot: result.snapshot, masked: result.masked + mcp.masked };
+}
+
+const MCP_VALUE_LINE = new RegExp(
+  `^(\\s*- (?:${[...VALUE_ROLES].join("|")})\\b.*?) value="((?:[^"\\\\]|\\\\.)*)"((?: description="(?:[^"\\\\]|\\\\.)*")?)$`,
+);
+
+function maskChromeMcpValues(snapshot: string): { snapshot: string; masked: number } {
+  let masked = 0;
+  const lines = snapshot.split("\n").map((line) => {
+    const match = MCP_VALUE_LINE.exec(line);
+    if (!match || match[2] === "" || match[2] === MASKED_VALUE) {
+      return line;
+    }
+    masked += 1;
+    return `${match[1]} value="${MASKED_VALUE}"${match[3]}`;
+  });
+  return masked > 0 ? { snapshot: lines.join("\n"), masked } : { snapshot, masked: 0 };
+}
+
+async function maskPlaywrightValues(
+  snapshot: string,
+  probe: SecretFieldProbe,
+  targetId?: string,
+): Promise<{ snapshot: string; masked: number }> {
   const filled = findSnapshotValueLines(snapshot).filter(
     (line) => line.value !== null && line.value.trim() !== "" && line.value !== MASKED_VALUE,
   );

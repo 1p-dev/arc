@@ -1561,9 +1561,15 @@ export function createBrowserTool(opts?: {
         }
         sidekickNode ??= browserToolDeps
           .listNodes({})
-          .then((nodes) => isSidekickBrowserSurfaceNode(nodes.find((node) => node.nodeId === nodeTarget.nodeId)))
-          .catch(() => false);
-        return await sidekickNode;
+          .then((nodes) => isSidekickBrowserSurfaceNode(nodes.find((node) => node.nodeId === nodeTarget.nodeId)));
+        try {
+          return await sidekickNode;
+        } catch {
+          // A failed lookup is not remembered as "not the extension": the next question asks again. Meanwhile
+          // the browser is asked, and a snapshot it cannot answer for is masked whole.
+          sidekickNode = undefined;
+          return false;
+        }
       };
       const secretProbe = createSecretProbe({ baseUrl, profile, proxyRequest, maskedByExtension });
 

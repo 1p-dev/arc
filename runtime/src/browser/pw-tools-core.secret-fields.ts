@@ -2,7 +2,8 @@ import { ensurePageState, getPageForTargetId, refLocator, restoreRoleRefsForTarg
 import { SECRET_AUTOCOMPLETE_TOKENS, SECRET_FIELDS_MAX_REFS, secretFieldProbeInPage } from "./secret-fields.js";
 
 const PROBE_CONCURRENCY = 8;
-const PROBE_TIMEOUT_MS = 2000;
+/** A ref that does not resolve answers null, which masks: a short wait, so a stale page does not take a minute. */
+const PROBE_TIMEOUT_MS = 500;
 
 /**
  * Whether each ref's element is a secret field (secret-fields.ts), asked of the

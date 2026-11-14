@@ -58,7 +58,10 @@ describe("the probe that says which fields are secret", () => {
     const node = browserBehindProxy();
     const headless = createSecretProbe({ proxyRequest: node.proxyRequest, maskedByExtension: () => false });
     expect(await headless(["e5"], "tab-1")).toEqual(KINDS);
-    expect(node.sent).toEqual([{ method: "POST", path: "/secret-fields", profile: undefined, body: { refs: ["e5"], targetId: "tab-1" } }]);
+    // The relay is held off: a browser that serves no such route answers, and is not attached to for this.
+    expect(node.sent).toEqual([
+      { method: "POST", path: "/secret-fields", profile: undefined, body: { refs: ["e5"], targetId: "tab-1" }, holdToProxy: true },
+    ]);
 
     const person = browserBehindProxy();
     const masked = createSecretProbe({ proxyRequest: person.proxyRequest, maskedByExtension: async () => true });

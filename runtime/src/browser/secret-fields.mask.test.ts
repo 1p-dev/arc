@@ -70,4 +70,25 @@ describe("masking the secret fields of a snapshot", () => {
     expect(snapshot).toContain("wert0");
     expect(snapshot).not.toContain("wert204");
   });
+
+  describe("the existing-session (Chrome MCP) format, which prints the value after the ref", () => {
+    const MCP = [
+      '- textbox "Code" [ref=e5] value="123456"',
+      '- textbox "Karte: Nummer" [ref=e6] value="4242: 4242" description="16 digits"',
+      '- textbox "Vorname" [ref=e7] value="Ada"',
+      '- textbox "Leer" [ref=e8]',
+      '- heading "Willkommen" [ref=e9] value="Konto"',
+    ].join("\n");
+
+    it("masks every value of a value role, with no probe to ask, and keeps the rest", async () => {
+      const probe = vi.fn(async () => ({}));
+      const { snapshot, masked } = await maskSecretValues(MCP, probe);
+      expect(masked).toBe(3);
+      expect(snapshot).not.toMatch(/123456|4242|"Ada"/);
+      expect(snapshot).toContain('- textbox "Code" [ref=e5] value="[masked]"');
+      expect(snapshot).toContain('- textbox "Karte: Nummer" [ref=e6] value="[masked]" description="16 digits"');
+      expect(snapshot).toContain('- heading "Willkommen" [ref=e9] value="Konto"');
+      expect(snapshot).toContain('- textbox "Leer" [ref=e8]');
+    });
+  });
 });

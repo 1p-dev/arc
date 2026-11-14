@@ -42,6 +42,9 @@ export function createSecretProbe(
       path: "/secret-fields",
       profile: place.profile,
       body: { refs, targetId },
+      // Not an escalation to the relay: a browser that serves no such route answers, and the snapshot is masked
+      // whole. Attaching to a person's browser just to ask this would be worse than the leak it prevents.
+      holdToProxy: true,
     })) as { isSecret?: Record<string, boolean | null> };
     if (!answer.isSecret) {
       throw new Error("the browser did not say which fields hold a secret");
