@@ -60,6 +60,8 @@ export type PermissionRequestChange =
 export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
   "image-generation": "Image generation",
   "image-description": "Image understanding",
+  "video-description": "Video understanding",
+  transcription: "Transcription",
   "web-search": "Web search",
   embedding: "Embeddings",
   speech: "Speech",

@@ -7,7 +7,13 @@ import type { GatewayClient } from "@/gateway/client";
  * shows, whole, and reads the answer back from `models.purposes`.
  */
 
-export type ListedKind = "judgement" | "web-search";
+export type ListedKind =
+  | "judgement"
+  | "web-search"
+  | "image-generation"
+  | "image-description"
+  | "video-description"
+  | "transcription";
 
 type GatewayResponse = { ok: boolean; error?: { message?: string } };
 

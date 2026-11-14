@@ -3,13 +3,13 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelPurposes, PurposeAnswer, PurposeProvider } from "@/gateway/modelPurposesApi";
-import { fixtureModelPurposes } from "@/test/helpers/model-purposes";
+import type { ModelPurposes, PurposeAnswer, PurposeLists, PurposeProvider } from "@/gateway/modelPurposesApi";
+import { fixtureModelPurposes, kindLists, listRow } from "@/test/helpers/model-purposes";
 
 /**
  * Admin > Voice Models, in the admin model pages' layout. The Models tab lists the
  * voice models `models.purposes` offers, one pick per voice provider (files:
- * one for the installation), and a pick writes the setting the runtime reads.
+ * two lists, the chain every transcription follows), and a pick writes the setting the runtime reads.
  * The Health and agents tab shows each agent's own voice. Rows, providers and
  * voices are the fixture's; a second voice provider is the fixture's own
  * provider copied under a fixture id.
@@ -249,115 +249,113 @@ describe("Admin > Voice Models > Models: one pick per voice provider", () => {
   });
 });
 
-describe("Admin > Voice Models > Models: files, one pick for the installation", () => {
-  it("writes tools.media.audio.models with the picked provider entry, and clears it for Automatic", async () => {
-    const files = voiceProvider("transcription");
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
-    expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("true");
-
-    fireEvent.click(cardFor(list, files.provider, files.default!));
-    await waitFor(() =>
-      expect(patches()).toEqual([
-        { tools: { media: { audio: { models: [{ provider: files.provider, model: files.default }] } } } },
-      ]),
-    );
-    await waitFor(() =>
-      expect((within(list).getByRole("button", { name: /^Automatic/ }) as HTMLButtonElement).disabled).toBe(false),
-    );
-    fireEvent.click(within(list).getByRole("button", { name: /^Automatic/ }));
-    await waitFor(() => expect(patches()[1]).toEqual({ tools: { media: { audio: { models: null } } } }));
+describe("Admin > Voice Models > Models: files, two lists for the installation", () => {
+  const PLATFORM = listRow({
+    key: "player-one-voice/whisper-large-v3-turbo",
+    provider: "player-one-voice",
+    id: "whisper-large-v3-turbo",
+    name: "Whisper Large v3 Turbo",
+    label: "Player One Provider",
+    accountKind: "included",
+  });
+  const OWN = listRow({
+    key: "player-one-fixture-l6/transcribe-file",
+    provider: "player-one-fixture-l6",
+    id: "transcribe-file",
+    name: "Fixture Transcribe File",
+    accountKind: "api",
+  });
+  const SPARE = listRow({
+    key: "player-one-fixture-b/transcribe-b",
+    provider: "player-one-fixture-b",
+    id: "transcribe-b",
+    name: "Fixture Transcribe B",
+    accountKind: "api",
   });
 
-  it("shows Player One Provider first, labelled Included, and selected while the operator has chosen nothing", async () => {
-    // What models.purposes answers on an instance the platform gives its voice key.
-    answer("transcription").providers.unshift({
-      provider: "player-one-voice",
-      label: "Player One Provider",
-      accountKind: "included",
-      rows: [{ id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo", realtime: false }],
-      default: "whisper-large-v3-turbo",
-      usable: true,
-      current: { saved: "whisper-large-v3-turbo", row: "whisper-large-v3-turbo", status: "current" },
-    });
+  function setLists(lists: PurposeLists) {
+    answer("transcription").lists = lists;
+  }
+  const files = () => screen.getByRole("list", { name: "Routable" });
+  const keys = (list: HTMLElement) => [...list.querySelectorAll("[data-list-row]")].map((node) => node.getAttribute("data-list-row"));
+  const rowOf = (key: string) =>
+    (document.querySelector(`[data-list-row="${key}"]`) as HTMLElement).closest('[role="listitem"]') as HTMLElement;
+  const calls = (method: string) =>
+    state.gateway.request.mock.calls.filter(([m]) => m === method).map(([, params]) => params as Record<string, unknown>);
+
+  beforeEach(() => {
+    setLists(kindLists([PLATFORM, OWN], [SPARE]));
+    state.gateway.request.mockImplementation(
+      ((impl) => async (method: string, params: Record<string, unknown>) =>
+        method === "routing.kind.set" || method === "routing.kind.reset" ? { ok: true, payload: { ok: true } } : impl(method, params))(
+        state.gateway.request.getMockImplementation() as (method: string, params: Record<string, unknown>) => Promise<unknown>,
+      ),
+    );
+  });
+
+  async function renderFiles() {
     renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
-    const [first] = within(list).getAllByRole("region");
-    expect(first.getAttribute("aria-label")).toBe("Player One Provider");
+    await waitFor(() => screen.getByRole("heading", { name: "Transcription: files" }));
+    return await waitFor(() => files());
+  }
+
+  it("shows the one chain in order, Player One Provider first and labelled Included, and no Automatic card", async () => {
+    const list = await renderFiles();
+    expect(keys(list)).toEqual(["player-one-voice/whisper-large-v3-turbo", "player-one-fixture-l6/transcribe-file"]);
+    const first = rowOf(PLATFORM.key);
     expect(within(first).getByText("Included")).toBeTruthy();
-    // The one account-kind label, not a badge of its own.
     expect(first.querySelector('[data-account-kind="included"]')).not.toBeNull();
-    // Never Groq, and never the key: the name is the platform's.
-    expect(within(list).queryByText(/groq/i)).toBeNull();
-    expect(cardFor(list, "player-one-voice", "whisper-large-v3-turbo").getAttribute("aria-pressed")).toBe("true");
-    expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("false");
+    expect(within(first).getByText("Player One Provider")).toBeTruthy();
+    expect(within(rowOf(OWN.key)).getByText("API")).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "Not routable" })).getByText("Fixture Transcribe B")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "File transcription models" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Automatic/ })).toBeNull();
+    expect(within(first).queryByText(/groq/i)).toBeNull();
   });
 
-  it("offers only providers the operator has connected, each labelled with its account kind", async () => {
-    const files = voiceProvider("transcription");
-    const copy = (provider: string, extra: Partial<PurposeProvider>): PurposeProvider => ({
-      ...structuredClone(files),
-      provider,
-      ...extra,
-    });
-    // As models.purposes answers for a signed-in provider, one never connected, and one connected but switched off.
-    answer("transcription").providers.push(
-      copy("player-one-fixture-subscribed", { accountKind: "subscription" }),
-      copy("player-one-fixture-unconnected", { usable: false, reason: "not-connected", accountKind: "api" }),
-      copy("player-one-fixture-switched-off", { usable: false, reason: "switched-off", accountKind: "api" }),
+  it("greys a provider that is not connected or is switched off, with the reason", async () => {
+    setLists(
+      kindLists(
+        [listRow({ ...PLATFORM, usable: false, reason: "switched-off" }), listRow({ ...OWN, usable: false, reason: "not-connected" })],
+        [],
+      ),
     );
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
-
-    const own = cardFor(list, files.provider, files.default!).closest("section") as HTMLElement;
-    expect(within(own).getByText("API")).toBeTruthy();
-    const subscribed = cardFor(list, "player-one-fixture-subscribed", files.default!);
-    expect(subscribed.disabled).toBe(false);
-    expect(within(subscribed.closest("section") as HTMLElement).getByText("Subscription")).toBeTruthy();
-
-    // Never connected: not offered at all.
-    expect(cardFor(list, "player-one-fixture-unconnected", files.default!)).toBeNull();
-    // Connected but switched off: still shown, greyed, and says why.
-    const off = cardFor(list, "player-one-fixture-switched-off", files.default!);
-    expect(off.disabled).toBe(true);
-    expect(within(off.closest("section") as HTMLElement).getByText("Switched off.")).toBeTruthy();
+    await renderFiles();
+    expect(within(rowOf(PLATFORM.key)).getByText(/^Switched off\./)).toBeTruthy();
+    expect(within(rowOf(OWN.key)).getByText(/^Not connected\./)).toBeTruthy();
   });
 
-  it("keeps the provider holding the saved pick in view after it is disconnected", async () => {
-    const files = voiceProvider("transcription");
-    answer("transcription").providers.push({
-      ...structuredClone(files),
-      provider: "player-one-fixture-unconnected",
-      usable: false,
-      reason: "not-connected",
-      current: { saved: files.default!, row: files.default!, status: "current" },
-    });
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
-    const saved = cardFor(list, "player-one-fixture-unconnected", files.default!);
-    expect(saved).toBeTruthy();
-    expect(saved.getAttribute("aria-pressed")).toBe("true");
-    expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("false");
-  });
-
-  it("asks before replacing a hand-made audio list, and writes only on Replace", async () => {
-    const files = voiceProvider("transcription");
-    answer("transcription").custom = true;
-    renderModels();
-    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
-    expect(screen.getByText(/lists its own audio models in its config/)).toBeTruthy();
-
-    fireEvent.click(cardFor(list, files.provider, files.default!));
-    const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("Replace the audio models in the config?")).toBeTruthy();
-    expect(patches()).toEqual([]);
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
+  it("writes both lists of transcription when a model is moved, and writes no config", async () => {
+    await renderFiles();
+    fireEvent.click(within(rowOf(OWN.key)).getByRole("button", { name: /^Move up \(higher priority\)/ }));
     await waitFor(() =>
-      expect(patches()).toEqual([
-        { tools: { media: { audio: { models: [{ provider: files.provider, model: files.default }] } } } },
+      expect(calls("routing.kind.set")).toEqual([
+        {
+          kind: "transcription",
+          routable: ["player-one-fixture-l6/transcribe-file", "player-one-voice/whisper-large-v3-turbo"],
+          notRoutable: ["player-one-fixture-b/transcribe-b"],
+        },
       ]),
     );
+    expect(patches()).toEqual([]);
+  });
+
+  it("resets to the default order through routing.kind.reset, offered once something is placed", async () => {
+    await renderFiles();
+    expect(screen.queryByRole("button", { name: "Reset to the default order" })).toBeNull();
+    cleanup();
+    setLists(kindLists([PLATFORM, OWN], [SPARE], true));
+    await renderFiles();
+    fireEvent.click(screen.getByRole("button", { name: "Reset to the default order" }));
+    await waitFor(() => expect(calls("routing.kind.reset")).toEqual([{ kind: "transcription" }]));
+    expect(patches()).toEqual([]);
+  });
+
+  it("says when the config lists command-line transcribers that run first, and never asks to replace them", async () => {
+    answer("transcription").custom = true;
+    await renderFiles();
+    expect(screen.getByText(/lists command-line transcribers in its config/)).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
 

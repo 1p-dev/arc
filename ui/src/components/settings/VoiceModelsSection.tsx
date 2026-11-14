@@ -1,16 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { useGateway } from "@/gateway/hooks";
 import {
   useModelPurposes,
@@ -18,13 +8,13 @@ import {
   type PurposeProvider,
   type PurposeRow,
 } from "@/gateway/modelPurposesApi";
-import { ModelChoiceList, type ModelChoicePick } from "@/components/settings/model-lists/ModelChoiceList";
+import { ModelChoiceList } from "@/components/settings/model-lists/ModelChoiceList";
+import { KindLists } from "@/components/settings/model-lists/KindLists";
 import {
   choiceKey,
   patchConfig,
   purposeGroups,
   saveErrorText,
-  selectedChoice,
   settingProviderId,
 } from "@/components/settings/model-lists/purposes";
 import { voiceProviderLabel } from "@/lib/voice-providers";
@@ -39,9 +29,12 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 //   `agents.defaults.voiceModels.{speech, narration, realtimeTranscription,
 //   realtimeVoice}[provider]`. Picking the catalogue's default clears the pick,
 //   so the provider follows the catalogue;
-// - files (voice notes, recordings, attachments) are one pick for the
-//   installation: `tools.media.audio.models`, the provider entry the web
-//   recorder and messaging voice notes are transcribed with.
+// - files (voice notes, recordings, attachments) are two lists (routable model
+//   lists plan, phase 5), the one chain every transcription follows: the first
+//   model in the routable list that can serve transcribes, and the next one
+//   does when it fails. The rows and the order are the runtime's
+//   (`models.purposes`, `transcription`: `lists`); a move writes both lists
+//   (`routing.kind.set`), and Reset returns the default order.
 // An agent's own voice setting wins over all of these.
 
 type VoiceModelsKey = "speech" | "narration" | "realtimeTranscription" | "realtimeVoice";
@@ -64,7 +57,7 @@ const VOICE_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin → Voice Models → Models: the models agents speak replies and narration with, transcribe files and live calls " +
-    "with, and run Fast voice calls on, one pick per voice provider (files: one pick for the installation). " +
+    "with, and run Fast voice calls on, one pick per voice provider (files: two lists, the order voice notes and recordings are transcribed in). " +
     "A provider whose connection cannot serve voice is greyed out, with the way to the Providers page. Fast voice stays each agent's own switch, off by default.",
   skills: ["ui-voice"],
   panel: {
@@ -200,7 +193,6 @@ export function VoiceModelsSection() {
   const gw = useGateway();
   const { purposes, loading, error, refresh } = useModelPurposes();
   const [saving, setSaving] = useState<string | null>(null);
-  const [replacingCustom, setReplacingCustom] = useState<ModelChoicePick | null | undefined>(undefined);
 
   const save = useCallback(
     async (key: string, patch: Record<string, unknown>, done: string) => {
@@ -231,61 +223,6 @@ export function VoiceModelsSection() {
       );
     },
     [save],
-  );
-
-  // Files: the transcription rows and, for a provider that transcribes with a chat model, its marked row.
-  // Only providers the operator has connected are offered, as in the chat's model picker; one that is
-  // connected but switched off or unavailable stays, greyed, and so does one holding the saved pick.
-  const files: PurposeAnswer | undefined = useMemo(() => {
-    if (!purposes) return undefined;
-    const transcription = purposes.purposes.transcription;
-    const described = purposes.purposes["audio-description"];
-    const seen = new Set(transcription.providers.map((provider) => provider.provider));
-    const offered = (provider: PurposeProvider) =>
-      provider.usable || provider.reason !== "not-connected" || provider.current !== undefined;
-    return {
-      providers: [
-        ...transcription.providers,
-        ...described.providers.filter((provider) => !seen.has(provider.provider)),
-      ].filter(offered),
-      ...(transcription.custom || described.custom ? { custom: true as const } : {}),
-    };
-  }, [purposes]);
-  const fileGroups = useMemo(() => {
-    const all = purposeGroups(files, { facts: voiceFacts });
-    return [...all.filter((group) => group.usable), ...all.filter((group) => !group.usable)];
-  }, [files]);
-
-  const writeFiles = useCallback(
-    (pick: ModelChoicePick | null) => {
-      const provider = pick ? files?.providers.find((entry) => entry.provider === pick.group.provider) : undefined;
-      void save(
-        pick ? choiceKey(pick.group.provider, pick.row.id) : "automatic",
-        {
-          tools: {
-            media: {
-              audio: {
-                models: provider && pick ? [{ provider: settingProviderId(provider), model: pick.row.id }] : null,
-              },
-            },
-          },
-        },
-        pick ? `Voice notes and recordings are transcribed with ${pick.row.name}` : "Player One chooses who transcribes",
-      );
-    },
-    [files, save],
-  );
-
-  const pickFiles = useCallback(
-    (pick: ModelChoicePick | null) => {
-      // A hand-made list (several entries, or a command-line transcriber) is replaced only once the operator agrees.
-      if (files?.custom) {
-        setReplacingCustom(pick);
-        return;
-      }
-      writeFiles(pick);
-    },
-    [files, writeFiles],
   );
 
   if (loading && !purposes) {
@@ -345,31 +282,26 @@ export function VoiceModelsSection() {
         title="Transcription: files"
         description={
           <>
-            The model that turns voice notes, chat recordings and audio attachments into text, for the whole
-            installation.
+            The models that turn voice notes, chat recordings and audio attachments into text, in the order they are
+            tried: the first one that can serve transcribes, and the next one does when it fails.
           </>
         }
       >
-        {files?.custom ? (
+        {answers?.transcription?.custom ? (
           <Notice>
             <NoticeText>
-              This installation lists its own audio models in its config (tools.media.audio). Picking here replaces
-              that list, and asks first.
+              This installation lists command-line transcribers in its config (tools.media.audio). They run before the
+              models below.
             </NoticeText>
           </Notice>
         ) : null}
-        <ModelChoiceList
-          label="File transcription models"
-          groups={fileGroups}
-          selected={selectedChoice(files)}
-          automatic={{
-            title: "Automatic",
-            description: "Player One chooses: the platform's own transcription where it has one, else a connected provider.",
-            selected: selectedChoice(files) === null && !files?.custom,
-          }}
-          onPick={pickFiles}
-          saving={saving}
-          empty={<>No provider that transcribes is connected yet. Connect one under Admin &gt; Providers.</>}
+        <KindLists
+          kind="transcription"
+          lists={answers?.transcription?.lists}
+          refresh={refresh}
+          what="the transcription models"
+          routableHint="Tried first to last. The first model that can serve transcribes, and the next one takes over when it fails."
+          notRoutableHint="Never picked by itself or as a failover."
         />
       </Section>
 
@@ -410,34 +342,6 @@ export function VoiceModelsSection() {
         />
       </Section>
 
-      <AlertDialog
-        open={replacingCustom !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setReplacingCustom(undefined);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Replace the audio models in the config?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The config lists its own audio models (tools.media.audio.models), set by hand. This pick replaces that
-              list with one model.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                const pick = replacingCustom;
-                setReplacingCustom(undefined);
-                if (pick !== undefined) writeFiles(pick);
-              }}
-            >
-              Replace
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

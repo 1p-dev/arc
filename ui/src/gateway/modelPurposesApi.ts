@@ -13,7 +13,9 @@ import type { AccountKind } from "@/lib/accountKind";
  */
 
 export type ModelPurpose =
+  | "image-generation"
   | "image-description"
+  | "video-description"
   | "web-search"
   | "audio-description"
   | "transcription"
@@ -90,7 +92,7 @@ export type PurposeProvider = {
 };
 
 /**
- * One row of a kind's list (decision models, web search): a model on a
+ * One row of a kind's list (decision models, web search, image generation and description, video description, transcription): a model on a
  * provider, or a search provider. Mirrors the runtime's PurposeListRow
  * (gateway/server-methods/model-purpose-lists.ts).
  */
@@ -132,7 +134,7 @@ export type PurposeAnswer = {
   configured?: string;
   /** Web search: the search provider that answers first: the first in the routable list that can serve. */
   active?: string;
-  /** Decision models and web search: the kind's two lists, which the page draws. */
+  /** Decision models, web search, images, video description and file transcription: the kind's two lists, which the page draws. */
   lists?: PurposeLists;
 };
 

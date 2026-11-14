@@ -1,6 +1,38 @@
 {
   "revision": 1,
   "purposes": {
+    "image-generation": {
+      "providers": [
+        {
+          "provider": "player-one-fixture-media",
+          "rows": [
+            {
+              "id": "media-image",
+              "name": "Fixture Media Image",
+              "tagline": "Fixture image generation"
+            }
+          ],
+          "default": "media-image",
+          "usable": true,
+          "accountKind": "api"
+        }
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-media/media-image",
+            "provider": "player-one-fixture-media",
+            "id": "media-image",
+            "name": "Fixture Media Image",
+            "accountKind": "api",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [],
+        "customised": false
+      }
+    },
     "image-description": {
       "providers": [
         {
@@ -53,7 +85,83 @@
             "status": "current"
           }
         }
-      ]
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-l2/l2-flagship",
+            "provider": "player-one-fixture-l2",
+            "id": "l2-flagship",
+            "name": "Fixture L2 Flagship",
+            "accountKind": "api",
+            "usable": true,
+            "placed": true
+          },
+          {
+            "key": "player-one-fixture-api/api-flagship",
+            "provider": "player-one-fixture-api",
+            "id": "api-flagship",
+            "name": "Fixture API Flagship",
+            "accountKind": "api",
+            "usable": false,
+            "reason": "not-connected",
+            "placed": false
+          },
+          {
+            "key": "player-one-fixture-l2/l2-describer",
+            "provider": "player-one-fixture-l2",
+            "id": "l2-describer",
+            "name": "Fixture L2 Describer",
+            "accountKind": "api",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [
+          {
+            "key": "player-one-fixture-api/api-thinker",
+            "provider": "player-one-fixture-api",
+            "id": "api-thinker",
+            "name": "Fixture API Thinker",
+            "accountKind": "api",
+            "usable": false,
+            "reason": "not-connected",
+            "placed": false
+          }
+        ],
+        "customised": true
+      }
+    },
+    "video-description": {
+      "providers": [
+        {
+          "provider": "player-one-fixture-media",
+          "rows": [
+            {
+              "id": "media-video",
+              "name": "Fixture Media Video"
+            }
+          ],
+          "default": "media-video",
+          "usable": true,
+          "accountKind": "api"
+        }
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-media/media-video",
+            "provider": "player-one-fixture-media",
+            "id": "media-video",
+            "name": "Fixture Media Video",
+            "accountKind": "api",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [],
+        "customised": false
+      }
     },
     "web-search": {
       "providers": [
@@ -144,7 +252,32 @@
           "usable": true,
           "accountKind": "api"
         }
-      ]
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-l6/transcribe-file",
+            "provider": "player-one-fixture-l6",
+            "id": "transcribe-file",
+            "name": "Fixture Transcribe File",
+            "accountKind": "api",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [
+          {
+            "key": "player-one-fixture-l6/transcribe-live",
+            "provider": "player-one-fixture-l6",
+            "id": "transcribe-live",
+            "name": "Fixture Transcribe Live",
+            "accountKind": "api",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "customised": false
+      }
     },
     "realtime-transcription": {
       "providers": [
