@@ -82,7 +82,6 @@ describe("memory search on the provider's connection, with the real seam", () =>
       agentDir,
       provider: "gemini",
       model: "",
-      fallback: "none",
     });
     await result.provider?.embedQuery("hello");
 
@@ -105,7 +104,6 @@ describe("memory search on the provider's connection, with the real seam", () =>
       agentDir,
       provider: "auto",
       model: "",
-      fallback: "none",
     });
     expect(auto.provider).toBeNull();
     expect(auto.unavailable).toEqual({ reason: "no-provider" });
@@ -115,7 +113,6 @@ describe("memory search on the provider's connection, with the real seam", () =>
       agentDir,
       provider: "gemini",
       model: "",
-      fallback: "none",
     });
     expect(named.provider).toBeNull();
     expect(named.unavailable).toEqual({ reason: "not-connected", provider: "google" });
@@ -132,7 +129,6 @@ describe("memory search on the provider's connection, with the real seam", () =>
       agentDir,
       provider: "gemini",
       model: "",
-      fallback: "none",
     });
     expect(result.provider).toBeNull();
     expect(result.unavailable).toEqual({ reason: "needs-api-key", provider: "google" });

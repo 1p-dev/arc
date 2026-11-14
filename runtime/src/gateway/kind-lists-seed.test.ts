@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel, installFixtureCatalogue } from "../../test/helpers/models.js";
 import { closeRoutingStore, readKindLists, setRoutingDbPathForTests, writeKindLists } from "../agents/routing/store.js";
 import { curatedDispatchModelId } from "../catalog/curated-models.js";
+import { defaultEmbeddingModelFor } from "../memory/embedding-catalogue.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { seedKindListsFromConfig } from "./kind-lists-seed.js";
 
@@ -220,6 +221,55 @@ describe("the old one-pick settings read into the kinds' lists", () => {
     it("carries nothing, and reports nothing, for an instance that chose no provider", async () => {
       expect(await seedKindListsFromConfig(speech())).toEqual([]);
       expect(readKindLists("spoken-replies")).toEqual({ routable: [], notRoutable: [] });
+    });
+  });
+  describe("the embedding model (phase 7)", () => {
+    const embedding = (memorySearch: Record<string, unknown>): PlayerOneConfig =>
+      ({ agents: { defaults: { memorySearch } } }) as unknown as PlayerOneConfig;
+    const openaiDefault = defaultEmbeddingModelFor("openai");
+    const geminiDefault = defaultEmbeddingModelFor("gemini");
+
+    it("carries the provider and the model into the first row, as memory's own name for the provider, and reports it", async () => {
+      const carried = await seedKindListsFromConfig(
+        embedding({ provider: "gemini", model: `models/${geminiDefault}`, outputDimensionality: 768 }),
+      );
+      expect(readKindLists("embedding")).toEqual({ routable: [`gemini/${geminiDefault}`], notRoutable: [] });
+      expect(carried).toEqual([
+        {
+          purpose: "embedding",
+          setting: "agents.defaults.memorySearch.provider and agents.defaults.memorySearch.model",
+        },
+      ]);
+    });
+
+    it("reads a provider with no model as the provider's catalogue default, which is the model its index was built on", async () => {
+      await seedKindListsFromConfig(embedding({ provider: "openai" }));
+      expect(readKindLists("embedding").routable).toEqual([`openai/${openaiDefault}`]);
+    });
+
+    it("carries a local model, Ollama and a custom connection as rows of their own, and nothing for auto or a model-less Ollama", async () => {
+      await seedKindListsFromConfig(embedding({ provider: "local", local: { modelPath: "/models/embed.gguf" } }));
+      expect(readKindLists("embedding").routable).toEqual(["local//models/embed.gguf"]);
+      setRoutingDbPathForTests(":memory:");
+      await seedKindListsFromConfig(embedding({ provider: "ollama", model: "nomic-embed-text" }));
+      expect(readKindLists("embedding").routable).toEqual(["ollama/nomic-embed-text"]);
+      setRoutingDbPathForTests(":memory:");
+      await seedKindListsFromConfig(embedding({ provider: "my-embedder", model: "bge-m3" }));
+      expect(readKindLists("embedding").routable).toEqual(["my-embedder/bge-m3"]);
+      setRoutingDbPathForTests(":memory:");
+      expect(await seedKindListsFromConfig(embedding({ provider: "auto" }))).toEqual([]);
+      expect(await seedKindListsFromConfig(embedding({ provider: "ollama" }))).toEqual([]);
+      expect(readKindLists("embedding")).toEqual({ routable: [], notRoutable: [] });
+    });
+
+    it("carries a value once: a row the operator moved first stays first at the next boot, and a new value is carried again", async () => {
+      const config = embedding({ provider: "openai" });
+      await seedKindListsFromConfig(config);
+      await writeKindLists("embedding", { routable: [`gemini/${geminiDefault}`, `openai/${openaiDefault}`], notRoutable: [] });
+      expect(await seedKindListsFromConfig(config)).toEqual([]);
+      expect(readKindLists("embedding").routable[0]).toBe(`gemini/${geminiDefault}`);
+      await seedKindListsFromConfig(embedding({ provider: "mistral" }));
+      expect(readKindLists("embedding").routable[0]).toBe(`mistral/${defaultEmbeddingModelFor("mistral")}`);
     });
   });
 });

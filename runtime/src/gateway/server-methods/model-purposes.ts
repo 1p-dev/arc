@@ -190,7 +190,7 @@ export type ModelPurposesPayload = {
    * Live voice's lists (voice/live-voice-kind.ts): the providers a call for an agent with no voice of its own can
    * start on, in order. Not a purpose of its own: the provider's models are chosen on the purposes above.
    */
-  liveVoice: { lists: PurposeLists };
+  liveVoice?: { lists: PurposeLists };
 };
 
 /** What the answer reads besides the catalogue; tests replace these. */
@@ -732,6 +732,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     embeddingKindOrder({
       cfg,
       localModel: autoLocalModel(cfg.agents?.defaults?.memorySearch?.local),
+      adapters: deps.memoryEmbeddingProviders().map((id) => ({ id, provider: embeddingCatalogueProvider(id) })),
       ...(deps.kindSources ? { sources: deps.kindSources("embedding") } : {}),
       blockOf: (provider) => {
         const access = deps.connectionAccess(provider);

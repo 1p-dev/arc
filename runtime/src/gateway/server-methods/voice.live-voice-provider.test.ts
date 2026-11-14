@@ -1,0 +1,188 @@
+/**
+ * Which provider a live call starts on (routable model lists plan, phase 7,
+ * the bound kinds). An agent with no voice of its own calls on the first
+ * provider of the Live voice list that can serve, read once here before the
+ * call starts; an agent with a voice of its own is never moved; a provider that
+ * cannot serve fails the start with its reason; and nothing else reads the list,
+ * so nothing switches provider during a call.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { writeKindLists } from "../../agents/routing/store.js";
+import { curatedProviderIds } from "../../catalog/curated-models.js";
+import { placeKindRows } from "../../test-utils/kind-lists.js";
+
+const { getAgentVoiceConfig, connectedVoiceProviders, resolveVoiceCallConnections, startVoiceSession } = vi.hoisted(
+  () => ({
+    getAgentVoiceConfig: vi.fn(),
+    connectedVoiceProviders: vi.fn(),
+    resolveVoiceCallConnections: vi.fn(),
+    startVoiceSession: vi.fn(),
+  }),
+);
+
+vi.mock("../system-entry.js", () => ({ appendSystemEntry: vi.fn() }));
+vi.mock("../../voice/realtime-mode.js", () => ({ resolveRealtimeVoiceSession: vi.fn(async () => undefined) }));
+vi.mock("../../voice/sessions.js", () => ({
+  armVoiceSessionPreparationLease: vi.fn(),
+  browserVoiceSession: (record: Record<string, unknown>) => record,
+  endVoiceSession: vi.fn(),
+  getVoiceSession: vi.fn(() => undefined),
+  primeVoiceCall: vi.fn(async () => ({ runId: "prime" })),
+  recordVoiceCallEnded: vi.fn(),
+  startVoiceSession,
+}));
+vi.mock("../../voice/connection.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../voice/connection.js")>()),
+  connectedVoiceProviders,
+  resolveVoiceCallConnections,
+  resolveVoiceConnection: vi.fn(),
+  voiceConnectionStatuses: vi.fn(() => []),
+}));
+vi.mock("../../voice/provider-voices.js", () => ({ listProviderVoices: vi.fn() }));
+vi.mock("../../voice/config.js", () => ({
+  getAgentVoiceConfig,
+  setAgentVoiceConfig: vi.fn(),
+  getVoiceBotUrl: () => "ws://voice.test/tunnel",
+  getVoiceBotPublicUrl: () => "https://voice.example",
+  hasVoiceBotUrl: () => true,
+}));
+vi.mock("../../voice/conversation-modes.js", () => ({
+  getSpeakBackMode: vi.fn(),
+  setSpeakBackMode: vi.fn(),
+  SPEAK_BACK_MODE: "speak-back",
+}));
+vi.mock("../../voice/tunnel-runtime.js", () => ({
+  getVoiceTunnelClient: () => ({
+    getGatewayId: () => "gateway-test",
+    supportsCapability: () => false,
+    isConnected: () => true,
+    status: () => ({ configured: true, connected: true }),
+    ping: async () => 3,
+  }),
+}));
+
+const { voiceHandlers } = await import("./voice.js");
+
+type Outcome = { ok: boolean; error?: { code?: string; message?: string } };
+
+async function start(): Promise<Outcome> {
+  let outcome: Outcome = { ok: false };
+  await voiceHandlers["voice.session.start"]({
+    params: { agentId: "main", sessionKey: "agent:main:aa:live-voice" },
+    respond(success: boolean, _payload?: unknown, failure?: Outcome["error"]) {
+      outcome = { ok: success, error: failure };
+    },
+  } as never);
+  return outcome;
+}
+
+const startedOn = () => startVoiceSession.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+
+/** The provider the catalogue lists first, which the default order picks when nothing is placed. */
+const catalogueFirst = (providers: string[]) => {
+  const ids = curatedProviderIds();
+  return providers.toSorted((a, b) => ids.indexOf(a) - ids.indexOf(b))[0];
+};
+
+beforeEach(async () => {
+  getAgentVoiceConfig.mockReset().mockReturnValue(undefined);
+  connectedVoiceProviders.mockReset().mockReturnValue(["elevenlabs", "openai"]);
+  resolveVoiceCallConnections.mockReset().mockResolvedValue({});
+  startVoiceSession.mockReset().mockImplementation((input: Record<string, unknown>) => ({
+    ...input,
+    sessionKey: "agent:main:aa:live-voice",
+    callId: "call-1",
+  }));
+  await placeKindRows({});
+});
+
+describe("a call for an agent with no voice of its own", () => {
+  it("starts on the first provider of the default order when two are connected and nothing is stored, where it was refused", async () => {
+    const outcome = await start();
+    expect(outcome.ok).toBe(true);
+    const expected = catalogueFirst(["elevenlabs", "openai"]);
+    expect(startedOn()).toMatchObject({ ttsProvider: expected, sttProvider: expected });
+    expect(resolveVoiceCallConnections).toHaveBeenCalledWith(
+      expect.objectContaining({ sttProvider: expected, ttsProvider: expected }),
+    );
+  });
+
+  it("starts on the provider the operator placed first", async () => {
+    await placeKindRows({ "live-voice": ["elevenlabs"] });
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "elevenlabs", sttProvider: "elevenlabs" });
+    await placeKindRows({ "live-voice": ["openai"] });
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "openai", sttProvider: "openai" });
+  });
+
+  it("takes the next row when the first cannot serve, and a lone connected provider as before", async () => {
+    await placeKindRows({ "live-voice": ["elevenlabs", "openai"] });
+    connectedVoiceProviders.mockReturnValue(["openai"]);
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "openai" });
+  });
+
+  it("fails the start with the first provider's own reason when none can serve, and registers no call", async () => {
+    await placeKindRows({ "live-voice": ["elevenlabs", "openai"] });
+    connectedVoiceProviders.mockReturnValue([]);
+    resolveVoiceCallConnections.mockRejectedValue(new Error("ElevenLabs is not connected. Connect it on the Providers page."));
+    const outcome = await start();
+    expect(outcome.ok).toBe(false);
+    expect(outcome.error?.code).toBe("voice_session_start_error");
+    expect(outcome.error?.message).toContain("ElevenLabs is not connected");
+    expect(resolveVoiceCallConnections).toHaveBeenCalledWith(expect.objectContaining({ ttsProvider: "elevenlabs" }));
+    expect(startVoiceSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("an agent with a voice of its own", () => {
+  it("is never moved by the list: its provider is used from either list, whatever is placed first", async () => {
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "openai", sttProvider: "openai" });
+    await writeKindLists("live-voice", { routable: ["elevenlabs"], notRoutable: ["openai"] });
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "openai", sttProvider: "openai" });
+  });
+
+  it("fails the start with its provider's reason when that provider cannot serve, and does not take another", async () => {
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "openai", sttProvider: "openai" });
+    connectedVoiceProviders.mockReturnValue(["elevenlabs"]);
+    resolveVoiceCallConnections.mockRejectedValue(new Error("OpenAI is not connected. Connect it on the Providers page."));
+    await placeKindRows({ "live-voice": ["elevenlabs"] });
+    const outcome = await start();
+    expect(outcome.ok).toBe(false);
+    expect(outcome.error?.message).toContain("OpenAI is not connected");
+    expect(resolveVoiceCallConnections).toHaveBeenCalledWith(expect.objectContaining({ ttsProvider: "openai" }));
+    expect(startVoiceSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("no failover during a call", () => {
+  it("is held by the list being read in one place before the start: no part of the call path reads it", () => {
+    const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const readers: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== "node_modules") walk(full);
+        } else if (/\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name) && !entry.name.includes(".test-")) {
+          if (/live-voice-kind/.test(fs.readFileSync(full, "utf8"))) {
+            readers.push(path.relative(src, full).split(path.sep).join("/"));
+          }
+        }
+      }
+    };
+    walk(src);
+    // The start (voice.session.start) chooses; the Voice Models page's answer draws the same order; the tunnel, the
+    // sessions, the voice-bot's path and the reconnect never read it.
+    expect(readers.toSorted()).toEqual([
+      "gateway/server-methods/model-purposes.ts",
+      "gateway/server-methods/voice.ts",
+      "voice/live-voice-kind.ts",
+    ]);
+  });
+});

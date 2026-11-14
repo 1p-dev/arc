@@ -39,7 +39,7 @@ function createProvider(fetchMock: ReturnType<typeof createFetchMock>, baseUrl =
   vi.stubGlobal("fetch", fetchMock);
   mockPublicPinnedHostname();
   return createPerplexityEmbeddingProvider(
-    { config: {} as never, provider: "perplexity", model: "pplx-embed-v1-4b", fallback: "none" },
+    { config: {} as never, provider: "perplexity", model: "pplx-embed-v1-4b" },
     { apiKey: PERPLEXITY_KEY, baseUrl }, // secret-scan-ok: inert fixture
   );
 }

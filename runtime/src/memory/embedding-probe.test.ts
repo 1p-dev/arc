@@ -83,7 +83,6 @@ describe("probeEmbeddingModel", () => {
       agentDir: "/a",
       provider: "gemini",
       model: "gemini-embedding-2",
-      fallback: "none",
     });
   });
 

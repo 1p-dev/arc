@@ -53,7 +53,6 @@ describe("embeddings-ollama", () => {
       } as unknown as PlayerOneConfig,
       provider: "ollama",
       model: "local-embed-fixture",
-      fallback: "none",
     });
 
     const v = await provider.embedQuery("hi");
@@ -69,7 +68,6 @@ describe("embeddings-ollama", () => {
         config: {} as unknown as PlayerOneConfig,
         provider: "ollama",
         model: "",
-        fallback: "none",
       }),
     ).rejects.toThrow(/set agents\.defaults\.memorySearch\.model/);
   });
@@ -109,7 +107,6 @@ describe("embeddings-ollama", () => {
       agentDir: "/tmp/player-one-agent-fixture",
       provider: "ollama",
       model: "local-embed-fixture",
-      fallback: "none",
     });
 
     await provider.embedQuery("hello");
@@ -157,7 +154,6 @@ describe("embeddings-ollama", () => {
       } as unknown as PlayerOneConfig,
       provider: "ollama",
       model: "local-embed-fixture",
-      fallback: "none",
     });
 
     await provider.embedQuery("hello");

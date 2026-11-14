@@ -434,7 +434,6 @@ describe("scanStatus", () => {
           memorySearch: {
             provider: "local",
             local: { modelPath: "/tmp/model.gguf" },
-            fallback: "none",
           },
         },
       },
@@ -448,7 +447,6 @@ describe("scanStatus", () => {
             memorySearch: {
               provider: "local",
               local: { modelPath: "/tmp/model.gguf" },
-              fallback: "none",
             },
           },
         },

@@ -34,7 +34,6 @@ beforeEach(() => {
         memorySearch: {
           provider: "local",
           local: { modelPath: "/tmp/model.gguf" },
-          fallback: "none",
         },
       },
     },
@@ -48,7 +47,6 @@ beforeEach(() => {
           memorySearch: {
             provider: "local",
             local: { modelPath: "/tmp/model.gguf" },
-            fallback: "none",
           },
         },
       },

@@ -181,12 +181,72 @@ describe("resolving a model default", () => {
 
 describe("writing a model default", () => {
   it("writes each setting as its admin page does", async () => {
-    const patch = async (setting: string, model: string, config = {}) => {
+    const patch = async (setting: string, model: string) => {
       const result = await resolveModelDefault({ setting, model });
       if (!result.ok) {
         throw new Error(result.reason);
       }
-      return modelDefaultPatch(result.resolved, { config });
+      return modelDefaultPatch(result.resolved, {});
+    };
+    expect(await patch("speech", `${VOICE}/am-speech-fast`)).toEqual({
+      agents: { defaults: { voiceModels: { speech: { [VOICE]: "am-speech-fast" } } } },
+    });
+    state.models = [{ id: MINI.id, name: MINI.row.name, provider: MINI.provider, connected: true }];
+    const spec = curatedEffortSpec(MINI.provider, MINI.id);
+    const quickest = spec ? pickEffort(spec) : undefined;
+    expect(quickest).toBeDefined();
+    const plain = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
+    expect(plain).toMatchObject({ ok: true, resolved: { change: { setting: "cheap", effort: quickest } } });
+    expect(plain.ok ? plain.resolved.note : "").toContain("quickest setting");
+    const asked = await resolveModelDefault({ setting: "fast", model: `${MINI.ref}[high]` });
+    expect(asked).toMatchObject({ ok: true, resolved: { change: { effort: "high" } } });
+    const wrong = await resolveModelDefault({ setting: "fast", model: MINI.ref, effort: "max" });
+    expect(wrong.ok ? "" : wrong.reason).toContain("does not take 'max'");
+  });
+
+  it("carries the kind of account the job would run on, for the approval card", async () => {
+    // A purpose list says it per provider; voice runs on an API-key account of the provider's connection.
+    const speech = speechAnswer();
+    state.purposes = { ...state.purposes, speech: { providers: [{ ...speech.providers[0], accountKind: "api" }] } };
+    const voice = await resolveModelDefault({ setting: "speech", model: `${VOICE}/am-speech-fast` });
+    expect(voice).toMatchObject({ ok: true, resolved: { change: { accountKind: "api" } } });
+    // A chat pick asks the provider's own accounts: this fixture provider bills per token.
+    state.models = [{ id: MINI.id, name: MINI.row.name, provider: MINI.provider, connected: true }];
+    const cheap = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
+    expect(cheap).toMatchObject({ ok: true, resolved: { change: { accountKind: "api" } } });
+    // A list that names no kind leaves the change without one.
+    const judge = await resolveModelDefault({ setting: "judgement", model: JUDGE.ref });
+    expect(judge.ok ? judge.resolved.change : undefined).not.toHaveProperty("accountKind");
+  });
+
+  it("refuses a pick on a provider with no account, and an image model on a provider that cannot serve", async () => {
+    state.models = [{ id: MINI.id, provider: MINI.provider, connected: false }];
+    const cheap = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
+    expect(cheap.ok ? "" : cheap.reason).toContain("has no account on this instance");
+    // Image generation is a purpose: models.purposes says whether its provider can serve.
+    state.purposes["image-generation"] = {
+      providers: [
+        {
+          provider: IMAGE.provider,
+          rows: [{ id: IMAGE.id, name: IMAGE.row.name }],
+          usable: false,
+          reason: "not-connected",
+        },
+      ],
+    };
+    const image = await resolveModelDefault({ setting: "image-generation", model: IMAGE.ref });
+    expect(image.ok ? "" : image.reason).toContain("has no account on this instance");
+  });
+});
+
+describe("writing a model default", () => {
+  it("writes each setting as its admin page does", async () => {
+    const patch = async (setting: string, model: string) => {
+      const result = await resolveModelDefault({ setting, model });
+      if (!result.ok) {
+        throw new Error(result.reason);
+      }
+      return modelDefaultPatch(result.resolved, {});
     };
     expect(await patch("speech", `${VOICE}/am-speech-fast`)).toEqual({
       agents: { defaults: { voiceModels: { speech: { [VOICE]: "am-speech-fast" } } } },
@@ -242,6 +302,12 @@ describe("writing a model default", () => {
       { kind: "web-search", routable: ["fixture-search"], notRoutable: [] },
     ]);
     expect(patchesWritten()).toEqual([]);
+    // An embedding model is a row of memory's own adapter (`fixture-memory`, not the catalogue's provider), and the
+    // operator's approval of the request is the confirmation of a rebuild: the write says so.
+    expect(await asked("embedding", "fixture-memory/embed-small")).toEqual([
+      { kind: "embedding", routable: ["fixture-memory/embed-small"], notRoutable: [], confirmRebuild: true },
+    ]);
+    expect(patchesWritten()).toEqual([]);
     // Images, video and transcription are the same: the first row of the kind's routable list.
     state.purposes["image-generation"] = {
       providers: [{ provider: IMAGE.provider, rows: [{ id: IMAGE.id, name: IMAGE.row.name }], usable: true }],
@@ -267,11 +333,11 @@ describe("writing a model default", () => {
     expect(search.ok ? "" : search.reason).toContain("Not routable");
   });
 
-  it("warns before an embedding change that anything already embedded is embedded again", async () => {
+  it("warns before an embedding change that an index on another model is rebuilt, and that search is blind meanwhile", async () => {
     const result = await resolveModelDefault({ setting: "embedding", model: "fixture-memory/embed-small" });
-    expect(result.ok ? result.resolved.warning : "").toContain(
-      "anything already embedded is embedded again with the new model",
-    );
+    const warning = result.ok ? (result.resolved.warning ?? "") : "";
+    expect(warning).toContain("rebuilds the memory index");
+    expect(warning).toContain("blind until it finishes");
   });
 
   it("writes through config.get then config.patch with the base hash", async () => {

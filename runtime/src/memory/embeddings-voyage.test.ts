@@ -33,7 +33,7 @@ async function createDefaultVoyageProvider(model: string, fetchMock: ReturnType<
   vi.stubGlobal("fetch", fetchMock);
   mockPublicPinnedHostname();
   return createVoyageEmbeddingProvider(
-    { config: {} as never, provider: "voyage", model, fallback: "none" },
+    { config: {} as never, provider: "voyage", model },
     VOYAGE_CONNECTION,
   );
 }
@@ -74,7 +74,7 @@ describe("voyage embedding provider", () => {
     mockPublicPinnedHostname();
 
     const result = createVoyageEmbeddingProvider(
-      { config: {} as never, provider: "voyage", model: "voyage-4-lite", fallback: "none" },
+      { config: {} as never, provider: "voyage", model: "voyage-4-lite" },
       { apiKey: "connection-key", baseUrl: "https://example.com/voyage/v1" }, // secret-scan-ok: inert fixture
     );
 

@@ -212,6 +212,10 @@ const ADVERTISED = [
   "maintenance.tasks.pause",
   "maintenance.tasks.resume",
   "maintenance.tasks.runNow",
+  // The bound embeddings kind (routable model lists plan, phase 7): what each memory index is built on, and the
+  // operator's confirmed rebuild.
+  "memory.embedding.indexes",
+  "memory.embedding.rebuild",
   "models.get",
   "models.list",
   "models.news",

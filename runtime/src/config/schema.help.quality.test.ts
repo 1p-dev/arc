@@ -69,7 +69,6 @@ const TARGET_KEYS = [
   "memory.qmd.limits.maxInjectedChars",
   "memory.qmd.limits.timeoutMs",
   "agents.defaults.memorySearch.provider",
-  "agents.defaults.memorySearch.fallback",
   "agents.defaults.memorySearch.sources",
   "agents.defaults.memorySearch.extraPaths",
   "agents.defaults.memorySearch.multimodal",

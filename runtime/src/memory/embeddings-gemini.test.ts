@@ -74,7 +74,6 @@ async function createProviderWithFetch(
     {
       config: {} as never,
       provider: "gemini",
-      fallback: "none",
       ...options,
     },
     GOOGLE_CONNECTION,
@@ -395,7 +394,6 @@ describe("the Gemini multimodal embedding model", () => {
           config: {} as never,
           provider: "gemini",
           model: geminiMultimodal().id,
-          fallback: "none",
           outputDimensionality: 512,
         },
         GOOGLE_CONNECTION,
@@ -470,7 +468,7 @@ describe("gemini model normalization", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { provider, client } = createGeminiEmbeddingProvider(
-      { config: {} as never, provider: "gemini", model: "", fallback: "none" },
+      { config: {} as never, provider: "gemini", model: "" },
       GOOGLE_CONNECTION,
     );
 
@@ -480,7 +478,7 @@ describe("gemini model normalization", () => {
 
   it("returns empty array for blank query text", async () => {
     const { provider } = createGeminiEmbeddingProvider(
-      { config: {} as never, provider: "gemini", model: geminiMultimodal().id, fallback: "none" },
+      { config: {} as never, provider: "gemini", model: geminiMultimodal().id },
       GOOGLE_CONNECTION,
     );
 
@@ -490,7 +488,7 @@ describe("gemini model normalization", () => {
 
   it("returns empty array for empty batch", async () => {
     const { provider } = createGeminiEmbeddingProvider(
-      { config: {} as never, provider: "gemini", model: geminiMultimodal().id, fallback: "none" },
+      { config: {} as never, provider: "gemini", model: geminiMultimodal().id },
       GOOGLE_CONNECTION,
     );
 

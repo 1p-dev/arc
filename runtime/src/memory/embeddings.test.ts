@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
+import { placeKindRows } from "../test-utils/kind-lists.js";
 import { mockPublicPinnedHostname } from "./test-helpers/ssrf.js";
 
 /** Embedding models by role, from the real catalogue: each provider's default. */
@@ -108,12 +109,11 @@ function mockMissingLocalEmbeddingDependency() {
   );
 }
 
-function createLocalProvider(options?: { fallback?: "none" | "openai" }) {
+function createLocalProvider() {
   return createEmbeddingProvider({
     config: {} as never,
     provider: "local",
     model: openaiEmbedding,
-    fallback: options?.fallback ?? "none",
   });
 }
 
@@ -132,7 +132,6 @@ function createAutoProvider(model = "") {
     config: {} as never,
     provider: "auto",
     model,
-    fallback: "none",
   });
 }
 
@@ -155,7 +154,6 @@ describe("embedding on the provider's connection", () => {
       config: cfg as never,
       provider: "openai",
       model: openaiEmbedding,
-      fallback: "none",
     });
 
     const provider = requireProvider(result);
@@ -181,7 +179,6 @@ describe("embedding on the provider's connection", () => {
         config: {} as never,
         provider: "openai",
         model: openaiEmbedding,
-        fallback: "none",
       }),
     );
     await provider.embedQuery("hello");
@@ -200,7 +197,6 @@ describe("embedding on the provider's connection", () => {
       provider: "gemini",
       // A model the catalogue superseded goes as the row that replaced it.
       model: supersededGemini()[0],
-      fallback: "none",
     });
 
     const provider = requireProvider(result);
@@ -225,7 +221,6 @@ describe("embedding on the provider's connection", () => {
       config: {} as never,
       provider: "mistral",
       model: `mistral/${mistralEmbedding}`,
-      fallback: "none",
     });
 
     const provider = requireProvider(result);
@@ -250,7 +245,6 @@ describe("embedding on the provider's connection", () => {
         config: {} as never,
         provider: "my-embedder",
         model: "bge-m3",
-        fallback: "none",
       }),
     );
     await provider.embedQuery("hello");
@@ -270,7 +264,7 @@ describe("a built-in provider that does not embed", () => {
     mockConnections({ anthropic: "anthropic-key", "player-one-voice": "platform-key" });
 
     for (const provider of ["anthropic", "player-one-voice"]) {
-      const result = await createEmbeddingProvider({ config: {} as never, provider, model: "any", fallback: "none" });
+      const result = await createEmbeddingProvider({ config: {} as never, provider, model: "any" });
       expect(result.provider, provider).toBeNull();
       expect(result.unavailable, provider).toEqual({ reason: "does-not-embed", provider });
       expect(result.providerUnavailableReason, provider).toContain("offers no embedding models");
@@ -291,7 +285,6 @@ describe("embedding provider auto selection", () => {
       config: {} as never,
       provider: "auto",
       model: openaiEmbedding,
-      fallback: "none",
     });
 
     expect(result.requestedProvider).toBe("auto");
@@ -358,26 +351,28 @@ describe("embedding provider auto selection", () => {
   });
 });
 
-describe("embedding provider local fallback", () => {
-  it("falls back to openai when node-llama-cpp is missing", async () => {
-    mockMissingLocalEmbeddingDependency();
+describe("auto follows the embeddings list", () => {
+  it("builds on the row the operator placed first, then on the next that can serve", async () => {
+    const geminiDefault = realCatalogue.kindDefault("embedding", "google", "embedding").id;
+    vi.stubGlobal("fetch", createGeminiFetchMock());
+    mockPublicPinnedHostname();
+    mockConnections({ openai: "openai-key", google: "gemini-key" });
+    await placeKindRows({ embedding: [`gemini/${geminiDefault}`] });
+    expect(expectAutoSelectedProvider(await createAutoProvider(), "gemini").model).toBe(geminiDefault);
+    // The first row cannot serve: the next row takes a NEW index (an index that exists never asks the list).
+    mockConnections({ openai: "openai-key", google: { reason: "switched-off" } });
+    expectAutoSelectedProvider(await createAutoProvider(), "openai");
+  });
+});
 
+describe("a local model that cannot load", () => {
+  it("never moves to a connected provider: it throws, and nothing is embedded elsewhere", async () => {
+    mockMissingLocalEmbeddingDependency();
     const fetchMock = createFetchMock();
     vi.stubGlobal("fetch", fetchMock);
-
     mockConnections({ openai: "provider-key" });
-
-    const result = await createLocalProvider({ fallback: "openai" });
-
-    const provider = requireProvider(result);
-    expect(provider.id).toBe("openai");
-    expect(result.fallbackFrom).toBe("local");
-    expect(result.fallbackReason).toContain("node-llama-cpp");
-  });
-
-  it("throws a helpful error when local is requested and fallback is none", async () => {
-    mockMissingLocalEmbeddingDependency();
     await expect(createLocalProvider()).rejects.toThrow(/optional dependency node-llama-cpp/i);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("points local setup guidance at connecting a provider that embeds", async () => {
@@ -392,7 +387,6 @@ describe("local embedding normalization", () => {
       config: {} as never,
       provider: "local",
       model: "",
-      fallback: "none",
     });
   }
 
@@ -554,7 +548,6 @@ describe("local embedding ensureContext concurrency", () => {
       config: {} as never,
       provider: "local",
       model: "",
-      fallback: "none",
     });
 
     return {
@@ -660,7 +653,6 @@ describe("no usable provider: a value, and memory search matches by text", () =>
         config: {} as never,
         provider: "openai",
         model: openaiEmbedding,
-        fallback: "none",
       });
       expect(result.provider, reason).toBeNull();
       expect(result.unavailable, reason).toEqual({ reason, provider: "openai" });
@@ -668,30 +660,19 @@ describe("no usable provider: a value, and memory search matches by text", () =>
     }
   });
 
-  it("uses the fallback's connection when the primary has none, and says why", async () => {
+  it("never takes another provider when the named one cannot serve, even with another connected", async () => {
+    const fetchMock = createFetchMock();
+    vi.stubGlobal("fetch", fetchMock);
     mockConnections({ google: "gemini-key" });
     const result = await createEmbeddingProvider({
       config: {} as never,
       provider: "openai",
-      model: "",
-      fallback: "gemini",
-    });
-    expect(requireProvider(result).id).toBe("gemini");
-    expect(result.fallbackFrom).toBe("openai");
-    expect(result.fallbackReason).toContain("OpenAI is not connected");
-  });
-
-  it("returns no provider, with both reasons, when neither the primary nor the fallback can serve", async () => {
-    const result = await createEmbeddingProvider({
-      config: {} as never,
-      provider: "openai",
       model: openaiEmbedding,
-      fallback: "gemini",
     });
     expect(result.provider).toBeNull();
     expect(result.requestedProvider).toBe("openai");
-    expect(result.fallbackFrom).toBe("openai");
     expect(result.unavailable).toEqual({ reason: "not-connected", provider: "openai" });
-    expect(result.providerUnavailableReason).toContain("Fallback to gemini: Google Gemini is not connected");
+    expect(result).not.toHaveProperty("fallbackFrom");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

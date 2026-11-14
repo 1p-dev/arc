@@ -128,6 +128,13 @@ function fixturePayload() {
         { id: "microsoft", label: "Microsoft" },
       ] as unknown as SpeechProviderPlugin[],
     memoryEmbeddingProviders: () => [KINDS],
+    // The Live voice list: the fixture's one voice provider, whose connection serves a live call.
+    liveVoiceOrder: () =>
+      resolveKindOrder({
+        rows: [{ key: KINDS, provider: KINDS }],
+        stored: { routable: [], notRoutable: [] },
+        facts: { providerOrder: [] },
+      }),
     judgementProviders: () => [JUDGE],
     webSearchProviders: () => [
       search("fixture-search", SEARCH, SEARCH),

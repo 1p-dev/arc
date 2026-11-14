@@ -427,22 +427,35 @@ describe("models.purposes", () => {
       expect(entry.default).toBe("embed-text");
     });
 
-    it("reads memory search's provider and model, a spelling as its row and no model as the default", () => {
-      const read = (model?: string) =>
+    it("reads the first row the operator placed as the saved choice, and shows nothing as chosen when none is", () => {
+      const read = (rows: string[]) =>
         provider(
-          modelPurposesPayload(
-            deps({
-              cfg: {
-                agents: { defaults: { memorySearch: { provider: KINDS, ...(model ? { model } : {}) } } },
-              },
-            }),
-          ),
+          modelPurposesPayload(deps({ placed: { embedding: { routable: rows, notRoutable: [] } } })),
           "embedding",
           KINDS,
         ).current;
-      expect(read("embed-text-v1")).toEqual({ saved: "embed-text-v1", row: "embed-text", status: "current" });
-      expect(read()).toEqual({ saved: "embed-text", row: "embed-text", status: "current" });
-      expect(read("embed-old")).toEqual({ saved: "embed-old", row: "embed-text", status: "replaced" });
+      expect(read([`${KINDS}/embed-multi`])).toEqual({ saved: "embed-multi", row: "embed-multi", status: "current" });
+      expect(read([])).toBeUndefined();
+    });
+
+    it("lists each embedding model as a row, the provider's default first and the others offered in the lower list", () => {
+      const lists = modelPurposesPayload(deps()).purposes.embedding.lists;
+      expect(lists?.routable.map((row) => row.key)).toEqual([`${KINDS}/embed-text`]);
+      expect(lists?.notRoutable.map((row) => row.key)).toEqual([`${KINDS}/embed-multi`]);
+      expect(lists?.routable[0]).toMatchObject({ provider: KINDS, id: "embed-text", usable: true, placed: false });
+    });
+
+    it("keeps a model written by hand (Ollama, a local file) as a provider with its one row, so the page can show it", () => {
+      const payload = modelPurposesPayload(
+        deps({ placed: { embedding: { routable: ["ollama/nomic-embed-text", `${KINDS}/embed-text`], notRoutable: [] } } }),
+      );
+      const hand = payload.purposes.embedding.providers.find((entry) => entry.provider === "ollama");
+      expect(hand).toMatchObject({ rows: [{ id: "nomic-embed-text" }], usable: true });
+      expect(payload.purposes.embedding.lists?.routable.map((row) => row.key)).toEqual([
+        "ollama/nomic-embed-text",
+        `${KINDS}/embed-text`,
+      ]);
+      expect(payload.purposes.embedding).not.toHaveProperty("custom");
     });
 
     it("is usable only when the provider's connection can serve, by the provider access seam", () => {
@@ -466,20 +479,29 @@ describe("models.purposes", () => {
       );
       expect(connected.usable).toBe(true);
     });
+  });
 
-    it("calls a custom provider connection custom, as it does a local model", () => {
-      const custom = { agents: { defaults: { memorySearch: { provider: "my-embedder", model: "bge-m3" } } } };
-      expect(modelPurposesPayload(deps({ cfg: custom })).purposes.embedding.custom).toBe(true);
-      const adapter = { agents: { defaults: { memorySearch: { provider: KINDS } } } };
-      expect(modelPurposesPayload(deps({ cfg: adapter })).purposes.embedding.custom).toBeUndefined();
+  describe("live voice", () => {
+    const order = (block?: () => string) => () =>
+      resolveKindOrder({
+        rows: [{ key: KINDS, provider: KINDS }],
+        stored: { routable: [], notRoutable: [] },
+        facts: { providerOrder: [], ...(block ? { providerBlock: block } : {}) },
+      });
+
+    it("answers the Live voice list beside the purposes, a row for each voice provider, from the kind resolver", () => {
+      const payload = modelPurposesPayload(deps({ liveVoiceOrder: order() }));
+      expect(payload.liveVoice?.lists.routable).toEqual([
+        expect.objectContaining({ key: KINDS, provider: KINDS, name: KINDS, usable: true, placed: false }),
+      ]);
+      expect(payload.liveVoice?.lists.notRoutable).toEqual([]);
+      // It is not a purpose of its own: the provider's models are chosen on the purposes.
+      expect(Object.keys(payload.purposes)).not.toContain("live-voice");
     });
 
-    it("calls a local model custom, and shows nothing as chosen on auto", () => {
-      const local = { agents: { defaults: { memorySearch: { provider: "local" as const } } } };
-      expect(modelPurposesPayload(deps({ cfg: local })).purposes.embedding.custom).toBe(true);
-      const auto = modelPurposesPayload(deps()).purposes.embedding;
-      expect(auto.custom).toBeUndefined();
-      expect(auto.providers.every((entry) => entry.current === undefined)).toBe(true);
+    it("keeps a provider that cannot serve a call in its list, marked with the connection's reason", () => {
+      const payload = modelPurposesPayload(deps({ connected: [], liveVoiceOrder: order(() => "not-connected") }));
+      expect(payload.liveVoice?.lists.routable[0]).toMatchObject({ key: KINDS, usable: false, reason: "not-connected" });
     });
   });
 

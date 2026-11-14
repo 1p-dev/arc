@@ -30,8 +30,12 @@ import {
  * the seed or the operator has placed it.
  */
 
+export type EmbeddingAdapter = { id: string; provider: string };
+
 export type EmbeddingKindDeps = {
   sources?: KindSources;
+  /** The adapters whose catalogue rows are the list's. Absent: memory's own table. */
+  adapters?: readonly EmbeddingAdapter[];
   /** Whether an adapter's provider can be called now. Absent: the provider access seam. */
   blockOf?: (provider: string) => string | undefined;
   /** The local model's path, when one is configured and its file is on disk. Absent: none. */
@@ -56,9 +60,9 @@ export function autoLocalModel(local: { modelPath?: string } | undefined): strin
 }
 
 /** The rows the catalogue names for memory's adapters: the leading row of each, then its others. */
-function catalogueRows(): KindRow[] {
+function catalogueRows(adapters: readonly EmbeddingAdapter[]): KindRow[] {
   const rows: KindRow[] = [];
-  for (const adapter of MEMORY_EMBEDDING_ADAPTERS) {
+  for (const adapter of adapters) {
     const leading = defaultEmbeddingModelFor(adapter.id);
     for (const model of curatedKindModels("embedding", adapter.provider)) {
       rows.push({
@@ -77,7 +81,8 @@ export function embeddingKindOrder(params: { cfg: PlayerOneConfig; agentDir?: st
   const sources = params.sources ?? productionKindSources("embedding");
   const stored = sources.stored();
   const ignored = sources.ignored();
-  const rows = catalogueRows();
+  const adapters = params.adapters ?? MEMORY_EMBEDDING_ADAPTERS;
+  const rows = catalogueRows(adapters);
   if (params.localModel) {
     rows.push({ key: `local/${params.localModel}`, provider: "local", tier: 0 });
   }
@@ -85,7 +90,7 @@ export function embeddingKindOrder(params: { cfg: PlayerOneConfig; agentDir?: st
   const known = new Set(rows.map((row) => row.key));
   for (const key of [...stored.routable, ...stored.notRoutable]) {
     const parts = splitKindKey(key);
-    if (parts && !known.has(key) && !memoryAdapterIdOf(parts.provider)) {
+    if (parts && !known.has(key) && !isAdapter(adapters, parts.provider)) {
       known.add(key);
       rows.push({ key, provider: parts.provider, tier: 9, offeredOnly: true });
     }
@@ -116,10 +121,10 @@ export function embeddingKindOrder(params: { cfg: PlayerOneConfig; agentDir?: st
   });
 }
 
-/** The adapter an id names, in memory's spelling (`gemini`), or undefined for local, Ollama and a custom connection. */
-function memoryAdapterIdOf(provider: string): string | undefined {
+/** Whether an id names one of the adapters, in memory's spelling (`gemini`) or the catalogue's (`google`). */
+function isAdapter(adapters: readonly EmbeddingAdapter[], provider: string): boolean {
   const id = embeddingCatalogueProvider(provider);
-  return MEMORY_EMBEDDING_ADAPTERS.find((adapter) => adapter.provider === id || adapter.id === provider)?.id;
+  return adapters.some((adapter) => adapter.provider === id || adapter.id === provider);
 }
 
 /** The model a row names, for `createEmbeddingProvider`. */
