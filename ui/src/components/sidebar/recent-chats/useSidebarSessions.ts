@@ -6,7 +6,7 @@ import { GatewayContext } from "@/gateway/store";
 import { isUnreadOnlySidebarFilter, sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { chatFolderKey, type ChatFolderRef, type ChatFolderStats } from "@/hooks/useChatFolders";
-import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarRowsRead, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
+import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarRowsRead, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarReadPatchFromIndexEvent, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
 export function useSidebarSessions(
   agents: { id: string }[],
   filterAgentId: string | null | undefined,
@@ -463,12 +463,16 @@ export function useSidebarSessions(
       const titlePatch = sidebarTitlePatchFromIndexEvent(event);
       if (titlePatch) patchTitleLocal(titlePatch.sessionKey, titlePatch.title);
     }
+    // A chat read anywhere (another window, a Sidekick panel) is read here at
+    // once, including the cached folder rows a refetch does not reload.
+    const readPatch = sidebarReadPatchFromIndexEvent(event);
+    if (readPatch && "sessionKey" in readPatch) markReadLocal(readPatch.sessionKey);
     if (
       event.type === "session_index.updated"
       || event.type === "session_index.read"
       || event.type === "session_index.read_scope"
     ) doFetch();
-  }, [doFetch, patchTitleLocal]));
+  }, [doFetch, patchTitleLocal, markReadLocal]));
 
   // Engram deliberately bypasses generic plugin hooks and their index events.
   // Its terminal runtime lifecycle event follows the native catalogue write.

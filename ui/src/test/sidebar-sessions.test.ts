@@ -18,8 +18,10 @@ import { GatewayContext } from "@/gateway/store";
 import {
   SIDEBAR_SCOPE_CACHE,
   partitionOrganisedSidebarSessions,
+  markSidebarRowsReadInScope,
   rowToSidebarSession,
   sessionRowActions,
+  sidebarReadPatchFromIndexEvent,
 } from "@/components/sidebar/recent-chats/session-rows";
 import { useSidebarSessions } from "@/components/sidebar/recent-chats/useSidebarSessions";
 
@@ -687,5 +689,81 @@ describe("the Pinned section and the chat list agree on what a pinned chat is (#
     // Hidden agents stay hidden from Pinned; only the key-shape hiding is gone.
     const pinnedCall = request.mock.calls.find(([method]) => method === "session_index.list");
     expect(pinnedCall?.[1]).toEqual(expect.objectContaining({ excludeAgentIds: SIDEBAR_HIDDEN_AGENTS }));
+  });
+});
+
+describe("a read made in another window reaches this sidebar live", () => {
+  // The Sidekick panels and the web app are separate clients of one gateway. A
+  // chat read in a panel is announced as a session_index.read event, and this
+  // sidebar has to show it read without a reload, loaded folder rows included:
+  // a loaded folder page is never refetched within its scope.
+  const unread = (sessionKey: string) => ({ ...row(sessionKey), unread: true, unreadAgentCount: 1 });
+
+  function mockUnreadFolderedScope() {
+    request.mockImplementation((method: string, params: Record<string, unknown>) => {
+      if (method === "sidebar.chats.list") {
+        return Promise.resolve({
+          ok: true,
+          payload: {
+            sessions: [unread("recent")],
+            folderStats: [{ projectId: "project-a", folderId: "folder-a", chatCount: 2, unreadCount: 2 }],
+            ...(params.prefetchFolders
+              ? {
+                  folderPages: [{
+                    projectId: "project-a",
+                    folderId: "folder-a",
+                    sessions: [unread("in-folder-a"), unread("in-folder-b")],
+                    nextCursor: null,
+                  }],
+                }
+              : {}),
+          },
+        });
+      }
+      return Promise.resolve({ ok: true, payload: { sessions: [] } });
+    });
+  }
+
+  async function refetchedAfter(deliver: () => void) {
+    const callsBefore = request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length;
+    act(deliver);
+    await waitFor(() => expect(
+      request.mock.calls.filter(([method]) => method === "sidebar.chats.list").length,
+    ).toBeGreaterThan(callsBefore));
+  }
+
+  it("clears the unread mark on a folder row when the read event names its chat", async () => {
+    mockUnreadFolderedScope();
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(result.current.prefetchedFolderPages["folder-a"]?.sessions.map((s) => s.unread)).toEqual([true, true]));
+
+    await refetchedAfter(() => orchestration.handler?.({ type: "session_index.read", entityId: "in-folder-a" }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    const folder = result.current.prefetchedFolderPages["folder-a"]?.sessions ?? [];
+    expect(folder.find((s) => s.key === "in-folder-a")?.unread).toBe(false);
+    expect(folder.find((s) => s.key === "in-folder-b")?.unread).toBe(true);
+  });
+
+  it("reads a read event and a Mark all read scope into what to clear", () => {
+    expect(sidebarReadPatchFromIndexEvent({ type: "session_index.read", entityId: "k" })).toEqual({ sessionKey: "k" });
+    expect(sidebarReadPatchFromIndexEvent({ type: "session_index.read", entityId: "*" })).toBeNull();
+    expect(sidebarReadPatchFromIndexEvent({ type: "session_index.updated", entityId: "k" })).toBeNull();
+    expect(sidebarReadPatchFromIndexEvent({
+      type: "session_index.read_scope",
+      entityId: "project:p|all-agents",
+      payload: { scope: { projectId: "p", kinds: ["direct"], count: 2 } },
+    })).toEqual({ scope: { projectId: "p", agentId: undefined, kinds: ["direct"] } });
+  });
+
+  it("clears only the rows a Mark all read scope covered", () => {
+    const rows = [
+      rowToSidebarSession({ ...unread("a"), projectId: "p", agentId: "main" } as never),
+      rowToSidebarSession({ ...unread("b"), projectId: "q", agentId: "main" } as never),
+      rowToSidebarSession({ ...unread("c"), projectId: "p", agentId: "support" } as never),
+    ];
+    const next = markSidebarRowsReadInScope(rows, { projectId: "p", agentId: "main" });
+    expect(next.map((r) => r.unread)).toEqual([false, true, true]);
+    expect(markSidebarRowsReadInScope(next, { projectId: "p", agentId: "main" })).toBe(next);
   });
 });

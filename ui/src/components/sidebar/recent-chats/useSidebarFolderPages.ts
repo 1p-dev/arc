@@ -6,7 +6,7 @@ import { GatewayContext } from "@/gateway/store";
 import { chatFolderKey, chatFolderRef, type ChatFolderRef } from "@/hooks/useChatFolders";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { type FolderPageStatus } from "@/components/sidebar/recent-chats/FolderTree";
-import { SIDEBAR_PAGE, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarRowsRead, patchSidebarRowsTitle, rowToSidebarSession, sidebarTitlePatchFromIndexEvent } from "./session-rows";
+import { SIDEBAR_PAGE, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarReadPatch, type SidebarSession, markSidebarRowsRead, markSidebarRowsReadInScope, patchSidebarRowsTitle, rowToSidebarSession, sidebarReadPatchFromIndexEvent, sidebarTitlePatchFromIndexEvent } from "./session-rows";
 export type SidebarFolderPage = FolderPageStatus & {
   sessions: SidebarSession[];
   nextCursor: SidebarChatCursor | null;
@@ -224,6 +224,22 @@ export function useSidebarFolderPages({
       ? { ...state, pages: nextPages }
       : state);
   }, [scopeKey, unreadOnly]);
+  const markReadFromEvent = useCallback((patch: SidebarReadPatch) => {
+    if ("sessionKey" in patch) {
+      markReadLocal(patch.sessionKey);
+      return;
+    }
+    let changed = false;
+    const nextPages: Record<string, SidebarFolderPage> = {};
+    for (const [folderId, page] of Object.entries(pagesRef.current)) {
+      const rows = markSidebarRowsReadInScope(page.sessions, patch.scope);
+      if (rows !== page.sessions) changed = true;
+      nextPages[folderId] = rows === page.sessions ? page : { ...page, sessions: rows };
+    }
+    if (!changed) return;
+    pagesRef.current = nextPages;
+    setScopedPages((state) => state.scopeKey === scopeKey ? { ...state, pages: nextPages } : state);
+  }, [markReadLocal, scopeKey]);
   const patchTitleLocal = useCallback((sessionKey: string, title: string | null) => {
     const currentPages = pagesRef.current;
     let changed = false;
@@ -246,7 +262,11 @@ export function useSidebarFolderPages({
   useOrchestrationEvents(useCallback((event) => {
     const titlePatch = sidebarTitlePatchFromIndexEvent(event);
     if (titlePatch) patchTitleLocal(titlePatch.sessionKey, titlePatch.title);
-  }, [patchTitleLocal]));
+    // Likewise a read: a chat opened in another window or in a Sidekick panel
+    // is read here too, and the loaded folder rows would otherwise stay marked.
+    const readPatch = sidebarReadPatchFromIndexEvent(event);
+    if (readPatch) markReadFromEvent(readPatch);
+  }, [patchTitleLocal, markReadFromEvent]));
 
   const removeLocal = useCallback((sessionKeys: Iterable<string>) => {
     const removed = new Set(sessionKeys);
