@@ -148,16 +148,18 @@ export type PurposeAnswer = {
 
 export type ModelPurposes = {
   revision: number;
-  /**
-   * Reading PDFs (`pdf-reading`) is a kind of its own on the resolver from the routing experience's lane 3; until the
-   * runtime answers it, the key is absent and Vision draws no PDFs list.
-   */
-  purposes: Record<ModelPurpose, PurposeAnswer> & { "pdf-reading"?: PurposeAnswer };
+  purposes: Record<ModelPurpose, PurposeAnswer>;
   /**
    * Live voice's lists (routable model lists plan, phase 7): the providers a live call for an agent with no voice of its
    * own can start on, in order. Not a purpose: a provider's models are chosen on the purposes above.
    */
   liveVoice?: { lists: PurposeLists };
+  /**
+   * Reading PDFs' lists (the routing experience, lane 3): the chat models the `pdf` tool reads a document with, in order,
+   * for the PDFs list on the Vision tab. Not a purpose: the rows are chat models, on chat's own dispatch. A gateway from
+   * before 4.0.29 leaves it out, and Vision then draws no PDFs list.
+   */
+  pdfReading?: { lists: PurposeLists };
 };
 
 type GatewayResponse<T> = { ok: boolean; payload?: T; error?: { message?: string } };

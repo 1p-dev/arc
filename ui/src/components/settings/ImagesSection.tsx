@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useModelPurposes, type ModelPurposesState, type PurposeAnswer } from "@/gateway/modelPurposesApi";
+import { useModelPurposes, type ModelPurposesState, type PurposeLists } from "@/gateway/modelPurposesApi";
 import type { ListedKind } from "@/gateway/kindLists";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { imagesTabPath, IMAGES_PAGE_LABEL, type ImagesTab } from "@/components/settings/image-tabs";
@@ -18,7 +18,8 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 // - Vision: three lists down the page, each with its heading: the models that
 //   describe the images an agent is sent, its videos, and its PDFs.
 // Rows, places and order are the runtime's (`models.purposes`: `image-generation`,
-// `image-description`, `video-description` and `pdf-reading`, each with `lists`);
+// `image-description` and `video-description`, each with `lists`, and PDFs'
+// beside the purposes as `pdfReading.lists`);
 // a drag writes the order and a move across the line one switch (`KindLists`).
 // A provider that was never connected has no row. No page here writes a config key.
 
@@ -121,7 +122,7 @@ export function ImagesSection({ tab }: { tab: ImagesTab }) {
 /** One kind's list, from `models.purposes`, with the heading that names it on a tab of several. */
 function KindSection({
   kind,
-  answer,
+  lists,
   state,
   heading,
   description,
@@ -132,7 +133,7 @@ function KindSection({
   notice,
 }: {
   kind: Extract<ListedKind, "image-generation" | "image-description" | "video-description" | "pdf-reading">;
-  answer: PurposeAnswer | undefined;
+  lists: PurposeLists | undefined;
   state: ModelPurposesState;
   /** Absent on a tab with one list: the page's own header says what it is. */
   heading?: string;
@@ -161,7 +162,7 @@ function KindSection({
       ) : (
         <KindLists
           kind={kind}
-          lists={answer?.lists}
+          lists={lists}
           loading={loading && !purposes}
           refresh={refresh}
           what={what}
@@ -184,7 +185,7 @@ function ImageGenerationList() {
   return (
     <KindSection
       kind="image-generation"
-      answer={state.purposes?.purposes["image-generation"]}
+      lists={state.purposes?.purposes["image-generation"]?.lists}
       state={state}
       what="the image generation models"
       use="Making images"
@@ -196,21 +197,21 @@ function ImageGenerationList() {
 
 /**
  * Vision: the models that describe the images an agent is sent, then on lists
- * of their own its videos and its PDFs. PDFs is a kind of its own from the
- * routing experience's lane 3: while the runtime does not answer it, the list
- * is not drawn.
+ * of their own its videos and its PDFs. PDFs' lists come beside the purposes
+ * (`pdfReading`, the routing experience's lane 3); a gateway from before
+ * 4.0.29 does not answer them, and the list is not drawn.
  */
 function VisionLists() {
   useAssistDefinition(VISION_ASSIST_DEF, "tab");
   const state = useModelPurposes();
   const answers = state.purposes?.purposes;
   const custom = answers?.["image-description"]?.custom === true;
-  const pdfs = answers?.["pdf-reading"];
+  const pdfs = state.purposes?.pdfReading?.lists;
   return (
     <div className="space-y-12">
       <KindSection
         kind="image-description"
-        answer={answers?.["image-description"]}
+        lists={answers?.["image-description"]?.lists}
         state={state}
         heading="Images"
         description="The models that describe an image an agent is sent when its chat model cannot see it, and the models the image tool uses. A chat model that sees images reads them itself."
@@ -231,7 +232,7 @@ function VisionLists() {
       />
       <KindSection
         kind="video-description"
-        answer={answers?.["video-description"]}
+        lists={answers?.["video-description"]?.lists}
         state={state}
         heading="Video"
         description="The models that describe a video an agent is sent. Only some providers read video, so the list is shorter."
@@ -243,7 +244,7 @@ function VisionLists() {
       {pdfs ? (
         <KindSection
           kind="pdf-reading"
-          answer={pdfs}
+          lists={pdfs}
           state={state}
           heading="PDFs"
           description="The models that read a PDF an agent is sent, when its chat model cannot read the file itself."

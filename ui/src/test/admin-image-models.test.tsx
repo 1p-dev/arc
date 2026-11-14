@@ -202,8 +202,15 @@ function calls(method: string): Array<Record<string, unknown>> {
 type VisionKind = "image-generation" | "image-description" | "video-description" | "pdf-reading";
 
 function setLists(purpose: VisionKind, lists: PurposeLists) {
-  const answers = (state.purposes as ModelPurposes).purposes;
-  answers[purpose] = { ...(answers[purpose] ?? { providers: [] }), lists };
+  const answer = state.purposes as ModelPurposes;
+  // PDFs' lists come beside the purposes, as live voice's do.
+  if (purpose === "pdf-reading") answer.pdfReading = { lists };
+  else answer.purposes[purpose].lists = lists;
+}
+
+/** A gateway from before 4.0.29: no PDFs answer at all. */
+function noPdfAnswer() {
+  delete (state.purposes as ModelPurposes).pdfReading;
 }
 
 const CODEX = listRow({ key: "openai-codex/gpt-image-2", provider: "openai-codex", id: "gpt-image-2", name: "ChatGPT image", accountKind: "subscription", billing: "in_your_plan", decidedBy: "nothing" });
@@ -310,7 +317,17 @@ describe("Image Models: images, video and PDFs, on the Vision tab", () => {
     expect(calls("models.purposes")).toHaveLength(1);
   });
 
-  it("draws no PDFs list while the runtime does not answer that kind", async () => {
+  it("draws the PDFs list from the runtime's own answer, beside the purposes", async () => {
+    // The fixture is the runtime's models.purposes on the fixture catalogue: PDFs come as `pdfReading`.
+    expect((state.purposes as ModelPurposes).pdfReading?.lists).toBeDefined();
+    renderPage(VISION_PATH);
+    await waitFor(() => routableIn("image-description"));
+    expect(screen.getByRole("heading", { level: 2, name: "PDFs" })).toBeTruthy();
+    expect(sectionOf("pdf-reading")).toBeTruthy();
+  });
+
+  it("draws no PDFs list while the gateway does not answer that kind", async () => {
+    noPdfAnswer();
     renderPage(VISION_PATH);
     await waitFor(() => routableIn("image-description"));
     expect(screen.queryByRole("heading", { level: 2, name: "PDFs" })).toBeNull();

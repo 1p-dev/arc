@@ -188,7 +188,6 @@ const gateway = {
             "image-generation": answer("image-generation"),
             "image-description": answer("image-description"),
             "video-description": answer("video-description"),
-            "pdf-reading": answer("pdf-reading"),
             transcription: answer("transcription"),
             speech: { providers: [voice(SPEECH_MODELS, "gpt-4o-mini-tts")], lists: KINDS["spoken-replies"] },
             narration: { providers: [voice(SPEECH_MODELS, "gpt-4o-mini-tts", "tts-1-hd")] },
@@ -203,6 +202,7 @@ const gateway = {
             },
           },
           liveVoice: { lists: KINDS["live-voice"] },
+          pdfReading: { lists: KINDS["pdf-reading"] },
         },
       };
     }

@@ -6,6 +6,8 @@
  *
  *   node dev-cards/gallery-kind-pages.shoot.mjs http://127.0.0.1:3434 /path/to/out
  *
+ * SHOOT_PAGES=vision,speech shoots only those pages, with their checks, and skips the moves.
+ *
  * Meant for a runner (RUN_ON_IMAGE=browser): never start vite on the dev machine. Exits 1 when a check fails.
  */
 import { mkdirSync } from "node:fs";
@@ -19,7 +21,9 @@ const base = process.argv[2] ?? "http://127.0.0.1:3434";
 const out = process.argv[3] ?? "shots";
 mkdirSync(out, { recursive: true });
 
-const PAGES = ["decision", "web-search", "images", "vision", "speech", "transcription", "calls", "embedding"];
+const ALL_PAGES = ["decision", "web-search", "images", "vision", "speech", "transcription", "calls", "embedding"];
+const only = process.env.SHOOT_PAGES?.split(",").filter(Boolean);
+const PAGES = only ? ALL_PAGES.filter((page) => only.includes(page)) : ALL_PAGES;
 const SIZES = [
   ["desktop", 1280, 900, false],
   ["phone", 390, 844, true],
@@ -96,12 +100,18 @@ for (const [size, width, height, touch] of SIZES) {
     if (errors.length > 0) failures.push(`${tag}: ${errors.join(" | ")}`);
     await tab.close();
   }
-  for (const page of ["images", "speech"]) {
+  for (const page of ["images", "speech"].filter((page) => PAGES.includes(page))) {
     const { tab } = await open(context, page, "dark");
     await shootWhole(tab, width, `${page}-${size}-dark.png`);
     await tab.close();
   }
   await context.close();
+}
+
+if (only) {
+  await browser.close();
+  console.log(JSON.stringify({ failures }));
+  process.exit(failures.length > 0 ? 1 : 0);
 }
 
 // The moves, on a desktop.
