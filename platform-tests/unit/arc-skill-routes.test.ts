@@ -219,7 +219,8 @@ describe("arc skill routes", () => {
 
   // Frank, 2026-11-13: an arc's parts are divisions, which hold divisions, teams
   // or both; a team's lead is its division's manager until it outgrows a shared one.
-  it("defines divisions and teams once, and says once that the runtime calls a division a team", () => {
+  // The runtime's names followed after the 4.0.25 tag, still reading the old ones.
+  it("defines divisions and teams once, and names a division's id, option and folder with the old names once", () => {
     const common = read("skill-data/arc-common");
     expect(common).toContain("**A division** is one part of an arc's work, a site or an event, with a manager of its own");
     expect(common).toContain("holds divisions, teams or both, as its manager decides");
@@ -231,7 +232,12 @@ describe("arc skill routes", () => {
         .map((name) => `skill-data/${name}`),
     ];
     const saying = arcSkills.filter((skill) => /runtime('s names)? (still )?calls? a division a team|runtime's name for/.test(read(skill)));
-    expect(saying).toEqual(["skill-data/arc-common"]);
+    expect(saying).toEqual([]);
+    expect(common).toContain(
+      "A division's id is `div-` and four random hex characters such as `div-a1b2`, kept for its life: `arcDivision` on a start, `division` in the journal and the tree, and its folder is `divisions/<id>-<name>/`.",
+    );
+    const oldNames = arcSkills.filter((skill) => read(skill).includes("An arc made before divisions keeps its `team-` ids"));
+    expect(oldNames).toEqual(["skill-data/arc-common"]);
     const newTeam = read("skill-data/arc-new-team");
     expect(newTeam).toContain("A team gets a manager of its own only when it outgrows a shared one, judged by how stretched you are, not by a count");
     expect(newTeam).toContain("it starts its workers with your division's id and founds no division, since a team holds none");
