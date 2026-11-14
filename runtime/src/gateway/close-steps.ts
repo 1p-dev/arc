@@ -48,13 +48,15 @@ export async function boundedCloseStep(name: string, budgetMs: number, run: () =
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const outcome = await Promise.race([
-      Promise.resolve().then(run).then(
-        () => "done" as const,
-        (err: unknown) => {
-          logClose.warn(`close: ${name} failed; continuing teardown: ${String(err)}`);
-          return "failed" as const;
-        },
-      ),
+      Promise.resolve()
+        .then(run)
+        .then(
+          () => "done" as const,
+          (err: unknown) => {
+            logClose.warn(`close: ${name} failed; continuing teardown: ${String(err)}`);
+            return "failed" as const;
+          },
+        ),
       new Promise<"timeout">((resolve) => {
         if (Number.isFinite(budgetMs)) {
           timer = setTimeout(() => resolve("timeout"), budgetMs);
