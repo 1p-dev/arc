@@ -67,20 +67,6 @@ describe("when the next click is sure enough", () => {
     expect(decideRound(raw({ next: choice("e4", 0.9, 0.05) }), none)).toMatchObject({ action: "click", ref: "e4" });
   });
 
-  it("offers the runner-up that is itself above the threshold, for an element that did nothing", () => {
-    const next: GoalChoice = {
-      ref: "e4",
-      p: 0.8,
-      margin: 0.2,
-      ranked: [
-        { ref: "e4", p: 0.8 },
-        { ref: "e5", p: 0.6 },
-      ],
-    };
-    expect(decideRound(raw({ next }), none)).toMatchObject({ runnerUp: { ref: "e5", p: 0.6 } });
-    expect(decideRound(raw({ next: choice("e4", 0.9, 0.05) }), none)).toMatchObject({ runnerUp: null });
-  });
-
   it("stops below 0.6, or with less than a 0.10 lead, naming the closest", () => {
     expect(decideRound(raw({ next: choice("e4", 0.59) }), none)).toMatchObject({ cause: "unsure" });
     const close = decideRound(raw({ next: choice("e4", 0.7, 0.65) }), none);

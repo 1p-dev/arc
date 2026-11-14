@@ -383,15 +383,13 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       continue;
     }
 
-    // A click. The runner-up stands in for an element already tried without effect.
+    // A click. An element already pressed twice, or pressed with no effect, is not pressed again: the
+    // plan's runner-up substitution is gone, because a winner at 0.6 with a 0.10 lead leaves no
+    // runner-up at 0.6 when the probabilities sum to one.
     const before = fingerprint(page.url, page.snapshot);
-    let ref = decision.ref;
+    const ref = decision.ref;
     if ((presses.get(`${before}|${ref}`) ?? 0) >= 2 || avoid.has(`${before}|${ref}`)) {
-      const alternative = decision.runnerUp;
-      if (!alternative || avoid.has(`${before}|${alternative.ref}`)) {
-        return finish({ stop: "same-element", detail: labelFor(ref) });
-      }
-      ref = alternative.ref;
+      return finish({ stop: "same-element", detail: labelFor(ref) });
     }
     const control = round.all.find((candidate) => candidate.ref === ref);
     if (!control) {
@@ -485,20 +483,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
         continue;
       }
       note(`could not click ${labelFor(ref)}`);
-      avoid.add(`${before}|${ref}`);
-      if (!decision.runnerUp) {
-        return finish({ stop: "click-failed", detail: labelFor(ref) });
-      }
-      // The click may have landed after all (a timeout after a navigation), so look before the next round.
-      try {
-        page = await deps.look();
-      } catch (looking) {
-        const stopped = await recover(looking, "looking");
-        if (stopped) {
-          return finish(stopped);
-        }
-      }
-      continue;
+      return finish({ stop: "click-failed", detail: labelFor(ref) });
     }
     staleInARow = 0;
     presses.set(`${before}|${ref}`, (presses.get(`${before}|${ref}`) ?? 0) + 1);

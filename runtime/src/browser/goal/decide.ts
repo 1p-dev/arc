@@ -16,7 +16,7 @@ export type GoalStopCause = "injected" | "done" | "needs" | "unsure";
 export type GoalDecision =
   | { action: "stop"; cause: GoalStopCause; closest?: Array<{ ref: string; p: number }> }
   | { action: "fill"; fills: Array<{ key: string; ref: string; p: number }> }
-  | { action: "click"; ref: string; p: number; runnerUp: { ref: string; p: number } | null };
+  | { action: "click"; ref: string; p: number };
 
 export function decideRound(
   raw: GoalRaw,
@@ -57,7 +57,6 @@ export function decideRound(
     action: "click",
     ref: next.ref,
     p: next.p,
-    runnerUp: next.ranked.find((entry) => entry.ref !== next.ref && entry.p >= th.next) ?? null,
   };
 }
 

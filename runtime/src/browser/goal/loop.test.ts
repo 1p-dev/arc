@@ -259,17 +259,6 @@ describe("a payment page", () => {
     expect((await h.run()).stop).toBe("commit");
     expect(h.calls.click).toEqual([]);
   });
-
-  it("asks the commit question of the runner-up too, when it stands in for an element that did nothing", async () => {
-    const sure = { next: { ref: "e5", p: 0.8, runner: { ref: "e4", p: 0.65 } } };
-    const h = harness({ start: payPage, rounds: [sure, sure, sure], onClick: () => undefined });
-    const out = await h.run();
-    const commits = h.calls.ask.filter((request) => "commit" in (request as { questions: object }).questions);
-    // e5 changes nothing, so the next round uses the runner-up e4, and that goes through the gate too.
-    expect(commits).toHaveLength(2);
-    expect(JSON.stringify(commits[1])).toContain("Jetzt kaufen");
-    expect(out.stop).toBe("same-element");
-  });
 });
 
 describe("a secret field filled by something other than the loop", () => {
@@ -441,21 +430,6 @@ describe("the caps", () => {
     expect(out.stop).toBe("same-element");
     expect(h.calls.click).toEqual(["e10"]);
   });
-
-  it("tries the runner-up once when the first choice changed nothing", async () => {
-    const h = harness({
-      start: many,
-      rounds: [
-        { next: { ref: "e10", p: 0.8, runner: { ref: "e11", p: 0.65 } } },
-        { next: { ref: "e10", p: 0.8, runner: { ref: "e11", p: 0.65 } } },
-        { done: 0.9 },
-      ],
-      onClick: (ref) => (ref === "e11" ? accountPage : undefined),
-    });
-    const out = await h.run();
-    expect(h.calls.click).toEqual(["e10", "e11"]);
-    expect(out.stop).toBe("done");
-  });
 });
 
 describe("when something goes wrong typing or pressing", () => {
@@ -475,7 +449,7 @@ describe("when something goes wrong typing or pressing", () => {
     expect(out.stop).toBe("unsure");
   });
 
-  it("stops when the chosen element cannot be pressed and there is no runner-up", async () => {
+  it("stops when the chosen element cannot be pressed", async () => {
     const h = harness({
       start: loginPage(),
       rounds: [{ next: { ref: "e4", p: 0.9 } }],
@@ -678,24 +652,6 @@ describe("things a hostile or odd page could do", () => {
     const h = harness({ start: payPage, rounds: [{ next: { ref: "e4", p: 0.95 } }], chatOnCommit: true });
     expect((await h.run()).stop).toBe("refused");
     expect(h.calls.click).toEqual([]);
-  });
-
-  it("reads the page again before the next round when a click failed and a runner-up stands in", async () => {
-    let failed = false;
-    const h = harness({
-      start: payPage,
-      rounds: [{ next: { ref: "e5", p: 0.8, runner: { ref: "e4", p: 0.65 } } }, { done: 0.9 }],
-      failClick: () => {
-        if (!failed) {
-          failed = true;
-          throw new Error("timeout after the click");
-        }
-      },
-    });
-    const looksBefore = h.calls.look;
-    await h.run();
-    // One first look, and one more because the failed click may have landed.
-    expect(h.calls.look - looksBefore).toBe(2);
   });
 
   it("counts a click that was cut off as an action, because it may have landed", async () => {
