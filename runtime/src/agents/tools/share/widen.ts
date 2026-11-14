@@ -22,6 +22,7 @@ import { parseShareLink } from "../../../sharing/link.js";
 import { shareAgentName } from "../../../sharing/self-profile.js";
 import { SHARE_DEFAULT_EXPIRY_DAYS } from "../../../sharing/types.js";
 import { isAgentJailed } from "../../policy/local-resource-principal.js";
+import { readRunTurnOrigin } from "../../turn-origin.js";
 import { askForAccess } from "../permission-request-tool.js";
 import {
   findChatShare,
@@ -47,6 +48,27 @@ function expiryOf(args: Args): number | null {
 }
 
 /**
+ * The turn `askForAccess` judges. A turn a member's words started carries the
+ * `remote` origin, which the device rule refuses, and this is the one place
+ * that turn may still ask: it was made in the operator's own chat, and the card
+ * names the member (`promptedBy`) and waits for the operator (finding 5, plan
+ * "a widening card raised in a remote_peer turn carries promptedBy"). Only a
+ * turn whose origin is exactly `remote` and not passed on from elsewhere is
+ * judged as the chat's own; a hosted chat, a sandboxed agent and work an
+ * outside turn handed on stay refused by the rest of the rule.
+ */
+function deviceTurnForAsk(ctx: ShareToolContext, sessionKey: string, agentId: string, memberPrompted: boolean) {
+  const turn = ctx.operatorDeviceTurn ?? { sessionKey, agentId };
+  if (!memberPrompted) {
+    return turn;
+  }
+  const held = turn.origin ?? readRunTurnOrigin(turn.runId ?? ctx.runId);
+  return held.origin === "remote" && !held.passedOn
+    ? { ...turn, origin: { origin: "operator" as const, passedOn: false } }
+    : turn;
+}
+
+/**
  * Raise the card; the reason is the agent's one sentence for the operator. The change is checked once, where it enters the registry
  * (`normalizePermissionRequestChange`), so what is built here is unknown to it.
  */
@@ -68,7 +90,7 @@ async function ask(ctx: ShareToolContext, sessionKey: string, change: unknown, a
     change,
     reason,
     sessionKey,
-    operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey, agentId },
+    operatorDeviceTurn: deviceTurnForAsk(ctx, sessionKey, agentId, promptedBy !== null),
     ...(promptedBy ? { promptedBy } : {}),
   });
   if (!asked.ok) {
