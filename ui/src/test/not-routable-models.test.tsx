@@ -31,7 +31,7 @@ import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
 import { SimulateBox } from "@/components/settings/RoutingSection";
 import { useRoutingApi } from "@/gateway/routing";
 import { GatewayContext } from "@/gateway/store";
-import { chatModelBilling, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
+import { chatModelBilling, type ChatModelRow, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { fixtureModel } from "@/test/helpers/models";
 
@@ -163,7 +163,7 @@ describe("Agent Models' Default tab", () => {
   });
 
   it("asks before allowing a model whose phrase this build does not know, and reads no phrase from it", async () => {
-    const odd = { ...MINI, billing: "per_use" } as ModelChoice;
+    const odd = { ...MINI, billing: "per_use" } as ChatModelRow;
     const onSetSwitch = vi.fn(async (_key: string, _value: ChatModelSwitch) => true);
     render(
       <AgentModelsDefault
