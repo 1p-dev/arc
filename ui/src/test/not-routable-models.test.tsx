@@ -270,7 +270,7 @@ describe("the chain editor's refusal of a blocked model", () => {
     render(
       <ModelRoutingEditor label="" subtitle="" modelList={[keyOf(KEPT), keyOf(FIRST)]} onChange={onChange} connectedModels={[FIRST, blocked]} />,
     );
-    fireEvent.keyDown(screen.getByLabelText(`Reorder ${KEPT.name}`), { key: "ArrowDown", altKey: true });
+    fireEvent.keyDown(screen.getByLabelText(`Reorder ${KEPT.name}, or press for options`), { key: "ArrowDown", altKey: true });
     expect(onChange).not.toHaveBeenCalled();
     await waitFor(() => expect(document.querySelector("[data-chain-refusal]")).toBeTruthy());
   });

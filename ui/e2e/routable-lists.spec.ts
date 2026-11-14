@@ -4,7 +4,8 @@
  *
  * - The line, the two lists and a row's billing chip; no horizontal overflow, nothing of a row outside the row.
  * - A drag of a grip over the lower list lands the row there, and an empty lower list is a generous drop zone.
- * - Touch targets are 44 px at the phone width: the grip, the button across the line, the menu, Test and Effort.
+ * - A click or tap on a grip opens its small menu, a drag does not, and no row has a "More for" button.
+ * - Touch targets are 44 px at the phone width: the grip, the button across the line, Test and Effort.
  * - No arrow button; the effort button opens the chat picker's control, and no dropdown is left.
  *
  * With TEAMS_SHOTS_DIR set, the states are shot there, named by viewport and theme. From ui/:
@@ -85,7 +86,7 @@ for (const viewport of VIEWPORTS) {
       await open(page, "kind");
       const lower = page.getByRole("list", { name: "Only when you pick it", exact: true });
       const lowerBox = await box(lower);
-      await dragGrip(page, page.getByLabel("Reorder Gemini image"), { x: lowerBox.x + lowerBox.width / 2, y: lowerBox.y + lowerBox.height - 6 }, false);
+      await dragGrip(page, page.getByLabel("Reorder Gemini image, or press for options"), { x: lowerBox.x + lowerBox.width / 2, y: lowerBox.y + lowerBox.height - 6 }, false);
       await expect(page.locator("[data-drop-line]")).toHaveCount(1);
       await shoot(page, `drag-${viewport.name}`);
       await page.mouse.up();
@@ -101,7 +102,7 @@ for (const viewport of VIEWPORTS) {
       expect((await box(zone)).height, "a drop zone, not a sliver").toBeGreaterThanOrEqual(100);
       await shoot(page, `empty-lower-${viewport.name}`);
       const z = await box(zone);
-      await dragGrip(page, page.getByLabel("Reorder gpt-image-2"), { x: z.x + z.width / 2, y: z.y + z.height / 2 }, false);
+      await dragGrip(page, page.getByLabel("Reorder gpt-image-2, or press for options"), { x: z.x + z.width / 2, y: z.y + z.height / 2 }, false);
       await expect(zone).toContainText("Drop here to stop using it automatically");
       await shoot(page, `empty-lower-drag-${viewport.name}`);
       await page.mouse.up();
@@ -112,9 +113,22 @@ for (const viewport of VIEWPORTS) {
 
     test("the keyboard moves a focused row across the line and says so", async ({ page }) => {
       await open(page, "kind");
-      await page.getByLabel("Reorder Gemini image").focus();
+      await page.getByLabel("Reorder Gemini image, or press for options").focus();
       await page.keyboard.press("Alt+ArrowDown");
       await expect(page.getByRole("status")).toContainText("Gemini image: only when you pick it, position 1 of 2");
+      await expect(page.getByRole("list", { name: "Only when you pick it", exact: true }).getByRole("listitem")).toHaveCount(2);
+    });
+
+    test("a click or tap on the grip opens the menu, there is no more-options button, and the menu moves a row across the line", async ({ page }) => {
+      await open(page, "kind");
+      await expect(page.getByRole("button", { name: /^More for/ })).toHaveCount(0);
+      const grip = page.getByLabel("Reorder Gemini image, or press for options");
+      await grip.click();
+      const menu = page.getByRole("menu");
+      await expect(menu).toBeVisible();
+      await expect(menu.getByRole("menuitem", { name: "Move earlier in the order" })).toBeVisible();
+      await shoot(page, `grip-menu-${viewport.name}`);
+      await menu.getByRole("menuitem", { name: "Only when I pick it" }).click();
       await expect(page.getByRole("list", { name: "Only when you pick it", exact: true }).getByRole("listitem")).toHaveCount(2);
     });
 
@@ -122,7 +136,7 @@ for (const viewport of VIEWPORTS) {
       await open(page, "fix");
       await expect(page.getByText("Signed out.")).toBeVisible();
       await expect(page.getByRole("link", { name: "Sign in again" })).toBeVisible();
-      await expect(page.getByLabel("Reorder ChatGPT")).toBeVisible();
+      await expect(page.getByLabel("Reorder ChatGPT, or press for options")).toBeVisible();
       for (const state of ["idle", "testing", "ok", "fail"]) await expect(page.locator(`[data-test-states] [data-model-test=${state}]`)).toBeVisible();
       await shoot(page, `fix-${viewport.name}`);
     });
@@ -158,9 +172,8 @@ for (const viewport of VIEWPORTS) {
       test("every target is 44 px on a phone", async ({ page }) => {
         await open(page, "kind");
         const targets = [
-          page.getByLabel("Reorder gpt-image-2"),
+          page.getByLabel("Reorder gpt-image-2, or press for options"),
           page.getByRole("button", { name: "Only when I pick it: gpt-image-2" }),
-          page.getByRole("button", { name: "More for gpt-image-2" }),
           page.getByRole("button", { name: "Use automatically: gpt-image-1" }),
         ];
         for (const target of targets) {

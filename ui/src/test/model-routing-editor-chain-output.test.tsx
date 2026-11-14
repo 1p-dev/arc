@@ -69,7 +69,7 @@ describe("a chain on the routing list", () => {
 
   it("a drag writes the order the splice always wrote, each entry's level riding with it", () => {
     const onChange = renderChain();
-    const handle = screen.getByLabelText("Reorder Claude Fable");
+    const handle = screen.getByLabelText("Reorder Claude Fable, or press for options");
     fireEvent.pointerDown(handle, { pointerId: 1, clientY: 5, pointerType: "touch" });
     fireEvent.pointerMove(handle, { pointerId: 1, clientY: 115, pointerType: "touch" });
     fireEvent.pointerUp(handle, { pointerId: 1, clientY: 115, pointerType: "touch" });
@@ -83,15 +83,15 @@ describe("a chain on the routing list", () => {
 
   it("the keyboard reorders and stops at the edges", () => {
     const onChange = renderChain();
-    fireEvent.keyDown(screen.getByLabelText("Reorder GPT X"), { key: "ArrowUp", altKey: true });
+    fireEvent.keyDown(screen.getByLabelText("Reorder GPT X, or press for options"), { key: "ArrowUp", altKey: true });
     expect(onChange).toHaveBeenLastCalledWith([
       "anthropic/claude-fable-5[low]",
       "openai/gpt-x",
       "openai-codex/gpt-5.6-terra",
     ]);
     onChange.mockClear();
-    fireEvent.keyDown(screen.getByLabelText("Reorder GPT X"), { key: "ArrowDown", altKey: true });
-    fireEvent.keyDown(screen.getByLabelText("Reorder Claude Fable"), { key: "ArrowUp", altKey: true });
+    fireEvent.keyDown(screen.getByLabelText("Reorder GPT X, or press for options"), { key: "ArrowDown", altKey: true });
+    fireEvent.keyDown(screen.getByLabelText("Reorder Claude Fable, or press for options"), { key: "ArrowUp", altKey: true });
     expect(onChange).not.toHaveBeenCalled();
   });
 

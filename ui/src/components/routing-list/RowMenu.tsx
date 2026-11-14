@@ -1,47 +1,57 @@
-import { MoreHorizontal } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ROUTING_COPY } from "./copy";
 import type { RoutingPlace } from "./types";
 
 /**
- * The quiet menu on a row: the reorder and the move across the line for anyone
- * who cannot or would rather not drag (a screen reader, a keyboard, a
- * switch). Words, never arrows: "earlier" and "later" in the order.
+ * The small menu a row's grip opens (a click or a tap on the grip that is not
+ * a drag, or Enter or Space on it): the reorder and the move across the line
+ * for anyone who cannot or would rather not drag (a screen reader, a keyboard,
+ * a switch, WCAG 2.2 SC 2.5.7). It has no button of its own: the grip is the
+ * control, so this draws only an invisible anchor over the grip for the menu to
+ * hang from, and puts focus back on the grip when it closes. Words, never
+ * arrows: "earlier" and "later" in the order.
  */
 export function RowMenu({
-  name,
+  rowId,
+  gripId,
   place,
   first,
   last,
   line,
-  disabled,
+  open,
+  onOpenChange,
   onEarlier,
   onLater,
   onAcross,
 }: {
-  name: string;
+  rowId: string;
+  /** The grip's id: it names the menu, so the menu is read as the grip's own. */
+  gripId: string;
   place: RoutingPlace;
   first: boolean;
   last: boolean;
   line: boolean;
-  disabled: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onEarlier: () => void;
   onLater: () => void;
   onAcross: () => void;
 }) {
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          disabled={disabled}
-          aria-label={`More for ${name}`}
-          className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 aria-expanded:bg-accent [@media(pointer:coarse)]:size-11"
-        >
-          <MoreHorizontal className="size-4" aria-hidden="true" />
-        </button>
+        {/* Never reached by a pointer or the keyboard: the grip carries both. It only gives the menu a place to hang. */}
+        <span aria-hidden="true" tabIndex={-1} className="pointer-events-none absolute inset-0" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent
+        align="start"
+        aria-labelledby={gripId}
+        onCloseAutoFocus={(event) => {
+          // The row may have moved across the line and remounted, so the grip is found by its row, not by a ref.
+          event.preventDefault();
+          document.querySelector<HTMLElement>(`[data-routing-grip="${CSS.escape(rowId)}"]`)?.focus();
+        }}
+      >
         <DropdownMenuItem disabled={first} onSelect={onEarlier}>
           Move earlier in the order
         </DropdownMenuItem>

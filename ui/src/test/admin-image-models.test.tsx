@@ -271,7 +271,7 @@ describe("Image Models: image generation, on the Generation tab", () => {
   it("writes the order of image-generation and no switch when a model is dragged, and never a config key", async () => {
     renderPage(GENERATION_PATH);
     await waitFor(() => routableIn("image-generation"));
-    fireEvent.keyDown(within(rowIn("image-generation", OPENAI.key)).getByRole("button", { name: "Reorder GPT Image 2" }), {
+    fireEvent.keyDown(within(rowIn("image-generation", OPENAI.key)).getByRole("button", { name: "Reorder GPT Image 2, or press for options" }), {
       key: "ArrowUp",
       altKey: true,
     });

@@ -387,7 +387,7 @@ describe("moving an account in the list", () => {
     const PRO = { ...CLAUDE, id: "anthropic:pro", customName: "Pro" };
     usedFor = { ...USED_FOR, "anthropic:pro": USED_FOR["anthropic:max"] };
     await renderPage([CLAUDE, PRO, CHATGPT, KEY]);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder Pro" }), { key: "ArrowUp", altKey: true });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder Pro, or press for options" }), { key: "ArrowUp", altKey: true });
     await waitFor(() =>
       expect(calls("providers.setAccountOrder")).toEqual([{ provider: "anthropic", order: ["anthropic:pro", "anthropic:max"] }]),
     );
@@ -397,7 +397,7 @@ describe("moving an account in the list", () => {
 
   it("onto another provider writes the routing store's provider order", async () => {
     await renderPage();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder OpenAI API key" }), { key: "ArrowUp", altKey: true });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder OpenAI API key, or press for options" }), { key: "ArrowUp", altKey: true });
     await waitFor(() => expect(state.routing.setTable).toHaveBeenCalled());
     expect(state.routing.setTable.mock.calls[0][0]).toMatchObject({ providerOrder: ["anthropic", "openai", "openai-codex"] });
   });

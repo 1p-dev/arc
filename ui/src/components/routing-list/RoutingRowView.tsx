@@ -1,4 +1,4 @@
-import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
+import { useId, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { GripVertical, Minus, Trash2 } from "lucide-react";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { MODEL_ROW_DIVIDER, MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
@@ -42,6 +42,9 @@ export interface RoutingRowViewProps {
   onLater: () => void;
   onAcross: () => void;
   onAcrossFromMenu: () => void;
+  /** The grip's menu: opened by a click or tap on the grip that is not a drag, or by Enter or Space on it. */
+  menuOpen: boolean;
+  onMenuOpenChange: (open: boolean) => void;
   onOpen?: () => void;
   onRemove?: () => void;
   removeLabel: string;
@@ -58,6 +61,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
   const lower = context.place === "notRoutable";
   const greyed = Boolean(row.fix) || row.muted;
   const open = props.onOpen;
+  const gripId = useId();
   return (
     <div
       role="listitem"
@@ -82,22 +86,50 @@ export function RoutingRowView(props: RoutingRowViewProps) {
       ) : null}
       {props.header ? <div data-row-header>{props.header}</div> : null}
       <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3", compact ? "py-2" : "py-2.5")}>
-        {/* The grip is the drag source, so the rest of the row stays scrollable on touch. It takes focus for the keyboard. */}
+        {/* The grip is the drag source, so the rest of the row stays scrollable on touch. It takes focus for the keyboard.
+            A press that is not a drag opens its menu (the list calls `onMenuOpenChange`): the single-pointer way to
+            reorder (WCAG 2.2 SC 2.5.7), with no control of its own. */}
         {row.locked ? (
           <span className="w-6 shrink-0" aria-hidden="true" />
         ) : (
-          <div
-            {...handle}
-            role="button"
-            tabIndex={disabled ? -1 : 0}
-            aria-disabled={disabled || undefined}
-            aria-label={`Reorder ${row.name}`}
-            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-            title="Drag to reorder"
-            onKeyDown={props.onGripKeyDown}
-            className="-ml-1.5 flex h-9 w-7 shrink-0 cursor-grab items-center justify-center rounded-lg text-muted-foreground/50 outline-none transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-brand-icon/50 active:cursor-grabbing [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-          >
-            <GripVertical className="size-4" aria-hidden="true" />
+          <div className="relative -ml-1.5 shrink-0">
+            <div
+              {...handle}
+              id={gripId}
+              data-routing-grip={row.id}
+              role="button"
+              tabIndex={disabled ? -1 : 0}
+              aria-disabled={disabled || undefined}
+              aria-haspopup="menu"
+              aria-expanded={props.menuOpen}
+              aria-label={`Reorder ${row.name}, or press for options`}
+              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+              title="Drag to reorder, or click for options"
+              onKeyDown={(event) => {
+                props.onGripKeyDown(event);
+                if (disabled || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  props.onMenuOpenChange(true);
+                }
+              }}
+              className="flex h-9 w-7 cursor-grab items-center justify-center rounded-lg text-muted-foreground/50 outline-none transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-brand-icon/50 active:cursor-grabbing aria-expanded:bg-accent aria-expanded:text-muted-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+            >
+              <GripVertical className="size-4" aria-hidden="true" />
+            </div>
+            <RowMenu
+              rowId={row.id}
+              gripId={gripId}
+              place={context.place}
+              first={context.index === 0}
+              last={context.index === context.count - 1}
+              line={line}
+              open={props.menuOpen}
+              onOpenChange={props.onMenuOpenChange}
+              onEarlier={props.onEarlier}
+              onLater={props.onLater}
+              onAcross={props.onAcrossFromMenu}
+            />
           </div>
         )}
 
@@ -176,19 +208,6 @@ export function RoutingRowView(props: RoutingRowViewProps) {
               <Trash2 className="size-3.5" aria-hidden="true" />
             </button>
           ) : null}
-          {row.locked ? null : (
-            <RowMenu
-              name={row.name}
-              place={context.place}
-              first={context.index === 0}
-              last={context.index === context.count - 1}
-              line={line}
-              disabled={disabled}
-              onEarlier={props.onEarlier}
-              onLater={props.onLater}
-              onAcross={props.onAcrossFromMenu}
-            />
-          )}
         </div>
       </div>
       {row.note || row.fix ? (

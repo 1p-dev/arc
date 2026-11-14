@@ -80,6 +80,13 @@ function drag(label: string, fromSlot: number, toY: number, release = true) {
   if (release) fireEvent.pointerUp(handle, { pointerId: 1, clientY: toY, pointerType: "touch" });
 }
 
+/** A click or a tap: the press and the release at the same place, with no travel. */
+function tap(label: string, slot: number) {
+  const handle = screen.getByLabelText(label);
+  fireEvent.pointerDown(handle, { pointerId: 1, clientY: slot * 40 + 5, pointerType: "touch" });
+  fireEvent.pointerUp(handle, { pointerId: 1, clientY: slot * 40 + 5, pointerType: "touch" });
+}
+
 const three = () => [row("a", "routable"), row("b", "routable"), row("c", "routable"), row("x", "notRoutable")];
 
 describe("one set of rows: an item is never in both lists", () => {
@@ -99,8 +106,8 @@ describe("one set of rows: an item is never in both lists", () => {
     render(<Page start={three()} sets={sets} />);
     fireEvent.click(screen.getByRole("button", { name: "Only when I pick it: a" }));
     fireEvent.click(screen.getByRole("button", { name: "Use automatically: x" }));
-    drag("Reorder c", 1, 40 * 5);
-    fireEvent.keyDown(screen.getByLabelText("Reorder b"), { key: "ArrowDown", altKey: true });
+    drag("Reorder c, or press for options", 1, 40 * 5);
+    fireEvent.keyDown(screen.getByLabelText("Reorder b, or press for options"), { key: "ArrowDown", altKey: true });
     expect(sets.length).toBeGreaterThanOrEqual(4);
     for (const set of sets) {
       expect(new Set(set.map((r) => r.id)).size).toBe(set.length);
@@ -125,30 +132,30 @@ describe("the place to drop", () => {
   it("a drop anywhere on the lower list lands there, however far down", () => {
     const moves: RoutingMove[] = [];
     render(<Page start={[...three(), row("y", "notRoutable")]} moves={moves} />);
-    drag("Reorder a", 0, 40 * 5 + 30);
+    drag("Reorder a, or press for options", 0, 40 * 5 + 30);
     expect(names(listOf("Only when you pick it"))).toEqual(["x", "y", "a"]);
     expect(moves[0]).toMatchObject({ kind: "across", via: "drag" });
   });
 
   it("a drop on the middle of the lower list lands between its rows", () => {
     render(<Page start={[...three(), row("y", "notRoutable")]} />);
-    drag("Reorder a", 0, 40 * 4 + 10);
+    drag("Reorder a, or press for options", 0, 40 * 4 + 10);
     expect(names(listOf("Only when you pick it"))).toEqual(["x", "a", "y"]);
   });
 
   it("an empty lower list is a place to drop, with a clear empty state", () => {
     render(<Page start={[row("a", "routable"), row("b", "routable")]} />);
     expect(screen.getByText("Nothing here. Drag a row down to stop using it automatically.")).toBeInTheDocument();
-    drag("Reorder a", 0, 40 * 2 + 50);
+    drag("Reorder a, or press for options", 0, 40 * 2 + 50);
     expect(names(listOf("Only when you pick it"))).toEqual(["a"]);
     expect(names(listOf("Used automatically"))).toEqual(["b"]);
   });
 
   it("the lower list says where it will land while a row is over it, and a line shows the spot", () => {
     render(<Page start={[row("a", "routable"), row("b", "routable")]} />);
-    drag("Reorder a", 0, 40 * 2 + 50, false);
+    drag("Reorder a, or press for options", 0, 40 * 2 + 50, false);
     expect(screen.getByText("Drop here to stop using it automatically")).toBeInTheDocument();
-    const dragged = screen.getByLabelText("Reorder a");
+    const dragged = screen.getByLabelText("Reorder a, or press for options");
     fireEvent.pointerUp(dragged, { pointerId: 1, clientY: 40 * 2 + 50 });
     expect(screen.queryByText("Drop here to stop using it automatically")).not.toBeInTheDocument();
   });
@@ -156,7 +163,7 @@ describe("the place to drop", () => {
   it("a drag inside the upper list reorders it", () => {
     const moves: RoutingMove[] = [];
     render(<Page start={three()} moves={moves} />);
-    drag("Reorder a", 0, 40 * 3 - 1);
+    drag("Reorder a, or press for options", 0, 40 * 3 - 1);
     expect(names(listOf("Used automatically"))).toEqual(["b", "c", "a"]);
     expect(moves[0]).toMatchObject({ kind: "reorder", id: "a", to: { place: "routable", index: 2 } });
   });
@@ -164,7 +171,7 @@ describe("the place to drop", () => {
   it("a tap on the grip moves nothing", () => {
     const moves: RoutingMove[] = [];
     render(<Page start={three()} moves={moves} />);
-    drag("Reorder a", 0, 5);
+    drag("Reorder a, or press for options", 0, 5);
     expect(moves).toEqual([]);
   });
 });
@@ -173,9 +180,9 @@ describe("the keyboard", () => {
   it("Alt with Down moves a row later, and from the last of the upper list across the line, and says so", () => {
     const moves: RoutingMove[] = [];
     render(<Page start={three()} moves={moves} />);
-    fireEvent.keyDown(screen.getByLabelText("Reorder b"), { key: "ArrowDown", altKey: true });
+    fireEvent.keyDown(screen.getByLabelText("Reorder b, or press for options"), { key: "ArrowDown", altKey: true });
     expect(names(listOf("Used automatically"))).toEqual(["a", "c", "b"]);
-    fireEvent.keyDown(screen.getByLabelText("Reorder b"), { key: "ArrowDown", altKey: true });
+    fireEvent.keyDown(screen.getByLabelText("Reorder b, or press for options"), { key: "ArrowDown", altKey: true });
     expect(names(listOf("Only when you pick it"))).toEqual(["b", "x"]);
     expect(screen.getByRole("status")).toHaveTextContent("b: only when you pick it, position 1 of 2");
     expect(moves.map((m) => m.via)).toEqual(["keyboard", "keyboard"]);
@@ -183,7 +190,7 @@ describe("the keyboard", () => {
 
   it("Alt with Up from the top of the lower list goes back across, to the end of the upper one", () => {
     render(<Page start={three()} />);
-    fireEvent.keyDown(screen.getByLabelText("Reorder x"), { key: "ArrowUp", altKey: true });
+    fireEvent.keyDown(screen.getByLabelText("Reorder x, or press for options"), { key: "ArrowUp", altKey: true });
     expect(names(listOf("Used automatically"))).toEqual(["a", "b", "c", "x"]);
     expect(screen.getByRole("status")).toHaveTextContent("x: used automatically, position 4 of 4");
   });
@@ -191,27 +198,94 @@ describe("the keyboard", () => {
   it("the arrow keys alone do nothing: they scroll the page", () => {
     const moves: RoutingMove[] = [];
     render(<Page start={three()} moves={moves} />);
-    fireEvent.keyDown(screen.getByLabelText("Reorder b"), { key: "ArrowDown" });
+    fireEvent.keyDown(screen.getByLabelText("Reorder b, or press for options"), { key: "ArrowDown" });
     expect(moves).toEqual([]);
   });
 
-  it("the quiet menu on a row moves it earlier or later, or across the line, in words", async () => {
+  it("a click on the grip that is not a drag opens the menu: earlier, later, or across the line, in words", async () => {
     const moves: RoutingMove[] = [];
     render(<Page start={three()} moves={moves} />);
-    fireEvent.keyDown(screen.getByRole("button", { name: "More for b" }), { key: "Enter" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    tap("Reorder b, or press for options", 1);
     const later = await screen.findByRole("menuitem", { name: "Move later in the order" });
+    expect(screen.getByRole("menu", { name: "Reorder b, or press for options" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Move earlier in the order" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Only when I pick it" })).toBeInTheDocument();
+    expect(moves).toEqual([]);
     fireEvent.click(later);
     expect(names(listOf("Used automatically"))).toEqual(["a", "c", "b"]);
     expect(moves[0]).toMatchObject({ via: "menu" });
+  });
+
+  it("the menu's move across the line works without a drag", async () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={three()} moves={moves} />);
+    tap("Reorder b, or press for options", 1);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Only when I pick it" }));
+    expect(names(listOf("Only when you pick it"))).toEqual(["b", "x"]);
+    expect(moves[0]).toMatchObject({ kind: "across", id: "b", via: "menu" });
+  });
+
+  it("a drag from the grip reorders and does not open the menu", () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={three()} moves={moves} />);
+    drag("Reorder a, or press for options", 0, 40 * 3 - 1);
+    expect(names(listOf("Used automatically"))).toEqual(["b", "c", "a"]);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("a drag that stays under the movement threshold is a click: it opens the menu and moves nothing", async () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={three()} moves={moves} />);
+    drag("Reorder a, or press for options", 0, 5 + 3);
+    await screen.findByRole("menu");
+    expect(moves).toEqual([]);
+  });
+
+  it("Enter or Space on the focused grip opens the menu, and Alt with an arrow still moves, not opens", async () => {
+    const moves: RoutingMove[] = [];
+    render(<Page start={three()} moves={moves} />);
+    const grip = screen.getByLabelText("Reorder b, or press for options");
+    expect(grip).toHaveAttribute("aria-haspopup", "menu");
+    expect(grip).toHaveAttribute("aria-expanded", "false");
+    fireEvent.keyDown(grip, { key: "ArrowDown", altKey: true });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(names(listOf("Used automatically"))).toEqual(["a", "c", "b"]);
+    fireEvent.keyDown(screen.getByLabelText("Reorder b, or press for options"), { key: "Enter" });
+    await screen.findByRole("menu");
+    expect(screen.getByLabelText("Reorder b, or press for options")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("a disabled list opens no menu on a tap or a key", () => {
+    render(<Page start={three()} disabled />);
+    tap("Reorder b, or press for options", 1);
+    fireEvent.keyDown(screen.getByLabelText("Reorder b, or press for options"), { key: "Enter" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("the first row cannot move earlier and the last cannot move later, in the menu", async () => {
+    render(<Page start={three()} />);
+    tap("Reorder a, or press for options", 0);
+    expect(await screen.findByRole("menuitem", { name: "Move earlier in the order" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Move later in the order" })).not.toHaveAttribute("aria-disabled");
+  });
+});
+
+describe("no row menu button", () => {
+  it("no row has a button named for more options: the grip is the one control", () => {
+    render(<Page start={three()} />);
+    expect(screen.queryByRole("button", { name: /^More for/ })).not.toBeInTheDocument();
+    for (const item of screen.getAllByRole("listitem")) {
+      // The grip, the button across the line: nothing else on a bare row.
+      expect(within(item).getAllByRole("button")).toHaveLength(2);
+    }
   });
 });
 
 describe("no arrows", () => {
   it("no button, link or menu item is named for an arrow", async () => {
     render(<Page start={three()} />);
-    fireEvent.keyDown(screen.getByRole("button", { name: "More for b" }), { key: "Enter" });
+    tap("Reorder b, or press for options", 1);
     await screen.findByRole("menuitem", { name: /earlier/ });
     const everything = [...screen.queryAllByRole("button"), ...screen.queryAllByRole("menuitem")];
     for (const el of everything) {
@@ -255,16 +329,16 @@ describe("empty states, rows and the words", () => {
     expect(within(b).getByText("Pay per use")).toHaveAttribute("data-billing", "pay_per_use");
     expect(within(b).getByText("Signed out")).toBeInTheDocument();
     expect(within(b).getByRole("link", { name: "Sign in" })).toBeInTheDocument();
-    expect(within(b).getByLabelText("Reorder b")).toBeInTheDocument();
+    expect(within(b).getByLabelText("Reorder b, or press for options")).toBeInTheDocument();
     expect(screen.getByTestId("control-a")).toBeInTheDocument();
     expect(screen.getByTestId("footer-b")).toBeInTheDocument();
   });
 
   it("a locked row has no grip and no way across", () => {
     render(<Page start={[row("a", "routable", { locked: true }), row("b", "routable")]} />);
-    expect(screen.queryByLabelText("Reorder a")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Reorder a, or press for options")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Only when I pick it: a" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Reorder b")).toBeInTheDocument();
+    expect(screen.getByLabelText("Reorder b, or press for options")).toBeInTheDocument();
   });
 
   it("holds the space while loading and draws no rows", () => {
@@ -277,7 +351,7 @@ describe("empty states, rows and the words", () => {
     const moves: RoutingMove[] = [];
     render(<Page start={three()} moves={moves} disabled />);
     act(() => {
-      fireEvent.keyDown(screen.getByLabelText("Reorder a"), { key: "ArrowDown", altKey: true });
+      fireEvent.keyDown(screen.getByLabelText("Reorder a, or press for options"), { key: "ArrowDown", altKey: true });
     });
     expect(moves).toEqual([]);
     expect(ids(three(), "routable")).toHaveLength(3);

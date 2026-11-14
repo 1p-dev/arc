@@ -1751,7 +1751,7 @@ export function ProvidersSection({
                         }}
                       >
                         <PopoverTrigger asChild>
-                          {/* Its own glyph: the list's quiet menu beside it (the dots) is the one that moves the row. */}
+                          {/* Its own glyph: the grip's menu (a click on the grip) is the one that moves the row. */}
                           <button
                             className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:size-11"
                             aria-label={`${providerName} account actions`}

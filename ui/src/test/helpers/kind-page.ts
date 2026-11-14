@@ -32,7 +32,7 @@ export function hasRow(key: string): boolean {
 
 /** Move a row one place earlier with its grip and the keyboard: the same write a drag makes. */
 export function moveEarlier(key: string, name: string): void {
-  fireEvent.keyDown(within(rowOf(key)).getByRole("button", { name: `Reorder ${name}` }), { key: "ArrowUp", altKey: true });
+  fireEvent.keyDown(within(rowOf(key)).getByRole("button", { name: `Reorder ${name}, or press for options` }), { key: "ArrowUp", altKey: true });
 }
 
 /** Cross the line downwards: "Only when I pick it". */

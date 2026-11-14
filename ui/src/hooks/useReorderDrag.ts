@@ -67,6 +67,8 @@ export function useReorderDrag(
   onReorder: (from: number, to: number) => void,
   /** Given, and with zones registered, a drop reports the zone and index instead of calling `onReorder`. */
   onDrop?: (from: number, drop: ReorderDrop) => void,
+  /** A press on the handle that never passed the movement threshold: a click or a tap, not a drag. */
+  onTap?: (index: number) => void,
 ): ReorderDrag {
   const fromRef = useRef<number | null>(null);
   const startYRef = useRef(0);
@@ -177,6 +179,10 @@ export function useReorderDrag(
         }
         reset();
         if (from === null) return;
+        if (!moved) {
+          onTap?.(from);
+          return;
+        }
         if (landed) onDrop?.(from, landed);
         else if (to !== null && from !== to) onReorder(from, to);
       },
@@ -192,7 +198,7 @@ export function useReorderDrag(
       // scrolling normally, which is the whole point of a handle.
       style: { touchAction: "none" } as CSSProperties,
     }),
-    [aim, onReorder, onDrop, reset, runAutoScroll],
+    [aim, onReorder, onDrop, onTap, reset, runAutoScroll],
   );
 
   const itemProps = useCallback(

@@ -20,8 +20,10 @@ const LIST_SURFACE = "relative rounded-2xl bg-card shadow-surface";
  * - The grip drags (Pointer Events; only the grip takes the gesture, so the
  *   page still scrolls on a phone). The whole of each list is a place to drop.
  * - A button on each row crosses the line. The keyboard moves a focused grip
- *   with Alt and the arrow keys, across the line too, and a quiet menu on the
- *   row does the same for anyone who does not drag. There are no arrow buttons.
+ *   with Alt and the arrow keys, across the line too, and a click or tap on the
+ *   grip that is not a drag (or Enter or Space on it) opens a small menu that
+ *   does the same for anyone who does not drag. There are no arrow buttons and
+ *   no menu button: the grip is the one control.
  * - The component is controlled and writes nothing: `onChange` hands back the
  *   whole set after a move and the page decides (asking first when a row can
  *   bill, writing, or dropping the move).
@@ -44,6 +46,8 @@ export function RoutingList(props: RoutingListProps) {
   const showSkeleton = useDelayedTrue(loading, LOADER_DELAY_MS);
   const [announcement, setAnnouncement] = useState("");
   const headingId = useId();
+  // The row whose grip menu is open. Held here, with the moves, because a tap is told apart from a drag by the drag hook.
+  const [menuRowId, setMenuRowId] = useState<string | null>(null);
 
   // One drag over both places. Slots in reading order: the upper rows, then the lower ones.
   const slotOf = useCallback((place: RoutingPlace, index: number) => (place === "routable" ? index : upper.length + index), [upper.length]);
@@ -72,6 +76,11 @@ export function RoutingList(props: RoutingListProps) {
     (fromSlot: number, drop: ReorderDrop) => {
       const row = bySlot[fromSlot];
       if (row) commit(row, { place: drop.zone as RoutingPlace, index: drop.index }, "drag");
+    },
+    // A press on a grip that never passed the drag threshold opens that row's menu.
+    (slot: number) => {
+      const row = bySlot[slot];
+      if (row && !disabled) setMenuRowId(row.id);
     },
   );
 
@@ -161,6 +170,8 @@ export function RoutingList(props: RoutingListProps) {
                     onLater={() => commit(row, { place, index: index + 1 }, "menu")}
                     onAcross={() => across(row, "button")}
                     onAcrossFromMenu={() => across(row, "menu")}
+                    menuOpen={menuRowId === row.id}
+                    onMenuOpenChange={(next) => setMenuRowId(next ? row.id : null)}
                     onOpen={onOpen ? () => onOpen(row) : undefined}
                     onRemove={onRemove ? () => onRemove(row) : undefined}
                     removeLabel={removeLabel}
