@@ -114,3 +114,65 @@ test.describe("dragging over a group", () => {
     await expect.poll(() => order(page).then((rows) => rows.slice(0, 3))).toEqual(["anthropic:d2", "anthropic:d1", "anthropic:d3"]);
   });
 });
+
+test.describe("the chain between a group's rows", () => {
+  test("is centred on the card, with the dotted segment symmetric around it", async ({ page }) => {
+    await open(page);
+    const card = await page.locator('[role="list"]').first().boundingBox();
+    expect(card).not.toBeNull();
+    const centre = card!.x + card!.width / 2;
+    for (const id of ["anthropic:d2", "anthropic:d3"]) {
+      const glyph = await row(page, id).locator("[data-group-link] svg").boundingBox();
+      expect(glyph, `${id} draws its chain link`).not.toBeNull();
+      // The icon sits at the card's horizontal centre, within a pixel.
+      expect(Math.abs(glyph!.x + glyph!.width / 2 - centre)).toBeLessThan(1.5);
+      // The dotted segments on either side start the same distance from the card's edges.
+      const segments = await row(page, id)
+        .locator("[data-group-link] > span")
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })));
+      expect(segments).toHaveLength(2);
+      const insetLeft = segments[0].left - card!.x;
+      const insetRight = card!.x + card!.width - segments[1].right;
+      expect(Math.abs(insetLeft - insetRight)).toBeLessThan(1.5);
+    }
+    const dir = process.env.TEAMS_SHOTS_DIR;
+    if (dir) await page.locator('[role="list"]').first().screenshot({ path: path.join(dir, "chain-centred.png") });
+  });
+
+  test("stays out of a row while it is lifted, and is back between the rows after the drop", async ({ page }) => {
+    await open(page);
+    expect(await page.locator("[data-group-link]").count()).toBe(2);
+
+    await dragTo(page, "anthropic:d2", await inRow(page, "anthropic:d2", 0.5) + 40);
+    await expect.poll(() => page.locator('[data-routing-row="anthropic:d2"]').evaluate((el) => el.className.includes("pointer-events-none"))).toBe(true);
+    // The lifted row's preview carries no divider or chain link; the gap below it keeps its own.
+    expect(await row(page, "anthropic:d2").locator("[data-group-link]").count()).toBe(0);
+    expect(await row(page, "anthropic:d3").locator("[data-group-link]").count()).toBe(1);
+    await shoot(page, "chain-drag");
+
+    await page.mouse.up();
+    await expect.poll(() => page.locator("[data-group-link]").count()).toBe(2);
+    expect(await row(page, "anthropic:d2").locator("[data-group-link]").count()).toBe(1);
+  });
+});
+
+test.describe("the rename pencil", () => {
+  test("shows when the pointer is anywhere on the row, not only over the name", async ({ page }) => {
+    await open(page);
+    const pencil = row(page, "anthropic:d1").locator("[data-rename-account] svg");
+    const opacity = () => pencil.evaluate((el) => Number(getComputedStyle(el).opacity));
+    await page.mouse.move(5, 5);
+    await expect.poll(opacity).toBe(0);
+    // The pointer on the row, well away from the name and its pencil.
+    const box = await row(page, "anthropic:d1").boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + box!.width * 0.62, box!.y + box!.height - 10);
+    await expect.poll(opacity).toBe(1);
+    await shoot(page, "pencil-hover");
+    // Clicking the title line away from the icon starts the rename.
+    const title = await row(page, "anthropic:d1").locator("[data-rename-account]").boundingBox();
+    expect(title!.height).toBeGreaterThanOrEqual(31);
+    await page.mouse.click(title!.x + title!.width - 6, title!.y + title!.height / 2);
+    await expect(page.getByRole("textbox", { name: "Connection name" })).toBeVisible();
+  });
+});
