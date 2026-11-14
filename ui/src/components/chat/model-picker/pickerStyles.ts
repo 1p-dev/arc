@@ -62,7 +62,7 @@ export const CHIP_WARN =
 /** "Compaction needed": an outlined red word, the row calling for action. */
 export const CHIP_BAD = "text-[hsl(var(--tone-danger-fg))] shadow-[inset_0_0_0_1px_currentColor]";
 
-/** Flags the operator set or routing implies (Pinned, Manual only). */
+/** Flags the operator set or routing implies (Pinned, Only when picked). */
 export const CHIP_OUTLINE = "text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))]";
 
 /** Mock `--warn` for text and icons (the fallback state, fast mode, the

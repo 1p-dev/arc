@@ -23,7 +23,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { EFFORT_LABELS, hasAdjustableEffort } from "@/lib/effort";
+import { EffortButton } from "@/components/routing-list/EffortButton";
+import { EFFORT_LABELS, clampEffortToSpec, effortName, effortShape, hasAdjustableEffort } from "@/lib/effort";
 import {
   MODEL_LIST_CONTAINER,
   MODEL_ROW_DIVIDER,
@@ -259,6 +260,51 @@ export function EffortModelPicker({
   );
 }
 
+/**
+ * A model's own default effort, as the chat picker's control (Frank,
+ * 2026-11-14: "the 'effort' dropdown is ugly"): the effort button, whose "Use
+ * the default" takes the override away. A level the model cannot think at says
+ * what it runs at; a model with no levels to choose shows its level as words.
+ */
+function OverrideEffort({
+  name,
+  spec,
+  level,
+  onChange,
+  disabled,
+}: {
+  name: string;
+  spec: ModelChoice["effort"];
+  level: string;
+  onChange: (level: string | null) => void;
+  disabled: boolean;
+}) {
+  const shape = effortShape(spec);
+  if (!spec || (shape !== "bar" && shape !== "switch")) {
+    return (
+      <span className="inline-flex h-8 items-center gap-1 rounded-full bg-muted px-3 text-xs" data-effort-level={level}>
+        <span className="text-muted-foreground">Effort</span>
+        <span className="font-semibold">{effortLevelLabel(level)}</span>
+      </span>
+    );
+  }
+  const runsAt = spec.levels.includes(level) ? null : clampEffortToSpec(level, spec);
+  return (
+    <span className="flex items-center gap-1.5">
+      <EffortButton modelName={name} spec={spec} level={level} onChange={onChange} disabled={disabled} />
+      {runsAt ? (
+        <span
+          data-effort-clamped
+          title={`${name} cannot think at ${effortLevelLabel(level)}; it runs at ${effortName(runsAt)}.`}
+          className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+        >
+          runs at {effortName(runsAt)}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export function DefaultEffortCard({
   connectedModels,
   connectedProviders,
@@ -380,16 +426,7 @@ export function DefaultEffortCard({
       .filter((m) => !taken.has(m.ref));
   }, [connectedModels, perModel]);
 
-  /** Level options for one override row: the model's own spec when known
-   *  (uncurated refs fall back to the full scale — the server clamps). */
-  const levelsForRef = useCallback(
-    (ref: string, currentLevel?: string): string[] => {
-      const m = connectedModels.find((x) => `${x.provider}/${x.id}` === ref);
-      const levels = m?.effort?.levels?.length ? m.effort.levels : GLOBAL_LEVELS;
-      return currentLevel && !levels.includes(currentLevel) ? [currentLevel, ...levels] : levels;
-    },
-    [connectedModels],
-  );
+  const addingModel = addingRef ? connectedModels.find((m) => `${m.provider}/${m.id}` === addingRef) : undefined;
 
   return (
     <div className="rounded-xl bg-card shadow-surface p-4 space-y-5 sm:p-5">
@@ -460,25 +497,13 @@ export function DefaultEffortCard({
                   )}
                 </span>
                 <span className="flex items-center gap-1 shrink-0">
-                  <Select
-                    value={entry.level}
-                    onValueChange={(v) => void setModelLevel(entry.ref, v)}
+                  <OverrideEffort
+                    name={model ? displayModelName(model) : entry.ref}
+                    spec={model?.effort}
+                    level={entry.level}
+                    onChange={(level) => void setModelLevel(entry.ref, level)}
                     disabled={saving}
-                  >
-                    <SelectTrigger
-                      aria-label={`Effort default for ${entry.ref}`}
-                      className="h-11 flex-1 text-xs sm:h-8 sm:w-40"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {levelsForRef(entry.ref, entry.level).map((level) => (
-                        <SelectItem key={level} value={level} className="text-xs">
-                          {EFFORT_LABELS[level]?.full ?? level}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  />
                   <button
                     type="button"
                     onClick={() => void setModelLevel(entry.ref, null)}
@@ -509,29 +534,17 @@ export function DefaultEffortCard({
                 accountKindOf={accountKindOf}
               />
               <span className="flex items-center gap-1 shrink-0">
-                <Select
-                  value={undefined}
-                  onValueChange={(v) => {
-                    if (!addingRef) return;
+                <EffortButton
+                  modelName={addingModel ? displayModelName(addingModel) : "the new model"}
+                  spec={addingModel?.effort}
+                  level={null}
+                  onChange={(level) => {
+                    if (!addingRef || !level) return;
                     setAddingRef(null);
-                    void setModelLevel(addingRef, v);
+                    void setModelLevel(addingRef, level);
                   }}
                   disabled={!addingRef || saving}
-                >
-                  <SelectTrigger
-                    aria-label="Effort level for the new model override"
-                    className="h-11 flex-1 text-xs sm:h-8 sm:w-40"
-                  >
-                    <SelectValue placeholder="Level…" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(addingRef ? levelsForRef(addingRef) : GLOBAL_LEVELS).map((level) => (
-                      <SelectItem key={level} value={level} className="text-xs">
-                        {EFFORT_LABELS[level]?.full ?? level}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
                 <button
                   type="button"
                   onClick={() => setAddingRef(null)}

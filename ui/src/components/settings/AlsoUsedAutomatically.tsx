@@ -120,8 +120,7 @@ export function AlsoUsedAutomatically({
           </span>
         </h3>
         <p className="text-xs text-muted-foreground">
-          What Auto, a pick by need and a fallback may choose. Every model of an account used automatically for chat;
-          switch one off to keep it for when you pick it.
+          Auto and fallbacks may use these. Switch one off to use it only when you pick it.
         </p>
       </div>
       {groups.length === 0 ? (

@@ -95,13 +95,40 @@ for (const theme of ["light", "dark"]) {
 
     await open(page, theme, "chat-picker");
     await page.screenshot({ path: path.join(out, `${tag}-7-chat-picker.png`), fullPage: true });
+    const pickerWords = await page.evaluate(() => ({
+      manualOnly: document.body.innerText.includes("Manual only"),
+      onlyWhenPicked: (document.body.innerText.match(/Only when picked/g) ?? []).length,
+    }));
+
+    await open(page, theme, "effort-tab");
+    await page.getByRole("button", { name: /^Effort for Claude Opus/ }).waitFor();
+    await page.screenshot({ path: path.join(out, `${tag}-8-effort-tab.png`), fullPage: true });
+    const effortTab = await page.evaluate(() => ({
+      dropdowns: document.querySelectorAll('[role=combobox][aria-label^="Effort default for"]').length,
+      overflow: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth,
+      small: [...document.querySelectorAll("[data-effort-button]")]
+        .map((el) => Math.round(el.getBoundingClientRect().height))
+        .filter((h) => h < 44),
+    }));
+    await page.getByRole("button", { name: /^Effort for Claude Opus/ }).click();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(out, `${tag}-9-effort-tab-open.png`), fullPage: !touch });
 
     // The admin picker's rows hold the capability badges' buttons inside their own: older than this page, and left as it was.
     const known = (text) => text.includes("validateDOMNesting") && text.includes("ModelCapabilityBadges");
     const fresh = errors.filter((text) => !known(text));
-    const bad = facts.twice.length > 0 || facts.overflow > 0 || (touch && facts.small.length > 0) || fresh.length > 0;
+    const bad =
+      facts.twice.length > 0 ||
+      facts.overflow > 0 ||
+      (touch && facts.small.length > 0) ||
+      fresh.length > 0 ||
+      pickerWords.manualOnly ||
+      pickerWords.onlyWhenPicked !== 2 ||
+      effortTab.dropdowns > 0 ||
+      effortTab.overflow > 0 ||
+      (touch && effortTab.small.length > 0);
     if (bad) failed = true;
-    console.log(JSON.stringify({ tag, ...facts, small: touch ? facts.small : undefined, errors: fresh, known: errors.length - fresh.length }));
+    console.log(JSON.stringify({ tag, ...facts, small: touch ? facts.small : undefined, pickerWords, effortTab, errors: fresh, known: errors.length - fresh.length }));
     await context.close();
   }
 }

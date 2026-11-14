@@ -118,7 +118,55 @@ describe("DefaultEffortCard", () => {
     const picker = screen.getByRole("button", { name: "Choose a model for an effort override" });
     expect(within(picker).getByText("Claude Opus 4.8")).toBeInTheDocument();
     expect(within(picker).getByText("anthropic/claude-opus-4-8")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Effort level for the new model override" })).toBeEnabled();
+    // The level is the chat picker's effort control, not a dropdown.
+    expect(screen.queryByRole("combobox", { name: "Effort level for the new model override" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Effort for Claude Opus 4.8: Default" }));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Effort for Claude Opus 4.8" })).getAllByRole("radio")[0]);
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith("config.patch", {
+        raw: JSON.stringify({ agents: { defaults: { models: { "anthropic/claude-opus-4-8": { params: { thinking: "low" } } } } } }),
+        acknowledged_skills_loaded: true,
+        baseHash: "effort-config-hash",
+      }),
+    );
+  });
+
+  it("shows a model's override on the effort button, with only the model's levels, and writes the one chosen", async () => {
+    state.config = {
+      hash: "effort-config-hash",
+      config: { agents: { defaults: { models: { "anthropic/claude-sonnet-4-7": { params: { thinking: "high" } } } } } },
+    };
+    render(<DefaultEffortCard connectedModels={models} />);
+
+    expect(screen.queryByRole("combobox", { name: /Effort default for/ })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Effort for Claude Sonnet 4.7: High" }));
+    const levels = within(screen.getByRole("radiogroup", { name: "Effort for Claude Sonnet 4.7" })).getAllByRole("radio");
+    expect(levels.map((radio) => radio.getAttribute("aria-label")?.split(" (")[0])).toEqual(["Low", "Medium", "High"]);
+    fireEvent.click(levels[1]);
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith("config.patch", {
+        raw: JSON.stringify({ agents: { defaults: { models: { "anthropic/claude-sonnet-4-7": { params: { thinking: "medium" } } } } } }),
+        acknowledged_skills_loaded: true,
+        baseHash: "effort-config-hash",
+      }),
+    );
+  });
+
+  it("Use the default takes the model's override away", async () => {
+    state.config = {
+      hash: "effort-config-hash",
+      config: { agents: { defaults: { models: { "anthropic/claude-sonnet-4-7": { params: { thinking: "high" } } } } } },
+    };
+    render(<DefaultEffortCard connectedModels={models} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Effort for Claude Sonnet 4.7: High" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use the default" }));
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith("config.patch", {
+        raw: JSON.stringify({ agents: { defaults: { models: { "anthropic/claude-sonnet-4-7": { params: { thinking: null } } } } } }),
+        acknowledged_skills_loaded: true,
+        baseHash: "effort-config-hash",
+      }),
+    );
   });
 
   it("removes a per-model override immediately with a scoped hashed patch", async () => {

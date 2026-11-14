@@ -429,9 +429,11 @@ describe("the panel", () => {
     expect(ctx().selectModel).toHaveBeenCalledWith(null, null);
   });
 
-  it("lists the provider's models with every state: tick, pinned, manual only, top effort, chips, tagline", async () => {
-    const manual = { ...MINI, routed: false };
-    mocks.models = [FLAGSHIP, manual, THINKER, PLAN];
+  it("lists the provider's models with every state: tick, pinned, only when picked, top effort, chips, tagline", async () => {
+    // A model Player One does not use by itself wears the runtime's mark; one in no chain is still used automatically.
+    const manual = { ...MINI, routed: false, notRoutable: { level: "model" as const, reason: "model_placed_not_routable" } };
+    const outOfChains = { ...THINKER, routed: false };
+    mocks.models = [FLAGSHIP, manual, outOfChains, PLAN];
     mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
     renderPicker();
     await openPicker();
@@ -445,7 +447,9 @@ describe("the panel", () => {
     expect(within(flagship).getByText("Vision")).toBeInTheDocument();
     expect(within(flagship).getByText("Fast")).toBeInTheDocument();
     if (FLAGSHIP.tagline) expect(within(flagship).getByText(FLAGSHIP.tagline)).toBeInTheDocument();
-    expect(within(row(manual)).getByText("Manual only")).toBeInTheDocument();
+    expect(within(row(manual)).getByText("Only when picked")).toBeInTheDocument();
+    expect(within(row(outOfChains)).queryByText("Only when picked")).toBeNull();
+    expect(screen.queryByText("Manual only")).toBeNull();
     expect(within(row(manual)).queryByText("Vision")).toBeNull();
   });
 

@@ -196,17 +196,11 @@ export function ModelRow({
               Pinned
             </span>
           )}
+          {/* The one mark for a model Player One does not use by itself, from the runtime's verdict. A model in no
+              chain is not that: Auto, a pick by need and a fallback may still choose it ("Also used automatically"). */}
           {notRoutable && (
             <span title={notRoutable.title} className={cn(CHIP_BASE, CHIP_OUTLINE)}>
               {notRoutable.chip}
-            </span>
-          )}
-          {model.routed === false && !notRoutable && (
-            <span
-              title="Not in any routing chain, so never picked automatically. Using it here pins it to this chat."
-              className={cn(CHIP_BASE, CHIP_OUTLINE)}
-            >
-              Manual only
             </span>
           )}
         </span>

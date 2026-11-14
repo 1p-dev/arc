@@ -18,6 +18,7 @@ import { ModelRoutingEditor } from "../src/components/ModelRoutingEditor";
 import { ModelRow } from "../src/components/chat/model-picker/ModelRow";
 import { modelRowFacts } from "../src/components/chat/model-picker/pickerRows";
 import { AgentModelsDefault } from "../src/components/settings/AgentModelsDefault";
+import { DefaultEffortCard } from "../src/components/settings/DefaultEffortSection";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { GatewayContext } from "../src/gateway/store";
 import { withSwitch, type ChatSwitches } from "../src/lib/chatModelSwitches";
@@ -28,6 +29,20 @@ const theme = params.get("theme") === "dark" ? "dark" : "light";
 const only = params.get("only")?.split(",");
 document.documentElement.classList.toggle("dark", theme === "dark");
 
+// The Effort tab's per-model defaults: one the model has, one it cannot think at.
+const EFFORT_CONFIG = {
+  hash: "gallery",
+  config: {
+    agents: {
+      defaults: {
+        models: {
+          "anthropic/claude-opus-5": { params: { thinking: "high" } },
+          "openai-codex/gpt-5-codex": { params: { thinking: "xhigh" } },
+        },
+      },
+    },
+  },
+};
 // A decision model is ready, so Auto's switch shows as it does on a real instance.
 const PURPOSES = { revision: 1, purposes: { judgement: { providers: [{ provider: "openai-codex", rows: [], default: "gpt-5", usable: true }] } } };
 const gateway = {
@@ -35,7 +50,11 @@ const gateway = {
   features: new Set<string>(),
   on: () => () => {},
   onStatus: () => () => {},
-  request: async (method: string) => ({ ok: true, payload: method === "models.purposes" ? PURPOSES : {} }),
+  error: null,
+  request: async (method: string) => ({
+    ok: true,
+    payload: method === "models.purposes" ? PURPOSES : method === "config.get" ? EFFORT_CONFIG : {},
+  }),
 };
 
 const BAR = { levels: ["low", "medium", "high"], native: "medium", default: "medium" };
@@ -120,6 +139,8 @@ function RuleChain() {
 function Rows() {
   const rows: ModelChoice[] = [
     SONNET,
+    // In no chain, and still used automatically: no mark.
+    { ...HAIKU, routed: false },
     { ...OPUS, notRoutable: { level: "model", reason: "model_placed_not_routable" } },
     { ...KEY_NANO, notRoutable: { level: "account", reason: "placed_not_routable" } },
   ];
@@ -166,7 +187,12 @@ function AdminPicker() {
 const SECTIONS: { id: string; note: string; body: JSX.Element }[] = [
   { id: "default-tab", note: "Agent Models, Default: the default order, then what may also be used automatically", body: <DefaultTab /> },
   { id: "rule", note: "A rule's chain: add Claude Opus, which is switched off, as a fallback", body: <RuleChain /> },
-  { id: "chat-picker", note: "The chat input's model picker: a plain row, then the two marks", body: <Rows /> },
+  { id: "chat-picker", note: "The chat input's model picker: two plain rows (the second in no chain), then the two marks", body: <Rows /> },
+  {
+    id: "effort-tab",
+    note: "Agent Models, Effort: each model's own default on the chat picker's effort control",
+    body: <DefaultEffortCard connectedModels={MODELS} connectedProviders={ACCOUNTS} />,
+  },
   { id: "admin-picker", note: "The admin picker, for Add a model", body: <AdminPicker /> },
   {
     id: "pin-card",
