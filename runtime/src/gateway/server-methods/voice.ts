@@ -207,7 +207,12 @@ function inferConfiguredVoiceProvider(
 
   // An agent with a voice of its own (a stored model, voice or speech-to-text choice that names no provider the catalogue
   // can tell) is never moved: it keeps the one-connected-provider answer it always had, and is otherwise unresolved.
-  if (config?.ttsModel?.trim() || config?.ttsVoiceId?.trim() || config?.sttProvider?.trim() || config?.sttModel?.trim()) {
+  if (
+    config?.ttsModel?.trim() ||
+    config?.ttsVoiceId?.trim() ||
+    config?.sttProvider?.trim() ||
+    config?.sttModel?.trim()
+  ) {
     return connected.length === 1 ? connected[0] : undefined;
   }
   // An agent with no voice of its own calls on the first provider of the Live voice list that can serve (the order
