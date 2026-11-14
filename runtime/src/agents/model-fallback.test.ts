@@ -11,7 +11,7 @@ import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { GatewayDrainingError } from "../process/command-queue.js";
 import { MANAGED_GROQ_PROFILE_ID, MANAGED_GROQ_PROFILE_MARKER } from "../vault/managed-infrastructure-credentials.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
-import { saveAuthProfileStore } from "./auth-profiles.js";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "./auth-profiles.js";
 import { AUTH_STORE_VERSION } from "./auth-profiles/constants.js";
 import { FailoverError } from "./failover-error.js";
 import { isAnthropicBillingError } from "./live-test-keys.js";
@@ -33,6 +33,11 @@ const makeCfg = makeModelFallbackCfg;
 
 afterEach(() => {
   resetModelFallbackFixture();
+  // The instance keeps ONE credential store, so a test that saves accounts "to its own dir" saves them
+  // to the store every later test reads. The router counts that store's accounts as connected providers
+  // (791ee6553b), so one test's Groq account left the next test's openai/anthropic chain unconnected.
+  saveAuthProfileStore({ version: AUTH_STORE_VERSION, profiles: {} });
+  clearRuntimeAuthProfileStoreSnapshots();
 });
 
 describe("combineModelFallbackAbortSignals", () => {

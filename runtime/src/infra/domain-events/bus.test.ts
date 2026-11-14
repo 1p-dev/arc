@@ -231,7 +231,8 @@ describe("publishDomainEvent sink invocation", () => {
     // The whole point of "background": the publisher is not held up by it.
     expect(order).toEqual([]);
 
-    await new Promise((r) => setTimeout(r, 20));
+    // Wait for the work itself, not a fixed time: a loaded runner stretches a 5 ms timer.
+    await vi.waitFor(() => expect(order).toHaveLength(2));
     expect(order).toEqual(["bg-first", "bg-second"]);
   });
 
@@ -250,7 +251,9 @@ describe("publishDomainEvent sink invocation", () => {
 
     await bus.publishDomainEvent({ ...event, entityId: "a" });
     await bus.publishDomainEvent({ ...event, entityId: "b" });
-    await new Promise((r) => setTimeout(r, 40));
+    // Wait for the chain to finish, not a fixed time: a loaded runner stretches a 5 ms timer
+    // past 40 ms and the assertion then read a chain still running (battery 4.0.26).
+    await vi.waitFor(() => expect(order).toHaveLength(4));
 
     // One chain, FIFO by publish order: the search indexer's debounce and the
     // workspace sync sink both assume they are never re-entered concurrently.
@@ -273,7 +276,7 @@ describe("publishDomainEvent sink invocation", () => {
 
     await bus.publishDomainEvent({ ...event, entityId: "a" });
     await bus.publishDomainEvent({ ...event, entityId: "b" });
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(seen).toEqual(["b"]));
 
     // A poisoned chain would silently stop every later background delivery --
     // no search reindex, no workspace sync -- with nothing in the log.

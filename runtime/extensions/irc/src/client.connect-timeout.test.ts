@@ -16,11 +16,16 @@ describe("connectIrcClient deadline", () => {
   });
 
   it("closes the socket when the server never welcomes the client in time", async () => {
-    let serverSideClosed: Promise<void> | undefined;
+    // Made before anything connects: the client's 50 ms deadline can pass before a loaded
+    // runner has run the server's connection handler, and the test then waited on nothing.
+    let resolveServerSideClosed: () => void = () => {};
+    const serverSideClosed = new Promise<void>((resolve) => {
+      resolveServerSideClosed = resolve;
+    });
     server = net.createServer((socket) => {
       // Accept and say nothing: no 001 welcome ever arrives. Reading what the client
       // sends lets the stream see the client's end.
-      serverSideClosed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+      socket.once("close", () => resolveServerSideClosed());
       socket.resume();
     });
     await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
