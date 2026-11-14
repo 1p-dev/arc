@@ -1716,8 +1716,10 @@ function resolutionFacts(cfg: PlayerOneConfig, compiled: CompiledRoutes): Resolu
  * the chain after it. The subscription must itself be one the rule lets run
  * by itself for chat (`subscriptionAlternativeFor`), so a subscription
  * switched off for chat is never put ahead. A subscription put ahead takes the
- * level written on the row it serves. A pick by need is left as it is: it
- * stays on the job's account and credential.
+ * level written on the row it serves. A pick by need is left as it is, so its
+ * route keeps the job's account and credential (`authProfile`); the walk
+ * cannot tell a need's chain from another and may still put a judged
+ * subscription ahead of it, as it did before.
  */
 function putSubscriptionsFirst(params: {
   route: RoutedRoute;
@@ -1839,7 +1841,9 @@ function appendLastResortQuarantined(params: {
   /**
    * The one rule: a restored row is an automatic choice, a fallback or, with
    * nothing healthy, the first model, so one the rule keeps out (an account
-   * kept out for chat, a blocked model) is never restored.
+   * kept out for chat, a blocked model) is never restored. That includes a
+   * blocked model a rule names first on purpose: its flag says the provider did
+   * not find it, and the rule's next rows or the tiers below serve.
    */
   judge: ChatRowJudge;
 }): ResolvedRoute {

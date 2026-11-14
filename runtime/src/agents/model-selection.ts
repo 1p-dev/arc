@@ -281,14 +281,15 @@ export function subscriptionAlternativeFor(
     const { ids, disabled } = facts.connectivity ? facts.connectivity() : resolveProviderConnectivity(cfg);
     const connected = new Set(ids.map((id) => normalizeProviderId(id)));
     const unavailable = facts.unavailable ?? new Set(readUnavailableModels().map((row) => row.modelKey));
-    const judge = facts.judge ?? readChatRowJudge({ store });
+    // Read only when a candidate gets this far: the switches are a store query.
+    let judge = facts.judge;
     const reachable = others.filter((candidate) => {
       const provider = normalizeProviderId(candidate.provider);
       return (
         connected.has(provider) &&
         !isProviderSwitchedOff(candidate.provider, disabled, normalizeProviderIdForAuth) &&
         !unavailable.has(modelKey(candidate.provider, candidate.id)) &&
-        judge({ provider: candidate.provider, model: candidate.id }).routable
+        (judge ??= readChatRowJudge({ store }))({ provider: candidate.provider, model: candidate.id }).routable
       );
     });
     if (reachable.length === 0) {
