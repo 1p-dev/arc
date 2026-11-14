@@ -40,6 +40,7 @@ import {
   validateRoutingSetParams,
   validateRoutingTestParams,
 } from "../protocol/index.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // Model Router control plane. Routing data lives in the runtime-owned SQLite
@@ -236,7 +237,7 @@ export const routingHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "routing.model.setNotRoutable": async ({ params, respond }) => {
+  "routing.model.setNotRoutable": async ({ params, respond, client }) => {
     if (!validateRoutingModelSetNotRoutableParams(params)) {
       respond(
         false,
@@ -264,6 +265,18 @@ export const routingHandlers: GatewayRequestHandlers = {
     }
     // The same derivation as the ignore and every reader (#491).
     const canonicalModelKey = modelKey(provider, model);
+    // Taking a block away makes the model automatic again, so it is the operator's; blocking is free.
+    if (!notRoutable && !isOperatorCaller(client) && readNotRoutableModelKeys().has(canonicalModelKey)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "lifting a block on a model is the operator's: they do it on the kind's page. An agent may block a model, not unblock one",
+        ),
+      );
+      return;
+    }
     try {
       const changed = setModelNotRoutable(canonicalModelKey, notRoutable);
       if (changed) {

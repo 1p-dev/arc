@@ -42,6 +42,9 @@ const placeLog = createSubsystemLogger("gateway/providers");
 const OPERATOR_ONLY_UP =
   "making an account routable is the operator's: they do it in Settings -> Providers, or hand an agent the notice's grant";
 
+const OPERATOR_ONLY_CONFIRM =
+  "confirming what an account is used for is the operator's: they do it in the last step of adding it, on the Providers page";
+
 function store() {
   return ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), { allowKeychainPrompt: false });
 }
@@ -121,10 +124,15 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
     }
   },
 
-  // The last step of adding an account. Switching a use that can bill on is the
-  // operator's yes: an agent may confirm places that are off, and uses that
-  // cannot bill, and nothing else.
+  // The last step of adding an account: the person's switches are stored and the
+  // step closes. It is the operator's alone: switching a use on (one that can
+  // bill, or one the operator moved down) is their yes, and an account an agent
+  // connected stays held, with the step offered again, until they confirm it.
   "providers.confirmPlaces": async ({ params, respond, client }) => {
+    if (!isOperatorCaller(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_CONFIRM));
+      return;
+    }
     if (!validateProvidersConfirmPlacesParams(params)) {
       respond(
         false,
@@ -146,14 +154,6 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       const places: Partial<Record<RoutableKind, AccountPlace>> = {};
       for (const entry of params.places) {
         places[entry.kind] = entry.place;
-      }
-      const billing = new Map(current.map((row) => [row.kind, row.canBill] as const));
-      const movesBillingUseUp = Object.entries(places).some(
-        ([kind, place]) => place === "routable" && billing.get(kind as RoutableKind) === true,
-      );
-      if (movesBillingUseUp && !isOperatorCaller(client)) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_UP));
-        return;
       }
       const result = await confirmAccountPlaces({ profileId, places, agentDir: resolvePlayerOneCodingAgentDir() });
       if (!result.found) {

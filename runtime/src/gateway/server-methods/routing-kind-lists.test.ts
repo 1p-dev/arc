@@ -31,13 +31,20 @@ type Reply = [
   { message?: string; details?: { reason?: string; indexes?: unknown[] } }?,
 ];
 
+// The Providers and model pages' own connection: lifting a block, which a reset does, is the operator's.
+const operatorUi = {
+  connect: {
+    client: { id: "player-one-control-ui", displayName: "Player One", version: "1", platform: "test", mode: "ui" },
+  },
+} as never;
+
 async function call(method: keyof typeof routingKindListsHandlers, params: unknown): Promise<Reply> {
   const respond = vi.fn();
   await routingKindListsHandlers[method]({
     params,
     respond: respond as never,
     context: {} as never,
-    client: null,
+    client: operatorUi,
     req: { type: "req", id: "req-1", method },
     isWebchatConnect: () => false,
   } as never);

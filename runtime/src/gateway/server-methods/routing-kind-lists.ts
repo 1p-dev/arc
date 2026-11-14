@@ -107,13 +107,16 @@ function listsAfterSwitch(kind: string, key: string, modelSwitch: "always" | "ne
   };
 }
 
+const OPERATOR_LIFTS_A_BLOCK =
+  "lifting a block on a model is the operator's: they do it on the kind's page. An agent may block a model, not unblock one";
+
 /** A row's key as the stores keep it: a `provider/model` key canonical, a provider id as it is. */
 function canonicalKey(key: string): string {
   return canonicalModelKey(key);
 }
 
 export const routingKindListsHandlers: GatewayRequestHandlers = {
-  "routing.kind.set": async ({ params, respond }) => {
+  "routing.kind.set": async ({ params, respond, client }) => {
     if (!validateRoutingKindSetParams(params)) {
       respond(
         false,
@@ -128,6 +131,13 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
     const { kind, routable, notRoutable, confirmRebuild } = params;
     if (!isListedKind(kind)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `${kind} has no routable lists`));
+      return;
+    }
+    // This write replaces the blocked models: one a stored block is missing from is a block lifted, which makes the
+    // model automatic again, so it is the operator's.
+    const stillBlocked = new Set(notRoutable.filter((key) => !routable.includes(key)));
+    if (!isOperatorCaller(client) && readModelSwitches(kind).blocked.some((key) => !stillBlocked.has(key))) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_LIFTS_A_BLOCK));
       return;
     }
     try {
@@ -149,7 +159,7 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "routing.kind.order.set": async ({ params, respond }) => {
+  "routing.kind.order.set": async ({ params, respond, client }) => {
     if (!validateRoutingKindOrderSetParams(params)) {
       respond(
         false,
@@ -170,7 +180,11 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
       const keys = order.map(canonicalKey);
       const gate =
         kind === "embedding"
-          ? embeddingsWriteGate({ ...readKindLists(kind), routable: keys }, confirmRebuild, respond)
+          ? embeddingsWriteGate(
+              { ...readKindLists(kind), routable: keys },
+              confirmRebuild === true && isOperatorCaller(client),
+              respond,
+            )
           : { proceed: true, rebuild: [] as StartedTargets };
       if (!gate.proceed) {
         return;
@@ -220,7 +234,12 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
       // A switch can move the first row of the embeddings order, which only a confirmed rebuild may do.
       const gate =
         kind === "embedding"
-          ? embeddingsWriteGate(listsAfterSwitch(kind, key, modelSwitch), params.confirmRebuild, respond)
+          ? embeddingsWriteGate(
+              listsAfterSwitch(kind, key, modelSwitch),
+              // Only the operator's own yes confirms a rebuild; an agent's call that says so is read as not confirmed.
+              params.confirmRebuild === true && isOperatorCaller(client),
+              respond,
+            )
           : { proceed: true, rebuild: [] as StartedTargets };
       if (!gate.proceed) {
         return;
@@ -238,7 +257,7 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "routing.kind.reset": async ({ params, respond }) => {
+  "routing.kind.reset": async ({ params, respond, client }) => {
     if (!validateRoutingKindResetParams(params)) {
       respond(
         false,
@@ -253,6 +272,11 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
     const { kind, confirmRebuild } = params;
     if (!isListedKind(kind)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `${kind} has no routable lists`));
+      return;
+    }
+    // A reset clears the kind's blocks with the rest, which makes those models automatic again: the operator's.
+    if (!isOperatorCaller(client) && readModelSwitches(kind).blocked.length > 0) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_LIFTS_A_BLOCK));
       return;
     }
     try {

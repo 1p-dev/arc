@@ -25,6 +25,8 @@
             "id": "media-image",
             "name": "Fixture Media Image",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": false
           }
@@ -94,6 +96,8 @@
             "id": "l2-flagship",
             "name": "Fixture L2 Flagship",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": true
           },
@@ -103,6 +107,8 @@
             "id": "api-flagship",
             "name": "Fixture API Flagship",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "off",
             "usable": false,
             "reason": "not-connected",
             "placed": false
@@ -113,6 +119,8 @@
             "id": "l2-describer",
             "name": "Fixture L2 Describer",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": false
           }
@@ -124,6 +132,8 @@
             "id": "api-thinker",
             "name": "Fixture API Thinker",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "off",
             "usable": false,
             "reason": "not-connected",
             "placed": false
@@ -204,6 +214,8 @@
             "settingId": "fixture-search",
             "name": "Fixture Named Small",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": false
           },
@@ -212,6 +224,8 @@
             "provider": "fixture-keyed",
             "name": "Fixture fixture-keyed",
             "label": "Fixture fixture-keyed",
+            "billing": "free",
+            "decidedBy": "off",
             "usable": false,
             "reason": "not-connected",
             "placed": false
@@ -221,6 +235,8 @@
             "provider": "fixture-keyless",
             "name": "Fixture fixture-keyless",
             "label": "Fixture fixture-keyless",
+            "billing": "free",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": false
           }
@@ -261,6 +277,8 @@
             "id": "transcribe-file",
             "name": "Fixture Transcribe File",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": false
           }
@@ -272,6 +290,8 @@
             "id": "transcribe-live",
             "name": "Fixture Transcribe Live",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": false
           }
@@ -342,6 +362,8 @@
             "name": "Fixture Voice",
             "label": "Fixture Voice",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": false
           },
@@ -350,6 +372,8 @@
             "provider": "microsoft",
             "name": "Microsoft",
             "label": "Microsoft",
+            "billing": "free",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": false
           }
@@ -458,6 +482,8 @@
             "id": "embed-text",
             "name": "Fixture Embed Text",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": false
           }
@@ -469,6 +495,8 @@
             "id": "embed-multi",
             "name": "Fixture Embed Multi",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": false
           }
@@ -500,6 +528,8 @@
             "id": "media-judge",
             "name": "Fixture Media Judge",
             "accountKind": "api",
+            "billing": "pay_per_use",
+            "decidedBy": "nothing",
             "usable": true,
             "placed": false
           }
@@ -518,6 +548,8 @@
           "name": "player-one-fixture-l6",
           "label": "player-one-fixture-l6",
           "accountKind": "api",
+          "billing": "pay_per_use",
+          "decidedBy": "nothing",
           "usable": true,
           "placed": false
         }

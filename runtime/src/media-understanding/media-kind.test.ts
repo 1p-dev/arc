@@ -95,7 +95,7 @@ describe("image description's list", () => {
       order("image-description", {
         connected: ["openai"],
         authStore: store,
-        stored: { routable: [key], notRoutable: [] },
+        stored: { routable: [key], notRoutable: [], allowed: [key] },
       }).candidates[0]?.key,
     ).toBe(key);
   });
@@ -122,7 +122,7 @@ describe("image description's list, a key beside a plan account", () => {
       order("image-description", {
         connected: ["openai", "anthropic"],
         authStore: store,
-        stored: { routable: [key], notRoutable: [] },
+        stored: { routable: [key], notRoutable: [], allowed: [key] },
       }).candidates[0]?.key,
     ).toBe(key);
   });

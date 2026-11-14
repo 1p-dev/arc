@@ -471,8 +471,10 @@ export function coerceAccountKindPlaces(raw: unknown): AuthProfileStore["account
     const places: NonNullable<AccountKindPlaces["places"]> = {};
     if (record.places && typeof record.places === "object" && !Array.isArray(record.places)) {
       for (const [kind, place] of Object.entries(record.places as Record<string, unknown>)) {
-        if (isRoutingKind(kind) && kind !== "chat" && isAccountPlace(place)) {
-          places[kind] = place;
+        // A present place that is not one this build knows is read as out of automatic use: a store a later build
+        // wrote, or a hand edit, must never turn a use that bills on.
+        if (isRoutingKind(kind) && kind !== "chat") {
+          places[kind] = isAccountPlace(place) ? place : "not_routable";
         }
       }
     }

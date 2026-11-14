@@ -26,13 +26,20 @@ const B = "openai/gpt-test-4";
 
 type Reply = [boolean, Record<string, unknown>?, { message?: string }?];
 
-async function call(method: keyof typeof routingHandlers, params: unknown): Promise<Reply> {
+function clientOf(id: string, displayName?: string) {
+  return { connect: { client: { id, displayName, version: "1", platform: "test", mode: "ui" } } } as never;
+}
+const operatorUi = clientOf("player-one-control-ui", "Player One");
+// The `models` tool connects over the loopback, as the runtime's backend client.
+const agentTool = clientOf("gateway-client", "agent");
+
+async function call(method: keyof typeof routingHandlers, params: unknown, who: unknown = operatorUi): Promise<Reply> {
   const respond = vi.fn();
   await routingHandlers[method]({
     params,
     respond: respond as never,
     context: {} as never,
-    client: null,
+    client: who as never,
     req: { type: "req", id: "req-1", method },
     isWebchatConnect: () => false,
   } as never);
@@ -64,6 +71,19 @@ describe("the Not routable model list over the routing RPCs", () => {
     setProvidersDbPathForTests(null);
     flushRouterCaches();
     fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("lets an agent block a model and never lift a block", async () => {
+    expect((await call("routing.model.setNotRoutable", { modelKey: B, notRoutable: true }, agentTool))[0]).toBe(true);
+    expect([...readNotRoutableModelKeys()]).toEqual([B]);
+    const [ok, , error] = await call("routing.model.setNotRoutable", { modelKey: B, notRoutable: false }, agentTool);
+    expect(ok).toBe(false);
+    expect(error?.message).toMatch(/operator/);
+    expect([...readNotRoutableModelKeys()]).toEqual([B]);
+    // Taking away a block that is not there is nothing to refuse, and the operator may lift it.
+    expect((await call("routing.model.setNotRoutable", { modelKey: A, notRoutable: false }, agentTool))[0]).toBe(true);
+    expect((await call("routing.model.setNotRoutable", { modelKey: B, notRoutable: false }))[0]).toBe(true);
+    expect(readNotRoutableModelKeys().size).toBe(0);
   });
 
   it("writes the canonical key, and routing.get lists it", async () => {

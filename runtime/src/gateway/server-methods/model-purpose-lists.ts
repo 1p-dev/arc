@@ -1,5 +1,7 @@
 import type { KindOrder, KindRowState, ListedKind } from "../../agents/routing/kind-resolver.js";
 import type { AccountKind } from "../../canon/account-kind.js";
+import { type BillingPhrase, billingPhraseOfRow } from "../../canon/billing-phrase.js";
+import type { DecidingLevel } from "../../canon/model-routability.js";
 import type { PurposeProvider, PurposeUnusableReason } from "./model-purposes.js";
 
 /**
@@ -24,6 +26,10 @@ export type PurposeListRow = {
   /** A display name for a provider the catalogue has no file for. */
   label?: string;
   accountKind?: AccountKind;
+  /** How the row bills, in one of the five phrases (canon `billing-phrase.ts`). A row of no account kind is a free provider. */
+  billing: BillingPhrase;
+  /** The level that decided the row, in the canon's order: off, allowed, the account, blocked, or nothing above. */
+  decidedBy: DecidingLevel;
   /** The provider can serve it now and its model is not ignored. A row that cannot is still in its list, marked. */
   usable: boolean;
   /** Why not, when its provider cannot serve. */
@@ -67,6 +73,8 @@ function rowOf(
     name: entry.label ?? modelName ?? id ?? row.key,
     ...(entry.label ? { label: entry.label } : {}),
     ...(entry.accountKind ? { accountKind: entry.accountKind } : {}),
+    billing: billingPhraseOfRow({ accountKind: entry.accountKind, keyless: entry.accountKind === undefined }),
+    decidedBy: state.decidedBy,
     usable: state.kept?.drop !== "provider_unavailable" && state.kept?.drop !== "model_ignored",
     ...(blocked && entry.reason ? { reason: entry.reason } : {}),
     ...(state.kept?.drop === "model_ignored" ? { ignored: true as const } : {}),

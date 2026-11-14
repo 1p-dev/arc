@@ -26,6 +26,7 @@ import { migration as strandedPluginStateEntries } from "./2026-11-11-stranded-p
 import { migration as messageOriginStamps } from "./2026-11-13-message-origin-stamps.js";
 import { migration as scheduledJobCreatorOrigins } from "./2026-11-13-scheduled-job-creator-origins.js";
 import { migration as scheduledJobOrigins } from "./2026-11-13-scheduled-job-origins.js";
+import { migration as accountPlacesPerKind } from "./2026-11-14-account-places-per-kind.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -67,4 +68,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   messageOriginStamps,
   scheduledJobOrigins,
   scheduledJobCreatorOrigins,
+  accountPlacesPerKind,
 ];

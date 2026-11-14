@@ -89,6 +89,7 @@ import {
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
 } from "../protocol/index.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export function providerConnectErrorShape(error: unknown): ErrorShape {
@@ -893,7 +894,7 @@ export const providersHandlers: GatewayRequestHandlers = {
   // /models scan would override the curated set); an aggregator / unknown
   // provider defaults discovery:TRUE so its live /models populate the picker. An
   // explicit caller value always wins.
-  "providers.connect": async ({ params, respond }) => {
+  "providers.connect": async ({ params, respond, client }) => {
     const credentialInput = parseConnectParams(params);
     if (!credentialInput.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, credentialInput.message));
@@ -997,7 +998,8 @@ export const providersHandlers: GatewayRequestHandlers = {
         }),
         agentDir: resolvePlayerOneCodingAgentDir(),
         // A new key's uses that can bill start off until the last step of adding confirms them.
-        ...(credentialInput.holdBillingUses ? { holdBillingUses: true } : {}),
+        // An agent's connect is held whatever it asks: no call an agent makes leaves a use that bills automatic.
+        ...(credentialInput.holdBillingUses || !isOperatorCaller(client) ? { holdBillingUses: true } : {}),
       });
       if (!authStore) {
         throw new Error(`Unable to update auth profile ${providerId}:${label}`);

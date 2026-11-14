@@ -84,7 +84,8 @@ export function imageGenerationKindOrder(
   const sources = params.sources ?? productionKindSources("image-generation");
   const stored = sources.stored();
   const ignored = sources.ignored();
-  const placedUp = new Set(stored.routable);
+  // Only a row the operator ALLOWED is exempt from the key rule: ordering a row is not a switch.
+  const placedUp = new Set(stored.allowed ?? []);
   const built = leadingRows(cfg);
   const registeredById = new Map(built.map(({ provider }) => [provider.id, provider] as const));
   const rows: KindRow[] = built.map(({ provider, model, leading }) => ({

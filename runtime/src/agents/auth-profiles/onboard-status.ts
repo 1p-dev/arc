@@ -25,6 +25,7 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
+import { type BillingPhrase, billingPhraseOfRow } from "../../canon/billing-phrase.js";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import {
   resolvePlayerOneCanonicalAuthDir,
@@ -39,7 +40,12 @@ import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
-import { chatRoutabilityOfProfile } from "./routability.js";
+import {
+  accountKindOfStoredProfile,
+  chatRoutabilityOfProfile,
+  isKeylessStoredProfile,
+  isPlaceStepOpen,
+} from "./routability.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 import type {
@@ -47,12 +53,17 @@ import type {
   AuthProfileStore as CoreAuthProfileStore,
 } from "./types.js";
 
-/** The row's place, verdict and reason for chat. The store here is the loose projection of the real one. */
+/**
+ * The row's place, verdict and reason for chat, how the account bills, and whether the last step of adding it is
+ * still open (its uses that can bill are held off). A place for every other kind is `providers.usedFor`'s answer.
+ * The store here is the loose projection of the real one.
+ */
 function routabilityFields(
   store: AuthProfileStore,
   profileId: string,
-): Pick<ProviderInfo, "place" | "routable" | "notRoutableReason"> {
-  const answer = chatRoutabilityOfProfile({ store: store as unknown as CoreAuthProfileStore, profileId });
+): Pick<ProviderInfo, "place" | "routable" | "notRoutableReason" | "billing" | "placeStepOpen"> {
+  const core = store as unknown as CoreAuthProfileStore;
+  const answer = chatRoutabilityOfProfile({ store: core, profileId });
   if (!answer) {
     return {};
   }
@@ -60,6 +71,11 @@ function routabilityFields(
     ...(answer.place ? { place: answer.place } : {}),
     routable: answer.routable,
     ...(answer.reason ? { notRoutableReason: answer.reason } : {}),
+    billing: billingPhraseOfRow({
+      accountKind: accountKindOfStoredProfile(core, profileId),
+      keyless: isKeylessStoredProfile(core, profileId),
+    }),
+    ...(isPlaceStepOpen(core, profileId) ? { placeStepOpen: true as const } : {}),
   };
 }
 
@@ -150,6 +166,8 @@ export type AuthProfileStore = {
   operatorDisabled?: Record<string, { setAt: number; until?: number; note?: string }>;
   /** Where the operator placed each account they placed (routable model lists plan). */
   accountPlace?: Record<string, "routable" | "not_routable">;
+  /** An account's places for every kind but chat, and whether the last step of adding it is open. */
+  accountKindPlaces?: Record<string, { places?: Record<string, "routable" | "not_routable">; stepOpenAt?: number }>;
 };
 
 /**
@@ -298,6 +316,10 @@ export type ProviderInfo = {
   place?: "routable" | "not_routable";
   routable?: boolean;
   notRoutableReason?: "placed_not_routable";
+  /** How this account bills, in one of the five phrases (canon `billing-phrase.ts`). */
+  billing?: BillingPhrase;
+  /** The last step of adding this account is still open: its uses that can bill are held off until it confirms them. */
+  placeStepOpen?: true;
   /** The operator switched this row's PROVIDER off (providers store
    *  `enabled: false`; #488). Provider-level intent, broader than the
    *  per-account `disabled` above: enforced at route compile and run-primary

@@ -142,7 +142,8 @@ export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConf
   const sources = params.sources ?? productionKindSources(kind);
   const stored = sources.stored();
   const ignored = sources.ignored();
-  const placedUp = new Set(stored.routable);
+  // Only a row the operator ALLOWED is exempt from the key rule: ordering a row is not a switch.
+  const placedUp = new Set(stored.allowed ?? []);
   // Without the config, so no plugin is loaded to answer: the adapters are the bundled ones and the active registry's.
   const registry = params.registry ?? buildMediaUnderstandingRegistry();
   const managed = new Set((params.managedProviders?.() ?? []).map((id) => normalizeMediaProviderId(id)));

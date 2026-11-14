@@ -15,9 +15,11 @@
  */
 
 import type { NotRoutableReason } from "../canon/account-routability.js";
-import { type ModelNotRoutableReason, resolveRowRoutability } from "../canon/model-routability.js";
+import { type BillingPhrase, billingPhraseOfRow } from "../canon/billing-phrase.js";
+import { type DecidingLevel, type ModelNotRoutableReason, resolveRowRoutability } from "../canon/model-routability.js";
 import { providerRoutability } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
+import { accountKindServed } from "./model-billing.js";
 import { modelKey } from "./model-key.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 import { readAllowedModelKeys, readNotRoutableModelKeys } from "./routing/store.js";
@@ -78,5 +80,50 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
     return verdict.level === "account"
       ? { level: "account", reason: verdict.reason }
       : { level: "model", reason: verdict.reason };
+  };
+}
+
+/** What a chat row reports about itself besides why it is kept out: how it bills and the level that decided it. */
+export type ChatRowDecision = { decidedBy: DecidingLevel; billing: BillingPhrase };
+
+/**
+ * The deciding level and the billing phrase of a chat model row, for `models.list` and, through it, the pages and the
+ * tools (routing experience: "every row carries its phrase and the level that decided it"). One read of the stores
+ * serves every row. `off` is the availability annotation's (an ignored model, a provider or account switched off), so
+ * the caller says so when it has that verdict; this answers the levels the canon's rule decides.
+ */
+export function collectChatRowDecisions(params?: {
+  agentDir?: string;
+  now?: number;
+}): (provider: string, modelId: string, opts?: { off?: boolean }) => ChatRowDecision {
+  const lookup = collectNotRoutableAnnotations(params);
+  let allowed: ReadonlySet<string> = new Set();
+  try {
+    allowed = readAllowedModelKeys("chat");
+  } catch {
+    // Degraded: no model is reported as allowed.
+  }
+  const billing = new Map<string, BillingPhrase>();
+  const phraseOf = (provider: string): BillingPhrase => {
+    const key = normalizeProviderIdForAuth(provider);
+    let phrase = billing.get(key);
+    if (!phrase) {
+      phrase = billingPhraseOfRow({ accountKind: accountKindServed(provider), keyless: false });
+      billing.set(key, phrase);
+    }
+    return phrase;
+  };
+  return (provider, modelId, opts) => {
+    const verdict = lookup(provider, modelId);
+    const decidedBy: DecidingLevel = opts?.off
+      ? "off"
+      : verdict
+        ? verdict.level === "account"
+          ? "account"
+          : "blocked"
+        : allowed.has(modelKey(provider, modelId))
+          ? "allowed"
+          : "nothing";
+    return { decidedBy, billing: phraseOf(provider) };
   };
 }

@@ -1,6 +1,6 @@
 import { normalizeProviderId } from "../agents/model-selection.js";
 import type { ListedKind } from "../agents/routing/kind-resolver.js";
-import { readKindLists, readKindSeed, writeKindLists, writeKindSeed } from "../agents/routing/store.js";
+import { readKindLists, readKindSeed, setModelSwitch, writeKindLists, writeKindSeed } from "../agents/routing/store.js";
 import { curatedDispatchModelId, curatedKindDispatchId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
@@ -295,6 +295,13 @@ export async function seedKindListsFromConfig(cfg: PlayerOneConfig): Promise<Ret
         routable: [...keys, ...placed.routable.filter((other) => !keys.includes(other))],
         notRoutable: placed.notRoutable.filter((other) => !keys.includes(other)),
       });
+      // A pick the operator named is theirs for that model: for the two kinds a plan account also serves it is an
+      // allowed model, so it stays automatic although its key is kept out (a row is exempt by its switch, not its order).
+      if (source.kind === "image-generation" || source.kind === "image-description") {
+        for (const key of keys) {
+          setModelSwitch(source.kind, key, "always");
+        }
+      }
       writeKindSeed(marker, pick.value);
       carried.push({ purpose: source.feature ?? (source.kind as ReaddFeature), setting: source.setting });
       log.info(`evt=kind_pick_carried kind=${source.kind}`);

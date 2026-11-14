@@ -107,33 +107,26 @@ describe("providers.confirmPlaces", () => {
     );
   });
 
-  it("refuses an agent that would switch a use that can bill on, and writes nothing", async () => {
-    const [ok, , error] = await call(
-      "providers.confirmPlaces",
-      { profileId: "openai:key", places: [{ kind: "spoken-replies", place: "routable" }] },
-      agentTool,
-    );
+  // The step is the operator's yes: an account an agent connected stays held, with the step offered again.
+  it.each([
+    [
+      "a use that can bill switched on",
+      "openai:key",
+      [{ kind: "spoken-replies" as const, place: "routable" as const }],
+    ],
+    ["every use left off", "openai:key", [{ kind: "spoken-replies" as const, place: "not_routable" as const }]],
+    ["no use named, which only closes the step", "openai:key", []],
+    ["a sign-in's uses", "openai-codex:me", [{ kind: "chat" as const, place: "routable" as const }]],
+  ])("refuses an agent on %s, and writes nothing", async (_what, profileId, places) => {
+    const [ok, , error] = await call("providers.confirmPlaces", { profileId, places }, agentTool);
     expect(ok).toBe(false);
     expect(error?.message).toMatch(/operator/);
     expect(place.confirmAccountPlaces).not.toHaveBeenCalled();
   });
 
-  it("lets an agent close the step with every use that bills off", async () => {
-    const [ok] = await call(
-      "providers.confirmPlaces",
-      { profileId: "openai:key", places: [{ kind: "spoken-replies", place: "not_routable" }] },
-      agentTool,
-    );
-    expect(ok).toBe(true);
-    expect(place.confirmAccountPlaces).toHaveBeenCalledOnce();
-  });
-
-  it("lets an agent confirm a sign-in's uses, which cannot bill", async () => {
-    const [ok] = await call(
-      "providers.confirmPlaces",
-      { profileId: "openai-codex:me", places: [{ kind: "chat", place: "routable" }] },
-      agentTool,
-    );
-    expect(ok).toBe(true);
+  it("refuses a request with no connection", async () => {
+    const [ok] = await call("providers.confirmPlaces", { profileId: "openai:key", places: [] }, null);
+    expect(ok).toBe(false);
+    expect(place.confirmAccountPlaces).not.toHaveBeenCalled();
   });
 });

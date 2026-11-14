@@ -1310,6 +1310,84 @@ export async function resetKindLists(kind: string): Promise<void> {
   bump(s);
 }
 
+// ── What the 4.0.28 build kept, for the 4.0.29 upgrade ──────────────────────
+
+/**
+ * What the build before the routing experience kept in the routing store: each
+ * kind's two lists (`routing_kind_rows`) and the chat models the operator kept
+ * out (`routing_not_routable_models`). Nothing writes those tables now; the
+ * upgrade (`migrations/2026-11-14-account-places-per-kind.ts`) reads them once,
+ * and the previous image still reads them after a rollback.
+ */
+export function readLegacyKindData(): {
+  kinds: Record<string, { routable: string[]; notRoutable: string[] }>;
+  chatBlocked: string[];
+} {
+  const s = open();
+  if (!s) {
+    return { kinds: {}, chatBlocked: [] };
+  }
+  const rows = s.db
+    .prepare(`SELECT kind, row_key, place FROM routing_kind_rows ORDER BY kind, position`)
+    .all() as Array<{ kind: string; row_key: string; place: string }>;
+  const kinds: Record<string, { routable: string[]; notRoutable: string[] }> = {};
+  for (const row of rows) {
+    const entry = (kinds[row.kind] ??= { routable: [], notRoutable: [] });
+    (row.place === "routable" ? entry.routable : entry.notRoutable).push(row.row_key);
+  }
+  const blocked = s.db
+    .prepare(`SELECT model_key FROM routing_not_routable_models ORDER BY created_at, rowid`)
+    .all() as Array<{
+    model_key: string;
+  }>;
+  return { kinds, chatBlocked: blocked.map((row) => row.model_key) };
+}
+
+/**
+ * Write what the upgrade derived into the new tables, in one transaction that
+ * takes the write lock first. Safe to run twice and never over the operator's
+ * later changes: a switch is written only where the model has none, and a kind's
+ * order only where it has none.
+ */
+export async function writeUpgradedKindData(data: {
+  order: Record<string, readonly string[]>;
+  switches: ReadonlyArray<{ kind: RoutingKind; rowKey: string; modelSwitch: ModelSwitch }>;
+}): Promise<void> {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  await runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    run: () => {
+      s.db.exec("BEGIN IMMEDIATE");
+      try {
+        const hasOrder = s.db.prepare(`SELECT 1 FROM routing_kind_order WHERE kind = ? LIMIT 1`);
+        const insertOrder = s.db.prepare(`INSERT INTO routing_kind_order (kind, row_key, position) VALUES (?, ?, ?)`);
+        for (const [kind, keys] of Object.entries(data.order)) {
+          if (!hasOrder.get(kind)) {
+            [...new Set(keys)].forEach((key, position) => insertOrder.run(kind, key, position));
+          }
+        }
+        const insertSwitch = s.db.prepare(
+          `INSERT INTO routing_model_switches (kind, row_key, model_switch, created_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(kind, row_key) DO NOTHING`,
+        );
+        const now = Date.now();
+        for (const entry of data.switches) {
+          insertSwitch.run(entry.kind, entry.rowKey, entry.modelSwitch, now);
+        }
+        s.db.exec("COMMIT");
+      } catch (err) {
+        s.db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  });
+  bump(s);
+}
+
 /** What the seed read into a kind's lists, and when: the value of the old setting it carried, so it is carried once. */
 export function readKindSeed(kind: string): string | undefined {
   const s = open();

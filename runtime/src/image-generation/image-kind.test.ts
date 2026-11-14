@@ -89,7 +89,7 @@ describe("image generation's lists", () => {
     const placed = order({
       connected,
       providerOrder: ["google", "openai"],
-      stored: { routable: [leading("openai")], notRoutable: [] },
+      stored: { routable: [leading("openai")], notRoutable: [], allowed: [leading("openai")] },
     });
     expect(placed.candidates[0]?.key).toBe(leading("openai"));
     expect(placed.placedFirst?.key).toBe(leading("openai"));
@@ -129,9 +129,16 @@ describe("image generation's lists", () => {
     const placed = order({
       connected,
       authStore: keyAccount("openai", "not_routable"),
-      stored: { routable: [leading("openai")], notRoutable: [] },
+      stored: { routable: [leading("openai")], notRoutable: [], allowed: [leading("openai")] },
     });
     expect(placed.candidates.map((row) => row.key)).toEqual([leading("openai"), leading("openai-codex")]);
+    // Ordering the row is not allowing it: the key stays out.
+    const ordered = order({
+      connected,
+      authStore: keyAccount("openai", "not_routable"),
+      stored: { routable: [leading("openai")], notRoutable: [] },
+    });
+    expect(ordered.candidates.map((row) => row.provider)).toEqual(["openai-codex"]);
   });
 
   it("on an install with a ChatGPT sign-in beside a Google key and a switched-off OpenRouter key: the old xAI pick first, the sign-in's row routable, the keys in Not routable", () => {
@@ -139,7 +146,7 @@ describe("image generation's lists", () => {
     // No account of either key holds a place: the upgrade skipped the switched-off OpenRouter key, so the place chat decided cannot be the answer.
     const answer = order({
       connected: { xai: true, "openai-codex": true, openai: true, google: true, openrouter: "switched-off" },
-      stored: { routable: [pick], notRoutable: [] },
+      stored: { routable: [pick], notRoutable: [], allowed: [pick] },
     });
     expect(keys(answer.routable)).toEqual([pick, leading("openai-codex")]);
     expect(answer.candidates.map((row) => row.key)).toEqual([pick, leading("openai-codex")]);
@@ -159,7 +166,10 @@ describe("image generation's lists", () => {
 
   it("counts a placed row as the operator's for that model alone", () => {
     const connected = { "openai-codex": true, google: true };
-    const placed = order({ connected, stored: { routable: [leading("google")], notRoutable: [] } });
+    const placed = order({
+      connected,
+      stored: { routable: [leading("google")], notRoutable: [], allowed: [leading("google")] },
+    });
     expect(keys(placed.routable)).toContain(leading("google"));
     const siblings = keys(placed.notRoutable).filter((key) => key.startsWith("google/"));
     expect(siblings.length).toBeGreaterThan(0);

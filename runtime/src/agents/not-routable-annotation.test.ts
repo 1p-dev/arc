@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
-import { collectNotRoutableAnnotations } from "./not-routable-annotation.js";
-import { closeRoutingStore, setModelNotRoutable, setRoutingDbPathForTests } from "./routing/store.js";
+import { collectChatRowDecisions, collectNotRoutableAnnotations } from "./not-routable-annotation.js";
+import { closeRoutingStore, setModelNotRoutable, setModelSwitch, setRoutingDbPathForTests } from "./routing/store.js";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -78,6 +78,49 @@ describe("the model level of the same mark", () => {
           level: "account",
           reason: "placed_not_routable",
         });
+      } finally {
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+      }
+    });
+  });
+});
+
+describe("a model allowed one by one, and every row's phrase and deciding level (models.list)", () => {
+  it("does not mark a model the operator allowed on a kept-out account, and says the allowed level decided it", async () => {
+    await withStateDirEnv("not-routable-annotation-allowed-", async () => {
+      saveAuthProfileStore(withSubscription);
+      setRoutingDbPathForTests(":memory:");
+      try {
+        setModelSwitch("chat", "openai/gpt-6-mini", "always");
+        expect(collectNotRoutableAnnotations()("openai", "gpt-6-mini")).toBeUndefined();
+        expect(collectNotRoutableAnnotations()("openai", "gpt-6")).toEqual({
+          level: "account",
+          reason: "placed_not_routable",
+        });
+        const decide = collectChatRowDecisions();
+        expect(decide("openai", "gpt-6-mini")).toEqual({ decidedBy: "allowed", billing: "pay_per_use" });
+      } finally {
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+      }
+    });
+  });
+
+  it("gives each row the phrase of its account and the level that decided it, in the canon's order", async () => {
+    await withStateDirEnv("not-routable-annotation-decisions-", async () => {
+      saveAuthProfileStore(withSubscription);
+      setRoutingDbPathForTests(":memory:");
+      try {
+        setModelNotRoutable("anthropic/claude-opus-5", true);
+        const decide = collectChatRowDecisions();
+        // A Claude sign-in serves the provider inside the plan; its blocked model says blocked.
+        expect(decide("anthropic", "claude-sonnet-5")).toEqual({ decidedBy: "nothing", billing: "in_your_plan" });
+        expect(decide("anthropic", "claude-opus-5")).toEqual({ decidedBy: "blocked", billing: "in_your_plan" });
+        // A key kept out by its account says the account, and bills per use.
+        expect(decide("openai", "gpt-6")).toEqual({ decidedBy: "account", billing: "pay_per_use" });
+        // Off is the availability family's, and wins over every other level.
+        expect(decide("openai", "gpt-6", { off: true })).toEqual({ decidedBy: "off", billing: "pay_per_use" });
       } finally {
         closeRoutingStore();
         setRoutingDbPathForTests(null);

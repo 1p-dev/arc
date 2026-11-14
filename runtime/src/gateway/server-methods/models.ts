@@ -3,7 +3,7 @@ import { collectModelAvailabilityAnnotations } from "../../agents/availability-a
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { buildAllowedModelSet, modelKey, resolveThinkingDefault } from "../../agents/model-selection.js";
-import { collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
+import { collectChatRowDecisions, collectNotRoutableAnnotations } from "../../agents/not-routable-annotation.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
 import {
@@ -74,6 +74,8 @@ export const modelsHandlers: GatewayRequestHandlers = {
       // stays selectable and serves when chosen on purpose, but Player One
       // never picks it by itself (routable model lists plan, phase 1).
       const notRoutableFor = collectNotRoutableAnnotations();
+      // How each row bills and the level that decided it (the routing experience): every row says both.
+      const decisionFor = collectChatRowDecisions();
       const connectedByProvider = new Map<string, boolean>();
       const agentDir = resolvePlayerOneCodingAgentDir();
       for (const entry of base) {
@@ -108,12 +110,17 @@ export const modelsHandlers: GatewayRequestHandlers = {
       const models = base.map((entry) => {
         const availability = availabilityFor(entry.provider, entry.id);
         const notRoutable = notRoutableFor(entry.provider, entry.id);
+        const decision = decisionFor(entry.provider, entry.id, {
+          off: availability?.state === "unavailable" && availability.source === "operator",
+        });
         return {
           ...withConfiguredEffort({ entry, cfg, catalog }),
           connected: connectedByProvider.get(entry.provider) ?? false,
           ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
           ...(availability ? { availability } : {}),
           ...(notRoutable ? { notRoutable } : {}),
+          billing: decision.billing,
+          decidedBy: decision.decidedBy,
           ...(testModelByProvider?.get(entry.provider) === entry.id ? { testModel: true } : {}),
         };
       });

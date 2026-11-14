@@ -116,4 +116,38 @@ describe("a kind's order and a model's switch, over the routing RPCs", () => {
       false,
     );
   });
+
+  it("lets an agent block, and never lift a block, through the older writes", async () => {
+    setModelSwitch("judgement", "p/blocked", "never");
+    // Writing the lists whole with the block still in place is not lifting it.
+    expect(
+      (
+        await call(
+          "routing.kind.set",
+          { kind: "judgement", routable: ["a/1"], notRoutable: ["p/blocked", "q/new"] },
+          agentTool,
+        )
+      )[0],
+    ).toBe(true);
+    expect(readModelSwitches("judgement").blocked.toSorted()).toEqual(["p/blocked", "q/new"]);
+    // Leaving a stored block out of the write, or resetting the kind, lifts it.
+    const lift = await call(
+      "routing.kind.set",
+      { kind: "judgement", routable: ["a/1"], notRoutable: ["q/new"] },
+      agentTool,
+    );
+    expect(lift[0]).toBe(false);
+    expect(lift[2]?.message).toMatch(/operator/);
+    expect((await call("routing.kind.reset", { kind: "judgement" }, agentTool))[0]).toBe(false);
+    expect(readModelSwitches("judgement").blocked.toSorted()).toEqual(["p/blocked", "q/new"]);
+    // The operator may.
+    expect((await call("routing.kind.set", { kind: "judgement", routable: [], notRoutable: ["q/new"] }))[0]).toBe(true);
+    expect((await call("routing.kind.reset", { kind: "judgement" }))[0]).toBe(true);
+    expect(readModelSwitches("judgement").blocked).toEqual([]);
+  });
+
+  it("lets an agent reset a kind that has no blocks", async () => {
+    setModelSwitch("judgement", "p/allowed", "always");
+    expect((await call("routing.kind.reset", { kind: "judgement" }, agentTool))[0]).toBe(true);
+  });
 });

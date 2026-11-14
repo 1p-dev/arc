@@ -137,6 +137,10 @@ export const ModelChoiceSchema = Type.Object(
     ),
     /** Provider auth is available, including enabled keyless runtime providers. */
     connected: Type.Optional(Type.Boolean()),
+    /** How the row bills, in one of the five phrases (canon `billing-phrase.ts`). */
+    billing: Type.Optional(BillingPhraseSchema),
+    /** The level that decided whether Player One may use the row by itself: off, allowed, the account, blocked, or nothing above. */
+    decidedBy: Type.Optional(DecidingLevelSchema),
   },
   { additionalProperties: false },
 );
@@ -593,8 +597,8 @@ export const ProvidersUsedForResultSchema = Type.Object(
 /**
  * Confirms the last step of adding an account: the places the person set for
  * the kinds it serves are stored, a held use not switched on stays off, and the
- * step closes. Switching a use that can bill on is the operator's yes (an agent
- * may confirm only places that are off), the same as `providers.setAccountPlace`.
+ * step closes. The operator's alone: an account an agent connected stays held,
+ * with the step offered again, until they confirm it.
  */
 export const ProvidersConfirmPlacesParamsSchema = Type.Object(
   {

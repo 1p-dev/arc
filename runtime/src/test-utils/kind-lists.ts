@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach } from "vitest";
 import { LISTED_KINDS, type ListedKind } from "../agents/routing/kind-resolver.js";
-import { writeKindLists } from "../agents/routing/store.js";
+import { resetKindLists, setModelSwitch, writeKindLists } from "../agents/routing/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { kindPicksFromConfig } from "../gateway/kind-lists-seed.js";
 
@@ -26,10 +26,18 @@ beforeEach(async () => {
   await placeKindRows({});
 });
 
-/** Put exactly these rows in a kind's routable list, in order, and nothing in the others. */
+/**
+ * Put exactly these rows in a kind's order, in order, and nothing in the others. A row placed is the operator's word
+ * for that model, as a placed row was before the order and the switches were stored apart: it is also allowed, so it
+ * stays automatic although its account is kept out. Every switch of every kind is cleared first.
+ */
 export async function placeKindRows(rows: Partial<Record<ListedKind, string[]>>): Promise<void> {
   for (const kind of LISTED_KINDS) {
+    await resetKindLists(kind);
     await writeKindLists(kind, { routable: rows[kind] ?? [], notRoutable: [] });
+    for (const key of rows[kind] ?? []) {
+      setModelSwitch(kind, key, "always");
+    }
   }
 }
 
