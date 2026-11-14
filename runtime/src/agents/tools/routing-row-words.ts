@@ -1,0 +1,64 @@
+/**
+ * The words the agents' tools use for a row's place, the level that decided it
+ * and how it bills (the routing experience, section 05, "The tools"). The facts
+ * are the runtime's: a row's `decidedBy` (canon `model-routability.ts`) and its
+ * billing phrase (canon `billing-phrase.ts`) come with it from `models.list`, a
+ * kind's lists and `providers.usedFor`. This module only says them, so every
+ * tool says them alike; it decides nothing.
+ */
+
+import { BILLING_PHRASE_LABELS, type BillingPhrase, isBillingPhrase } from "../../canon/billing-phrase.js";
+import type { DecidingLevel } from "../../canon/model-routability.js";
+
+/** What each level means for the row it decided, in the pages' words. */
+export const DECIDING_LEVEL_WORDS: Readonly<Record<DecidingLevel, string>> = {
+  off: "off: its provider or account is switched off, or the model is ignored",
+  allowed: "used automatically: the operator allowed this model",
+  account: "only when picked: its account is kept out of this kind",
+  blocked: "only when picked: the operator blocked this model",
+  nothing: "used automatically: it follows its account",
+};
+
+/** A row's billing phrase in a compact row's flags. */
+export const BILLING_FLAGS: Readonly<Record<BillingPhrase, string>> = {
+  in_your_plan: "bill:plan",
+  included: "bill:included",
+  free: "bill:free",
+  pay_per_use: "bill:per-use",
+  plan_can_cost_extra: "bill:plan+extra",
+};
+
+/** The legend for the flags above, for a compact list's reply. */
+export const ROW_DECISION_LEGEND =
+  "bill:plan / bill:included / bill:free / bill:per-use / bill:plan+extra = how the row bills (In your plan, Included, " +
+  "Free, Pay per use, Plan, can cost extra); per-use and plan+extra can add to a bill. not-routable:account = only " +
+  "when picked, because its account is kept out of this kind; not-routable:blocked = only when picked, because the " +
+  "operator blocked the model; allowed = used automatically because the operator allowed this model, although its " +
+  "account is kept out. A row with none of these follows its account and is used automatically.";
+
+/** The page's words for a billing phrase the runtime sent, or undefined when it sent none. */
+export function billingWords(phrase: unknown): string | undefined {
+  return isBillingPhrase(phrase) ? BILLING_PHRASE_LABELS[phrase] : undefined;
+}
+
+/**
+ * The levels that leave a row out of automatic use: off, its account kept out, or the model blocked. The other two,
+ * allowed and nothing above, are the canon's routable verdicts (`RowRoutability`). A passed-over row whose level is
+ * one of these was passed over for that level; any other was passed over for a reason of its own (not connected,
+ * not in the catalogue), which its own words say.
+ */
+export const KEEPS_OUT: ReadonlySet<DecidingLevel> = new Set<DecidingLevel>(["off", "account", "blocked"]);
+
+/** A compact row's flag for the level that decided it: none for a row that follows its account, or one that is off. */
+export function decidingLevelFlag(level: DecidingLevel | undefined): string | undefined {
+  switch (level) {
+    case "account":
+      return "not-routable:account";
+    case "blocked":
+      return "not-routable:blocked";
+    case "allowed":
+      return "allowed";
+    default:
+      return undefined;
+  }
+}

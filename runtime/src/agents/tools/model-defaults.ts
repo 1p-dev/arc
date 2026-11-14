@@ -13,6 +13,7 @@
  */
 
 import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import type { DecidingLevel } from "../../canon/model-routability.js";
 import {
   MODEL_DEFAULT_SETTINGS,
   MODEL_DEFAULT_SETTING_PHRASES,
@@ -20,6 +21,7 @@ import {
   type ModelDefaultSetting,
   type PermissionRequestChange,
 } from "../../canon/permission-requests.js";
+import { isRoutingKind, ROUTING_KIND_LABELS } from "../../canon/routing-kinds.js";
 import { kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {
   curatedDispatchModelId,
@@ -53,6 +55,11 @@ export type ResolvedModelDefault = {
   warning?: string;
   /** Said after: a choice made for the caller (the effort a pick runs at). */
   note?: string;
+  /**
+   * The cheap and fast picks: the level that keeps the row out of automatic use, as `models.list` answers it, when
+   * one does. A background pick is an automatic choice, so making such a row one is the operator's.
+   */
+  keptOutBy?: Extract<DecidingLevel, "account" | "blocked">;
 };
 
 export type ResolveResult = { ok: true; resolved: ResolvedModelDefault } | { ok: false; reason: string };
@@ -65,6 +72,8 @@ type ListedModel = {
   capabilities?: Record<string, string>;
   connected?: boolean;
   availability?: { state?: string };
+  /** The level that decided the row's place (canon/model-routability.ts), as the runtime answers it. */
+  decidedBy?: DecidingLevel;
 };
 
 /** The purposes `models.purposes` answers that are settings here, by their setting names. */
@@ -138,9 +147,11 @@ function listKey(
 }
 
 /**
- * A row in the not-routable list is never made the first by an agent: putting
- * it in the automatic order makes per-token use possible, which only the
- * operator does, on the page (canon/model-routability.ts).
+ * A row used only when picked is never made the first by an agent: ordering it
+ * does not make it automatic (only the operator's allow does), and allowing it
+ * can bill, which only the operator does, on the kind's page
+ * (canon/model-routability.ts). The refusal names the level that keeps it out,
+ * as the runtime decided it.
  */
 function notRoutableRefusal(
   setting: ModelDefaultSetting,
@@ -148,12 +159,21 @@ function notRoutableRefusal(
   key: string,
   job: string,
 ): ResolveResult | undefined {
-  return isListedKind(setting) && answer?.lists?.notRoutable.some((row) => row.key === key)
-    ? {
-        ok: false,
-        reason: `${key} is in the Not routable list, so it is never picked automatically for ${job}. Only the operator moves it up, on its page`,
-      }
-    : undefined;
+  const row = isListedKind(setting) ? answer?.lists?.notRoutable.find((candidate) => candidate.key === key) : undefined;
+  if (!row) {
+    return undefined;
+  }
+  const kind = isRoutingKind(setting) ? ROUTING_KIND_LABELS[setting] : job;
+  const why =
+    row.decidedBy === "blocked"
+      ? "the operator blocked it"
+      : row.decidedBy === "account"
+        ? `its account is kept out of ${kind}`
+        : "it is kept out of automatic use";
+  return {
+    ok: false,
+    reason: `${key} is used only when picked for ${kind}: ${why}. Making it ${job} would have it used automatically, which can bill, so it is the operator's alone, on the kind's page, where allowing it asks once. Tell them; a single call that names it still runs on it`,
+  };
 }
 
 /** A purpose setting: its provider on this installation, usable, and the row. */
@@ -273,6 +293,7 @@ async function resolveListedSetting(
   }
   const label = modelDefaultLabel(row.name ?? row.id);
   const accountKind = accountKindServed(row.provider);
+  const keptOutBy = row.decidedBy === "account" || row.decidedBy === "blocked" ? row.decidedBy : undefined;
   let effort: string | undefined;
   let note: string | undefined;
   if (setting === "cheap" || setting === "fast") {
@@ -307,6 +328,7 @@ async function resolveListedSetting(
       settingId: row.provider,
       ...(row.id !== ref.id ? { replaced: ref.id } : {}),
       ...(note ? { note } : {}),
+      ...(keptOutBy ? { keptOutBy } : {}),
     },
   };
 }

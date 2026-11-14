@@ -246,19 +246,29 @@ describe("writing a model default", () => {
     expect(patchesWritten()).toEqual([]);
   });
 
-  it("refuses to make a row in the Not routable list the first: only the operator moves it up", async () => {
+  it("refuses to make a row used only when picked the first, naming the level that keeps it out: only the operator moves it up", async () => {
     state.purposes.judgement = {
       providers: [{ provider: JUDGE.provider, rows: [{ id: JUDGE.id, name: JUDGE.row.name }], usable: true }],
-      lists: { routable: [], notRoutable: [{ key: JUDGE.ref, placed: true }] },
+      lists: { routable: [], notRoutable: [{ key: JUDGE.ref, placed: true, decidedBy: "blocked" }] },
     };
     const refused = await resolveModelDefault({ setting: "judgement", model: JUDGE.ref });
-    expect(refused.ok ? "" : refused.reason).toContain("Not routable");
+    expect(refused.ok ? "" : refused.reason).toContain("used only when picked for Decisions: the operator blocked it");
+    expect(refused.ok ? "" : refused.reason).toContain("the operator's alone");
     state.purposes["web-search"] = {
       providers: [{ provider: "fixture-search", label: "Fixture Search", rows: [], usable: true }],
-      lists: { routable: [], notRoutable: [{ key: "fixture-search", placed: true }] },
+      lists: { routable: [], notRoutable: [{ key: "fixture-search", placed: true, decidedBy: "account" }] },
     };
     const search = await resolveModelDefault({ setting: "web-search", model: "fixture-search" });
-    expect(search.ok ? "" : search.reason).toContain("Not routable");
+    expect(search.ok ? "" : search.reason).toContain("its account is kept out of Web search");
+  });
+
+  it("says when a background pick's row is used only when picked, as models.list answers it", async () => {
+    state.models = [{ provider: MINI.provider, id: MINI.id, name: MINI.row.name, connected: true, decidedBy: "account" }];
+    const kept = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
+    expect(kept.ok ? kept.resolved.keptOutBy : "refused").toBe("account");
+    state.models = [{ provider: MINI.provider, id: MINI.id, name: MINI.row.name, connected: true, decidedBy: "nothing" }];
+    const free = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
+    expect(free.ok ? free.resolved.keptOutBy : "refused").toBeUndefined();
   });
 
   it("warns before an embedding change that an index on another model is rebuilt, and that search is blind meanwhile", async () => {

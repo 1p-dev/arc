@@ -240,7 +240,7 @@ describe("models list by kind", () => {
           { key: IMAGE.ref, usable: false },
           { key: "openai-codex/gpt-image-2", usable: true },
         ],
-        notRoutable: [{ key: "openai/gpt-image-2" }],
+        notRoutable: [{ key: "openai/gpt-image-2", usable: true, billing: "pay_per_use", decidedBy: "account" }],
         customised: true,
       },
     };
@@ -249,7 +249,7 @@ describe("models list by kind", () => {
       kind: "image-generation",
       setting: "the Image Models, Generation lists (routing store)",
       routable: [`${IMAGE.ref} (cannot serve now)`, "openai-codex/gpt-image-2"],
-      notRoutable: ["openai/gpt-image-2"],
+      notRoutable: ["openai/gpt-image-2 · Pay per use · not-routable:account"],
     });
     const [group] = groups(result) as (Group & { default?: string; current?: unknown })[];
     expect(group).toMatchObject({
@@ -268,10 +268,10 @@ describe("models list by kind", () => {
     expect(String(search.note)).toContain("(fixture-search)");
   });
 
-  it("shows the two lists of a kind that has them: the order a call picks in, what cannot serve marked, and what is kept out", async () => {
+  it("shows the two lists of a kind that has them: the order a call picks in, what cannot serve marked, and what is kept out, each row with how it bills and the level that decided it", async () => {
     expect(await run({ kind: "web-search" })).toMatchObject({
-      routable: ["fixture-search", "brave (cannot serve now)"],
-      notRoutable: ["exa"],
+      routable: ["fixture-search · Free", "brave · Pay per use (cannot serve now)"],
+      notRoutable: ["exa · Pay per use · not-routable:blocked"],
       setting: "the Web Search lists (routing store)",
     });
   });

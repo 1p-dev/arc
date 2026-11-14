@@ -17,6 +17,7 @@
 
 import { ACCOUNT_LEGEND, accountField } from "../../canon/account-kind.js";
 import { MODEL_DEFAULT_SETTINGS } from "../../canon/permission-requests.js";
+import type { RoutingKind } from "../../canon/routing-kinds.js";
 import {
   kindOfPurpose,
   VOICE_GENDERS,
@@ -31,6 +32,7 @@ import {
   type ProjectedGrades,
 } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import type { PurposeListRow, PurposeLists } from "../../gateway/server-methods/model-purpose-lists.js";
 import type {
   ModelPurposesPayload,
   PurposeAnswer,
@@ -45,6 +47,7 @@ import {
   hasGradeBounds,
   matchesGradeBounds,
 } from "./model-grades-view.js";
+import { billingWords, decidingLevelFlag, ROW_DECISION_LEGEND } from "./routing-row-words.js";
 
 /**
  * The purposes `models.purposes` answers, as it names them
@@ -314,7 +317,30 @@ const KIND_LEGEND =
   "facts (voices with the genders the provider " +
   "states, streams, dims) · default = the catalogue's default on that provider · current = what this instance uses " +
   "there now · retires = the provider's announced shutdown date. A provider marked usable:false says why. " +
+  "`routable` is the kind's order, used automatically, and `notRoutable` what is used only when picked: each row as " +
+  "`key · how it bills · the level that decided it`, as the kind's page lists it. " +
+  ROW_DECISION_LEGEND +
+  " " +
   ACCOUNT_LEGEND;
+
+/**
+ * A kind's lists in the payload the pages read, by the canon's kind: most kinds are a purpose of the same name,
+ * spoken replies are the speech purpose's lists, and live calls have lists of their own. Undefined for a kind with
+ * no list yet.
+ */
+export function kindListsOf(payload: ModelPurposesPayload | undefined, kind: RoutingKind): PurposeLists | undefined {
+  if (kind === "live-voice") {
+    return payload?.liveVoice?.lists;
+  }
+  const purpose = kind === "spoken-replies" ? "speech" : kind;
+  return (payload?.purposes as Partial<Record<string, PurposeAnswer>> | undefined)?.[purpose]?.lists;
+}
+
+/** One row of a kind's list as the tool says it: its key, how it bills and the level that decided it. */
+function listRowText(row: PurposeListRow): string {
+  const parts = [row.key, billingWords(row.billing), decidingLevelFlag(row.decidedBy)].filter(Boolean);
+  return `${parts.join(" · ")}${row.usable ? "" : " (cannot serve now)"}`;
+}
 
 /** `models list` for any kind but chat. */
 export async function executeListKind(params: KindListParams) {
@@ -436,8 +462,8 @@ export async function executeListKind(params: KindListParams) {
     // A kind with two lists: the order a call picks in, and what is kept out of it.
     ...(answer.lists
       ? {
-          routable: answer.lists.routable.map((row) => (row.usable ? row.key : `${row.key} (cannot serve now)`)),
-          notRoutable: answer.lists.notRoutable.map((row) => row.key),
+          routable: answer.lists.routable.map(listRowText),
+          notRoutable: answer.lists.notRoutable.map(listRowText),
         }
       : {}),
     ...(params.format === "compact" && providers.length > 0 ? { legend: KIND_LEGEND } : {}),
