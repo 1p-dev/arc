@@ -103,11 +103,43 @@ export interface MovePlan {
 }
 
 /**
+ * Where an account that joins the routable list without a drop place lands: after
+ * the routable accounts of its own provider (a key goes behind the sign-in of the
+ * same provider, never ahead of it), and when the provider has none there, after
+ * the provider of the list's last row. The order it already has is not rewritten.
+ */
+function planJoinLast(
+  flat: readonly AccountListRow[],
+  routable: readonly AccountListRow[],
+  moved: AccountListRow,
+): OrderWrite | null {
+  const own = routable.filter((row) => row.provider === moved.provider);
+  if (own.length > 0) {
+    const ids = flat.filter((row) => row.provider === moved.provider).map((row) => row.id);
+    const rest = ids.filter((id) => id !== moved.id);
+    const after = Math.max(...own.map((row) => rest.indexOf(row.id)));
+    const order = [...rest.slice(0, after + 1), moved.id, ...rest.slice(after + 1)];
+    return order.every((id, index) => id === ids[index]) ? null : { kind: "accounts", provider: moved.provider, order };
+  }
+  const last = routable[routable.length - 1];
+  if (!last) return null;
+  const providers = [...new Set(flat.map((row) => row.provider))];
+  const rest = providers.filter((id) => id !== moved.provider);
+  const order = [...rest.slice(0, rest.indexOf(last.provider) + 1), moved.provider, ...rest.slice(rest.indexOf(last.provider) + 1)];
+  return order.every((id, index) => id === providers[index]) ? null : { kind: "providers", order };
+}
+
+/**
  * What a move of one row writes. `routable` and `notRoutable` are the lists as
  * they stood before the move, and `to` is where the row landed. A row that
- * crosses to the lower list changes its place only: the lower list's order
- * decides nothing. One that crosses to the routable list changes its place and,
- * when it landed before the end, takes its drop place in the order.
+ * crosses to the lower list changes its place only. One that crosses to the
+ * routable list changes its place and its order: where it was dropped, or, at
+ * the end of the list, behind what is routable of its own provider and then
+ * behind the list's last provider, so a key made routable never becomes the
+ * first automatic try by the order it happened to have. In the lower list, whose
+ * order decides nothing, a row moves among its own provider's accounts only: a
+ * drag onto another provider's account would move that whole provider, routable
+ * accounts and all.
  */
 export function planMove(
   flat: readonly AccountListRow[],
@@ -119,14 +151,18 @@ export function planMove(
   const moved = source[from.index];
   if (!moved) return {};
   if (from.list === to.list) {
+    if (from.list === "notRoutable" && source[to.index]?.provider !== moved.provider) return {};
     const order = planReorder(flat, source, from.index, to.index);
     return order ? { order } : {};
   }
   const plan: MovePlan = {
     place: { profileId: moved.id, place: to.list === "routable" ? "routable" : "not_routable" },
   };
-  if (to.list === "routable" && to.index < lists.routable.length) {
-    const order = planReorder(flat, [...lists.routable, moved], lists.routable.length, to.index);
+  if (to.list === "routable") {
+    const order =
+      to.index < lists.routable.length
+        ? planReorder(flat, [...lists.routable, moved], lists.routable.length, to.index)
+        : planJoinLast(flat, lists.routable, moved);
     if (order) plan.order = order;
   }
   return plan;

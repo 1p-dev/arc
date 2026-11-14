@@ -1492,12 +1492,10 @@ export function ProvidersSection({
 
     const header = (
               showProviderHeader ? (
-                /* The provider's own row, above its account cards: the group
-                   finally has an element of its own. Deliberately NOT a
-                   wrapper -- it is a sibling, so per-account drag hit-testing
-                   (the lists' own drag lives on the rows) is untouched, and it
-                   carries no itemProps of its own so it can never become a
-                   drop target.
+                /* The provider's own band, above the group's first account:
+                   the group finally has an element of its own. It sits inside
+                   the account's row, above the line that carries the grip, so
+                   a drag starts only from the grip below it.
 
                    Title left, switch right: the convention the account rows
                    below already use, so the eye finds controls in one column.
@@ -2060,9 +2058,6 @@ export function ProvidersSection({
                       </Popover>
                     </div>
                   </div>
-
-
-              </div>
     );
     const footer = (
       <>
