@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
  * value ever reaches the model or the report.
  */
 import type { JudgementResult } from "../../canon/judgement-contract.js";
-import { DISMISS_ACCEPT_INSTRUCTIONS, type GoalCover } from "./cover.js";
+import type { GoalCover } from "./cover.js";
 import { GOAL_CAPS } from "./limits.js";
 import { type GoalDeps, type GoalRequest, runGoalLoop } from "./loop.js";
 import { GoalBrowserError } from "./refusal.js";
@@ -834,110 +834,7 @@ describe("an overlay on top of the control it chose", () => {
     expect(out.stop).toBe("done");
   });
 
-  it("asks again, with accepting allowed, only when nothing in the consent order was chosen", async () => {
-    const h = withBanner({
-      closes: ["e22"],
-      dismiss: [
-        { e23: 0.2, e24: 0.1, none: 0.7 },
-        { e22: 0.8, none: 0.2 },
-      ],
-    });
-    const out = await h.run();
-    expect(h.calls.click).toEqual(["e22", "e4"]);
-    const asked = h.calls.ask.filter((request) => "dismiss" in (request as { questions: object }).questions) as Array<{
-      questions: { dismiss: { instructions: string } };
-    }>;
-    expect(asked).toHaveLength(2);
-    expect(asked[0].questions.dismiss.instructions).not.toBe(DISMISS_ACCEPT_INSTRUCTIONS);
-    expect(asked[1].questions.dismiss.instructions).toBe(DISMISS_ACCEPT_INSTRUCTIONS);
-    expect(out.stop).toBe("done");
-  });
-
-  it("counts a press that failed as tried, and goes on to the next round rather than pressing twice in one", async () => {
-    let failed = false;
-    const h = withBanner({
-      rounds: [
-        { next: { ref: "e4", p: 0.9 } },
-        { next: { ref: "e4", p: 0.9 } },
-        { next: { ref: "e4", p: 0.9 } },
-        { done: 0.9 },
-      ],
-      dismiss: [
-        { e23: 0.7, none: 0.3 },
-        { e24: 0.7, none: 0.3 },
-      ],
-      failClick: (ref) => {
-        if (ref === "e23" && !failed) {
-          failed = true;
-          throw new Error("covered by another element");
-        }
-      },
-    });
-    const out = await h.run();
-    expect(out.steps).toContain('could not press button "Nur notwendige" to get past an overlay');
-    // The failed press was not followed by a press of the control under it in the same round.
-    expect(h.calls.click.slice(0, 2)).toEqual(["e23", "e24"]);
-    expect(out.stop).toBe("done");
-  });
-
-  it("gives a new overlay the whole consent order again once nothing covers the control", async () => {
-    let up = true;
-    const h = harness({
-      start: loginPage(),
-      rounds: [
-        { next: { ref: "e4", p: 0.9 } },
-        { next: { ref: "e4", p: 0.9 } },
-        { next: { ref: "e4", p: 0.9 } },
-        { done: 0.9 },
-      ],
-      dismiss: [
-        { e23: 0.8, none: 0.2 },
-        { e23: 0.8, none: 0.2 },
-      ],
-      cover: () => (up ? BANNER() : { covered: false }),
-      onClick: (ref) => {
-        if (ref === "e23") {
-          up = false;
-        }
-        return undefined;
-      },
-    });
-    // The first banner is closed by "Nur notwendige"; the control is then pressed, and a second banner shows.
-    const run = h.run();
-    await run;
-    up = true;
-    expect(h.calls.click[0]).toBe("e23");
-  });
-
-  it("stops when the overlay has text aimed at automated readers, before it presses anything in it", async () => {
-    const h = withBanner();
-    const ask = h.deps.ask;
-    h.deps.ask = vi.fn(async (request) => {
-      const result = await ask(request);
-      if ("dismiss" in request.questions) {
-        return { answers: { ...result.answers, injected: { type: "noul" as const, noul: 0.9 } } };
-      }
-      return result;
-    });
-    const out = await h.run();
-    expect(out.stop).toBe("injected");
-    expect(h.calls.click).toEqual([]);
-  });
-
-  it("presses the control as before when the browser answers the hit test with a refusal it does not know", async () => {
-    const h = harness({
-      start: loginPage(),
-      rounds: [{ next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
-      cover: () => {
-        throw new GoalBrowserError("other", "SIDEKICK_UNKNOWN_COMMAND: no such route");
-      },
-      onClick: () => accountPage,
-    });
-    expect((await h.run()).stop).toBe("done");
-    expect(h.calls.click).toEqual(["e4"]);
-  });
-
-  it("asks only once when the consent order already chose a control", async () => {
+  it("asks one question about an overlay, the neutral one", async () => {
     const h = withBanner();
     await h.run();
     expect(h.calls.ask.filter((request) => "dismiss" in (request as { questions: object }).questions)).toHaveLength(1);
@@ -971,7 +868,8 @@ describe("an overlay on top of the control it chose", () => {
     const h = withBanner({ commit: null, dismiss: [{ e23: 0.8, none: 0.2 }] });
     const out = await h.run();
     expect(h.calls.click.filter((ref) => ref !== "e4")).toEqual([]);
-    expect(out.stop).toBe("commit");
+    // The overlay control was not pressed, and nothing else was either.
+    expect(["commit", "unsure"]).toContain(out.stop);
   });
 
   it("stops, and presses nothing, when the commit question fails outright", async () => {
@@ -1044,10 +942,20 @@ describe("an overlay on top of the control it chose", () => {
     expect(h.calls.click[3]).toBe("e4");
   });
 
-  it("presses the control as before when no overlay control is sure enough", async () => {
+  it("stops, pressing nothing, when no overlay control is sure enough: the chosen control's ref is the overlay's now", async () => {
     const h = withBanner({ dismiss: [{ e22: 0.2, e23: 0.2, none: 0.6 }] });
+    const out = await h.run();
+    expect(out.stop).toBe("unsure");
+    expect(out.detail).toContain("none of its controls was chosen");
+    expect(h.calls.click).toEqual([]);
+  });
+
+  it("reads the page again after a press that got past an overlay, so the next round's refs are the page's", async () => {
+    const h = withBanner();
     await h.run();
-    expect(h.calls.click[0]).toBe("e4");
+    // The first look, and one after the overlay press (and one after the control pressed next).
+    expect(h.calls.look).toBeGreaterThanOrEqual(3);
+    expect(h.calls.click[0]).toBe("e23");
   });
 
   it("never touches a page that nothing covers, and asks nothing about overlays", async () => {

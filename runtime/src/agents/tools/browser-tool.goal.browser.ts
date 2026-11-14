@@ -81,7 +81,28 @@ type Place = Omit<SnapshotPlace, "targetId"> & {
   targetId?: string;
   /** Whether the browser behind the proxy masks secret fields in the snapshot it serves (the person's own, through the extension). */
   maskedByExtension?: () => boolean;
+  /** The node this call goes to, to remember that its extension does not serve a route. */
+  nodeId?: string;
+  /** Whether an error is the browser answering that it serves no such route (`SIDEKICK_UNKNOWN_COMMAND`). */
+  isUnknownCommand?: (error: unknown) => boolean;
 };
+
+/** Nodes whose extension answered that it serves no `/cover`, so the next call goes straight to pressing. */
+const nodesWithoutCover = new Set<string>();
+
+/** Forget which nodes cannot say what covers a control (tests, and a node that was updated). */
+export function forgetNodesWithoutCover(): void {
+  nodesWithoutCover.clear();
+}
+
+/** The error is the browser's "no such route", whether it arrived raw or already read as one of the loop's refusals. */
+function isUnserved(error: unknown, place: { isUnknownCommand?: (error: unknown) => boolean }): boolean {
+  if (place.isUnknownCommand?.(error)) {
+    return true;
+  }
+  const text = error instanceof Error ? error.message : String(error);
+  return /SIDEKICK_UNKNOWN_COMMAND/.test(text);
+}
 
 export type GoalBrowser = Pick<GoalDeps, "look" | "fill" | "click" | "probe" | "settle" | "cover"> & {
   targetId: () => string | undefined;
@@ -168,23 +189,40 @@ export function createGoalBrowser(place: Place, effects: BrowserEffects = goalBr
       return answer.isSecret;
     },
     settle: () => effects.pause(GOAL_SETTLE_MS),
-    // What covers a control: the managed browser and a headless node host can say. The person's own browser
-    // cannot yet (the extension has no hit test), so there the loop presses as before.
+    // What covers a control: the managed browser, a headless node host and the person's own browser through
+    // the extension all answer `POST /cover`. An extension release that does not serve it (1.0.3, 1.0.4, the
+    // store until a release) answers SIDEKICK_UNKNOWN_COMMAND: that is no overlay found, the control is pressed
+    // as before, and the relay is not attached for it. The answer is remembered per node.
     cover: async (ref): Promise<GoalCover | null> => {
       const { proxyRequest } = place;
-      if (proxyRequest && place.maskedByExtension?.() === true) {
+      if (proxyRequest && place.nodeId && nodesWithoutCover.has(place.nodeId)) {
         return null;
       }
-      const answer = await guarded(async () =>
-        proxyRequest
-          ? ((await proxyRequest({
-              method: "POST",
-              path: "/cover",
-              profile: place.profile,
-              body: { ref, targetId },
-            })) as Awaited<ReturnType<typeof browserCover>>)
-          : await effects.browserCover(place.baseUrl, { ref, targetId, profile: place.profile }),
-      );
+      let answer: Awaited<ReturnType<typeof browserCover>>;
+      try {
+        answer = await guarded(async () =>
+          proxyRequest
+            ? ((await proxyRequest({
+                method: "POST",
+                path: "/cover",
+                profile: place.profile,
+                body: { ref, targetId },
+                holdToProxy: true,
+              })) as Awaited<ReturnType<typeof browserCover>>)
+            : await effects.browserCover(place.baseUrl, { ref, targetId, profile: place.profile }),
+        );
+      } catch (error) {
+        if (proxyRequest && isUnserved(error, place)) {
+          if (place.nodeId) {
+            nodesWithoutCover.add(place.nodeId);
+          }
+          return null;
+        }
+        throw error;
+      }
+      if (answer.targetId && answer.covered) {
+        targetId = answer.targetId;
+      }
       return answer.covered ? { covered: true, dialog: answer.dialog, snapshot: answer.snapshot } : { covered: false };
     },
   };

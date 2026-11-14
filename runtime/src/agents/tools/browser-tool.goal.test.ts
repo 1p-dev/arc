@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GoalOutcome } from "../../browser/goal/loop.js";
 import { GoalBrowserError } from "../../browser/goal/refusal.js";
-import { createGoalBrowser, type GoalBrowser, toGoalError } from "./browser-tool.goal.browser.js";
+import { createGoalBrowser, forgetNodesWithoutCover, type GoalBrowser, toGoalError } from "./browser-tool.goal.browser.js";
 import { __testing, executeGoalAct, isGoalRequest, readGoalRequest } from "./browser-tool.goal.js";
 
 const GOAL = { goal: "log in", doneWhen: "the account page is open" };
@@ -94,7 +94,10 @@ const run = (request: Record<string, unknown> = GOAL) =>
 const textOf = (result: Awaited<ReturnType<typeof run>>) =>
   result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
 
-afterEach(() => __testing.setDepsForTest(null));
+afterEach(() => {
+  __testing.setDepsForTest(null);
+  forgetNodesWithoutCover();
+});
 
 describe("what the agent gets back", () => {
   it("is the stop and what to do about it, every step, and the page's current snapshot", async () => {
@@ -268,13 +271,9 @@ describe("the loop's hands", () => {
     expect(sent).toEqual([]);
   });
 
-  it("asks what covers a control: the managed browser and a node host answer, the person's own browser is not asked", async () => {
+  it("asks what covers a control in every browser: the managed one, a node host, and the person's own", async () => {
     const managed = browser(false);
-    expect(await managed.goalBrowser.cover?.("e4")).toEqual({
-      covered: true,
-      dialog: true,
-      snapshot: '- button "OK" [ref=e9]',
-    });
+    expect(await managed.goalBrowser.cover?.("e4")).toEqual({ covered: true, dialog: true, snapshot: '- button "OK" [ref=e9]' });
     expect(managed.asked).toEqual([{ ref: "e4", targetId: undefined, profile: "player-one" }]);
     const sent: unknown[] = [];
     const proxied = (masked: boolean) =>
@@ -283,7 +282,7 @@ describe("the loop's hands", () => {
           profile: "player-one",
           proxyRequest: async (request) => {
             sent.push(request);
-            return { ok: true, covered: false };
+            return { ok: true, targetId: "tab-1", covered: false };
           },
           maskedByExtension: () => masked,
         },
@@ -295,13 +294,55 @@ describe("the loop's hands", () => {
           pause: async () => {},
         },
       );
-    expect(await proxied(false).cover?.("e4")).toEqual({ covered: false });
-    expect(sent).toEqual([
-      { method: "POST", path: "/cover", profile: "player-one", body: { ref: "e4", targetId: undefined } },
-    ]);
-    sent.length = 0;
-    expect(await proxied(true).cover?.("e4")).toBeNull();
-    expect(sent).toEqual([]);
+    for (const masked of [false, true]) {
+      sent.length = 0;
+      expect(await proxied(masked).cover?.("e4")).toEqual({ covered: false });
+      // The relay is held off for it: an extension that serves no /cover is not attached to for this.
+      expect(sent).toEqual([
+        { method: "POST", path: "/cover", profile: "player-one", body: { ref: "e4", targetId: undefined }, holdToProxy: true },
+      ]);
+    }
+  });
+
+  describe("toward an extension that does not serve /cover yet", () => {
+    const unknown = Object.assign(new Error("SIDEKICK_UNKNOWN_COMMAND: no such command"), { code: "SIDEKICK_UNKNOWN_COMMAND" });
+    const make = (nodeId: string, sent: unknown[], error: unknown = unknown) =>
+      createGoalBrowser(
+        {
+          profile: "player-one",
+          nodeId,
+          isUnknownCommand: (e) => e === unknown,
+          proxyRequest: async (request) => {
+            sent.push(request);
+            throw error;
+          },
+          maskedByExtension: () => true,
+        },
+        {
+          takeSnapshot: (async () => snapshotOf("")) as never,
+          executeActAction: (async () => ({})) as never,
+          browserSecretFields: (async () => ({})) as never,
+          browserCover: (async () => ({})) as never,
+          pause: async () => {},
+        },
+      );
+
+    it("answers null, so the control is pressed as before, and remembers it for the node", async () => {
+      const sent: unknown[] = [];
+      expect(await make("node-1", sent).cover?.("e4")).toBeNull();
+      expect(sent).toHaveLength(1);
+      expect(await make("node-1", sent).cover?.("e4")).toBeNull();
+      expect(sent).toHaveLength(1);
+      await make("node-2", sent).cover?.("e4");
+      expect(sent).toHaveLength(2);
+    });
+
+    it("lets any other failure through, and remembers nothing", async () => {
+      const sent: unknown[] = [];
+      await expect(make("node-3", sent, new Error("the computer is asleep")).cover?.("e4")).rejects.toThrow("asleep");
+      await expect(make("node-3", sent, new Error("the computer is asleep")).cover?.("e4")).rejects.toThrow("asleep");
+      expect(sent).toHaveLength(2);
+    });
   });
 
   it("fails closed when a node host does not answer the question", async () => {

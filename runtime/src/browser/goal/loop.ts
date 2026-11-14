@@ -14,12 +14,10 @@ import type { JudgementQuestions, JudgementResult, JudgementState } from "../../
 import type { LocateCandidate } from "../locate/candidates.js";
 import {
   buildDismissRound,
-  DISMISS_QUESTIONS,
   type GoalCover,
   GOAL_MAX_DISMISSALS,
   readDismissal,
   readInjected,
-  withDismissInstructions,
 } from "./cover.js";
 import { commitStops, decideRound } from "./decide.js";
 import { GOAL_CAPS, GOAL_DIALOG_SCOPING, GOAL_THRESHOLDS } from "./limits.js";
@@ -453,80 +451,86 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
         }
       }
       if (cover && !cover.covered) {
-        // Nothing covers it now: the next overlay is a new one, and gets the whole consent order again.
+        // Nothing covers it now: the next overlay is a new one, and every control of it is offered again.
         pressedOverlay.clear();
       }
-      const overlay = cover?.covered ? buildDismissRound(page, cover, pressedOverlay) : null;
-      if (cover?.covered && overlay) {
-        // The consent order first; accepting only when nothing in that order was chosen.
+      if (cover?.covered) {
+        // The browser's ref map is now the overlay's snapshot, so a ref from before the hit test is not used
+        // again in this round: the round ends in a press of an overlay control, or in a fresh look and a new
+        // round, or in a stop.
+        const overlay = buildDismissRound(page, cover, pressedOverlay);
+        const reread = async (): Promise<Stop | null> => {
+          try {
+            await deps.settle();
+            page = await deps.look();
+          } catch (error) {
+            return recover(error, "looking");
+          }
+          return null;
+        };
+        const covered = labelFor(ref);
+        if (!overlay) {
+          return finish({ stop: "unsure", detail: `${covered} is covered by an overlay that offers nothing to press` });
+        }
         let dismissal: ReturnType<typeof readDismissal> = null;
         try {
-          for (const instructions of DISMISS_QUESTIONS) {
-            out.calls += 1;
-            const asked = await ask(withDismissInstructions(overlay, instructions));
-            if (!asked.chat && (readInjected(asked) ?? 0) >= GOAL_THRESHOLDS.injected) {
-              return finish({ stop: "injected", detail: "an overlay has text aimed at automated readers" });
-            }
-            dismissal = asked.chat ? null : readDismissal(asked);
-            if (dismissal?.ref) {
-              break;
-            }
+          out.calls += 1;
+          const asked = await ask(overlay.request);
+          if (!asked.chat && (readInjected(asked) ?? 0) >= GOAL_THRESHOLDS.injected) {
+            return finish({ stop: "injected", detail: "an overlay has text aimed at automated readers" });
           }
+          dismissal = asked.chat ? null : readDismissal(asked);
         } catch (error) {
           return finish({ stop: "decision-failed", detail: message(error) });
         }
         const chosen = overlay.options.find((option) => option.ref === dismissal?.ref);
-        if (chosen) {
-          const stopped = await gates(chosen);
-          if (stopped?.stop === "commit") {
-            // A way past the overlay that commits (a paid "reject") is not pressed and not offered again; the
-            // next question looks for another. No answer to the commit question lands here too: not pressed.
-            note(`${labelOf(chosen)} would commit (pay, subscribe, sign up or start a trial), so it was not pressed`);
-            dismissals += 1;
-            pressedOverlay.add(chosen.label);
-            continue;
-          }
-          if (stopped) {
-            return finish(stopped);
-          }
-          out.actions += 1;
-          let pressed = false;
-          try {
-            await deps.click(chosen.ref);
-            pressed = true;
-          } catch (error) {
-            if (kindOf(error) !== null) {
-              const recovered = await recover(error, `step ${out.steps.length + 1}`);
-              if (recovered) {
-                return finish(recovered);
-              }
-              continue;
-            }
-            note(`could not press ${labelOf(chosen)} to get past an overlay`);
-            // It counts as tried: the next round offers the next control, and the caps apply as for any round.
-            dismissals += 1;
-            pressedOverlay.add(chosen.label);
-            continue;
-          }
-          if (pressed) {
-            dismissals += 1;
-            pressedOverlay.add(chosen.label);
-            scopeToDialog = cover.dialog;
-            note(`${labelFor(ref)} was covered by an overlay; pressed ${labelOf(chosen)} to get past it`);
-            try {
-              await deps.settle();
-              page = await deps.look();
-            } catch (error) {
-              const recovered = await recover(error, "looking");
-              if (recovered) {
-                return finish(recovered);
-              }
-            }
-            continue;
-          }
-        } else {
-          note(`${labelFor(ref)} is covered by an overlay, and none of its controls was chosen`);
+        if (!chosen) {
+          // The browser's refs are the overlay's now, so the control chosen before is not pressed: the call stops here.
+          return finish({ stop: "unsure", detail: `${covered} is covered by an overlay, and none of its controls was chosen` });
         }
+        const stopped = await gates(chosen);
+        if (stopped?.stop === "commit") {
+          // A way past the overlay that commits (a paid "reject") is not pressed and not offered again; the
+          // next question looks for another. No answer to the commit question lands here too: not pressed.
+          note(`${labelOf(chosen)} would commit (pay, subscribe, sign up or start a trial), so it was not pressed`);
+          dismissals += 1;
+          pressedOverlay.add(chosen.label);
+          const failed = await reread();
+          if (failed) {
+            return finish(failed);
+          }
+          continue;
+        }
+        if (stopped) {
+          return finish(stopped);
+        }
+        out.actions += 1;
+        let pressed = false;
+        try {
+          await deps.click(chosen.ref);
+          pressed = true;
+        } catch (error) {
+          if (kindOf(error) !== null) {
+            const recovered = await recover(error, `step ${out.steps.length + 1}`);
+            if (recovered) {
+              return finish(recovered);
+            }
+            continue;
+          }
+          note(`could not press ${labelOf(chosen)} to get past an overlay`);
+        }
+        // Pressed or not, it counts as tried: the next round offers the next control, and the caps apply.
+        dismissals += 1;
+        pressedOverlay.add(chosen.label);
+        if (pressed) {
+          scopeToDialog = cover.dialog;
+          note(`${covered} was covered by an overlay; pressed ${labelOf(chosen)} to get past it`);
+        }
+        const failed = await reread();
+        if (failed) {
+          return finish(failed);
+        }
+        continue;
       }
     }
 

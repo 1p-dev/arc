@@ -120,7 +120,11 @@ export const __testing = {
 };
 
 type Place = Omit<SnapshotPlace, "targetId">;
-type GoalPlace = Place & { maskedByExtension?: () => boolean };
+type GoalPlace = Place & {
+  maskedByExtension?: () => boolean;
+  nodeId?: string;
+  isUnknownCommand?: (error: unknown) => boolean;
+};
 
 function refusal(text: string): AgentToolResult<unknown> {
   return {
@@ -182,7 +186,16 @@ export async function executeGoalAct(
     profile: params.profile,
     proxyRequest: params.proxyRequest,
   };
-  const browser = createGoalBrowser({ ...place, targetId, maskedByExtension: params.maskedByExtension }, deps.browser);
+  const browser = createGoalBrowser(
+    {
+      ...place,
+      targetId,
+      maskedByExtension: params.maskedByExtension,
+      nodeId: params.nodeId,
+      isUnknownCommand: params.isUnknownCommand,
+    },
+    deps.browser,
+  );
   const outcome = await deps.runGoalLoop(goal, {
     look: browser.look,
     fill: browser.fill,

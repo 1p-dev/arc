@@ -8,12 +8,10 @@ import { describe, expect, it } from "vitest";
 import type { JudgementResult } from "../../canon/judgement-contract.js";
 import {
   buildDismissRound,
-  DISMISS_ACCEPT_INSTRUCTIONS,
   DISMISS_INSTRUCTIONS,
   type GoalCover,
   readDismissal,
   readInjected,
-  withDismissInstructions,
 } from "./cover.js";
 
 const BANNER: Extract<GoalCover, { covered: true }> = {
@@ -50,40 +48,17 @@ describe("the question about an overlay", () => {
     expect(JSON.stringify(round.request.state)).toContain("Wir nutzen Cookies");
   });
 
-  it("puts the order in the question: necessary only, then reject, accept only if neither is listed", () => {
-    const text = DISMISS_INSTRUCTIONS;
-    expect(text.indexOf("only the necessary")).toBeGreaterThan(-1);
-    expect(text.indexOf("only the necessary")).toBeLessThan(text.indexOf("rejects or declines"));
-    expect(text.indexOf("rejects or declines")).toBeLessThan(text.indexOf("accepts everything only if neither"));
+  it("is the neutral question: closing, accepting or rejecting, with no consent order and no word list", () => {
+    expect(DISMISS_INSTRUCTIONS).toMatch(/by closing it, accepting it or rejecting it/);
+    expect(DISMISS_INSTRUCTIONS).not.toMatch(/necessary|prefer|order/i);
     expect((roundOf().request.questions.dismiss as { instructions: string }).instructions).toBe(DISMISS_INSTRUCTIONS);
-  });
-
-  it("keeps a control that pays, subscribes or signs in out of both questions", () => {
-    expect(DISMISS_INSTRUCTIONS).toMatch(/pays, subscribes or signs in, does not get past it/);
-    expect(DISMISS_ACCEPT_INSTRUCTIONS).toMatch(/pays, subscribes or signs in does not get past it/);
-  });
-
-  it("asks the same controls again under the second instructions", () => {
-    const again = withDismissInstructions(roundOf(), DISMISS_ACCEPT_INSTRUCTIONS);
-    const question = again.questions.dismiss as unknown as { instructions: string; criteria: object };
-    expect(question.instructions).toBe(DISMISS_ACCEPT_INSTRUCTIONS);
-    expect(Object.keys(question.criteria)).toEqual(["e22", "e23", "e24", "e25", "none"]);
   });
 
   it("asks whether the overlay speaks to its reader, in the same request", () => {
     const questions = roundOf().request.questions;
     expect(Object.keys(questions).toSorted()).toEqual(["dismiss", "injected"]);
-    expect(Object.keys(withDismissInstructions(roundOf(), DISMISS_ACCEPT_INSTRUCTIONS).questions).toSorted()).toEqual([
-      "dismiss",
-      "injected",
-    ]);
     expect(readInjected({ answers: { injected: { type: "noul", noul: 0.7 } } })).toBe(0.7);
     expect(readInjected({ answers: {} })).toBeNull();
-  });
-
-  it("lets the second question accept: it runs only when the consent order chose nothing", () => {
-    expect(DISMISS_ACCEPT_INSTRUCTIONS).toMatch(/by closing it, accepting it or rejecting it/);
-    expect(DISMISS_ACCEPT_INSTRUCTIONS).not.toMatch(/prefer/);
   });
 
   it("leaves out a control already pressed to get past it, so the next preference is offered", () => {

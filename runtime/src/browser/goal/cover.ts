@@ -30,23 +30,15 @@ const MAX_OVERLAY_OPTIONS = 60;
 const MAX_OVERLAY_TEXT_CHARS = 12_000;
 
 /**
- * Frank's order for a consent banner (2026-11-14): only the necessary cookies
- * first, then rejecting, and accepting everything only when neither is
- * offered. Any other overlay: the control that closes or dismisses it.
+ * The neutral question: whichever control closes, accepts or rejects the
+ * overlay. It scored 86% on seven sites the loop was not built on (79% on the
+ * thirteen it was proposed on). Frank's ruling of 2026-11-14 went back to it
+ * after a consent order (necessary only, then reject, then accept) fell to 62%
+ * on the same seven, because paid or settings-only rejects are common. The
+ * commit question stays the gate on whatever it picks.
  */
 export const DISMISS_INSTRUCTIONS =
-  "A pop-up, banner or dialog is open in front of the page. Which listed control gets past it? If it asks for consent to cookies or tracking, choose in this order: the control that allows only the necessary ones; otherwise the control that rejects or declines the rest; and a control that accepts everything only if neither of those is listed. A control that only opens settings or more choices, or that pays, subscribes or signs in, does not get past it: do not choose it. If it is not a consent request, choose the control that closes or dismisses it. Choose none if none of them gets past it.";
-
-/**
- * The second try, when nothing in the first order was chosen: accepting is
- * allowed now ("accept only if neither gets past it"). A control that pays,
- * subscribes or signs in never gets past an overlay.
- */
-export const DISMISS_ACCEPT_INSTRUCTIONS =
-  "A pop-up, banner or dialog is open in front of the page. Which listed control gets past it, by closing it, accepting it or rejecting it? A control that pays, subscribes or signs in does not get past it: do not choose it. Choose none if none of them gets past it.";
-
-/** The order the questions are asked in: each only when the one before chose nothing. */
-export const DISMISS_QUESTIONS = [DISMISS_INSTRUCTIONS, DISMISS_ACCEPT_INSTRUCTIONS] as const;
+  "A pop-up, banner or dialog is open in front of the page. Which listed control dismisses it, by closing it, accepting it or rejecting it? Choose none if none of them dismisses it.";
 
 export type DismissRound = {
   request: { state: Record<string, unknown>; questions: JudgementQuestions };
@@ -89,15 +81,6 @@ export function buildDismissRound(
       },
     },
     options,
-  };
-}
-
-/** The same question under other instructions: the second try, which allows accepting. */
-export function withDismissInstructions(round: DismissRound, instructions: string): DismissRound["request"] {
-  const question = round.request.questions.dismiss;
-  return {
-    ...round.request,
-    questions: { ...round.request.questions, dismiss: { ...question, instructions } as typeof question },
   };
 }
 

@@ -1922,6 +1922,9 @@ export function createBrowserTool(opts?: {
               proxyRequest,
               locate: opts?.locate ?? null,
               maskedByExtension: () => sidekickNode && relay === null,
+              nodeId: nodeTarget?.nodeId,
+              isUnknownCommand: (error) =>
+                normalizeLegacySidekickErrorCode(readNodeErrorCode(error)) === SIDEKICK_UNKNOWN_COMMAND,
             });
           }
           if (isLocateRequest(request)) {

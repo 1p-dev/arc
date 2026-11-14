@@ -156,6 +156,9 @@ describe("reading the answers", () => {
     for (const word of ["subscription", "free trial", "new account", "rejects cookies", "also subscribes"]) {
       expect(text).toContain(word);
     }
+    // A step toward an order is not the order (saucedemo's "Checkout" stopped a loop on the first wording).
+    expect(text).toContain("A step toward an order does not");
+    expect(text).toContain("Only the press that places the order or pays commits");
     // No word list of any language: the question describes what a press does.
     expect(text).not.toMatch(/abonnier|kaufen|購入|bestell/i);
   });
