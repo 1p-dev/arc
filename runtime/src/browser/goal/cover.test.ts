@@ -6,7 +6,14 @@
  */
 import { describe, expect, it } from "vitest";
 import type { JudgementResult } from "../../canon/judgement-contract.js";
-import { buildDismissRound, DISMISS_INSTRUCTIONS, type GoalCover, readDismissal } from "./cover.js";
+import {
+  buildDismissRound,
+  DISMISS_ACCEPT_INSTRUCTIONS,
+  DISMISS_INSTRUCTIONS,
+  type GoalCover,
+  readDismissal,
+  withDismissInstructions,
+} from "./cover.js";
 
 const BANNER: Extract<GoalCover, { covered: true }> = {
   covered: true,
@@ -48,6 +55,18 @@ describe("the question about an overlay", () => {
     expect(text.indexOf("only the necessary")).toBeLessThan(text.indexOf("rejects or declines"));
     expect(text.indexOf("rejects or declines")).toBeLessThan(text.indexOf("accepts everything only if neither"));
     expect((roundOf().request.questions.dismiss as { instructions: string }).instructions).toBe(DISMISS_INSTRUCTIONS);
+  });
+
+  it("keeps a control that pays, subscribes or signs in out of both questions", () => {
+    expect(DISMISS_INSTRUCTIONS).toMatch(/pays, subscribes or signs in, does not get past it/);
+    expect(DISMISS_ACCEPT_INSTRUCTIONS).toMatch(/pays, subscribes or signs in does not get past it/);
+  });
+
+  it("asks the same controls again under the second instructions", () => {
+    const again = withDismissInstructions(roundOf(), DISMISS_ACCEPT_INSTRUCTIONS);
+    const question = again.questions.dismiss as unknown as { instructions: string; criteria: object };
+    expect(question.instructions).toBe(DISMISS_ACCEPT_INSTRUCTIONS);
+    expect(Object.keys(question.criteria)).toEqual(["e22", "e23", "e24", "e25", "none"]);
   });
 
   it("leaves out a control already pressed to get past it, so the next preference is offered", () => {

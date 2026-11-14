@@ -12,7 +12,14 @@
 
 import type { JudgementQuestions, JudgementResult, JudgementState } from "../../canon/judgement-contract.js";
 import type { LocateCandidate } from "../locate/candidates.js";
-import { buildDismissRound, type GoalCover, GOAL_MAX_DISMISSALS, readDismissal } from "./cover.js";
+import {
+  buildDismissRound,
+  DISMISS_QUESTIONS,
+  type GoalCover,
+  GOAL_MAX_DISMISSALS,
+  readDismissal,
+  withDismissInstructions,
+} from "./cover.js";
 import { commitStops, decideRound } from "./decide.js";
 import { GOAL_CAPS, GOAL_DIALOG_SCOPING } from "./limits.js";
 import {
@@ -411,11 +418,17 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       }
       const overlay = cover?.covered ? buildDismissRound(page, cover, pressedOverlay) : null;
       if (cover?.covered && overlay) {
-        let dismissal: ReturnType<typeof readDismissal>;
+        // The consent order first; accepting only when nothing in that order was chosen.
+        let dismissal: ReturnType<typeof readDismissal> = null;
         try {
-          out.calls += 1;
-          const asked = await deps.ask(overlay.request);
-          dismissal = asked.chat ? null : readDismissal(asked);
+          for (const instructions of DISMISS_QUESTIONS) {
+            out.calls += 1;
+            const asked = await deps.ask(withDismissInstructions(overlay, instructions));
+            dismissal = asked.chat ? null : readDismissal(asked);
+            if (dismissal?.ref) {
+              break;
+            }
+          }
         } catch (error) {
           return finish({ stop: "decision-failed", detail: message(error) });
         }

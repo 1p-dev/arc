@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
  * value ever reaches the model or the report.
  */
 import type { JudgementResult } from "../../canon/judgement-contract.js";
-import type { GoalCover } from "./cover.js";
+import { DISMISS_ACCEPT_INSTRUCTIONS, type GoalCover } from "./cover.js";
 import { GOAL_CAPS } from "./limits.js";
 import { type GoalDeps, type GoalRequest, runGoalLoop } from "./loop.js";
 import { GoalBrowserError } from "./refusal.js";
@@ -765,6 +765,25 @@ describe("an overlay on top of the control it chose", () => {
       'button "Anmelden" was covered by an overlay; pressed button "Nur notwendige" to get past it',
     );
     expect(out.stop).toBe("done");
+  });
+
+  it("asks again, with accepting allowed, only when nothing in the consent order was chosen", async () => {
+    const h = withBanner({ closes: ["e22"], dismiss: [{ e23: 0.2, e24: 0.1, none: 0.7 }, { e22: 0.8, none: 0.2 }] });
+    const out = await h.run();
+    expect(h.calls.click).toEqual(["e22", "e4"]);
+    const asked = h.calls.ask.filter((request) => "dismiss" in (request as { questions: object }).questions) as Array<{
+      questions: { dismiss: { instructions: string } };
+    }>;
+    expect(asked).toHaveLength(2);
+    expect(asked[0].questions.dismiss.instructions).not.toBe(DISMISS_ACCEPT_INSTRUCTIONS);
+    expect(asked[1].questions.dismiss.instructions).toBe(DISMISS_ACCEPT_INSTRUCTIONS);
+    expect(out.stop).toBe("done");
+  });
+
+  it("asks only once when the consent order already chose a control", async () => {
+    const h = withBanner();
+    await h.run();
+    expect(h.calls.ask.filter((request) => "dismiss" in (request as { questions: object }).questions)).toHaveLength(1);
   });
 
   it("holds the overlay's control to the commit question too, and presses nothing when it commits", async () => {
