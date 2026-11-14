@@ -4,9 +4,11 @@ import { ConnectionNameField } from "@/components/provider-detail/ConnectionTitl
 
 /**
  * An account row's title on the Accounts page, renamed where it stands. The
- * name is a button with a pencil beside it that shows on hover or focus (and
- * always on a coarse pointer, where there is no hover); a press on either opens
- * the same field the account window's title uses (`ConnectionNameField`), so
+ * whole title line is the button (the name, the pencil and a little padding:
+ * 32px tall, 44px on a touch screen, without making the row taller). The pencil
+ * beside the name shows whenever the pointer is anywhere on the row or focus is
+ * inside it (and always on a coarse pointer, where there is no hover); a press
+ * on the line opens the same field the account window's title uses (`ConnectionNameField`), so
  * the row and the window save through one call and behave one way: Enter or
  * Save saves, Escape or Cancel leaves it, and an empty name goes back to the
  * email. A press here never opens the account: the row's own press is stopped.

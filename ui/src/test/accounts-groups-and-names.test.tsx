@@ -162,6 +162,30 @@ describe("what an account is called", () => {
   });
 });
 
+describe("the rename target", () => {
+  it("is the whole title line, with a pencil that shows when the row is hovered or has focus, and always on touch", async () => {
+    serve([oauth("anthropic:a", "anthropic", { customName: "Work" })]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(titleOf("anthropic:a")).toBe("Work"));
+    const line = rowOf("anthropic:a").querySelector<HTMLElement>("[data-rename-account]")!;
+    // 32px tall on desktop and 44px on touch, across the name's column, without making the row taller.
+    expect(line.className).toContain("min-h-8");
+    expect(line.className).toContain("[@media(pointer:coarse)]:min-h-11");
+    expect(line.className).toContain("w-[calc(100%+0.75rem)]");
+    expect(line.className).toContain("-my-1.5");
+    // The pencil answers the row's hover and the row's focus, not only the name's, and stays on touch.
+    const pencil = line.querySelector("svg")!;
+    const classes = pencil.getAttribute("class") ?? "";
+    expect(classes).toContain("group-hover:opacity-100");
+    expect(classes).toContain("group-focus-within:opacity-100");
+    expect(classes).toContain("[@media(pointer:coarse)]:opacity-100");
+    expect(rowOf("anthropic:a").className).toContain("group");
+    // A press anywhere on the line, not just on the icon, opens the editor.
+    fireEvent.click(line.querySelector("span")!);
+    expect(await screen.findByRole("textbox", { name: "Connection name" })).toBeInTheDocument();
+  });
+});
+
 describe("renaming an account on its row", () => {
   it("saves through the account window's call on Enter", async () => {
     serve([oauth("anthropic:a", "anthropic", { account: account("anthropic", { email: "ada@example.com" }) })]);
