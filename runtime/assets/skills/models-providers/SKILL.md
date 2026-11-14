@@ -119,8 +119,10 @@ single tool loads in the same turn.
   - `action: "ignore", model: "provider/model-id"`: makes automatic routing skip that model instance-wide. `action: "unignore"` clears either a manual ignore or an automatic availability quarantine. Both leave the model available for explicit manual selection. Catalogue rows expose this as `route:ignored` / `route:quarantined` in compact format and `automaticRouting` in full format.
   - `action: "effort_defaults"` reads the instance-wide effort defaults; `action: "set_effort_default"` writes one, global or per model.
 
-  - `action: "ask_pin", model: "provider/model-id", reason: "..."`: a model flagged `not-routable:blocked` (the operator switched it off for chat, under Also used automatically on Agent Models) or `not-routable:account` (its account is kept out of chat, on the Providers page) is used only when picked. It still serves when chosen on purpose, but an agent that pins it for itself, or for what it starts (a switch, a spawn, a teammate, a job's model), asks first: this puts a card in the chat and you are told the answer. A yes covers one pin within 30 minutes; try the switch or the spawn again then. A single call that names a model, such as one image, needs no card.
+  - `action: "ask_pin", model: "provider/model-id", reason: "..."`: a model flagged `not-routable:blocked` (the operator switched it off for chat, under Also used automatically on Agent Models) or `not-routable:account` (its account is kept out of chat, on the Accounts page) is used only when picked. It still serves when chosen on purpose, but an agent that pins it for itself, or for what it starts (a switch, a spawn, a teammate, a job's model), asks first: this puts a card in the chat and you are told the answer. A yes covers one pin within 30 minutes; try the switch or the spawn again then. A single call that names a model, such as one image, needs no card.
   - `action: "block", model: "provider/model-id", kind: "..."` (chat when left out): switches one model off for a kind, so it is used only when picked from then on. Moving down never bills, so no card is needed, but it changes the whole instance and is the main agent's alone. No action allows a model or lifts a block: that makes it used automatically and can bill, so it is the operator's alone, on the kind's page (Agent Models for chat), which asks once. Tell the operator, or `ask_pin` for a lasting choice of your own.
+
+<!-- TODO (routing lane 2 follow-up, not landed when this was written): describe the instance switch "Agents can ask to use models outside routing" (default off; off: an agent cannot choose a model used only when picked; on: an operator-written instruction lets it go ahead with the tool's billing warning, otherwise it asks on a card; an agent may switch it off, never on; the operator's own picks are always honoured; the automatic system never uses such a model), matching lane 2's report. -->
 
 Every active agent has this tool, and `list`, `pick`, `levels`, `effort_defaults` and `switch` are open to all of them. `ignore`, `unignore`, `block` and `set_effort_default` change the whole instance, so they are the main agent's alone — any other agent is refused by name and told to ask the operator or main. `set` changes the instance too: the main agent's applies, and any other agent's becomes the operator's approval card.
 - **`whoami`** — current identity in full: live model + provider, context-window
@@ -135,7 +137,7 @@ Every active agent has this tool, and `list`, `pick`, `levels`, `effort_defaults
 
 The `providers` tool's `action: "list"` includes `unavailableModels`, and `action: "discover"` reports any discovered models already skipped by routing. `whoami` reports the automatic-routing status of the model serving the current run. These are routing signals, not provider disconnection or catalogue removal. The account rows also report a switched-off account: no end time means off until the operator turns it back on, a time means it comes back by itself then. That is deliberate operator intent, not a fault -- answer "the work account is off" truthfully rather than reporting it as healthy or as broken. For lifting a cooldown (per-account via the `providers` tool), the `heal-models-providers` skill has the recipe.
 
-**Seeing this state and changing it are separate capabilities, and you must say which one you have.** You can read whether an account is on or off. You CANNOT switch one on or off: no action does it. Never promise to turn an account back on -- the switch is the operator's, on the Providers page, and reconnecting that account also turns it back on. Ignoring and unignoring a model is the main agent's, on the operator's request: if you are not main, say so and hand it on rather than promising it.
+**Seeing this state and changing it are separate capabilities, and you must say which one you have.** You can read whether an account is on or off. You CANNOT switch one on or off: no action does it. Never promise to turn an account back on -- the switch is the operator's, on the Accounts page, and reconnecting that account also turns it back on. Ignoring and unignoring a model is the main agent's, on the operator's request: if you are not main, say so and hand it on rather than promising it.
 
 The natural order when the operator asks "what can we run?": `providers_info`
 (or `models` list) for the provider picture, then `models` with `provider`/
@@ -148,7 +150,7 @@ Describing images, Describing video, Reading PDFs, Transcription, Spoken
 replies, Live calls, Memory search) and has a place for each: used
 automatically (Player One picks it by itself for that kind and fails over to
 it) or only when picked (it serves only a choice made on purpose, such as a
-pin or a call that names the model). The Providers page shows this as the
+pin or a call that names the model). The Accounts page shows this as the
 account's **Used for** panel, one row per kind with how that use bills and a
 switch.
 
@@ -164,7 +166,7 @@ switch.
   (`not_routable`) is yours to do for any kind; when it was the provider's
   last account on for that kind, the models allowed one by one from it are
   switched off too, and the answer names them. Moving it UP can bill, so it
-  is refused with a link to the Providers page: the operator switches it on
+  is refused with a link to the Accounts page: the operator switches it on
   there, in the account's Used for panel, which asks once. The one exception
   is chat with the grant the upgrade's notice about kept-out keys puts in the
   chat its button opens.
@@ -248,7 +250,7 @@ The recipe:
    access and leaves only a native vault reference in auth-profiles. A `status: ok`
    **is** success: the provider is connected. A new account you connect starts with
    every use that can bill off (held) until the operator confirms the last step of
-   adding it, on the account's row on the Providers page: the answer lists what is
+   adding it, on the account's row on the Accounts page: the answer lists what is
    used automatically now and what is held. Tell the operator and link the page. No
    call of yours turns on a use that can bill. Linking a key to an existing label
    keeps the places that account had.
@@ -294,7 +296,7 @@ service — see the `image-generation` skill.
 - The main agent's, and only on the operator's request. The change is instance-wide and affects every automatic route, which is why every other agent is refused it.
 - Use the full `provider/model-id` shown by `models` when possible.
 - Tell the operator that manual selection still works. Ignore changes routing eligibility, not catalogue visibility or provider connection. An active ignore shows on every choosing surface as a solid red "Ignored" label; the operator's own control for it is in the model's information panel.
-- If routing is skipping a model because its ACCOUNTS are off, unignoring will not help -- that is a different level, and only the operator can lift it on the Providers page.
+- If routing is skipping a model because its ACCOUNTS are off, unignoring will not help -- that is a different level, and only the operator can lift it on the Accounts page.
 - Use Unignore to retry a model after an automatic quarantine. Read the model or routing status back before confirming the change.
 
 ## Calling Player One models from an external app

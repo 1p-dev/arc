@@ -44,7 +44,7 @@ export type AgentNotRoutablePinRefusal = {
 export function formatNotRoutablePinRefusal(candidate: string, level: NotRoutableLevel = "model"): string {
   const why =
     level === "account"
-      ? "its account's Chat switch is off in its Used for panel on Providers"
+      ? "its account's Chat switch is off in its Used for panel on Accounts"
       : "the operator switched it off for chat on Agent Models";
   return (
     `Model "${candidate}" is used only when picked (${why}), so an agent may pin ` +

@@ -79,7 +79,7 @@ Auto also matches the operator's advanced routes for kinds of work. When an enab
 
 Auto's effort starts from routing's own level for the model it picks: the level a run of that model takes with no level of the chat's own, which is the chain entry's `[level]` when one carries it, else the agent, per-model, global and catalogue defaults. The decision model only moves it. A request it holds at least 0.9 likely to need little thinking (a greeting, a lookup, a translation, a short message) is lowered to `low`. One it answers `high` or `max` for (planning, design, debugging, code, research, several steps) is raised to that level, never lowered. Anything else keeps routing's level, and then no level is written to the chat, so the entry and the defaults go on deciding. A chat that already holds its own level (set with `models(action=switch)`, or by a starter's `effort`) keeps it when its route's Auto pick chooses the model.
 
-Every route is an ordered chain: first entry is the primary, the rest are fallbacks tried in order when a provider fails. Models the catalogue does not know, or that a provider rejected (`model_not_found`), are skipped and flagged. These flags clear automatically when models or providers change. An operator, or the main agent on their request, can also ignore a model persistently with the `models` tool. Ignore affects automatic routing only; explicit manual selection remains available. An entry can also be unusable at a different level: its accounts or its whole provider switched off by the operator on the Providers page -- a state with a different owner and a different fix, read from the `providers` tool, and never lifted by anything at the routing level.
+Every route is an ordered chain: first entry is the primary, the rest are fallbacks tried in order when a provider fails. Models the catalogue does not know, or that a provider rejected (`model_not_found`), are skipped and flagged. These flags clear automatically when models or providers change. An operator, or the main agent on their request, can also ignore a model persistently with the `models` tool. Ignore affects automatic routing only; explicit manual selection remains available. An entry can also be unusable at a different level: its accounts or its whole provider switched off by the operator on the Accounts page -- a state with a different owner and a different fix, read from the `providers` tool, and never lifted by anything at the routing level.
 
 The selected chain is complete: a matching rule or per-agent route does **not**
 inherit the default chain. A one-model route therefore has no automatic model
@@ -455,7 +455,7 @@ or write tool policy).
   batch is still clearer and cheaper.
 - `routing` action `set_provider_order` -- the operator provider priority
   (`providers: string[]`): leads the implicit "first provider, first model"
-  default and the Providers page order. Empty list clears it. This is the
+  default and the Accounts page order. Empty list clears it. This is the
   TOOL path for provider re-ordering -- never touch routing.db directly.
 - Re-ordering MODELS in a chain = re-set the chain with the new order
   (set_default / set_agent / set_rule take ordered arrays). Re-ordering a
@@ -554,7 +554,7 @@ it is added and never re-evaluated. A use that can bill, such as an API key's,
 starts only when picked where a subscription or included account already
 covers the kind, and a new account's uses that can bill stay off until the
 operator confirms the last step of adding it. Only the operator moves an
-account up, kind by kind, in its Used for panel on the Providers page, which
+account up, kind by kind, in its Used for panel on the Accounts page, which
 asks once. Player One never picks a row used only when picked by itself and
 never fails over to it: a subscription at its limit ends the turn with a card
 that names the key that could answer, and never spends the key on its own. A
@@ -591,6 +591,8 @@ automatically and can bill, so it is the operator's alone, on the page. If you
 need to pin a model used only when picked for yourself or for what you start,
 `models(action=ask_pin)` asks the operator on a card first; never route work
 at a model they keep out.
+
+<!-- TODO (routing lane 2 follow-up, not landed when this was written): describe the instance switch "Agents can ask to use models outside routing" (default off; off: an agent cannot choose a model used only when picked; on: an operator-written instruction lets it go ahead with the tool's billing warning, otherwise it asks on a card; an agent may switch it off, never on; the operator's own picks are always honoured; the automatic system never uses such a model), matching lane 2's report. -->
 
 ## Translating operator goals into routes (recipes)
 

@@ -350,7 +350,7 @@ const REMEDY_TEXT: Record<RemedyKey, string> = {
   retry_shortly: "wait for the restart to finish and send it again",
   fix_config: "ask an operator to fix this instance's configuration — no model or account is at fault",
   plan_includes: "pick another model, or connect an account whose plan includes this one",
-  make_routable: "switch Chat on for an account of the provider, in its Used for panel under Settings → Providers",
+  make_routable: "switch Chat on for an account of the provider, in its Used for panel under Settings → Accounts",
   make_model_routable: "switch the model on under Also used automatically, on Settings → Agent Models",
 };
 

@@ -16,8 +16,8 @@ import { codeOf, codeOfFile, RUNTIME_ROOT, sourceFilesIn } from "../../../test/h
  *   primitives (the catalogue's chains and rankings, the subscription step,
  *   the endpoints' and the search plugins' orders, the bare-id provider pick);
  * - picks an account, or a key for one, without naming the kind it picks for
- *   (`routableFor`, a `kind`, `onPurpose` or `automatic`, or a use handed on
- *   as `...use`) or the account itself (`profileId`);
+ *   (`routableFor`, a `kind`, `onPurpose` or `automatic`, or a `use` handed
+ *   on) or the account itself (`profileId`);
  * - computes a verdict of its own, by testing a set of kept-out models or
  *   providers, or by reading the raw switches and kept-out sets that only the
  *   judges hand to the canon.
@@ -53,10 +53,10 @@ const ORDERS =
 
 /** The calls that pick an account, or a key for one, for a call. */
 const ACCOUNT_PICKS =
-  /\b(resolveAuthProfileOrder|selectAuthProfile|resolveApiKeyForProvider|getApiKeyForModel|resolveProviderAccess|resolveVoiceConnection|resolveModelRuntimeApiKey)\s*(?:<[^<>()]*>)?\s*(?:\?\.)?\(/g;
+  /\b(resolveAuthProfileOrder|selectAuthProfile|resolveApiKeyForProvider|getApiKeyForModel|resolveProviderAccess|resolveVoiceConnection|resolveWebToolConnection|resolveModelRuntimeApiKey)\s*(?:<[^<>()]*>)?\s*(?:\?\.)?\(/g;
 
 /** What names a pick's kind (or hands on a use that does, `...use`, `...params.sttUse`), or names its account. */
-const NAMES_ITS_KIND = /\b(?:routableFor|kind|onPurpose|automatic|profileId)\b|\.\.\.[\w.]*\b(?:use|\w+Use)\b/;
+const NAMES_ITS_KIND = /\b(?:routableFor|kind|onPurpose|automatic|profileId|use)\b|\.\.\.[\w.]*\b\w+Use\b/;
 
 /**
  * A verdict computed outside the canon: a test of a set or list of kept-out rows, or a read of the raw sets only the
@@ -130,6 +130,11 @@ const PICKING: Allowed = new Map([
   ["src/voice/setup-tool.ts", "on purpose: voice_setup reads the ElevenLabs account the operator connected"],
   ["src/memory/embedding-probe.ts", "resolver: memory search's seam for its tests, which hands on its caller's use"],
   ["src/memory/embeddings-ollama.ts", "on purpose: Ollama's own key, for the provider memory search already chose"],
+  ["src/agents/tools/web-fetch.ts", "4.0.30: web_fetch's Firecrawl step takes any Firecrawl account, with no kind"],
+  ["extensions/tavily/src/tavily-search-tool.ts", "4.0.30: a named Tavily tool takes any Tavily account, with no kind"],
+  ["extensions/tavily/src/tavily-extract-tool.ts", "4.0.30: a named Tavily tool takes any Tavily account, with no kind"],
+  ["extensions/firecrawl/src/firecrawl-search-tool.ts", "4.0.30: a named Firecrawl tool takes any account, with no kind"],
+  ["extensions/firecrawl/src/firecrawl-scrape-tool.ts", "4.0.30: a named Firecrawl tool takes any account, with no kind"],
   ["extensions/telegram/src/sticker-cache.ts", "4.0.30: sticker descriptions try the chat model's key first (row 71)"],
   ["extensions/voice-call/src/webhook.ts", "4.0.30: telephony's transcription is fixed to OpenAI (row 86)"],
   ["extensions/memory-lancedb/index.ts", "4.0.30: the LanceDB memory plugin is fixed to OpenAI (row 93)"],

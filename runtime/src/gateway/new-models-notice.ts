@@ -53,6 +53,8 @@ export type NewModelsRecord = {
   revision: number;
   /** Every model id seen for each provider, sorted. */
   known: Record<string, string[]>;
+  /** When the notice for `revision` was raised: written before the bell rings, so a change never rings twice. */
+  raisedAt?: number;
   requestId?: string;
 };
 
@@ -193,6 +195,7 @@ export function parseNewModelsRecord(value: unknown): NewModelsRecord | undefine
     version: 1,
     revision: raw.revision,
     known,
+    ...(typeof raw.raisedAt === "number" ? { raisedAt: raw.raisedAt } : {}),
     ...(typeof raw.requestId === "string" ? { requestId: raw.requestId } : {}),
   };
 }
@@ -219,8 +222,9 @@ function productionDeps(): NewModelsDeps {
 
 async function checkNewModels(deps: NewModelsDeps): Promise<void> {
   try {
+    const previous = await deps.readRecord();
     const decision = decideNewModels({
-      record: await deps.readRecord(),
+      record: previous,
       revision: deps.revision(),
       catalogue: deps.catalogue(),
       automaticKinds: deps.automaticKinds(),
@@ -234,18 +238,29 @@ async function checkNewModels(deps: NewModelsDeps): Promise<void> {
     }
     // One notice in the bell: an older copy nobody opened gives way to this one.
     await deps.cancel(NEW_MODELS_DEDUPE_KEY, "superseded");
-    // The record is written first: a crash after it costs one notice, never a second copy of it.
-    await deps.writeRecord(decision.record);
-    const { requestId } = await deps.notify({
-      message: newModelsMessage(decision.announce),
-      buttonLabel: "Ask about them",
-      prompt: newModelsPrompt(decision.announce),
-      hidden: true,
-      urgency: "fyi",
-      dedupeKey: NEW_MODELS_DEDUPE_KEY,
-      source: { kind: "agent", agentId: "system" },
-    });
-    await deps.writeRecord({ ...decision.record, requestId });
+    // Raised once, as every upgrade notice is (engram 2026-11-14, upgrade notices raised once): the change is
+    // marked raised before the bell rings, so a crash after the mark costs this notice and never rings it twice.
+    const raised: NewModelsRecord = { ...decision.record, raisedAt: deps.now() };
+    await deps.writeRecord(raised);
+    let requestId: string;
+    try {
+      ({ requestId } = await deps.notify({
+        message: newModelsMessage(decision.announce),
+        buttonLabel: "Ask about them",
+        prompt: newModelsPrompt(decision.announce),
+        hidden: true,
+        urgency: "fyi",
+        dedupeKey: NEW_MODELS_DEDUPE_KEY,
+        source: { kind: "agent", agentId: "system" },
+      }));
+    } catch (err) {
+      // A bell that throws showed nothing: the mark is rolled back, so the next check tells this change.
+      if (previous) {
+        await deps.writeRecord(previous);
+      }
+      throw err;
+    }
+    await deps.writeRecord({ ...raised, requestId });
     log.info(`evt=new_models_announced revision=${decision.record.revision} models=${decision.announce.length}`);
   } catch (err) {
     log.warn(`evt=new_models_check_failed error=${formatErrorMessage(err)}`);

@@ -28,6 +28,6 @@ export function describeConnectionUnavailable(provider: string, reason: Provider
     case "needs-api-key":
       return `${name} is connected by a sign-in, and this needs an API key. Add an API key to ${name} on the Providers page (Settings, Providers).`;
     case "kept-out":
-      return `${name} is used for this only when it is picked: its accounts are not used automatically for it. Switch the use on in the account's Used for panel on the Providers page (Settings, Providers), or pick ${name} on purpose.`;
+      return `${name} is used for this only when it is picked: its accounts are not used automatically for it. Switch the use on in the account's Used for panel on the Accounts page (Settings, Accounts), or pick ${name} on purpose.`;
   }
 }

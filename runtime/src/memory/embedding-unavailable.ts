@@ -91,7 +91,7 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
     case "kept-out":
       return {
         cause: `${name}'s account is not used automatically for memory search`,
-        fix: "Choose another embedding model, or switch Memory search on in the account's Used for panel on the Providers page.",
+        fix: "Choose another embedding model, or switch Memory search on in the account's Used for panel on the Accounts page.",
       };
   }
 }

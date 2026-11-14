@@ -181,9 +181,28 @@ describe("a check", () => {
     expect(d.notify).toHaveBeenCalledWith(
       expect.objectContaining({ dedupeKey: NEW_MODELS_DEDUPE_KEY, buttonLabel: "Ask about them", hidden: true }),
     );
-    expect(d.written.at(-1)).toMatchObject({ revision: 11, requestId: "req-1" });
+    expect(d.written.at(-1)).toMatchObject({ revision: 11, raisedAt: 0, requestId: "req-1" });
     await runNewModelsCheck(d);
     expect(d.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks the change raised before the bell rings, and rolls the mark back when the bell throws", async () => {
+    const d = deps(seen);
+    let onDiskAtRing: NewModelsRecord | undefined;
+    d.notify = vi.fn(async () => {
+      onDiskAtRing = d.written.at(-1);
+      throw new Error("bell");
+    });
+    await runNewModelsCheck(d);
+    // The mark was on disk when the bell rang, and is rolled back after it threw.
+    expect(onDiskAtRing).toMatchObject({ revision: 11, raisedAt: 0 });
+    expect(d.written.at(-1)).toEqual(seen);
+    // The next check tells the change, once.
+    d.notify = vi.fn(async () => ({ requestId: "req-2" }));
+    await runNewModelsCheck(d);
+    await runNewModelsCheck(d);
+    expect(d.notify).toHaveBeenCalledTimes(1);
+    expect(d.written.at(-1)).toMatchObject({ revision: 11, raisedAt: 0, requestId: "req-2" });
   });
 
   it("records the first check without ringing", async () => {
