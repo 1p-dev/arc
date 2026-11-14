@@ -149,11 +149,24 @@ export async function readUsedFor(gateway: UsedForGateway, profileId: string): P
  * on for the kind, the runtime also switches off the models allowed one by one
  * from it, and says which.
  */
+/** The yes to a held switch of memory search: for exactly the indexes the operator was shown, each on its model. */
+export function rebuildConfirmation(shown: readonly IndexAtStake[]): {
+  confirmRebuild: true;
+  confirmedIndexes: Array<{ agentId: string; to: { provider: string; model: string } | null }>;
+} {
+  return { confirmRebuild: true, confirmedIndexes: shown.map((entry) => ({ agentId: entry.agentId, to: entry.wants })) };
+}
+
 export async function setUsedForPlace(
   gateway: UsedForGateway,
-  params: { profileId: string; kind: RoutingKind; place: AccountPlace; confirmRebuild?: true },
+  params: { profileId: string; kind: RoutingKind; place: AccountPlace },
+  /** The indexes the operator confirmed a rebuild of, when the runtime held this switch. */
+  confirmed?: readonly IndexAtStake[],
 ): Promise<{ clearedAllowed: string[] }> {
-  const answer = await gateway.request("providers.setAccountPlace", { ...params });
+  const answer = await gateway.request("providers.setAccountPlace", {
+    ...params,
+    ...(confirmed ? rebuildConfirmation(confirmed) : {}),
+  });
   if (!answer.ok) throw failure(answer, "The change was not saved.");
   const cleared = (answer.payload as { clearedAllowed?: unknown } | undefined)?.clearedAllowed;
   return { clearedAllowed: Array.isArray(cleared) ? cleared.filter((id): id is string => typeof id === "string") : [] };
@@ -164,9 +177,14 @@ export async function confirmUsedFor(
   gateway: UsedForGateway,
   profileId: string,
   places: ReadonlyArray<{ kind: RoutingKind; place: AccountPlace }>,
-  options: { confirmRebuild?: true } = {},
+  /** The indexes the operator confirmed a rebuild of, when the runtime held the step. */
+  confirmed?: readonly IndexAtStake[],
 ): Promise<UsedForAnswer | undefined> {
-  const answer = await gateway.request("providers.confirmPlaces", { profileId, places: [...places], ...options });
+  const answer = await gateway.request("providers.confirmPlaces", {
+    profileId,
+    places: [...places],
+    ...(confirmed ? rebuildConfirmation(confirmed) : {}),
+  });
   if (!answer.ok) throw failure(answer, "What it will be used for was not saved.");
   return parseUsedFor(answer.payload);
 }

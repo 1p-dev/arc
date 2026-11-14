@@ -277,8 +277,9 @@ describe("switching memory search off where an index is built", () => {
     holdMemorySearch();
     fireEvent.click(within(panel("openai:default")).getByRole("switch", { name: /^Memory search:/ }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("The search index of main is built on openai/text-embedding-3-small");
-    expect(dialog).toHaveTextContent("rebuilds it on gemini/gemini-embedding-001");
+    expect(dialog).toHaveTextContent(
+      "The search index of main, built on openai/text-embedding-3-small, is rebuilt on gemini/gemini-embedding-001",
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep it on" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(calls("providers.setAccountPlace")).toEqual([{ profileId: "openai:default", kind: "embedding", place: "not_routable" }]);
@@ -293,7 +294,14 @@ describe("switching memory search off where an index is built", () => {
     await waitFor(() =>
       expect(calls("providers.setAccountPlace")).toEqual([
         { profileId: "openai:default", kind: "embedding", place: "not_routable" },
-        { profileId: "openai:default", kind: "embedding", place: "not_routable", confirmRebuild: true },
+        {
+          profileId: "openai:default",
+          kind: "embedding",
+          place: "not_routable",
+          confirmRebuild: true,
+          // The yes is for exactly what was shown: each index and the model it is rebuilt on.
+          confirmedIndexes: [{ agentId: "main", to: { provider: "gemini", model: "gemini-embedding-001" } }],
+        },
       ]),
     );
   });

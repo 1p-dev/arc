@@ -60,7 +60,7 @@ async function withPositions(
   profileId: string,
   rows: AccountUsedForRow[],
 ): Promise<Array<AccountUsedForRow & { position?: number }>> {
-  const provider = providerFromProfileId(profileId);
+  const provider = store().profiles?.[profileId]?.provider ?? providerFromProfileId(profileId); // secret-scan-ok -- typed runtime value, not a literal secret
   if (!provider || !rows.some((row) => row.routable)) {
     return rows;
   }
@@ -105,6 +105,7 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
         places: asked,
         operator: isOperatorCaller(client),
         confirmRebuild: params.confirmRebuild,
+        confirmedIndexes: params.confirmedIndexes,
       });
       if (!gate.proceed) {
         respond(false, undefined, gate.error);
@@ -192,7 +193,13 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       for (const entry of params.places) {
         places[entry.kind] = entry.place;
       }
-      const gate = embeddingPlaceGate({ profileId, places, operator: true, confirmRebuild: params.confirmRebuild });
+      const gate = embeddingPlaceGate({
+        profileId,
+        places,
+        operator: true,
+        confirmRebuild: params.confirmRebuild,
+        confirmedIndexes: params.confirmedIndexes,
+      });
       if (!gate.proceed) {
         respond(false, undefined, gate.error);
         return;

@@ -80,7 +80,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
   // Memory search switched off where an index stands: the runtime holds the step until the rebuild is confirmed.
   const [rebuildAsk, setRebuildAsk] = useState<{ which: "done" | "picked"; indexes: IndexAtStake[] } | null>(null);
 
-  const confirm = async (which: "done" | "picked", confirmRebuild?: true) => {
+  const confirm = async (which: "done" | "picked", confirmed?: readonly IndexAtStake[]) => {
     setSaving(which);
     setError(null);
     try {
@@ -88,7 +88,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
         gateway,
         profileId,
         which === "done" ? placesFromSwitches(rows, on) : placesPickedOnly(rows, on),
-        confirmRebuild ? { confirmRebuild } : {},
+        confirmed,
       );
       onFinished();
     } catch (err) {
@@ -182,7 +182,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
         onAnswer={(yes) => {
           const asked = rebuildAsk;
           setRebuildAsk(null);
-          if (yes && asked) void confirm(asked.which, true);
+          if (yes && asked) void confirm(asked.which, asked.indexes);
         }}
       />
     </div>

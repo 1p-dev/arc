@@ -893,15 +893,15 @@ export function ProvidersSection({
   // it was moved while this writes; the runtime's answer, read back after the
   // write whether it took or not, is what the page draws next.
   const switchUse = useCallback(
-    async (p: ProviderInfo, kind: RoutingKind, place: AccountPlace, confirmRebuild?: true): Promise<IndexAtStake[] | null> => {
+    async (
+      p: ProviderInfo,
+      kind: RoutingKind,
+      place: AccountPlace,
+      confirmed?: readonly IndexAtStake[],
+    ): Promise<IndexAtStake[] | null> => {
       let held: IndexAtStake[] | null = null;
       try {
-        const { clearedAllowed } = await setUsedForPlace(gw, {
-          profileId: p.id,
-          kind,
-          place,
-          ...(confirmRebuild ? { confirmRebuild } : {}),
-        });
+        const { clearedAllowed } = await setUsedForPlace(gw, { profileId: p.id, kind, place }, confirmed);
         if (clearedAllowed.length > 0) {
           const count = clearedAllowed.length === 1 ? "1 model" : `${clearedAllowed.length} models`;
           toast.success(
@@ -1985,7 +1985,7 @@ export function ProvidersSection({
             nameOf={nameOfAccount}
             open={panelOpen[p.id] ?? usedForOpensByItself(answer)}
             onOpenChange={(open) => setPanelOpen((prev) => ({ ...prev, [p.id]: open }))}
-            onSwitch={(kind, place, confirmRebuild) => switchUse(p, kind, place, confirmRebuild)}
+            onSwitch={(kind, place, confirmed) => switchUse(p, kind, place, confirmed)}
           />
         ) : null}
                   {/* Refresh message row -- animates into view. A failure

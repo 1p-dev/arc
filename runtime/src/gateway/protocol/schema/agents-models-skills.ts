@@ -532,6 +532,25 @@ export const ProvidersClearAccountDisabledParamsSchema = Type.Object(
 );
 
 /**
+ * The memory indexes the operator was shown when switching memory search off
+ * asked about a rebuild, each with the model it is rebuilt on (null: none can
+ * build it). A confirmation stands only for exactly these.
+ */
+const ConfirmedIndexesSchema = Type.Array(
+  Type.Object(
+    {
+      agentId: NonEmptyString,
+      to: Type.Union([
+        Type.Object({ provider: NonEmptyString, model: NonEmptyString }, { additionalProperties: false }),
+        Type.Null(),
+      ]),
+    },
+    { additionalProperties: false },
+  ),
+  { maxItems: 64 },
+);
+
+/**
  * Where the operator places one account: `routable` is picked by Player One by
  * itself and used as failover, `not_routable` only when chosen on purpose, and
  * null takes the account back to the default (canon/account-routability.ts).
@@ -547,6 +566,8 @@ export const ProvidersSetAccountPlaceParamsSchema = Type.Object(
      * of a provider a memory index is built on rebuilds that index on another model.
      */
     confirmRebuild: Type.Optional(Type.Boolean()),
+    /** What the operator was shown and confirmed: each index, and the model it is rebuilt on (null: none). */
+    confirmedIndexes: Type.Optional(ConfirmedIndexesSchema),
   },
   { additionalProperties: false },
 );
@@ -624,6 +645,7 @@ export const ProvidersConfirmPlacesParamsSchema = Type.Object(
     ),
     /** The operator confirmed the rebuild that switching memory search off here asks about (as for setAccountPlace). */
     confirmRebuild: Type.Optional(Type.Boolean()),
+    confirmedIndexes: Type.Optional(ConfirmedIndexesSchema),
   },
   { additionalProperties: false },
 );

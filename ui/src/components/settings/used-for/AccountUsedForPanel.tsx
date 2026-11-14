@@ -33,7 +33,7 @@ export interface AccountUsedForPanelProps {
    * Writes one kind's place; the page reads the runtime's answer back. Resolves
    * with the memory indexes the runtime asks about when it held the switch, else null.
    */
-  onSwitch: (kind: RoutingKind, place: AccountPlace, confirmRebuild?: true) => Promise<IndexAtStake[] | null>;
+  onSwitch: (kind: RoutingKind, place: AccountPlace, confirmed?: readonly IndexAtStake[]) => Promise<IndexAtStake[] | null>;
   disabled?: boolean;
 }
 
@@ -56,10 +56,10 @@ export function AccountUsedForPanel({
   if (rows.length === 0) return null;
   const bodyId = `used-for-${answer.profileId}`;
 
-  const write = async (kind: RoutingKind, place: AccountPlace, confirmRebuild?: true) => {
+  const write = async (kind: RoutingKind, place: AccountPlace, confirmed?: readonly IndexAtStake[]) => {
     setPending({ kind, on: place === "routable" });
     try {
-      const held = await onSwitch(kind, place, confirmRebuild);
+      const held = await onSwitch(kind, place, confirmed);
       if (held) setRebuildAsk({ kind, indexes: held });
     } finally {
       setPending(null);
@@ -139,7 +139,7 @@ export function AccountUsedForPanel({
         onAnswer={(yes) => {
           const asked = rebuildAsk;
           setRebuildAsk(null);
-          if (yes && asked) void write(asked.kind, "not_routable", true);
+          if (yes && asked) void write(asked.kind, "not_routable", asked.indexes);
         }}
       />
     </div>

@@ -437,7 +437,10 @@ export function accountUsedFor(params: {
       modelKey: profileId,
       accountReason: verdict.routable ? undefined : verdict.reason,
     }).decidedBy as Extract<DecidingLevel, "account" | "nothing">;
-    const coveredBy = coverage.get(kind) ?? [];
+    // A plan account the operator switched off for this kind covers nothing of it here.
+    const coveredBy = (coverage.get(kind) ?? []).filter(
+      (planProfileId) => readAccountPlace(store, planProfileId, kind) !== "not_routable",
+    );
     const why: UsedForWhy | undefined = verdict.routable
       ? undefined
       : held
