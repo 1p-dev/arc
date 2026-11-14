@@ -82,7 +82,7 @@ describe("SystemNoticeCard provider failures", () => {
   // shape mai wrote on 2026-11-14.
   it("draws a run refused at its limit as the limit card: the key that could serve, and when it resets", () => {
     const message =
-      "Wait for ChatGPT to reset (about 50 minutes, 10:00 UTC), or switch to another connected provider. " +
+      "Wait for ChatGPT to reset at 10:00 UTC, or switch to another connected provider. " +
       "OpenAI (G1) is connected and could answer now, but it bills per token and is kept out of automatic use. " +
       "To use it for this chat, pick it with /model openai/gpt-6-sol@openai:default. " +
       "To let Player One use it whenever a subscription is at its limit, make it routable under Settings → Providers.";
@@ -96,7 +96,7 @@ describe("SystemNoticeCard provider failures", () => {
         {
           provider: "openai-codex",
           model: "gpt-6-sol",
-          error: "Provider openai-codex is in cooldown: usable again in about 50 minutes (10:00 UTC).",
+          error: "Provider openai-codex is in cooldown: usable again at 10:00 UTC.",
           reason: "rate_limit",
           until: 1794650408000,
         },
@@ -117,7 +117,7 @@ describe("SystemNoticeCard provider failures", () => {
     );
 
     expect(screen.getByText("ChatGPT usage limit reached")).toBeInTheDocument();
-    expect(screen.getByText(/to reset \(about 50 minutes, 10:00 UTC\)/)).toBeInTheDocument();
+    expect(screen.getByText(/to reset at 10:00 UTC/)).toBeInTheDocument();
     expect(screen.getByText(/OpenAI \(G1\) is connected and could answer now/)).toBeInTheDocument();
     expect(screen.getByText(/make it routable under Settings → Providers/)).toBeInTheDocument();
   });
@@ -142,6 +142,7 @@ describe("SystemNoticeCard provider failures", () => {
     );
 
     expect(screen.getByText("No model is selected")).toBeInTheDocument();
-    expect(screen.getByText(/Select a model for this chat/)).toBeInTheDocument();
+    // The sentence is on the face and again behind Details, which is the raw text.
+    expect(screen.getAllByText(/Select a model for this chat/).length).toBeGreaterThan(0);
   });
 });

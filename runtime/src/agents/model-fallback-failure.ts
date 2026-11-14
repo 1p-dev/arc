@@ -4,7 +4,6 @@ import {
   TERMINAL_WALK_HEADLINE,
   type TraceStep,
 } from "../canon/displacement.js";
-import { formatApproxDuration } from "../canon/duration.js";
 import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
@@ -257,22 +256,25 @@ function availabilityHint(providers: readonly AvailableFallbackProvider[]): stri
 }
 
 /**
- * When the soonest rate limit behind a walk lifts, if an attempt recorded it:
- * "about 50 minutes, 10:00 UTC". Said in the card's own sentence, so a reader
- * of the entry as text (a harness's `chat_read`) learns when to try again
- * without opening the trace.
+ * When the soonest rate limit behind a walk lifts, if an attempt recorded it,
+ * as a clock: "at 10:00 UTC", or "on 2026-11-20 at 05:00 UTC" when it is not
+ * today. A clock and not a span, because the sentence is stored in the entry
+ * and read again hours later, when "about 50 minutes" would no longer be true.
+ * Said in the card's own sentence, so a reader of the entry as text (a
+ * harness's `chat_read`) learns when to try again without opening the trace.
  */
 function formatSoonestLimitReset(attempts: readonly FallbackAttempt[], now: number): string | undefined {
   const soonest = attempts
-    .filter((attempt) => attempt.reason === "rate_limit" && typeof attempt.until === "number" && attempt.until > now)
-    .reduce<number | undefined>(
-      (best, attempt) => (best === undefined || (attempt.until as number) < best ? (attempt.until as number) : best),
-      undefined,
-    );
+    .map((attempt) => (attempt.reason === "rate_limit" ? attempt.until : undefined))
+    // A value no clock can show (Infinity, past the Date range) is no time.
+    .filter((until): until is number => typeof until === "number" && until > now && !Number.isNaN(new Date(until).getTime()))
+    .reduce<number | undefined>((best, until) => (best === undefined || until < best ? until : best), undefined);
   if (soonest === undefined) {
     return undefined;
   }
-  return `${formatApproxDuration(soonest - now)}, ${new Date(soonest).toISOString().slice(11, 16)} UTC`;
+  const iso = new Date(soonest).toISOString();
+  const clock = `at ${iso.slice(11, 16)} UTC`;
+  return iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? clock : `on ${iso.slice(0, 10)} ${clock}`;
 }
 
 function appendHint(message: string, hint: string | undefined): string {
@@ -412,7 +414,10 @@ function presentTerminalModelFailureBase(params: {
       provider,
       title: providerIssue?.title ?? "Every configured provider is rate-limited",
       message: appendHint(
-        `Wait for ${formatProviderList(providers)} to reset${resetAt ? ` (${resetAt})` : ""}, or switch to another connected provider.`,
+        `Wait for ${formatProviderList(providers)} to reset${
+          // With several providers the time is the first one's, not all of theirs.
+          resetAt ? (providers.length > 1 ? ` (the first ${resetAt})` : ` ${resetAt}`) : ""
+        }, or switch to another connected provider.`,
         hint,
       ),
       action: { label: "Review providers", path: "/admin/providers" },

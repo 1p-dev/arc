@@ -364,26 +364,45 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
 
 describe("the limit card says when the limit lifts", () => {
   const NOW = Date.parse("2026-11-14T09:10:00.000Z");
-  const limited = (until?: number) => ({
-    provider: "openai-codex",
+  const limited = (until?: number, provider = "openai-codex") => ({
+    provider,
     model: "gpt-6-sol",
     error: "429 usage limit exceeded",
     reason: "rate_limit" as const,
     ...(until === undefined ? {} : { until }),
   });
 
-  it("names the soonest reset, as a span and a clock, in the card's own sentence", () => {
+  it("names the soonest reset as a clock, which stays true when the entry is read hours later", () => {
     const result = presentTerminalModelFailure({
       attempts: [limited(NOW + 50 * 60_000), limited(NOW + 3 * 3_600_000)],
       now: NOW,
     });
 
     expect(result.reason).toBe("rate_limit");
-    expect(result.message).toContain("to reset (about 50 minutes, 10:00 UTC), or switch to another connected provider.");
+    expect(result.message).toContain("to reset at 10:00 UTC, or switch to another connected provider.");
+    expect(result.message).not.toMatch(/minutes|hours/);
   });
 
-  it("says nothing of a time it does not know, or one already past", () => {
-    for (const attempts of [[limited()], [limited(NOW - 60_000)]]) {
+  it("dates a reset that is not today", () => {
+    const result = presentTerminalModelFailure({ attempts: [limited(NOW + 26 * 3_600_000)], now: NOW });
+    expect(result.message).toContain("to reset on 2026-11-15 at 11:10 UTC, or");
+  });
+
+  it("with several providers, says the time is the first one's", () => {
+    const result = presentTerminalModelFailure({
+      attempts: [limited(NOW + 50 * 60_000), limited(NOW + 3 * 3_600_000, "anthropic")],
+      now: NOW,
+    });
+    expect(result.message).toContain("to reset (the first at 10:00 UTC), or switch");
+  });
+
+  it("says nothing of a time it does not know, one already past, or one that is not a date", () => {
+    for (const attempts of [
+      [limited()],
+      [limited(NOW - 60_000)],
+      [limited(Number.POSITIVE_INFINITY)],
+      [limited(9e15)],
+    ]) {
       const result = presentTerminalModelFailure({ attempts, now: NOW });
       expect(result.message).toMatch(/to reset, or switch to another connected provider\./);
       expect(result.message).not.toContain("UTC");

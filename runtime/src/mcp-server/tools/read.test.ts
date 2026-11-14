@@ -199,12 +199,12 @@ describe("chat_read", () => {
 
   it("shows a run that was refused at once as a System row saying why, so it is not read as still thinking", async () => {
     const limitText =
-      "[system] ⚠️ ChatGPT usage limit reached. Wait for ChatGPT to reset (about 50 minutes, 10:00 UTC), or switch to another connected provider.";
+      "[system] ⚠️ ChatGPT usage limit reached. Wait for ChatGPT to reset at 10:00 UTC, or switch to another connected provider.";
     const { ctx } = fakeContext({
       "chat.history.page": {
         sessionKey: "agent:main:aa:1",
         messages: [
-          message(1, "user", "Reload the extension.", { provenance: { kind: "remote_peer", sourceChannel: "mcp" } }),
+          message(1, "user", "Reload the extension."),
           message(2, "user", limitText, {
             provenance: { kind: "internal_system" },
             playerOneSystem: { type: "rate-limit", severity: "warn" },
@@ -221,7 +221,7 @@ describe("chat_read", () => {
     const result = await tool("chat_read").run(ctx, { chat: "agent:main:aa:1" });
 
     const rows = (result.structured as { messages: Array<{ speaker: string; text: string }> }).messages;
-    expect(rows.map((row) => row.speaker)).toEqual([expect.stringContaining("MCP"), "System:rate-limit"]);
+    expect(rows.map((row) => row.speaker)).toEqual(["User", "System:rate-limit"]);
     expect(rows[1].text).toContain("ChatGPT usage limit reached");
     expect(rows[1].text).toContain("10:00 UTC");
     expect(result.text).toContain("[System:rate-limit | seq=2");

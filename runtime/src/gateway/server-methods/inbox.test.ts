@@ -300,7 +300,7 @@ describe("inbox.read", () => {
       playerOneSystem: { type, severity: "warn" },
     });
     await appendRows(channelChat("ops", caller), [
-      entry("rate-limit", "[system] ⚠️ ChatGPT usage limit reached. Wait for ChatGPT to reset (about 50 minutes, 10:00 UTC)."),
+      entry("rate-limit", "[system] ⚠️ ChatGPT usage limit reached. Wait for ChatGPT to reset at 10:00 UTC."),
       entry("mode-change", "[system] a mode was switched on"),
     ]);
 
