@@ -164,10 +164,11 @@ export function RoutingRowView(props: RoutingRowViewProps) {
           <ProviderLogo providerId={row.provider} name={row.name} className="size-9 rounded-lg border border-border" />
           <div className="min-w-0 flex-1">
             {row.title ?? <p className="truncate text-sm font-medium text-foreground">{row.name}</p>}
-            {row.account || row.accountKind ? (
+            {row.account || row.accountKind || row.accountBilling ? (
               <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                 {row.account ? <span className="truncate">{row.account}</span> : null}
                 <AccountKindLabel kind={row.accountKind} />
+                <BillingChip phrase={row.accountBilling} />
               </p>
             ) : null}
           </div>

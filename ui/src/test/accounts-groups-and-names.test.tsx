@@ -392,3 +392,55 @@ describe("moving a row past a group", () => {
     );
   });
 });
+
+describe("Pay per use beside the kind", () => {
+  const PER_USE = [use("chat", false, "pay_per_use"), use("embedding", true, "pay_per_use")];
+  const kindTag = (id: string) => rowOf(id).querySelector("[data-account-kind]");
+
+  it("shows the shared chip right after API on a key whose uses all bill per use, and not on a subscription", async () => {
+    serve(
+      [key("xai:default", "xai"), oauth("anthropic:a", "anthropic", { customName: "Work" })],
+      ["xai", "anthropic"],
+      { "xai:default": PER_USE, "anthropic:a": PLAN_USES },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await waitFor(() => expect(rowOf("xai:default").querySelector("[data-billing]")).not.toBeNull());
+    const chip = rowOf("xai:default").querySelector("[data-billing]")!;
+    expect(chip.getAttribute("data-billing")).toBe("pay_per_use");
+    expect(chip.textContent).toBe("Pay per use");
+    // Straight after the API tag, in the same line.
+    expect(kindTag("xai:default")?.textContent).toBe("API");
+    expect(kindTag("xai:default")?.nextElementSibling).toBe(chip);
+    // A subscription is called out for nothing here: "In your plan" stays in Used for.
+    expect(kindTag("anthropic:a")?.textContent).toBe("Subscription");
+    expect(rowOf("anthropic:a").querySelector("[data-routing-row] > div [data-billing], p [data-billing]")).toBeNull();
+  });
+
+  it("takes the phrase from the runtime's answer, not from the kind tag", async () => {
+    // An API key whose uses are not all per use gets no chip.
+    serve([key("xai:default", "xai")], [], { "xai:default": [use("chat", true, "in_your_plan"), use("embedding", true, "pay_per_use")] });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await waitFor(() => expect(document.querySelector("[data-used-for]")).not.toBeNull());
+    expect(kindTag("xai:default")?.textContent).toBe("API");
+    expect(rowOf("xai:default").querySelector("p [data-billing]")).toBeNull();
+  });
+
+  it("puts it on the group's header beside the kind when every key of the group bills per use, and not on its rows", async () => {
+    serve(
+      [key("openai:a", "openai"), key("openai:b", "openai")],
+      ["openai"],
+      { "openai:a": PER_USE, "openai:b": PER_USE },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await waitFor(() => expect(headers()[0]?.querySelector("[data-billing]")).not.toBeNull());
+    const header = headers()[0];
+    expect(header.querySelector("[data-account-kind]")?.nextElementSibling?.getAttribute("data-billing")).toBe("pay_per_use");
+    for (const id of ["openai:a", "openai:b"]) {
+      const own = [...rowOf(id).querySelectorAll("[data-billing]")].filter((chip) => !chip.closest("[data-group-header]"));
+      expect(own).toHaveLength(0);
+    }
+  });
+});

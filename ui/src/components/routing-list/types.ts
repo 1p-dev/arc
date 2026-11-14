@@ -44,6 +44,8 @@ export interface RoutingRow {
   account?: string;
   /** The account's kind, drawn as the small tag beside the account. */
   accountKind?: AccountKind;
+  /** How the account bills as a whole, drawn as the shared billing chip right after the kind tag (Accounts: "Pay per use"). */
+  accountBilling?: BillingPhrase;
   /** How the row bills. The runtime's phrase; absent draws none. */
   billing?: BillingPhrase;
   /** One quiet line under the name ("Images are charged apart.", the reason a lower row is only picked). */

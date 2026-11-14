@@ -19,6 +19,7 @@ import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { BillingChip } from "@/components/routing-list/BillingChip";
 import { AccountRowName } from "@/components/settings/AccountRowName";
 import {
   Dialog,
@@ -862,6 +863,14 @@ export function ProvidersSection({
   // re-sorted to make a group. So "xAI subscription" and "xAI API" are two rows
   // of their own, not xAI's group.
   const groupOf = accountGroups(orderedProviders);
+  // An account that bills per use says so beside its kind, in the shared chip: from the runtime's Used for answer
+  // (every use it serves bills per use), never from the kind tag. A group whose accounts all do says it once, on its
+  // header beside the kind, and its rows do not repeat it.
+  const billsPerUse = (id: string): boolean => {
+    const rows = usedFor[id]?.rows ?? [];
+    return rows.length > 0 && rows.every((use) => use.phrase === "pay_per_use");
+  };
+  const groupBillsPerUse = (group: AccountGroup | undefined): boolean => group !== undefined && group.members.every(billsPerUse);
   const accountRows: RoutingRow[] = orderedProviders.map((row) => {
     const group = groupOf.get(row.id);
     return {
@@ -872,6 +881,7 @@ export function ProvidersSection({
       account: accountIdentity(row, group !== undefined),
       // A group's kind is on its header; a lone row carries its own.
       ...(group ? {} : { accountKind: row.accountKind }),
+      ...(billsPerUse(row.id) && !groupBillsPerUse(group) ? { accountBilling: "pay_per_use" as const } : {}),
       ...(group ? { group: group.position } : {}),
       ...(row.migratable ? { note: "Legacy env key" } : {}),
       // A whole provider switched off wears the heavier grey; it informs and blocks nothing.
@@ -1616,6 +1626,7 @@ export function ProvidersSection({
           {providerName}
         </span>
         <AccountKindLabel kind={group?.kind} />
+        {groupBillsPerUse(group) ? <BillingChip phrase="pay_per_use" /> : null}
         <div className="ml-auto flex shrink-0 items-center gap-2">
                     {providerSwitchedOff && (
                       /* Sits immediately LEFT of the switch (operator
