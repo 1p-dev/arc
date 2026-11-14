@@ -1,4 +1,5 @@
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { readChatRowJudge } from "../../agents/routing/chat-row-routability.js";
 import { resolveAgentProviderConnectedRefusal } from "../../agents/session-model-authority.js";
 import { extractModelDirective } from "../../auto-reply/model.js";
 import { loadConfig } from "../../config/config.js";
@@ -26,13 +27,15 @@ import { appendSystemEntryInSessionLane } from "../system-entry.js";
  *   3. the chat is not a public chat, and was not started by a stranger
  *      (`messageOrigin` is the operator's or unstamped).
  *
- * The pin is `sessions.patch` as the operator's picker makes it: the routable
- * lists bind an AGENT's pin (`initiatedBy: "agent"`), not a person's, so a
- * pin may choose a not-routable model, as an operator's may. The two checks an
- * agent's pin has and a picker's has not, a model the catalogue carries and a
- * provider with an account, are made here first, because a harness is told
- * the model it named does not exist rather than left with a pin every run
- * after it would set aside.
+ * The pin is `sessions.patch` as the operator's picker makes it. A harness is
+ * not the operator, so three checks the picker has not are made here first: a
+ * model the catalogue carries, a provider with an account, and a model the one
+ * rule lets run without asking (allowed, or automatic for chat:
+ * routing/chat-row-routability.ts). A model blocked, or one on an account kept
+ * out of chat, is the operator's to pin, from the model picker; the harness is
+ * told so rather than left to spend on it. The first two tell a harness the
+ * model it named does not exist rather than leave it a pin every run after it
+ * would set aside.
  *
  * ONE VISIBLE LINE answers it, in a chat the harness owns (a refusal about a
  * chat it does not own is told to the harness alone), a `harness-model` system entry drawn in the chat, and the
@@ -67,9 +70,10 @@ export type HarnessModelRefusal =
   | "not_your_chat"
   | "unknown_model"
   | "provider_not_connected"
+  | "not_routable"
   | "not_applied";
 
-const REFUSAL_TEXT: Record<Exclude<HarnessModelRefusal, "provider_not_connected">, string> = {
+const REFUSAL_TEXT: Record<Exclude<HarnessModelRefusal, "provider_not_connected" | "not_routable">, string> = {
   no_scope:
     "Model not changed: this key may not change a chat's model. The operator can allow it on Admin > API keys > MCP.",
   public_chat: "Model not changed: a model cannot be set this way in a public chat.",
@@ -153,6 +157,8 @@ export type HarnessModelDeps = {
   /** `sessions.patch` as the operator's picker makes it; its answer's `modelRefused` is a refusal that wrote its own line. */
   patchModel: (sessionKey: string, model: string) => Promise<{ modelRefused?: { message?: string } } | undefined>;
   providerConnected: (provider: string, model: string) => boolean;
+  /** The one rule lets this model run without asking: allowed, or automatic for chat. */
+  routable: (provider: string, model: string) => boolean;
 };
 
 /** The real deps: the operator's own pin path, and the instance's accounts. */
@@ -172,6 +178,7 @@ export function createHarnessModelDeps(loadModelCatalog: HarnessModelDeps["loadM
         provider,
         model,
       }) === null,
+    routable: (provider, model) => readChatRowJudge()({ provider, model }).routable,
   };
 }
 
@@ -211,7 +218,7 @@ export async function runHarnessModelCommand(params: {
 
   const refusal = refuseHarnessModelCommand({ hasScope: params.hasScope, chat });
   if (refusal) {
-    return refused(REFUSAL_TEXT[refusal as Exclude<HarnessModelRefusal, "provider_not_connected">]);
+    return refused(REFUSAL_TEXT[refusal as Exclude<HarnessModelRefusal, "provider_not_connected" | "not_routable">]);
   }
   if (command.kind === "read") {
     return { notice: currentModelNotice(chat.entry), changed: false, lineDrawn: false, inChat };
@@ -224,6 +231,11 @@ export async function runHarnessModelCommand(params: {
     const ref = `${found.provider}/${found.id}`;
     if (!deps.providerConnected(found.provider, found.id)) {
       return refused(`Model not changed: ${ref} belongs to a provider with no account connected on this instance.`);
+    }
+    if (!deps.routable(found.provider, found.id)) {
+      return refused(
+        `Model not changed: ${ref} is kept out of automatic use, so only the operator can pin it, from the model picker.`,
+      );
     }
     const patched = await deps.patchModel(chat.sessionKey, ref);
     if (patched?.modelRefused) {

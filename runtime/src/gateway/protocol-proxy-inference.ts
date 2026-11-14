@@ -61,7 +61,10 @@ function hasImmutableTransport(model: Model<Api>): boolean {
  * is the runtime's own auth path, so the operator's configured account order,
  * cooldown benching and round-robin apply exactly as they do to a chat turn,
  * and an expired OAuth access token is refreshed under the global lock on the
- * way through.
+ * way through. The pick names its kind, chat (canon/account-routability.ts):
+ * the caller names the model on purpose, but not the account, so an account
+ * the rule lets serve chat by itself is taken before one kept out, and a
+ * provider whose every account is kept out still serves the model named.
  */
 async function resolveForwardableAuth(params: {
   model: Model<Api>;
@@ -81,6 +84,7 @@ async function resolveForwardableAuth(params: {
       cfg: params.cfg,
       agentDir: params.agentDir,
       allowProviderPlugins: false,
+      routableFor: "chat",
       ...(anyKind ? {} : { apiKeyOnly: true }),
     });
     const apiKey = auth.apiKey?.trim();

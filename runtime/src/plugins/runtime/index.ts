@@ -78,16 +78,21 @@ function createRuntimeModelAuth(): PluginRuntime["modelAuth"] {
     loadModelAuthRuntime,
     (runtime) => runtime.resolveApiKeyForProvider,
   );
+  // A plugin picks an account by itself, for a chat model: the pick names its
+  // kind (canon/account-routability.ts), so an account kept out of chat is
+  // taken only when its provider has no other (the model was named on purpose).
   return {
     getApiKeyForModel: (params) =>
       getApiKeyForModel({
         model: params.model,
         cfg: params.cfg,
+        routableFor: "chat",
       }),
     resolveApiKeyForProvider: (params) =>
       resolveApiKeyForProvider({
         provider: params.provider,
         cfg: params.cfg,
+        routableFor: "chat",
       }),
   };
 }

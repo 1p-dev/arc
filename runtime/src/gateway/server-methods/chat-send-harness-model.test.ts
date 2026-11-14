@@ -37,6 +37,7 @@ function deps(overrides: Partial<HarnessModelDeps> = {}): HarnessModelDeps & {
     ],
     patchModel: vi.fn(async () => ({})),
     providerConnected: () => true,
+    routable: () => true,
     ...overrides,
   } as HarnessModelDeps & { patchModel: ReturnType<typeof vi.fn> };
 }
@@ -211,6 +212,43 @@ describe("what running it does and says", () => {
       "Model not changed: anthropic/claude-sonnet-5-5 belongs to a provider with no account connected on this instance.",
     );
     expect(d.patchModel).not.toHaveBeenCalled();
+  });
+
+  it("refuses a model the rule keeps out (blocked, or on a kept-out account): only the operator pins it", async () => {
+    const asked: string[] = [];
+    const d = deps({
+      routable: (provider, model) => {
+        asked.push(`${provider}/${model}`);
+        return false;
+      },
+    });
+    const outcome = await runHarnessModelCommand({
+      command: { kind: "set", ref: "anthropic/claude-sonnet-5-5" },
+      hasScope: true,
+      chat: chat(),
+      deps: d,
+    });
+    expect(asked).toEqual(["anthropic/claude-sonnet-5-5"]);
+    expect(outcome).toEqual({
+      notice:
+        "Model not changed: anthropic/claude-sonnet-5-5 is kept out of automatic use, so only the operator can pin it, from the model picker.",
+      changed: false,
+      lineDrawn: false,
+      inChat: true,
+    });
+    expect(d.patchModel).not.toHaveBeenCalled();
+  });
+
+  it("pins a model the rule lets run without asking, allowed or automatic", async () => {
+    const d = deps({ routable: () => true });
+    const outcome = await runHarnessModelCommand({
+      command: { kind: "set", ref: "anthropic/claude-sonnet-5-5" },
+      hasScope: true,
+      chat: chat(),
+      deps: d,
+    });
+    expect(outcome.changed).toBe(true);
+    expect(d.patchModel).toHaveBeenCalledWith(OWN_CHAT, "anthropic/claude-sonnet-5-5");
   });
 
   it("needs the exact provider/model form: a bare id is not a model it will guess", async () => {

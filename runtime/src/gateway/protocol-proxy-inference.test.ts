@@ -113,6 +113,19 @@ describe("raw protocol model resolution", () => {
     );
   });
 
+  it("names chat as the kind of the account it picks, so an automatic account serves before a kept-out one", async () => {
+    const callable = model("openai", "gpt-test");
+    mocks.find.mockImplementation((provider: string, id: string) =>
+      provider === "openai" && id === "gpt-test" ? callable : null,
+    );
+    const { resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
+
+    await expect(resolveProtocolProxyModel({ requested: "openai/gpt-test" })).resolves.toMatchObject({
+      id: "openai/gpt-test",
+    });
+    expect(mocks.getApiKeyForModel).toHaveBeenCalledWith(expect.objectContaining({ routableFor: "chat" }));
+  });
+
   it("excludes ambient credential markers and the loopback test harness", async () => {
     const ambient = model("google-vertex", "gemini-test");
     const harness = model(TEST_HARNESS_PROVIDER_ID, "echo-test");
