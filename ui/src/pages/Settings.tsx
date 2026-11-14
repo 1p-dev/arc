@@ -192,7 +192,7 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   Providers: {
     icon: Plug,
     title: "Providers",
-    description: "Connect AI providers and manage their accounts. Keys are stored in the encrypted vault; account order decides which is tried first.",
+    description: "Connect AI providers and choose what each account is used for. Keys are stored in the encrypted vault; account order decides which is tried first.",
   },
   Models: {
     icon: Plug,

@@ -21,6 +21,11 @@ const out = process.argv[3] ?? "shots";
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });
+// A phone's coarse pointer and no hover, which the 44 px targets key on ([@media(pointer:coarse)]): a touch context
+// alone leaves Chromium's primary pointer fine.
+const phoneBrowser = await chromium.launch({
+  args: ["--no-first-run", "--disable-gpu", "--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1"],
+});
 const SIZES = [
   ["desktop", 1100, 900, false],
   ["phone", 360, 780, true],
@@ -58,7 +63,7 @@ async function measure(page, scope, touch) {
 
 for (const theme of ["light", "dark"]) {
   for (const [name, width, height, touch] of SIZES) {
-    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, colorScheme: theme, deviceScaleFactor: 2 });
+    const context = await (touch ? phoneBrowser : browser).newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, colorScheme: theme, deviceScaleFactor: 2 });
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
@@ -109,3 +114,4 @@ for (const theme of ["light", "dark"]) {
   }
 }
 await browser.close();
+await phoneBrowser.close();
