@@ -84,7 +84,10 @@ describe("the settings-swap notice", () => {
 
       const rows = pending();
       expect(rows).toHaveLength(1);
-      expect(JSON.parse(rows[0].action ?? "{}")).toMatchObject({ kind: "restore_settings", label: "Restore my settings" });
+      expect(JSON.parse(rows[0].action ?? "{}")).toMatchObject({
+        kind: "restore_settings",
+        label: "Restore my settings",
+      });
       expect(rows[0].question.split("\n")[0]).toBe(SETTINGS_SWAP_NOTICE_TITLE);
       expect(rows[0].question).toMatch(/swapped for an older backup \(\d+ bytes became \d+\)/);
       expect(rows[0].question).toContain("replaces any change you made since the swap");
@@ -113,7 +116,11 @@ describe("the settings-swap notice", () => {
       { ...ORIGINAL, channels: { whatsapp: { dmPolicy: "not-a-real-policy" } } },
       "schema-invalid: channels.whatsapp.dmPolicy: Invalid option",
     ],
-    ["a bad value and no legacy entry at all", { gateway: { port: "not-a-port" } }, "schema-invalid: gateway.port: Expected number"],
+    [
+      "a bad value and no legacy entry at all",
+      { gateway: { port: "not-a-port" } },
+      "schema-invalid: gateway.port: Expected number",
+    ],
   ])("raises nothing for a recovery from real corruption: %s", async (_name, broken, reason) => {
     await withTempHome(async (home) => {
       const configPath = await writePlayerOneConfig(home, broken);

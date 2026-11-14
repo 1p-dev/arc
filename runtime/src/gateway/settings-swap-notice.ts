@@ -1,5 +1,6 @@
 import nodeFs from "node:fs";
 import path from "node:path";
+import { playerOneStatePath } from "../canon/paths.js";
 import {
   claimOperatorRequestAction,
   finaliseOperatorRequestAction,
@@ -11,7 +12,6 @@ import {
 import { mutateConfigFile } from "../config/mutate.js";
 import { resolveConfigPath } from "../config/paths.js";
 import { findSwappedSettings, type SwappedSettings } from "../config/settings-swap.js";
-import { playerOneStatePath } from "../canon/paths.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { readJsonFile, writeJsonAtomic } from "../infra/json-files.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -167,7 +167,8 @@ const REFUSALS: Record<SettingsSwapRefusal, string> = {
   not_actionable: "That notice is no longer open, so nothing was restored.",
   action_already_claimed: "A restore is already running from this notice.",
   stale_notice: "That notice is for an earlier swap, so nothing was restored.",
-  nothing_to_restore: "The saved copy of your settings is no longer there, or no longer loads cleanly. Nothing was changed.",
+  nothing_to_restore:
+    "The saved copy of your settings is no longer there, or no longer loads cleanly. Nothing was changed.",
   backup_failed: "Your current settings could not be backed up, so nothing was restored.",
   restore_failed: "The restore failed, and your settings are as they were.",
 };

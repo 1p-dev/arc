@@ -58,9 +58,9 @@ import {
   validateConfigSchemaParams,
   validateConfigSetParams,
 } from "../protocol/index.js";
+import { restoreSwappedSettings } from "../settings-swap-notice.js";
 import { isAgentConfigWriter } from "./agent-config-writer.js";
 import { resolveBaseHashParam } from "./base-hash.js";
-import { restoreSwappedSettings } from "../settings-swap-notice.js";
 import { parseRestartRequestParams } from "./restart-request.js";
 import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 import { assertValidParams } from "./validation.js";
@@ -874,13 +874,20 @@ export const configHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "config.restoreSwappedSettings is for the operator's Restore button only"),
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "config.restoreSwappedSettings is for the operator's Restore button only",
+        ),
       );
       return;
     }
     const requestId = (params as { requestId?: unknown } | null | undefined)?.requestId;
     if (typeof requestId !== "string" || !requestId.trim() || requestId.length > 128) {
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "config.restoreSwappedSettings needs a requestId"));
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "config.restoreSwappedSettings needs a requestId"),
+      );
       return;
     }
     respond(true, await restoreSwappedSettings({ requestId: requestId.trim() }), undefined);

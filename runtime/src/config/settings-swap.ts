@@ -20,8 +20,8 @@ import nodeFs from "node:fs";
 import path from "node:path";
 import JSON5 from "json5";
 import { RECOVERY_LOG_BASENAME } from "./io-recovery.js";
-import { findLegacyConfigIssues } from "./legacy.js";
 import { migrateLegacyConfig } from "./legacy-migrate.js";
+import { findLegacyConfigIssues } from "./legacy.js";
 import type { PlayerOneConfig } from "./types.js";
 
 /** More than any config of ours holds: a larger file was not written by us. */
@@ -101,10 +101,7 @@ function readRecoveryRecord(configDir: string, brokenName: string, fs: typeof no
  * corruption (an older swap is not offered over a newer recovery), or when
  * anything about the files is not as expected. Never throws.
  */
-export function findSwappedSettings(
-  configPath: string,
-  deps: FindSwappedSettingsDeps = {},
-): SwappedSettings | null {
+export function findSwappedSettings(configPath: string, deps: FindSwappedSettingsDeps = {}): SwappedSettings | null {
   const fs = deps.fs ?? nodeFs;
   try {
     const dir = path.dirname(configPath);
