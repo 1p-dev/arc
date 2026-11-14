@@ -4,7 +4,20 @@
  * thing that tells them apart. The logs here are what Playwright prints, kept as it prints them.
  */
 import { describe, expect, it } from "vitest";
-import { COVERED_MARK, isCoveredRefusal, toAIFriendlyError } from "./pw-tools-core.shared.js";
+import {
+  COVERED_MARK,
+  classifyBlocked,
+  type FriendlyErrorHints,
+  isCoveredRefusal,
+  isScreenReaderOnlyBox,
+  toAIFriendlyError,
+} from "./pw-tools-core.shared.js";
+
+/** A real overlay's target: a button of ordinary size, in view. */
+const IN_VIEW: FriendlyErrorHints = {
+  box: { x: 200, y: 300, width: 120, height: 40 },
+  viewport: { width: 1280, height: 720 },
+};
 
 const log = (...lines: string[]): Error =>
   new Error(["locator.click: Timeout 8000ms exceeded.", "Call log:", ...lines].join("\n"));
@@ -44,7 +57,7 @@ const HIDDEN_LOG = log(
 
 describe("a click that was found and could not be acted on", () => {
   it("says COVERED when something intercepts pointer events, names it, and says how to go on", () => {
-    const text = toAIFriendlyError(COVERED_LOG, "e48").message;
+    const text = toAIFriendlyError(COVERED_LOG, "e48", IN_VIEW).message;
     expect(isCoveredRefusal(text)).toBe(true);
     expect(text).toContain(COVERED_MARK);
     expect(text).toContain('<div id="pm-save" class="pm-prompt pm-prompt--save extra-class">Save password?');
@@ -60,6 +73,7 @@ describe("a click that was found and could not be acted on", () => {
         '  - <iframe id="consent" class="cmp" src="https://cmp.example/?token=SECRET" data-x="y"></iframe> from <div class="cmp-host"> subtree intercepts pointer events',
       ),
       "e48",
+      IN_VIEW,
     ).message;
     expect(text).toContain('<iframe id="consent" class="cmp">');
     expect(text).not.toMatch(/SECRET|src=|data-x|cmp-host/);
@@ -72,6 +86,7 @@ describe("a click that was found and could not be acted on", () => {
         '  - <input type="password" id="pw" class="field" value="hunter2-SECRET">hunter2-SECRET</input> intercepts pointer events',
       ),
       "e48",
+      IN_VIEW,
     ).message;
     expect(text).toContain('<input id="pw" class="field">');
     expect(text).not.toMatch(/hunter2|SECRET|password/);
@@ -81,6 +96,7 @@ describe("a click that was found and could not be acted on", () => {
     const named = toAIFriendlyError(
       log(...resolved, '  - <div id="pm" class="p">Save login for ada@example.com?</div> intercepts pointer events'),
       "e48",
+      IN_VIEW,
     ).message;
     expect(named).toContain('<div id="pm" class="p">');
     expect(named).not.toMatch(/ada@example/);
@@ -94,6 +110,7 @@ describe("a click that was found and could not be acted on", () => {
     const text = toAIFriendlyError(
       log(...resolved, `  - <div id="${long}" class="${long}">${long}</div> intercepts pointer events`),
       "e48",
+      IN_VIEW,
     ).message;
     expect(text.length).toBeLessThan(600);
   });
@@ -102,17 +119,20 @@ describe("a click that was found and could not be acted on", () => {
     const text = toAIFriendlyError(
       new Error("Element is not receiving pointer events because another element intercepts pointer events"),
       "e1",
+      IN_VIEW,
     ).message;
     expect(isCoveredRefusal(text)).toBe(true);
     expect(text).toContain("covered by another element");
   });
 
-  it("says OFF SCREEN when the element is outside of the viewport, and to scroll", () => {
-    const text = toAIFriendlyError(OFF_SCREEN_LOG, "e48").message;
+  it("says an element that stays outside the viewport cannot be reached where it is, and gives no scroll advice", () => {
+    // Playwright has already scrolled by the time it logs this, so telling the agent to scroll is a loop.
+    const below = { box: { x: 100, y: 5000, width: 120, height: 40 }, viewport: { width: 1280, height: 720 } };
+    const text = toAIFriendlyError(OFF_SCREEN_LOG, "e48", below).message;
     expect(isCoveredRefusal(text)).toBe(false);
-    expect(text).toMatch(/outside the visible area/);
-    expect(text).toMatch(/Scroll/);
-    expect(text).not.toMatch(/screen reader|Dismiss|\/cover/);
+    expect(text).toMatch(/cannot be reached where it is/);
+    expect(text).toMatch(/choose a different element/);
+    expect(text).not.toMatch(/Scroll it|scroll its container|Dismiss|\/cover/);
   });
 
   it("says HIDDEN for an element that is not visible, and keeps the screen-reader advice for it alone", () => {
@@ -132,6 +152,7 @@ describe("a click that was found and could not be acted on", () => {
         '    - <div id="pm" class="p">Save?</div> intercepts pointer events',
       ),
       "e48",
+      IN_VIEW,
     ).message;
     expect(isCoveredRefusal(text)).toBe(true);
   });
@@ -148,5 +169,84 @@ describe("a click that was found and could not be acted on", () => {
       "e9",
     ).message;
     expect(text).toMatch(/not found or not visible/);
+  });
+
+  it("says a link clipped to a pixel is hidden, though its neighbour is logged as intercepting (skip link)", () => {
+    const skipLink = log(
+      "  - waiting for locator('aria-ref=e2')",
+      '    - locator resolved to <a href="#main" class="skip">Skip to main content</a>',
+      "  - attempting click action",
+      "    2 \u00d7 waiting for element to be visible, enabled and stable",
+      "      - element is visible, enabled and stable",
+      "      - scrolling into view if needed",
+      "      - done scrolling",
+      '      - <a id="home" href="/">Home</a> intercepts pointer events',
+    );
+    const text = toAIFriendlyError(skipLink, "e2", {
+      box: { x: 0, y: 0, width: 1, height: 1 },
+      viewport: { width: 1280, height: 720 },
+    }).message;
+    expect(isCoveredRefusal(text)).toBe(false);
+    expect(text).toMatch(/on the page but hidden/);
+    expect(text).toMatch(/choose a different element/);
+    expect(text).not.toMatch(/Home|Dismiss|\/cover/);
+  });
+
+  it("says a link moved to left -9999px is hidden, with no advice to scroll", () => {
+    const text = toAIFriendlyError(OFF_SCREEN_LOG, "e48", {
+      box: { x: -9999, y: 40, width: 160, height: 20 },
+      viewport: { width: 1280, height: 720 },
+    }).message;
+    expect(text).toMatch(/on the page but hidden/);
+    expect(text).toMatch(/choose a different element/);
+    expect(text).not.toMatch(/Scroll|scroll/);
+  });
+
+  it("says an element with no layout box is hidden", () => {
+    const text = toAIFriendlyError(COVERED_LOG, "e48", { box: null }).message;
+    expect(isCoveredRefusal(text)).toBe(false);
+    expect(text).toMatch(/on the page but hidden/);
+  });
+
+  it("never says covered when nobody looked at the element's box: the log alone is a weak signal", () => {
+    for (const hints of [undefined, {}, { viewport: { width: 1280, height: 720 } }]) {
+      const text = toAIFriendlyError(COVERED_LOG, "e48", hints).message;
+      expect(isCoveredRefusal(text)).toBe(false);
+      expect(text).toMatch(/cannot be acted on where it is/);
+      expect(text).toMatch(/choose a different element/);
+      expect(text).not.toMatch(/POST \/cover/);
+    }
+  });
+
+  it("says an interceptor over an element wholly outside the viewport is not an overlay to dismiss", () => {
+    const text = toAIFriendlyError(COVERED_LOG, "e48", {
+      box: { x: 100, y: 4000, width: 120, height: 40 },
+      viewport: { width: 1280, height: 720 },
+    }).message;
+    expect(isCoveredRefusal(text)).toBe(false);
+  });
+});
+
+describe("which boxes only a screen reader reaches", () => {
+  it.each([
+    [null, true],
+    [{ x: 0, y: 0, width: 1, height: 1 }, true],
+    [{ x: 0, y: 0, width: 2, height: 2 }, true],
+    [{ x: -9999, y: 10, width: 200, height: 30 }, true],
+    [{ x: 10, y: -5000, width: 200, height: 30 }, true],
+    [{ x: 0, y: 0, width: 1, height: 40 }, false],
+    [{ x: -20, y: 10, width: 200, height: 30 }, false],
+    [{ x: 200, y: 300, width: 120, height: 40 }, false],
+  ])("%j -> %s", (box, expected) => {
+    expect(isScreenReaderOnlyBox(box)).toBe(expected);
+  });
+
+  it("classifies by the last log state and the box, and is careful without a box", () => {
+    const real = { box: { x: 200, y: 300, width: 120, height: 40 }, viewport: { width: 1280, height: 720 } };
+    expect(classifyBlocked({ log: "covered", hints: real })).toBe("covered");
+    expect(classifyBlocked({ log: "covered" })).toBe("unknown");
+    expect(classifyBlocked({ log: "off-screen", hints: real })).toBe("unreachable");
+    expect(classifyBlocked({ log: "off-screen" })).toBe("unreachable");
+    expect(classifyBlocked({ log: "hidden" })).toBe("hidden");
   });
 });

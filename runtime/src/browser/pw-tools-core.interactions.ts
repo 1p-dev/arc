@@ -10,7 +10,14 @@ import {
   restoreRoleRefsForTarget,
   withRendererDiagnosis,
 } from "./pw-session.js";
-import { normalizeTimeoutMs, requireRef, requireRefOrSelector, toAIFriendlyError } from "./pw-tools-core.shared.js";
+import {
+  type ElementBox,
+  type FriendlyErrorHints,
+  normalizeTimeoutMs,
+  requireRef,
+  requireRefOrSelector,
+  toAIFriendlyError,
+} from "./pw-tools-core.shared.js";
 import { closePageViaPlaywright, resizeViewportViaPlaywright } from "./pw-tools-core.snapshot.js";
 import { DEFAULT_BROWSER_ACTION_TIMEOUT_MS, DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
 
@@ -56,6 +63,37 @@ async function awaitEvalWithAbort<T>(evalPromise: Promise<T>, abortPromise?: Pro
     void evalPromise.catch(() => {});
     throw err;
   }
+}
+
+/** Only a click Playwright stopped on something in front of it, or off screen, needs the element's box to be told apart. */
+const NEEDS_BOX = /intercepts pointer events|not receiv(?:e|ing) pointer events|outside of the viewport/;
+const BOX_TIMEOUT_MS = 1000;
+
+/**
+ * The error a failed action on an element is told as, with the element's box read once, here on the error
+ * path where the page is to hand (`toAIFriendlyError` is pure, and the Sidekick extension vendors it): a box
+ * about a pixel wide, or far off the page, is a link only a screen reader can see and not an overlay.
+ */
+async function friendlyError(
+  err: unknown,
+  label: string,
+  locator: { boundingBox?: (opts?: { timeout?: number }) => Promise<ElementBox | null> } | undefined,
+  page: { viewportSize?: () => { width: number; height: number } | null } | undefined,
+): Promise<Error> {
+  const message = err instanceof Error ? err.message : String(err);
+  const hints: FriendlyErrorHints = {};
+  if (NEEDS_BOX.test(message)) {
+    try {
+      if (typeof locator?.boundingBox === "function") {
+        hints.box = await locator.boundingBox({ timeout: BOX_TIMEOUT_MS });
+      }
+      hints.viewport = typeof page?.viewportSize === "function" ? page.viewportSize() : null;
+    } catch {
+      // The element went, or the page did: nobody looked, and the answer stays careful.
+      delete hints.box;
+    }
+  }
+  return toAIFriendlyError(err, label, hints);
 }
 
 export async function highlightViaPlaywright(opts: { cdpUrl: string; targetId?: string; ref: string }): Promise<void> {
@@ -104,7 +142,7 @@ export async function clickViaPlaywright(opts: {
       });
     }
   } catch (err) {
-    throw toAIFriendlyError(err, label);
+    throw await friendlyError(err, label, locator, page);
   }
 }
 
@@ -124,7 +162,7 @@ export async function hoverViaPlaywright(opts: {
       timeout: resolveInteractionTimeoutMs(opts.timeoutMs),
     });
   } catch (err) {
-    throw toAIFriendlyError(err, label);
+    throw await friendlyError(err, label, locator, page);
   }
 }
 
@@ -153,7 +191,7 @@ export async function dragViaPlaywright(opts: {
       timeout: resolveInteractionTimeoutMs(opts.timeoutMs),
     });
   } catch (err) {
-    throw toAIFriendlyError(err, `${startLabel} -> ${endLabel}`);
+    throw await friendlyError(err, `${startLabel} -> ${endLabel}`, startLocator, page);
   }
 }
 
@@ -177,7 +215,7 @@ export async function selectOptionViaPlaywright(opts: {
       timeout: resolveInteractionTimeoutMs(opts.timeoutMs),
     });
   } catch (err) {
-    throw toAIFriendlyError(err, label);
+    throw await friendlyError(err, label, locator, page);
   }
 }
 
@@ -228,7 +266,7 @@ export async function typeViaPlaywright(opts: {
       await locator.press("Enter", { timeout });
     }
   } catch (err) {
-    throw toAIFriendlyError(err, label);
+    throw await friendlyError(err, label, locator, page);
   }
 }
 

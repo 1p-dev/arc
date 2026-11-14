@@ -861,6 +861,24 @@ describe("a click covered by something (live, 2026-11-14)", () => {
         ].join("\n"),
       ),
       "e48",
+      // The click path reads the button's box where it failed: an ordinary button, in view.
+      { box: { x: 200, y: 300, width: 120, height: 40 }, viewport: { width: 1280, height: 720 } },
+    ).message
+  }`;
+  /** What the same log reads as when the target is a skip link clipped to a pixel and its neighbour "intercepts". */
+  const SKIP_LINK = `SIDEKICK_ACTION_FAILED: ${
+    toAIFriendlyError(
+      new Error(
+        [
+          "locator.click: Timeout 8000ms exceeded.",
+          "Call log:",
+          "  - waiting for locator('aria-ref=e48')",
+          '    - locator resolved to <a href="#main">Skip to main content</a>',
+          '      - <a id="home" href="/">Home</a> intercepts pointer events',
+        ].join("\n"),
+      ),
+      "e48",
+      { box: { x: 0, y: 0, width: 1, height: 1 }, viewport: { width: 1280, height: 720 } },
     ).message
   }`;
 
@@ -999,5 +1017,17 @@ describe("a click covered by something (live, 2026-11-14)", () => {
     const s = set({ actError: "SIDEKICK_ACTION_FAILED: Element is on the page but hidden." });
     await runWith({ steps: [{ kind: "click", find: "add to cart" }] });
     expect(s.coverCalls).toHaveLength(0);
+  });
+
+  it("never dismisses anything for a skip link clipped to a pixel, and never presses its neighbour", async () => {
+    const s = set({ actError: SKIP_LINK });
+    const result = await runWith({ steps: [{ kind: "click", find: "add to cart" }] });
+    expect(s.coverCalls, "no overlay was looked for").toHaveLength(0);
+    expect(s.clicks, "only the skip link was clicked, never Home").toEqual(["e48"]);
+    const text = textOf(result);
+    expect(text).toMatch(/on the page but hidden/);
+    expect(text).toMatch(/choose a different element/);
+    expect(text).not.toContain("[covered]");
+    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed" }] });
   });
 });

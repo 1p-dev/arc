@@ -109,7 +109,72 @@ function describeInterceptor(rawLine: string): string | null {
 /** Where a log marker last appears, or -1: the last state Playwright saw is the one that stopped the action. */
 const lastAt = (message: string, marker: string): number => message.lastIndexOf(marker);
 
-export function toAIFriendlyError(error: unknown, selector: string): Error {
+/** An element's box in page pixels, as Playwright's `boundingBox()` answers it. */
+export type ElementBox = { x: number; y: number; width: number; height: number };
+
+/**
+ * What the caller knows of the page, to tell a cover from a link only a screen reader can see. Both are
+ * optional, and without a box the answer never says the element is covered: Playwright's log alone cannot
+ * tell a real overlay from a 1-px skip link whose centre happens to lie on its neighbour (the 2026-09-21 X
+ * and Ryanair links, and the e2e `hiddenlink` fixture of 2026-11-14). `box` is `null` when the element has
+ * no layout box at all, and absent when nobody looked.
+ */
+export type FriendlyErrorHints = {
+  box?: ElementBox | null;
+  viewport?: { width: number; height: number } | null;
+};
+
+/** A skip link is clipped to about a pixel: at most this wide and this high. */
+const SCREEN_READER_ONLY_MAX_SIDE_PX = 2;
+/** A link moved off screen sits this far to the left or above the page (left: -9999px). */
+const SCREEN_READER_ONLY_OFFSET_PX = -1000;
+
+/** Whether a box is one only a screen reader reaches: no box, about 1 by 1, or far off the page's top left. */
+export function isScreenReaderOnlyBox(box: ElementBox | null): boolean {
+  return (
+    box === null ||
+    (box.width <= SCREEN_READER_ONLY_MAX_SIDE_PX && box.height <= SCREEN_READER_ONLY_MAX_SIDE_PX) ||
+    box.x < SCREEN_READER_ONLY_OFFSET_PX ||
+    box.y < SCREEN_READER_ONLY_OFFSET_PX
+  );
+}
+
+const boxOutsideViewport = (box: ElementBox, viewport: { width: number; height: number }): boolean =>
+  box.x + box.width <= 0 || box.y + box.height <= 0 || box.x >= viewport.width || box.y >= viewport.height;
+
+/** What stopped a click that found its element, from the log's last state and what the box says. Pure. */
+export type BlockedKind = "covered" | "unreachable" | "hidden" | "unknown";
+
+export function classifyBlocked(params: {
+  log: "covered" | "off-screen" | "hidden";
+  hints?: FriendlyErrorHints;
+}): BlockedKind {
+  const { log, hints } = params;
+  if (log === "hidden") {
+    return "hidden";
+  }
+  const box = hints?.box;
+  if (box !== undefined && isScreenReaderOnlyBox(box)) {
+    return "hidden";
+  }
+  if (log === "off-screen") {
+    return "unreachable";
+  }
+  // The log says something intercepts the click: only a real box, in view, makes that an overlay.
+  if (box === undefined) {
+    return "unknown";
+  }
+  const viewport = hints?.viewport;
+  return viewport && boxOutsideViewport(box, viewport) ? "unreachable" : "covered";
+}
+
+const HIDDEN_SENTENCE = (selector: string): string =>
+  `Element "${selector}" is on the page but hidden. ` +
+  `That is normal for links only a screen reader can see, such as "Skip to main content" or ` +
+  `"View keyboard shortcuts", which are often the first links in a snapshot. ` +
+  `The ref is good and a new snapshot will not change this: choose a different element.`;
+
+export function toAIFriendlyError(error: unknown, selector: string, hints?: FriendlyErrorHints): Error {
   const message = error instanceof Error ? error.message : String(error);
 
   if (message.includes("strict mode violation")) {
@@ -131,36 +196,45 @@ export function toAIFriendlyError(error: unknown, selector: string): Error {
   const hidden = lastAt(message, "not visible");
   const stopped = Math.max(covered, offScreen, hidden);
 
-  // Found, and still could not be acted on: Playwright's call log says why, and the three reasons have three
-  // different remedies, so they are told apart by the last thing the log says. Live on 2026-09-21 an agent
-  // asked to click any link took the first one on X and then on Ryanair, links only a screen reader can see,
-  // and was told "not found". Live on 2026-11-14 an "Add to cart" in a live browser was covered by the password
-  // manager's save prompt and was told the same screen-reader sentence, which is wrong for a covered element:
-  // the remedy there is to dismiss what covers it.
-  if (stopped >= 0 && stopped === covered) {
-    const line = message.slice(message.lastIndexOf("\n", covered) + 1, covered + "intercepts pointer events".length);
-    const by = describeInterceptor(line);
+  // Found, and still could not be acted on: Playwright's call log says why, and the reasons have different
+  // remedies, so they are told apart by the last thing the log says AND by the element's box. Live on
+  // 2026-09-21 an agent asked to click any link took the first one on X and then on Ryanair, links only a
+  // screen reader can see, and was told "not found". Live on 2026-11-14 an "Add to cart" in a live browser was
+  // covered by the password manager's save prompt and was told the same screen-reader sentence. The fix for
+  // that one broke the first: a skip link clipped to a pixel logs that its neighbour "intercepts pointer
+  // events", and one moved off screen logs "outside of the viewport" after Playwright already scrolled. The
+  // box settles it: about 1 by 1, no box, or far off the page is a link only a screen reader can see.
+  if (stopped >= 0 && stopped !== hidden) {
+    const kind = classifyBlocked({ log: stopped === covered ? "covered" : "off-screen", hints });
+    if (kind === "hidden") {
+      return new Error(HIDDEN_SENTENCE(selector));
+    }
+    if (kind === "covered") {
+      const line = message.slice(message.lastIndexOf("\n", covered) + 1, covered + "intercepts pointer events".length);
+      const by = describeInterceptor(line);
+      return new Error(
+        `${COVERED_MARK} Element "${selector}" is on the page but covered${by ? ` by ${by}` : " by another element"}, ` +
+          `which takes the click. Dismiss it (close it, or press its own control) and try again. ` +
+          `POST /cover with the ref lists the controls of what covers it.`,
+      );
+    }
+    if (kind === "unreachable") {
+      return new Error(
+        `Element "${selector}" is on the page but cannot be reached where it is: it is outside the visible area, ` +
+          `and Playwright already tried to scroll to it. ` +
+          `The ref is good and a new snapshot will not change this: choose a different element.`,
+      );
+    }
+    // Nobody looked at the element's box: the log alone does not say whether something real sits on it.
     return new Error(
-      `${COVERED_MARK} Element "${selector}" is on the page but covered${by ? ` by ${by}` : " by another element"}, ` +
-        `which takes the click. Dismiss it (close it, or press its own control) and try again. ` +
-        `POST /cover with the ref lists the controls of what covers it.`,
-    );
-  }
-
-  if (stopped >= 0 && stopped === offScreen) {
-    return new Error(
-      `Element "${selector}" is on the page but outside the visible area. ` +
-        `Scroll it into view (or scroll its container) and try again.`,
+      `Element "${selector}" is on the page but cannot be acted on where it is: another element takes the click, ` +
+        `or it is hidden or off screen. The ref is good and a new snapshot will not change this: choose a ` +
+        `different element, or look at the page for a pop-up in front of it.`,
     );
   }
 
   if (timedOut && message.includes("locator resolved to") && stopped >= 0 && stopped === hidden) {
-    return new Error(
-      `Element "${selector}" is on the page but hidden. ` +
-        `That is normal for links only a screen reader can see, such as "Skip to main content" or ` +
-        `"View keyboard shortcuts", which are often the first links in a snapshot. ` +
-        `The ref is good and a new snapshot will not change this: choose a different element.`,
-    );
+    return new Error(HIDDEN_SENTENCE(selector));
   }
 
   if (timedOut && message.includes("locator resolved to")) {
