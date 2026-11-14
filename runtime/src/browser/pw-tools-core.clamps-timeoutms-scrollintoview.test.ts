@@ -149,7 +149,7 @@ describe("pw-tools-core", () => {
 
   it("is careful, never saying covered, when the element's box cannot be read", async () => {
     const click = vi.fn(async () => {
-      throw new Error("<div id=\"x\">y</div> intercepts pointer events");
+      throw new Error('<div id="x">y</div> intercepts pointer events');
     });
     const boundingBox = vi.fn(async () => {
       throw new Error("element detached");

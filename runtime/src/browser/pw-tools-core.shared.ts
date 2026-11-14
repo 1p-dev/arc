@@ -165,7 +165,7 @@ export function classifyBlocked(params: {
     return "unknown";
   }
   const viewport = hints?.viewport;
-  return viewport && boxOutsideViewport(box, viewport) ? "unreachable" : "covered";
+  return box !== null && viewport && boxOutsideViewport(box, viewport) ? "unreachable" : "covered";
 }
 
 const HIDDEN_SENTENCE = (selector: string): string =>
