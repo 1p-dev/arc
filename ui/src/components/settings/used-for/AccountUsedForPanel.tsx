@@ -19,6 +19,28 @@ import { usedForCounts, usedForNote, usedForSummary } from "./usedForWords";
  * draws what the runtime answers afterwards.
  */
 
+/**
+ * A line of text with a chevron straight after it, inside the same button: the chevron is kept with the last word, so
+ * when the line wraps it follows that word and never sits alone on a line of its own.
+ */
+export function SummaryWithChevron({ text, open }: { text: string; open: boolean }) {
+  const cut = text.lastIndexOf(" ");
+  const head = cut >= 0 ? text.slice(0, cut + 1) : "";
+  const tail = cut >= 0 ? text.slice(cut + 1) : text;
+  return (
+    <>
+      {head}
+      <span className="whitespace-nowrap">
+        {tail}
+        <ChevronDown
+          aria-hidden="true"
+          className={cn("ml-1 inline-block size-4 align-[-0.2em] transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}
+        />
+      </span>
+    </>
+  );
+}
+
 export interface AccountUsedForPanelProps {
   answer: UsedForAnswer;
   /** The account as the page names it ("OpenAI API key"). */
@@ -87,19 +109,10 @@ export function AccountUsedForPanel({
         onClick={() => onOpenChange(!open)}
         className="-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
       >
-        {/* The chevron is part of the line, right after its last word, and the same click target: when the text wraps
-            it follows the last word. */}
-        {open ? (
-          <>
-            <span className="font-medium text-foreground">Used for</span>{" "}
-            <span className="tabular-nums">{usedForCounts(rows)}</span>
-          </>
-        ) : (
-          closedSummary ?? usedForSummary(rows)
-        )}
-        <ChevronDown
-          aria-hidden="true"
-          className={cn("ml-1 inline-block size-4 align-[-0.2em] transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}
+        {/* The chevron is part of the line, right after its last word, and the same click target. */}
+        <SummaryWithChevron
+          text={open ? `Used for ${usedForCounts(rows)}` : (closedSummary ?? usedForSummary(rows))}
+          open={open}
         />
       </button>
       {open ? (

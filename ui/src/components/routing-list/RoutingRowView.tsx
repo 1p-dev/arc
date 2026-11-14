@@ -246,9 +246,9 @@ function GroupLink() {
       data-group-link
       className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-3.5 -translate-y-1/2 items-center pl-[4.5rem] pr-24 text-muted-foreground/60 max-sm:pr-6"
     >
-      <span className="flex-1 border-t border-dotted border-border" />
+      <span className="flex-1 border-t border-dotted border-muted-foreground/40" />
       <Link2 className="mx-2 size-3.5 shrink-0" strokeWidth={1.75} />
-      <span className="flex-1 border-t border-dotted border-border" />
+      <span className="flex-1 border-t border-dotted border-muted-foreground/40" />
     </div>
   );
 }

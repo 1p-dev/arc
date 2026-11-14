@@ -35,7 +35,7 @@ import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { planReorder, type OrderWrite } from "@/lib/providerAccountLists";
 import { Notice, NoticeText } from "@/components/ui/notice";
-import { AccountUsedForPanel } from "@/components/settings/used-for/AccountUsedForPanel";
+import { AccountUsedForPanel, SummaryWithChevron } from "@/components/settings/used-for/AccountUsedForPanel";
 import { groupUsedFor, usedForSummary } from "@/components/settings/used-for/usedForWords";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
 import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
@@ -1657,10 +1657,9 @@ export function ProvidersSection({
               onClick={() => setGroupPanelOpen((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
               className="-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
             >
-              {groupPanelOpen[group.id] === true ? "Used for: each account's own switches are under it." : usedForSummary(groupSharedLine)}
-              <ChevronDown
-                aria-hidden="true"
-                className={cn("ml-1 inline-block size-4 align-[-0.2em] transition-transform duration-200 motion-reduce:transition-none", groupPanelOpen[group.id] === true && "rotate-180")}
+              <SummaryWithChevron
+                text={groupPanelOpen[group.id] === true ? "Used for: each account's own switches are under it." : usedForSummary(groupSharedLine)}
+                open={groupPanelOpen[group.id] === true}
               />
             </button>
           </div>

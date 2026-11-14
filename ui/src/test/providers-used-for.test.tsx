@@ -183,13 +183,13 @@ describe("the Used for panel", () => {
     expect(key.getByRole("switch", { name: /^Spoken replies:/ })).toHaveAttribute("aria-checked", "true");
     expect(key.getByRole("switch", { name: /^Chat:/ })).toHaveAttribute("aria-checked", "false");
     expect(key.getAllByText("Pay per use")).toHaveLength(5);
-    expect(key.getByText("2 on, 3 off, 2 can bill")).toBeInTheDocument();
+    expect(panel("openai:default").textContent).toContain("2 on, 3 off, 2 can bill");
   });
 
   it("is one line on an account with nothing that can bill and nothing off, and opens on request", async () => {
     await renderPage(undefined, { open: false });
     const claude = panel("anthropic:max");
-    expect(within(claude).getByText("Used for Chat, Describing images and Reading PDFs. All in your plan.")).toBeInTheDocument();
+    expect(claude.textContent).toContain("Used for Chat, Describing images and Reading PDFs. All in your plan.");
     expect(claude.querySelector("[data-used-for-kind]")).toBeNull();
     fireEvent.click(within(claude).getByRole("button", { expanded: false }));
     expect(kindsIn("anthropic:max")).toEqual(["chat", "image-description", "pdf-reading"]);
