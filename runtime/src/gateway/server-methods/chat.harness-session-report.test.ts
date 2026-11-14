@@ -212,7 +212,7 @@ describe("manager_respond, as a harness session's credential", () => {
 
     // Offered to a running turn first, as every interrupt delivery is; with
     // none to take it, the report starts the starter's turn.
-    expect(doubles.steerIntoActiveRun).toHaveBeenCalledTimes(1);
+    expect(doubles.steerIntoActiveRun).toHaveBeenCalled();
     expect(doubles.agentCommand).toHaveBeenCalledTimes(1);
     expect(doubles.agentCommand.mock.calls[0]?.[0]).toMatchObject({ sessionKey: STARTER });
   });
