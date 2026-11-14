@@ -268,10 +268,58 @@ describe("an act with steps", () => {
         { kind: "click", find: "continue" },
       ],
     });
-    expect(textOf(result)).toMatch(/Took [\d.]+ (ms|s) in all; the locator answered in: \d+ ms/);
+    expect(textOf(result)).toMatch(/Took [\d.]+ (ms|s) in all; locator: \d+ ms/);
     const details = result.details as { ms: number; locateMs: number[] };
     expect(details.ms).toBeGreaterThan(0);
     expect(details.locateMs.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("keeps the report of what landed when the page cannot be read after a step", async () => {
+    let looks = 0;
+    __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => {
+        if (looks++ > 0) {
+          throw new Error("the page is navigating");
+        }
+        return { ok: true as const, format: "ai" as const, targetId: "tab-1", url: "u", snapshot: SNAPSHOT };
+      }) as never,
+      executeActAction: vi.fn(async ({ request }: { request: unknown }) => {
+        acts.push(request);
+        return { content: [], details: { ok: true } };
+      }) as never,
+      locateSteps: vi.fn(async (_ctx: unknown, params: LocateParams): Promise<LocateOutcome> => ({
+        decisions: params.steps.map((_, i) => ({
+          kind: "act" as const,
+          candidate: candidate(i === 0 ? "e22" : "e23", "x"),
+          p: 0.9,
+          via: "judgement" as const,
+        })),
+        route: "judgement",
+        candidateCount: 9,
+        calls: 1,
+      })),
+    });
+    const result = await run({
+      steps: [
+        { kind: "click", find: "billing same" },
+        { kind: "click", find: "continue" },
+      ],
+    });
+    expect(acts).toHaveLength(1);
+    expect(textOf(result)).toContain("The page could not be read after step 1: the page is navigating");
+    expect(textOf(result)).toContain("1 later step did not run.");
+  });
+
+  it("looks once more before giving up on a step after typing, and finds what the typing opened", async () => {
+    const calls = scriptLocator([["e14", "?"], ["e50"]], [SNAPSHOT, `${SNAPSHOT}\n  - option "Walk the dog" [ref=e50]`]);
+    await run({
+      steps: [
+        { kind: "type", find: "search", text: "Walk" },
+        { kind: "click", find: "the suggestion" },
+      ],
+    });
+    expect(calls).toEqual([{ steps: 2 }, { steps: 1 }]);
+    expect(acts.map((act) => (act as { ref: string }).ref)).toEqual(["e14", "e50"]);
   });
 
   it("tells the agent when a chat model chose because the decision model did not answer", async () => {

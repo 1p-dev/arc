@@ -136,6 +136,16 @@ describe("locateSteps", () => {
       expect(outcome.decisions[0]?.kind).toBe("unsure");
     });
 
+    it("answers unsure rather than throwing when the fallback itself throws", async () => {
+      doubles.choice = judgementChoice;
+      doubles.chatChoice = { kind: "chat", provider: "anthropic", model: "claude-haiku-5-5", step: "fast" };
+      doubles.judge.mockRejectedValue(timeout);
+      doubles.chat.mockRejectedValue(new Error("the chat chain blew up"));
+      const outcome = await locateSteps(CTX, PARAMS);
+      expect(outcome.reason).toMatch(/aborted due to timeout.*chat route failed: the chat chain blew up/);
+      expect(outcome.decisions[0]?.kind).toBe("unsure");
+    });
+
     it("answers unsure, with both reasons, when the chat route fails too", async () => {
       doubles.choice = judgementChoice;
       doubles.chatChoice = { kind: "chat", provider: "anthropic", model: "claude-haiku-5-5", step: "fast" };

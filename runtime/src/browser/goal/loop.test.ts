@@ -353,6 +353,31 @@ describe("a decision model that times out", () => {
     expect(h.deps.ask).toHaveBeenCalledTimes(2);
   });
 
+  it("is not asked again when the call has little time left", async () => {
+    let t = 0;
+    const h = harness({ start: loginPage(), rounds: [{ done: 0.9 }], clock: () => (t += 40_000) });
+    h.deps.ask = vi.fn(async () => {
+      throw new Error("could not reach TypeSafe: The operation was aborted due to timeout.");
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("decision-failed");
+    expect(h.deps.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed when the commit question times out twice, and presses nothing", async () => {
+    const h = harness({ start: payPage, rounds: [{ next: { ref: "e4", p: 0.95 } }] });
+    const ask = h.deps.ask;
+    h.deps.ask = vi.fn(async (request) => {
+      if ("commit" in request.questions) {
+        throw new Error("aborted due to timeout");
+      }
+      return ask(request);
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("decision-failed");
+    expect(h.calls.click).toEqual([]);
+  });
+
   it("is timed, request by request", async () => {
     let t = 0;
     const h = harness({
