@@ -59,8 +59,6 @@ export type SettingsSwapRecord = {
   restoredAt?: string;
 };
 
-const EMPTY_RECORD: SettingsSwapRecord = { version: 1 };
-
 /** The record on disk, read as unknown: a hand-edited or half-written file degrades to an empty one. */
 export function parseSettingsSwapRecord(value: unknown): SettingsSwapRecord {
   const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
