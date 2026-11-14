@@ -271,6 +271,28 @@ export function VoiceModelsSection() {
       </Section>
 
       <Section
+        id="voice-live-calls-heading"
+        title="Live calls"
+        description={
+          <>
+            Which voice provider a live call starts on for an agent with no voice of its own: the first provider here that
+            can serve. The call's provider is fixed when it starts, and nothing switches during a call. An agent with a
+            voice of its own calls on that voice's provider, whatever this order says, and a provider that cannot serve
+            fails the call's start with its reason.
+          </>
+        }
+      >
+        <KindLists
+          kind="live-voice"
+          lists={purposes?.liveVoice?.lists}
+          refresh={refresh}
+          what="the live call providers"
+          routableHint="Tried first to last. A call starts on the first provider that can serve, and stays on it."
+          notRoutableHint="Never picked by itself. An agent whose own voice is on it still calls on it."
+        />
+      </Section>
+
+      <Section
         id="voice-narration-heading"
         title="Narration"
         description={

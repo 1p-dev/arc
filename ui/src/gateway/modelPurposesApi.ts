@@ -134,13 +134,18 @@ export type PurposeAnswer = {
   configured?: string;
   /** Web search: the search provider that answers first: the first in the routable list that can serve. */
   active?: string;
-  /** Decision models, web search, images, video description, file transcription and spoken replies: the kind's two lists, which the page draws. */
+  /** Decision models, web search, images, video description, file transcription, spoken replies and embeddings: the kind's two lists, which the page draws. */
   lists?: PurposeLists;
 };
 
 export type ModelPurposes = {
   revision: number;
   purposes: Record<ModelPurpose, PurposeAnswer>;
+  /**
+   * Live voice's lists (routable model lists plan, phase 7): the providers a live call for an agent with no voice of its
+   * own can start on, in order. Not a purpose: a provider's models are chosen on the purposes above.
+   */
+  liveVoice?: { lists: PurposeLists };
 };
 
 type GatewayResponse<T> = { ok: boolean; payload?: T; error?: { message?: string } };

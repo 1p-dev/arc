@@ -6,7 +6,7 @@ import { resolveProviderFamily } from "@/components/modelProviders";
 import { RoutableLists } from "@/components/RoutableLists";
 import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
-import { resetKindLists, setKindLists, type ListedKind } from "@/gateway/kindLists";
+import { KindListsNeedConfirmation, resetKindLists, setKindLists, type ListedKind } from "@/gateway/kindLists";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
 import { availabilityPresentation, availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import type { RoutableListsValue } from "@/lib/routableListMove";
@@ -48,9 +48,24 @@ type Props = {
   routableEmpty?: ReactNode;
   /** Something under a row, such as a Test button and its result. */
   renderFooter?: (row: PurposeListRow) => ReactNode;
+  /**
+   * A write the runtime refuses until the operator confirms (embeddings: a new first model rebuilds the memory index).
+   * Answer whether they did; the same write is then sent again with the confirmation, and a no leaves the lists as they were.
+   */
+  confirmWrite?: (need: KindListsNeedConfirmation) => Promise<boolean>;
 };
 
-export function KindLists({ kind, lists, refresh, what, routableHint, notRoutableHint, routableEmpty, renderFooter }: Props) {
+export function KindLists({
+  kind,
+  lists,
+  refresh,
+  what,
+  routableHint,
+  notRoutableHint,
+  routableEmpty,
+  renderFooter,
+  confirmWrite,
+}: Props) {
   const gateway = useGateway();
   // The lists as the operator left them, held until the runtime's answer has caught up.
   const [pending, setPending] = useState<RoutableListsValue<Item> | null>(null);
@@ -61,10 +76,17 @@ export function KindLists({ kind, lists, refresh, what, routableHint, notRoutabl
   );
 
   const write = useCallback(
-    async (run: () => Promise<void>) => {
+    async (run: (confirmRebuild?: true) => Promise<void>) => {
       setBusy(true);
       try {
-        await run();
+        try {
+          await run();
+        } catch (err) {
+          if (!(err instanceof KindListsNeedConfirmation) || !confirmWrite) throw err;
+          // The runtime wants the operator's say first: ask, and send the same write again only on a yes.
+          if (!(await confirmWrite(err))) return;
+          await run(true);
+        }
         await refresh();
       } catch (err) {
         toast.error(saveErrorText(what, err));
@@ -73,17 +95,22 @@ export function KindLists({ kind, lists, refresh, what, routableHint, notRoutabl
         setBusy(false);
       }
     },
-    [refresh, what],
+    [confirmWrite, refresh, what],
   );
 
   const onChange = useCallback(
     (next: RoutableListsValue<Item>) => {
       setPending(next);
-      void write(() =>
-        setKindLists(gateway, kind, {
-          routable: next.routable.map((item) => item.id),
-          notRoutable: next.notRoutable.map((item) => item.id),
-        }),
+      void write((confirmRebuild) =>
+        setKindLists(
+          gateway,
+          kind,
+          {
+            routable: next.routable.map((item) => item.id),
+            notRoutable: next.notRoutable.map((item) => item.id),
+          },
+          { confirmRebuild },
+        ),
       );
     },
     [gateway, kind, write],
@@ -98,7 +125,7 @@ export function KindLists({ kind, lists, refresh, what, routableHint, notRoutabl
             variant="ghost"
             size="sm"
             disabled={busy}
-            onClick={() => void write(() => resetKindLists(gateway, kind))}
+            onClick={() => void write((confirmRebuild) => resetKindLists(gateway, kind, { confirmRebuild }))}
           >
             Reset to the default order
           </Button>
