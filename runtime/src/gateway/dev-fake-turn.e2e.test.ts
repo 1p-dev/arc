@@ -241,6 +241,10 @@ describe("a turn on the dev-fake provider, on the keyless local endpoint alone",
       configPath,
       token,
       clientDisplayName: "vitest-dev-fake-turn",
+      // A cold full boot on a loaded shard answers its first hello slowly: the
+      // default ten seconds failed this suite with "gateway connect timeout"
+      // in the v4.0.26 battery (it passes alone on every runner).
+      connectTimeoutMs: scaleTestTimeout(60_000),
     });
     client = started.client;
     closeGateway = async () => {
