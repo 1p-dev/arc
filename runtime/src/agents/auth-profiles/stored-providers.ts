@@ -1,11 +1,11 @@
 /**
- * The providers that hold an account in the credential store: the one answer
- * to "does this provider have a connection" that `models.list` (through
- * `hasStaticProviderAuth`) and the router's connectivity both read. The store
- * is the truth, not the `auth.profiles` registration in 1p.json: that is
- * metadata the config can lose (a restored older file, a hand edit), and an
- * instance whose only provider is a sign-in must not then have "no provider
- * connected" and no model to route to (a 4.0.25 prod tenant, 2026-11-13).
+ * The providers that hold an account in the credential store: what the router's
+ * connectivity reads as a connection, from the same store `models.list` reads
+ * through `hasStaticProviderAuth`. The store is the truth, not the
+ * `auth.profiles` registration in 1p.json: that is metadata the config can
+ * lose (a restored older file, a hand edit), and an instance whose only
+ * provider is a sign-in must not then have "no provider connected" and no model
+ * to route to (a 4.0.25 prod tenant, 2026-11-13).
  *
  * The platform's own voice key is never an operator's connection.
  */

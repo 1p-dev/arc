@@ -62,6 +62,7 @@ describe("booting on a config with a retired key and an Anthropic sign-in", () =
       });
     });
   });
+
   it("still recovers a config that holds a legacy entry AND is broken beyond what the migration repairs", async () => {
     clearConfigRecoveryAttempted();
     await withEnvOverride({ PLAYER_ONE_CONFIG_RECOVERY: "1" }, async () => {
