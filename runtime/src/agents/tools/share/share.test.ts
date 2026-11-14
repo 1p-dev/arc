@@ -19,6 +19,7 @@ import {
   resolvePermissionRequest,
 } from "../../../permission-requests/registry.js";
 import { resetShareAskLinksForTests } from "../../../permission-requests/share-ask-links.js";
+import type { TurnOrigin } from "../../../sessions/message-origin.js";
 import {
   buildTeamChatTranscriptMessage,
   extractTeamChatMessageDescriptors,
@@ -36,7 +37,6 @@ import {
   type ShareFilesWorld,
 } from "../../../sharing/files/share-files.test-helpers.js";
 import { readShareAlways } from "../../../sharing/files/wake-cards.js";
-import type { TurnOrigin } from "../../../sessions/message-origin.js";
 import { ShareInput } from "../registry/tool-schemas.js";
 import { createShareTool, SHARE_TOOL_NAME } from "./index.js";
 
