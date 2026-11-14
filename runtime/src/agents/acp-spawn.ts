@@ -83,6 +83,16 @@ export type SpawnAcpParams = {
   thread?: boolean;
   sandbox?: SpawnAcpSandboxMode;
   streamTo?: SpawnAcpStreamTarget;
+  /**
+   * A harness started as a worker in the tree (`teammate` start with
+   * `harness`, `team-chat/start-harness.ts`): a persistent chat under its
+   * starter, never bound to the starter's channel thread and never delivering
+   * to it. Its result reaches the starter by the parent relay, and its
+   * reports by `manager_respond`.
+   */
+  inTree?: boolean;
+  /** The model the harness runs on, already checked by the caller; absent, its harness route decides. */
+  model?: string;
 };
 
 export type SpawnAcpContext = {
@@ -98,6 +108,12 @@ export type SpawnAcpContext = {
    * the requester's session and channel are judged with no owner verdict.
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /**
+   * Run once the new session's row exists, before its harness starts and
+   * inside the spawn's rollback: a throw removes the session. A start into
+   * the tree records the session's place in its team here.
+   */
+  afterCreate?: (sessionKey: string) => Promise<void>;
 };
 
 export type SpawnAcpResult = {
@@ -545,6 +561,7 @@ async function initializeAcpSpawnRuntime(params: {
   runtimeMode: AcpRuntimeSessionMode;
   resumeSessionId?: string;
   cwd?: string;
+  model?: string;
 }): Promise<AcpSpawnInitializedRuntime> {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.targetAgentId,
@@ -576,6 +593,7 @@ async function initializeAcpSpawnRuntime(params: {
     mode: params.runtimeMode,
     resumeSessionId: params.resumeSessionId,
     cwd: params.cwd,
+    ...(params.model ? { model: params.model } : {}),
     backendId: params.cfg.acp?.backend,
   });
 
@@ -780,11 +798,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     };
   }
 
-  const threadRequested = params.thread === true;
+  // A harness in the tree is a persistent chat linked to its starter, as a
+  // webchat child is.
+  const threadRequested = params.thread === true || params.inTree === true;
   // Webchat already represents the ACP child as a first-class linked session
   // through spawnedBy/childSessionKeys. It has no external channel adapter and
   // therefore must not be sent through the channel thread-binding service.
-  const requestThreadBinding = threadRequested && ctx.agentChannel?.trim().toLowerCase() !== "webchat";
+  const requestThreadBinding =
+    threadRequested && params.inTree !== true && ctx.agentChannel?.trim().toLowerCase() !== "webchat";
   const runtimePolicyError = resolveAcpSpawnRuntimePolicyError({
     cfg,
     requesterSessionKey: ctx.agentSessionKey,
@@ -799,7 +820,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   }
 
   const spawnMode = resolveSpawnMode({
-    requestedMode: params.mode,
+    requestedMode: params.inTree ? "session" : params.mode,
     threadRequested,
   });
   if (spawnMode === "session" && !threadRequested) {
@@ -955,6 +976,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     // (sidebar, Workspaces, Memory) show it next to its parent instead of
     // falling back to Default Project (mirrors subagent-spawn).
     inheritSessionProjectId(requesterInternalKey, sessionKey);
+    await ctx.afterCreate?.(sessionKey);
     // Forward children index on the spawner's own record (see subagent-spawn).
     // Non-fatal: the registry + child-side spawnedBy still record the link.
     try {
@@ -976,6 +998,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       runtimeMode,
       resumeSessionId: params.resumeSessionId,
       cwd: spawnCwd,
+      model: params.model,
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
     modelNotice = await spawnModelNotice(cfg, initializedSession.initialized);
@@ -1004,13 +1027,16 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     };
   }
 
-  const deliveryPlan = resolveAcpSpawnBootstrapDeliveryPlan({
-    spawnMode,
-    requestThreadBinding,
-    effectiveStreamToParent,
-    requester: requesterState,
-    binding,
-  });
+  // A harness in the tree answers its starter, never the starter's channel.
+  const deliveryPlan: AcpSpawnBootstrapDeliveryPlan = params.inTree
+    ? { useInlineDelivery: false }
+    : resolveAcpSpawnBootstrapDeliveryPlan({
+        spawnMode,
+        requestThreadBinding,
+        effectiveStreamToParent,
+        requester: requesterState,
+        binding,
+      });
   const childIdem = crypto.randomUUID();
   let childRunId: string = childIdem;
   const streamLogPath = parentSessionKey

@@ -169,6 +169,25 @@ export class AcpSessionManager {
     }
     return cancelled;
   }
+
+  /**
+   * A stop from a session above it (arc): the session's running turn is cut,
+   * as a new prompt cuts it (`cancelTurnForNewPrompt`), and the harness keeps
+   * its session and context, so its manager's next message resumes it. The
+   * turn's abort is the cancel the backend sends its harness. False when no
+   * turn was running.
+   */
+  cancelTurnForStop(sessionKey: string): boolean {
+    const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
+    if (!activeTurn || activeTurn.abortController.signal.aborted) {
+      return false;
+    }
+    if (activeTurn.cancelState) {
+      activeTurn.cancelState.cancelled = true;
+    }
+    activeTurn.abortController.abort(makeAbortReason("manager_stop"));
+    return true;
+  }
   private readonly turnLatencyStats: TurnLatencyStats = {
     completed: 0,
     failed: 0,
@@ -443,7 +462,10 @@ export class AcpSessionManager {
     return await this.withSessionActor(sessionKey, async () => {
       const backend = this.deps.requireRuntimeBackend(input.backendId || input.cfg.acp?.backend);
       const runtime = backend.runtime;
-      const initialRuntimeOptions = validateRuntimeOptionPatch({ cwd: input.cwd });
+      const initialRuntimeOptions = validateRuntimeOptionPatch({
+        cwd: input.cwd,
+        ...(input.model ? { model: input.model } : {}),
+      });
       const requestedCwd = initialRuntimeOptions.cwd;
       this.enforceConcurrentSessionLimit({
         cfg: input.cfg,

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
+import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
@@ -2008,6 +2009,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         },
         { sessionKey, stopReason, abortReason },
       ).runIds,
+    cancelHarnessTurn: (sessionKey) => getAcpSessionManager().cancelTurnForStop(sessionKey),
     quiet: async (sessionKey, haltedAtMs) => {
       // `cron` is replaced on a config reload; read it when the stop happens.
       if (haltCronList?.haltedAtMs !== haltedAtMs) {

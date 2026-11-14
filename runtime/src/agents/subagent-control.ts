@@ -10,10 +10,14 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { getSessionEntry, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
-import { quietGatewaySession, recordGatewaySessionStop, stopGatewaySessionRuns } from "../gateway/session-run-stop.js";
+import {
+  cancelGatewayHarnessTurn,
+  quietGatewaySession,
+  recordGatewaySessionStop,
+  stopGatewaySessionRuns,
+} from "../gateway/session-run-stop.js";
 import { logVerbose } from "../globals.js";
 import {
-  isAcpSessionKey,
   isSubagentSessionKey,
   parseAgentSessionKey,
   type ParsedAgentSessionKey,
@@ -33,7 +37,7 @@ import { markerForOneHalt } from "./bash-process-halt.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
 import { haltSessionBranch, quoteSessionName, type BranchHaltResult } from "./session-branch-halt.js";
-import { logHarnessSkipped, stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
+import { stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
 import type { SubagentReach } from "./subagent-reach.js";
 import {
@@ -279,7 +283,9 @@ export function buildSpawnedSessionRunView(params: {
   entry: SessionEntry & { sessionId: string };
 }): SubagentRunRecord {
   const { childSessionKey, entry } = params;
-  const active = isEmbeddedPiRunActive(entry.sessionId);
+  // A coding harness's turn runs in the ACP manager, not as an embedded run;
+  // its row says while one runs.
+  const active = isEmbeddedPiRunActive(entry.sessionId) || entry.acp?.state === "running";
   const label = entry.label?.trim() || childSessionKey;
   const startedAt = entry.startedAt ?? entry.updatedAt ?? Date.now();
   return {
@@ -515,10 +521,15 @@ async function killSubagentRun(params: {
   entry: SubagentRunRecord;
   cache: Map<string, Record<string, SessionEntry>>;
 }): Promise<{ killed: boolean; abortedRun: boolean; sessionId?: string }> {
-  if (params.entry.endedAt) {
+  const childSessionKey = params.entry.childSessionKey;
+  // A coding harness's running turn is cut wherever it was started from, and
+  // the harness keeps its session for its manager's next message (arc: "a
+  // manager can start a harness at once and stop it at once"). Asked before
+  // the ended check: a harness row's state can trail its turn.
+  const harnessCut = cancelGatewayHarnessTurn(childSessionKey);
+  if (params.entry.endedAt && !harnessCut) {
     return { killed: false, abortedRun: false };
   }
-  const childSessionKey = params.entry.childSessionKey;
   const resolved = resolveSessionEntryForKey({
     cfg: params.cfg,
     key: childSessionKey,
@@ -557,11 +568,11 @@ async function killSubagentRun(params: {
       return current;
     });
   }
-  const killed =
-    marked > 0 || aborted || gatewayStopped.length > 0 || cleared.followupCleared > 0 || cleared.laneCleared > 0;
+  const abortedRun = aborted || harnessCut || gatewayStopped.length > 0;
+  const killed = marked > 0 || abortedRun || cleared.followupCleared > 0 || cleared.laneCleared > 0;
   // `killed` also counts a run that was only marked or a queue that was only
   // cleared; `abortedRun` is a turn that was really running and was cut.
-  return { killed, abortedRun: aborted || gatewayStopped.length > 0, sessionId };
+  return { killed, abortedRun, sessionId };
 }
 
 /**
@@ -847,18 +858,11 @@ export function describeHalt(halted: ReturnType<typeof haltReport>): string {
 }
 
 /** What a stop says about what it left running below; empty when nothing. */
-export function describeBranchStopGaps(gaps: { skippedAcp?: readonly string[]; failed?: readonly string[] }): string {
+export function describeBranchStopGaps(gaps: { failed?: readonly string[] }): string {
   const failed = gaps.failed ?? [];
-  const failures =
-    failed.length > 0
-      ? ` Could not stop ${failed.length} session${failed.length === 1 ? "" : "s"} below (${failed.join(", ")}); try stopping ${failed.length === 1 ? "it" : "them"} again.`
-      : "";
-  const skipped = gaps.skippedAcp ?? [];
-  const harnesses =
-    skipped.length > 0
-      ? ` Left ${skipped.length} coding-harness session${skipped.length === 1 ? "" : "s"} running; stopping a harness turn is not done from here.`
-      : "";
-  return `${failures}${harnesses}`;
+  return failed.length > 0
+    ? ` Could not stop ${failed.length} session${failed.length === 1 ? "" : "s"} below (${failed.join(", ")}); try stopping ${failed.length === 1 ? "it" : "them"} again.`
+    : "";
 }
 
 export async function killAllControlledSubagentRuns(params: {
@@ -934,7 +938,6 @@ export async function killAllControlledSubagentRuns(params: {
     status: "ok" as const,
     killed: killed + cascade.killed,
     labels: [...killedLabels, ...cascade.labels],
-    skippedAcp: cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined,
     failed: cascade.failed.length > 0 ? cascade.failed : undefined,
     ...haltReport(halted),
   };
@@ -954,7 +957,6 @@ type ControlledKillFields = {
   label?: string;
   cascadeKilled?: number;
   cascadeLabels?: string[];
-  cascadeSkippedAcp?: string[];
   cascadeFailed?: string[];
   /** The pending wakes the halt removed; absent when none. */
   wakesRemoved?: number;
@@ -970,7 +972,7 @@ type ControlledKillFields = {
 
 export type ControlledKillResult =
   | (ControlledKillFields & { status: "forbidden"; error: string })
-  | (ControlledKillFields & { status: "skipped" | "done" | "ok"; label: string; text: string });
+  | (ControlledKillFields & { status: "done" | "ok"; label: string; text: string });
 
 export async function killControlledSubagentRun(params: {
   cfg: PlayerOneConfig;
@@ -998,53 +1000,6 @@ export async function killControlledSubagentRun(params: {
     };
   }
   const killCache = new Map<string, Record<string, SessionEntry>>();
-  // A coding-harness turn is not this path's to cancel, as a branch stop
-  // skips one: say so rather than "already finished" off a run view that
-  // only looked ended (adversarial review of lane A, finding 8).
-  const target = resolveSessionEntryForKey({ cfg: params.cfg, key: params.entry.childSessionKey, cache: killCache });
-  if (isAcpSessionKey(params.entry.childSessionKey) || target.entry?.acp) {
-    logHarnessSkipped({
-      session: params.entry.childSessionKey,
-      root: params.controller.controllerSessionKey,
-      state: target.entry?.acp?.state,
-    });
-    // The harness's own turn is left; what runs below it is not a harness
-    // turn and stops like any branch (adversarial review, probe E).
-    const stoppedBelow = new Set<string>();
-    const below = await stopBranchBelow({
-      cfg: params.cfg,
-      sessionKey: params.entry.childSessionKey,
-      cache: killCache,
-      seen: new Set([params.entry.childSessionKey]),
-      stopped: new Set(),
-      onStopped: (key) => stoppedBelow.add(key),
-    });
-    const halted = await haltStoppedBranch({
-      cfg: params.cfg,
-      cache: killCache,
-      sessionKey: params.entry.childSessionKey,
-      includeSelf: false,
-      stopperKey: params.controller.controllerSessionKey,
-      stopped: stoppedBelow,
-    });
-    const label = resolveSubagentLabel(params.entry);
-    return {
-      status: "skipped" as const,
-      runId: params.entry.runId,
-      sessionKey: params.entry.childSessionKey,
-      label,
-      cascadeKilled: below.killed,
-      cascadeLabels: below.killed > 0 ? below.labels : undefined,
-      cascadeSkippedAcp: below.skippedAcp.length > 0 ? below.skippedAcp : undefined,
-      cascadeFailed: below.failed.length > 0 ? below.failed : undefined,
-      ...haltReport(halted),
-      text:
-        `${label} is a coding-harness session and was left running: stopping a harness turn is not done from here.` +
-        (below.killed > 0 ? ` Stopped ${below.killed} session${below.killed === 1 ? "" : "s"} below it.` : "") +
-        describeBranchStopGaps(below) +
-        describeHalt(haltReport(halted)),
-    };
-  }
   const stopResult = await killSubagentRun({
     cfg: params.cfg,
     entry: params.entry,
@@ -1074,7 +1029,6 @@ export async function killControlledSubagentRun(params: {
     stopperKey: params.controller.controllerSessionKey,
     stopped: stoppedRuns,
   });
-  const cascadeSkippedAcp = cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined;
   const cascadeFailed = cascade.failed.length > 0 ? cascade.failed : undefined;
   const report = haltReport(halted);
   const skippedText = describeBranchStopGaps(cascade) + describeHalt(report);
@@ -1084,7 +1038,6 @@ export async function killControlledSubagentRun(params: {
       runId: params.entry.runId,
       sessionKey: params.entry.childSessionKey,
       label: resolveSubagentLabel(params.entry),
-      cascadeSkippedAcp,
       cascadeFailed,
       ...report,
       text: `${resolveSubagentLabel(params.entry)} is already finished.${skippedText}`,
@@ -1098,7 +1051,6 @@ export async function killControlledSubagentRun(params: {
     label: resolveSubagentLabel(params.entry),
     cascadeKilled: cascade.killed,
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
-    cascadeSkippedAcp,
     cascadeFailed,
     ...report,
     text: stopResult.killed
@@ -1148,7 +1100,6 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     sessionKey: entry.childSessionKey,
     cascadeKilled: cascade.killed,
     cascadeLabels: cascade.killed > 0 ? cascade.labels : undefined,
-    cascadeSkippedAcp: cascade.skippedAcp.length > 0 ? cascade.skippedAcp : undefined,
     cascadeFailed: cascade.failed.length > 0 ? cascade.failed : undefined,
     ...haltReport(halted),
   };
@@ -1156,13 +1107,10 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
 
 /** What stopping one session by its key reports (`stopSessionByKey`). */
 export type SessionKeyStopResult = {
-  /** A turn of the session itself was running and was cut. */
+  /** A turn of the session itself was running and was cut, a coding harness's included. */
   abortedRun: boolean;
-  /** A coding-harness session: its own turn was left running. */
-  harnessSkipped: boolean;
   /** The sessions below it whose live run was stopped. */
   cascadeKilled: number;
-  cascadeSkippedAcp?: string[];
   cascadeFailed?: string[];
 } & ReturnType<typeof haltReport>;
 
@@ -1186,46 +1134,32 @@ export async function stopSessionByKey(params: {
   const { cfg } = params;
   const sessionKey = params.sessionKey.trim();
   const cache = new Map<string, Record<string, SessionEntry>>();
-  const target = resolveSessionEntryForKey({ cfg, key: sessionKey, cache });
-  // A coding-harness turn is not this path's to cancel, as in a kill.
-  const harnessSkipped = isAcpSessionKey(sessionKey) || Boolean(target.entry?.acp);
-  if (harnessSkipped) {
-    logHarnessSkipped({
-      session: sessionKey,
-      root: params.stopperKey ?? sessionKey,
-      state: target.entry?.acp?.state,
-    });
-  }
-  const own = harnessSkipped
-    ? { killed: false, abortedRun: false }
-    : await stopSessionOwnRun({
-        cfg,
-        cache,
-        sessionKey,
-        controllerKey: resolveManagerKey({ cfg, cache, sessionKey }) ?? params.stopperKey ?? sessionKey,
-      });
+  const own = await stopSessionOwnRun({
+    cfg,
+    cache,
+    sessionKey,
+    controllerKey: resolveManagerKey({ cfg, cache, sessionKey }) ?? params.stopperKey ?? sessionKey,
+  });
   const stoppedRuns = new Set<string>(own.killed ? [sessionKey] : []);
   const cascade = await stopBranchBelow({
     cfg,
     sessionKey,
     cache,
     seen: new Set([sessionKey]),
-    stopped: new Set(harnessSkipped ? [] : [sessionKey]),
+    stopped: new Set([sessionKey]),
     onStopped: (key) => stoppedRuns.add(key),
   });
   const halted = await haltStoppedBranch({
     cfg,
     cache,
     sessionKey,
-    includeSelf: !harnessSkipped,
+    includeSelf: true,
     stopperKey: params.stopperKey,
     stopped: stoppedRuns,
   });
   return {
     abortedRun: own.abortedRun,
-    harnessSkipped,
     cascadeKilled: cascade.killed,
-    ...(cascade.skippedAcp.length > 0 ? { cascadeSkippedAcp: cascade.skippedAcp } : {}),
     ...(cascade.failed.length > 0 ? { cascadeFailed: cascade.failed } : {}),
     ...haltReport(halted),
   };

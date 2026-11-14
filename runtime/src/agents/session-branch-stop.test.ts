@@ -79,7 +79,6 @@ describe("stopSessionBranch", () => {
     expect(result).toEqual({
       killed: 3,
       labels: [worker.key, "a2a-helper", helperChild.key],
-      skippedAcp: [],
       failed: [],
     });
   });
@@ -107,21 +106,14 @@ describe("stopSessionBranch", () => {
     });
   });
 
-  it("skips a coding-harness session without failing, logs it, and goes on", async () => {
+  it("stops a coding-harness session like any other in the branch", async () => {
     const harness = node("agent:codex:acp:harness", 1, ROOT, "acp");
     const after = node("agent:main:subagent:after", 1, ROOT);
     const setup = deps({ nodes: [harness, after] });
 
-    const result = await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
+    await stopSessionBranch({ sessionKey: ROOT, seen: new Set(), deps: setup.deps });
 
-    expect(setup.stopped).toEqual([after.key]);
-    expect(result.skippedAcp).toEqual([harness.key]);
-    expect(setup.log.lines.filter((line) => line.fields.evt === BRANCH_STOP_EVENTS.acpSkipped)).toEqual([
-      {
-        level: "info",
-        fields: { evt: BRANCH_STOP_EVENTS.acpSkipped, session: harness.key, root: ROOT, state: "running" },
-      },
-    ]);
+    expect(setup.stopped).toEqual([harness.key, after.key]);
   });
 
   it("one session that fails to stop does not end the sweep: it is logged, reported, and the rest are stopped", async () => {

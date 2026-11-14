@@ -222,15 +222,16 @@ describe("teammate tool", () => {
   // need the ceiling raised; a longer sentence for an old one should not.
   // Raised from 4,000 for team and among (core Teams' placement, 2026-11-11),
   // and from 4,550 for compaction (session compaction strategies, task 5.3,
-  // 2026-11-13), whose three fields carry about 450 characters more of their own.
-  it("sends the model at most 4,650 characters of description, the tool's and its parameters' together", () => {
+  // 2026-11-13), whose three fields carry about 450 characters more of their own,
+  // and from 4,650 for harness and cwd (a coding harness as a worker, 2026-11-14).
+  it("sends the model at most 4,900 characters of description, the tool's and its parameters' together", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
     const total = Object.values(props).reduce(
       (sum, prop) => sum + (prop.description?.length ?? 0),
       tool.description.length,
     );
-    expect(total).toBeLessThanOrEqual(4650);
+    expect(total).toBeLessThanOrEqual(4900);
   });
 
   it("advertises label targeting for send", () => {

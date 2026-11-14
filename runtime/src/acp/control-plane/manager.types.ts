@@ -45,6 +45,8 @@ export type AcpInitializeSessionInput = {
   mode: AcpRuntimeSessionMode;
   resumeSessionId?: string;
   cwd?: string;
+  /** The model the session's harness runs on, as `/acp model` sets it; absent, its route decides. */
+  model?: string;
   backendId?: string;
 };
 

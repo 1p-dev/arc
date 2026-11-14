@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
 import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
+import { startHarnessTeammate } from "../team-chat/start-harness.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
@@ -157,6 +158,20 @@ const TeammateToolSchema = Type.Object({
         "start only. A team in this chat's project, by id or name: the new chat works in it, as its member's role, and with no agentId its members are considered. Left out: the team it is placed from, else this chat's. Not arcDivision.",
     }),
   ),
+  harness: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "start only. A coding harness to start as your worker, such as claude or codex, in place of agentId: message is its directive, and it reports back to you.",
+    }),
+  ),
+  cwd: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "start with harness only, and required there: the absolute path of the folder it works in.",
+    }),
+  ),
   among: Type.Optional(
     Type.Union([Type.Literal("team"), Type.Literal("my_teams"), Type.Literal("any")], {
       description:
@@ -200,6 +215,19 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // `label` on start names the new session (arc: a position is a label,
         // given in the call that creates it). It used to be refused here with a
         // pointer to set-label; the title still names the chat in a list.
+        if (input.harness !== undefined) {
+          // A coding harness as a worker in the tree (team-chat/start-harness.ts).
+          return jsonResult(await startHarnessTeammate(input, options ?? {}));
+        }
+        if (input.cwd !== undefined) {
+          return jsonResult({ status: "error", error: "cwd goes with harness: the folder a harness works in." });
+        }
+      } else if (input.harness !== undefined || input.cwd !== undefined) {
+        // Only a start makes a harness; an existing one is reached by its key or label.
+        return jsonResult({
+          status: "error",
+          error: `${action} does not accept harness or cwd: they start a harness, with action=start.`,
+        });
       } else if (action === "wait" && !namesARemoteTeammate(input.agentId)) {
         // ONLY FOR AN AGENT ON ANOTHER INSTANCE. The runtime also has a wait for
         // a local run, which blocks, and this tool has never offered it: a local

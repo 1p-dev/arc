@@ -1305,6 +1305,44 @@ describe("spawnAcpDirect", () => {
     expect(agentCall?.params?.channel).toBe("telegram");
   });
 
+  // A harness a manager starts as its worker (`teammate` start with harness):
+  // its answers go to the manager, never to the channel the manager's turn came from.
+  it("starts a harness in the tree: a persistent chat under its starter, no thread bound, nothing to the channel", async () => {
+    replaceSpawnConfig({
+      ...hoisted.state.cfg,
+      channels: { ...hoisted.state.cfg.channels, telegram: { threadBindings: { enabled: true } } },
+    });
+    const agentCallsAtPlacing: number[] = [];
+    const afterCreate = vi.fn(async () => {
+      agentCallsAtPlacing.push(
+        hoisted.callGatewayMock.mock.calls.filter((call: unknown[]) => (call[0] as { method?: string }).method === "agent")
+          .length,
+      );
+    });
+
+    const result = await spawnAcpDirect(
+      { task: "Build the parser", agentId: "codex", cwd: "/tmp", inTree: true, model: "openai-codex/gpt-5.5" },
+      {
+        agentSessionKey: "agent:main:telegram:group:-1003342490704:topic:2",
+        agentChannel: "telegram",
+        agentAccountId: "default",
+        agentTo: "telegram:-1003342490704",
+        agentThreadId: "2",
+        afterCreate,
+      },
+    );
+
+    expect(result).toMatchObject({ status: "accepted", mode: "session" });
+    expect(hoisted.sessionBindingBindMock).not.toHaveBeenCalled();
+    expect(hoisted.initializeSessionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: "persistent", model: "openai-codex/gpt-5.5" }),
+    );
+    // Its place is recorded once its row exists and before its first turn starts.
+    expect(afterCreate).toHaveBeenCalledWith(result.childSessionKey);
+    expect(agentCallsAtPlacing).toEqual([0]);
+    expectAgentGatewayCall({ deliver: false, channel: undefined, to: undefined, threadId: undefined });
+  });
+
   it("disposes pre-registered parent relay when initial ACP dispatch fails", async () => {
     const relayHandle = createRelayHandle();
     hoisted.startAcpSpawnParentStreamRelayMock.mockReturnValueOnce(relayHandle);

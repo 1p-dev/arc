@@ -30,6 +30,12 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 export type SessionStopper = {
   /** Abort the session's gateway runs; the run ids stopped. */
   stopRuns: (params: { sessionKey: string; stopReason: string; abortReason: AbortReason }) => string[];
+  /**
+   * Cut a coding harness's running turn, wherever it was started from; the
+   * harness keeps its session (`AcpSessionManager.cancelTurnForStop`). True
+   * when a turn was running.
+   */
+  cancelHarnessTurn: (sessionKey: string) => boolean;
   /** Remove the wakes the session set (`agents/session-wakes.ts`) and drop its inputs queued before the halt. */
   quiet: (sessionKey: string, haltedAtMs: number) => Promise<SessionQuieted>;
   /** Queue a manager-stop entry into the session's transcript, behind its stopped run; returns once queued. */
@@ -60,6 +66,11 @@ export function stopGatewaySessionRuns(params: {
   abortReason: AbortReason;
 }): string[] {
   return state.stopper?.stopRuns(params) ?? [];
+}
+
+/** Cut this coding harness's running turn; false when none ran or no gateway is up. */
+export function cancelGatewayHarnessTurn(sessionKey: string): boolean {
+  return state.stopper?.cancelHarnessTurn(sessionKey) ?? false;
 }
 
 /** Quiet this halted session; nothing removed when no gateway is up. */

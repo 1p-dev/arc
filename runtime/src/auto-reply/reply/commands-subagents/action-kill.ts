@@ -49,7 +49,7 @@ export async function handleSubagentsKillAction(ctx: SubagentsCommandContext): P
   if (result.status === "forbidden") {
     return stopWithText(`⚠️ ${result.error}`);
   }
-  if (result.status === "done" || result.status === "skipped") {
+  if (result.status === "done") {
     return stopWithText(result.text);
   }
   return { shouldContinue: false };

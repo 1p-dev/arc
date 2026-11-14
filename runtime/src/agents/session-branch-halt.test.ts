@@ -82,13 +82,14 @@ describe("a manager's stop halts its branch", () => {
       deps,
     });
 
-    expect(result.halted).toEqual([LEAD, WORKER, DONE, UNDER_HARNESS]);
+    // A coding harness is halted like any session: its turn was cut and it keeps its session.
+    expect(result.halted).toEqual([LEAD, WORKER, DONE, HARNESS, UNDER_HARNESS]);
     // The halt is on every halted session's row, idle ones included.
     expect(marked).toEqual(result.halted.map((sessionKey) => ({ sessionKey, haltedAt: STOPPED_AT, haltedBy: MAIN })));
     expect(quieted).toEqual(result.halted.map((sessionKey) => ({ sessionKey, haltedAtMs: STOPPED_AT })));
-    expect(result.wakesRemoved).toBe(4);
-    expect(result.queuedInputsDropped).toBe(4);
-    expect(recorded.map((entry) => entry.sessionKey)).toEqual([LEAD, WORKER, DONE, UNDER_HARNESS]);
+    expect(result.wakesRemoved).toBe(5);
+    expect(result.queuedInputsDropped).toBe(5);
+    expect(recorded.map((entry) => entry.sessionKey)).toEqual([LEAD, WORKER, DONE, HARNESS, UNDER_HARNESS]);
     expect(recorded[0]?.idempotencyKey).toBe(`manager-stop:${LEAD}:${STOPPED_AT}`);
   });
 
@@ -133,9 +134,9 @@ describe("a manager's stop halts its branch", () => {
     expect(noticeFor(recorded, LEAD)).toContain('until your own manager, "main", tells you to resume');
   });
 
-  // Hostile: a row claiming a place in the branch, a harness whose turn a stop
-  // leaves, and anything outside the branch keep their wakes and hear nothing.
-  it("leaves a stale row, a coding harness and everything outside the branch untouched", async () => {
+  // Hostile: a row claiming a place in the branch, and anything outside the
+  // branch, keep their wakes and hear nothing.
+  it("leaves a stale row and everything outside the branch untouched", async () => {
     const { deps, quieted, recorded, commandsEndedFor } = harness();
     await haltSessionBranch({
       sessionKey: LEAD,
@@ -146,7 +147,7 @@ describe("a manager's stop halts its branch", () => {
       deps,
     });
 
-    for (const key of [STALE, HARNESS, MAIN]) {
+    for (const key of [STALE, MAIN]) {
       expect(
         quieted.map((entry) => entry.sessionKey),
         key,
@@ -185,7 +186,11 @@ describe("a manager's stop halts its branch", () => {
       deps,
     });
     expect(calls).toEqual(
-      [LEAD, WORKER, DONE, UNDER_HARNESS].map((sessionKey) => ({ sessionKey, haltedAt: STOPPED_AT, haltedBy: MAIN })),
+      [LEAD, WORKER, DONE, HARNESS, UNDER_HARNESS].map((sessionKey) => ({
+        sessionKey,
+        haltedAt: STOPPED_AT,
+        haltedBy: MAIN,
+      })),
     );
     // Only what really ended is counted; the rest is reported by id.
     expect(result.commandsEnded).toBe(2);
@@ -232,7 +237,7 @@ describe("a manager's stop halts its branch", () => {
       stopped: new Set([LEAD]),
       deps,
     });
-    const keys = [LEAD, WORKER, DONE, UNDER_HARNESS];
+    const keys = [LEAD, WORKER, DONE, HARNESS, UNDER_HARNESS];
     expect(events).toEqual([
       ...keys.map((key) => `mark:${key}`),
       ...keys.flatMap((key) => [`quiet:${key}`, `halted:${key}`]),
@@ -260,7 +265,7 @@ describe("a manager's stop halts its branch", () => {
       stopped: new Set([LEAD]),
       deps,
     });
-    expect(result.halted).toEqual([LEAD, WORKER, DONE, UNDER_HARNESS]);
+    expect(result.halted).toEqual([LEAD, WORKER, DONE, HARNESS, UNDER_HARNESS]);
   });
 
   // The arc skills review, must-fix 1: a kill-all is the emergency brake and
@@ -299,13 +304,14 @@ describe("a manager's stop halts its branch", () => {
     });
 
     expect(reads).toBe(1);
-    // The harness is left itself; what is below it is halted.
-    expect(result.halted).toEqual([IDLE_MANAGER, WAITING_MANAGER, STOPPED_WORKER, UNDER_HARNESS]);
+    // The harness above a stopped run is halted with it, as any session is.
+    expect(result.halted).toEqual([IDLE_MANAGER, WAITING_MANAGER, HARNESS, STOPPED_WORKER, UNDER_HARNESS]);
     // Arc run 4: the result names each, with why, so an idle manager halted for
     // its timer is not mistaken for one left running.
     expect(result.haltedSessions).toEqual([
       { sessionKey: IDLE_MANAGER, why: ["run below"], wakesRemoved: 0 },
       { sessionKey: WAITING_MANAGER, why: ["timer"], wakesRemoved: 1 },
+      { sessionKey: HARNESS, label: "codex", why: ["run below"], wakesRemoved: 0 },
       { sessionKey: STOPPED_WORKER, why: ["running"], wakesRemoved: 0 },
       { sessionKey: UNDER_HARNESS, why: ["running"], wakesRemoved: 0 },
     ]);
@@ -351,7 +357,7 @@ describe("a manager's stop halts its branch", () => {
       });
 
       expect(result.halted).toEqual([LEAD, WORKER]);
-      expect(result.left).toEqual([DONE, UNDER_HARNESS, FINISHED_UNDER_WORKER]);
+      expect(result.left).toEqual([DONE, HARNESS, UNDER_HARNESS, FINISHED_UNDER_WORKER]);
       expect(marked.map((entry) => entry.sessionKey)).toEqual([LEAD, WORKER]);
       expect(recorded.map((entry) => entry.sessionKey)).toEqual([LEAD, WORKER]);
     });
@@ -371,7 +377,7 @@ describe("a manager's stop halts its branch", () => {
         });
         expect(result.halted).toEqual([DONE, FINISHED_UNDER_WORKER]);
         expect(marked.map((entry) => entry.sessionKey)).toEqual([DONE, FINISHED_UNDER_WORKER]);
-        expect(result.left).toEqual([LEAD, WORKER, UNDER_HARNESS]);
+        expect(result.left).toEqual([LEAD, WORKER, HARNESS, UNDER_HARNESS]);
       } finally {
         pending[DONE] = { wakes: [], queuedInputs: 0 };
         pending[FINISHED_UNDER_WORKER] = { wakes: [], queuedInputs: 0 };
@@ -529,8 +535,8 @@ describe("a manager's stop halts its branch", () => {
       deps,
     });
     expect(result.failed).toEqual([WORKER]);
-    expect(result.halted).toEqual([LEAD, DONE, UNDER_HARNESS]);
-    expect(recorded.map((entry) => entry.sessionKey)).toEqual([LEAD, DONE, UNDER_HARNESS]);
+    expect(result.halted).toEqual([LEAD, DONE, HARNESS, UNDER_HARNESS]);
+    expect(recorded.map((entry) => entry.sessionKey)).toEqual([LEAD, DONE, HARNESS, UNDER_HARNESS]);
   });
 
   it("still halts the stopped session when the branch cannot be read", async () => {

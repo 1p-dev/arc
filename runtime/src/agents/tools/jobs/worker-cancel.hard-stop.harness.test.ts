@@ -261,6 +261,7 @@ describe("worker_cancel stops the worker at once", () => {
     // The gateway's run records and wake scheduler have nothing in this test.
     releaseStopper = registerSessionStopper({
       stopRuns: () => [],
+      cancelHarnessTurn: () => false,
       quiet: async () => ({ wakes: [], queuedInputs: 0 }),
       recordStop: async (notice) => {
         void writeManagerStopNotice(notice);

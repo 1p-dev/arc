@@ -44,8 +44,10 @@ import { buildSubagentTreeView, renderSubagentTreeView } from "./tools/subagents
  * Stopping a session stops everything below it, of every kind (arc). Before,
  * the cascade walked the subagent registry only, so a helper started through
  * the teammate tool, and a run that helper started, kept working after its
- * manager was stopped. A real session store and catalogue on disk; only the
- * runs are stand-ins, so an abort can be counted.
+ * manager was stopped. A coding harness is stopped too: its running turn is
+ * cut through the gateway's stopper, and it keeps its session. A real session
+ * store and catalogue on disk; only the runs are stand-ins, so an abort can be
+ * counted.
  *
  *   MAIN > MANAGER (registry) > WORKER (registry) > HELPER (teammate, no registry run)
  *                                                    > HELPER_RUN (registry, started by HELPER)
@@ -156,10 +158,30 @@ beforeEach(() => {
       startedAt: 1,
     } as SubagentRunRecord);
   }
-  for (const key of Object.keys(STORE)) {
+  // A coding harness's turn runs in the ACP manager, never as an embedded run.
+  for (const key of Object.keys(STORE).filter((key) => key !== HARNESS)) {
     setActiveEmbeddedRun(`sid-${key}`, handleFor(key), key, "main");
   }
 });
+
+/** The gateway's stopper, with the coding-harness turns in `running` to cut; records each cut. */
+function harnessStopper(running: string[] = [HARNESS]) {
+  const live = new Set(running);
+  const cut: string[] = [];
+  const stopper: SessionStopper = {
+    stopRuns: () => [],
+    cancelHarnessTurn: (sessionKey) => {
+      if (!live.delete(sessionKey)) {
+        return false;
+      }
+      cut.push(sessionKey);
+      return true;
+    },
+    quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+    recordStop: async () => {},
+  };
+  return { stopper, cut };
+}
 
 afterEach(() => {
   resetProcessRegistryForTests();
@@ -199,16 +221,23 @@ describe("stopping a manager stops its whole branch", () => {
     expect(result).toMatchObject({ cascadeKilled: 3 });
   });
 
-  it("skips the coding-harness session, says so, and stops the rest", async () => {
-    const result = await killControlledSubagentRun({
-      cfg,
-      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
-      entry: managerRun(),
-    });
+  // Arc for coding: "a manager can start a harness at once and stop it at once".
+  it("cuts the coding harness's running turn with the rest, keeps its session and halts it", async () => {
+    const { stopper, cut } = harnessStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: managerRun(),
+      });
 
-    expect(aborts.get(HARNESS)).toBeUndefined();
-    expect(result).toMatchObject({ status: "ok", cascadeSkippedAcp: [HARNESS] });
-    expect("text" in result ? result.text : "").toContain("coding-harness session");
+      expect(cut).toEqual([HARNESS]);
+      expect(result).toMatchObject({ status: "ok", cascadeKilled: 4 });
+      expect(rowOf(HARNESS)).toMatchObject({ sessionId: `sid-${HARNESS}`, haltedBy: MAIN });
+    } finally {
+      release();
+    }
   });
 
   it("never stops a session a stale catalogue row files under the branch", async () => {
@@ -255,7 +284,7 @@ describe("stopping a manager stops its whole branch", () => {
 
   it("the operator's admin kill stops the whole branch", async () => {
     const result = await killSubagentRunAdmin({ cfg, sessionKey: MANAGER });
-    expect(result).toMatchObject({ found: true, killed: true, cascadeSkippedAcp: [HARNESS] });
+    expect(result).toMatchObject({ found: true, killed: true });
     expect(aborts.get(HELPER)).toBe(1);
     expect(aborts.get(HELPER_RUN)).toBe(1);
     expect(aborts.get(OUTSIDER)).toBeUndefined();
@@ -270,6 +299,7 @@ describe("stopping a session by its key, as worker_cancel does", () => {
     const notices: Array<{ sessionKey: string; text: string }> = [];
     const release = registerSessionStopper({
       stopRuns: () => [],
+      cancelHarnessTurn: () => false,
       quiet: async () => ({ wakes: [], queuedInputs: 0 }),
       recordStop: async (notice) => {
         notices.push(notice);
@@ -278,7 +308,7 @@ describe("stopping a session by its key, as worker_cancel does", () => {
     try {
       const result = await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
 
-      expect(result).toMatchObject({ abortedRun: true, harnessSkipped: false, cascadeKilled: 2 });
+      expect(result).toMatchObject({ abortedRun: true, cascadeKilled: 2 });
       expect(aborts.get(WORKER)).toBe(1);
       expect(aborts.get(HELPER)).toBe(1);
       expect(aborts.get(HELPER_RUN)).toBe(1);
@@ -319,16 +349,23 @@ describe("stopping a session by its key, as worker_cancel does", () => {
 
     const result = await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
 
-    expect(result).toMatchObject({ abortedRun: false, harnessSkipped: false, cascadeKilled: 0 });
+    expect(result).toMatchObject({ abortedRun: false, cascadeKilled: 0 });
     expect(result.halted).toBeUndefined();
     expect(rowOf(WORKER)?.haltedAt).toBeUndefined();
   });
 
-  it("leaves a coding-harness session's turn running and says so", async () => {
-    const result = await stopSessionByKey({ cfg, sessionKey: HARNESS, stopperKey: MANAGER });
+  it("cuts a coding harness's running turn and keeps its session, halted by the caller", async () => {
+    const { stopper, cut } = harnessStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      const result = await stopSessionByKey({ cfg, sessionKey: HARNESS, stopperKey: MANAGER });
 
-    expect(result).toMatchObject({ abortedRun: false, harnessSkipped: true });
-    expect(aborts.get(HARNESS)).toBeUndefined();
+      expect(result).toMatchObject({ abortedRun: true });
+      expect(cut).toEqual([HARNESS]);
+      expect(rowOf(HARNESS)).toMatchObject({ sessionId: `sid-${HARNESS}`, haltedBy: MANAGER });
+    } finally {
+      release();
+    }
   });
 });
 
@@ -377,26 +414,63 @@ describe("kill all", () => {
 });
 
 describe("stopping a coding-harness session itself", () => {
-  it("reports it skipped and leaves its turn running, not 'already finished'", async () => {
-    const harness = buildSpawnedSessionRunView({
+  /** The harness as the kill tool sees it: a run view built from its row. */
+  const harnessView = () =>
+    buildSpawnedSessionRunView({
       childSessionKey: HARNESS,
       controllerSessionKey: MANAGER,
       entry: { sessionId: `sid-${HARNESS}`, updatedAt: 1 } as SessionEntry & { sessionId: string },
     });
 
-    const result = await killControlledSubagentRun({
-      cfg,
-      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
-      entry: harness,
-    });
+  // The view above reads ended (its row says nothing of the turn): the cut is asked all the same.
+  it("cuts its running turn even when its row trails the turn", async () => {
+    const { stopper, cut } = harnessStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: harnessView(),
+      });
 
-    expect(result).toMatchObject({ status: "skipped", sessionKey: HARNESS });
-    expect("text" in result ? result.text : "").toContain("coding-harness session");
-    expect(aborts.get(HARNESS)).toBeUndefined();
+      expect(result).toMatchObject({ status: "ok", sessionKey: HARNESS });
+      expect(cut).toEqual([HARNESS]);
+    } finally {
+      release();
+    }
   });
 
-  /** A run the harness session started: below it, and not a harness turn. */
-  function seedHarnessRun(): void {
+  it("is already finished when no turn of it runs", async () => {
+    const { stopper, cut } = harnessStopper([]);
+    const release = registerSessionStopper(stopper);
+    try {
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: harnessView(),
+      });
+
+      expect(result).toMatchObject({ status: "done", sessionKey: HARNESS });
+      expect(cut).toEqual([]);
+    } finally {
+      release();
+    }
+  });
+
+  it("reads a harness whose row says a turn runs as active", () => {
+    const view = buildSpawnedSessionRunView({
+      childSessionKey: HARNESS,
+      controllerSessionKey: MANAGER,
+      entry: {
+        sessionId: `sid-${HARNESS}`,
+        updatedAt: 1,
+        acp: { agent: "codex", mode: "persistent", state: "running" },
+      } as SessionEntry & { sessionId: string },
+    });
+    expect(view.endedAt).toBeUndefined();
+  });
+
+  it("stops what runs below a harness too", async () => {
     addSubagentRunForTests({
       runId: "run-harness-child",
       childSessionKey: "agent:main:subagent:harness-child",
@@ -408,36 +482,20 @@ describe("stopping a coding-harness session itself", () => {
       createdAt: 1,
       startedAt: 1,
     } as SubagentRunRecord);
-  }
+    const { stopper } = harnessStopper();
+    const release = registerSessionStopper(stopper);
+    try {
+      const result = await killControlledSubagentRun({
+        cfg,
+        controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+        entry: harnessView(),
+      });
 
-  it("still stops what runs below a harness named directly, then reports the harness skipped", async () => {
-    seedHarnessRun();
-    const harness = buildSpawnedSessionRunView({
-      childSessionKey: HARNESS,
-      controllerSessionKey: MANAGER,
-      entry: { sessionId: `sid-${HARNESS}`, updatedAt: 1 } as SessionEntry & { sessionId: string },
-    });
-
-    const result = await killControlledSubagentRun({
-      cfg,
-      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
-      entry: harness,
-    });
-
-    expect(result).toMatchObject({ status: "skipped", sessionKey: HARNESS, cascadeKilled: 1 });
-    expect(getSubagentRunByChildSessionKey("agent:main:subagent:harness-child")?.endedAt).toBeTypeOf("number");
-    expect(aborts.get(HARNESS)).toBeUndefined();
-  });
-
-  it("a sweep that passes over a harness still stops the runs below it", async () => {
-    seedHarnessRun();
-    await killControlledSubagentRun({
-      cfg,
-      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
-      entry: managerRun(),
-    });
-    expect(getSubagentRunByChildSessionKey("agent:main:subagent:harness-child")?.endedAt).toBeTypeOf("number");
-    expect(aborts.get(HARNESS)).toBeUndefined();
+      expect(result).toMatchObject({ status: "ok", cascadeKilled: 1 });
+      expect(getSubagentRunByChildSessionKey("agent:main:subagent:harness-child")?.endedAt).toBeTypeOf("number");
+    } finally {
+      release();
+    }
   });
 });
 
@@ -561,6 +619,7 @@ describe("a session its manager stops is stopped the way the operator's Stop sto
           stop,
         ).runIds;
       },
+      cancelHarnessTurn: () => false,
       quiet: async () => ({ wakes: [], queuedInputs: 0 }),
       recordStop: async () => {},
     });
@@ -613,6 +672,7 @@ describe("a manager's stop keeps its branch stopped", () => {
     const notices: Array<{ sessionKey: string; text: string; idempotencyKey: string }> = [];
     const stopper: SessionStopper = {
       stopRuns: () => [],
+      cancelHarnessTurn: () => false,
       quiet: async (sessionKey) => {
         cancelled.push(sessionKey);
         const wakes = wakesOf.get(sessionKey) ?? [];
@@ -976,7 +1036,7 @@ describe("a manager's stop keeps its branch stopped", () => {
   });
 
   // Hostile: the stop keeps only its own branch stopped.
-  it("leaves the wakes of the manager above, a session outside the branch and a coding harness", async () => {
+  it("leaves the wakes of the manager above and of a session outside the branch", async () => {
     const { stopper, wakesOf, cancelled, notices } = recordingStopper();
     const release = registerSessionStopper(stopper);
     try {
@@ -989,7 +1049,7 @@ describe("a manager's stop keeps its branch stopped", () => {
       release();
     }
 
-    for (const key of [MAIN, OUTSIDER, HARNESS, OTHER_ROOT]) {
+    for (const key of [MAIN, OUTSIDER, OTHER_ROOT]) {
       expect(cancelled, key).not.toContain(key);
       expect(
         notices.map((notice) => notice.sessionKey),
@@ -998,7 +1058,6 @@ describe("a manager's stop keeps its branch stopped", () => {
     }
     expect(wakesOf.get(MAIN)).toEqual(["timer-main"]);
     expect(wakesOf.get(OUTSIDER)).toEqual(["timer-outsider"]);
-    expect(wakesOf.get(HARNESS)).toEqual(["timer-harness"]);
   });
 
   it("refused, halts nothing", async () => {
@@ -1088,6 +1147,7 @@ describe("a halt is on the row and in the tree", () => {
   async function haltManagerBranch(wakesOf: Record<string, string[]> = {}) {
     const release = registerSessionStopper({
       stopRuns: () => [],
+      cancelHarnessTurn: () => false,
       quiet: async (sessionKey) => ({ wakes: wakesOf[sessionKey] ?? [], queuedInputs: 0 }),
       recordStop: async () => {},
     });

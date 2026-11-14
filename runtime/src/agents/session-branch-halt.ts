@@ -23,9 +23,9 @@ import {
  * told, in one entry read at its next model call, who stopped it, and that its
  * own manager is the one who resumes it.
  *
- * The branch is the one the stop walked: the stopped session, unless it is a
- * coding-harness session whose turn a stop leaves, and every session the
- * listing puts below it that the stored links prove is there. A stale row
+ * The branch is the one the stop walked: the stopped session, a coding
+ * harness included, and every session the listing puts below it that the
+ * stored links prove is there. A stale row
  * claiming a place in the branch is not halted; neither is anything above.
  *
  * Of that branch, only what the stop reached is halted: a session whose run it
@@ -216,7 +216,7 @@ function branchSessions(params: {
     managers.set(params.sessionKey, params.targetManagerKey);
   }
   for (const node of listed) {
-    if (node.kind === "acp" || managers.has(node.key)) {
+    if (managers.has(node.key)) {
       continue;
     }
     managers.set(node.key, node.parentKey ?? undefined);
@@ -254,7 +254,7 @@ function sessionsReached(
 export async function haltSessionBranch(params: {
   /** The session the manager stopped. */
   sessionKey: string;
-  /** False when the stopped session is a coding harness, whose turn is left. */
+  /** False when only what is below the session is stopped (a kill of everything below the caller). */
   includeSelf: boolean;
   /** The session that stopped the branch; undefined for the operator's own kill. */
   stopperKey?: string;

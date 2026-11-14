@@ -19,8 +19,9 @@ import {
  *
  * The listing is the catalogue's, a projection, so each session it names is
  * proved below by the stored links before anything is stopped: a stale row
- * never stops a session outside the branch. A coding-harness (ACP) session is
- * skipped and logged: cancelling a harness turn is not this path's to do.
+ * never stops a session outside the branch. A coding harness is stopped like
+ * any other session: its running turn is cut and it keeps its session
+ * (`killSubagentRun`, through the gateway's stopper).
  *
  * The listing is the WHOLE branch, read a page at a time and swept as it
  * comes, never cut at a cap: a stop must reach a live session however many
@@ -28,7 +29,6 @@ import {
  */
 
 export const BRANCH_STOP_EVENTS = {
-  acpSkipped: "branch-stop-acp-skipped",
   unproven: "branch-stop-unproven",
   listingFailed: "branch-stop-listing-failed",
   nodeFailed: "branch-stop-node-failed",
@@ -37,7 +37,6 @@ export const BRANCH_STOP_EVENTS = {
 export type BranchStopResult = {
   killed: number;
   labels: string[];
-  skippedAcp: string[];
   /** Sessions the sweep tried to stop and could not; each was logged. */
   failed: string[];
 };
@@ -72,14 +71,6 @@ function branchLog(): TaggedLogger {
   return defaultLog;
 }
 
-/** The one line for a coding-harness session a stop left running, swept or named directly. */
-export function logHarnessSkipped(
-  fields: { session: string; root: string; state?: string },
-  log: TaggedLogger = branchLog(),
-): void {
-  log.info({ evt: BRANCH_STOP_EVENTS.acpSkipped, ...fields }, "coding-harness session left running");
-}
-
 /**
  * Stop everything below `sessionKey`, not the session itself. `seen` holds the
  * keys already reached by the caller and gains every key this one reaches;
@@ -96,7 +87,7 @@ export async function stopSessionBranch(params: {
   const { sessionKey, seen, deps } = params;
   const stoppedKeys = params.stopped ?? new Set<string>();
   const log = deps.log ?? branchLog();
-  const result: BranchStopResult = { killed: 0, labels: [], skippedAcp: [], failed: [] };
+  const result: BranchStopResult = { killed: 0, labels: [], failed: [] };
   const add = (stopped: { killed: number; labels: string[]; keys: string[] }) => {
     result.killed += stopped.killed;
     result.labels.push(...stopped.labels);
@@ -178,13 +169,6 @@ export async function stopSessionBranch(params: {
       return false;
     }
     seen.add(node.key);
-    if (node.kind === "acp") {
-      logHarnessSkipped({ session: node.key, root: sessionKey, state: node.state }, log);
-      result.skippedAcp.push(node.key);
-      // The harness's turn is left; the runs it started are not harness turns
-      // (adversarial review, probe E).
-      return await stopRegistryRunsBelow(node.key);
-    }
     stoppedKeys.add(node.key);
     // One session that cannot be stopped (a locked store, a run that throws on
     // abort) must not leave the rest of the branch running (adversarial
@@ -206,22 +190,6 @@ export async function stopSessionBranch(params: {
       result.failed.push(node.key);
       // It may still be running and starting others: read again.
       return true;
-    }
-  }
-
-  /** The registry's runs below one session, inside the same guard; true when it stopped any. */
-  async function stopRegistryRunsBelow(key: string): Promise<boolean> {
-    try {
-      const below = await deps.stopRegistryBelow(key, seen);
-      add(below);
-      return below.keys.length > 0;
-    } catch (error) {
-      log.warn(
-        { evt: BRANCH_STOP_EVENTS.nodeFailed, session: key, root: sessionKey, error: String(error) },
-        "the runs below this session could not all be stopped; the rest of the branch goes on",
-      );
-      result.failed.push(key);
-      return false;
     }
   }
 }

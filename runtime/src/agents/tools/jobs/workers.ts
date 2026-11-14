@@ -175,12 +175,7 @@ export function createWorkerCancelTool(callerSessionKey?: string, deps: WorkerCa
       let stopped: Awaited<ReturnType<WorkerCancelDeps["stopWorker"]>> | undefined;
       try {
         stopped = await deps.stopWorker({ sessionKey: workerSessionKey, stopperKey: callerSessionKey });
-        if (stopped.harnessSkipped) {
-          termination = "failed";
-          stopError = "this worker is a coding-harness session, and stopping a harness turn is not done from here";
-        } else {
-          termination = stopped.abortedRun ? "aborted" : "not_running";
-        }
+        termination = stopped.abortedRun ? "aborted" : "not_running";
       } catch (err) {
         termination = "failed";
         stopError = (err as Error)?.message ?? String(err);
@@ -225,7 +220,6 @@ function stopReport(stopped: Awaited<ReturnType<WorkerCancelDeps["stopWorker"]>>
   return {
     ...(stopped.cascadeKilled > 0 ? { stoppedBelow: stopped.cascadeKilled } : {}),
     ...(stopped.cascadeFailed ? { notStoppedBelow: stopped.cascadeFailed } : {}),
-    ...(stopped.cascadeSkippedAcp ? { harnessSessionsLeftRunning: stopped.cascadeSkippedAcp } : {}),
     ...(stopped.wakesRemoved ? { wakesRemoved: stopped.wakesRemoved } : {}),
     ...(stopped.commandsEnded ? { commandsEnded: stopped.commandsEnded } : {}),
     ...(stopped.commandsNotEnded ? { commandsNotEnded: stopped.commandsNotEnded } : {}),
