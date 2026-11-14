@@ -30,9 +30,9 @@ import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { curatedAutoModelRows, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { kindsServedByAccount } from "../../catalog/provider-offers.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
-import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import type { AuthProfileStore } from "./types.js";
 
