@@ -300,7 +300,7 @@ export function resolveWebSearchDefinition(
       definition: withFailover({
         candidates: chain.map((provider) => ({
           provider,
-          ...(provider === lead ? { definition: head as WebSearchProviderToolDefinition } : {}),
+          ...(provider === lead ? { definition: head } : {}),
         })),
         create,
         head,

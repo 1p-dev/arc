@@ -3,7 +3,7 @@ import { defaultOrder, describeKindDrop, resolveKindOrder, type KindFacts, type 
 
 const row = (key: string, extra: Partial<KindRow> = {}): KindRow => ({
   key,
-  provider: key.split("/")[0] as string,
+  provider: key.split("/")[0],
   ...extra,
 });
 const facts = (overrides: Partial<KindFacts> = {}): KindFacts => ({ providerOrder: [], ...overrides });
