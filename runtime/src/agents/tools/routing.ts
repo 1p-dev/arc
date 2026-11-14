@@ -655,7 +655,7 @@ async function gateRouteOutsideRouting(params: {
     operatorDeviceTurn: params.operatorDeviceTurn ?? { sessionKey: params.sessionKey, agentId: requesterId },
   });
   if (!asked.ok) {
-    return { answer: err("operator_only", `${asked.message}`, { warning }) };
+    return { answer: err("operator_only", asked.message, { warning }) };
   }
   const notCounted = instructionNotCountedNote(
     instruction ? choices.find((choice) => choice.notTold)?.notTold : undefined,

@@ -122,9 +122,9 @@ export function instructionNamesModel(params: {
   const model = params.model?.trim().toLowerCase();
   const bare = model ? model.slice(model.lastIndexOf("/") + 1) : undefined;
   const fullRef = model ? (model.startsWith(`${provider}/`) ? model : `${provider}/${model}`) : undefined;
-  const modelIds = [model, bare].filter((id): id is string => typeof id === "string" && distinctiveId(id));
+  const modelIds = new Set([model, bare].filter((id): id is string => typeof id === "string" && distinctiveId(id)));
   for (const word of textWords) {
-    if (word === provider || (fullRef && word === fullRef) || modelIds.includes(word)) {
+    if (word === provider || (fullRef && word === fullRef) || modelIds.has(word)) {
       return true;
     }
   }
