@@ -13,7 +13,7 @@ import type { MediaUnderstandingProvider } from "./types.js";
 const NONE: KindStoredLists = { routable: [], notRoutable: [] };
 
 const ADAPTERS = new Map<string, MediaUnderstandingProvider>(
-  ["openai", "google", "groq", "deepgram", "moonshot"].map((id) => [
+  ["openai", "google", "groq", "deepgram", "moonshot", "anthropic"].map((id) => [
     id,
     {
       id,
@@ -110,17 +110,17 @@ describe("image description's list, a key beside a plan account", () => {
   it("keeps a key with no place out while a connected plan account serves it, and keeps a placed row in", () => {
     const store = {
       version: 1,
-      profiles: { "openai:default": profile("openai", "api_key"), "google:oauth": profile("google", "oauth") },
+      profiles: { "openai:default": profile("openai", "api_key"), "anthropic:max": profile("anthropic", "oauth") },
     } as unknown as AuthProfileStore;
-    const kept = order("image-description", { connected: ["openai", "google"], authStore: store });
-    expect(providers(kept.candidates)).toEqual(["google"]);
+    const kept = order("image-description", { connected: ["openai", "anthropic"], authStore: store });
+    expect(providers(kept.candidates)).toEqual(["anthropic"]);
     expect(kept.notRoutable.find((state) => state.row.provider === "openai")?.kept).toEqual({
       drop: "account_not_routable",
     });
     const key = `openai/${defaultImageModelFor("openai")}`;
     expect(
       order("image-description", {
-        connected: ["openai", "google"],
+        connected: ["openai", "anthropic"],
         authStore: store,
         stored: { routable: [key], notRoutable: [] },
       }).candidates[0]?.key,
