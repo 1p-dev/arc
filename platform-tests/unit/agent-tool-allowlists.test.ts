@@ -152,6 +152,13 @@ describe("agent tool allowlists", () => {
       expect(SANDBOX_BUILTINS).not.toContain("chat_info");
     });
 
+    it("lets every active role undo a masked tool result, which is what lets their results be masked", () => {
+      expect(TOOLS_ANY_ACTIVE).toContain("tool_result_unmask");
+      expect(MAIN_EXTRA_TOOLS).toContain("tool_result_unmask");
+      expect(COORDINATOR_TOOLS).toContain("tool_result_unmask");
+      expect(WORKER_TOOLS).toContain("tool_result_unmask");
+    });
+
     it("keeps trusted run diagnostics loadable by internal roles only", () => {
       for (const tool of ["oc_active_runs", "oc_subagent_runs"]) {
         expect(TOOLS_OC_SESSION_INSPECT).toContain(tool);

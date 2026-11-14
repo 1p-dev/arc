@@ -231,6 +231,9 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * v22 → v23 (2026-11-13): `compaction` added to `TOOLS_ANY_ACTIVE`
  *   (private-repo/1p/plans/session-compaction-strategies/sections/07-agents.md). Loadable only,
  *   by name or search; the re-resolve lets an existing agent load it.
+ * v23 → v24 (2026-11-14): `tool_result_unmask` added to `TOOLS_ANY_ACTIVE`, the back-off from
+ *   the tool-result mask (runtime/src/agents/tool-result-mask/). Loadable only, by the tools_load
+ *   call a masked result names; the re-resolve lets an existing agent load it.
  */
 /**
  * Exported so a test pins the CONTRACT (the migration stamps the current
@@ -238,7 +241,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * carried the number as a literal, and the bump to 14 broke eighteen
  * assertions that were only ever restating the constant.
  */
-export const TOOL_CONFIG_VERSION = 23;
+export const TOOL_CONFIG_VERSION = 24;
 
 /**
  * A name a migration is allowed to take out of a stored override, mapped to

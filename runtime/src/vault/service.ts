@@ -6,6 +6,7 @@ import {
 } from "./approval-entries.js";
 import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
+import { maskableSecretValues } from "./maskable-values.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
 import { isUserPromptCapturedVaultItem } from "./provenance.js";
 import type { VaultItemReference } from "./references.js";
@@ -423,6 +424,8 @@ export class VaultService {
   readonly #referenceResolver?: VaultServiceOptions["referenceResolver"];
   readonly #approvalEntryEmitters?: VaultApprovalEntryEmitters;
   readonly #index = new Map<string, IndexedItem>();
+  /** Bumped by every change to the indexed items; see `generation`. */
+  #generation = 0;
   #initialized = false;
 
   constructor(options: VaultServiceOptions) {
@@ -473,6 +476,7 @@ export class VaultService {
       throw new Error(`Vault is locked: ${status.reason}`);
     }
     this.#index.clear();
+    this.#generation += 1;
     for (const item of await this.#store.listItems()) {
       this.#indexItem(item);
     }
@@ -575,6 +579,43 @@ export class VaultService {
   }
 
   /**
+   * A number that changes whenever an item is added, replaced, rotated,
+   * re-labelled or removed, so a cache built from `listMaskableSecrets` knows
+   * when to rebuild without reading the vault again.
+   */
+  get generation(): number {
+    return this.#generation;
+  }
+
+  /**
+   * Every item's maskable values (`maskable-values.ts`), for the gateway's own
+   * tool-result mask (`agents/tool-result-mask.ts`) and nothing else: the
+   * values never leave this process, never reach a model, a log or a caller
+   * outside the gateway, and are only ever compared for an exact match. So this
+   * is not an agent read: it takes no authorization context and writes no
+   * per-item audit row (the backup export's `backup_export` row would record a
+   * read on every rebuild). Platform-managed credentials are included, because
+   * the mask exists for exactly those keys. A locked vault throws, and the
+   * caller falls back to what it already knows.
+   */
+  async listMaskableSecrets(): Promise<Array<{ name: string; values: string[] }>> {
+    await this.#ensureInitialized();
+    const found: Array<{ name: string; values: string[] }> = [];
+    for (const item of await this.#store.listItems()) {
+      const material = await this.#store.getMaterial(item.id);
+      try {
+        const values = maskableSecretValues(item.metadata.kind, material.toString("utf8"));
+        if (values.length > 0) {
+          found.push({ name: item.metadata.title, values });
+        }
+      } finally {
+        material.fill(0);
+      }
+    }
+    return found;
+  }
+
+  /**
    * Restores one item from a backup under its source id (`VaultStore.importItem`).
    * Operator only; audited as `backup_import`, with `exists` or `managed` as
    * the detail when the item was left alone.
@@ -661,6 +702,7 @@ export class VaultService {
       this.#deny(context, "delete", undefined, "not_visible");
     }
     this.#index.delete(canonicalItemId);
+    this.#generation += 1;
     this.#leases.invalidateItem(canonicalItemId);
     this.#useSessions.invalidateItem(canonicalItemId);
     this.#audit(context, "delete", "allowed", canonicalItemId, options.force === true ? "forced" : undefined);
@@ -1566,6 +1608,7 @@ export class VaultService {
       throw new Error("Vault migration duplicate could not be retired");
     }
     this.#index.delete(source.id);
+    this.#generation += 1;
     this.#leases.invalidateItem(source.id);
     this.#leases.invalidateItem(updatedTarget.id);
     this.#useSessions.invalidateItem(source.id);
@@ -2103,6 +2146,7 @@ export class VaultService {
   }
 
   #indexItem(item: VaultStoredItem): void {
+    this.#generation += 1;
     const searchIndex = buildVaultMetadataSearchIndex(item.metadata);
     this.#index.set(item.id, {
       item,

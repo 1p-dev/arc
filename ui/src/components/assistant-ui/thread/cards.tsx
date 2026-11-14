@@ -1149,6 +1149,11 @@ function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
   if (source === "project-assignment") {
     return true;
   }
+  // "Unmasked <name> for <tool>": an agent took a stored secret back out of the
+  // tool-result mask (runtime/src/agents/tool-result-mask/unmask-tool.ts).
+  if (source === "tool-result-unmask") {
+    return true;
+  }
   if (source === "voice") {
     return event !== undefined && VISIBLE_VOICE_NOTICE_EVENTS.has(event);
   }

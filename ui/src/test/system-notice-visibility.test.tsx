@@ -116,6 +116,11 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       text: "This conversation moved to Project Atlas.",
     },
     {
+      name: "tool-result unmask",
+      data: { source: "tool-result-unmask", tool: "exec", names: ["OpenAI key"] },
+      text: "Unmasked OpenAI key for exec",
+    },
+    {
       name: "voice error",
       data: { source: "voice", event: "error" },
       text: "Voice call error.",

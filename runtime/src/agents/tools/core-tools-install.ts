@@ -14,6 +14,7 @@ import { bindTeammateSend } from "../../agents/team-chat/teammate-runtime-bindin
 import { createTeammateBroadcastTool } from "../../agents/team-chat/tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "../../agents/team-chat/tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "../../agents/team-chat/tools/teammate-message.js";
+import { createToolResultUnmaskTool } from "../../agents/tool-result-mask/unmask-tool.js";
 import { createAgentDeleteTool } from "../../agents/tools/agent-delete-tool.js";
 import { createAgentForgeTool } from "../../agents/tools/agent-forge-tool.js";
 import { createAgentProfileUpdateTool } from "../../agents/tools/agent-profile-update-tool.js";
@@ -702,6 +703,9 @@ export function installCoreAgentTools(): void {
   // Identity of the CURRENT chat (session key + id, channel) -- the session id
   // is not visible to the agent any other way. Passes ctx.sessionKey like whoami.
   api.registerTool((ctx: any) => createChatInfoTool({ sessionKey: ctx?.sessionKey }));
+  // The back-off from the tool-result mask: a masked result in full, for this
+  // chat only, logged and noted in the chat (agents/tool-result-mask/).
+  api.registerTool((ctx: any) => createToolResultUnmaskTool({ sessionKey: ctx?.sessionKey }));
   // Safe, non-secret instance/environment facts retained as a narrowed dynamic-
   // alias target. Direct agent discovery/loading is intentionally not granted.
   api.registerTool((_ctx: any) => createEnvInfoTool());

@@ -15,6 +15,8 @@ export const DIAGNOSTIC_AND_RECOVERY_SUMMARIES: Readonly<Record<string, string>>
     "Reads messages from a session transcript by session key or transcript path, including deleted sessions. For debugging what an agent actually did; oc_sessions_history is the bounded first look.",
   chat_info:
     "Identifies the current chat: session key and id, title, project, pin and archive state, channel, counts and transcript size. For bug reports or pointing someone to this chat; whoami gives the model and account.",
+  tool_result_unmask:
+    "Returns a tool result in full after Player One masked a stored secret in it as [masked]. Takes the masked result's toolCallId and a short reason; each unmask is logged and noted in the chat.",
   env_info:
     "Internal alias target returning fixed instance facts: public URL, instance id and plan, build version. Not loadable by agents directly; never returns secrets.",
   logs_query:
