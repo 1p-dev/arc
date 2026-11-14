@@ -52,9 +52,9 @@ export const JOURNAL_DB_SCHEMA_VERSION = 4;
  * Version 4 (a status for stopped work): `status` takes `stopped`. A CHECK in
  * SQLite changes only by rebuilding its table, so a file written before is
  * rebuilt once (`rebuildEntriesForStatuses`), in one transaction, keeping
- * every row and its id; a new file is made with the six. The rebuild runs
- * before the indexes and triggers are made, since dropping the old table
- * drops its own.
+ * every row and its id; a new file is made with the six. Dropping the old
+ * table drops its indexes and triggers, so the rebuild makes them again in
+ * the same transaction.
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
   const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
@@ -69,6 +69,16 @@ export function ensureJournalSchema(db: DatabaseSync): void {
   addColumnIfMissing(db, "urgency", COLUMN_DEFINITIONS.urgency);
   addColumnIfMissing(db, "arc", COLUMN_DEFINITIONS.arc);
   rebuildEntriesForStatuses(db);
+  ensureEntriesIndexesAndTriggers(db);
+  db.exec(`PRAGMA user_version = ${JOURNAL_DB_SCHEMA_VERSION};`);
+}
+
+/**
+ * The indexes, the files and team tables, and the two triggers that keep
+ * `journal_teams` from `teams`. Every statement is `IF NOT EXISTS`, so it runs
+ * on every upgrade and inside the status rebuild's transaction alike.
+ */
+function ensureEntriesIndexesAndTriggers(db: DatabaseSync): void {
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_journal_entries_at
       ON journal_entries(at, id);
@@ -131,7 +141,6 @@ export function ensureJournalSchema(db: DatabaseSync): void {
        WHERE team IN (SELECT value FROM json_each(OLD.teams)) AND at = OLD.at AND entry_id = OLD.id;
     END;
   `);
-  db.exec(`PRAGMA user_version = ${JOURNAL_DB_SCHEMA_VERSION};`);
 }
 
 /**
@@ -191,14 +200,12 @@ const ENTRIES_COLUMNS = `
  * Foreign keys are off for it, or dropping the old table would delete every
  * `journal_files` row through the cascade; ids are copied, so those rows and
  * `journal_teams` still name their entries. The old table's indexes and
- * triggers go with it and are made again after this by the schema's own
- * `IF NOT EXISTS` statements. Nothing to do on a table that has the check.
+ * triggers go with it and are made again inside the same transaction. Nothing
+ * to do on a table that has the check, read again once the lock is held.
  */
 function rebuildEntriesForStatuses(db: DatabaseSync): void {
-  const stored = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'journal_entries'").get() as
-    | { sql: string }
-    | undefined;
-  if (!stored || stored.sql.includes(STATUS_CHECK)) {
+  const stored = entriesTableSql(db);
+  if (stored === undefined || stored.includes(STATUS_CHECK)) {
     return;
   }
   const foreignKeys = Number((db.prepare("PRAGMA foreign_keys").get() as { foreign_keys: number }).foreign_keys);
@@ -207,11 +214,17 @@ function rebuildEntriesForStatuses(db: DatabaseSync): void {
   try {
     db.exec("BEGIN IMMEDIATE");
     try {
-      db.exec(`DROP TABLE IF EXISTS journal_entries_rebuild`);
-      db.exec(`CREATE TABLE journal_entries_rebuild (${ENTRIES_COLUMNS})`);
-      db.exec(`INSERT INTO journal_entries_rebuild (${columns}) SELECT ${columns} FROM journal_entries`);
-      db.exec("DROP TABLE journal_entries");
-      db.exec("ALTER TABLE journal_entries_rebuild RENAME TO journal_entries");
+      // Another process may have rebuilt it while this one waited for the lock.
+      if (!entriesTableSql(db)?.includes(STATUS_CHECK)) {
+        db.exec(`DROP TABLE IF EXISTS journal_entries_rebuild`);
+        db.exec(`CREATE TABLE journal_entries_rebuild (${ENTRIES_COLUMNS})`);
+        db.exec(`INSERT INTO journal_entries_rebuild (${columns}) SELECT ${columns} FROM journal_entries`);
+        db.exec("DROP TABLE journal_entries");
+        db.exec("ALTER TABLE journal_entries_rebuild RENAME TO journal_entries");
+        // In the same transaction, so no writer ever sees the table without
+        // the triggers that keep journal_teams in step.
+        ensureEntriesIndexesAndTriggers(db);
+      }
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");
@@ -220,6 +233,14 @@ function rebuildEntriesForStatuses(db: DatabaseSync): void {
   } finally {
     db.exec(`PRAGMA foreign_keys = ${foreignKeys ? "ON" : "OFF"}`);
   }
+}
+
+/** The stored CREATE statement of `journal_entries`, or undefined when there is no such table. */
+function entriesTableSql(db: DatabaseSync): string | undefined {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'journal_entries'").get() as
+    | { sql: string }
+    | undefined;
+  return row?.sql;
 }
 
 /** One step of the upgrade, safe to repeat: an open that died after it runs it again. */

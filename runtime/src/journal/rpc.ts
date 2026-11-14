@@ -146,8 +146,8 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
       // installation: a division read with no session to place it would mix
       // every arc's divisions of that id, so it must say that is what it means.
       // `team` is the old name of `division`, still read.
-      const divisionField = params.value.division !== undefined ? "division" : "team";
-      if (params.value[divisionField] !== undefined && sessionKey.value === null && params.value.scope !== "all") {
+      const divisionField = params.value.division != null ? "division" : "team";
+      if (params.value[divisionField] != null && sessionKey.value === null && params.value.scope !== "all") {
         return invalidRequest(
           respond,
           `${divisionField} needs the session whose arc to read, as sessionKey; or say scope all to read that division id in every arc on the installation.`,

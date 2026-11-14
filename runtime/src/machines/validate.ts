@@ -499,7 +499,7 @@ function filterText(value: unknown, field: string, max: number): string | undefi
 /** The list's filters, trimmed and lower-cased: they are compared, never stored. */
 export function readMachineFilters(params: Record<string, unknown>): MachineFilters | MachineRefusal {
   // `team` is the name of `division` before an arc's parts were divisions.
-  const divisionField = params.division === undefined ? "team" : "division";
+  const divisionField = params.division == null ? "team" : "division";
   const division = filterText(params[divisionField], divisionField, MACHINE_LIMITS.filterChars);
   if (isMachineRefusal(division)) {
     return division;

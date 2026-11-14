@@ -85,6 +85,9 @@ describe("journal.append and journal.query", () => {
       ok: true,
       scope: "tree",
     });
+    // A null division is no division, so team still reads.
+    const nullDivision = await call(M.query, { sessionKey: ARC.main.sessionKey, division: null, team: "team-build" });
+    expect(nullDivision.result).toMatchObject({ ok: true, entries: [{ who: "worker-one" }] });
     // team, the old name of division, still reads, and still needs its arc.
     expect(await call(M.query, { team: "team-build" })).toMatchObject({ ok: false });
     expect((await call(M.query, { sessionKey: ARC.main.sessionKey, team: "team-build" })).result).toMatchObject({

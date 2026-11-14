@@ -144,12 +144,12 @@ export function parseJournalRead(
   }
   // `division` names an arc's division; `team` is its name before divisions,
   // still read so a session on an older skill keeps its filter.
-  const divisionField = raw.division === undefined ? "team" : "division";
+  const divisionField = raw.division == null ? "team" : "division";
   const team = text(raw[divisionField], divisionField, JOURNAL_LIMITS.teamChars);
   if (!team.ok) {
     return team;
   }
-  if (raw.division !== undefined && raw.team !== undefined) {
+  if (raw.division != null && raw.team != null) {
     const old = text(raw.team, "team", JOURNAL_LIMITS.teamChars);
     if (!old.ok || old.value !== team.value) {
       return refuse("team", "division and team name different divisions. team is the old name of division: give one.");

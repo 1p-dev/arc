@@ -352,7 +352,7 @@ describe("who is who on the map, when every face is the same agent", () => {
       },
     }));
     const card = await hoverCard((await screen.findAllByRole("button", { name: "arc1-hours, Worker" }))[0]!);
-    expect(card.text).toMatch(/^MiaWorkerarc1-hoursTeamteam-7c41/);
+    expect(card.text).toMatch(/^MiaWorkerarc1-hoursDivisionteam-7c41/);
     expect(card.text.split("arc1-hours")).toHaveLength(2);
   });
 
