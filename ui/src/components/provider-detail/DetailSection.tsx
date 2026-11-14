@@ -25,13 +25,14 @@ export function DetailSection({
 }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId} className="relative space-y-3">
+    <section aria-labelledby={headingId} className="space-y-3">
       {/* The action stands over the heading's line rather than in it, so it adds no height: the
           sections in the two columns keep the same heading block and their cards start level. */}
-      <div className={cn(action && "pr-10")}>
+      <div className={cn("relative", action && "pr-10")}>
         <SubsectionHeader headingId={headingId} title={title} description={description} />
+        {/* Inside the heading's wrapper: as a sibling it would take the section's space-y margin and sit low. */}
+        {action ? <div className="absolute -top-1 right-0">{action}</div> : null}
       </div>
-      {action ? <div className="absolute -top-1 right-0">{action}</div> : null}
       {children}
     </section>
   );
