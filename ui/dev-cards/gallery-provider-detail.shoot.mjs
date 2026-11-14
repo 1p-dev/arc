@@ -77,9 +77,9 @@ async function measure(page, touch) {
 }
 
 async function openDetails(page, id) {
-  // Dispatched on the details control itself: on a touch screen the row's name is a 44px rename button that a
-  // pointer click at the control's centre would land on.
-  await page.locator(`[data-routing-row="${id}"] [role="button"][aria-label$=": details"]`).dispatchEvent("click");
+  // A real click at the control's left edge (the rank), clear of the row's name, which is a rename button (44px tall
+  // on a touch screen). A pointer click, so the dialog opens without a keyboard focus ring.
+  await page.locator(`[data-routing-row="${id}"] [role="button"][aria-label$=": details"]`).click({ position: { x: 6, y: 10 } });
   await page.locator("[data-provider-detail]").waitFor();
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(450);
