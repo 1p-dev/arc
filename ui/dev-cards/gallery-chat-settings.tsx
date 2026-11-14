@@ -15,6 +15,7 @@
  *   old `pinned-items`): opens the modal on that page, as a link to the chat's address does.
  * - `pins=default|empty|sandbox|harness|heavy`: what the chat has pinned (see the pins stand-in).
  * - `text=small|large`: the chat's text size, as stored on the instance (see the ui.prefs stand-in).
+ * - `arc=main|given`: the chat is an arc's main chat, its go-ahead not given or given (see the arc stand-in).
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useMemo } from "react";
@@ -44,6 +45,7 @@ import { GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
 import { installCompactionRuntime, type Scenario } from "./gallery-chat-settings-runtime";
 import { installPinsRuntime, type PinsScenario } from "./gallery-chat-settings-pins";
 import { installUiPrefs } from "./gallery-chat-settings-prefs";
+import { installArcMainChat } from "./gallery-chat-settings-arc";
 import { ChatTextSizeSync } from "../src/components/ChatTextSizeSync";
 import { applyChatTextSizeMirror } from "../src/lib/chat-text-size";
 
@@ -68,6 +70,8 @@ installCompactionRuntime(gateway, SESSION_KEY, scenario);
 const pins = (["default", "empty", "sandbox", "harness", "heavy"] as const).find((name) => name === params.get("pins"));
 installPinsRuntime(gateway, SESSION_KEY, pins ?? ("default" satisfies PinsScenario));
 installUiPrefs(gateway, params.get("text"));
+const arc = params.get("arc");
+if (arc === "main" || arc === "given") installArcMainChat(gateway, SESSION_KEY, arc === "given");
 // As main.tsx does: the first paint at the size this browser last saw.
 applyChatTextSizeMirror();
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

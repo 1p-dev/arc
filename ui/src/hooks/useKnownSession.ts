@@ -5,7 +5,8 @@ import type { SessionGroupMemberRow } from "@/monitors/hooks";
 
 /**
  * What a team read has already told this browser about a session: its
- * position's label, its title and description, and its place in arc's teams.
+ * position's label, its title and description, its place in an arc's
+ * divisions, and the operator's go-ahead on the arc it leads.
  *
  * A team-chat card names two sessions by key and nothing more, while the rows
  * that say who they are already arrive for the strip, the sidebar and the tree
@@ -17,7 +18,7 @@ import type { SessionGroupMemberRow } from "@/monitors/hooks";
  */
 export type KnownSession = Pick<
   SessionGroupMemberRow,
-  "label" | "displayName" | "description" | "sessionRole" | "arcTeam" | "arcTeamsLed"
+  "label" | "displayName" | "description" | "sessionRole" | "arcTeam" | "arcTeamsLed" | "arcApprovedAt"
 >;
 
 /** Sessions kept per gateway; past it the ones heard of longest ago go first. */
@@ -49,6 +50,7 @@ export function rememberSessions(gw: GatewayClient, rows: readonly SessionGroupM
       sessionRole: row.sessionRole?.trim() || undefined,
       arcTeam: row.arcTeam,
       arcTeamsLed: row.arcTeamsLed?.length ? row.arcTeamsLed : undefined,
+      arcApprovedAt: typeof row.arcApprovedAt === "number" ? row.arcApprovedAt : undefined,
     };
     if (JSON.stringify(sessions.get(row.key)) === JSON.stringify(next)) continue;
     sessions.delete(row.key);
@@ -62,6 +64,18 @@ export function rememberSessions(gw: GatewayClient, rows: readonly SessionGroupM
   if (changed) {
     for (const listener of listeners) listener();
   }
+}
+
+/**
+ * Keep the go-ahead an `arc.approve` this browser sent just recorded, so the
+ * chat shows it at once; the next team read says the same, from the row.
+ */
+export function rememberArcApproval(gw: GatewayClient, sessionKey: string, arcApprovedAt: number | undefined): void {
+  const sessions = known.get(gw);
+  const session = sessions?.get(sessionKey);
+  if (!sessions || !session || session.arcApprovedAt === arcApprovedAt) return;
+  sessions.set(sessionKey, { ...session, arcApprovedAt });
+  for (const listener of listeners) listener();
 }
 
 export function useKnownSession(sessionKey: string | null | undefined): KnownSession | undefined {

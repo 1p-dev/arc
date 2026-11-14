@@ -1183,6 +1183,9 @@ export interface SessionGroupMemberRow {
   sessionRole?: string;
   arcTeam?: string;
   arcTeamsLed?: string[];
+  /** The operator's go-ahead for the arc this chat leads, when given
+   * (`runtime/src/sessions/arc-approval.ts`); absent otherwise. */
+  arcApprovedAt?: number;
   task?: string;
   status?: string;
   startedAt?: number;

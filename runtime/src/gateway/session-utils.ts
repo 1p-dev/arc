@@ -1005,6 +1005,8 @@ export interface SessionGroupMember {
   arcTeam?: string;
   sessionRole?: string;
   arcTeamsLed?: string[];
+  /** The operator's go-ahead for the arc this chat leads (`sessions/arc-approval.ts`); absent when none. */
+  arcApprovedAt?: number;
   task?: string;
   status?: string;
   startedAt?: number;
@@ -1230,6 +1232,7 @@ export function buildSessionGroupMember(params: {
     ...(entry?.arcTeam ? { arcTeam: entry.arcTeam } : {}),
     ...(entry?.role ? { sessionRole: entry.role } : {}),
     ...(entry?.arcTeamsLed?.length ? { arcTeamsLed: entry.arcTeamsLed } : {}),
+    ...(typeof entry?.arcApprovedAt === "number" ? { arcApprovedAt: entry.arcApprovedAt } : {}),
     task: run?.task,
     status: run ? resolveSubagentSessionStatus(run) : entry?.status,
     startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,

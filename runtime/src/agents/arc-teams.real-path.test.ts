@@ -208,5 +208,10 @@ describe("arc teams through the registered tools and the session store", () => {
     expect(team.leads).toMatchObject([{ key: MAIN, arcTeamsLed: [TOP] }]);
     expect(team.current).toMatchObject({ sessionRole: "manager", arcTeam: TOP, arcTeamsLed: [UI] });
     expect(team.helpers.active).toMatchObject([{ key: workerKey, sessionRole: "worker", arcTeam: UI }]);
+
+    // The operator's go-ahead rides on the main chat's row, for its information panel.
+    expect(tree.get(MAIN)).not.toHaveProperty("arcApprovedAt");
+    await SessionStore.update(storePath, MAIN, async () => ({ arcApprovedAt: 1_763_100_000_000 }));
+    expect(readSessionTeam({ sessionKey: MAIN }).current).toMatchObject({ arcApprovedAt: 1_763_100_000_000 });
   });
 });

@@ -41,6 +41,14 @@ function sessionRole(session: KnownSession | undefined): SessionRole | undefined
   return session.arcTeam ? undefined : "main";
 }
 
+/**
+ * The arc's main chat, its top: the session whose pill says Main. The
+ * operator's go-ahead for the arc is given here (`ArcGoAhead`).
+ */
+export function isArcMainChat(session: KnownSession | undefined): boolean {
+  return sessionRole(session) === "main";
+}
+
 export function sessionRoleWord(session: KnownSession | undefined): string | undefined {
   const role = sessionRole(session);
   return role ? ROLE_WORDS[role] : undefined;

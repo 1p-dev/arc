@@ -48,6 +48,7 @@ import { ChatSettingsButton } from "@/components/chat-settings/ChatSettingsButto
 import { ChatSettingsLink } from "@/components/chat-settings/ChatSettingsLink";
 import { ChatSettingsMenuItem } from "@/components/chat-settings/ChatSettingsMenuItem";
 import { useChatSettingsRoute } from "@/components/chat-settings/useChatSettingsRoute";
+import { ArcGoAhead } from "@/components/chat/ArcGoAhead";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
 import { SEGMENT_ICON_STROKE, ShellTouchReach } from "@/components/shell/corner-segments";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
@@ -645,6 +646,8 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               </>
             )}
           </dl>
+          {/* An arc's main chat: the operator's go-ahead for the arc it leads. */}
+          <ArcGoAhead sessionKey={sessionKey} readOnly={readOnly} />
           {(chatSettingsAvailable || (readOnly && onOpenPreview)) && (
             <div className="border-t border-border p-1">
               <ChatSettingsLink
