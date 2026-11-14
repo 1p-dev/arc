@@ -93,9 +93,9 @@ memorySearch.sources                          -- "memory" | "sessions" array
 memorySearch.extraPaths                       -- string array
 memorySearch.multimodal.enabled               -- requires Gemini embedding-2
 memorySearch.multimodal.modalities            -- "image" | "audio" | "all"
-memorySearch.provider                         -- "openai" | "gemini" | "voyage" | "mistral" | "perplexity" | "ollama" | "local" | a custom provider connection's id
-memorySearch.fallback                         -- same values + "none"
-memorySearch.model                            -- provider and model are set on Admin > Embedding Models (the installation's embedding model)
+memorySearch.provider                         -- an AGENT's own embedding provider ("openai" | "gemini" | "voyage" | "mistral" | "perplexity" | "ollama" | "local" | a custom provider connection's id); the installation's embedding model is the first row of Admin > Embedding Models, and `agents.defaults.memorySearch.provider` and `.model` only seeded it at the upgrade
+memorySearch.model                            -- the model of an agent's own provider
+# memorySearch.fallback is gone: an index never changes model by itself, and a config that still holds it loads with it removed
 memorySearch.outputDimensionality             -- Gemini embedding-2 only: 768 | 1536 | 3072
 memorySearch.remote.batch.enabled / wait / concurrency / pollIntervalMs / timeoutMinutes
 memorySearch.local.modelPath
