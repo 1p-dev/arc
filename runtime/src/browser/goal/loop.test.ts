@@ -925,7 +925,7 @@ describe("an overlay on top of the control it chose", () => {
     expect(out.stop).toBe("done");
   });
 
-  it("gets past at most three overlays in one call, then presses the control as before", async () => {
+  it("gets past at most three overlays in one call, and stops rather than press a control that is still covered", async () => {
     const h = harness({
       start: loginPage(),
       rounds: Array.from({ length: 6 }, () => ({ next: { ref: "e4", p: 0.9 } })),
@@ -937,9 +937,10 @@ describe("an overlay on top of the control it chose", () => {
       cover: () => BANNER(),
       onClick: () => undefined,
     });
-    await h.run();
-    expect(h.calls.click.slice(0, 3)).toEqual(["e22", "e23", "e24"]);
-    expect(h.calls.click[3]).toBe("e4");
+    const out = await h.run();
+    expect(h.calls.click).toEqual(["e22", "e23", "e24"]);
+    expect(out.stop).toBe("unsure");
+    expect(out.detail).toContain("still covered after 3 overlays");
   });
 
   it("stops, pressing nothing, when no overlay control is sure enough: the chosen control's ref is the overlay's now", async () => {
@@ -981,7 +982,7 @@ describe("an overlay on top of the control it chose", () => {
     expect(h.calls.click).toEqual(["e4"]);
   });
 
-  it("reads the page again when the hit test is cut off, and does not mistake a failed hit test for an overlay", async () => {
+  it("reads the page again when the hit test is cut off", async () => {
     let n = 0;
     const h = harness({
       start: loginPage(),
@@ -991,9 +992,6 @@ describe("an overlay on top of the control it chose", () => {
         if (n === 1) {
           throw new GoalBrowserError("cut-off", "cut");
         }
-        if (n === 2) {
-          throw new Error("the page navigated");
-        }
         return { covered: false };
       },
       onClick: () => accountPage,
@@ -1001,6 +999,54 @@ describe("an overlay on top of the control it chose", () => {
     const out = await h.run();
     expect(out.recoveries).toBe(1);
     expect(out.stop).toBe("done");
+  });
+
+  it("stops, pressing nothing, when the hit test fails some other way: the gate judged the label, not what the press would hit", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }],
+      cover: () => {
+        throw new Error("the page navigated");
+      },
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("browser-failed");
+    expect(out.detail).toContain("could not tell what is on top of");
+    expect(h.calls.click).toEqual([]);
+  });
+
+  it("stops when the browser answers the hit test with a refusal the loop does not know", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }],
+      cover: () => {
+        throw new GoalBrowserError("other", "SIDEKICK_SITE_NEVER_CAPTURED: this site is on the never-capture list");
+      },
+    });
+    expect((await h.run()).stop).toBe("browser-failed");
+    expect(h.calls.click).toEqual([]);
+  });
+
+  it("asks the secret-field question before the hit test, while the browser's refs are still the page's", async () => {
+    const order: string[] = [];
+    const h = harness({
+      start: {
+        url: "https://shop.example/login",
+        snapshot: ["- main [ref=e1]:", '  - textbox "Vorname" [ref=e6]: Ada', '  - button "Anmelden" [ref=e4]'].join("\n"),
+      },
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      probe: async () => {
+        order.push("probe");
+        return { e6: false };
+      },
+      cover: () => {
+        order.push("cover");
+        return { covered: false };
+      },
+      onClick: () => accountPage,
+    });
+    await h.run();
+    expect(order).toEqual(["probe", "cover"]);
   });
 
   describe("dialog scoping, after a marked dialog was got past, if the switch is on", () => {

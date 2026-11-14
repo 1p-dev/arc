@@ -236,20 +236,30 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     return null;
   }
 
-  /** Before any press: no secret field holding what the loop did not type, and a control that does not commit. */
-  async function gates(control: LocateCandidate): Promise<Stop | null> {
+  /**
+   * Before any press: no secret field holding what the loop did not type. Asked of the page's own refs, so
+   * it runs before a hit test, whose answer replaces the browser's ref map with the overlay's.
+   */
+  async function secretGate(): Promise<Stop | null> {
     if (!page) {
       return { stop: "browser-failed" };
     }
     const typed = typedNow(page.snapshot);
     const held = await secretFieldsHeld({ snapshot: page.snapshot, typedRefs: typed, probe: deps.probe });
-    if (held.fields.length > 0) {
-      return {
-        stop: "secret",
-        detail: held.unchecked
-          ? `could not check whether ${held.fields.join(", ")} hold a secret, so nothing was pressed`
-          : `${held.fields.join(", ")} hold a value the loop did not type, so nothing was pressed`,
-      };
+    return held.fields.length > 0
+      ? {
+          stop: "secret",
+          detail: held.unchecked
+            ? `could not check whether ${held.fields.join(", ")} hold a secret, so nothing was pressed`
+            : `${held.fields.join(", ")} hold a value the loop did not type, so nothing was pressed`,
+        }
+      : null;
+  }
+
+  /** Before any press: a control that does not commit, by the commit question; no answer is a stop. */
+  async function commitGate(control: LocateCandidate): Promise<Stop | null> {
+    if (!page) {
+      return { stop: "browser-failed" };
     }
     let committing: number | null;
     try {
@@ -434,14 +444,20 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       return finish({ stop: "unsure", detail: "the chosen element is not on the page" });
     }
 
-    // Something on top of the control: get past it first, with the same gates as any press.
-    if (deps.cover && dismissals < GOAL_MAX_DISMISSALS) {
+    // A secret field the loop did not fill stops the press, whatever it is: asked now, of the page's own refs.
+    const held = await secretGate();
+    if (held) {
+      return finish(held);
+    }
+
+    // Something on top of the control: get past it first, with the same commit gate as any press. A browser
+    // that cannot say answers null (an extension without the route), and the control is pressed as before; any
+    // other failure of the hit test stops, because the gate judged the label and not what the press would hit.
+    if (deps.cover) {
       let cover: GoalCover | null = null;
       try {
         cover = await deps.cover(ref);
       } catch (error) {
-        // A refusal the loop knows is recovered from; any other failure of the hit test (a browser that does
-        // not serve it, a page that moved) is no reason to stop: the control is pressed as before.
         if (kindOf(error) !== null && kindOf(error) !== "other") {
           const stopped = await recover(error, "looking");
           if (stopped) {
@@ -449,6 +465,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
           }
           continue;
         }
+        return finish({ stop: "browser-failed", detail: `could not tell what is on top of ${labelFor(ref)}: ${message(error)}` });
       }
       if (cover && !cover.covered) {
         // Nothing covers it now: the next overlay is a new one, and every control of it is offered again.
@@ -458,6 +475,12 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
         // The browser's ref map is now the overlay's snapshot, so a ref from before the hit test is not used
         // again in this round: the round ends in a press of an overlay control, or in a fresh look and a new
         // round, or in a stop.
+        if (dismissals >= GOAL_MAX_DISMISSALS) {
+          return finish({
+            stop: "unsure",
+            detail: `${labelFor(ref)} is still covered after ${dismissals} overlays, so it was not pressed`,
+          });
+        }
         const overlay = buildDismissRound(page, cover, pressedOverlay);
         const reread = async (): Promise<Stop | null> => {
           try {
@@ -488,7 +511,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
           // The browser's refs are the overlay's now, so the control chosen before is not pressed: the call stops here.
           return finish({ stop: "unsure", detail: `${covered} is covered by an overlay, and none of its controls was chosen` });
         }
-        const stopped = await gates(chosen);
+        const stopped = await commitGate(chosen);
         if (stopped?.stop === "commit") {
           // A way past the overlay that commits (a paid "reject") is not pressed and not offered again; the
           // next question looks for another. No answer to the commit question lands here too: not pressed.
@@ -534,7 +557,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       }
     }
 
-    const gated = await gates(control);
+    const gated = await commitGate(control);
     if (gated) {
       return finish(gated);
     }

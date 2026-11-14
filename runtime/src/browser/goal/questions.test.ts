@@ -159,6 +159,8 @@ describe("reading the answers", () => {
     // A step toward an order is not the order (saucedemo's "Checkout" stopped a loop on the first wording).
     expect(text).toContain("A step toward an order does not");
     expect(text).toContain("Only the press that places the order or pays commits");
+    // ...but a bare label on the last step, where the page already holds the payment and a total, still commits.
+    expect(text).toContain("on a page that already holds the payment details and a final total");
     // No word list of any language: the question describes what a press does.
     expect(text).not.toMatch(/abonnier|kaufen|購入|bestell/i);
   });

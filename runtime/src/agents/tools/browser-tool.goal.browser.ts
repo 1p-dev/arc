@@ -87,10 +87,23 @@ type Place = Omit<SnapshotPlace, "targetId"> & {
   isUnknownCommand?: (error: unknown) => boolean;
 };
 
-/** Nodes whose extension answered that it serves no `/cover`, so the next call goes straight to pressing. */
-const nodesWithoutCover = new Set<string>();
+/**
+ * Nodes whose extension answered that it serves no `/cover`, until when: the next calls go straight to
+ * pressing. It is a few minutes, not for good, so an extension that was updated is asked again.
+ */
+const nodesWithoutCover = new Map<string, number>();
+export const COVER_UNSERVED_MS = 10 * 60_000;
 
-/** Forget which nodes cannot say what covers a control (tests, and a node that was updated). */
+const coverUnserved = (nodeId: string | undefined): boolean => {
+  const until = nodeId ? nodesWithoutCover.get(nodeId) : undefined;
+  if (nodeId && until !== undefined && until <= Date.now()) {
+    nodesWithoutCover.delete(nodeId);
+    return false;
+  }
+  return until !== undefined;
+};
+
+/** Forget which nodes cannot say what covers a control (tests). */
 export function forgetNodesWithoutCover(): void {
   nodesWithoutCover.clear();
 }
@@ -195,7 +208,7 @@ export function createGoalBrowser(place: Place, effects: BrowserEffects = goalBr
     // as before, and the relay is not attached for it. The answer is remembered per node.
     cover: async (ref): Promise<GoalCover | null> => {
       const { proxyRequest } = place;
-      if (proxyRequest && place.nodeId && nodesWithoutCover.has(place.nodeId)) {
+      if (proxyRequest && coverUnserved(place.nodeId)) {
         return null;
       }
       let answer: Awaited<ReturnType<typeof browserCover>>;
@@ -214,7 +227,7 @@ export function createGoalBrowser(place: Place, effects: BrowserEffects = goalBr
       } catch (error) {
         if (proxyRequest && isUnserved(error, place)) {
           if (place.nodeId) {
-            nodesWithoutCover.add(place.nodeId);
+            nodesWithoutCover.set(place.nodeId, Date.now() + COVER_UNSERVED_MS);
           }
           return null;
         }

@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GoalOutcome } from "../../browser/goal/loop.js";
 import { GoalBrowserError } from "../../browser/goal/refusal.js";
-import { createGoalBrowser, forgetNodesWithoutCover, type GoalBrowser, toGoalError } from "./browser-tool.goal.browser.js";
+import { COVER_UNSERVED_MS, createGoalBrowser, forgetNodesWithoutCover, type GoalBrowser, toGoalError } from "./browser-tool.goal.browser.js";
 import { __testing, executeGoalAct, isGoalRequest, readGoalRequest } from "./browser-tool.goal.js";
 
 const GOAL = { goal: "log in", doneWhen: "the account page is open" };
@@ -311,7 +311,8 @@ describe("the loop's hands", () => {
         {
           profile: "player-one",
           nodeId,
-          isUnknownCommand: (e) => e === unknown,
+          // The real check reads the code off the error, which the guard has already turned into the loop's own.
+          isUnknownCommand: (e) => /^SIDEKICK_UNKNOWN_COMMAND/.test(e instanceof Error ? e.message : ""),
           proxyRequest: async (request) => {
             sent.push(request);
             throw error;
@@ -335,6 +336,20 @@ describe("the loop's hands", () => {
       expect(sent).toHaveLength(1);
       await make("node-2", sent).cover?.("e4");
       expect(sent).toHaveLength(2);
+    });
+
+    it("asks again after a few minutes, in case the extension was updated", async () => {
+      const sent: unknown[] = [];
+      const now = vi.spyOn(Date, "now");
+      now.mockReturnValue(1_000_000);
+      expect(await make("node-4", sent).cover?.("e4")).toBeNull();
+      now.mockReturnValue(1_000_000 + COVER_UNSERVED_MS - 1);
+      await make("node-4", sent).cover?.("e4");
+      expect(sent).toHaveLength(1);
+      now.mockReturnValue(1_000_000 + COVER_UNSERVED_MS + 1);
+      await make("node-4", sent).cover?.("e4");
+      expect(sent).toHaveLength(2);
+      now.mockRestore();
     });
 
     it("lets any other failure through, and remembers nothing", async () => {
