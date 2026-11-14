@@ -13,9 +13,6 @@ import type { ModelPurposesPayload } from "../../gateway/server-methods/model-pu
 const state = vi.hoisted(() => ({
   purposes: {} as Record<string, unknown>,
   catalog: [] as Record<string, unknown>[],
-  imageGenerationModel: undefined as string | undefined,
-  /** What `image_generate`'s own check answers per provider; absent means no image adapter. */
-  imageAccess: {} as Record<string, { ok: true } | { ok: false; reason: "needs-api-key" | "not-connected" }>,
 }));
 
 const loopbackRequest = vi.fn(async (method: string): Promise<unknown> => {
@@ -37,16 +34,7 @@ vi.mock("../../gateway/loopback/client.js", () => ({
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/config.js")>()),
-  loadConfig: () => ({
-    agents: {
-      list: [{ id: "main", default: true }],
-      defaults: state.imageGenerationModel ? { imageGenerationModel: state.imageGenerationModel } : {},
-    },
-  }),
-}));
-
-vi.mock("./models-kinds.runtime.js", () => ({
-  imageGenerationAccessFor: () => (provider: string) => state.imageAccess[provider],
+  loadConfig: () => ({ agents: { list: [{ id: "main", default: true }], defaults: {} } }),
 }));
 
 useFixtureCatalogue();
@@ -79,8 +67,6 @@ const fullRows = (result: ToolResult) => (groups(result)[0]?.models ?? []) as Re
 
 beforeEach(() => {
   loopbackRequest.mockClear();
-  state.imageGenerationModel = undefined;
-  state.imageAccess = {};
   state.catalog = [];
   state.purposes = {
     speech: {
@@ -211,55 +197,46 @@ describe("models list by kind", () => {
     expect(groups(await run({ kind: "image-description", minPower: (g?.power ?? 0) + 1 }))).toEqual([]);
   });
 
-  it("builds image generation from the rows that generate images, with the catalogue's default and the saved choice", async () => {
-    state.catalog = [
-      {
-        id: IMAGE.id,
-        name: IMAGE.row.name,
-        provider: IMAGE.provider,
-        capabilities: { image: "native" },
-        connected: false,
+  it("answers image generation as every purpose is answered: from models.purposes, with the two lists", async () => {
+    state.purposes["image-generation"] = {
+      providers: [
+        {
+          provider: IMAGE.provider,
+          rows: [{ id: IMAGE.id, name: IMAGE.row.name }],
+          default: IMAGE.id,
+          usable: false,
+          reason: "needs-api-key",
+          current: { saved: IMAGE.id, row: IMAGE.id, status: "current" },
+        },
+      ],
+      lists: {
+        routable: [
+          { key: IMAGE.ref, usable: false },
+          { key: "openai-codex/gpt-image-2", usable: true },
+        ],
+        notRoutable: [{ key: "openai/gpt-image-2" }],
+        customised: true,
       },
-      { id: FLAGSHIP.id, provider: FLAGSHIP.provider, capabilities: { agentic: "native" }, connected: true },
-    ];
-    state.imageGenerationModel = IMAGE.ref;
+    };
     const result = await run({ kind: "image-generation", format: "full" });
-    expect(result).toMatchObject({ kind: "image-generation", setting: "agents.defaults.imageGenerationModel" });
+    expect(result).toMatchObject({
+      kind: "image-generation",
+      setting: "the Image Models, Generation lists (routing store)",
+      routable: [`${IMAGE.ref} (cannot serve now)`, "openai-codex/gpt-image-2"],
+      notRoutable: ["openai/gpt-image-2"],
+    });
     const [group] = groups(result) as (Group & { default?: string; current?: unknown })[];
-    expect(groups(result)).toHaveLength(1);
-    expect(group).toMatchObject({ provider: IMAGE.provider, usable: false, default: IMAGE.id });
-    expect(group?.current).toEqual({ saved: IMAGE.id, row: IMAGE.id, status: "current" });
+    expect(group).toMatchObject({
+      provider: IMAGE.provider,
+      usable: false,
+      reason: "needs-api-key",
+      default: IMAGE.id,
+    });
     expect(group?.models[0]).toMatchObject({ id: IMAGE.id, current: true });
   });
 
-  // xAI on mai: a SuperGrok sign-in made chat's `connected` flag true, so the
-  // list said xAI could generate images while image_generate refused it.
-  it("says a provider can generate images only when image_generate's own check would let it", async () => {
-    state.catalog = [
-      {
-        id: IMAGE.id,
-        name: IMAGE.row.name,
-        provider: IMAGE.provider,
-        capabilities: { image: "native" },
-        connected: true,
-      },
-    ];
-    const imageGroup = async () => groups(await run({ kind: "image-generation", format: "full" }))[0];
-    state.imageAccess = { [IMAGE.provider]: { ok: false, reason: "needs-api-key" } };
-    expect(await imageGroup()).toMatchObject({ provider: IMAGE.provider, usable: false, reason: "needs-api-key" });
-
-    state.imageAccess = { [IMAGE.provider]: { ok: true } };
-    const usable = await imageGroup();
-    expect(usable).toMatchObject({ usable: true });
-    expect(usable).not.toHaveProperty("reason");
-
-    // No image adapter for the provider: the row's own flag stands.
-    state.imageAccess = {};
-    expect(await imageGroup()).toMatchObject({ usable: true });
-  });
-
-  it("says when the setting holds what the list cannot show, and which web-search provider is in effect", async () => {
-    expect(String((await run({ kind: "embedding" })).note)).toContain("hand-made list or a local model");
+  it("says when the config holds command-line entries that run first, and which web-search provider is in effect", async () => {
+    expect(String((await run({ kind: "embedding" })).note)).toContain("command-line entries");
     const search = await run({ kind: "web-search" });
     expect(search).toMatchObject({ active: "fixture-search" });
     expect(String(search.note)).toContain("(fixture-search)");

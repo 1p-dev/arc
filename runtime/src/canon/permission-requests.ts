@@ -88,6 +88,8 @@ export const PERMISSION_TOOL_REQUEST_KINDS = [
 export const MODEL_DEFAULT_SETTINGS = [
   "image-generation",
   "image-description",
+  "video-description",
+  "transcription",
   "web-search",
   "embedding",
   "speech",
@@ -105,6 +107,8 @@ export type ModelDefaultSetting = (typeof MODEL_DEFAULT_SETTINGS)[number];
 export const MODEL_DEFAULT_SETTING_PHRASES: Readonly<Record<ModelDefaultSetting, string>> = {
   "image-generation": "the image generation model",
   "image-description": "the model that describes images",
+  "video-description": "the model that describes video",
+  transcription: "the model that transcribes recordings and voice notes",
   "web-search": "the web search provider",
   embedding: "the embedding model",
   speech: "the default speech model",

@@ -68,7 +68,7 @@ type ListedModel = {
 };
 
 /** The purposes `models.purposes` answers that are settings here, by their setting names. */
-type PurposeSetting = Exclude<ModelDefaultSetting, "image-generation" | "cheap" | "fast">;
+type PurposeSetting = Exclude<ModelDefaultSetting, "cheap" | "fast">;
 
 /** `agents.defaults.voiceModels` keys, as the Voice page writes them. */
 const VOICE_MODELS_KEY: Readonly<Partial<Record<ModelDefaultSetting, string>>> = {
@@ -122,7 +122,7 @@ function listHint(setting: ModelDefaultSetting): string {
     : `models(action=list, kind=${setting}) shows them`;
 }
 
-/** The row's key in its kind's lists: `provider/model` for decision models, the search provider's id for web search. */
+/** The row's key in its kind's lists: `provider/model` for every kind that runs a model, the search provider's id for web search. */
 function listKey(
   setting: ModelDefaultSetting,
   resolved: { provider: string; model: string },
@@ -234,9 +234,9 @@ async function resolvePurposeSetting(
   };
 }
 
-/** Image generation and the cheap and fast picks: a `models.list` row on a connected provider. */
+/** The cheap and fast picks: a `models.list` row on a connected provider. */
 async function resolveListedSetting(
-  setting: "image-generation" | "cheap" | "fast",
+  setting: "cheap" | "fast",
   ref: { provider: string; id?: string },
   effortAsked: string | undefined,
 ): Promise<ResolveResult> {
@@ -249,10 +249,10 @@ async function resolveListedSetting(
   const row = (await readModels()).find(
     (candidate) => candidate.provider.toLowerCase() === ref.provider.toLowerCase() && candidate.id === canonical,
   );
-  if (!row || (setting === "image-generation" && row.capabilities?.image !== "native")) {
+  if (!row) {
     return {
       ok: false,
-      reason: `${ref.provider}/${ref.id} is not ${setting === "image-generation" ? "a model that generates images" : "a chat model"} in this instance's catalogue; ${listHint(setting)}`,
+      reason: `${ref.provider}/${ref.id} is not a chat model in this instance's catalogue; ${listHint(setting)}`,
     };
   }
   const providerName = row.provider;
@@ -336,7 +336,7 @@ export async function resolveModelDefault(input: {
   if (!ref) {
     return { ok: false, reason: `name the model as provider/model; ${listHint(setting)}` };
   }
-  if (setting === "image-generation" || setting === "cheap" || setting === "fast") {
+  if (setting === "cheap" || setting === "fast") {
     return await resolveListedSetting(setting, ref, effortAsked);
   }
   if (!ref.id && setting !== "web-search") {
@@ -365,9 +365,9 @@ export function modelDefaultPatch(resolved: ResolvedModelDefault, snapshot: Conf
   const ref = `${change.provider}/${change.model}`;
   switch (change.setting) {
     case "image-generation":
-      return { agents: { defaults: { imageGenerationModel: ref } } };
     case "image-description":
-      return { agents: { defaults: { imageModel: { primary: ref } } } };
+    case "video-description":
+    case "transcription":
     case "web-search":
     case "judgement":
       // Written as the first row of the kind's lists, never into the config (`applyResolvedModelDefault`).

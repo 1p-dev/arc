@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
+import { placeKindRowsFromConfig } from "../test-utils/kind-lists.js";
 import { createSafeAudioFixtureBuffer } from "./runner.test-utils.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
@@ -205,7 +206,10 @@ describe("applyMediaUnderstanding – echo transcript", () => {
     await fs.mkdir(baseDir, { recursive: true });
     suiteTempMediaRootDir = await fs.mkdtemp(path.join(baseDir, TEMP_MEDIA_PREFIX));
     const mod = await import("./apply.js");
-    applyMediaUnderstanding = mod.applyMediaUnderstanding;
+    applyMediaUnderstanding = async (params) => {
+      await placeKindRowsFromConfig(params.cfg);
+      return await mod.applyMediaUnderstanding(params);
+    };
     const runner = await import("./runner.js");
     clearMediaUnderstandingBinaryCacheForTests = runner.clearMediaUnderstandingBinaryCacheForTests;
   });

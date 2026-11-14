@@ -5,9 +5,9 @@ import path from "node:path";
 import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "../agents/model-catalog.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
+import { splitKindKey } from "../agents/routing/kind-sources.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
 import { mergeInboundPathRoots, resolveIMessageAttachmentRoots } from "../media/inbound-path-policy.js";
@@ -19,16 +19,16 @@ import {
   normalizeAttachments,
   selectAttachments,
 } from "./attachments.js";
-import { catalogueMediaProviders, defaultImageModelFor } from "./defaults.js";
 import { isMediaUnderstandingSkipError } from "./errors.js";
 import { fileExists } from "./fs.js";
+import { mediaKindOrder } from "./media-kind.js";
 import { extractGeminiResponse } from "./output-extract.js";
 import {
   buildMediaUnderstandingRegistry,
   getMediaUnderstandingProvider,
   normalizeMediaProviderId,
 } from "./provider-registry.js";
-import { resolveModelEntries, resolveScopeDecision } from "./resolve.js";
+import { resolveConfiguredEntries, resolveScopeDecision } from "./resolve.js";
 import { buildModelDecision, formatDecisionSummary, runCliEntry, runProviderEntry } from "./runner.entries.js";
 import type {
   MediaAttachment,
@@ -347,88 +347,18 @@ async function canServeNow(params: {
 }
 
 /**
- * The providers "auto" tries for a media job when nothing chose one: the
- * catalogue's providers for it (defaults.ts `catalogueMediaProviders`), in
- * catalogue order, that the media adapter table serves. No list of provider
- * ids is kept here.
+ * The entries a media job tries when no command-line entry is configured: the
+ * kind's routable list in its order (media-kind.ts; the Image Models page's
+ * Vision tab for images and video, Voice Models for audio), the first row that
+ * can serve first, and the next when it fails. Nothing here orders providers.
+ *
+ * Audio tries a local transcriber first and alone, as before: audio that can be
+ * transcribed on this machine does not leave it. The recording chain is the
+ * list's (`resolveRecordingTranscribers`). For images and video the chat
+ * model's own provider joins behind the list once, for when every row fails,
+ * and a command-line Gemini on this machine is the last resort when nothing
+ * else can serve.
  */
-export function autoMediaProviders(
-  capability: MediaUnderstandingCapability,
-  registry: ProviderRegistry = buildProviderRegistry(),
-): string[] {
-  return catalogueMediaProviders(capability).filter((providerId) =>
-    servesCapability(getMediaUnderstandingProvider(providerId, registry), capability),
-  );
-}
-
-async function resolveKeyEntry(params: {
-  cfg: PlayerOneConfig;
-  agentDir?: string;
-  providerRegistry: ProviderRegistry;
-  capability: MediaUnderstandingCapability;
-  activeModel?: ActiveMediaModel;
-}): Promise<MediaUnderstandingModelConfig | null> {
-  const { cfg, agentDir, providerRegistry, capability } = params;
-  const checkProvider = async (providerId: string, model?: string): Promise<MediaUnderstandingModelConfig | null> => {
-    if (!servesCapability(getMediaUnderstandingProvider(providerId, providerRegistry), capability)) {
-      return null;
-    }
-    if (!(await canServeNow({ providerId, capability, cfg, agentDir }))) {
-      return null;
-    }
-    return { type: "provider" as const, provider: providerId, model };
-  };
-
-  const activeProvider = params.activeModel?.provider?.trim();
-  if (activeProvider) {
-    const activeEntry = await checkProvider(activeProvider, params.activeModel?.model);
-    if (activeEntry) {
-      return activeEntry;
-    }
-  }
-  for (const providerId of autoMediaProviders(capability, providerRegistry)) {
-    // Image description names the catalogue's image model; audio and video
-    // leave the model to the adapter, which reads its catalogue default.
-    const entry = await checkProvider(
-      providerId,
-      capability === "image" ? defaultImageModelFor(providerId) : undefined,
-    );
-    if (entry) {
-      return entry;
-    }
-  }
-  return null;
-}
-
-function resolveImageModelFromAgentDefaults(cfg: PlayerOneConfig): MediaUnderstandingModelConfig[] {
-  const refs: string[] = [];
-  const primary = resolveAgentModelPrimaryValue(cfg.agents?.defaults?.imageModel);
-  if (primary?.trim()) {
-    refs.push(primary.trim());
-  }
-  for (const fb of resolveAgentModelFallbackValues(cfg.agents?.defaults?.imageModel)) {
-    if (fb?.trim()) {
-      refs.push(fb.trim());
-    }
-  }
-  if (refs.length === 0) {
-    return [];
-  }
-  const entries: MediaUnderstandingModelConfig[] = [];
-  for (const ref of refs) {
-    const slashIdx = ref.indexOf("/");
-    if (slashIdx <= 0 || slashIdx >= ref.length - 1) {
-      continue;
-    }
-    entries.push({
-      type: "provider",
-      provider: ref.slice(0, slashIdx),
-      model: ref.slice(slashIdx + 1),
-    });
-  }
-  return entries;
-}
-
 async function resolveAutoEntries(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
@@ -436,93 +366,70 @@ async function resolveAutoEntries(params: {
   capability: MediaUnderstandingCapability;
   activeModel?: ActiveMediaModel;
 }): Promise<MediaUnderstandingModelConfig[]> {
-  // An image model the operator set (Admin > Image Models, agents.defaults.imageModel)
-  // describes images before the chat model's own provider does; the provider
-  // stays behind it for when the set model fails. Unset, the order below holds.
-  const imageModelEntries = params.capability === "image" ? resolveImageModelFromAgentDefaults(params.cfg) : [];
-  if (params.capability === "audio") {
-    // Nothing configured: a local transcriber first, as before, then the same
-    // order a web-chat recording uses -- Player One Provider when the platform
-    // supplies it, then the operator's providers in their order -- ahead of
-    // the chat model's own provider (recording-transcriber.ts).
+  const { cfg, agentDir, providerRegistry, capability } = params;
+  if (capability === "audio") {
     const localAudio = await resolveLocalAudioEntry();
     if (localAudio) {
       return [localAudio];
     }
     const { resolveRecordingTranscribers } = await import("./recording-transcriber.js");
-    const chain = resolveRecordingTranscribers(params.cfg);
-    if (chain.length > 0) {
-      return chain.map((transcriber) => ({
-        type: "provider" as const,
-        provider: transcriber.provider,
-        ...(transcriber.model ? { model: transcriber.model } : {}),
-      }));
+    return resolveRecordingTranscribers(cfg).map((transcriber) => ({
+      type: "provider" as const,
+      provider: transcriber.provider,
+      ...(transcriber.model ? { model: transcriber.model } : {}),
+    }));
+  }
+  const order = mediaKindOrder(capability === "image" ? "image-description" : "video-description", {
+    cfg,
+    agentDir,
+    registry: providerRegistry,
+  });
+  const entries: MediaUnderstandingModelConfig[] = [];
+  for (const row of order.candidates) {
+    const parts = splitKindKey(row.key);
+    if (parts && (await canServeNow({ providerId: row.provider, capability, cfg, agentDir }))) {
+      entries.push({ type: "provider", provider: parts.provider, model: parts.model });
     }
   }
   const activeEntry = await resolveActiveModelEntry(params);
-  if (imageModelEntries.length > 0) {
-    // The chat model's provider joins behind them once: never a second try of the same model.
-    const sameAsActive = (entry: MediaUnderstandingModelConfig) =>
-      activeEntry !== null &&
-      normalizeMediaProviderId(entry.provider ?? "") === normalizeMediaProviderId(activeEntry.provider ?? "") &&
-      (entry.model?.trim() ?? "") === (activeEntry.model?.trim() ?? "");
-    return activeEntry && !imageModelEntries.some(sameAsActive)
-      ? [...imageModelEntries, activeEntry]
-      : imageModelEntries;
+  // The chat model's provider joins behind them once: never a second try of the same model.
+  const sameAsActive = (entry: MediaUnderstandingModelConfig) =>
+    activeEntry !== null &&
+    normalizeMediaProviderId(entry.provider ?? "") === normalizeMediaProviderId(activeEntry.provider ?? "") &&
+    (entry.model?.trim() ?? "") === (activeEntry.model?.trim() ?? "");
+  if (activeEntry && !entries.some(sameAsActive)) {
+    entries.push(activeEntry);
   }
-  if (activeEntry) {
-    return [activeEntry];
+  if (entries.length === 0) {
+    const gemini = await resolveGeminiCliEntry(capability);
+    if (gemini) {
+      return [gemini];
+    }
   }
-  const gemini = await resolveGeminiCliEntry(params.capability);
-  if (gemini) {
-    return [gemini];
-  }
-  const keys = await resolveKeyEntry(params);
-  if (keys) {
-    return [keys];
-  }
-  return [];
+  return entries;
 }
 
+/**
+ * The model that describes an image for a caller outside the runner (a
+ * sticker): the first row of the Vision tab's Images list that can serve now,
+ * else the chat model's own provider. Undefined when nothing can.
+ */
 export async function resolveAutoImageModel(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
   activeModel?: ActiveMediaModel;
 }): Promise<ActiveMediaModel | null> {
-  const providerRegistry = buildProviderRegistry();
-  const toActive = (entry: MediaUnderstandingModelConfig | null): ActiveMediaModel | null => {
-    if (!entry || entry.type === "cli") {
-      return null;
-    }
-    const provider = entry.provider;
-    if (!provider) {
-      return null;
-    }
-    const model = entry.model ?? defaultImageModelFor(provider);
-    if (!model) {
-      return null;
-    }
-    return { provider, model };
-  };
-  const activeEntry = await resolveActiveModelEntry({
+  const providerRegistry = buildProviderRegistry(undefined, params.cfg);
+  const [first] = await resolveAutoEntries({
     cfg: params.cfg,
     agentDir: params.agentDir,
     providerRegistry,
     capability: "image",
     activeModel: params.activeModel,
   });
-  const resolvedActive = toActive(activeEntry);
-  if (resolvedActive) {
-    return resolvedActive;
-  }
-  const keyEntry = await resolveKeyEntry({
-    cfg: params.cfg,
-    agentDir: params.agentDir,
-    providerRegistry,
-    capability: "image",
-    activeModel: params.activeModel,
-  });
-  return toActive(keyEntry);
+  return first?.type !== "cli" && first?.provider && first.model
+    ? { provider: first.provider, model: first.model }
+    : null;
 }
 
 async function resolveActiveModelEntry(params: {
@@ -722,22 +629,38 @@ export async function runCapability(params: {
     }
   }
 
-  const entries = resolveModelEntries({
-    cfg,
-    capability,
-    config,
-    providerRegistry: params.providerRegistry,
-  });
-  let resolvedEntries = entries;
-  if (resolvedEntries.length === 0) {
-    resolvedEntries = await resolveAutoEntries({
-      cfg,
-      agentDir: params.agentDir,
-      providerRegistry: params.providerRegistry,
-      capability,
-      activeModel: params.activeModel,
-    });
-  }
+  // Entries the operator wrote with settings of their own (a command, a pinned account, a language) run first, as
+  // they always did; the provider rows are the kind's list (resolveAutoEntries), which holds what the plain
+  // provider entries named (gateway/kind-lists-seed.ts).
+  const configured = resolveConfiguredEntries({ cfg, capability, config, providerRegistry: params.providerRegistry });
+  const entryKey = (entry: MediaUnderstandingModelConfig): string =>
+    entry.type === "cli" || entry.command
+      ? `cli:${entry.command ?? ""}`
+      : `${normalizeMediaProviderId(entry.provider ?? "")}/${entry.model?.trim() ?? ""}`;
+  const configuredKeys = new Set(configured.map(entryKey));
+  // An entry that names no model stands for its provider's default row: the provider's rows are not tried again.
+  const configuredProviders = new Set(
+    configured
+      .filter((entry) => !entry.model?.trim() && !entry.command && entry.type !== "cli")
+      .map((entry) => normalizeMediaProviderId(entry.provider ?? "")),
+  );
+  const resolvedEntries = [
+    ...configured,
+    // A provider entry with settings is a row of the list as well: it is not tried twice.
+    ...(
+      await resolveAutoEntries({
+        cfg,
+        agentDir: params.agentDir,
+        providerRegistry: params.providerRegistry,
+        capability,
+        activeModel: params.activeModel,
+      })
+    ).filter(
+      (entry) =>
+        !configuredKeys.has(entryKey(entry)) &&
+        !configuredProviders.has(normalizeMediaProviderId(entry.provider ?? "")),
+    ),
+  ];
   if (resolvedEntries.length === 0) {
     return {
       outputs: [],

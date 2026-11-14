@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { fakeConnectionKey } from "../test-utils/provider-access-fake.js";
-import { buildProviderRegistry, runCapability } from "./runner.js";
-import { withAudioFixture } from "./runner.test-utils.js";
+import { buildProviderRegistry, runCapability as runCapabilityRaw } from "./runner.js";
+import { withAudioFixture, withPlacedRows } from "./runner.test-utils.js";
+
+const runCapability = withPlacedRows(runCapabilityRaw);
 
 // Deepgram connected on the Providers page: its key and endpoint come from the
 // connection, through the provider access seam (one-provider-connection, phase 5).

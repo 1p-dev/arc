@@ -86,7 +86,7 @@ export function resolvePdfModelConfigForTool(params: {
   }
 
   // Fall back to the image model config
-  const explicitImage = coerceImageModelConfig(params.cfg);
+  const explicitImage = coerceImageModelConfig(params.cfg, params.agentDir);
   if (explicitImage.primary?.trim() || (explicitImage.fallbacks?.length ?? 0) > 0) {
     return explicitImage;
   }

@@ -43,16 +43,9 @@ export function applyImageModelConfigDefaults(
   return applyAgentDefaultModelConfig(cfg, "imageModel", imageModelConfig);
 }
 
-export function applyImageGenerationModelConfigDefaults(
-  cfg: PlayerOneConfig | undefined,
-  imageGenerationModelConfig: ToolModelConfig,
-): PlayerOneConfig | undefined {
-  return applyAgentDefaultModelConfig(cfg, "imageGenerationModel", imageGenerationModelConfig);
-}
-
 function applyAgentDefaultModelConfig(
   cfg: PlayerOneConfig | undefined,
-  key: "imageModel" | "imageGenerationModel",
+  key: "imageModel",
   modelConfig: ToolModelConfig,
 ): PlayerOneConfig | undefined {
   if (!cfg) {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
-import { withAudioFixture, withVideoFixture } from "./runner.test-utils.js";
+import { withAudioFixture, withPlacedRows, withVideoFixture } from "./runner.test-utils.js";
 import type { AudioTranscriptionRequest, VideoDescriptionRequest } from "./types.js";
 
 // Every provider connected: a transcription or video call takes its key from the
@@ -87,7 +87,9 @@ describe("runCapability proxy fetch passthrough", () => {
     vi.useRealTimers();
     vi.resetModules();
     vi.clearAllMocks();
-    ({ buildProviderRegistry, runCapability } = await import("./runner.js"));
+    const runner = await import("./runner.js");
+    buildProviderRegistry = runner.buildProviderRegistry;
+    runCapability = withPlacedRows(runner.runCapability);
   });
   afterEach(() => vi.unstubAllEnvs());
 

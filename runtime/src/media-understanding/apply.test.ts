@@ -6,6 +6,7 @@ import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolvePreferredPlayerOneTmpDir } from "../infra/tmp-player-one-dir.js";
 import { withEnvAsync } from "../test-utils/env.js";
+import { placeKindRowsFromConfig } from "../test-utils/kind-lists.js";
 import { createSafeAudioFixtureBuffer } from "./runner.test-utils.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
@@ -225,6 +226,8 @@ describe("applyMediaUnderstanding", () => {
     vi.doMock("../agents/model-auth.js", () => ({
       resolveApiKeyForProvider: resolveApiKeyForProviderMock,
       hasAvailableAuthForProvider: hasAvailableAuthForProviderMock,
+      // The Images list asks the account store whether a provider is connected (media-kind.ts).
+      hasStaticProviderAuth: () => true,
       requireApiKey: (auth: { apiKey?: string; mode?: string }, provider: string) => {
         if (auth?.apiKey) {
           return auth.apiKey;
@@ -271,7 +274,11 @@ describe("applyMediaUnderstanding", () => {
         },
       };
     });
-    ({ applyMediaUnderstanding } = await import("./apply.js"));
+    const apply = await import("./apply.js");
+    applyMediaUnderstanding = async (params) => {
+      await placeKindRowsFromConfig(params.cfg);
+      return await apply.applyMediaUnderstanding(params);
+    };
     ({ clearMediaUnderstandingBinaryCacheForTests } = await import("./runner.js"));
 
     const baseDir = resolvePreferredPlayerOneTmpDir();

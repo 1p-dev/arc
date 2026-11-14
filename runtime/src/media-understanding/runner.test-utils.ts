@@ -1,7 +1,9 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import type { PlayerOneConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
+import { placeKindRowsFromConfig } from "../test-utils/kind-lists.js";
 import { MIN_AUDIO_FILE_BYTES } from "./defaults.js";
 import { createMediaAttachmentCache, normalizeMediaAttachments } from "./runner.js";
 
@@ -66,4 +68,16 @@ export async function withVideoFixture(filePrefix: string, run: (params: MediaFi
     },
     run,
   );
+}
+
+/**
+ * `fn` over a config whose old one-pick settings are first read into the kinds'
+ * lists, as the upgrade seed does: a test that names its providers in
+ * `tools.media.*` or `agents.defaults.imageModel` names the rows the lists hold.
+ */
+export function withPlacedRows<P extends { cfg: PlayerOneConfig }, R>(fn: (params: P) => Promise<R>) {
+  return async (params: P): Promise<R> => {
+    await placeKindRowsFromConfig(params.cfg);
+    return await fn(params);
+  };
 }

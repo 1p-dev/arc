@@ -159,18 +159,23 @@ describe("resolving a model default", () => {
     expect(judge.ok ? judge.resolved.change : undefined).not.toHaveProperty("accountKind");
   });
 
-  it("refuses a pick or an image model on a provider with no account", async () => {
-    state.models = [
-      { id: MINI.id, provider: MINI.provider, connected: false },
-      { id: IMAGE.id, provider: IMAGE.provider, capabilities: { image: "native" }, connected: false },
-    ];
-    for (const [setting, ref] of [
-      ["cheap", MINI.ref],
-      ["image-generation", IMAGE.ref],
-    ] as const) {
-      const result = await resolveModelDefault({ setting, model: ref });
-      expect(result.ok ? "" : result.reason).toContain("has no account on this instance");
-    }
+  it("refuses a pick on a provider with no account, and an image model on a provider that cannot serve", async () => {
+    state.models = [{ id: MINI.id, provider: MINI.provider, connected: false }];
+    const cheap = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
+    expect(cheap.ok ? "" : cheap.reason).toContain("has no account on this instance");
+    // Image generation is a purpose: models.purposes says whether its provider can serve.
+    state.purposes["image-generation"] = {
+      providers: [
+        {
+          provider: IMAGE.provider,
+          rows: [{ id: IMAGE.id, name: IMAGE.row.name }],
+          usable: false,
+          reason: "not-connected",
+        },
+      ],
+    };
+    const image = await resolveModelDefault({ setting: "image-generation", model: IMAGE.ref });
+    expect(image.ok ? "" : image.reason).toContain("has no account on this instance");
   });
 });
 
@@ -198,13 +203,7 @@ describe("writing a model default", () => {
         defaults: { memorySearch: { provider: "fixture-memory", model: "embed-small", outputDimensionality: null } },
       },
     });
-    state.models = [
-      { id: MINI.id, provider: MINI.provider, connected: true },
-      { id: IMAGE.id, provider: IMAGE.provider, capabilities: { image: "native" }, connected: true },
-    ];
-    expect(await patch("image-generation", IMAGE.ref)).toEqual({
-      agents: { defaults: { imageGenerationModel: IMAGE.ref } },
-    });
+    state.models = [{ id: MINI.id, provider: MINI.provider, connected: true }];
     expect(await patch("fast", `${MINI.ref}[high]`)).toEqual({
       agents: { defaults: { modelPicks: { fast: `${MINI.ref}[high]` } } },
     });
@@ -241,6 +240,14 @@ describe("writing a model default", () => {
     expect(patchesWritten()).toEqual([]);
     expect(await asked("web-search", "fixture-search")).toEqual([
       { kind: "web-search", routable: ["fixture-search"], notRoutable: [] },
+    ]);
+    expect(patchesWritten()).toEqual([]);
+    // Images, video and transcription are the same: the first row of the kind's routable list.
+    state.purposes["image-generation"] = {
+      providers: [{ provider: IMAGE.provider, rows: [{ id: IMAGE.id, name: IMAGE.row.name }], usable: true }],
+    };
+    expect(await asked("image-generation", IMAGE.ref)).toEqual([
+      { kind: "image-generation", routable: [IMAGE.ref], notRoutable: [] },
     ]);
     expect(patchesWritten()).toEqual([]);
   });

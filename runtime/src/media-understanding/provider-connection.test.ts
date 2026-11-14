@@ -13,10 +13,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { buildProviderRegistry, runCapability } from "./runner.js";
-import { withAudioFixture } from "./runner.test-utils.js";
+import { buildProviderRegistry, runCapability as runCapabilityRaw } from "./runner.js";
+import { withAudioFixture, withPlacedRows } from "./runner.test-utils.js";
 import { allowsPrivateNetwork } from "./shared.js";
 import type { AudioTranscriptionRequest, MediaUnderstandingProvider } from "./types.js";
+
+const runCapability = withPlacedRows(runCapabilityRaw);
 
 // Inert fixture values, never real keys.
 const CONNECTION_KEY = "fixture-openai-connection-key"; // secret-scan-ok: inert fixture
@@ -198,7 +200,7 @@ describe("transcription on the provider's connection, with the real seam", () =>
     process.env.ELEVENLABS_API_KEY = ENVIRONMENT_KEY; // secret-scan-ok: inert fixture
     process.env.XI_API_KEY = ENVIRONMENT_KEY; // secret-scan-ok: inert fixture
     const elevenlabsConfig = {
-      tools: { media: { audio: { enabled: true, models: [{ provider: "elevenlabs" }] } } },
+      tools: { media: { audio: { enabled: true, models: [{ provider: "elevenlabs", language: "en" }] } } },
     } as unknown as PlayerOneConfig;
     const { provider, seen } = capturingOpenAi();
 
@@ -222,7 +224,7 @@ describe("transcription on the provider's connection, with the real seam", () =>
     process.env.GROQ_API_KEY = ENVIRONMENT_KEY; // secret-scan-ok: inert fixture
     const { provider, seen } = capturingOpenAi();
     const groqConfig = {
-      tools: { media: { audio: { enabled: true, models: [{ provider: "groq" }] } } },
+      tools: { media: { audio: { enabled: true, models: [{ provider: "groq", language: "en" }] } } },
     } as unknown as PlayerOneConfig;
 
     const result = await transcribe(provider, groqConfig, "groq");

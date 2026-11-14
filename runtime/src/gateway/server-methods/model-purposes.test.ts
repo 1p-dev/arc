@@ -14,13 +14,14 @@ import {
   realCatalogue,
 } from "../../../test/helpers/models.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
-import { type KindFacts, resolveKindOrder } from "../../agents/routing/kind-resolver.js";
+import { type KindFacts, type ListedKind, resolveKindOrder } from "../../agents/routing/kind-resolver.js";
 import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { curatedJudgementOptInRefs } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
+import { kindPicksFromConfig } from "../kind-lists-seed.js";
 import { READ_SCOPE, resolveRequiredOperatorScopeForMethod } from "../method-scopes.js";
 import { listGatewayMethods } from "../server-methods-list.js";
 import { coreGatewayHandlers } from "../server-methods.js";
@@ -64,8 +65,8 @@ function deps(
   overrides: Partial<ModelPurposesDeps> & {
     cfg?: PlayerOneConfig;
     connected?: string[];
-    /** What the operator placed in the Decision Models and Web Search lists. */
-    placed?: { judgement?: StoredLists; "web-search"?: StoredLists };
+    /** What the operator placed in each kind's lists. A media kind without an entry holds what the old one-pick settings in `cfg` name. */
+    placed?: Partial<Record<ListedKind, StoredLists>>;
     ignored?: string[];
   } = {},
 ): ModelPurposesDeps {
@@ -87,7 +88,23 @@ function deps(
     ignored: (row) => (ignored ?? []).includes(row.key),
   });
   const none: StoredLists = { routable: [], notRoutable: [] };
+  // The old one-pick settings in the config are read into the media kinds' lists, as the upgrade seed does.
+  const sourcesOf = (kind: ListedKind) => ({
+    stored: (): StoredLists =>
+      placed?.[kind] ?? {
+        routable: kindPicksFromConfig(rest.cfg ?? {})
+          .filter((pick) => pick.kind === kind)
+          .flatMap((pick) => pick.keys),
+        notRoutable: [],
+      },
+    providerOrder: () => [],
+    ignored: () => new Set(ignored ?? []),
+  });
   return {
+    kindSources: sourcesOf,
+    // The fixture catalogue's providers have no image adapter registered: the Generation list has no rows here.
+    imageGenerationOrder: () =>
+      resolveKindOrder({ rows: [], stored: placed?.["image-generation"] ?? none, facts: facts() }),
     // What the provider access seam answers: connected and not switched off is usable.
     connectionAccess: access,
     judgementOrder: () =>
@@ -188,19 +205,23 @@ describe("models.purposes", () => {
           on,
         ).current;
       expect(read(current.ref, IMAGE)).toEqual({ saved: current.id, row: current.id, status: "current" });
+      // The old setting was read into the list as its successor, as every reader always ran it.
       expect(read(superseded.ref, superseded.provider)).toEqual({
-        saved: superseded.id,
+        saved: superseded.successor.id,
         row: superseded.successor.id,
-        status: "replaced",
+        status: "current",
       });
       expect(read(removed.ref, removed.provider)).toEqual({ saved: removed.id, status: "not-offered" });
     });
 
-    it("says a hand-made tools.media.image list decides first", () => {
-      const cfg = {
-        tools: { media: { image: { models: [{ provider: IMAGE, model: fixtureModel("l2-flagship").id }] } } },
+    it("says an entry with settings of its own in tools.media.image runs first, and a plain pick does not", () => {
+      const model = fixtureModel("l2-flagship").id;
+      const handMade = {
+        tools: { media: { image: { models: [{ provider: IMAGE, model, timeoutSeconds: 30 }] } } },
       } as PlayerOneConfig;
-      expect(modelPurposesPayload(deps({ cfg })).purposes["image-description"].custom).toBe(true);
+      expect(modelPurposesPayload(deps({ cfg: handMade })).purposes["image-description"].custom).toBe(true);
+      const pick = { tools: { media: { image: { models: [{ provider: IMAGE, model }] } } } } as PlayerOneConfig;
+      expect(modelPurposesPayload(deps({ cfg: pick })).purposes["image-description"].custom).toBeUndefined();
       expect(modelPurposesPayload(deps()).purposes["image-description"].custom).toBeUndefined();
     });
   });
@@ -219,10 +240,11 @@ describe("models.purposes", () => {
       const cfg = {
         tools: { media: { audio: { models: [{ provider: KINDS, model: "transcribe-old" }] } } },
       } as PlayerOneConfig;
+      // Read into the list as its successor, as every reader always ran it.
       expect(provider(modelPurposesPayload(deps({ cfg })), "transcription", KINDS).current).toEqual({
-        saved: "transcribe-old",
+        saved: "transcribe-file",
         row: "transcribe-file",
-        status: "replaced",
+        status: "current",
       });
     });
 
@@ -261,7 +283,7 @@ describe("models.purposes", () => {
     });
 
     it("an explicit choice wins over Player One Provider", () => {
-      const cfg = { tools: { media: { audio: { models: [{ provider: API }] } } } } as PlayerOneConfig;
+      const cfg = { tools: { media: { audio: { models: [{ provider: API, model: "chosen" }] } } } } as PlayerOneConfig;
       const media = () => [mediaProvider(API, ["audio"]), mediaProvider(KINDS, ["audio"])];
       const payload = modelPurposesPayload(deps({ cfg, platformProviders: () => [KINDS], mediaProviders: media }));
       expect(provider(payload, "transcription", KINDS).current).toBeUndefined();
@@ -285,13 +307,17 @@ describe("models.purposes", () => {
       expect(provider(signInOnly, "transcription", KINDS)).toMatchObject({ usable: false, reason: "needs-api-key" });
     });
 
-    it("calls a list of several entries, or a CLI entry, custom", () => {
+    it("calls a CLI entry custom, and reads the provider entry beside it as the first row", () => {
       const several = {
         tools: { media: { audio: { models: [{ provider: KINDS }, { type: "cli", command: "transcribe" }] } } },
       } as PlayerOneConfig;
       const answer = modelPurposesPayload(deps({ cfg: several })).purposes.transcription;
       expect(answer.custom).toBe(true);
-      expect(answer.providers.every((entry) => entry.current === undefined)).toBe(true);
+      expect(
+        provider({ revision: 1, purposes: { transcription: answer } } as never, "transcription", KINDS).current,
+      ).toMatchObject({
+        status: "current",
+      });
     });
   });
 

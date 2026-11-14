@@ -4,6 +4,7 @@ import { curatedImageModelIdsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
+import { placeKindRowsFromConfig } from "../test-utils/kind-lists.js";
 import { imageGenerationRefusal } from "./refusal.js";
 
 // The provider access seam, as each case connects a provider: image generation
@@ -31,7 +32,13 @@ describe("image-generation runtime helpers", () => {
     access.state.clear();
     access.calls.length = 0;
     vi.resetModules();
-    ({ generateImage, listRuntimeImageGenerationProviders } = await import("./runtime.js"));
+    const runtime = await import("./runtime.js");
+    listRuntimeImageGenerationProviders = runtime.listRuntimeImageGenerationProviders;
+    // The old one-pick settings a case names are read into the Image Models lists, as the upgrade seed does.
+    generateImage = async (params) => {
+      await placeKindRowsFromConfig(params.cfg);
+      return await runtime.generateImage(params);
+    };
     // Candidate planning is connection-aware, and an environment key is never a
     // connection; the keys are blanked so a dev machine's env plays no part either way.
     for (const envVar of [
@@ -201,12 +208,13 @@ describe("image-generation runtime helpers", () => {
     // Sample provider is whatever lists first (the fal built-in now), so assert
     // the stable prefix rather than a specific provider/model.
     await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
-      "Set agents.defaults.imageGenerationModel.primary to a provider/model like",
+      "No image-generation provider is connected",
     );
     // The way to a provider is its connection, never a key in the environment.
     await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
-      "must be connected on the Providers page",
+      "Connect one on the Providers page",
     );
+
     const failure = await generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" }).catch(
       (error: unknown) => error,
     );
@@ -234,7 +242,7 @@ describe("image-generation runtime helpers", () => {
     setActivePluginRegistry(pluginRegistry);
 
     await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "draw a cat" })).rejects.toThrow(
-      "No image-generation model configured.",
+      "No image-generation provider is connected",
     );
   });
 
@@ -323,11 +331,9 @@ describe("image-generation runtime helpers", () => {
     const result = await generateImage({ cfg, prompt: "draw a cat" });
     expect(result.provider).toBe("google");
     expect(googleGenerate).toHaveBeenCalledOnce();
-    // The unkeyed configured default was attempted and its credential failure
-    // recorded, so the substitution is visible, not silent.
-    expect(result.attempts).toHaveLength(1);
-    expect(result.attempts[0]).toMatchObject({ provider: "openai" });
-    expect(result.attempts[0]?.error).toMatch(/OpenAI is not connected/);
+    // The placed row's provider is not connected, so the list passes it over: nothing is attempted on it.
+    expect(openaiGenerate).not.toHaveBeenCalled();
+    expect(result.attempts).toEqual([]);
     // The runtime refuses a candidate whose connection cannot serve before it calls the adapter.
     expect(openaiGenerate).not.toHaveBeenCalled();
   });
@@ -565,7 +571,7 @@ describe("image-generation runtime helpers", () => {
     expect(result.attempts).toEqual([]);
   });
 
-  it("does not widen a keyed configured chain: a primary failure surfaces instead of re-submitting elsewhere", async () => {
+  it("a failure on the first row goes to the next row of the list: the list is the failover", async () => {
     const pluginRegistry = createEmptyPluginRegistry();
     const googleGenerate = vi.fn(async () => {
       throw new Error("google refused this prompt (content policy)");
@@ -598,8 +604,7 @@ describe("image-generation runtime helpers", () => {
       },
     );
     setActivePluginRegistry(pluginRegistry);
-    // BOTH providers keyed; only google is configured. The operator's chain
-    // must keep its failure semantics -- no silent re-submission to openai.
+    // BOTH providers keyed; only google is placed. Its refusal is the provider's, and the list's next row serves.
     access.state.set("google", "ok");
     access.state.set("openai", "ok");
 
@@ -607,10 +612,13 @@ describe("image-generation runtime helpers", () => {
       agents: { defaults: { imageGenerationModel: { primary: "google/gemini-test-1" } } },
     } as PlayerOneConfig;
 
-    await expect(generateImage({ cfg, prompt: "draw a cat" })).rejects.toThrow(
-      "google refused this prompt (content policy)",
-    );
-    expect(openaiGenerate).not.toHaveBeenCalled();
+    const result = await generateImage({ cfg, prompt: "draw a cat" });
+    expect(result.provider).toBe("openai");
+    expect(result.attempts[0]).toMatchObject({
+      provider: "google",
+      error: "google refused this prompt (content policy)",
+    });
+    expect(openaiGenerate).toHaveBeenCalledOnce();
   });
 
   it("reports the parameter issue, not a credential problem, for a keyed custom connection", async () => {

@@ -9,9 +9,12 @@ import {
   buildProviderRegistry,
   createMediaAttachmentCache,
   normalizeMediaAttachments,
-  runCapability,
+  runCapability as runCapabilityRaw,
 } from "./runner.js";
+import { withPlacedRows } from "./runner.test-utils.js";
 import type { AudioTranscriptionRequest } from "./types.js";
+
+const runCapability = withPlacedRows(runCapabilityRaw);
 
 // Only OpenAI is connected: a transcription call takes its key from the
 // provider's connection, through the provider access seam (one-provider-connection,

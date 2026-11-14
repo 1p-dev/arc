@@ -6,8 +6,10 @@ import { realCatalogue } from "../../test/helpers/models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { fakeConnectionKey } from "../test-utils/provider-access-fake.js";
-import { runCapability } from "./runner.js";
-import { withVideoFixture } from "./runner.test-utils.js";
+import { runCapability as runCapabilityRaw } from "./runner.js";
+import { withPlacedRows, withVideoFixture } from "./runner.test-utils.js";
+
+const runCapability = withPlacedRows(runCapabilityRaw);
 
 // The provider access seam, as each case connects it: a video call takes its key
 // and endpoint from the provider's connection only (one-provider-connection, phase 5).

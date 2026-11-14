@@ -1,59 +1,214 @@
+import { normalizeProviderId } from "../agents/model-selection.js";
 import type { ListedKind } from "../agents/routing/kind-resolver.js";
 import { readKindLists, readKindSeed, writeKindLists, writeKindSeed } from "../agents/routing/store.js";
-import { curatedDispatchModelId } from "../catalog/curated-models.js";
+import { curatedDispatchModelId, curatedKindDispatchId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
+import type { AgentModelConfig } from "../config/types.agents-shared.js";
+import { getImageGenerationProvider } from "../image-generation/provider-registry.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { defaultAudioModelFor, defaultImageModelFor, defaultVideoModelFor } from "../media-understanding/defaults.js";
+import { normalizeMediaProviderId } from "../media-understanding/provider-id.js";
+import { buildMediaUnderstandingRegistry } from "../media-understanding/provider-registry.js";
+import { resolveModelEntries } from "../media-understanding/resolve.js";
 import type { RetiredSetting } from "./provider-readd-check.js";
 
 /**
  * The old one-pick settings, read into the kinds' two lists (routable model
- * lists plan, phase 4). An instance that chose a decision model
- * (`agents.defaults.judgementModel`) or a search provider
- * (`tools.web.search.provider`) keeps that pick as the first row of the kind's
- * routable list, ahead of anything already placed; the rows nobody placed stay
- * in their default order behind it. The seed runs at every boot and carries a
- * value once: the routing store remembers which value it carried, so a pick the
- * operator has since moved is not put back first, and a value an older writer
- * (the setup wizard) stored later is carried at the next boot.
+ * lists plan, phases 4 and 5). An instance that chose a decision model
+ * (`agents.defaults.judgementModel`), a search provider
+ * (`tools.web.search.provider`), image generation models
+ * (`agents.defaults.imageGenerationModel`), image description models
+ * (`agents.defaults.imageModel` and the provider entries of
+ * `tools.media.image.models`), video description models
+ * (`tools.media.video.models`) or transcribers (`tools.media.audio.models`)
+ * keeps each pick as the first rows of the kind's routable list, in the order
+ * the old setting held them, ahead of anything already placed; the rows nobody
+ * placed stay in their default order behind it. The seed runs at every boot
+ * and carries a value once per setting: the routing store remembers which value
+ * each carried, so a pick the operator has since moved is not put back first,
+ * and a value an older writer (the setup wizard) stored later is carried at the
+ * next boot.
  *
  * The setting stays in the config until the sweep (phase 8) retires its key; no
- * reader looks at it any more. What the seed carried is reported to the re-add
- * check as a retired setting, by name only, so the operator hears of it.
+ * reader looks at it any more. The command-line entries of `tools.media.*`, and
+ * its provider entries that carry settings, are not picks and stay where they
+ * are, read first as they always were. What the
+ * seed carried is reported to the re-add check as a retired setting, by name
+ * only, so the operator hears of it.
  */
 
 const log = createSubsystemLogger("gateway/kind-lists-seed");
+
+type Pick = {
+  /** The old value as a string, which the marker compares: a later boot with the same value carries nothing. */
+  value: string;
+  /** The rows the pick is, as the kind's lists spell them, first row first. */
+  keys: string[];
+};
 
 type PickSource = {
   kind: ListedKind;
   /** The config path of the old setting, as the re-add notice names it. */
   setting: string;
-  /** The pick as the old setting held it, or undefined when none. */
-  read: (cfg: PlayerOneConfig) => string | undefined;
-  /** The row key the pick is, as the kind's lists spell it. */
-  toKey: (pick: string) => string | undefined;
+  /** What the marker is kept under: the kind, or the kind and the setting when two settings feed one list. */
+  marker?: string;
+  read: (cfg: PlayerOneConfig) => Pick | undefined;
 };
+
+/** `provider/model` as a row key, the provider as the kinds spell it and a superseded model as its successor. */
+function modelKeyOf(
+  raw: string,
+  dispatch: (provider: string, model: string) => string,
+  canonical: (provider: string) => string | undefined,
+): string | undefined {
+  const pick = raw.trim();
+  const slash = pick.indexOf("/");
+  if (slash <= 0 || slash >= pick.length - 1) {
+    return undefined;
+  }
+  // The provider as the kind's rows spell it (an alias such as `chatgpt` is the row of `openai-codex`).
+  const provider = canonical(pick.slice(0, slash));
+  return provider ? `${provider}/${dispatch(provider, pick.slice(slash + 1).trim())}` : undefined;
+}
+
+/** A model setting that holds a primary and fallbacks (`AgentModelConfig`). */
+function modelList(
+  value: AgentModelConfig | undefined,
+  dispatch: (provider: string, model: string) => string,
+  canonical: (provider: string) => string | undefined,
+): Pick | undefined {
+  const refs = [resolveAgentModelPrimaryValue(value), ...resolveAgentModelFallbackValues(value)]
+    .map((ref) => ref?.trim())
+    .filter((ref): ref is string => Boolean(ref));
+  const keys = refs.flatMap((ref) => modelKeyOf(ref, dispatch, canonical) ?? []);
+  return keys.length > 0 ? { value: refs.join("|"), keys } : undefined;
+}
+
+/** The provider entries of a media capability's model list, and the shared list's that name the capability. */
+function mediaProviderEntries(
+  cfg: PlayerOneConfig,
+  capability: "image" | "audio" | "video",
+  keyOf: (provider: string, model: string | undefined) => string | undefined,
+): Pick | undefined {
+  // The entries the old reader used: the capability's own, and the shared ones that serve it (a shared entry with no
+  // `capabilities` serves what its provider's adapter does).
+  const entries = resolveModelEntries({
+    cfg,
+    capability,
+    config: cfg.tools?.media?.[capability],
+    providerRegistry: buildMediaUnderstandingRegistry(),
+  });
+  const picked = entries.flatMap((entry) => {
+    const provider = entry.provider?.trim();
+    // An entry with settings of its own stays in the config and runs first on the media runner
+    // (media-understanding/resolve.ts `isPickEntry`); its provider and model are a row all the same, so the
+    // recording chain, which has no settings to carry, finds it.
+    if (!provider || (entry.type ?? (entry.command ? "cli" : "provider")) !== "provider") {
+      return [];
+    }
+    const key = keyOf(normalizeMediaProviderId(provider), entry.model?.trim() || undefined);
+    return key ? [{ key, value: `${provider}/${entry.model?.trim() ?? ""}` }] : [];
+  });
+  return picked.length > 0
+    ? { value: picked.map((entry) => entry.value).join("|"), keys: picked.map((entry) => entry.key) }
+    : undefined;
+}
 
 const PICKS: readonly PickSource[] = [
   {
     kind: "judgement",
     setting: "agents.defaults.judgementModel",
-    read: (cfg) => cfg.agents?.defaults?.judgementModel,
-    toKey: (pick) => {
-      const slash = pick.indexOf("/");
+    read: (cfg) => {
+      const pick = cfg.agents?.defaults?.judgementModel?.trim();
+      const slash = pick?.indexOf("/") ?? -1;
       // A superseded id runs as its successor, as the judge always read it.
-      return slash > 0 && slash < pick.length - 1
-        ? `${pick.slice(0, slash)}/${curatedDispatchModelId(pick.slice(0, slash), pick.slice(slash + 1))}`
+      return pick && slash > 0 && slash < pick.length - 1
+        ? {
+            value: pick,
+            keys: [`${pick.slice(0, slash)}/${curatedDispatchModelId(pick.slice(0, slash), pick.slice(slash + 1))}`],
+          }
         : undefined;
     },
   },
   {
     kind: "web-search",
     setting: "tools.web.search.provider",
-    read: (cfg) => cfg.tools?.web?.search?.provider,
-    toKey: (pick) => pick.toLowerCase(),
+    read: (cfg) => {
+      const pick = cfg.tools?.web?.search?.provider?.trim();
+      return pick ? { value: pick, keys: [pick.toLowerCase()] } : undefined;
+    },
+  },
+  {
+    kind: "image-generation",
+    setting: "agents.defaults.imageGenerationModel",
+    read: (cfg) =>
+      modelList(
+        cfg.agents?.defaults?.imageGenerationModel,
+        curatedDispatchModelId,
+        (provider) => getImageGenerationProvider(provider, cfg)?.id ?? normalizeProviderId(provider),
+      ),
+  },
+  // Image description: the model setting first, then the provider entries that decided inbound images before it, so
+  // those end up ahead of it.
+  {
+    kind: "image-description",
+    setting: "agents.defaults.imageModel",
+    marker: "image-description:agents.defaults.imageModel",
+    read: (cfg) => modelList(cfg.agents?.defaults?.imageModel, curatedDispatchModelId, normalizeMediaProviderId),
+  },
+  {
+    kind: "image-description",
+    setting: "tools.media.image.models",
+    marker: "image-description:tools.media.image.models",
+    read: (cfg) =>
+      mediaProviderEntries(cfg, "image", (provider, model) =>
+        model
+          ? `${provider}/${curatedDispatchModelId(provider, model)}`
+          : undefinedUnlessDefault(provider, defaultImageModelFor),
+      ),
+  },
+  {
+    kind: "video-description",
+    setting: "tools.media.video.models",
+    read: (cfg) =>
+      mediaProviderEntries(cfg, "video", (provider, model) =>
+        model
+          ? `${provider}/${curatedDispatchModelId(provider, model)}`
+          : undefinedUnlessDefault(provider, defaultVideoModelFor),
+      ),
+  },
+  {
+    kind: "transcription",
+    setting: "tools.media.audio.models",
+    read: (cfg) =>
+      mediaProviderEntries(cfg, "audio", (provider, model) =>
+        model
+          ? `${provider}/${curatedKindDispatchId("transcription", provider, model)}`
+          : undefinedUnlessDefault(provider, defaultAudioModelFor),
+      ),
   },
 ];
+
+/** An entry that names no model is the provider's catalogue default for the kind, which is the row the adapter used. */
+function undefinedUnlessDefault(
+  provider: string,
+  defaultFor: (provider: string) => string | undefined,
+): string | undefined {
+  const model = defaultFor(provider);
+  return model ? `${provider}/${model}` : undefined;
+}
+
+/** The rows each old setting in `cfg` names, by kind, in the order the lists take them: what the seed would carry, and nothing is written. */
+export function kindPicksFromConfig(
+  cfg: PlayerOneConfig,
+): Array<{ kind: ListedKind; setting: string; keys: string[] }> {
+  return PICKS.flatMap((source) => {
+    const pick = source.read(cfg);
+    return pick ? [{ kind: source.kind, setting: source.setting, keys: [...new Set(pick.keys)] }] : [];
+  });
+}
 
 /**
  * Carry each old pick into its kind's lists once. Returns the settings it
@@ -63,18 +218,19 @@ const PICKS: readonly PickSource[] = [
 export async function seedKindListsFromConfig(cfg: PlayerOneConfig): Promise<RetiredSetting[]> {
   const carried: RetiredSetting[] = [];
   for (const source of PICKS) {
+    const marker = source.marker ?? source.kind;
     try {
-      const pick = source.read(cfg)?.trim();
-      const key = pick ? source.toKey(pick) : undefined;
-      if (!pick || !key || readKindSeed(source.kind) === pick) {
+      const pick = source.read(cfg);
+      if (!pick || readKindSeed(marker) === pick.value) {
         continue;
       }
       const placed = readKindLists(source.kind);
+      const keys = [...new Set(pick.keys)];
       await writeKindLists(source.kind, {
-        routable: [key, ...placed.routable.filter((other) => other !== key)],
-        notRoutable: placed.notRoutable.filter((other) => other !== key),
+        routable: [...keys, ...placed.routable.filter((other) => !keys.includes(other))],
+        notRoutable: placed.notRoutable.filter((other) => !keys.includes(other)),
       });
-      writeKindSeed(source.kind, pick);
+      writeKindSeed(marker, pick.value);
       carried.push({ purpose: source.kind, setting: source.setting });
       log.info(`evt=kind_pick_carried kind=${source.kind}`);
     } catch (err) {

@@ -71,9 +71,8 @@ const DEFAULT_MODEL_FOR: Record<MediaUnderstandingCapability, (provider: string)
 
 /**
  * The catalogue's providers for a media job, in catalogue order: those whose
- * file names a model for it (above). This is the list "auto" walks when
- * nothing chose a provider; the runner keeps those its adapter table serves
- * (runner.ts `autoMediaProviders`), and a test holds every provider here to an
+ * file names a model for it (above). The kind lists' default order is built
+ * from these (media-kind.ts), and a test holds every provider here to an
  * adapter (defaults.test.ts). Read from the catalogue in hand when needed.
  */
 export function catalogueMediaProviders(capability: MediaUnderstandingCapability): string[] {

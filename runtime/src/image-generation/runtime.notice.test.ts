@@ -5,7 +5,8 @@ import * as mediaStore from "../media/store.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import * as generatedMediaDestination from "../sessions/generated-media-destination.js";
-import { generateImage } from "./runtime.js";
+import { placeKindRowsFromConfig } from "../test-utils/kind-lists.js";
+import { generateImage as generateImageRaw } from "./runtime.js";
 import type { ImageGenerationResult } from "./types.js";
 
 // A provider's notice is a fact about its images that the images do not show
@@ -41,8 +42,14 @@ const cfg = {
   agents: { defaults: { imageGenerationModel: { primary: `${PROVIDER}/${MODEL}` } } },
 } as PlayerOneConfig;
 
+const generateImage = async (params: Parameters<typeof generateImageRaw>[0]) => {
+  await placeKindRowsFromConfig(params.cfg);
+  return await generateImageRaw(params);
+};
+
 describe("an image provider's notice", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await placeKindRowsFromConfig(cfg);
     vi.spyOn(generatedMediaDestination, "resolveGeneratedMediaDestination").mockReturnValue(null);
     vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
       path: "/tmp/notice-one.png",

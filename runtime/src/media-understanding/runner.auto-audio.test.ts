@@ -6,8 +6,10 @@ import { realCatalogue } from "../../test/helpers/models.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
-import { buildProviderRegistry, runCapability } from "./runner.js";
-import { withAudioFixture } from "./runner.test-utils.js";
+import { buildProviderRegistry, runCapability as runCapabilityRaw } from "./runner.js";
+import { withAudioFixture, withPlacedRows } from "./runner.test-utils.js";
+
+const runCapability = withPlacedRows(runCapabilityRaw);
 
 // The provider access seam, as each case connects it: a transcription call takes
 // its key from the provider's connection only (one-provider-connection, phase 5).

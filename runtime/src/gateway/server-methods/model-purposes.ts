@@ -4,7 +4,8 @@ import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { accountKindServed } from "../../agents/model-billing.js";
 import { providerAccessStatus } from "../../agents/providers/provider-access.js";
 import { getProvider } from "../../agents/providers/store.js";
-import type { KindOrder } from "../../agents/routing/kind-resolver.js";
+import type { KindOrder, ListedKind } from "../../agents/routing/kind-resolver.js";
+import type { KindSources } from "../../agents/routing/kind-sources.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
@@ -15,6 +16,7 @@ import {
   curatedCatalogueRevision,
   curatedDefaultFor,
   curatedDispatchModelId,
+  curatedImageGenerationChain,
   curatedKindDispatchId,
   curatedKindModel,
   curatedKindModels,
@@ -23,8 +25,10 @@ import {
   isCuratedChatUnsupported,
 } from "../../catalog/curated-models.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
-import { resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import type { VoiceModelsConfig } from "../../config/types.agent-defaults.js";
+import { imageGenerationProviderAccess } from "../../image-generation/access.js";
+import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
+import { getImageGenerationProvider } from "../../image-generation/provider-registry.js";
 import {
   decisionsEndpointFor,
   judgementDefaultFor,
@@ -35,10 +39,14 @@ import {
   judgementKindOrder,
   productionDeps as judgeProductionDeps,
 } from "../../judge/service.js";
-import { defaultAudioModelFor, defaultImageModelFor } from "../../media-understanding/defaults.js";
-import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";
+import { defaultImageModelFor } from "../../media-understanding/defaults.js";
+import { mediaKindOrder } from "../../media-understanding/media-kind.js";
+import {
+  buildMediaUnderstandingRegistry,
+  normalizeMediaProviderId,
+} from "../../media-understanding/provider-registry.js";
 import { listManagedInfrastructureProviders } from "../../media-understanding/recording-transcriber.js";
-import { resolveModelEntries } from "../../media-understanding/resolve.js";
+import { resolveConfiguredEntries } from "../../media-understanding/resolve.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import { embeddingCatalogueProvider, MEMORY_REMOTE_EMBEDDING_PROVIDERS } from "../../memory/embedding-catalogue.js";
 import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
@@ -65,7 +73,9 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 /** The purposes `models.purposes` answers, named as the catalogue names them. */
 export const MODEL_PURPOSES = [
+  "image-generation",
   "image-description",
+  "video-description",
   "web-search",
   "audio-description",
   "transcription",
@@ -162,7 +172,7 @@ export type PurposeAnswer = {
   configured?: string;
   /** Web search: the search provider in effect (its `settingId` or `provider`): the first in the routable list that can serve. */
   active?: string;
-  /** Decision models and web search: the kind's two lists, from the kind resolver (agents/routing/kind-resolver.ts). */
+  /** A kind with two lists (decision models, web search, images and media): the lists, from the kind resolver (agents/routing/kind-resolver.ts). */
   lists?: PurposeLists;
 };
 
@@ -196,6 +206,18 @@ export type ModelPurposesDeps = {
   webSearchOrder?: (cfg: PlayerOneConfig, providers: ReturnType<typeof listWebSearchProviders>) => KindOrder;
   /** The Decision Models lists' order (kind resolver). Absent: read from the stores. */
   judgementOrder?: (cfg: PlayerOneConfig) => KindOrder;
+  /** What the four media kinds' lists read besides the providers: the placement, the provider order, the ignore. Absent: the routing store. */
+  kindSources?: (kind: ListedKind) => KindSources;
+  /** The Image Models Generation list's order (kind resolver). Absent: read from the stores. */
+  imageGenerationOrder?: (cfg: PlayerOneConfig) => KindOrder;
+  /** Whether an image adapter can generate now, by the provider's id; undefined when it has no adapter. Absent: asked of the adapters. */
+  imageGenerationAccess?: (provider: string) => { ok: true } | { ok: false; reason: PurposeUnusableReason } | undefined;
+  /** The Vision tab's Images list's order (kind resolver). Absent: read from the stores. */
+  imageDescriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
+  /** The Vision tab's Video list's order (kind resolver). Absent: read from the stores. */
+  videoDescriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
+  /** The Voice Models Transcription list's order (kind resolver). Absent: read from the stores. */
+  transcriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
 };
 
 function productionDeps(): ModelPurposesDeps {
@@ -341,7 +363,7 @@ function defaultFor(purpose: ModelPurpose, provider: string): string | undefined
     // The chain's leading model on this provider; an opt-in-only provider has none.
     return judgementDefaultFor(provider);
   }
-  return curatedDefaultFor(provider, purpose);
+  return curatedDefaultFor(provider, purpose as Exclude<ModelPurpose, "image-generation" | "judgement">);
 }
 
 /** How the runtime reads a saved id on `provider` for `purpose`, against the purpose's rows. */
@@ -402,6 +424,21 @@ function withCurrent(purpose: ModelPurpose, provider: PurposeProvider, saved: st
   return saved ? { ...provider, current: currentFor(purpose, provider.provider, provider.rows, saved) } : provider;
 }
 
+/** Whether an image adapter can generate now, by the provider's id: the check `image_generate` makes. Undefined for a provider with no adapter. */
+function imageGenerationAccess(
+  cfg: PlayerOneConfig,
+  provider: string,
+): { ok: true } | { ok: false; reason: PurposeUnusableReason } | undefined {
+  try {
+    const adapter = getImageGenerationProvider(provider, cfg);
+    return adapter
+      ? imageGenerationProviderAccess({ provider: adapter, cfg, agentDir: resolvePlayerOneCodingAgentDir() })
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** What a use on the provider access seam runs on: an API-key account, whatever the provider's chat accounts are. */
 const API_KEY_ACCOUNT = { type: "api_key" } as const;
 
@@ -418,17 +455,42 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const mediaWith = (can: (provider: MediaUnderstandingProvider) => boolean) =>
     inCatalogueOrder(media.filter(can).map((provider) => provider.id));
 
-  // Image description: the model inbound images and the image tool describe with.
-  const imageModel = splitRef(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.imageModel));
-  const imageEntries = resolveModelEntries({
-    cfg,
-    capability: "image",
-    config: cfg.tools?.media?.image,
-    providerRegistry: mediaRegistry,
-  });
+  const mediaRegistryNormalised = new Map(
+    media.map((provider) => [normalizeMediaProviderId(provider.id), provider] as const),
+  );
+  const commandLineEntries = (capability: "image" | "audio" | "video") =>
+    resolveConfiguredEntries({
+      cfg,
+      capability,
+      config: cfg.tools?.media?.[capability],
+      providerRegistry: mediaRegistry,
+    });
+
+  // Image description: the models inbound images and the image tool describe with, in the Vision tab's Images list.
+  // The first row the operator placed is what the old one-pick setting was.
+  const imageOrder =
+    deps.imageDescriptionOrder?.(cfg, mediaRegistryNormalised) ??
+    mediaKindOrder("image-description", {
+      cfg,
+      ...(deps.kindSources ? { sources: deps.kindSources("image-description") } : {}),
+      registry: mediaRegistryNormalised,
+      managedProviders: deps.platformProviders,
+      // Chat's own dispatch serves it (a sign-in does), and the provider's switch holds.
+      blockOf: (provider) =>
+        deps.isSwitchedOff(provider) ? "switched-off" : deps.hasProviderAuth(provider) ? undefined : "not-connected",
+    });
+  const imageModel = splitRef(imageOrder.placedFirst?.key);
   const imageDescription: PurposeAnswer = {
     providers: mediaWith((provider) => typeof provider.describeImage === "function")
-      .map((provider) => entry("image-description", provider, accountFor(provider), accountsKind(provider)))
+      .map((provider) =>
+        entry(
+          "image-description",
+          provider,
+          // Chat's own dispatch serves it (a sign-in does), and the provider's switch holds.
+          deps.isSwitchedOff(provider) ? { usable: false, reason: "switched-off" as const } : accountFor(provider),
+          accountsKind(provider),
+        ),
+      )
       .filter((provider) => provider.rows.length > 0)
       .map((provider) =>
         withCurrent(
@@ -437,20 +499,55 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
           imageModel?.provider === provider.provider ? imageModel.id : undefined,
         ),
       ),
-    // A hand-made tools.media.image list decides inbound images before the setting does.
-    ...(imageEntries.length > 0 ? { custom: true as const } : {}),
+    // Command-line describers the operator wrote run before the list.
+    ...(commandLineEntries("image").length > 0 ? { custom: true as const } : {}),
   };
+  imageDescription.lists = purposeLists("image-description", imageOrder, imageDescription.providers);
 
-  // Transcription of files, by a transcription row or (Google) a chat row marked for audio.
-  const audioEntries = resolveModelEntries({
-    cfg,
-    capability: "audio",
-    config: cfg.tools?.media?.audio,
-    providerRegistry: mediaRegistry,
-  });
-  const single = audioEntries.length === 1 && audioEntries[0]?.type !== "cli" ? audioEntries[0] : undefined;
-  const audioProvider = single?.provider?.trim();
-  const audioSaved = audioProvider ? single?.model?.trim() || defaultAudioModelFor(audioProvider) : undefined;
+  // Video description: the models inbound video is described with, in the Vision tab's Video list.
+  const videoOrder =
+    deps.videoDescriptionOrder?.(cfg, mediaRegistryNormalised) ??
+    mediaKindOrder("video-description", {
+      cfg,
+      ...(deps.kindSources ? { sources: deps.kindSources("video-description") } : {}),
+      registry: mediaRegistryNormalised,
+      managedProviders: deps.platformProviders,
+      blockOf: (provider) => {
+        const answer = deps.connectionAccess(provider);
+        return answer.usable ? undefined : answer.reason;
+      },
+    });
+  const videoModel = splitRef(videoOrder.placedFirst?.key);
+  const videoDescription: PurposeAnswer = {
+    providers: mediaWith((provider) => typeof provider.describeVideo === "function")
+      .map((provider) => entry("video-description", provider, deps.connectionAccess(provider), accountsKind(provider)))
+      .filter((provider) => provider.rows.length > 0)
+      .map((provider) =>
+        withCurrent(
+          "video-description",
+          provider,
+          videoModel?.provider === provider.provider ? videoModel.id : undefined,
+        ),
+      ),
+    ...(commandLineEntries("video").length > 0 ? { custom: true as const } : {}),
+  };
+  videoDescription.lists = purposeLists("video-description", videoOrder, videoDescription.providers);
+
+  // Transcription of files, by a transcription row or (Google) a chat row marked for audio, in the Voice Models
+  // Transcription list. The first row the operator placed is what the old one-pick setting was.
+  const transcriptionOrder =
+    deps.transcriptionOrder?.(cfg, mediaRegistryNormalised) ??
+    mediaKindOrder("transcription", {
+      cfg,
+      ...(deps.kindSources ? { sources: deps.kindSources("transcription") } : {}),
+      registry: mediaRegistryNormalised,
+      managedProviders: deps.platformProviders,
+      blockOf: (provider) => {
+        const answer = deps.connectionAccess(provider);
+        return answer.usable ? undefined : answer.reason;
+      },
+    });
+  const transcriptionChoice = splitRef(transcriptionOrder.placedFirst?.key);
   // Player One Provider (canon/player-one-voice.ts), the provider holding the key the
   // platform supplies, is listed FIRST, as "Player One Provider" with its "Included"
   // label, and is the one in effect while the operator has chosen no provider:
@@ -460,10 +557,6 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const platform = new Set(deps.platformProviders().map((provider) => provider.trim().toLowerCase()));
   const isPlatform = (provider: string) => platform.has(provider.trim().toLowerCase());
   const platformKind = kindField(accountKindOf({ included: true }, undefined));
-  const chosenProvider = audioEntries.find(
-    (candidate) =>
-      (candidate.type ?? (candidate.command ? "cli" : "provider")) === "provider" && candidate.provider?.trim(),
-  );
   const transcribers = mediaWith((provider) => typeof provider.transcribeAudio === "function")
     .filter((provider) => !isVoiceOnlyProvider(provider) || isPlatform(provider))
     .toSorted((a, b) => Number(isPlatform(b)) - Number(isPlatform(a)));
@@ -479,17 +572,74 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       )
       .filter((provider) => provider.rows.length > 0)
       .map((provider) => {
-        if (audioProvider === provider.provider) {
-          return withCurrent(purpose, provider, audioSaved);
+        if (transcriptionChoice?.provider === provider.provider) {
+          return withCurrent(purpose, provider, transcriptionChoice.id);
         }
-        // No provider chosen: Player One Provider's default row is the one in effect.
-        if (!chosenProvider && isPlatform(provider.provider) && provider.default) {
+        // Nothing placed: Player One Provider's default row is the one in effect.
+        if (!transcriptionOrder.placedFirst && isPlatform(provider.provider) && provider.default) {
           return withCurrent(purpose, provider, provider.default);
         }
         return provider;
       }),
-    ...(audioEntries.length > 0 && !single ? { custom: true as const } : {}),
+    ...(commandLineEntries("audio").length > 0 ? { custom: true as const } : {}),
   });
+  const transcription = fileAnswer("transcription");
+  const audioDescription = fileAnswer("audio-description");
+  // The list names Google's marked audio row beside the transcription rows, so its providers are one answer.
+  transcription.lists = purposeLists("transcription", transcriptionOrder, [
+    ...transcription.providers,
+    ...audioDescription.providers.filter(
+      (provider) => !transcription.providers.some((seen) => seen.provider === provider.provider),
+    ),
+  ]);
+
+  // Image generation: the models `image_generate` draws with, in the Image Models Generation list. A row is a model
+  // on an image adapter (the ChatGPT sign-in's included); the first row the operator placed is the old pick.
+  const imageGenerationOrder =
+    deps.imageGenerationOrder?.(cfg) ??
+    imageGenerationKindOrder({
+      cfg,
+      ...(deps.kindSources ? { sources: deps.kindSources("image-generation") } : {}),
+      accessOf: (adapter) => {
+        const answer = deps.imageGenerationAccess?.(adapter.id) ?? imageGenerationAccess(cfg, adapter.id);
+        return answer ?? { ok: false as const, reason: "not-connected" };
+      },
+    });
+  const imageGenerationChoice = splitRef(imageGenerationOrder.placedFirst?.key);
+  const generationRows = [...imageGenerationOrder.routable, ...imageGenerationOrder.notRoutable].map(
+    (state) => state.row,
+  );
+  const generationDefaults = new Map(
+    curatedImageGenerationChain().map((ref) => [ref.slice(0, ref.indexOf("/")), ref.slice(ref.indexOf("/") + 1)]),
+  );
+  const imageGeneration: PurposeAnswer = {
+    providers: [...new Set(generationRows.map((row) => row.provider))].map((provider) => {
+      const rows = generationRows
+        .filter((row) => row.provider === provider)
+        .map((row) => row.key.slice(provider.length + 1));
+      const known = curatedRowsForProvider(provider);
+      const access = deps.imageGenerationAccess?.(provider) ??
+        imageGenerationAccess(cfg, provider) ?? { ok: false as const, reason: "not-connected" as const };
+      const fallback = generationDefaults.get(provider) ?? rows[0];
+      const base: PurposeProvider = {
+        provider,
+        rows: rows.map((id) => {
+          const row = known.find((candidate) => candidate.id === id);
+          return row ? chatRow(row) : { id, name: id };
+        }),
+        ...(fallback ? { default: fallback } : {}),
+        usable: access.ok,
+        ...(access.ok ? {} : { reason: access.reason }),
+        ...accountsKind(provider),
+      };
+      return withCurrent(
+        "image-generation",
+        base,
+        imageGenerationChoice?.provider === provider ? imageGenerationChoice.id : undefined,
+      );
+    }),
+  };
+  imageGeneration.lists = purposeLists("image-generation", imageGenerationOrder, imageGeneration.providers);
 
   // Voice: the providers a live call uses. A call, audio_say and spoken
   // replies take the key from the connection (voice/connection.ts), on an
@@ -620,10 +770,12 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   return {
     revision: curatedCatalogueRevision(),
     purposes: {
+      "image-generation": imageGeneration,
       "image-description": imageDescription,
+      "video-description": videoDescription,
       "web-search": webSearch,
-      "audio-description": fileAnswer("audio-description"),
-      transcription: fileAnswer("transcription"),
+      "audio-description": audioDescription,
+      transcription,
       "realtime-transcription": voiceAnswer("realtime-transcription"),
       speech: voiceAnswer("speech"),
       narration: voiceAnswer("narration"),

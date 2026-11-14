@@ -35,6 +35,10 @@ import type { ModelPurpose, ModelPurposesPayload, PurposeUnusableReason } from "
 export const READD_PURPOSES = [
   "embedding",
   "judgement",
+  // Phase 5: image generation's saved choice (the first row the operator placed in its list, or the old
+  // `agents.defaults.imageGenerationModel` read into it) and the video description list's.
+  "image-generation",
+  "video-description",
   // Image description runs on a chat model through chat's dispatch, so a
   // sign-in serves it and `models.purposes` answers `not-connected` only for a
   // provider with no account at all: a default that cannot run either
@@ -56,12 +60,12 @@ export const READD_PURPOSES = [
 
 /**
  * The features a finding names: the purposes `models.purposes` answers, and
- * three it does not list, whose retired settings are named under them: image
- * generation and media understanding's video description (phase 5), and chat
- * (phase 7: its inline keys, and an environment key it no longer reads). The
- * record's reader holds the full list (provider-readd-record.ts).
+ * chat, which it does not list (phase 7: its inline keys, and an environment
+ * key it no longer reads). Image generation and video description are
+ * purposes since phase 5. The record's reader holds the full list
+ * (provider-readd-record.ts).
  */
-export const READD_EXTRA_FEATURES = ["image-generation", "video-description", "chat"] as const;
+export const READD_EXTRA_FEATURES = ["chat"] as const;
 export type ReaddFeature = ModelPurpose | (typeof READD_EXTRA_FEATURES)[number];
 
 /** The seam's reasons that mean the provider has to be connected (again) for the feature to work. */
@@ -143,8 +147,8 @@ export function voiceKeyStoreFindings(
 
 /**
  * A saved default `models.purposes` does not answer, as its own reader found
- * it: image generation's default model (`agents.defaults.imageGenerationModel`,
- * image-generation/default-access.ts). `reason` is absent while it can serve.
+ * it. None today: image generation's default became a purpose with phase 5.
+ * `reason` is absent while it can serve.
  */
 export type SavedDefault = { purpose: ReaddFeature; provider: string; reason?: PurposeUnusableReason };
 

@@ -26,7 +26,14 @@ import type { NotRoutableReason } from "../../canon/account-routability.js";
 import { resolveRowRoutability, type NotRoutableDropReason } from "../../canon/model-routability.js";
 
 /** The kinds that have two lists so far. A kind joins with its phase. */
-export const LISTED_KINDS = ["judgement", "web-search"] as const;
+export const LISTED_KINDS = [
+  "judgement",
+  "web-search",
+  "image-generation",
+  "image-description",
+  "video-description",
+  "transcription",
+] as const;
 export type ListedKind = (typeof LISTED_KINDS)[number];
 
 export function isListedKind(value: unknown): value is ListedKind {

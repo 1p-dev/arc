@@ -11,10 +11,11 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel, installFixtureCatalogue } from "../../../test/helpers/models.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
-import { resolveKindOrder } from "../../agents/routing/kind-resolver.js";
+import { type ListedKind, resolveKindOrder } from "../../agents/routing/kind-resolver.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
+import { kindPicksFromConfig } from "../kind-lists-seed.js";
 import { modelPurposesPayload } from "./model-purposes.js";
 
 const UI_FIXTURE = path.resolve(
@@ -59,10 +60,60 @@ const cfg: PlayerOneConfig = {
   },
 };
 
+/**
+ * The fixture catalogue has no video row, so the Video list's answer is written here by hand, in the shape the
+ * runtime sends for a provider that describes video.
+ */
+const VIDEO_DESCRIPTION = {
+  providers: [
+    {
+      provider: JUDGE,
+      rows: [{ id: "media-video", name: "Fixture Media Video" }],
+      default: "media-video",
+      usable: true,
+      accountKind: "api",
+    },
+  ],
+  lists: {
+    routable: [
+      {
+        key: `${JUDGE}/media-video`,
+        provider: JUDGE,
+        id: "media-video",
+        name: "Fixture Media Video",
+        accountKind: "api",
+        usable: true,
+        placed: false,
+      },
+    ],
+    notRoutable: [],
+    customised: false,
+  },
+};
+
 function fixturePayload() {
   const connected = new Set([IMAGE, KINDS, SEARCH, JUDGE]);
-  return modelPurposesPayload({
+  const payload = modelPurposesPayload({
     cfg,
+    // The old one-pick settings are read into the media kinds' lists, as the upgrade seed does.
+    kindSources: (kind: ListedKind) => ({
+      stored: () => ({
+        routable: kindPicksFromConfig(cfg)
+          .filter((pick) => pick.kind === kind)
+          .flatMap((pick) => pick.keys),
+        notRoutable: [],
+      }),
+      providerOrder: () => [],
+      ignored: () => new Set<string>(),
+    }),
+    // Image generation: one image row on the fixture's specialist provider, whose connection serves.
+    imageGenerationOrder: () =>
+      resolveKindOrder({
+        rows: [{ key: `${JUDGE}/media-image`, provider: JUDGE }],
+        stored: { routable: [], notRoutable: [] },
+        facts: { providerOrder: [] },
+      }),
+    imageGenerationAccess: () => ({ ok: true }),
     hasProviderAuth: (provider) => connected.has(provider),
     isSwitchedOff: () => false,
     connectionAccess: (provider) =>
@@ -100,6 +151,7 @@ function fixturePayload() {
     // Each provider's kind as its catalogue file gives it to an account that states nothing (no store is read).
     accountKind: (provider) => accountKindForCredential(provider, undefined),
   });
+  return { ...payload, purposes: { ...payload.purposes, "video-description": VIDEO_DESCRIPTION } };
 }
 
 describe("the UI's models.purposes fixture", () => {

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { curatedImageGenerationChain } from "../../catalog/curated-models.js";
 import * as imageGenerationRuntime from "../../image-generation/runtime.js";
 import * as imageOps from "../../media/image-ops.js";
 import * as mediaStore from "../../media/store.js";
@@ -9,7 +10,11 @@ import * as webMedia from "../../media/web-media.js";
 import { createEmptyPluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import * as generatedMediaDestination from "../../sessions/generated-media-destination.js";
-import { createImageGenerateTool, resolveImageGenerationModelConfigForTool } from "./image-generate-tool.js";
+import { placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
+import {
+  createImageGenerateTool as createImageGenerateToolRaw,
+  resolveImageGenerationModelConfigForTool,
+} from "./image-generate-tool.js";
 import * as modelConfigHelpers from "./model-config.helpers.js";
 
 // The provider access seam, as each case connects a provider: an image provider
@@ -23,6 +28,20 @@ const access = vi.hoisted(() => ({
 vi.mock("../providers/provider-access.js", async (importOriginal) =>
   (await import("../../test-utils/provider-access-fake.js")).fakeProviderAccessModule(await importOriginal(), access),
 );
+
+/**
+ * The tool, whose Image Models lists hold what the old `imageGenerationModel` setting in its config named, as the
+ * upgrade seed leaves them: the lists are read when the tool runs.
+ */
+function createImageGenerateTool(options?: Parameters<typeof createImageGenerateToolRaw>[0]) {
+  const tool = createImageGenerateToolRaw(options);
+  const execute = tool.execute;
+  tool.execute = async (...args: Parameters<typeof execute>) => {
+    await placeKindRowsFromConfig(options?.config ?? {});
+    return await execute(...args);
+  };
+  return tool;
+}
 
 function stubImageGenerationProviders() {
   vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
@@ -80,6 +99,8 @@ function stubImageGenerationProviders() {
 describe("createImageGenerateTool", () => {
   beforeEach(() => {
     access.state.clear();
+    // OpenAI is connected unless a case says otherwise: a row whose provider is not connected is not a candidate.
+    access.state.set("openai", "ok");
     // Selection is connection-aware, and an environment key is never a
     // connection; the keys are blanked so a dev machine's env plays no part either way.
     for (const envVar of [
@@ -102,6 +123,7 @@ describe("createImageGenerateTool", () => {
   });
 
   it("attaches even when no image-generation model can be inferred, and reports how to configure one on generate (#91)", async () => {
+    access.state.clear();
     stubImageGenerationProviders();
     const tool = createImageGenerateTool({ config: {} });
     expect(tool).not.toBeNull();
@@ -114,17 +136,17 @@ describe("createImageGenerateTool", () => {
     expect((result.content[0] as { text: string }).text).toContain('action="list"');
   });
 
-  it("infers an OpenAI image-generation model from a connected OpenAI", () => {
+  it("takes an OpenAI image-generation model from a connected OpenAI: the row the catalogue leads it with", () => {
     stubImageGenerationProviders();
     access.state.set("openai", "ok");
 
     expect(resolveImageGenerationModelConfigForTool({ cfg: {} })).toEqual({
-      primary: "openai/gpt-image-1",
+      primary: curatedImageGenerationChain().find((ref) => ref.startsWith("openai/")),
     });
     expect(createImageGenerateTool({ config: {} })).not.toBeNull();
   });
 
-  it("prefers the primary model provider when multiple image providers are connected", () => {
+  it("has one order whatever the chat model is, the catalogue's, when multiple image providers are connected", () => {
     stubImageGenerationProviders();
     access.state.set("openai", "ok");
     access.state.set("google", "ok");
@@ -136,9 +158,10 @@ describe("createImageGenerateTool", () => {
       model: "gemini-3.1-pro-preview",
     });
 
+    const chain = curatedImageGenerationChain().filter((ref) => /^(google|openai)\//.test(ref));
     expect(resolveImageGenerationModelConfigForTool({ cfg: {} })).toEqual({
-      primary: "google/gemini-3.1-flash-image",
-      fallbacks: ["openai/gpt-image-1"],
+      primary: chain[0],
+      fallbacks: chain.slice(1),
     });
   });
 
@@ -595,6 +618,8 @@ describe("createImageGenerateTool", () => {
   });
 
   it("lists registered provider and model options", async () => {
+    // OpenAI is not connected in this case.
+    access.state.delete("openai");
     stubImageGenerationProviders();
 
     const tool = createImageGenerateTool({
@@ -656,6 +681,8 @@ describe("createImageGenerateTool", () => {
   });
 
   it("marks providers connected vs not connected", async () => {
+    // OpenAI is not connected in this case.
+    access.state.delete("openai");
     stubImageGenerationProviders();
     access.state.set("google", "ok");
 
@@ -859,6 +886,8 @@ describe("createImageGenerateTool", () => {
   });
 
   it("routes around a configured-but-unkeyed default to a connected provider that supports the request", async () => {
+    // OpenAI is not connected in this case.
+    access.state.delete("openai");
     // The reported bug: config pins openai (no key, no aspectRatio support)
     // while google is keyed. aspectRatio with no pinned model must neither
     // report "aspectRatio unsupported" nor "no API key" -- it must generate.
@@ -910,9 +939,8 @@ describe("createImageGenerateTool", () => {
     // provider that can actually honor aspectRatio: Google, at its catalogue
     // image default (the first image row, Nano Banana 2.1).
     expect(selection.candidates[0]).toBe("google/gemini-nano-banana-2.1");
-    expect(selection.excluded).toEqual(
-      expect.arrayContaining([expect.objectContaining({ ref: "openai/gpt-image-1", reason: "unsupported-params" })]),
-    );
+    // The placed OpenAI row's provider is not connected, so the list passes it over: it is no candidate at all.
+    expect(selection.candidates.some((ref) => ref.startsWith("openai/"))).toBe(false);
   });
 
   it("tells the caller to drop the parameter, not to switch provider, when the selected model is excluded", async () => {
@@ -944,7 +972,7 @@ describe("createImageGenerateTool", () => {
     const text = error ?? "";
     expect(text).toMatch(/does not support aspectRatio/i);
     // Names the selection and the preferred remedy...
-    expect(text).toMatch(/openai\/gpt-image-1 is the image model the user selected/i);
+    expect(text).toMatch(/openai\/gpt-image-\d is the image model the user selected/i);
     expect(text).toMatch(/PREFERRED: retry without that parameter/i);
     expect(text).toMatch(/NOT sent to another provider/i);
     // ...and any alternatives are CONDITIONED on the user wanting that geometry,
@@ -955,6 +983,8 @@ describe("createImageGenerateTool", () => {
   });
 
   it("reports the credential problem, never a parameter error, when no provider has a key", async () => {
+    // OpenAI is not connected in this case.
+    access.state.delete("openai");
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
 
     const tool = createImageGenerateTool({
@@ -1010,6 +1040,8 @@ describe("createImageGenerateTool", () => {
   });
 
   it("lets the runtime report the credential failure for a pinned unkeyed model instead of a parameter error", async () => {
+    // OpenAI is not connected in this case.
+    access.state.delete("openai");
     // openai is pinned without fallback and has no key; google is keyed. The
     // parameter must NOT be validated first (that hid the real cause), and the
     // pinned model must not be silently substituted.
@@ -1176,7 +1208,8 @@ describe("createImageGenerateTool", () => {
     for (const result of [bare, sized]) {
       const selection = (result.details as { selection: { pinned: boolean; candidates: string[] } }).selection;
       expect(selection.pinned).toBe(false);
-      expect(selection.candidates[0]).toBe("openai/gpt-image-1");
+      // The placed row, as its successor when the catalogue superseded the id.
+      expect(selection.candidates[0]).toMatch(/^openai\/gpt-image-\d$/);
     }
   });
 

@@ -9,9 +9,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
+import { curatedDispatchModelId, curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
+import { placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
 import { saveAuthProfileStore } from "../auth-profiles.js";
 import {
   coercePdfAssistantText,
@@ -319,8 +320,9 @@ describe("resolvePdfModelConfigForTool", () => {
     });
   });
 
-  it("falls back to imageModel config when no pdfModel set", async () => {
+  it("falls back to the models the operator placed in the Images list (imageModel was read into it) when no pdfModel set", async () => {
     await withTempAgentDir(async (agentDir) => {
+      connectWithApiKeys(agentDir, ["openai"]);
       const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
@@ -329,9 +331,10 @@ describe("resolvePdfModelConfigForTool", () => {
           },
         },
       };
-      expect(resolvePdfModelConfigForTool({ cfg, agentDir })).toEqual({
-        primary: "openai/gpt-5-mini",
-      });
+      await placeKindRowsFromConfig(cfg);
+      expect(resolvePdfModelConfigForTool({ cfg, agentDir })?.primary).toBe(
+        `openai/${curatedDispatchModelId("openai", "gpt-5-mini")}`,
+      );
     });
   });
 

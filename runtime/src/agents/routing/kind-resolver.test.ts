@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { defaultOrder, describeKindDrop, resolveKindOrder, type KindFacts, type KindRow } from "./kind-resolver.js";
+import {
+  defaultOrder,
+  describeKindDrop,
+  isListedKind,
+  LISTED_KINDS,
+  resolveKindOrder,
+  type KindFacts,
+  type KindRow,
+} from "./kind-resolver.js";
 
 const row = (key: string, extra: Partial<KindRow> = {}): KindRow => ({
   key,
@@ -133,5 +141,24 @@ describe("what keeps a row from being picked", () => {
     const order = resolveKindOrder({ rows, stored: none, facts: facts({ providerBlock: () => "not-connected" }) });
     expect(order.candidates).toEqual([]);
     expect(keys(order.routable)).toEqual(["a/1", "b/1", "c/1"]);
+  });
+});
+
+describe("the kinds that have two lists", () => {
+  it("are decision models, web search, and from phase 5 image generation, image and video description and transcription", () => {
+    expect([...LISTED_KINDS].toSorted()).toEqual(
+      [
+        "image-description",
+        "image-generation",
+        "judgement",
+        "transcription",
+        "video-description",
+        "web-search",
+      ].toSorted(),
+    );
+    expect(isListedKind("transcription")).toBe(true);
+    // Speech, embeddings and live voice join with their phases.
+    expect(isListedKind("speech")).toBe(false);
+    expect(isListedKind("embedding")).toBe(false);
   });
 });

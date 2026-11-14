@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import { Type } from "@sinclair/typebox";
-import { curatedImageGenerationChain } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import {
@@ -11,6 +10,7 @@ import {
   IMAGE_GENERATION_MAX_INPUT_IMAGES,
   type ImageGenerationRequestShape,
 } from "../../image-generation/capabilities.js";
+import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
 import {
   discoverCustomImageModels,
   isKnownNonImageProvider,
@@ -37,17 +37,8 @@ import { resolveGeneratedMediaDestination } from "../../sessions/generated-media
 import { resolveUserPath } from "../../utils.js";
 import { ToolInputError, readNumberParam, readStringParam } from "./common.js";
 import { decodeDataUrl } from "./image-tool.helpers.js";
-import {
-  applyImageGenerationModelConfigDefaults,
-  createProtectedMediaSourceReadFile,
-  resolveMediaToolLocalRoots,
-} from "./media-tool-shared.js";
-import {
-  coerceToolModelConfig,
-  hasToolModelConfig,
-  resolveDefaultModelRef,
-  type ToolModelConfig,
-} from "./model-config.helpers.js";
+import { createProtectedMediaSourceReadFile, resolveMediaToolLocalRoots } from "./media-tool-shared.js";
+import { type ToolModelConfig } from "./model-config.helpers.js";
 import {
   resolveSandboxedBridgeMediaPath,
   type AnyAgentTool,
@@ -130,53 +121,19 @@ function isConnected(provider: ImageGenerationProvider, cfg: PlayerOneConfig | u
   return isImageGenerationProviderConnected({ provider, cfg, agentDir });
 }
 
-function resolveImageGenerationModelCandidates(cfg: PlayerOneConfig | undefined): Array<string | undefined> {
-  const providerDefaults = new Map<string, string>();
-  for (const provider of listRuntimeImageGenerationProviders({ config: cfg })) {
-    const providerId = provider.id.trim();
-    const modelId = provider.defaultModel?.trim();
-    if (!providerId || !modelId || providerDefaults.has(providerId)) {
-      continue;
-    }
-    providerDefaults.set(providerId, `${providerId}/${modelId}`);
-  }
-
-  // The chat default's provider first, then the catalogue's image providers in its order.
-  const defaultProvider = resolveDefaultModelRef(cfg)?.provider;
-  const orderedProviders = [
-    ...(defaultProvider ? [defaultProvider] : []),
-    ...curatedImageGenerationChain().map((ref) => ref.slice(0, ref.indexOf("/"))),
-    ...providerDefaults.keys(),
-  ];
-  const orderedRefs: string[] = [];
-  const seen = new Set<string>();
-  for (const providerId of orderedProviders) {
-    const ref = providerDefaults.get(providerId);
-    if (!ref || seen.has(ref)) {
-      continue;
-    }
-    seen.add(ref);
-    orderedRefs.push(ref);
-  }
-  return orderedRefs;
-}
-
+/**
+ * The image-generation models that can serve now, in the Image Models routable
+ * list's order (image-generation/image-kind.ts): the one order for the kind,
+ * whatever the chat model is. Null when none can.
+ */
 export function resolveImageGenerationModelConfigForTool(params: {
   cfg?: PlayerOneConfig;
   agentDir?: string;
 }): ToolModelConfig | null {
-  const explicit = coerceToolModelConfig(params.cfg?.agents?.defaults?.imageGenerationModel);
-  if (hasToolModelConfig(explicit)) {
-    return explicit;
-  }
-  const connected = resolveImageGenerationModelCandidates(params.cfg).filter((ref): ref is string => {
-    if (!ref) {
-      return false;
-    }
-    const provider = getImageGenerationProvider(ref.slice(0, ref.indexOf("/")), params.cfg);
-    return provider !== undefined && isConnected(provider, params.cfg, params.agentDir);
-  });
-  const [primary, ...fallbacks] = connected;
+  const cfg = params.cfg ?? loadConfig();
+  const [primary, ...fallbacks] = imageGenerationKindOrder({ cfg, agentDir: params.agentDir }).candidates.map(
+    (row) => row.key,
+  );
   return primary ? { primary, ...(fallbacks.length > 0 ? { fallbacks } : {}) } : null;
 }
 
@@ -506,10 +463,6 @@ export function createImageGenerateTool(options?: {
   agentId?: string;
 }): AnyAgentTool {
   const cfg = options?.config ?? loadConfig();
-  const imageGenerationModelConfig = resolveImageGenerationModelConfigForTool({
-    cfg,
-    agentDir: options?.agentDir,
-  });
   // Attach image_generate UNCONDITIONALLY. Returning null when no provider/model
   // resolved (the old behaviour) dropped the tool from the runtime set while the
   // plugin still advertised it as loadable via tools_load: the model loaded it,
@@ -517,9 +470,7 @@ export function createImageGenerateTool(options?: {
   // forever (#91). Keeping it callable lets action="list" report the providers
   // and the auth vars to set, and lets action="generate" return a clear, actionable
   // "configure a provider" message instead of vanishing.
-  const effectiveCfg = imageGenerationModelConfig
-    ? (applyImageGenerationModelConfigDefaults(cfg, imageGenerationModelConfig) ?? cfg)
-    : cfg;
+  const effectiveCfg = cfg;
   const localRoots = resolveMediaToolLocalRoots(options?.workspaceDir, {
     workspaceOnly: options?.fsPolicy?.workspaceOnly === true,
     sessionKey: options?.sessionKey,
@@ -540,7 +491,7 @@ export function createImageGenerateTool(options?: {
     label: "Image Generation",
     name: "image_generate",
     description:
-      'Generate new images or edit reference images with the configured or inferred image-generation model. Set agents.defaults.imageGenerationModel.primary to pick a provider/model. The provider must be connected on the Providers page (Settings, Providers); a key in the environment or the config is never used. Parameter support varies by provider (openai takes size; google/xai/fal/openrouter take aspectRatio and resolution); with no `model` pinned, a connected provider that supports the requested parameters is selected automatically. Use action="list" to inspect available providers, models, capabilities, and which are connected. Generated images are delivered automatically from the tool result as MEDIA paths.',
+      'Generate new images or edit reference images with the first model in the Image Models routable list that can serve, and the next when it fails; the operator orders that list on the Image Models page. The provider must be connected on the Providers page (Settings, Providers); a key in the environment or the config is never used. Parameter support varies by provider (openai takes size; google/xai/fal/openrouter take aspectRatio and resolution); with no `model` pinned, a connected provider that supports the requested parameters is selected automatically. Use action="list" to inspect available providers, models, capabilities, and which are connected. Generated images are delivered automatically from the tool result as MEDIA paths.',
     parameters: ImageGenerateToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -665,13 +616,19 @@ export function createImageGenerateTool(options?: {
       // cannot produce an image. Return a clear, terminal, actionable result (NOT a
       // thrown error) so the model stops and relays the fix to the user instead of
       // looping on tools_load (#91).
-      if (!imageGenerationModelConfig) {
+      const model = readStringParam(params, "model");
+      if (model && !parseImageGenerationModelRef(model)) {
+        throw new ToolInputError('model must be "provider/model", for example "openai/gpt-image-2"; see action="list"');
+      }
+      // Asked when the call runs, not when the tool is built: the lists and the connections change between the two.
+      // A call that names its model is a choice on purpose, which works from the Not routable list too: only an
+      // unnamed call needs a row of the routable list that can serve.
+      if (!model && !resolveImageGenerationModelConfigForTool({ cfg: effectiveCfg, agentDir: options?.agentDir })) {
         return buildImageGenerationUnconfiguredResult(effectiveCfg);
       }
 
       const prompt = readStringParam(params, "prompt", { required: true });
       const imageInputs = normalizeReferenceImages(params);
-      const model = readStringParam(params, "model");
       const allowFallback = (params as { allowFallback?: unknown }).allowFallback === true;
       const filename = readStringParam(params, "filename");
       const size = readStringParam(params, "size");

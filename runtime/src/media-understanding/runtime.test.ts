@@ -45,7 +45,7 @@ describe("media-understanding runtime helpers", () => {
       tools: {
         media: {
           image: {
-            models: [{ provider: "vision-plugin", model: "vision-v1" }],
+            models: [{ provider: "vision-plugin", model: "vision-v1", timeoutSeconds: 30 }],
           },
         },
       },

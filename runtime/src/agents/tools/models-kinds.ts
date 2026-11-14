@@ -2,18 +2,13 @@
  * `models list kind=...`: the models this instance uses for each job besides
  * chatting, listed exactly as the admin model pages list them.
  *
- * Every purpose but image generation comes from `models.purposes` over the
- * loopback, the same answer the Image Models, Agent Models, Embedding Models,
- * Voice Models and Decision Models pages read: its rows, the catalogue's
- * default per provider, whether this installation can use each provider (and
- * why not) and the instance's current choice as the runtime will resolve it.
- * So the tool and the pages cannot disagree, and no rule is restated here.
- * Image generation is not a purpose there; its list is built from
- * `models.list` rows that generate images, with the catalogue's
- * image-generation chain naming each provider's default, and whether each
- * provider is usable is the check `image_generate` makes (the provider access
- * seam for an adapter on its connection), not the row's `connected` flag,
- * which is chat's and counts a sign-in.
+ * Every purpose, image generation included, comes from `models.purposes` over
+ * the loopback, the same answer the Image Models, Agent Models, Embedding
+ * Models, Voice Models and Decision Models pages read: its rows, the
+ * catalogue's default per provider, whether this installation can use each
+ * provider (and why not), the instance's current choice as the runtime will
+ * resolve it, and, for a kind with two lists, the lists. So the tool and the
+ * pages cannot disagree, and no rule is restated here.
  *
  * What this module adds from the catalogue in hand: each row's price, its
  * grades where it is a chat row, its announced retirement date, and the voice
@@ -30,24 +25,18 @@ import {
   type VoiceGender,
 } from "../../catalog/catalogue-format.js";
 import {
-  curatedCanonicalModelId,
-  curatedDispatchModelId,
-  curatedImageGenerationChain,
   curatedKindModel,
   curatedModelGrades,
   curatedRowsForProvider,
   type ProjectedGrades,
 } from "../../catalog/curated-models.js";
-import { loadConfig } from "../../config/config.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import type {
   ModelPurposesPayload,
   PurposeAnswer,
-  PurposeProvider,
   PurposeRow,
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
-import { accountKindServed } from "../model-billing.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import {
   compactGradeTokens,
@@ -56,7 +45,6 @@ import {
   hasGradeBounds,
   matchesGradeBounds,
 } from "./model-grades-view.js";
-import type { ImageGenerationAccessOf } from "./models-kinds.runtime.js";
 
 /**
  * The purposes `models.purposes` answers, as it names them
@@ -64,7 +52,9 @@ import type { ImageGenerationAccessOf } from "./models-kinds.runtime.js";
  * the tool does not load that module's graph; a test pins the two together.
  */
 export const PURPOSE_KINDS = [
+  "image-generation",
   "image-description",
+  "video-description",
   "web-search",
   "audio-description",
   "transcription",
@@ -76,8 +66,8 @@ export const PURPOSE_KINDS = [
   "judgement",
 ] as const;
 
-/** What `models list` can list: chat models (the default), image generation, and every purpose above. */
-export const MODEL_LIST_KINDS = ["chat", "image-generation", ...PURPOSE_KINDS] as const;
+/** What `models list` can list: chat models (the default), and every purpose above, image generation included. */
+export const MODEL_LIST_KINDS = ["chat", ...PURPOSE_KINDS] as const;
 export type ModelListKind = (typeof MODEL_LIST_KINDS)[number];
 type OtherKind = Exclude<ModelListKind, "chat">;
 
@@ -89,6 +79,7 @@ export function isModelListKind(value: unknown): value is ModelListKind {
 const CHAT_ROW_KINDS: ReadonlySet<OtherKind> = new Set([
   "image-generation",
   "image-description",
+  "video-description",
   "web-search",
   "audio-description",
   "judgement",
@@ -99,11 +90,12 @@ const VOICE_KINDS: ReadonlySet<OtherKind> = new Set(["speech", "narration", "rea
 
 /** Where the instance's choice for each kind lives in the config, as the admin pages write it. */
 export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
-  "image-generation": "agents.defaults.imageGenerationModel",
-  "image-description": "agents.defaults.imageModel",
+  "image-generation": "the Image Models, Generation lists (routing store)",
+  "image-description": "the Image Models, Vision, Images lists (routing store)",
+  "video-description": "the Image Models, Vision, Video lists (routing store)",
   "web-search": "the Web Search lists (routing store)",
-  "audio-description": "tools.media.audio.models",
-  transcription: "tools.media.audio.models",
+  "audio-description": "the Voice Models, Transcription lists (routing store)",
+  transcription: "the Voice Models, Transcription lists (routing store)",
   "realtime-transcription": "agents.defaults.voiceModels.realtimeTranscription.<provider>",
   speech: "agents.defaults.voiceModels.speech.<provider>",
   narration: "agents.defaults.voiceModels.narration.<provider>",
@@ -311,92 +303,6 @@ function fullRow(row: PurposeRow, facts: RowFacts, flags: { isDefault: boolean; 
   };
 }
 
-// ── Image generation ────────────────────────────────────────────────────────
-
-function savedRef(value: unknown): string | undefined {
-  const raw = typeof value === "string" ? value : (value as { primary?: unknown } | undefined)?.primary;
-  return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
-}
-
-/** The image-generation list, built as the Image Models page builds it. */
-export function imageGenerationAnswer(
-  catalog: readonly ListedModel[],
-  accessOf: ImageGenerationAccessOf = () => undefined,
-): PurposeAnswer {
-  const defaults = new Map(
-    curatedImageGenerationChain().map((ref) => [ref.slice(0, ref.indexOf("/")), ref.slice(ref.indexOf("/") + 1)]),
-  );
-  const saved = savedRef(loadConfig().agents?.defaults?.imageGenerationModel);
-  const savedSlash = saved?.indexOf("/") ?? -1;
-  const savedProvider = saved && savedSlash > 0 ? saved.slice(0, savedSlash) : undefined;
-  const savedId = saved && savedSlash > 0 ? saved.slice(savedSlash + 1) : undefined;
-  const groups = new Map<string, PurposeProvider>();
-  for (const model of catalog) {
-    if (model.capabilities?.image !== "native") {
-      continue;
-    }
-    let group = groups.get(model.provider);
-    if (!group) {
-      const fallback = defaults.get(model.provider);
-      const accountKind = accountKindServed(model.provider);
-      // A provider with no image adapter keeps the row's flag: image_generate cannot call it either way.
-      const access = accessOf(model.provider) ?? (model.connected === true ? { ok: true as const } : undefined);
-      group = {
-        provider: model.provider,
-        rows: [],
-        ...(fallback ? { default: fallback } : {}),
-        usable: access?.ok === true,
-        ...(access?.ok === true ? {} : { reason: access?.reason ?? ("not-connected" as const) }),
-        ...(accountKind ? { accountKind } : {}),
-      };
-      groups.set(model.provider, group);
-    }
-    group.rows.push({
-      id: model.id,
-      name: model.name ?? model.id,
-      ...(model.tagline ? { tagline: model.tagline } : {}),
-    });
-  }
-  const providers = [...groups.values()].map((group) => {
-    if (group.provider !== savedProvider || !savedId) {
-      return group;
-    }
-    // As models.purposes reads a saved id: its row when it names one, its successor's when the catalogue moved it.
-    const ids = new Set(group.rows.map((row) => row.id));
-    const canonical = curatedCanonicalModelId(group.provider, savedId);
-    const sent = curatedDispatchModelId(group.provider, savedId);
-    const current = ids.has(canonical)
-      ? { saved: savedId, row: canonical, status: "current" as const }
-      : ids.has(sent)
-        ? { saved: savedId, row: sent, status: "replaced" as const }
-        : { saved: savedId, status: "not-offered" as const };
-    return { ...group, current };
-  });
-  return { providers };
-}
-
-let modelsKindsRuntime: Promise<typeof import("./models-kinds.runtime.js")> | undefined;
-
-/** The image-generation check, or none (each row's flag then stands) when the image adapters cannot be read. */
-async function loadImageGenerationAccess(): Promise<ImageGenerationAccessOf> {
-  try {
-    modelsKindsRuntime ??= import("./models-kinds.runtime.js").catch((err: unknown) => {
-      modelsKindsRuntime = undefined;
-      throw err;
-    });
-    const access = (await modelsKindsRuntime).imageGenerationAccessFor(loadConfig());
-    return (provider) => {
-      try {
-        return access(provider);
-      } catch {
-        return undefined;
-      }
-    };
-  } catch {
-    return () => undefined;
-  }
-}
-
 // ── The list ────────────────────────────────────────────────────────────────
 
 function matchesSearch(row: PurposeRow, needle: string): boolean {
@@ -411,7 +317,7 @@ const KIND_LEGEND =
   ACCOUNT_LEGEND;
 
 /** `models list` for any kind but chat. */
-export async function executeListKind(params: KindListParams, fetchCatalog: () => Promise<ListedModel[]>) {
+export async function executeListKind(params: KindListParams) {
   const { kind } = params;
   const gender = params.gender?.trim().toLowerCase();
   const accent = params.accent?.trim().toLowerCase();
@@ -436,11 +342,9 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
     return err("invalid_filter", "sortBy orders the chat list; a kind list is ordered by provider.");
   }
 
-  const answer: PurposeAnswer | undefined =
-    kind === "image-generation"
-      ? imageGenerationAnswer(await fetchCatalog(), await loadImageGenerationAccess())
-      : (await withLoopbackGateway((client) => client.request<ModelPurposesPayload>("models.purposes", {})))
-          ?.purposes?.[kind];
+  const answer: PurposeAnswer | undefined = (
+    await withLoopbackGateway((client) => client.request<ModelPurposesPayload>("models.purposes", {}))
+  )?.purposes?.[kind];
   if (!answer) {
     return err("kind_unavailable", `This runtime does not answer the ${kind} list.`);
   }
@@ -501,9 +405,7 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
 
   const notes: string[] = [];
   if (answer.custom) {
-    notes.push(
-      `The setting (${KIND_SETTING[kind]}) holds something this list cannot show as one pick (a hand-made list or a local model), and the runtime uses that.`,
-    );
+    notes.push(`The config holds command-line entries for this (tools.media), which run before the list.`);
   }
   if (kind === "web-search") {
     notes.push(
@@ -521,7 +423,7 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
     providers,
     ...(answer.configured ? { configured: answer.configured } : {}),
     ...(answer.active ? { active: answer.active } : {}),
-    // Decision models and web search choose by two lists: the order a call picks in, and what is kept out of it.
+    // A kind with two lists: the order a call picks in, and what is kept out of it.
     ...(answer.lists
       ? {
           routable: answer.lists.routable.map((row) => (row.usable ? row.key : `${row.key} (cannot serve now)`)),

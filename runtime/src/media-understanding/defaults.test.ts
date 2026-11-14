@@ -8,7 +8,6 @@ import {
   defaultVideoModelFor,
 } from "./defaults.js";
 import { buildMediaUnderstandingRegistry } from "./provider-registry.js";
-import { autoMediaProviders } from "./runner.js";
 
 describe("defaultAudioModelFor, on the real catalogue", () => {
   it("answers each audio provider's transcription default", () => {
@@ -63,16 +62,6 @@ describe("the catalogue's providers for each media job, held to the media adapte
       expect(defaultVideoModelFor(provider), provider).toBeDefined();
       expect(typeof adapters.get(provider)?.describeVideo, provider).toBe("function");
     }
-  });
-
-  it("auto walks them in catalogue order, keeping those an adapter serves", () => {
-    for (const capability of ["image", "audio", "video"] as const) {
-      const auto = autoMediaProviders(capability, adapters);
-      const order = catalogueMediaProviders(capability);
-      expect(auto, capability).toEqual(order.filter((provider) => auto.includes(provider)));
-      expect(auto.length, capability).toBeGreaterThan(0);
-    }
-    expect(autoMediaProviders("audio", adapters)).toEqual(catalogueMediaProviders("audio"));
   });
 });
 

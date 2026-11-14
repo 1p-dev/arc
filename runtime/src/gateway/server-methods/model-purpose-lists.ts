@@ -1,4 +1,4 @@
-import type { KindOrder, KindRowState } from "../../agents/routing/kind-resolver.js";
+import type { KindOrder, KindRowState, ListedKind } from "../../agents/routing/kind-resolver.js";
 import type { AccountKind } from "../../canon/account-kind.js";
 import type { PurposeProvider, PurposeUnusableReason } from "./model-purposes.js";
 
@@ -42,7 +42,7 @@ export type PurposeLists = {
 };
 
 function rowOf(
-  kind: "judgement" | "web-search",
+  kind: ListedKind,
   state: KindRowState,
   providers: readonly PurposeProvider[],
 ): PurposeListRow | undefined {
@@ -54,7 +54,8 @@ function rowOf(
   if (!entry) {
     return undefined;
   }
-  const id = kind === "judgement" ? row.key.slice(row.key.indexOf("/") + 1) : undefined;
+  // Every kind but web search lists models: `provider/model`.
+  const id = kind === "web-search" ? undefined : row.key.slice(row.key.indexOf("/") + 1);
   const modelName = id !== undefined ? entry.rows.find((candidate) => candidate.id === id)?.name : entry.rows[0]?.name;
   const blocked = state.kept?.drop === "provider_unavailable";
   return {
@@ -72,11 +73,7 @@ function rowOf(
   };
 }
 
-export function purposeLists(
-  kind: "judgement" | "web-search",
-  order: KindOrder,
-  providers: readonly PurposeProvider[],
-): PurposeLists {
+export function purposeLists(kind: ListedKind, order: KindOrder, providers: readonly PurposeProvider[]): PurposeLists {
   const rows = (states: KindRowState[]) =>
     states.flatMap((state) => {
       const row = rowOf(kind, state, providers);

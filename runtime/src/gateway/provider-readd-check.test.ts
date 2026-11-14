@@ -134,6 +134,26 @@ describe("the re-add decision", () => {
   });
 });
 
+describe("image generation and video description, purposes since phase 5", () => {
+  it("name a saved choice, the first row of the list, whose provider cannot serve until it is connected", () => {
+    const lost = { saved: "gpt-image-1", status: "current" as const };
+    const findings = savedChoiceFindings(
+      payload({
+        "image-generation": {
+          providers: [provider({ provider: "xai", usable: false, reason: "needs-api-key", current: lost })],
+        },
+        "video-description": {
+          providers: [provider({ provider: "google", usable: false, reason: "not-connected", current: lost })],
+        },
+      }),
+    );
+    expect(findings.map(findingKey)).toEqual([
+      "choice:image-generation:xai:needs-api-key",
+      "choice:video-description:google:not-connected",
+    ]);
+  });
+});
+
 describe("the saved defaults models.purposes does not list", () => {
   // mai after phase 5 (roll 32, 2026-11-13): the default image model was
   // xai/grok-imagine-image-2.0 and xAI connected only by a SuperGrok sign-in,
@@ -179,7 +199,9 @@ function payload(purposes: Partial<Record<string, PurposeAnswer>>): ModelPurpose
   return {
     revision: 1,
     purposes: {
+      "image-generation": empty,
       "image-description": empty,
+      "video-description": empty,
       "web-search": empty,
       "audio-description": empty,
       transcription: empty,

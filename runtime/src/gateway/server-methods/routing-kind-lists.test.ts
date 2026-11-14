@@ -51,6 +51,17 @@ describe("a kind's two lists over the routing RPCs", () => {
     expect(readKindLists("judgement")).toEqual({ routable: [], notRoutable: [] });
   });
 
+  it("takes the media kinds' lists, keeping each apart", async () => {
+    for (const kind of ["image-generation", "image-description", "video-description", "transcription"]) {
+      const set = await call("routing.kind.set", { kind, routable: [`${kind}/row`], notRoutable: [] });
+      expect(set[0], kind).toBe(true);
+      expect(readKindLists(kind).routable).toEqual([`${kind}/row`]);
+    }
+    expect((await call("routing.kind.reset", { kind: "transcription" }))[0]).toBe(true);
+    expect(readKindLists("transcription")).toEqual({ routable: [], notRoutable: [] });
+    expect(readKindLists("image-generation").routable).toEqual(["image-generation/row"]);
+  });
+
   it("keeps each kind's lists apart", async () => {
     await call("routing.kind.set", { kind: "web-search", routable: ["brave"], notRoutable: [] });
     expect(readKindLists("judgement")).toEqual({ routable: [], notRoutable: [] });

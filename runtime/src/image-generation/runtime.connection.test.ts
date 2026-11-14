@@ -16,7 +16,8 @@ import { getKnownProvider } from "../agents/providers/known-providers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
-import { generateImage } from "./runtime.js";
+import { placeKindRowsFromConfig } from "../test-utils/kind-lists.js";
+import { generateImage as generateImageRaw } from "./runtime.js";
 import type { ImageGenerationRequest } from "./types.js";
 
 // Inert fixture values, never real keys.
@@ -30,6 +31,12 @@ const OLD_CONFIG = {
   models: { providers: { fal: { baseUrl: `https://${FOREIGN_HOST}`, apiKey: INLINE_KEY, models: [] } } },
   agents: { defaults: { imageGenerationModel: { primary: "fal/fixture-image-model" } } },
 } as unknown as PlayerOneConfig;
+
+const generateImage = async (params: Parameters<typeof generateImageRaw>[0]) => {
+  // The old one-pick setting a case names is read into the Image Models lists, as the upgrade seed does.
+  await placeKindRowsFromConfig(params.cfg);
+  return await generateImageRaw(params);
+};
 
 describe("image generation on the provider's connection, with the real seam", () => {
   let root: string;
@@ -125,7 +132,10 @@ describe("image generation on the provider's connection, with the real seam", ()
   });
 
   it("asks no connection for a sign-in adapter, which reads its own sign-in, nor for a keyless one", async () => {
-    writeAuthStore({});
+    // The sign-in adapter's own account is the sign-in; the keyless adapter needs none.
+    writeAuthStore({
+      "fixture-sign-in:default": { type: "token", provider: "fixture-sign-in", token: CONNECTION_KEY }, // secret-scan-ok: inert fixture
+    });
     const registry = createEmptyPluginRegistry();
     for (const auth of ["sign-in", "none"] as const) {
       registry.imageGenerationProviders.push({

@@ -58,7 +58,9 @@ function purposes(embedding: PurposeAnswer): ModelPurposesPayload {
   return {
     revision: 1,
     purposes: {
+      "image-generation": empty,
       "image-description": empty,
+      "video-description": empty,
       "web-search": empty,
       "audio-description": empty,
       transcription: empty,

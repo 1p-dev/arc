@@ -1412,19 +1412,16 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
     return err("invalid_kind", `Unknown kind '${named}'. Valid kinds: ${MODEL_LIST_KINDS.join(", ")}.`);
   }
   if (kind !== "chat") {
-    return await executeListKind(
-      {
-        kind,
-        ...(typeof params.provider === "string" ? { provider: params.provider } : {}),
-        ...(typeof params.search === "string" ? { search: params.search } : {}),
-        ...(typeof params.gender === "string" ? { gender: params.gender } : {}),
-        ...(typeof params.accent === "string" ? { accent: params.accent } : {}),
-        format: params.format === "full" ? "full" : "compact",
-        gradeBounds: readGradeBounds(params),
-        ...(params.sortBy !== undefined ? { sortBy: params.sortBy } : {}),
-      },
-      fetchCatalog,
-    );
+    return await executeListKind({
+      kind,
+      ...(typeof params.provider === "string" ? { provider: params.provider } : {}),
+      ...(typeof params.search === "string" ? { search: params.search } : {}),
+      ...(typeof params.gender === "string" ? { gender: params.gender } : {}),
+      ...(typeof params.accent === "string" ? { accent: params.accent } : {}),
+      format: params.format === "full" ? "full" : "compact",
+      gradeBounds: readGradeBounds(params),
+      ...(params.sortBy !== undefined ? { sortBy: params.sortBy } : {}),
+    });
   }
   if (params.gender !== undefined || params.accent !== undefined) {
     return err("invalid_filter", "gender and accent filter voices: pass kind=speech, narration or realtime-voice.");
