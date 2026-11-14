@@ -302,13 +302,18 @@ describe("providers: the provider-level switch", () => {
     // The state is reachable without this UI (RPC or CLI), and a provider can
     // drop to one account while off. Without this branch that state would be
     // unrecoverable from the interface that created it.
+    // An account alone in its type has no group header to carry the switch, so the way back is a button on the row.
     state.accountLabels = [PROFILE_ID];
     state.providerOff = true;
 
     render(<ProvidersSection />);
 
-    expect(await screen.findByRole("switch")).toBeInTheDocument();
-    expect(screen.getByRole("switch")).not.toBeDisabled();
+    const switchOn = await screen.findByRole("button", { name: /^Switch ChatGPT on$/ });
+    expect(switchOn).not.toBeDisabled();
+    fireEvent.click(switchOn);
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("providers.setEnabled", { id: "openai-codex", enabled: true });
+    });
   });
 
   it("appears once for a multi-account provider, above its cards", async () => {
