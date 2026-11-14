@@ -135,10 +135,12 @@ describe("an agent routing a chat, an agent or a rule at a model outside routing
     });
   });
 
-  it("is written with a pin's waiting yes, which is spent", async () => {
+  it("is written as the operator's confirmed choice with a pin's waiting yes, which is spent", async () => {
     grantModelPin(KEPT, Date.now() + 60_000);
-    expect(await run({ action: "set_chat", models: [KEPT] })).toMatchObject({ status: "ok" });
-    expect(writes).toHaveLength(1);
+    const result = await run({ action: "set_chat", models: [KEPT] });
+    expect(result).toMatchObject({ status: "ok" });
+    expect(String(result.warning)).toContain(`${KEPT} is outside the routing list`);
+    expect(getSessionRouteEntry(CHAT)).toEqual({ use: { models: [KEPT] }, setBy: "confirmed" });
     expect(await run({ action: "set_chat", models: [KEPT], reason: "x" })).toMatchObject({ pending: true });
   });
 
