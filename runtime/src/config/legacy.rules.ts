@@ -91,9 +91,10 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     message: `agents.defaults.memorySearch.fallback was retired (${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}) and is removed automatically on load.`,
     match: hasRetiredMemorySearchFallback,
     // Retired in 4.0.29: accepted on load, so an upgraded config loads before the boot rewrites it.
-    acceptOnLoad: (root) => {
-      stripRetiredMemorySearchFallback(getRecord(getRecord(root.agents)?.defaults)?.memorySearch);
-    },
+    acceptOnLoad: (root) =>
+      stripRetiredMemorySearchFallback(getRecord(getRecord(root.agents)?.defaults)?.memorySearch)
+        ? [["agents", "defaults", "memorySearch", "fallback"]]
+        : [],
   },
   // The one-pick model settings (routable model lists, phase 8): one rule per key, so the boot sanitizer, should the
   // migration not reach it, drops only that key. Retired in 4.0.29 and accepted on load: the boot seed carries each
@@ -103,9 +104,11 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     message: `agents.defaults.${key} was retired (${RETIRED_ONE_PICK_KEYS_NOTE}) and is removed automatically on load.`,
     acceptOnLoad: (root: Record<string, unknown>) => {
       const defaults = getRecord(getRecord(root.agents)?.defaults);
-      if (defaults) {
-        delete defaults[key];
+      if (!defaults || !(key in defaults)) {
+        return [];
       }
+      delete defaults[key];
+      return [["agents", "defaults", key]];
     },
   })),
   {
@@ -121,9 +124,11 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
       ),
     acceptOnLoad: (root) => {
       const list = getRecord(root.agents)?.list;
-      for (const entry of Array.isArray(list) ? list : []) {
-        stripRetiredMemorySearchFallback(getRecord(entry)?.memorySearch);
-      }
+      return (Array.isArray(list) ? list : []).flatMap((entry, index) =>
+        stripRetiredMemorySearchFallback(getRecord(entry)?.memorySearch)
+          ? [["agents", "list", String(index), "memorySearch", "fallback"]]
+          : [],
+      );
     },
   },
   {

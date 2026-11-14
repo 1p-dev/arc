@@ -687,7 +687,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         "Legacy config entries detected while running in Nix mode. Update your Nix config to the latest schema and restart.",
       );
     }
-    const { config: migrated, changes } = migrateLegacyConfig(configSnapshot.parsed);
+    const { config: migrated, changes, unsetPaths } = migrateLegacyConfig(configSnapshot.parsed);
     if (!migrated) {
       log.warn(
         "gateway: legacy config entries detected but no auto-migration changes were produced; continuing with validation.",
@@ -695,7 +695,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     } else if (holdLegacyWrite) {
       log.warn("evt=legacy_config_write_held reason=retired_pick_not_carried");
     } else {
-      await writeConfigFile(migrated, initialConfigRead.writeOptions);
+      // The keys this build retired and accepts on load are unset by name: the write merges onto the file as stored.
+      await writeConfigFile(migrated, {
+        ...initialConfigRead.writeOptions,
+        unsetPaths: [...(initialConfigRead.writeOptions.unsetPaths ?? []), ...unsetPaths],
+      });
       if (changes.length > 0) {
         log.info(`gateway: migrated legacy config entries:\n${changes.map((entry) => `- ${entry}`).join("\n")}`);
       }

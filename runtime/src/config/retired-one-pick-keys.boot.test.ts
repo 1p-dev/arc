@@ -99,10 +99,15 @@ describe("booting on a config that still holds the retired one-pick model settin
 
       // The legacy migration, on the boot's own path.
       const initial = await readConfigFileSnapshotForWrite();
-      const { config: migrated, changes } = migrateLegacyConfig(initial.snapshot.parsed);
+      const { config: migrated, changes, unsetPaths } = migrateLegacyConfig(initial.snapshot.parsed);
       expect(migrated).not.toBeNull();
       expect(changes.join("\n")).not.toContain("gpt-6-luna");
-      await writeConfigFile(migrated!, initial.writeOptions);
+      // The write merges onto the file as stored, so the keys the loaded config never held are unset by name.
+      expect(unsetPaths).toEqual([
+        ["agents", "defaults", "judgementModel"],
+        ["agents", "defaults", "pdfModel"],
+      ]);
+      await writeConfigFile(migrated!, { ...initial.writeOptions, unsetPaths });
 
       const after = await readConfigFileSnapshot();
       expect(after.valid).toBe(true);

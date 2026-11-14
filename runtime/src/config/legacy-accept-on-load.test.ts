@@ -8,7 +8,7 @@
  * what it held. Any other legacy entry still refuses, as before.
  */
 import { describe, expect, it } from "vitest";
-import { findLegacyConfigIssues } from "./legacy.js";
+import { acceptedRetiredKeyPaths, findLegacyConfigIssues } from "./legacy.js";
 import { validateConfigObjectRaw } from "./validation.js";
 
 const STORED = {
@@ -45,6 +45,16 @@ describe("a key this build retired, in a stored config", () => {
         "agents.list",
       ]),
     );
+  });
+
+  it("names each path the boot's migration write must unset, since the write merges onto the file as stored", () => {
+    expect(acceptedRetiredKeyPaths(STORED)).toEqual([
+      ["agents", "defaults", "memorySearch", "fallback"],
+      ["agents", "defaults", "judgementModel"],
+      ["agents", "defaults", "pdfModel"],
+      ["agents", "list", "0", "memorySearch", "fallback"],
+    ]);
+    expect(acceptedRetiredKeyPaths({ agents: { defaults: { pdfMaxPages: 3 } } })).toEqual([]);
   });
 
   it("leaves every other legacy entry refusing the config, as before", () => {

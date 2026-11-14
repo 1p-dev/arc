@@ -66,6 +66,20 @@ export function legacyIssuesForValidation(raw: unknown): { refused: LegacyConfig
   return { refused, checked };
 }
 
+/**
+ * The paths of the keys this build retired and accepts on load that a config
+ * holds: what the boot's legacy migration write must unset, since a write
+ * merges onto the file as stored. The config given is not changed.
+ */
+export function acceptedRetiredKeyPaths(raw: unknown): string[][] {
+  const accepted = matchedLegacyConfigRules(raw).filter((rule) => rule.acceptOnLoad);
+  if (accepted.length === 0 || !raw || typeof raw !== "object") {
+    return [];
+  }
+  const copy = structuredClone(raw) as Record<string, unknown>;
+  return accepted.flatMap((rule) => rule.acceptOnLoad?.(copy) ?? []);
+}
+
 export function applyLegacyMigrations(raw: unknown): {
   next: Record<string, unknown> | null;
   changes: string[];

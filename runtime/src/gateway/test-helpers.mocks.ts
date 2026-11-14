@@ -574,6 +574,7 @@ vi.mock("../config/config.js", async () => {
     migrateLegacyConfig: (raw: unknown) => ({
       config: testState.migrationConfig ?? (raw as Record<string, unknown>),
       changes: testState.migrationChanges,
+      unsetPaths: [],
     }),
     applyConfigOverrides: (cfg: PlayerOneConfig) => composeTestConfig(cfg as Record<string, unknown>),
     loadConfig: () => {
