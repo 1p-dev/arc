@@ -128,7 +128,11 @@ describe("the chain editor's refusal of a not-routable model", () => {
     const { onChange, onSetNotRoutable } = renderDefault({ list: [] });
     add(KEPT.name);
     expect(onChange).not.toHaveBeenCalled();
-    const notice = await screen.findByRole("alert");
+    const notice = (await waitFor(() => {
+      const found = document.querySelector("[data-chain-refusal]");
+      expect(found).toBeTruthy();
+      return found;
+    })) as HTMLElement;
     expect(notice.textContent).toContain(`${KEPT.name} can't go here.`);
     fireEvent.click(within(notice).getByRole("button", { name: "Make it routable" }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith([keyOf(KEPT)]));
@@ -162,7 +166,10 @@ describe("the chain editor's refusal of a not-routable model", () => {
     );
     add(KEPT.name);
     expect(onChange).not.toHaveBeenCalled();
-    expect((await screen.findByRole("alert")).textContent).toContain("lead a rule but not follow it");
+    // One alert is the refusal; with a single model the route also warns it has no failover.
+    await waitFor(() =>
+      expect(document.querySelector("[data-chain-refusal]")?.textContent).toContain("lead a rule but not follow it"),
+    );
   });
 
   it("a rule's chain refuses a reorder that would make a not-routable lead a fallback, from the models.list mark alone", async () => {
@@ -178,7 +185,7 @@ describe("the chain editor's refusal of a not-routable model", () => {
     );
     fireEvent.click(screen.getAllByTitle("Move down (lower priority)")[0]);
     expect(onChange).not.toHaveBeenCalled();
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    await waitFor(() => expect(document.querySelector("[data-chain-refusal]")).toBeTruthy());
   });
 });
 

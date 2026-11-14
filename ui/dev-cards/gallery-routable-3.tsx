@@ -5,6 +5,7 @@
  * models and a gateway that answers everything. `?theme=dark`, `?only=<section>,<section>`. Served by `vite` from
  * `ui/` at `/dev-cards/gallery-routable-3.html`; `gallery-routable-3.shoot.mjs` shoots it. Nothing here ships.
  */
+/* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
