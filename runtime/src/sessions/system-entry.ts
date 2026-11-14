@@ -80,6 +80,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "run-incomplete", // run ended failed but no detailed error was captured (UI offers "continue")
   "model-fallback", // switched to a fallback model
   "model-refused", // requested model switch was rejected by the context-fit guard
+  // The one line a coding harness's `/model` message gets in its chat: the pin
+  // it set, the pin it read, or why not (`gateway/server-methods/chat-send-harness-model.ts`).
+  // Passive: it never starts a turn.
+  "harness-model",
   "compaction", // history compacted
   "compaction-warning", // context is approaching the platform-managed compaction trigger
   // The context first passed 60%, 80% or 90% of where compaction starts in this
@@ -582,6 +586,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "run-incomplete": "omit",
   "model-fallback": "omit",
   "model-refused": "omit",
+  "harness-model": "omit",
   abort: "omit",
   "gateway-restart": "omit",
   compaction: "omit",

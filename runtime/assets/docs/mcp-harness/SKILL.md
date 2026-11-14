@@ -2,7 +2,7 @@
 name: player-one
 description: "Work with the operator's Player One instance through its MCP server: talk to Player One's agents, read their chats, answer the decisions waiting for the operator, search what Player One knows, and take on work Player One leaves for you. Use when the user mentions Player One, its agents or its projects, or asks you to connect to Player One and watch."
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # Player One
@@ -27,6 +27,10 @@ You see only the tools your key allows, and `setup` says which.
 | `memory_search` | Search what Player One knows, across its memory spaces. |
 | `memory_read` | Read what a search found, by its `ref` (`<space>:<path>#L<start>-<end>`). |
 | `inbox` | Messages Player One's agents have left for you, after a cursor. |
+
+## Changing a chat's model
+
+If your key allows it (`setup` says so), send a message that is only `/model provider/model` with `chat_send` to pin that chat's model, or only `/model` to read the current one. It works for a chat you started or were given, and for nothing else. Player One answers with one line in the chat, "Model set to ..." or the reason it did not, and sends the agent nothing. Name the model the way a model list spells it. Every other slash command in a message is plain text.
 
 ## Work from Player One
 

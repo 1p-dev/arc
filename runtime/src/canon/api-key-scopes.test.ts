@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { API_KEY_SCOPES, isApiKeyScope, isMcpScope, MCP_SCOPES } from "./api-key-scopes.js";
 
 describe("the API-key scope vocabulary", () => {
-  it("holds the three service scopes and the six MCP scopes, nothing else", () => {
+  it("holds the three service scopes and the seven MCP scopes, nothing else", () => {
     expect([...API_KEY_SCOPES]).toEqual([
       "completions",
       "history.read",
@@ -12,6 +12,7 @@ describe("the API-key scope vocabulary", () => {
       "mcp.decide",
       "mcp.notify",
       "mcp.memory",
+      "mcp.model",
       "mcp.owner",
     ]);
   });

@@ -122,6 +122,11 @@ describe("what setup tells a harness", () => {
         cannotMention: [/^Answer the decisions/],
       },
       { scopes: ["mcp.decide", "mcp.notify"], can: [/^Answer the decisions/, /^Send the operator/], cannotMention: [] },
+      {
+        scopes: ["mcp.chat", "mcp.model"],
+        can: [/^Start chats/, /^Set the model of a chat you started/],
+        cannotMention: [/^Answer the decisions/],
+      },
     ];
     for (const { scopes, can, cannotMention } of cases) {
       const { answer, result } = await runSetup(callerWith(scopes));

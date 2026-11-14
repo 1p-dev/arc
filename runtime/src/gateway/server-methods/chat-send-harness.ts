@@ -28,6 +28,13 @@ import { ErrorCodes, type ErrorShape, errorShape } from "../protocol/index.js";
 import { deliverAttributedPeerSessionInput } from "../session-input-runtime.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { readChatHistoryPage } from "./chat-history-page.js";
+import {
+  createHarnessModelDeps,
+  drawHarnessModelNotice,
+  parseHarnessModelCommand,
+  readHarnessModelChat,
+  runHarnessModelCommand,
+} from "./chat-send-harness-model.js";
 import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
 
 /**
@@ -58,11 +65,15 @@ import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
  * an owner turn would put them in front of a model holding the owner's tools,
  * and a harness reads untrusted repo and web content.
  *
- * NO REDIRECTS AND NO COMMANDS. The chat must exist under the key given: an
+ * NO REDIRECTS AND ONE COMMAND. The chat must exist under the key given: an
  * alias never resolves, and a missing chat is refused rather than falling
  * back to main. A message that looks like a command is delivered as text,
  * because nothing on this path parses one (`agent.ts` skips its directive and
- * reset parsing for a harness turn).
+ * reset parsing for a harness turn). The one exception is a message that is
+ * only `/model` or `/model <provider/model>` from a key the operator gave
+ * `mcp.model`, about a chat it started or was given: it is answered here with
+ * one line in the chat and never queued (`chat-send-harness-model.ts`, which
+ * holds every condition).
  *
  * A HARNESS SESSION PLAYER ONE STARTED goes through the same door to the one
  * chat it may reach, the session that started it (`sendHarnessSessionReport`,
@@ -73,13 +84,16 @@ import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
  * it returns the harness's message and the reply that follows.
  */
 
-export type HarnessChatSendStatus = "started" | "queued" | "duplicate";
+/** `handled`: the message was a command the door answered itself, so nothing was queued. */
+export type HarnessChatSendStatus = "started" | "queued" | "duplicate" | "handled";
 
 export type HarnessChatSendPayload = {
   status: HarnessChatSendStatus;
   sessionKey: string;
   /** `latestSeq` at acceptance: pass it as `chat.history.page`'s `after`. */
   cursor: number;
+  /** For a `handled` message: the sentence the chat shows for it. */
+  notice?: string;
 };
 
 export type HarnessChatSendOutcome = { ok: true; payload: HarnessChatSendPayload } | { ok: false; error: ErrorShape };
@@ -97,6 +111,8 @@ export type HarnessChatSendDeps = {
   sanitize: (message: string) => { ok: true; message: string } | { ok: false; error: string };
   /** A run is active or queued for the chat: the message waits (or joins) rather than starts. */
   isChatBusy: (sessionKey: string) => boolean;
+  /** The gateway's model catalogue, for a `/model` command. */
+  loadModelCatalog?: () => Promise<ReadonlyArray<{ provider: string; id: string }>>;
   log?: { warn: (message: string) => void };
 };
 
@@ -168,6 +184,11 @@ type HarnessSpeaker = {
   steerMode: "interrupt" | "defer";
   /** The chat participant to keep before delivering, for a speaker with a contact. */
   participant?: () => SessionParticipant;
+  /**
+   * Set only for a harness's own key: its id, and whether the operator gave it
+   * `mcp.model`. A speaker without it never has a `/model` read as a command.
+   */
+  modelCommand?: { keyId: string; hasScope: boolean };
 };
 
 export async function sendHarnessChatMessage(
@@ -182,6 +203,7 @@ export async function sendHarnessChatMessage(
         idempotencyScope: caller.keyId,
         steerMode: callerHasScope(caller, "mcp.owner") ? "interrupt" : "defer",
         participant: () => harnessParticipant(caller),
+        modelCommand: { keyId: caller.keyId, hasScope: callerHasScope(caller, "mcp.model") },
       },
       sessionKey: params.sessionKey,
       message: params.message,
@@ -294,6 +316,27 @@ async function deliverHarnessMessage(
   const text = sanitized.message.trim();
   if (!text) {
     return refuse("message is empty", "invalid_argument");
+  }
+
+  // The one command a harness's message may be. It is answered here and never
+  // queued, so no agent turn reads it.
+  const command = speaker.modelCommand ? parseHarnessModelCommand(text) : undefined;
+  if (command && speaker.modelCommand) {
+    const cursorBefore = readCursor(sessionKey);
+    const outcome = await runHarnessModelCommand({
+      command,
+      hasScope: speaker.modelCommand.hasScope,
+      chat: readHarnessModelChat(speaker.modelCommand.keyId, sessionKey),
+      deps: createHarnessModelDeps(deps.loadModelCatalog ?? (async () => [])),
+    });
+    await drawHarnessModelNotice({
+      sessionKey,
+      outcome,
+      idempotencyKey: `harness-model:${harnessIdempotencyKey(speaker.idempotencyScope, params.idempotencyKey)}`,
+      chatBusy: deps.isChatBusy(sessionKey),
+      ...(deps.log ? { log: deps.log } : {}),
+    });
+    return { ok: true, payload: { status: "handled", sessionKey, cursor: cursorBefore, notice: outcome.notice } };
   }
 
   // Who spoke, kept on the chat before the delivery, so the turn this wakes

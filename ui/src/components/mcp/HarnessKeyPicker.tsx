@@ -26,7 +26,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useGateway } from "@/gateway/hooks";
-import { MCP_OWNER_LABEL, MCP_SCOPE_CHOICES, mcpScopeLabel, type McpScope } from "@/lib/apiKeyScopes";
+import {
+  MCP_DEFAULT_SCOPES,
+  MCP_OWNER_LABEL,
+  MCP_SCOPE_CHOICES,
+  mcpScopeLabel,
+  type McpScope,
+} from "@/lib/apiKeyScopes";
 import { copyText } from "@/lib/copy-text";
 import {
   maskHarnessKey,
@@ -82,7 +88,8 @@ const REISSUE_ASSIST_DEF = defineAssist({
 });
 
 /** Every scope but the owner switch starts on: a harness that can do little is little use. */
-const DEFAULT_SCOPES: readonly McpScope[] = MCP_SCOPE_CHOICES.map((choice) => choice.scope);
+/** Every choice in the order the form offers them, for sending in that order. */
+const ALL_SCOPES: readonly McpScope[] = MCP_SCOPE_CHOICES.map((choice) => choice.scope);
 
 type ExpiryPreset = "never" | "7" | "30" | "90";
 
@@ -196,7 +203,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
   const gw = useGateway();
   const ids = useId();
   const [name, setName] = useState("");
-  const [scopes, setScopes] = useState<string[]>([...DEFAULT_SCOPES]);
+  const [scopes, setScopes] = useState<string[]>([...MCP_DEFAULT_SCOPES]);
   const [owner, setOwner] = useState(false);
   const [expiry, setExpiry] = useState<ExpiryPreset>("never");
   const [creating, setCreating] = useState(false);
@@ -209,7 +216,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
     const trimmed = name.trim();
     if (!trimmed || scopes.length === 0) return;
     const chosen: McpScope[] = [
-      ...DEFAULT_SCOPES.filter((scope) => scopes.includes(scope)),
+      ...ALL_SCOPES.filter((scope) => scopes.includes(scope)),
       ...(ownerOn ? (["mcp.owner"] as const) : []),
     ];
     setCreating(true);
@@ -256,8 +263,10 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
             type="multiple"
             value={scopes}
             onValueChange={(next) => {
-              setScopes(next);
-              if (!next.includes("mcp.chat")) setOwner(false);
+              // The owner switch and the model scope both act through chat messages.
+              const withChat = next.includes("mcp.chat");
+              setScopes(withChat ? next : next.filter((scope) => scope !== "mcp.model"));
+              if (!withChat) setOwner(false);
             }}
             aria-label="What the harness may do"
             className="flex-wrap justify-start gap-1.5"
@@ -269,6 +278,7 @@ function CreateKeyForm({ onCreated }: { onCreated: (issued: { record: HarnessKey
                   key={scope.scope}
                   value={scope.scope}
                   title={scope.hint}
+                  disabled={scope.scope === "mcp.model" && !scopes.includes("mcp.chat")}
                   variant="outline"
                   className="h-8 gap-1 rounded-full px-3 text-xs data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-foreground"
                 >

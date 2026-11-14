@@ -91,6 +91,14 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     expect(screen.queryByText(modelFacingText)).not.toBeInTheDocument();
   });
 
+  it("renders the one line a harness's /model message gets, as a status strip", () => {
+    const text = "Model set to anthropic/claude-sonnet-5-5 for this chat.";
+
+    render(<SystemNoticeCard system={{ type: "harness-model", severity: "info" }} text={text} />);
+
+    expect(screen.getByText(text).closest("[data-notice]")).not.toBeNull();
+  });
+
   it("renders the explicit resource-pressure notice widget", () => {
     const text = "Memory pressure is high; reduce concurrent work.";
 

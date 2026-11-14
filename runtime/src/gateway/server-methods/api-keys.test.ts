@@ -162,6 +162,8 @@ describe("apikeys.create", () => {
       ["mcp.read", "completions"],
       ["mcp.owner"],
       ["mcp.owner", "mcp.read"],
+      ["mcp.model"],
+      ["mcp.model", "mcp.read"],
       ["history.read"],
       ["phone-line"],
       ["mcp.read", "mcp.bogus"],
@@ -179,6 +181,11 @@ describe("apikeys.create", () => {
 
   it("accepts mcp.owner beside mcp.chat", async () => {
     const created = await createKey({ name: "owner", scopes: ["mcp.chat", "mcp.owner"] });
+    expect(ok(created.respond)?.[0]).toBe(true);
+  });
+
+  it("accepts mcp.model beside mcp.chat", async () => {
+    const created = await createKey({ name: "model", scopes: ["mcp.chat", "mcp.model"] });
     expect(ok(created.respond)?.[0]).toBe(true);
   });
 

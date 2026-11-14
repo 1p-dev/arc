@@ -13,12 +13,19 @@ import { defineMcpTool, type McpToolDefinition, type McpToolResult } from "../to
  * from it.
  */
 
-type ChatSendPayload = { status?: string; sessionKey?: string; cursor?: number };
+type ChatSendPayload = { status?: string; sessionKey?: string; cursor?: number; notice?: string };
 
 /** What a harness reads after sending: where the message went and where to read the reply from. */
 function sentResult(chat: string, payload: ChatSendPayload, lead: string): McpToolResult {
   const status = payload.status ?? "queued";
   const cursor = typeof payload.cursor === "number" ? payload.cursor : 0;
+  if (status === "handled") {
+    // A `/model` message: answered by Player One itself, so no agent is answering.
+    return {
+      text: `${payload.notice ?? "Handled by Player One."} It is shown in the chat; no agent was sent this message.`,
+      structured: { chat, status, cursor, ...(payload.notice ? { notice: payload.notice } : {}) },
+    };
+  }
   const how =
     status === "duplicate"
       ? "This id was already delivered, so nothing new was sent."
@@ -73,7 +80,9 @@ const chatSend = defineMcpTool({
   description:
     "Send a message into an existing Player One chat: one you started, one from chats_list, or one an agent opened " +
     "with you from your inbox. It is shown as from you, not the operator. Pass the same id to retry safely. " +
-    "Returns a cursor; read the reply with chat_read after it.",
+    "Returns a cursor; read the reply with chat_read after it. A message that is only `/model provider/model` (or " +
+    "`/model` to read the current one) sets the model of a chat you started or were given, when your key was given " +
+    "that; Player One answers it with one line in the chat and sends the agent nothing. Any other command is plain text.",
   scope: "mcp.chat",
   methods: ["chat.send"],
   inputSchema: {

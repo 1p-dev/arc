@@ -2208,6 +2208,11 @@ export function SystemNoticeCard(
   if (system.type === "model-fallback") {
     return <ModelFallbackNoticeCard system={system} text={text} />;
   }
+  // The one line a coding harness's `/model` message gets in the chat
+  // (runtime/src/gateway/server-methods/chat-send-harness-model.ts).
+  if (system.type === "harness-model") {
+    return <SystemNoticeStrip severity={system.severity} text={text} role="status" />;
+  }
   if (system.type === "model-refused") {
     // Carries `why` but never `trace`: nothing was tried, so there is no walk
     // to show. The explainer renders the sentence alone.

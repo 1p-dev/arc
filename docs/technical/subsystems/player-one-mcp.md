@@ -42,6 +42,7 @@ The scope vocabulary is owned by `runtime/src/canon/api-key-scopes.ts`. A key wi
 | `mcp.decide` | Decide | `decision_answer` | `operator.respondToRequest` |
 | `mcp.notify` | Notify | `notify_operator` | `operator.notify` |
 | `mcp.memory` | Memory | `memory_search`, `memory_read` | `memory_systems.context_search`, `memory_systems.read_file` |
+| `mcp.model` | Change a chat's model | none; needs `mcp.chat` | a message that is only `/model` is answered by the door (see below); off by default |
 | `mcp.owner` | Owner | none; needs `mcp.chat` | changes how the harness's messages are treated |
 | any key | | `setup` | none |
 
@@ -56,7 +57,11 @@ Every read takes a cursor and returns at once. There is no waiting read anywhere
 
 A harness message is never the operator's words. `chat.send` from a key caller does not start a direct run; it enters the durable session-input queue through the attributed peer door, `deliverAttributedPeerSessionInput(params, "mcp")` in `runtime/src/gateway/session-input-runtime.ts`, the same door A2A peers use. The turn is `remote_peer` from `sourceChannel: "mcp"` with peer id `mcp:<key id>`, and the idempotency key is `mcp:<key id>:<id>`, so `chat_send` with the same `id` is delivered once.
 
-The agent reads the message under a tag, `[agent "Claude Code (laptop)" via MCP ✓ c-xxxx, not the operator]` (`runtime/src/sessions/remote-author.ts`). A harness message never runs a slash command, and inline directives such as `/model` in its text are not parsed. The chat must already exist under its own key; a missing chat is refused, never redirected, and hosted and imported-agent chats are refused.
+The agent reads the message under a tag, `[agent "Claude Code (laptop)" via MCP ✓ c-xxxx, not the operator]` (`runtime/src/sessions/remote-author.ts`). A harness message never runs a slash command, and inline directives in its text are not parsed, with one exception below. The chat must already exist under its own key; a missing chat is refused, never redirected, and hosted and imported-agent chats are refused.
+
+## `/model` from a harness
+
+A key with `mcp.model` (Change a chat's model on the key form, off unless ticked, needs `mcp.chat`) can pin a chat's model by sending a message that is only `/model <provider/model>`, or read the pin with `/model` alone. The door answers it before anything is queued (`runtime/src/gateway/server-methods/chat-send-harness-model.ts`), so no agent turn reads it. It acts only when the key has the scope, the chat is one the harness started (`startedBy`) or its own `mcp` chat with an agent, and the chat is not public and was not started by a stranger (`messageOrigin` is the operator's or unstamped). The pin is `sessions.patch` as the operator's picker makes it, so a pin may choose a not-routable model; a model the catalogue lacks, or whose provider has no account, is refused first. Player One answers with one `system-notice` line in the chat (`Model set to ... for this chat.` or why not) and the same sentence in `chat_send`'s answer, status `handled`; the line never echoes the harness's own words. A `/model` inside other text, and every other directive, stays text.
 
 ## The owner switch
 

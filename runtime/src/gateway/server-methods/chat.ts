@@ -1239,6 +1239,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         {
           sanitize: sanitizeChatSendMessageInput,
           isChatBusy: (key) => Boolean(findActiveChatRunId(context, key)) || resolveQueuedRunPending(key),
+          loadModelCatalog: () => context.loadGatewayModelCatalog(),
           log: context.logGateway,
         },
       );

@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 In the sidebar: Admin → Communications → MCP. The page where a coding harness is connected to this installation, in three steps, with the detail in closed panels below. At the top is the **Server** address, the installation's own address followed by `/mcp`, with a copy button; **Manage keys** goes to API keys → MCP.
 
-1. **Key**: one dropdown. **Create new key** asks for a name, what the key may do as toggles (Read, Chat, Decide, Notify and Memory on, **Owner** off, with a one-line warning), and an expiry. Or choose one of the existing MCP keys, shown with its permissions and last use. Player One keeps only a fingerprint of a key, so an existing key's secret can never be shown again, and the page offers two ways on:
+1. **Key**: one dropdown. **Create new key** asks for a name, what the key may do as toggles (Read, Chat, Decide, Notify and Memory on, **Change a chat's model** and **Owner** off; Owner has a one-line warning), and an expiry. Or choose one of the existing MCP keys, shown with its permissions and last use. Player One keeps only a fingerprint of a key, so an existing key's secret can never be shown again, and the page offers two ways on:
    - **Paste the key** the operator saved. The page checks it starts with that key's stored prefix and keeps it in its own memory only.
    - **Reissue key**, behind a confirm: the same key (same id, contact, permissions and history) gets a new secret, and the old one stops working at once, wherever it is used.
    Once the page holds a key it shows it masked, with **Show** and **Copy**, fills it into everything below, and forgets it when the operator leaves the page. A key just created or reissued that has not been copied anywhere (the key itself, or a prompt or command carrying it) makes the page, and the harness-key dialog on API keys, ask before they are left, because its secret cannot be shown again: "Your new key has not been copied anywhere. Leave now and it cannot be shown again (you could only reissue it). Leave anyway?" A pasted key never asks.
@@ -25,7 +25,7 @@ In the sidebar: Admin → Communications → MCP. The page where a coding harnes
 
 Closed panels:
 
-- **What a harness can do**: the MCP tools grouped by the permission that opens each, with `setup` open to every key. With **Owner** on, agents treat the harness's messages with the operator's authority, owner-only tools included; it needs Chat.
+- **What a harness can do**: the MCP tools grouped by the permission that opens each, with `setup` open to every key. With **Change a chat's model** on (it needs Chat), a message that is only `/model provider/model` sets the model of a chat the harness started or was given, and Player One answers with one line in the chat. With **Owner** on, agents treat the harness's messages with the operator's authority, owner-only tools included; it needs Chat.
 - **The Player One skill**: the file `setup` hands over, with its version, to download or copy, and where each harness keeps it.
 - **Stdio-only clients**: the config for a client that runs only local servers, such as Claude Desktop, which bridges to Player One through `mcp-remote` and needs Node.js.
 
@@ -34,7 +34,7 @@ Closed panels:
 ## Your half
 
 - No agent tool creates, pastes, reissues or revokes a key, and you never see one. The operator does all of it on this page; never ask them to paste a key into the chat.
-- Help them pick their harness and the tab that suits them, and choose permissions. Recommend Owner only for a harness they trust as themselves.
+- Help them pick their harness and the tab that suits them, and choose permissions. Recommend Owner only for a harness they trust as themselves, and Change a chat's model only when they want the harness to pin models.
 - A lost key is not a new key: reissuing keeps the harness's contact and history. Warn that every place still using the old secret stops working until it gets the new one, so the harness must be given the new prompt or config.
 - Signed connections are the operator's alone: no agent tool adds, changes or removes one, and a config write from an agent that touches them is refused. Explain the form; they press Save. A service that refuses every signed request (Meme answers one generic 401) has not linked this installation's key yet, or has the old one after a rotation: the operator gives it the key id and public key shown here.
 - A harness refused every call has a revoked, expired, mistyped or reissued-since key; one that sees fewer tools than expected has fewer permissions. Reissue it, or create a key with the right permissions, here.

@@ -127,6 +127,22 @@ describe("chat_send", () => {
     expect(result.text).toContain("already delivered");
   });
 
+  it("says a /model message was answered by Player One itself, with the chat's own sentence", async () => {
+    const definition = tool("chat_send");
+    const notice = "Model set to anthropic/claude-sonnet-5-5 for this chat.";
+    const { ctx } = fakeContext({ status: "handled", sessionKey: "agent:main:aa:1", cursor: 12, notice });
+
+    const result = await definition.run(
+      ctx,
+      args(definition, { chat: "agent:main:aa:1", message: "/model anthropic/claude-sonnet-5-5" }),
+    );
+
+    expect(result.text).toContain(notice);
+    expect(result.text).toContain("no agent was sent this message");
+    expect(result.text).not.toContain("answering now");
+    expect(result.structured).toEqual({ chat: "agent:main:aa:1", status: "handled", cursor: 12, notice });
+  });
+
   it("passes a refusal through as the tool's error", async () => {
     const definition = tool("chat_send");
     const ctx: McpToolContext = {

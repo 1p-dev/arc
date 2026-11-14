@@ -9,7 +9,7 @@ import { CopyBlock, HarnessConnect } from "@/components/mcp/HarnessSetup";
 import { HarnessKeyPicker } from "@/components/mcp/HarnessKeyPicker";
 import { SignedConnections } from "@/components/mcp/SignedConnections";
 import { useGateway } from "@/gateway/hooks";
-import { MCP_OWNER_LABEL, MCP_SCOPE_CHOICES } from "@/lib/apiKeyScopes";
+import { MCP_MODEL_LABEL, MCP_OWNER_LABEL, MCP_SCOPE_CHOICES } from "@/lib/apiKeyScopes";
 import { copyText } from "@/lib/copy-text";
 import {
   HARNESS_KEYS_PATH,
@@ -106,7 +106,8 @@ const TOOLS_BY_SCOPE = [
     label: choice.label,
     hint: choice.hint,
     tools: MCP_TOOL_SUMMARIES.filter((tool) => tool.scope === choice.scope),
-  })),
+    // The page lists a scope that opens no tool of its own (the model scope) in its own block.
+  })).filter((group) => group.tools.length > 0),
 ];
 
 function Step({
@@ -263,6 +264,18 @@ export default function Mcp() {
                   </ul>
                 </div>
               ))}
+              <div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4" data-mcp-scope="mcp.model">
+                <div className="sm:w-40 sm:shrink-0">
+                  <div className="text-sm font-medium text-foreground">{MCP_MODEL_LABEL}</div>
+                  <div className="text-xs text-muted-foreground">Off unless you turn it on. Needs Chat.</div>
+                </div>
+                <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                  A message that is only <code className="font-mono text-foreground">/model provider/model</code>{" "}
+                  sets the model of a chat the harness started or was given, and{" "}
+                  <code className="font-mono text-foreground">/model</code> alone reads it. Player One answers with
+                  one line in the chat. No other command in a message is run.
+                </p>
+              </div>
               <div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4" data-mcp-scope="mcp.owner">
                 <div className="sm:w-40 sm:shrink-0">
                   <div className="text-sm font-medium text-foreground">{MCP_OWNER_LABEL}</div>

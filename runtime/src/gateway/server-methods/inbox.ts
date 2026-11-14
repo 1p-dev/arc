@@ -8,15 +8,14 @@ import {
   readHistoryMarker,
   sanitizeHistoryMessage,
 } from "../../agents/tools/sessions-history-format.js";
-import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
 import { getChatCatalogDb } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
-import { buildAgentPeerSessionKey, DEFAULT_ACCOUNT_ID } from "../../routing/session-key.js";
 import { readRemotePeerAuthor } from "../../sessions/input-provenance.js";
 import { mcpHarnessPeerId } from "../../sessions/remote-author.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
+import { harnessChannelChatKey } from "../harness-chat-ownership.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { readChatHistoryPage } from "./chat-history-page.js";
@@ -150,15 +149,7 @@ export function decodeInboxCursor(cursor: string): Position | undefined {
 
 /** The harness's `mcp` chat with each configured agent, whether or not it exists yet. */
 function harnessChannelChats(keyId: string): string[] {
-  return listAgentIds(loadConfig()).map((agentId) =>
-    buildAgentPeerSessionKey({
-      agentId,
-      channel: MCP_CHANNEL_ID,
-      accountId: DEFAULT_ACCOUNT_ID,
-      peerKind: "direct",
-      peerId: keyId,
-    }),
-  );
+  return listAgentIds(loadConfig()).map((agentId) => harnessChannelChatKey(agentId, keyId));
 }
 
 /** Chats the harness started that the catalogue saw active since `sinceMs`, newest first. */

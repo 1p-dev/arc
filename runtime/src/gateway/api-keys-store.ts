@@ -135,8 +135,8 @@ function toRecord(row: ApiKeyRow): ApiKeyRecord {
  * Why a set of scopes cannot be one key's, or null when it can.
  *
  * One key opens one surface: a key with any MCP scope carries only MCP scopes,
- * and `mcp.owner` (owner authority for the harness's chat turns) means nothing
- * without `mcp.chat`. The RPC asks this before minting anything; the store
+ * and `mcp.owner` (owner authority for the harness's chat turns) and `mcp.model`
+ * (a `/model` message pins its chat's model) mean nothing without `mcp.chat`. The RPC asks this before minting anything; the store
  * asks it again as the backstop.
  */
 export function describeApiKeyScopeProblem(scopes: readonly unknown[]): string | null {
@@ -153,6 +153,9 @@ export function describeApiKeyScopeProblem(scopes: readonly unknown[]): string |
   }
   if (mcp.includes("mcp.owner") && !mcp.includes("mcp.chat")) {
     return "mcp.owner requires mcp.chat";
+  }
+  if (mcp.includes("mcp.model") && !mcp.includes("mcp.chat")) {
+    return "mcp.model requires mcp.chat";
   }
   return null;
 }

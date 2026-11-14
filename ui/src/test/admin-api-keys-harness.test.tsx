@@ -260,6 +260,33 @@ describe("Admin > API keys > Harness access (MCP)", () => {
     });
   });
 
+  it("offers 'Change a chat's model' off by default and only with Chat, and sends mcp.model once it is ticked", async () => {
+    await openHarnessDialog();
+    const model = screen.getByRole("button", { name: "Change a chat's model" }) as HTMLButtonElement;
+    expect(model.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+    expect(model.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+    expect(model.disabled).toBe(false);
+    fireEvent.click(model);
+    await createInDialog();
+    expect(createCalls()[0].params).toEqual({
+      name: "Claude Code (laptop)",
+      scopes: ["mcp.read", "mcp.chat", "mcp.decide", "mcp.notify", "mcp.memory", "mcp.model"],
+    });
+  });
+
+  it("drops the model scope when Chat is switched off again", async () => {
+    await openHarnessDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Change a chat's model" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+    await createInDialog();
+    expect(createCalls()[0].params).toEqual({
+      name: "Claude Code (laptop)",
+      scopes: ["mcp.read", "mcp.decide", "mcp.notify", "mcp.memory"],
+    });
+  });
+
   it("drops the owner switch when Chat is switched off again", async () => {
     await openHarnessDialog();
     fireEvent.click(screen.getByRole("button", { name: "Owner" }));

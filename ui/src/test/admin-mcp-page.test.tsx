@@ -502,6 +502,10 @@ describe("the panels", () => {
       expect(within(group).getByText(tool.name)).toBeTruthy();
     }
     expect(within(capabilities.querySelector('[data-mcp-scope="any"]') as HTMLElement).getByText("Every key")).toBeTruthy();
+    const model = capabilities.querySelector('[data-mcp-scope="mcp.model"]') as HTMLElement;
+    expect(model.textContent).toContain("Change a chat's model");
+    expect(model.textContent).toContain("Off unless you turn it on");
+    expect(model.textContent).toContain("/model provider/model");
     const owner = capabilities.querySelector('[data-mcp-scope="mcp.owner"]') as HTMLElement;
     expect(owner.textContent).toContain("Owner");
     expect(owner.textContent).toContain("Off unless you turn it on");
