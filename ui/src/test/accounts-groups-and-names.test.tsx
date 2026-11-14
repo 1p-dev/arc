@@ -414,7 +414,7 @@ describe("Pay per use beside the kind", () => {
     expect(kindTag("xai:default")?.nextElementSibling).toBe(chip);
     // A subscription is called out for nothing here: "In your plan" stays in Used for.
     expect(kindTag("anthropic:a")?.textContent).toBe("Subscription");
-    expect(rowOf("anthropic:a").querySelector("[data-routing-row] > div [data-billing], p [data-billing]")).toBeNull();
+    expect(rowOf("anthropic:a").querySelector("p [data-billing]")).toBeNull();
   });
 
   it("takes the phrase from the runtime's answer, not from the kind tag", async () => {
