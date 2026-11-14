@@ -22,7 +22,6 @@ import {
   chatModelBilling,
   type ChatSwitches,
 } from "@/lib/chatModelSwitches";
-import { clampEffortToSpec, effortLabel } from "@/lib/effort";
 import { availabilityToneClasses, nearestAvailabilityDeadline, resolveChainEntryState } from "@/lib/modelAvailability";
 import { accountKindFor, chainEntryAccountKind } from "@/lib/providerAccountKind";
 import { newlyRefusedKeys, type ChainKind } from "@/lib/routableChainPlace";
@@ -337,36 +336,18 @@ export function ModelRoutingEditor({
     );
   };
 
+  // A saved level the model lacks shows as saved, with its "runs at" note: the button says both.
   const effortControl = (row: RoutingRow, index: number) => {
     const raw = modelList[index];
     const entry = splitTrailingThinkingLevel(raw);
-    const spec = resolveModel(raw)?.effort;
-    const supported = !entry.thinking || (spec?.levels ?? []).includes(entry.thinking);
-    const runsAt = !supported && spec && entry.thinking ? clampEffortToSpec(entry.thinking, spec) : null;
     return (
-      <span className="flex items-center gap-1.5">
-        <EffortButton
-          modelName={row.name}
-          spec={spec}
-          level={entry.thinking ?? null}
-          onChange={(level) => setLevel(index, level)}
-          disabled={saving}
-        />
-        {!supported && entry.thinking && (
-          <span
-            data-effort-clamped
-            className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
-            title={
-              runsAt
-                ? `${row.name} cannot think at ${effortLabel(entry.thinking, spec?.binary, false)}; it runs at ${effortLabel(runsAt, spec?.binary, false)}.`
-                : `This entry asks for ${effortLabel(entry.thinking, undefined, false)}.`
-            }
-          >
-            <TriangleAlert className="h-3 w-3" aria-hidden="true" />
-            {runsAt ? `runs at ${effortLabel(runsAt, spec?.binary, true)}` : `asks ${effortLabel(entry.thinking, undefined, true)}`}
-          </span>
-        )}
-      </span>
+      <EffortButton
+        modelName={row.name}
+        spec={resolveModel(raw)?.effort}
+        level={entry.thinking ?? null}
+        onChange={(level) => setLevel(index, level)}
+        disabled={saving}
+      />
     );
   };
 

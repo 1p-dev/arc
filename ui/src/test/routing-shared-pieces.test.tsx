@@ -108,6 +108,20 @@ describe("the effort button", () => {
     expect(screen.getByRole("button", { name: "Effort for GPT-5: Default" })).toBeInTheDocument();
   });
 
+  it("shows a saved level the model does not offer as saved, never Default, with the level it runs at", async () => {
+    const onChange = vi.fn();
+    render(<EffortButton modelName="Mini" spec={{ levels: ["low", "high"], native: "low", default: "low" }} level="max" onChange={onChange} />);
+    const button = screen.getByRole("button", { name: "Effort for Mini: Max, runs at High" });
+    expect(screen.queryByRole("button", { name: /Effort for Mini: Default/ })).toBeNull();
+    expect(screen.getByText("runs at High")).toBeInTheDocument();
+    // The control opens on the level in force, and "Use the default" can take the saved level away.
+    fireEvent.click(button);
+    const group = await screen.findByRole("radiogroup", { name: "Effort for Mini" });
+    expect(within(group).getByRole("radio", { name: /^High/ })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Use the default" }));
+    expect(onChange).toHaveBeenCalledWith(null);
+  });
+
   it("offers only the levels the model has, and has nothing to press for a model with none", async () => {
     const onChange = vi.fn();
     const { rerender } = render(<EffortButton modelName="Mini" spec={{ levels: ["low", "high"], native: "low", default: "low" }} level={null} onChange={onChange} />);

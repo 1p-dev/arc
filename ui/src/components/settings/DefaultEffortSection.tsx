@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { EffortButton } from "@/components/routing-list/EffortButton";
-import { EFFORT_LABELS, clampEffortToSpec, effortName, effortShape, hasAdjustableEffort } from "@/lib/effort";
+import { EFFORT_LABELS, effortShape, hasAdjustableEffort } from "@/lib/effort";
 import {
   MODEL_LIST_CONTAINER,
   MODEL_ROW_DIVIDER,
@@ -288,21 +288,8 @@ function OverrideEffort({
       </span>
     );
   }
-  const runsAt = spec.levels.includes(level) ? null : clampEffortToSpec(level, spec);
-  return (
-    <span className="flex items-center gap-1.5">
-      <EffortButton modelName={name} spec={spec} level={level} onChange={onChange} disabled={disabled} />
-      {runsAt ? (
-        <span
-          data-effort-clamped
-          title={`${name} cannot think at ${effortLevelLabel(level)}; it runs at ${effortName(runsAt)}.`}
-          className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
-        >
-          runs at {effortName(runsAt)}
-        </span>
-      ) : null}
-    </span>
-  );
+  // A level the model lacks shows as saved, with its "runs at" note: the button says both.
+  return <EffortButton modelName={name} spec={spec} level={level} onChange={onChange} disabled={disabled} />;
 }
 
 export function DefaultEffortCard({
