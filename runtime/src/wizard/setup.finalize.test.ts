@@ -467,9 +467,7 @@ describe("finalizeSetupWizard", () => {
     const [note] = await finalizeWith(searchConfig("firecrawl"));
 
     expect(note).toContain("web_search will not work until it can serve");
-    expect(note).toContain(
-      "Firecrawl is not connected. Connect Firecrawl on the Accounts page (Settings, Accounts).",
-    );
+    expect(note).toContain("Firecrawl is not connected. Connect Firecrawl on the Accounts page (Settings, Accounts).");
     expect(note).not.toMatch(/API key: |env var|Get your key/);
   });
 

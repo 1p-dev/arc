@@ -51,7 +51,9 @@ describe("accountDisplayName", () => {
 
   it("is the email when there is no name", () => {
     expect(accountDisplayName({ email: "ada@example.com", providerName: "xAI" })).toBe("ada@example.com");
-    expect(accountDisplayName({ accountName: "  ", email: "ada@example.com", providerName: "xAI" })).toBe("ada@example.com");
+    expect(accountDisplayName({ accountName: "  ", email: "ada@example.com", providerName: "xAI" })).toBe(
+      "ada@example.com",
+    );
   });
 
   it("is the provider's name when there is neither, as an API key reads", () => {
