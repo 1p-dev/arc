@@ -169,7 +169,7 @@ for (const viewport of VIEWPORTS) {
           expect(Math.round(b.height), await target.getAttribute("aria-label")).toBeGreaterThanOrEqual(44);
         }
         await open(page, "chain");
-        for (const target of [page.getByRole("button", { name: /^Effort for Claude Sonnet 5.5/ }), page.getByRole("button", { name: "Remove model: GPT 5.5" })]) {
+        for (const target of [page.getByRole("button", { name: /^Effort for Claude Sonnet 5.5/ }), page.getByRole("button", { name: "Remove model: GPT 5.5", exact: true })]) {
           const b = await box(target);
           expect(Math.round(b.height), await target.getAttribute("aria-label")).toBeGreaterThanOrEqual(44);
         }
