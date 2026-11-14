@@ -16,7 +16,12 @@
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { type BrowserActRequest, browserCover } from "../../browser/client-actions-core.js";
+import {
+  type BrowserActRequest,
+  browserCover,
+  browserQuiet,
+  browserSecretFields,
+} from "../../browser/client-actions-core.js";
 import { browserSnapshot } from "../../browser/client.js";
 import { refSignatures } from "../../browser/goal/view.js";
 import type { LocateKind } from "../../browser/locate/candidates.js";
@@ -95,7 +100,7 @@ const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(do
 /**
  * Get past what covers a click (browser-tool.locate.cover.ts), loaded only when a click was refused as
  * covered. Its browser effects are this module's own, so a test's fakes for the snapshot, the act and the
- * pause reach it too; it is loaded here and not imported, because the goal loop's client imports this file.
+ * pause reach it too; it is loaded when needed and not imported, because the goal loop's client imports this file.
  */
 async function runDismissal(input: {
   ref: string;
@@ -105,11 +110,11 @@ async function runDismissal(input: {
   typed: ReadonlyMap<string, string>;
 }): Promise<Dismissal> {
   const { dismissCover } = await import("./browser-tool.locate.cover.js");
-  const { goalBrowserDeps } = await import("./browser-tool.goal.browser.js");
   return dismissCover({
     ...input,
     effects: {
-      ...goalBrowserDeps,
+      browserSecretFields,
+      browserQuiet,
       takeSnapshot,
       executeActAction: (call) => deps.executeActAction(call),
       browserCover: (base, opts) => deps.browserCover(base, opts),
