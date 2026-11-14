@@ -325,8 +325,8 @@ function OrderGrip({ entry, drag, onAdd, disabled }: { entry: ChatModelEntry; dr
         <button
           type="button"
           {...drag.gripProps(entry.key, name, () => setMenuOpen(true))}
-          aria-label={`Move ${name}`}
-          title="Drag into the default order"
+          aria-label={`Move ${name}, or press for options`}
+          title="Drag into the default order, or click for options"
           data-order-grip={entry.key}
           className={cn(
             "flex h-9 w-7 shrink-0 cursor-grab items-center justify-center rounded-lg text-muted-foreground/50 outline-none transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-brand-icon/50 active:cursor-grabbing aria-expanded:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11",

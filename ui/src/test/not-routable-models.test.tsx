@@ -285,14 +285,14 @@ describe("dragging between the default order and the groups", () => {
 
   it("a model dragged up from its group lands in the order where it is dropped", async () => {
     const { onChainChange, onSetSwitch } = renderDefault();
-    dragTo(screen.getByRole("button", { name: `Move ${PLAN.name}` }), 500, 105);
+    dragTo(screen.getByRole("button", { name: `Move ${PLAN.name}, or press for options` }), 500, 105);
     await waitFor(() => expect(onChainChange).toHaveBeenCalledWith([keyOf(PLAN), keyOf(ALWAYS)]));
     expect(onSetSwitch).not.toHaveBeenCalled();
   });
 
   it("a pay-per-use model dragged up asks once first, then writes its switch and then the chain", async () => {
     const { onChainChange, onSetSwitch } = renderDefault({ accounts: KEY_ON, switches: { allowed: new Set(), blocked: new Set([keyOf(THINKER)]) } });
-    dragTo(screen.getByRole("button", { name: `Move ${THINKER.name}` }), 500, 150);
+    dragTo(screen.getByRole("button", { name: `Move ${THINKER.name}, or press for options` }), 500, 150);
     const dialog = await screen.findByRole("alertdialog");
     expect(onChainChange).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Allow for chat" }));
@@ -303,13 +303,13 @@ describe("dragging between the default order and the groups", () => {
 
   it("a drop off the order adds nothing", () => {
     const { onChainChange } = renderDefault();
-    dragTo(screen.getByRole("button", { name: `Move ${PLAN.name}` }), 500, 600);
+    dragTo(screen.getByRole("button", { name: `Move ${PLAN.name}, or press for options` }), 500, 600);
     expect(onChainChange).not.toHaveBeenCalled();
   });
 
   it("a row dragged out of the order onto the groups leaves the chain, and its switch is not written", async () => {
     const { onChainChange, onSetSwitch } = renderDefault({ chain: [keyOf(ALWAYS), keyOf(PLAN)] });
-    dragTo(screen.getByLabelText(`Reorder ${PLAN.name}`), 145, 500);
+    dragTo(screen.getByLabelText(`Reorder ${PLAN.name}, or press for options`), 145, 500);
     await waitFor(() => expect(onChainChange).toHaveBeenCalledWith([keyOf(ALWAYS)]));
     expect(onChainChange).toHaveBeenCalledTimes(1);
     expect(onSetSwitch).not.toHaveBeenCalled();
@@ -317,7 +317,7 @@ describe("dragging between the default order and the groups", () => {
 
   it("a tap on a model's grip opens its menu, and Add to the default order adds it at the end", async () => {
     const { onChainChange } = renderDefault();
-    const grip = screen.getByRole("button", { name: `Move ${PLAN.name}` });
+    const grip = screen.getByRole("button", { name: `Move ${PLAN.name}, or press for options` });
     fireEvent.pointerDown(grip, { pointerId: 1, clientX: 20, clientY: 500, button: 0 });
     fireEvent.pointerUp(grip, { pointerId: 1, clientX: 20, clientY: 500 });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Add to the default order" }));

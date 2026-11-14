@@ -94,7 +94,7 @@ for (const theme of ["light", "dark"]) {
 
     // A model dragged up from its group, held over the order between its two rows.
     await open(page, theme, "default-tab");
-    const grip = await page.getByRole("button", { name: "Move Claude Haiku" }).boundingBox();
+    const grip = await page.getByRole("button", { name: "Move Claude Haiku, or press for options" }).boundingBox();
     const second = await page.locator("[data-routing-row]").nth(1).boundingBox();
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
     await page.mouse.down();
@@ -108,7 +108,7 @@ for (const theme of ["light", "dark"]) {
     const landed = await page.evaluate(() => [...document.querySelectorAll("[data-routing-row]")].map((row) => row.querySelector("p")?.textContent));
 
     // A row of the order dragged down onto the groups: the groups say a drop takes it out.
-    const orderGrip = await page.getByLabel("Reorder GPT-5", { exact: true }).boundingBox();
+    const orderGrip = await page.getByLabel("Reorder GPT-5, or press for options", { exact: true }).boundingBox();
     const groups = await page.locator("[data-also-automatic]").boundingBox();
     await page.mouse.move(orderGrip.x + orderGrip.width / 2, orderGrip.y + orderGrip.height / 2);
     await page.mouse.down();
@@ -123,7 +123,7 @@ for (const theme of ["light", "dark"]) {
 
     // A tap on a model's grip: its menu, with Add to the default order.
     await open(page, theme, "default-tab");
-    await page.getByRole("button", { name: "Move Claude Haiku" }).click();
+    await page.getByRole("button", { name: "Move Claude Haiku, or press for options" }).click();
     await page.getByRole("menuitem", { name: "Add to the default order" }).waitFor();
     await page.waitForTimeout(200);
     await page.screenshot({ path: path.join(out, `${tag}-12-grip-menu.png`), fullPage: !touch });
