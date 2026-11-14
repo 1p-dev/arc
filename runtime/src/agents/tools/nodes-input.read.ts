@@ -235,14 +235,16 @@ const ENTER_KEYS = new Set([
  */
 export function stepMaySubmit(step: InputStep): boolean {
   if (step.kind === "key") {
-    const last = String(step.verbParams.keys ?? "")
+    const keys = step.verbParams.keys;
+    const last = (typeof keys === "string" ? keys : "")
       .toLowerCase()
       .split(/[+,\s-]+/)
       .filter(Boolean)
       .at(-1);
     return ENTER_KEYS.has((last ?? "").replace(/_/g, ""));
   }
-  return step.kind === "type" && /[\r\n]/.test(String(step.verbParams.text ?? ""));
+  const text = step.verbParams.text;
+  return step.kind === "type" && typeof text === "string" && /[\r\n]/.test(text);
 }
 
 /** The fields one action carries that a list carries per step instead. */

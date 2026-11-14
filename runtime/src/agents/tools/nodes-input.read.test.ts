@@ -86,12 +86,13 @@ describe("input_steps validation", () => {
   });
 
   it("takes replace on a type step only, with its element named and no foreground of its own", () => {
-    const [byToken, byFind, clearing] = readInputSteps({
+    // Token steps first: a find reads the window again, which makes the tokens after it stale.
+    const [byToken, clearing, byFind] = readInputSteps({
       foreground: true,
       steps: [
         { kind: "type", element: "s1:2", text: "150", replace: true },
-        { kind: "type", find: "the zoom field", text: "150", replace: true },
         { kind: "type", element: "s1:3", text: "", replace: true },
+        { kind: "type", find: "the zoom field", text: "150", replace: true },
       ],
     });
     // The call's foreground does not reach a replace, which never takes it.

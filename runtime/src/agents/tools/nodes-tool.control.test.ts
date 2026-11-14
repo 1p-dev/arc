@@ -13,7 +13,7 @@ const nodeUtilsMocks = vi.hoisted(() => ({
       commands: [],
     }),
   ),
-  listNodes: vi.fn(async () => [] as Array<{ nodeId: string; commands?: string[] }>),
+  listNodes: vi.fn(async () => [] as Array<{ nodeId: string; commands?: string[]; connectedAtMs?: number }>),
   resolveNodeIdFromList: vi.fn(() => "pc-1"),
 }));
 
