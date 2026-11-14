@@ -21,6 +21,10 @@ const out = process.argv[3] ?? "shots";
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({ args: ["--no-first-run", "--disable-gpu"] });
+// A phone's coarse pointer and no hover, which the 44 px targets key on ([@media(pointer:coarse)]).
+const phoneBrowser = await chromium.launch({
+  args: ["--no-first-run", "--disable-gpu", "--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1"],
+});
 const SIZES = [
   ["desktop", 1100, 900, false],
   ["phone", 360, 780, true],
@@ -36,14 +40,8 @@ async function open(page, theme, only, extra = "") {
 
 for (const theme of ["light", "dark"]) {
   for (const [name, width, height, touch] of SIZES) {
-    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, colorScheme: theme, deviceScaleFactor: 2 });
+    const context = await (touch ? phoneBrowser : browser).newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, colorScheme: theme, deviceScaleFactor: 2 });
     const page = await context.newPage();
-    if (touch) {
-      // A touch screen's coarse pointer, which the 44 px targets key on ([@media(pointer:coarse)]).
-      const cdp = await context.newCDPSession(page);
-      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-      await cdp.send("Emulation.setEmitTouchEventsForMouse", { enabled: true, configuration: "mobile" });
-    }
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
@@ -108,4 +106,5 @@ for (const theme of ["light", "dark"]) {
   }
 }
 await browser.close();
+await phoneBrowser.close();
 process.exit(failed ? 1 : 0);
