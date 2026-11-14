@@ -370,6 +370,8 @@ type LocateActParams = {
   nodeId?: string;
   /** Whether an error is the browser answering that it serves no such route (`SIDEKICK_UNKNOWN_COMMAND`). */
   isUnknownCommand?: (error: unknown) => boolean;
+  /** Masks the secret fields of every snapshot the call takes (browser-tool.secrets.ts). */
+  secretProbe?: SecretFieldProbe;
 };
 
 /** Whether acting on this step can change the page under the steps after it. */
