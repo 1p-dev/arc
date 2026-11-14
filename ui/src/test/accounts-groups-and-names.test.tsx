@@ -207,6 +207,52 @@ describe("renaming an account on its row", () => {
   });
 });
 
+describe("the rename field on a row", () => {
+  const open = async (extra: Row = {}) => {
+    serve([oauth("anthropic:a", "anthropic", { customName: "Work", account: account("anthropic", { email: "ada@example.com" }), ...extra })]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(titleOf("anthropic:a")).toBe("Work"));
+    fireEvent.click(rowOf("anthropic:a").querySelector("[data-rename-account]")!);
+    return screen.findByRole("textbox", { name: "Connection name" });
+  };
+
+  it("is the title itself becoming editable: no box, the title's own type, two small icon buttons named for what they do", async () => {
+    const field = await open();
+    // The name's own type, not a large boxed input.
+    expect(field.className).toContain("text-sm");
+    expect(field.className).toContain("font-medium");
+    expect(field.className).toContain("border-b");
+    expect(field.className).not.toContain("border-input");
+    expect(field.className).not.toContain("h-10");
+    const save = screen.getByRole("button", { name: "Save name" });
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    // Icons, not words: no "Save" pill and no "Cancel" button text.
+    expect(save.textContent).toBe("");
+    expect(cancel.textContent).toBe("");
+    // At the row's control size, and 44px on a touch screen.
+    expect(save.className).toContain("size-8");
+    expect(save.className).toContain("[@media(pointer:coarse)]:size-11");
+  });
+
+  it("saves when the field is left, and not when it moves to its own Cancel", async () => {
+    const field = await open();
+    fireEvent.change(field, { target: { value: "Play" } });
+    fireEvent.blur(field);
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith("providers.setAccountName", { profileId: "anthropic:a", name: "Play" }),
+    );
+  });
+
+  it("leaves nothing saved when it is cancelled, though the field loses focus", async () => {
+    const field = await open();
+    fireEvent.change(field, { target: { value: "Play" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.blur(field);
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Connection name" })).toBeNull());
+    expect(state.request).not.toHaveBeenCalledWith("providers.setAccountName", expect.anything());
+  });
+});
+
 describe("groups of accounts", () => {
   it("gives a type with two accounts one header that carries the kind, and none of its rows repeat it", async () => {
     serve([oauth("anthropic:a", "anthropic"), oauth("anthropic:b", "anthropic"), oauth("anthropic:c", "anthropic")]);

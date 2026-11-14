@@ -1,37 +1,53 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Pencil } from "lucide-react";
+import { Check, Loader2, Pencil, X } from "lucide-react";
 import { DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** The runtime's limit on a connection name (`providers.setAccountName`). */
 const NAME_MAX = 64;
 
-/** The field and its buttons reach 44px on a touch screen (ui-responsive). */
-const TOUCH_HEIGHT = "[@media(pointer:coarse)]:h-11";
+/**
+ * The input: the name's own type in the name's own place, so editing reads as the title itself becoming editable and
+ * nothing jumps. No box: a hairline under the text (the site's input hairline), the focus ring's colour on it while
+ * the field has focus, sized to what is typed. The type is the caller's (`typeClassName`), the same classes as the
+ * name it replaces.
+ */
+const INPUT_BASE =
+  "min-w-[6ch] max-w-full rounded-none border-0 border-b border-border bg-transparent p-0 text-foreground " +
+  "placeholder:text-muted-foreground/60 focus:outline-none focus-visible:border-ring focus-visible:shadow-[0_1px_0_0_hsl(var(--ring))]";
+
+/** A small quiet round icon button at the row's control size: 32px, 44px on a touch screen. */
+const ICON_BUTTON =
+  "flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 [@media(pointer:coarse)]:size-11";
+
+/** Quiet words for the account window, where a cross beside the dialog's own close would read as two closes. */
+const WORD_BUTTON =
+  "inline-flex h-7 shrink-0 items-center rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:px-3";
 
 /**
- * The rename field: an input holding the operator's own name, with Cancel and
- * Save in words. Enter or Save saves, Escape or Cancel leaves the name as it
- * was. An empty name removes the operator's own and the account goes back to
- * its default name (its email, else its provider), which the field shows as
- * its placeholder. One editor for the account window's title and the Accounts
- * page's rows, so the two cannot drift: they save through the same call and
- * behave the same way.
+ * The rename field: an input holding the operator's own name. Enter saves, Escape leaves the name as it was, and an
+ * empty name removes the operator's own so the account goes back to its default name (its email, else its provider),
+ * which the field shows as its placeholder. One editor for the account window's title and the Accounts page's rows,
+ * so the two cannot drift: they save through the same call and behave the same way.
  *
- * Escape: Radix's dialog listens for it on the document in the capture phase,
- * so a field inside a dialog cannot keep the dialog open by itself. The owner
- * of such a dialog holds the editing state and calls `preventDefault()` in
- * the dialog's `onEscapeKeyDown` (ProviderDetailModal does). A field on the
- * page needs nothing more: this one stops the key here.
+ * Two variants. `row`: the row's title becoming editable, with two small quiet icon buttons (a check and a cross,
+ * named "Save name" and "Cancel"), and leaving the field saves it. `title`: the window's title, with the words Save
+ * and Cancel, small and quiet, and no save on leaving.
+ *
+ * Escape: Radix's dialog listens for it on the document in the capture phase, so a field inside a dialog cannot keep
+ * the dialog open by itself. The owner of such a dialog holds the editing state and calls `preventDefault()` in the
+ * dialog's `onEscapeKeyDown` (ProviderDetailModal does). A field on the page needs nothing more: this one stops the
+ * key here.
  */
 export function ConnectionNameField({
   customName,
   defaultName,
   onRename,
   onDone,
-  inputClassName,
+  variant,
+  typeClassName,
   className,
 }: {
   /** The operator's own name, which the field starts from; undefined when there is none. */
@@ -42,11 +58,16 @@ export function ConnectionNameField({
   onRename: (name: string) => Promise<void>;
   /** The field is finished, saved or not. */
   onDone: () => void;
-  inputClassName?: string;
+  variant: "row" | "title";
+  /** The name's own type (size, weight, line height), so the field sits where the name was. */
+  typeClassName: string;
   className?: string;
 }) {
   const [draft, setDraft] = useState(customName ?? "");
   const [saving, setSaving] = useState(false);
+  // Set when the field is being left on purpose (Escape, Cancel), so the blur that follows saves nothing.
+  const leaving = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
 
   const save = async () => {
     if (saving) return;
@@ -58,6 +79,7 @@ export function ConnectionNameField({
     setSaving(true);
     try {
       await onRename(next);
+      leaving.current = true;
       onDone();
     } catch {
       // The page reports the runtime's error and the field stays open.
@@ -66,36 +88,62 @@ export function ConnectionNameField({
     }
   };
 
-  // On a narrow surface the buttons wrap under the field rather than squeeze it.
+  const cancel = () => {
+    leaving.current = true;
+    onDone();
+  };
+
+  const row = variant === "row";
   return (
     <form
-      className={cn("flex min-w-0 flex-wrap items-center gap-2", className)}
+      ref={form}
+      className={cn("flex min-w-0 items-center gap-1.5", !row && "flex-wrap gap-2", className)}
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <Input
+      <input
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.stopPropagation();
-            onDone();
+            cancel();
           }
         }}
+        onBlur={(event) => {
+          // On the row, leaving the field saves it, unless it is only moving to this field's own buttons or being cancelled.
+          if (!row || leaving.current || saving) return;
+          if (form.current?.contains(event.relatedTarget as Node | null)) return;
+          void save();
+        }}
         maxLength={NAME_MAX}
+        size={Math.min(Math.max(draft.length || defaultName.length, 8) + 1, 40)}
         autoFocus
         placeholder={defaultName}
         aria-label="Connection name"
-        className={cn("min-w-[10rem] max-w-sm flex-1 px-2.5", TOUCH_HEIGHT, inputClassName)}
+        className={cn(INPUT_BASE, typeClassName, "[@media(pointer:coarse)]:min-h-11")}
       />
-      <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={onDone} className={TOUCH_HEIGHT}>
-        Cancel
-      </Button>
-      <Button type="submit" size="sm" disabled={saving} aria-label="Save connection name" className={cn("min-w-[4.5rem]", TOUCH_HEIGHT)}>
-        {saving ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : "Save"}
-      </Button>
+      {row ? (
+        <>
+          <button type="submit" disabled={saving} aria-label="Save name" title="Save name" className={ICON_BUTTON}>
+            {saving ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <Check aria-hidden="true" className="size-4" />}
+          </button>
+          <button type="button" disabled={saving} onClick={cancel} aria-label="Cancel" title="Cancel" className={ICON_BUTTON}>
+            <X aria-hidden="true" className="size-4" />
+          </button>
+        </>
+      ) : (
+        <>
+          <button type="button" disabled={saving} onClick={cancel} className={WORD_BUTTON}>
+            Cancel
+          </button>
+          <button type="submit" disabled={saving} aria-label="Save connection name" className={cn(WORD_BUTTON, "text-foreground")}>
+            {saving ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : "Save"}
+          </button>
+        </>
+      )}
     </form>
   );
 }
@@ -150,7 +198,8 @@ export function ConnectionTitle({
           defaultName={defaultName}
           onRename={onRename}
           onDone={() => onEditingChange(false)}
-          inputClassName="h-10 text-xl font-semibold md:text-xl"
+          variant="title"
+          typeClassName="h-10 text-xl font-semibold leading-10 tracking-normal"
         />
       </>
     );

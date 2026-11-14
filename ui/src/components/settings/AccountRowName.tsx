@@ -48,7 +48,8 @@ export function AccountRowName({
           defaultName={defaultName}
           onRename={onRename}
           onDone={() => onEditingChange(false)}
-          inputClassName="h-8 text-sm font-medium md:text-sm"
+          variant="row"
+          typeClassName="h-5 text-sm font-medium leading-5"
         />
       </div>
     );
