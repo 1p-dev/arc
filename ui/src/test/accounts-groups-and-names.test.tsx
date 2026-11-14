@@ -336,3 +336,50 @@ describe("what a group is used for, said once", () => {
     expect(document.querySelector("[data-group-used-for]")).toBeNull();
   });
 });
+
+describe("moving a row past a group", () => {
+  it("takes a lone row below the whole group on Move later, never into it", async () => {
+    serve(
+      [oauth("openai-codex:sent", "openai-codex", { customName: "SENT" }), oauth("anthropic:a", "anthropic"), oauth("anthropic:b", "anthropic"), oauth("anthropic:c", "anthropic")],
+      ["openai-codex", "anthropic"],
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    expect(rows()[0].getAttribute("data-routing-row")).toBe("openai-codex:sent");
+    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder SENT, or press for options" }), { key: "ArrowDown", altKey: true });
+    await waitFor(() =>
+      expect(state.routing.setTable).toHaveBeenCalledWith(expect.objectContaining({ providerOrder: ["anthropic", "openai-codex"] })),
+    );
+  });
+
+  it("takes a lone row above the whole group on Move earlier", async () => {
+    serve(
+      [oauth("anthropic:a", "anthropic"), oauth("anthropic:b", "anthropic"), oauth("anthropic:c", "anthropic"), oauth("openai-codex:sent", "openai-codex", { customName: "SENT" })],
+      ["anthropic", "openai-codex"],
+    );
+    state.routing.setTable.mockClear();
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder SENT, or press for options" }), { key: "ArrowUp", altKey: true });
+    await waitFor(() =>
+      expect(state.routing.setTable).toHaveBeenCalledWith(expect.objectContaining({ providerOrder: ["openai-codex", "anthropic"] })),
+    );
+  });
+
+  it("moves a member inside its group by one place, writing the account order", async () => {
+    serve(
+      [oauth("anthropic:a", "anthropic"), oauth("anthropic:b", "anthropic"), oauth("anthropic:c", "anthropic")],
+      ["anthropic"],
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const grip = rowOf("anthropic:b").querySelector("[data-routing-grip]")!;
+    fireEvent.keyDown(grip, { key: "ArrowUp", altKey: true });
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith("providers.setAccountOrder", {
+        provider: "anthropic",
+        order: ["anthropic:b", "anthropic:a", "anthropic:c"],
+      }),
+    );
+  });
+});
