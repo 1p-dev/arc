@@ -29,6 +29,32 @@ describe("input_steps validation", () => {
     expect(read([{ kind: "scroll", dx: 1, dy: 2 }])).toThrow("input_steps steps[0]: input_scroll takes dx or dy");
   });
 
+  it("holds an Enter key, or typed text with a line break, to the last step like a committing click", () => {
+    const text = "input_steps steps[0]:";
+    for (const keys of ["enter", "Return", "ctrl+enter", "cmd+Enter", "numpad enter", "NumpadEnter", "kp_enter"]) {
+      expect(read([{ kind: "key", keys }, { kind: "key", keys: "tab" }])).toThrow(
+        `${text} this Enter key can submit the window, so it may only be the last step`,
+      );
+      expect(read([{ kind: "key", keys: "tab" }, { kind: "key", keys }])()).toHaveLength(2);
+      expect(read([{ kind: "key", keys }])()).toHaveLength(1);
+    }
+    expect(
+      read([
+        { kind: "type", element: "s1:2", text: "Ada\n" },
+        { kind: "key", keys: "tab" },
+      ]),
+    ).toThrow(`${text} typing a line break can submit the window, so it may only be the last step`);
+    expect(read([{ kind: "type", element: "s1:2", text: "Ada\r\nLovelace" }])()).toHaveLength(1);
+    // Other keys and ordinary text before the last step are not held back.
+    const quiet = read([
+      { kind: "key", keys: "ctrl+s" },
+      { kind: "key", keys: "tab" },
+      { kind: "type", element: "s1:2", text: "Ada Lovelace" },
+      { kind: "key", keys: "enter" },
+    ])();
+    expect(quiet).toHaveLength(4);
+  });
+
   it("takes an element named one way only", () => {
     expect(read([{ kind: "click", find: "Save", element: "s1:4" }])).toThrow(
       "input_steps steps[0]: give find or element, not both",

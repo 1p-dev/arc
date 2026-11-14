@@ -29,7 +29,10 @@ vi.mock("./nodes-utils.js", () => ({
 }));
 
 const { createNodesTool } = await import("./nodes-tool.js");
-const { NOT_EXECUTED_TEXT, STOPPED_TEXT } = await import("./nodes-tool.order.js");
+const { NOT_EXECUTED_TEXT, STOPPED_TEXT, orderDesktopCalls } = await import("./nodes-tool.order.js");
+
+/** The tool as the run has it: its calls to the computer in order. */
+const ordered = () => orderDesktopCalls(createNodesTool());
 
 const CONTROL_COMMANDS = [
   "windows.list",
@@ -123,7 +126,7 @@ describe("input_steps through the nodes tool", () => {
 
   it("runs the list on the computer and answers one line a step", async () => {
     answer(quiet);
-    const tool = createNodesTool();
+    const tool = ordered();
     const result = await tool.execute("call-1", {
       action: "input_steps",
       window: "331942",
@@ -152,7 +155,7 @@ describe("input_steps through the nodes tool", () => {
 
   it("sends nothing for a list with one malformed step", async () => {
     answer(quiet);
-    const tool = createNodesTool();
+    const tool = ordered();
     await expect(
       tool.execute("call-1", {
         action: "input_steps",
@@ -188,7 +191,7 @@ describe("the calls of one turn to the computer", () => {
       await new Promise((done) => setTimeout(done, lookups.shift() ?? 0));
       return [PC];
     });
-    const tool = createNodesTool();
+    const tool = ordered();
     const turn = [click("s4:1"), click("s4:2"), click("s4:3")].map((args, index) =>
       tool.execute(`call-${index}`, args),
     );
@@ -205,7 +208,7 @@ describe("the calls of one turn to the computer", () => {
       }
       return quiet(call);
     });
-    const tool = createNodesTool();
+    const tool = ordered();
     const turn = [
       tool.execute("a", click("s4:1")),
       tool.execute("b", { action: "input_type", window: "331942", element: "s4:2", text: "Ada" }),
@@ -243,7 +246,7 @@ describe("the calls of one turn to the computer", () => {
       }
       return { payload: delivered(call.command) };
     });
-    const tool = createNodesTool();
+    const tool = ordered();
     const stop = new AbortController();
     const first = tool.execute("a", click("s4:1"), stop.signal);
     const second = tool.execute("b", click("s4:2"), stop.signal);
@@ -257,7 +260,7 @@ describe("the calls of one turn to the computer", () => {
 
   it("send no input after one the computer does not offer", async () => {
     answer(quiet);
-    const tool = createNodesTool();
+    const tool = ordered();
     // This computer never advertised input.click: that call is refused before anything is sent.
     nodeUtilsMocks.resolveNode.mockResolvedValueOnce({
       nodeId: "pc-1",
@@ -279,7 +282,7 @@ describe("the calls of one turn to the computer", () => {
         ? { windows: [{ id: 99, title: "Session expiring", process: "Crm.exe", pid: 7 }, FORM] }
         : quiet(call),
     );
-    const tool = createNodesTool();
+    const tool = ordered();
     const settled = await Promise.allSettled([
       tool.execute("a", {
         action: "input_steps",

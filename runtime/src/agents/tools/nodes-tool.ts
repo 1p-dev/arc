@@ -128,7 +128,6 @@ import {
 import { runInputSteps, type StepRefusal } from "./nodes-steps.js";
 import { DESKTOP_LOCATE_JOB, askDesktopCommit, SidekickSnapshotMemory } from "./nodes-steps.locate.js";
 import { runNodesDeviceAction } from "./nodes-tool.devices.js";
-import { createTurnOrder } from "./nodes-tool.order.js";
 import { listNodes, type NodeListNode, resolveNode, resolveNodeId, resolveNodeIdFromList } from "./nodes-utils.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
 
@@ -171,20 +170,6 @@ const NODES_TOOL_ACTIONS = [
   "run",
   "invoke",
 ] as const;
-
-/**
- * The actions that are calls to the person's screen: one run's go one at a time, in the order the model wrote
- * them (`nodes-tool.order.ts`). The acting ones also stop the rest of their turn's when one fails.
- */
-const SIDEKICK_ACTING_ACTIONS: ReadonlySet<string> = new Set([...Object.keys(INPUT_ACTION_COMMANDS), "input_steps"]);
-const SIDEKICK_ORDERED_ACTIONS: ReadonlySet<string> = new Set([
-  ...SIDEKICK_ACTING_ACTIONS,
-  "displays",
-  "windows",
-  "screen_capture",
-  "ui_snapshot",
-  "ui_verify",
-]);
 
 /**
  * The longest an input waits behind another chat's on the same computer. Longer than the browser's 30 s: one list
@@ -1068,7 +1053,7 @@ const NodesToolSchema = Type.Object({
   steps: Type.Optional(
     Type.Array(InputStepSchema, {
       maxItems: INPUT_STEPS_MAX,
-      description: `input_steps: up to ${INPUT_STEPS_MAX} steps run in order on one window in one call: a form's fields, then its Save last. Each step finds its element just before it runs. Stops at the first step that fails or whose element is not clearly one, before a click that would commit (pay, order, send, delete or publish) unless it is the last step, and before any step while another window of the same app is in front, which it shows. The check and snapshotAfter come after the last step.`,
+      description: `input_steps: up to ${INPUT_STEPS_MAX} steps run in order on one window in one call: a form's fields, then its Save last. Each step finds its element just before it runs. Stops at the first step that fails or whose element is not clearly one, before a click that would commit (pay, order, send, delete or publish) unless it is the last step (an Enter key or typed text with a line break may only be the last step too), and before any step while another window of the same app is in front, which it shows. The check and snapshotAfter come after the last step.`,
     }),
   ),
   exists: Type.Optional(
@@ -1144,11 +1129,10 @@ export function createNodesTool(options?: {
     config: options?.config,
   });
   const imageSanitization = resolveImageSanitizationLimits(options?.config);
-  // One run's: the snapshots it has read, so a token can be named, and its calls to the computer in order.
+  // One run's: the snapshots it has read, so a token can be named.
   const memory = new SidekickSnapshotMemory();
-  const inOrder = createTurnOrder();
   const locate = options?.locate ?? null;
-  const tool: AnyAgentTool = {
+  return {
     label: "Nodes",
     name: "nodes",
     ownerOnly: true,
@@ -2102,31 +2086,6 @@ export function createNodesTool(options?: {
           cause: err,
         });
       }
-    },
-  };
-
-  // The computer's own calls go one at a time in the model's order, each taking its place before anything awaits
-  // (`nodes-tool.order.ts`); every other action runs as it always has.
-  const run = tool.execute;
-  return {
-    ...tool,
-    execute: async (toolCallId, args, ...rest) => {
-      const named = (args as Record<string, unknown>).action;
-      const asked = typeof named === "string" ? named.trim() : "";
-      if (!SIDEKICK_ORDERED_ACTIONS.has(asked)) {
-        return await run(toolCallId, args, ...rest);
-      }
-      return await inOrder(
-        SIDEKICK_ACTING_ACTIONS.has(asked),
-        () => run(toolCallId, args, ...rest),
-        (result) => {
-          // A list that stopped, or a verb the computer does not offer: nothing was sent, and what follows in
-          // this turn was written for a world where it was.
-          const details = result.details as { ok?: unknown; status?: unknown } | undefined;
-          return details?.ok === false || details?.status === "unsupported";
-        },
-        rest[0],
-      );
     },
   };
 }

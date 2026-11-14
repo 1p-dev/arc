@@ -20,8 +20,6 @@ import { listChannelAgentTools } from "./channel-tools.js";
 import { resolveImageSanitizationLimits } from "./image-sanitization.js";
 import type { ModelAuthMode } from "./model-auth.js";
 import { hasNativeWebSearchTool } from "./model-compat.js";
-import { wrapToolWithAbortSignal } from "./pi-tools.abort.js";
-import { wrapToolWithBeforeToolCallHook } from "./pi-tools.before-tool-call.js";
 import {
   isToolAllowedByPolicies,
   resolveEffectiveToolPolicy,
@@ -47,6 +45,7 @@ import { cleanToolSchemaForGemini, normalizeToolParameters } from "./pi-tools.sc
 import { sandboxSearchAllowsRegex } from "./pi-tools.search-regex-gate.js";
 import { createSandboxedSearchTool } from "./pi-tools.search.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
+import { wrapToolsForRun } from "./pi-tools.wrap.js";
 import { createPlayerOneTools } from "./player-one-tools.js";
 import { isAgentJailed } from "./policy/local-resource-principal.js";
 import { requiredRuntimeToolNames } from "./required-runtime-tools.js";
@@ -679,22 +678,15 @@ export function createPlayerOneCodingTools(options?: {
       }),
     ),
   );
-  const withHooks = normalized.map((tool) =>
-    inheritPluginToolMeta(
-      tool,
-      wrapToolWithBeforeToolCallHook(tool, {
-        agentId,
-        sessionKey: options?.sessionKey,
-        sessionId: options?.sessionId,
-        runId: options?.runId,
-        loopDetection: resolveToolLoopDetectionConfig({ cfg: options?.config, agentId }),
-        skipPluginHooks: isEngramAgentId(agentId),
-      }),
-    ),
-  );
-  const withAbort = options?.abortSignal
-    ? withHooks.map((tool) => inheritPluginToolMeta(tool, wrapToolWithAbortSignal(tool, options.abortSignal)))
-    : withHooks;
+  const withAbort = wrapToolsForRun(normalized, {
+    agentId,
+    sessionKey: options?.sessionKey,
+    sessionId: options?.sessionId,
+    runId: options?.runId,
+    loopDetection: resolveToolLoopDetectionConfig({ cfg: options?.config, agentId }),
+    skipPluginHooks: isEngramAgentId(agentId),
+    abortSignal: options?.abortSignal,
+  });
 
   // NOTE: Keep canonical (lowercase) tool names here.
   // pi-ai's Anthropic OAuth transport remaps tool names to Claude Code-style names

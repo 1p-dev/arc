@@ -208,6 +208,25 @@ export function stepTokens(step: InputStep): string[] {
   return step.target.by === "token" ? [step.target.token, ...ends] : ends;
 }
 
+/** The key an Enter is, in the spellings a companion takes: `enter`, `return`, `numpad enter`, `kp_enter`. */
+const ENTER_KEYS = new Set(["enter", "return", "numpadenter", "kpenter", "keypadenter", "numenter"]);
+
+/**
+ * Whether a step may send what the window holds: an Enter key (alone or with modifiers, so `ctrl+enter` and
+ * `cmd+enter` too), or typed text with a line break, which presses Enter in a field. Read from the step alone, so
+ * it needs no model. A step that does it is held to the rule of a committing click: the last step of a list.
+ */
+export function stepMaySubmit(step: InputStep): boolean {
+  if (step.kind === "key") {
+    const last = String(step.verbParams.keys ?? "")
+      .toLowerCase()
+      .split("+")
+      .at(-1);
+    return ENTER_KEYS.has((last ?? "").replace(/[\s_-]/g, ""));
+  }
+  return step.kind === "type" && /[\r\n]/.test(String(step.verbParams.text ?? ""));
+}
+
 /** The fields one action carries that a list carries per step instead. */
 const PER_STEP_FIELDS = [
   "element",
@@ -244,6 +263,12 @@ export function readInputSteps(params: Record<string, unknown>): InputStep[] {
     throw new Error(`input_steps: ${stray} goes inside each step, not beside steps`);
   }
   const steps = raw.map((step, index) => readStep(step, index, params.foreground === true));
+  const submits = steps.find((step) => step.index < steps.length - 1 && stepMaySubmit(step));
+  if (submits) {
+    throw new Error(
+      `input_steps steps[${submits.index}]: ${submits.kind === "key" ? "this Enter key" : "typing a line break"} can submit the window, so it may only be the last step: make it the last step, or send it on its own`,
+    );
+  }
   const firstFind = steps.find((step) => step.target.by === "words" || step.target.by === "label");
   for (const step of steps) {
     if (firstFind && step.index > firstFind.index && stepTokens(step).length > 0) {

@@ -18,6 +18,9 @@
  * is its own turn here.
  */
 
+import { type AnyAgentTool } from "./common.js";
+import { INPUT_ACTION_COMMANDS } from "./nodes-input.read.js";
+
 export const NOT_EXECUTED_TEXT = "Not executed: an earlier action in this turn failed.";
 
 /** A call that waited behind another is never sent once its run has been stopped meanwhile. */
@@ -77,5 +80,56 @@ export function createTurnOrder(): TurnOrder {
       inFlight -= 1;
       release();
     }
+  };
+}
+
+/**
+ * The actions that are calls to the person's screen: one run's go one at a time, in the order the model wrote
+ * them. The acting ones also stop the rest of their turn's when one fails; the looks only wait their turn.
+ */
+const ACTING_ACTIONS: ReadonlySet<string> = new Set([...Object.keys(INPUT_ACTION_COMMANDS), "input_steps"]);
+const ORDERED_ACTIONS: ReadonlySet<string> = new Set([
+  ...ACTING_ACTIONS,
+  "displays",
+  "windows",
+  "screen_capture",
+  "ui_snapshot",
+  "ui_verify",
+]);
+
+/**
+ * The `nodes` tool with its calls to the computer in order, one run's worth of state per call of this function.
+ *
+ * It must be the OUTERMOST wrapper of the tool (`pi-tools.wrap.ts`): the agent loop starts the calls of one
+ * message in the model's order, and the wrappers beneath (the before-tool-call hook, which a plugin can make as
+ * slow as it likes, and the abort signal) await before they reach the tool. Taking the place here, before any of
+ * them, is what keeps the order the model wrote. Every other action runs as it always has.
+ */
+export function orderDesktopCalls(tool: AnyAgentTool, runSignal?: AbortSignal): AnyAgentTool {
+  const run = tool.execute;
+  if (!run) {
+    return tool;
+  }
+  const inOrder = createTurnOrder();
+  return {
+    ...tool,
+    execute: async (toolCallId, args, signal, onUpdate) => {
+      const named = (args as Record<string, unknown>).action;
+      const asked = typeof named === "string" ? named.trim() : "";
+      if (!ORDERED_ACTIONS.has(asked)) {
+        return await run(toolCallId, args, signal, onUpdate);
+      }
+      return await inOrder(
+        ACTING_ACTIONS.has(asked),
+        () => run(toolCallId, args, signal, onUpdate),
+        (result) => {
+          // A list that stopped, or a verb the computer does not offer: nothing was sent, and what follows in
+          // this turn was written for a world where it was.
+          const details = result.details as { ok?: unknown; status?: unknown } | undefined;
+          return details?.ok === false || details?.status === "unsupported";
+        },
+        signal && runSignal ? AbortSignal.any([signal, runSignal]) : (signal ?? runSignal),
+      );
+    },
   };
 }
