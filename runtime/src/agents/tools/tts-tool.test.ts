@@ -43,4 +43,23 @@ describe("createTtsTool", () => {
     });
     expect(JSON.stringify(result.content)).not.toContain("MEDIA:");
   });
+  it("tells the agent when a later provider of the Spoken replies list spoke, and when an own voice cannot", async () => {
+    vi.mocked(textToSpeech).mockResolvedValueOnce({
+      success: true,
+      audioPath: "/tmp/reply.mp3",
+      provider: "elevenlabs",
+      notice: "Spoken on ElevenLabs, not on OpenAI (switched off).",
+    });
+    const spoken = await createTtsTool({ agentId: "narrator" }).execute("call-2", { text: "hello" });
+    expect(textToSpeech).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: "narrator" }));
+    expect(JSON.stringify(spoken.content)).toContain("Spoken on ElevenLabs, not on OpenAI (switched off).");
+
+    vi.mocked(textToSpeech).mockResolvedValueOnce({
+      success: false,
+      error: "TTS conversion failed: elevenlabs: not connected",
+      notSpokenNotice: "This reply was not spoken: this agent's own voice is on ElevenLabs.",
+    });
+    const refused = await createTtsTool({ agentId: "narrator" }).execute("call-3", { text: "hello" });
+    expect(JSON.stringify(refused.content)).toContain("This reply was not spoken");
+  });
 });

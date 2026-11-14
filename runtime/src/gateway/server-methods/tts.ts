@@ -9,9 +9,9 @@ import {
   resolveTtsAutoMode,
   resolveTtsConfig,
   resolveTtsPrefsPath,
-  resolveTtsProviderOrder,
+  placeSpeechProviderFirst,
+  readSpeechOrder,
   setTtsEnabled,
-  setTtsProvider,
   speechProviderConnectionStatus,
   textToSpeech,
 } from "../../tts/tts.js";
@@ -25,11 +25,10 @@ export const ttsHandlers: GatewayRequestHandlers = {
       const cfg = loadConfig();
       const config = resolveTtsConfig(cfg);
       const prefsPath = resolveTtsPrefsPath(config);
-      const provider = getTtsProvider(config, prefsPath);
+      // The Spoken replies list: the provider that speaks now, and the rows behind it that can serve.
+      const provider = getTtsProvider(cfg);
       const autoMode = resolveTtsAutoMode({ config, prefsPath });
-      const fallbackProviders = resolveTtsProviderOrder(provider, cfg)
-        .slice(1)
-        .filter((candidate) => isTtsProviderConfigured(config, candidate, cfg));
+      const fallbackProviders = readSpeechOrder(cfg).candidates.filter((candidate) => candidate !== provider);
       respond(true, {
         enabled: isTtsEnabled(config, prefsPath),
         auto: autoMode,
@@ -110,9 +109,8 @@ export const ttsHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      const config = resolveTtsConfig(cfg);
-      const prefsPath = resolveTtsPrefsPath(config);
-      setTtsProvider(prefsPath, provider);
+      // Choosing a provider puts it first in the Spoken replies list.
+      await placeSpeechProviderFirst(provider);
       respond(true, { provider });
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
@@ -133,7 +131,7 @@ export const ttsHandlers: GatewayRequestHandlers = {
           voices:
             provider.id === "openai" && provider.voices == null ? openaiTtsVoices() : [...(provider.voices ?? [])],
         })),
-        active: getTtsProvider(config, prefsPath),
+        active: getTtsProvider(cfg),
       });
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));

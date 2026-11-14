@@ -11,7 +11,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * Doubled at the modules the tool imports, not at a seam: it is runtime code
  * now and reaches workspaces, domain events and the voice modules directly.
  */
+import { buildElevenLabsSpeechProvider } from "../../extensions/elevenlabs/speech-provider.ts";
+import { buildMicrosoftSpeechProvider } from "../../extensions/microsoft/speech-provider.ts";
+import { buildOpenAISpeechProvider } from "../../extensions/openai/speech-provider.ts";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
+import { setActivePluginRegistry } from "../plugins/runtime.js";
+import { placeKindRows } from "../test-utils/kind-lists.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { installFixtureVoiceProviderAs } from "./voice-models.test-support.js";
 
@@ -111,6 +117,14 @@ beforeEach(() => {
   );
   config.getAgentVoiceConfig.mockReturnValue(null);
   appConfig.current = {};
+  // The speech providers the Spoken replies list is made of.
+  const registry = createEmptyPluginRegistry();
+  registry.speechProviders = [
+    { pluginId: "openai", provider: buildOpenAISpeechProvider(), source: "test" },
+    { pluginId: "elevenlabs", provider: buildElevenLabsSpeechProvider(), source: "test" },
+    { pluginId: "microsoft", provider: buildMicrosoftSpeechProvider(), source: "test" },
+  ];
+  setActivePluginRegistry(registry, `audio-say-test-${Math.random()}`);
 });
 
 describe("what audio_say refuses before it spends anything", () => {
@@ -197,8 +211,8 @@ describe("which provider, voice and model it picks", () => {
     });
     expect(await run({ text: "hi" })).toMatchObject({ provider: "openai" });
     config.getAgentVoiceConfig.mockReturnValue(null);
-    // First AVAILABLE, in credential order, not an alphabetical or hardcoded one.
-    expect(await run({ text: "hi" })).toMatchObject({ provider: "elevenlabs" });
+    // No voice of its own: the first row of the Spoken replies list that can serve (OpenAI, then ElevenLabs, by default).
+    expect(await run({ text: "hi" })).toMatchObject({ provider: "openai" });
   });
 
   it("refuses an explicit provider whose connection cannot serve, and never switches to another", async () => {
@@ -842,5 +856,76 @@ describe("the installation's voice models", () => {
     stubFetch();
     withVoiceModels({ speech: { elevenlabs: "am-speech-gone" } });
     expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({ model: "am-speech-fast" });
+  });
+});
+
+describe("one list for the providers it speaks on (routable model lists plan, phase 6)", () => {
+  beforeEach(() => {
+    credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai"]);
+  });
+
+  /** A fetch that answers by host: a provider's failure, or the clip. */
+  function stubProviders(failing: Array<"openai" | "elevenlabs"> = []) {
+    const fetchMock = vi.fn(async (url: string) => {
+      const provider = url.includes("elevenlabs") ? "elevenlabs" : "openai";
+      return failing.includes(provider)
+        ? new Response(JSON.stringify({ error: { message: "quota exceeded" } }), { status: 429 })
+        : new Response(Buffer.alloc(2048, 7), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("follows the order the operator placed, and says nothing when the first row spoke", async () => {
+    stubProviders();
+    await placeKindRows({ "spoken-replies": ["elevenlabs", "openai"] });
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ provider: "elevenlabs" });
+    expect(result.notice).toBeUndefined();
+  });
+
+  it("speaks on the next row when the first fails, and says which failed and why", async () => {
+    const fetchMock = stubProviders(["openai"]);
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ provider: "elevenlabs" });
+    expect(String(result.notice)).toContain("Spoken on ElevenLabs, not on OpenAI (");
+    expect(String(result.notice)).toContain("quota exceeded");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers with the first provider's own failure when every row fails", async () => {
+    stubProviders(["openai", "elevenlabs"]);
+    expect(await run({ text: "hi" })).toMatchObject({ error: "tts_failed", provider: "openai" });
+  });
+
+  it("never moves a provider the call names to another, even when it fails", async () => {
+    const fetchMock = stubProviders(["elevenlabs"]);
+    expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({ error: "tts_failed" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("never moves an agent with a voice of its own: its provider speaks, or the clip is not made, with the reason", async () => {
+    const fetchMock = stubProviders();
+    config.getAgentVoiceConfig.mockReturnValue({ ttsProvider: "openai" });
+    credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs"]);
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ error: "agent_voice_unavailable", provider: "openai", reason: "not-connected" });
+    expect(String(result.message)).toContain("never moved to another provider");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Connected again, it speaks on its own provider though the list puts the other first, and a failure stays its own.
+    credentials.connectedVoiceProviders.mockReturnValue(["elevenlabs", "openai"]);
+    await placeKindRows({ "spoken-replies": ["elevenlabs"] });
+    expect(await run({ text: "hi" })).toMatchObject({ provider: "openai" });
+    stubProviders(["openai"]);
+    expect(await run({ text: "hi" })).toMatchObject({ error: "tts_failed", provider: "openai" });
+  });
+
+  it("says so when the list's first row is a voice it does not render on, and a later one speaks", async () => {
+    stubProviders();
+    await placeKindRows({ "spoken-replies": ["microsoft"] });
+    const result = await run({ text: "hi" });
+    expect(result).toMatchObject({ provider: "openai" });
+    expect(String(result.notice)).toContain("audio_say renders on OpenAI or ElevenLabs only");
   });
 });

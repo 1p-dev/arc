@@ -33,6 +33,9 @@ export const LISTED_KINDS = [
   "image-description",
   "video-description",
   "transcription",
+  // Spoken replies, narration and `audio_say` (phase 6): a row is a speech provider, by its id. Named for the use, not
+  // `speech`, which is the voice model each provider speaks with (`models` tool, `agents.defaults.voiceModels.speech`).
+  "spoken-replies",
 ] as const;
 export type ListedKind = (typeof LISTED_KINDS)[number];
 

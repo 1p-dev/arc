@@ -41,6 +41,10 @@ import {
 } from "../../judge/service.js";
 import { defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { mediaKindOrder } from "../../media-understanding/media-kind.js";
+import type { SpeechProviderPlugin } from "../../plugins/types.js";
+import { listSpeechProviders } from "../../tts/provider-registry.js";
+import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
+import { resolveTtsConfig } from "../../tts/tts.js";
 import {
   buildMediaUnderstandingRegistry,
   normalizeMediaProviderId,
@@ -172,7 +176,7 @@ export type PurposeAnswer = {
   configured?: string;
   /** Web search: the search provider in effect (its `settingId` or `provider`): the first in the routable list that can serve. */
   active?: string;
-  /** A kind with two lists (decision models, web search, images and media): the lists, from the kind resolver (agents/routing/kind-resolver.ts). */
+  /** A kind with two lists (decision models, web search, images, media and spoken replies): the lists, from the kind resolver (agents/routing/kind-resolver.ts). */
   lists?: PurposeLists;
 };
 
@@ -216,6 +220,10 @@ export type ModelPurposesDeps = {
   imageDescriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
   /** The Vision tab's Video list's order (kind resolver). Absent: read from the stores. */
   videoDescriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
+  /** The Voice Models Spoken replies list's order (kind resolver). Absent: read from the stores. */
+  speechOrder?: (cfg: PlayerOneConfig, providers: readonly SpeechProviderPlugin[]) => KindOrder;
+  /** The registered speech providers, the rows of the Spoken replies list. Absent: the registry's. */
+  speechProviders?: () => readonly SpeechProviderPlugin[];
   /** The Voice Models Transcription list's order (kind resolver). Absent: read from the stores. */
   transcriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
 };
@@ -644,6 +652,43 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   // Voice: the providers a live call uses. A call, audio_say and spoken
   // replies take the key from the connection (voice/connection.ts), on an
   // API-key account, so the seam's answer is the list's.
+  // The Spoken replies list (kind resolver), which spoken replies, narration and audio_say choose by: a row is a
+  // speech provider, the free Microsoft voice included. The model each speaks with stays on the provider (the
+  // per-provider picks below), so the list's rows carry no model rows of their own.
+  const speechRegistered = deps.speechProviders?.() ?? listSpeechProviders();
+  const speechOrder =
+    deps.speechOrder?.(cfg, speechRegistered) ??
+    speechKindOrder({
+      cfg,
+      config: resolveTtsConfig(cfg),
+      providers: speechRegistered,
+      ...(deps.kindSources ? { sources: deps.kindSources("spoken-replies") } : {}),
+      blockOf: (provider) => {
+        if (provider.connection) {
+          const answer = deps.connectionAccess(provider.connection);
+          return answer.usable ? undefined : answer.reason;
+        }
+        return (provider.isConfigured?.({ cfg, config: resolveTtsConfig(cfg) }) ?? true) ? undefined : "switched-off";
+      },
+    });
+  const speechListStates = [...speechOrder.routable, ...speechOrder.notRoutable];
+  const speechListProviders: PurposeProvider[] = speechRegistered.map((plugin): PurposeProvider => {
+    const key = speechRowKey(plugin);
+    const provider = speechRowProvider(plugin);
+    const kept = speechListStates.find((state) => state.row.key === key)?.kept;
+    const reason = kept?.drop === "provider_unavailable" ? (kept.detail as PurposeUnusableReason) : undefined;
+    return {
+      provider,
+      ...(provider !== key ? { settingId: key } : {}),
+      label: speechProviderName(plugin),
+      rows: [],
+      usable: reason === undefined,
+      ...(reason ? { reason } : {}),
+      // A voice that needs no key has no account, so no kind.
+      ...(plugin.connection ? apiKeyKind(plugin.connection) : {}),
+    };
+  });
+
   const voiceAnswer = (purpose: VoicePurpose): PurposeAnswer => ({
     providers: deps
       .voiceProviders()
@@ -777,7 +822,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       "audio-description": audioDescription,
       transcription,
       "realtime-transcription": voiceAnswer("realtime-transcription"),
-      speech: voiceAnswer("speech"),
+      speech: { ...voiceAnswer("speech"), lists: purposeLists("spoken-replies", speechOrder, speechListProviders) },
       narration: voiceAnswer("narration"),
       "realtime-voice": voiceAnswer("realtime-voice"),
       embedding,

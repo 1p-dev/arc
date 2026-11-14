@@ -422,6 +422,7 @@ export function createPlayerOneTools(
     createTtsTool({
       agentChannel: options?.agentChannel,
       config: options?.config,
+      agentId: channelPairingAgentIds.sessionAgentId,
     }),
     imageGenerateTool,
     // Attached unconditionally, like image_generate above and for the same

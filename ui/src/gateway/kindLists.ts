@@ -13,7 +13,8 @@ export type ListedKind =
   | "image-generation"
   | "image-description"
   | "video-description"
-  | "transcription";
+  | "transcription"
+  | "spoken-replies";
 
 type GatewayResponse = { ok: boolean; error?: { message?: string } };
 

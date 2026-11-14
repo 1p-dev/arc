@@ -4,6 +4,7 @@ import {
   getLastTtsAttempt,
   getTtsMaxLength,
   getTtsProvider,
+  placeSpeechProviderFirst,
   isSummarizationEnabled,
   isTtsEnabled,
   isTtsProviderConfigured,
@@ -13,7 +14,6 @@ import {
   setSummarizationEnabled,
   setTtsEnabled,
   setTtsMaxLength,
-  setTtsProvider,
   speechProviderConnectionStatus,
   textToSpeech,
 } from "../../tts/tts.js";
@@ -156,7 +156,7 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
   }
 
   if (action === "provider") {
-    const currentProvider = getTtsProvider(config, prefsPath);
+    const currentProvider = getTtsProvider(params.cfg);
     if (!args.trim()) {
       const hasOpenAI = isTtsProviderConfigured(config, "openai", params.cfg);
       const hasElevenLabs = isTtsProviderConfigured(config, "elevenlabs", params.cfg);
@@ -166,7 +166,7 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
         reply: {
           text:
             `🎙️ TTS provider\n` +
-            `Primary: ${currentProvider}\n` +
+            `First in the Spoken replies list: ${currentProvider}\n` +
             `OpenAI connected: ${hasOpenAI ? "✅" : "❌"}\n` +
             `ElevenLabs connected: ${hasElevenLabs ? "✅" : "❌"}\n` +
             `Microsoft enabled: ${hasMicrosoft ? "✅" : "❌"}\n` +
@@ -181,10 +181,10 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
     }
 
     const nextProvider = normalizeSpeechProviderId(requested) ?? requested;
-    setTtsProvider(prefsPath, requested);
+    await placeSpeechProviderFirst(nextProvider);
     return {
       shouldContinue: false,
-      reply: { text: `✅ TTS provider set to ${nextProvider}.` },
+      reply: { text: `✅ TTS provider set to ${nextProvider}: it is first in the Spoken replies list (Voice Models).` },
     };
   }
 
@@ -248,7 +248,7 @@ export const handleTtsCommands: CommandHandler = async (params, allowTextCommand
 
   if (action === "status") {
     const enabled = isTtsEnabled(config, prefsPath);
-    const provider = getTtsProvider(config, prefsPath);
+    const provider = getTtsProvider(params.cfg);
     const hasKey = isTtsProviderConfigured(config, provider, params.cfg);
     // A provider that speaks on a connection that cannot serve says why, with the way to the Providers page.
     const connection = speechProviderConnectionStatus(provider, params.cfg);

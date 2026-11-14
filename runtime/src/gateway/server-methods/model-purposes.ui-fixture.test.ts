@@ -14,7 +14,7 @@ import { accountKindForCredential } from "../../agents/account-plan-predicate.js
 import { type ListedKind, resolveKindOrder } from "../../agents/routing/kind-resolver.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
-import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
+import type { PluginWebSearchProviderEntry, SpeechProviderPlugin } from "../../plugins/types.js";
 import { kindPicksFromConfig } from "../kind-lists-seed.js";
 import { modelPurposesPayload } from "./model-purposes.js";
 
@@ -121,6 +121,11 @@ function fixturePayload() {
     mediaProviders: () => [media(IMAGE, "image"), media(API, "image"), media(KINDS, "audio")],
     platformProviders: () => [],
     voiceProviders: () => [KINDS],
+    // The Spoken replies list: the fixture's voice provider on its connection, and the free voice that needs none.
+    speechProviders: () => [
+      { id: "fixture-voice", label: "Fixture Voice", connection: KINDS },
+      { id: "microsoft", label: "Microsoft" },
+    ] as unknown as SpeechProviderPlugin[],
     memoryEmbeddingProviders: () => [KINDS],
     judgementProviders: () => [JUDGE],
     webSearchProviders: () => [

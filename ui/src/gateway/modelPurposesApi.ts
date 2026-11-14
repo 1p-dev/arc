@@ -134,7 +134,7 @@ export type PurposeAnswer = {
   configured?: string;
   /** Web search: the search provider that answers first: the first in the routable list that can serve. */
   active?: string;
-  /** Decision models, web search, images, video description and file transcription: the kind's two lists, which the page draws. */
+  /** Decision models, web search, images, video description, file transcription and spoken replies: the kind's two lists, which the page draws. */
   lists?: PurposeLists;
 };
 

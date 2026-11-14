@@ -599,6 +599,50 @@ describe("models.purposes", () => {
     });
   });
 
+  describe("spoken replies", () => {
+    // The fixture's voice provider on its connection, a second one that is not connected, and the free voice that needs none.
+    const speechPlugins = () =>
+      [
+        { id: "fixture-voice", label: "Fixture Voice", connection: KINDS },
+        { id: "fixture-other", label: "Fixture Other", connection: "fixture-unconnected" },
+        { id: "microsoft", label: "Microsoft", isConfigured: ({ config }: { config: { edge: { enabled: boolean } } }) => config.edge.enabled },
+      ] as unknown as NonNullable<ReturnType<NonNullable<ModelPurposesDeps["speechProviders"]>>>;
+
+    it("draws the one list of speech providers, the free Microsoft voice last, and one that cannot serve marked", () => {
+      const payload = modelPurposesPayload(deps({ speechProviders: speechPlugins }));
+      const lists = payload.purposes.speech.lists;
+      expect(lists?.routable.map((row) => row.key)).toEqual(["fixture-voice", "fixture-other", "microsoft"]);
+      expect(lists?.customised).toBe(false);
+      expect(lists?.routable[0]).toMatchObject({ name: "Fixture Voice", provider: KINDS, usable: true, accountKind: "api" });
+      expect(lists?.routable[1]).toMatchObject({ usable: false, reason: "not-connected", provider: "fixture-unconnected" });
+      // The free voice has no account and needs no connection: it is always a row that can serve.
+      expect(lists?.routable[2]).toMatchObject({ name: "Microsoft", provider: "microsoft", usable: true });
+      expect(lists?.routable[2]).not.toHaveProperty("accountKind");
+      // The per-provider model picks stay where they were.
+      expect(payload.purposes.speech.providers.map((entry) => entry.provider)).toEqual([KINDS]);
+    });
+
+    it("draws the order the operator placed, the lower list never picked by itself", () => {
+      const payload = modelPurposesPayload(
+        deps({
+          speechProviders: speechPlugins,
+          placed: { "spoken-replies": { routable: ["microsoft"], notRoutable: ["fixture-voice"] } },
+        }),
+      );
+      const lists = payload.purposes.speech.lists;
+      expect(lists?.routable.map((row) => row.key)).toEqual(["microsoft", "fixture-other"]);
+      expect(lists?.notRoutable.map((row) => row.key)).toEqual(["fixture-voice"]);
+      expect(lists?.customised).toBe(true);
+      expect(lists?.routable[0]).toMatchObject({ placed: true });
+    });
+
+    it("marks the free voice when the speech settings switch it off", () => {
+      const cfg = { messages: { tts: { microsoft: { enabled: false } } } } as PlayerOneConfig;
+      const lists = modelPurposesPayload(deps({ cfg, speechProviders: speechPlugins })).purposes.speech.lists;
+      expect(lists?.routable.at(-1)).toMatchObject({ key: "microsoft", usable: false });
+    });
+  });
+
   describe("judgement", () => {
     it("lists the judgement rows of providers the judge can call, and honours the Providers page switch", () => {
       const payload = modelPurposesPayload(deps());

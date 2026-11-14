@@ -97,8 +97,10 @@ export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
   "audio-description": "the Voice Models, Transcription lists (routing store)",
   transcription: "the Voice Models, Transcription lists (routing store)",
   "realtime-transcription": "agents.defaults.voiceModels.realtimeTranscription.<provider>",
-  speech: "agents.defaults.voiceModels.speech.<provider>",
-  narration: "agents.defaults.voiceModels.narration.<provider>",
+  speech:
+    "agents.defaults.voiceModels.speech.<provider> (the model each provider speaks with; the order providers speak in is the Voice Models Spoken replies lists, routing store)",
+  narration:
+    "agents.defaults.voiceModels.narration.<provider> (the order providers speak in is the Voice Models Spoken replies lists, routing store)",
   "realtime-voice": "agents.defaults.voiceModels.realtimeVoice.<provider>",
   embedding: "agents.defaults.memorySearch",
   judgement: "the Decision Models lists (routing store)",

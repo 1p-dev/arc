@@ -35,7 +35,10 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 //   does when it fails. The rows and the order are the runtime's
 //   (`models.purposes`, `transcription`: `lists`); a move writes both lists
 //   (`routing.kind.set`), and Reset returns the default order.
-// An agent's own voice setting wins over all of these.
+// - spoken replies, narration and `audio_say` choose their provider by one list (phase 6), drawn first in the
+//   Spoken replies section: the first provider that can serve speaks, the next one does when it fails and says so,
+//   and the free Microsoft voice is a row in it. The model each provider speaks with stays below, one pick each.
+// An agent's own voice setting wins over all of these, and an agent is never moved to another provider's voice.
 
 type VoiceModelsKey = "speech" | "narration" | "realtimeTranscription" | "realtimeVoice";
 
@@ -244,11 +247,20 @@ export function VoiceModelsSection() {
         title="Spoken replies"
         description={
           <>
-            The model an agent speaks its replies with, on live calls and when it speaks a reply aloud, for each voice
-            provider. An agent speaks with the provider its voice is set on.
+            Which voice provider speaks a reply aloud, a narration or an <code>audio_say</code> clip, in the order they
+            are tried, and the model each provider speaks with, which also serves live calls. An agent with a voice of its
+            own speaks on that voice's provider, whatever this order says.
           </>
         }
       >
+        <KindLists
+          kind="spoken-replies"
+          lists={answers?.speech?.lists}
+          refresh={refresh}
+          what="the speech providers"
+          routableHint="Tried first to last. The first provider that can serve speaks, and the next one takes over when it fails, saying so."
+          notRoutableHint="Never picked by itself or as a failover."
+        />
         <PerProviderList
           purpose="speech"
           label="Spoken reply models"
@@ -264,7 +276,7 @@ export function VoiceModelsSection() {
         description={
           <>
             The model an agent narrates with when it reads something expressively, such as a voiceover, for each voice
-            provider.
+            provider. Narration speaks on the provider the Spoken replies list above puts first.
           </>
         }
       >

@@ -332,7 +332,31 @@
             "status": "current"
           }
         }
-      ]
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "fixture-voice",
+            "provider": "player-one-fixture-l6",
+            "settingId": "fixture-voice",
+            "name": "Fixture Voice",
+            "label": "Fixture Voice",
+            "accountKind": "api",
+            "usable": true,
+            "placed": false
+          },
+          {
+            "key": "microsoft",
+            "provider": "microsoft",
+            "name": "Microsoft",
+            "label": "Microsoft",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [],
+        "customised": false
+      }
     },
     "narration": {
       "providers": [

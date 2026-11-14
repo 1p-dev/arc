@@ -145,19 +145,21 @@ describe("what keeps a row from being picked", () => {
 });
 
 describe("the kinds that have two lists", () => {
-  it("are decision models, web search, and from phase 5 image generation, image and video description and transcription", () => {
+  it("are decision models, web search, and from phase 5 image generation, image and video description and transcription, and from phase 6 spoken replies", () => {
     expect([...LISTED_KINDS].toSorted()).toEqual(
       [
         "image-description",
         "image-generation",
         "judgement",
+        "spoken-replies",
         "transcription",
         "video-description",
         "web-search",
       ].toSorted(),
     );
     expect(isListedKind("transcription")).toBe(true);
-    // Speech, embeddings and live voice join with their phases.
+    expect(isListedKind("spoken-replies")).toBe(true);
+    // `speech` is the voice model each provider speaks with, not the list of providers; embeddings and live voice join with phase 7.
     expect(isListedKind("speech")).toBe(false);
     expect(isListedKind("embedding")).toBe(false);
   });

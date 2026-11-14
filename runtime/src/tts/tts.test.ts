@@ -8,6 +8,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { withEnv, withEnvAsync } from "../test-utils/env.js";
+import { placeKindRows } from "../test-utils/kind-lists.js";
 import * as tts from "./tts.js";
 
 let completeSimple: typeof import("../agents/pi-api-registry.js").completeSimple;
@@ -78,6 +79,13 @@ vi.mock("../agents/providers/provider-access.js", async (importOriginal) =>
     access as unknown as import("../test-utils/provider-access-fake.js").FakeProviderAccess,
   ),
 );
+
+// Agents with a voice of their own, by id (voice/config.ts): the file each keeps in its workspace is not read.
+const agentVoices = vi.hoisted(() => ({ byAgent: {} as Record<string, { ttsProvider?: string } | null> }));
+vi.mock("../voice/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../voice/config.js")>()),
+  getAgentVoiceConfig: (agentId: string) => agentVoices.byAgent[agentId] ?? null,
+}));
 
 const { _test, resolveTtsConfig, maybeApplyTtsToPayload, getTtsProvider } = tts;
 
@@ -637,26 +645,49 @@ describe("tts", () => {
     });
   });
 
-  describe("getTtsProvider", () => {
+  describe("getTtsProvider: the Spoken replies list", () => {
     const baseCfg: PlayerOneConfig = {
       agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
       messages: { tts: {} },
     };
 
-    it("picks the first speech provider whose connection serves, and never one on an environment key", () => {
+    beforeEach(() => {
+      installSpeechProviders();
+    });
+
+    it("is the first row of the list whose connection serves, never one on an environment key", () => {
       // Keys in the environment, which the old resolver read: never a provider's key now.
       const env = { OPENAI_API_KEY: "env-openai-key", ELEVENLABS_API_KEY: "env-eleven-key", XI_API_KEY: "env-xi" }; // secret-scan-ok: inert fixture
       withEnv(env, () => {
-        const config = resolveTtsConfig(baseCfg);
         access.state.set("openai", "ok");
-        expect(getTtsProvider(config, "/tmp/tts-prefs-openai.json")).toBe("openai");
+        expect(getTtsProvider(baseCfg)).toBe("openai");
         access.state.set("openai", "not-connected");
         access.state.set("elevenlabs", "ok");
-        expect(getTtsProvider(config, "/tmp/tts-prefs-elevenlabs.json")).toBe("elevenlabs");
-        // A sign-in serves no speech, and nothing connected leaves the keyless Microsoft voice.
+        expect(getTtsProvider(baseCfg)).toBe("elevenlabs");
+        // A sign-in serves no speech, and nothing connected leaves the free Microsoft voice, a row of the list.
         access.state.set("elevenlabs", "needs-api-key");
-        expect(getTtsProvider(config, "/tmp/tts-prefs-microsoft.json")).toBe("microsoft");
+        expect(getTtsProvider(baseCfg)).toBe("microsoft");
       });
+    });
+
+    it("follows the order the operator placed, and no longer the provider the old setting names", async () => {
+      access.state.set("openai", "ok");
+      access.state.set("elevenlabs", "ok");
+      const cfg: PlayerOneConfig = { ...baseCfg, messages: { tts: { provider: "openai" } } };
+      expect(getTtsProvider(cfg)).toBe("openai");
+      await placeKindRows({ "spoken-replies": ["elevenlabs"] });
+      expect(getTtsProvider(cfg)).toBe("elevenlabs");
+    });
+
+    it("puts a provider first in the list when it is chosen, the placed rows staying behind it", async () => {
+      access.state.set("openai", "ok");
+      access.state.set("elevenlabs", "ok");
+      await placeKindRows({ "spoken-replies": ["microsoft", "openai"] });
+      await tts.placeSpeechProviderFirst("edge");
+      expect(getTtsProvider(baseCfg)).toBe("microsoft");
+      await tts.placeSpeechProviderFirst("elevenlabs");
+      expect(getTtsProvider(baseCfg)).toBe("elevenlabs");
+      expect(tts.readSpeechOrder(baseCfg).candidates).toEqual(["elevenlabs", "microsoft", "openai"]);
     });
   });
 
@@ -675,7 +706,6 @@ describe("tts", () => {
       });
 
       expect(config.provider).toBe("microsoft");
-      expect(getTtsProvider(config, "/tmp/tts-prefs-normalized.json")).toBe("microsoft");
     });
   });
 
@@ -709,25 +739,16 @@ describe("tts", () => {
       });
     });
 
-    it("says why when the chosen voice's connection cannot serve, and never swaps in another voice", async () => {
+    it("says why when a provider the call names cannot serve, and never swaps in another voice", async () => {
       access.state.set("elevenlabs", "not-connected");
       const microsoft = vi.fn();
-      const registry = createEmptyPluginRegistry();
-      registry.speechProviders = [
-        { pluginId: "openai", provider: buildOpenAISpeechProvider(), source: "test" },
-        {
-          pluginId: "microsoft",
-          provider: { ...buildMicrosoftSpeechProvider(), synthesize: microsoft },
-          source: "test",
-        },
-        { pluginId: "elevenlabs", provider: buildElevenLabsSpeechProvider(), source: "test" },
-      ];
-      setActivePluginRegistry(registry, "tts-test-chosen");
+      installSpeechProviders({ microsoft });
       await withFetch(async (fetchMock) => {
         const result = await tts.textToSpeech({
           text: "Hello there, friendly caller.",
-          cfg: { messages: { tts: { provider: "elevenlabs" } } },
+          cfg: { messages: { tts: {} } },
           prefsPath: `/tmp/tts-prefs-chosen-${Date.now()}.json`,
+          overrides: { provider: "elevenlabs" },
         });
         expect(result.success).toBe(false);
         expect(result.error).toContain("ElevenLabs is not connected. Connect ElevenLabs on the Providers page");
@@ -906,5 +927,180 @@ describe("tts", () => {
         });
       }
     });
+  });
+});
+
+function installSpeechProviders(synthesize: { microsoft?: ReturnType<typeof vi.fn> } = {}) {
+  const registry = createEmptyPluginRegistry();
+  registry.speechProviders = [
+    { pluginId: "openai", provider: buildOpenAISpeechProvider(), source: "test" },
+    {
+      pluginId: "microsoft",
+      provider: synthesize.microsoft
+        ? { ...buildMicrosoftSpeechProvider(), synthesize: synthesize.microsoft as never }
+        : buildMicrosoftSpeechProvider(),
+      source: "test",
+    },
+    { pluginId: "elevenlabs", provider: buildElevenLabsSpeechProvider(), source: "test" },
+  ];
+  setActivePluginRegistry(registry, `tts-test-list-${Math.random()}`);
+}
+
+describe("spoken replies choose by one list (routable model lists plan, phase 6)", () => {
+  const cfg: PlayerOneConfig = {
+    agents: { defaults: { model: { primary: fixtureModel("api-mini").ref } } },
+    messages: { tts: { auto: "always" } },
+  };
+  const TEXT = "Hello there, friendly caller.";
+
+  const withFetch = async (run: (fetchMock: ReturnType<typeof vi.fn>) => Promise<void>) => {
+    const originalFetch = globalThis.fetch;
+    const fetchMock = vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(2) }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const prevPrefs = process.env.PLAYER_ONE_TTS_PREFS;
+    process.env.PLAYER_ONE_TTS_PREFS = `/tmp/tts-list-${Date.now()}-${Math.random()}.json`;
+    try {
+      await run(fetchMock);
+    } finally {
+      globalThis.fetch = originalFetch;
+      process.env.PLAYER_ONE_TTS_PREFS = prevPrefs;
+    }
+  };
+
+  beforeEach(() => {
+    access.state.clear();
+    access.state.set("openai", "ok");
+    access.state.set("elevenlabs", "ok");
+    agentVoices.byAgent = {};
+    installSpeechProviders();
+  });
+
+  it("speaks on the first row, and says nothing, when it can serve", async () => {
+    await withFetch(async (fetchMock) => {
+      const result = await tts.textToSpeech({ text: TEXT, cfg });
+      expect(result).toMatchObject({ success: true, provider: "openai" });
+      expect(result.notice).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("speaks on the next row when the first cannot, and says which was passed over and why", async () => {
+    access.state.set("openai", "switched-off");
+    await withFetch(async () => {
+      const result = await tts.textToSpeech({ text: TEXT, cfg });
+      expect(result).toMatchObject({ success: true, provider: "elevenlabs" });
+      expect(result.notice).toContain("Spoken on ElevenLabs");
+      expect(result.notice).toContain("OpenAI (switched off)");
+    });
+  });
+
+  it("says nothing under a reply spoken on the only provider connected, which never was first in use", async () => {
+    access.state.set("openai", "not-connected");
+    await withFetch(async () => {
+      const result = await tts.textToSpeech({ text: TEXT, cfg });
+      expect(result).toMatchObject({ success: true, provider: "elevenlabs" });
+      expect(result.notice).toBeUndefined();
+    });
+  });
+
+  it("puts the notice on the reply, under its text, so nothing is spoken on another provider unsaid", async () => {
+    access.state.set("openai", "switched-off");
+    await withFetch(async () => {
+      const payload = await maybeApplyTtsToPayload({ payload: { text: TEXT }, cfg, kind: "final" });
+      expect(payload.mediaUrl).toBeDefined();
+      expect(payload.text).toContain(TEXT);
+      expect(payload.text).toContain("Spoken on ElevenLabs, not on OpenAI (switched off)");
+    });
+  });
+
+  it("uses the free Microsoft voice as a row, last, and says why the others were passed over", async () => {
+    access.state.set("openai", "switched-off");
+    access.state.set("elevenlabs", "needs-api-key");
+    const microsoft = vi.fn(async () => ({
+      audioBuffer: Buffer.from("x"),
+      outputFormat: "mp3",
+      fileExtension: ".mp3",
+      voiceCompatible: false,
+    }));
+    installSpeechProviders({ microsoft });
+    const result = await tts.synthesizeSpeech({ text: TEXT, cfg });
+    expect(result).toMatchObject({ success: true, provider: "microsoft" });
+    expect(result.notice).toContain("OpenAI (switched off)");
+    expect(result.notice).toContain("ElevenLabs (connected by a sign-in");
+    expect(microsoft).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows the order the operator placed, and a provider placed first that fails is said so", async () => {
+    await placeKindRows({ "spoken-replies": ["elevenlabs", "openai"] });
+    const elevenlabs = vi.fn(async () => {
+      throw new Error("quota exceeded");
+    });
+    const registry = createEmptyPluginRegistry();
+    registry.speechProviders = [
+      { pluginId: "openai", provider: buildOpenAISpeechProvider(), source: "test" },
+      { pluginId: "elevenlabs", provider: { ...buildElevenLabsSpeechProvider(), synthesize: elevenlabs }, source: "test" },
+      { pluginId: "microsoft", provider: buildMicrosoftSpeechProvider(), source: "test" },
+    ];
+    setActivePluginRegistry(registry, `tts-test-placed-${Math.random()}`);
+    await withFetch(async () => {
+      const result = await tts.synthesizeSpeech({ text: TEXT, cfg });
+      expect(elevenlabs).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({ success: true, provider: "openai" });
+      expect(result.notice).toContain("ElevenLabs (");
+      expect(result.notice).toContain("quota exceeded");
+    });
+  });
+
+  it("never moves an agent with a voice of its own to another provider's, and says why the reply is not spoken", async () => {
+    agentVoices.byAgent = { narrator: { ttsProvider: "elevenlabs" } };
+    access.state.set("elevenlabs", "not-connected");
+    await withFetch(async (fetchMock) => {
+      const result = await tts.textToSpeech({ text: TEXT, cfg, agentId: "narrator" });
+      expect(result.success).toBe(false);
+      expect(result.notSpokenNotice).toContain("own voice is on ElevenLabs");
+      expect(result.notSpokenNotice).toContain("never moved to another provider");
+      // OpenAI is connected and first in the list, and is never asked.
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      const payload = await maybeApplyTtsToPayload({
+        payload: { text: TEXT },
+        cfg,
+        kind: "final",
+        session: { agentId: "narrator" },
+      });
+      expect(payload.mediaUrl).toBeUndefined();
+      expect(payload.text).toContain("This reply was not spoken");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it("speaks an agent with a voice of its own on its provider, whatever the list puts first", async () => {
+    agentVoices.byAgent = { narrator: { ttsProvider: "elevenlabs" } };
+    await withFetch(async (fetchMock) => {
+      const result = await tts.textToSpeech({ text: TEXT, cfg, agentId: "narrator" });
+      expect(result).toMatchObject({ success: true, provider: "elevenlabs" });
+      expect(result.notice).toBeUndefined();
+      expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toContain("elevenlabs");
+    });
+  });
+
+  it("leaves an agent with no voice of its own to the list", async () => {
+    agentVoices.byAgent = { plain: null };
+    await withFetch(async () => {
+      expect(await tts.textToSpeech({ text: TEXT, cfg, agentId: "plain" })).toMatchObject({ provider: "openai" });
+    });
+  });
+
+  it("names every row's reason when no provider can serve", async () => {
+    access.state.set("openai", "not-connected");
+    access.state.set("elevenlabs", "switched-off");
+    const result = await tts.synthesizeSpeech({
+      text: TEXT,
+      cfg: { ...cfg, messages: { tts: { auto: "always", microsoft: { enabled: false } } } },
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("openai: not connected");
+    expect(result.error).toContain("elevenlabs: switched off");
+    expect(result.error).toContain("microsoft: switched off");
   });
 });

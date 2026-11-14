@@ -12,7 +12,9 @@ import { defaultAudioModelFor, defaultImageModelFor, defaultVideoModelFor } from
 import { normalizeMediaProviderId } from "../media-understanding/provider-id.js";
 import { buildMediaUnderstandingRegistry } from "../media-understanding/provider-registry.js";
 import { resolveModelEntries } from "../media-understanding/resolve.js";
-import type { RetiredSetting } from "./provider-readd-check.js";
+import { normalizeSpeechProviderId } from "../tts/provider-registry.js";
+import { readTtsPrefsProvider, resolveTtsConfig, resolveTtsPrefsPath } from "../tts/tts.js";
+import type { ReaddFeature, RetiredSetting } from "./provider-readd-check.js";
 
 /**
  * The old one-pick settings, read into the kinds' two lists (routable model
@@ -22,7 +24,8 @@ import type { RetiredSetting } from "./provider-readd-check.js";
  * (`agents.defaults.imageGenerationModel`), image description models
  * (`agents.defaults.imageModel` and the provider entries of
  * `tools.media.image.models`), video description models
- * (`tools.media.video.models`) or transcribers (`tools.media.audio.models`)
+ * (`tools.media.video.models`), transcribers (`tools.media.audio.models`) or a speech
+ * provider (`messages.tts.provider`, and the preferences file `/tts provider` wrote)
  * keeps each pick as the first rows of the kind's routable list, in the order
  * the old setting held them, ahead of anything already placed; the rows nobody
  * placed stay in their default order behind it. The seed runs at every boot
@@ -52,6 +55,8 @@ type PickSource = {
   kind: ListedKind;
   /** The config path of the old setting, as the re-add notice names it. */
   setting: string;
+  /** The feature the re-add notice files it under, when that is not the kind's own name. */
+  feature?: ReaddFeature;
   /** What the marker is kept under: the kind, or the kind and the setting when two settings feed one list. */
   marker?: string;
   read: (cfg: PlayerOneConfig) => Pick | undefined;
@@ -189,6 +194,29 @@ const PICKS: readonly PickSource[] = [
           : undefinedUnlessDefault(provider, defaultAudioModelFor),
       ),
   },
+  // Spoken replies, narration and `audio_say` (phase 6): a row is a speech provider. The provider named in
+  // `messages.tts.provider` first, then the one `/tts provider` kept in the preferences file, which won over it, so it
+  // ends up ahead.
+  {
+    kind: "spoken-replies",
+    setting: "messages.tts.provider",
+    feature: "speech",
+    marker: "spoken-replies:messages.tts.provider",
+    read: (cfg) => {
+      const provider = normalizeSpeechProviderId(cfg.messages?.tts?.provider);
+      return provider ? { value: provider, keys: [provider] } : undefined;
+    },
+  },
+  {
+    kind: "spoken-replies",
+    setting: "the speech provider chosen with /tts provider (the speech preferences file)",
+    feature: "speech",
+    marker: "spoken-replies:tts-preferences",
+    read: (cfg) => {
+      const provider = readTtsPrefsProvider(resolveTtsPrefsPath(resolveTtsConfig(cfg)));
+      return provider ? { value: provider, keys: [provider] } : undefined;
+    },
+  },
 ];
 
 /** An entry that names no model is the provider's catalogue default for the kind, which is the row the adapter used. */
@@ -231,7 +259,7 @@ export async function seedKindListsFromConfig(cfg: PlayerOneConfig): Promise<Ret
         notRoutable: placed.notRoutable.filter((other) => !keys.includes(other)),
       });
       writeKindSeed(marker, pick.value);
-      carried.push({ purpose: source.kind, setting: source.setting });
+      carried.push({ purpose: source.feature ?? (source.kind as ReaddFeature), setting: source.setting });
       log.info(`evt=kind_pick_carried kind=${source.kind}`);
     } catch (err) {
       log.warn(`evt=kind_pick_carry_failed kind=${source.kind} error=${formatErrorMessage(err)}`);

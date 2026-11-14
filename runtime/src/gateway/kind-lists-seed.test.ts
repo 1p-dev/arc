@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureModel, installFixtureCatalogue } from "../../test/helpers/models.js";
 import { closeRoutingStore, readKindLists, setRoutingDbPathForTests, writeKindLists } from "../agents/routing/store.js";
@@ -12,12 +15,26 @@ const cfg = (picks: { judgementModel?: string; searchProvider?: string }): Playe
   }) as unknown as PlayerOneConfig;
 
 describe("the old one-pick settings read into the kinds' lists", () => {
+  let prefsDir: string;
+  let prefsPath: string;
+  let prevPrefsEnv: string | undefined;
   beforeEach(() => {
     setRoutingDbPathForTests(":memory:");
+    // The speech preferences file is read by the seed: a file of this test's own, never the machine's.
+    prefsDir = fs.mkdtempSync(path.join(os.tmpdir(), "seed-tts-prefs-"));
+    prefsPath = path.join(prefsDir, "tts.json");
+    prevPrefsEnv = process.env.PLAYER_ONE_TTS_PREFS;
+    process.env.PLAYER_ONE_TTS_PREFS = prefsPath;
   });
   afterEach(() => {
     closeRoutingStore();
     setRoutingDbPathForTests(null);
+    if (prevPrefsEnv === undefined) {
+      delete process.env.PLAYER_ONE_TTS_PREFS;
+    } else {
+      process.env.PLAYER_ONE_TTS_PREFS = prevPrefsEnv;
+    }
+    fs.rmSync(prefsDir, { recursive: true, force: true });
   });
 
   it("puts each pick first in its kind's routable list and names the setting it carried", async () => {
@@ -160,6 +177,48 @@ describe("the old one-pick settings read into the kinds' lists", () => {
         "transcription:tools.media.audio.models",
         "video-description:tools.media.video.models",
       ]);
+    });
+  });
+  describe("spoken replies (phase 6)", () => {
+    const speech = (provider?: string) => ({ messages: { tts: provider ? { provider } : {} } }) as unknown as PlayerOneConfig;
+
+    it("reads messages.tts.provider into the first row, once, and reports it under speech", async () => {
+      const carried = await seedKindListsFromConfig(speech("ElevenLabs"));
+      expect(readKindLists("spoken-replies")).toEqual({ routable: ["elevenlabs"], notRoutable: [] });
+      expect(carried).toEqual([{ purpose: "speech", setting: "messages.tts.provider" }]);
+      // The operator moves another row first: a later boot with the same value puts nothing back and reports nothing.
+      await writeKindLists("spoken-replies", { routable: ["openai", "elevenlabs"], notRoutable: [] });
+      expect(await seedKindListsFromConfig(speech("ElevenLabs"))).toEqual([]);
+      expect(readKindLists("spoken-replies").routable).toEqual(["openai", "elevenlabs"]);
+    });
+
+    it("reads the legacy edge id as the Microsoft row", async () => {
+      await seedKindListsFromConfig(speech("edge"));
+      expect(readKindLists("spoken-replies").routable).toEqual(["microsoft"]);
+    });
+
+    it("reads the provider /tts provider kept in the preferences file ahead of the config's, which it won over", async () => {
+      fs.writeFileSync(prefsPath, JSON.stringify({ tts: { provider: "openai" } }));
+      const carried = await seedKindListsFromConfig(speech("elevenlabs"));
+      expect(readKindLists("spoken-replies").routable).toEqual(["openai", "elevenlabs"]);
+      expect(carried.map((setting) => setting.purpose)).toEqual(["speech", "speech"]);
+      expect(carried.map((setting) => setting.setting)).toEqual([
+        "messages.tts.provider",
+        "the speech provider chosen with /tts provider (the speech preferences file)",
+      ]);
+    });
+
+    it("carries a different preferences value written later, at the next boot", async () => {
+      fs.writeFileSync(prefsPath, JSON.stringify({ tts: { provider: "openai" } }));
+      await seedKindListsFromConfig(speech());
+      fs.writeFileSync(prefsPath, JSON.stringify({ tts: { provider: "microsoft" } }));
+      expect((await seedKindListsFromConfig(speech())).map((setting) => setting.purpose)).toEqual(["speech"]);
+      expect(readKindLists("spoken-replies").routable).toEqual(["microsoft", "openai"]);
+    });
+
+    it("carries nothing, and reports nothing, for an instance that chose no provider", async () => {
+      expect(await seedKindListsFromConfig(speech())).toEqual([]);
+      expect(readKindLists("spoken-replies")).toEqual({ routable: [], notRoutable: [] });
     });
   });
 });

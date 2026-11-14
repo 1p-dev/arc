@@ -1,0 +1,163 @@
+import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
+import type { KindSources } from "../agents/routing/kind-sources.js";
+import type { SpeechProviderPlugin } from "../plugins/types.js";
+import { resolveTtsConfig } from "./tts.js";
+import {
+  speechCandidates,
+  speechFallbackNotice,
+  speechKindOrder,
+  speechProviderName,
+  type SpeechBlock,
+} from "./speech-kind.js";
+
+/**
+ * Spoken replies, narration and `audio_say` choose by one list of speech
+ * providers (routable model lists plan, phase 6). The rows are the registered
+ * providers; the free Microsoft voice, which needs no key, is a row that comes
+ * last by default.
+ */
+
+const provider = (id: string, extra: Partial<SpeechProviderPlugin> = {}): SpeechProviderPlugin =>
+  ({ id, label: id.toUpperCase(), synthesize: async () => ({}), ...extra }) as unknown as SpeechProviderPlugin;
+
+const OPENAI = provider("openai", { connection: "openai" });
+const ELEVEN = provider("elevenlabs", { connection: "elevenlabs" });
+const MICROSOFT = provider("microsoft", { isConfigured: ({ config }) => config.edge.enabled });
+const ALL = [OPENAI, ELEVEN, MICROSOFT];
+
+const sources = (over: Partial<{ routable: string[]; notRoutable: string[]; order: string[]; ignored: string[] }> = {}): KindSources => ({
+  stored: () => ({ routable: over.routable ?? [], notRoutable: over.notRoutable ?? [] }),
+  providerOrder: () => over.order ?? [],
+  ignored: () => new Set(over.ignored ?? []),
+});
+
+function order(params: {
+  blocked?: Record<string, SpeechBlock>;
+  stored?: Parameters<typeof sources>[0];
+  providers?: SpeechProviderPlugin[];
+  microsoftEnabled?: boolean;
+}) {
+  const cfg = { messages: { tts: { edge: { enabled: params.microsoftEnabled ?? true } } } };
+  const providers = params.providers ?? ALL;
+  return speechKindOrder({
+    cfg,
+    config: resolveTtsConfig(cfg),
+    providers,
+    sources: sources(params.stored),
+    // Every provider's block by its connection, the voice that needs none by the speech settings.
+    blockOf: (entry) =>
+      entry.connection
+        ? params.blocked?.[entry.connection]
+        : (entry.isConfigured?.({ cfg, config: resolveTtsConfig(cfg) }) ?? true)
+          ? undefined
+          : "switched-off",
+  });
+}
+
+const keys = (rows: Array<{ row: { key: string } }>) => rows.map((state) => state.row.key);
+
+describe("the Spoken replies list's default order", () => {
+  it("puts the providers that speak on a connection first and the free Microsoft voice last", () => {
+    const result = order({});
+    expect(keys(result.routable)).toEqual(["openai", "elevenlabs", "microsoft"]);
+    expect(result.customised).toBe(false);
+    expect(speechCandidates(result, ALL).map((entry) => entry.id)).toEqual(["openai", "elevenlabs", "microsoft"]);
+  });
+
+  it("follows the operator's provider order inside the connected tier, never putting the free voice ahead", () => {
+    const result = speechKindOrder({
+      cfg: {},
+      config: resolveTtsConfig({}),
+      providers: ALL,
+      sources: sources({ order: ["microsoft", "elevenlabs", "openai"] }),
+      blockOf: () => undefined,
+    });
+    expect(keys(result.routable)).toEqual(["elevenlabs", "openai", "microsoft"]);
+  });
+
+  it("speaks on the free voice alone when nothing is connected, and says why the others were passed over", () => {
+    const result = order({ blocked: { openai: "not-connected", elevenlabs: "needs-api-key" } });
+    expect(speechCandidates(result, ALL).map((entry) => entry.id)).toEqual(["microsoft"]);
+    expect(result.passedOver.map((entry) => entry.row.key)).toEqual(["openai", "elevenlabs"]);
+  });
+
+  it("passes the free voice over when the speech settings switch it off", () => {
+    const result = order({ microsoftEnabled: false });
+    expect(speechCandidates(result, ALL).map((entry) => entry.id)).toEqual(["openai", "elevenlabs"]);
+    expect(result.passedOver).toMatchObject([{ row: { key: "microsoft" }, drop: "provider_unavailable", detail: "switched-off" }]);
+  });
+});
+
+describe("what the operator placed", () => {
+  it("makes the free voice first when it is placed first, and the connected providers its failover", () => {
+    const result = order({ stored: { routable: ["microsoft"] } });
+    expect(speechCandidates(result, ALL).map((entry) => entry.id)).toEqual(["microsoft", "openai", "elevenlabs"]);
+    expect(result.placedFirst?.key).toBe("microsoft");
+  });
+
+  it("never picks a provider in the not routable list by itself", () => {
+    const result = order({ stored: { notRoutable: ["elevenlabs"] } });
+    expect(speechCandidates(result, ALL).map((entry) => entry.id)).toEqual(["openai", "microsoft"]);
+  });
+
+  it("switches a row off while its speech model is ignored", () => {
+    const cfg = {};
+    const model = realCatalogue.kindDefault("speech", "openai", "speech").id;
+    const result = speechKindOrder({
+      cfg,
+      config: resolveTtsConfig(cfg),
+      providers: ALL,
+      sources: sources({ ignored: [`openai/${model}`] }),
+      blockOf: () => undefined,
+    });
+    expect(speechCandidates(result, ALL).map((entry) => entry.id)).toEqual(["elevenlabs", "microsoft"]);
+    expect(result.passedOver).toMatchObject([{ row: { key: "openai" }, drop: "model_ignored" }]);
+  });
+});
+
+describe("saying so when a later row spoke", () => {
+  const providers = ALL;
+
+  it("says nothing when the first row spoke", () => {
+    const result = order({});
+    expect(speechFallbackNotice({ order: result, providers, used: "openai", failed: [] })).toBeUndefined();
+  });
+
+  it("names the provider that spoke and why each row ahead of it did not", () => {
+    const result = order({ blocked: { openai: "switched-off" } });
+    const notice = speechFallbackNotice({ order: result, providers, used: "elevenlabs", failed: [] });
+    expect(notice).toContain("Spoken on ");
+    expect(notice).toContain("OpenAI (switched off)");
+    expect(notice).toContain("Spoken replies list");
+  });
+
+  it("does not count a provider nobody connected and nobody placed, so one voice provider says nothing under every reply", () => {
+    const result = order({ blocked: { openai: "not-connected" } });
+    expect(speechFallbackNotice({ order: result, providers, used: "elevenlabs", failed: [] })).toBeUndefined();
+  });
+
+  it("does count a not connected provider the operator placed first", () => {
+    const result = order({ blocked: { openai: "not-connected" }, stored: { routable: ["openai"] } });
+    expect(speechFallbackNotice({ order: result, providers, used: "elevenlabs", failed: [] })).toContain(
+      "OpenAI (not connected)",
+    );
+  });
+
+  it("says a row that was tried and failed, with what it said", () => {
+    const result = order({});
+    const notice = speechFallbackNotice({
+      order: result,
+      providers,
+      used: "elevenlabs",
+      failed: [{ provider: "openai", why: "OpenAI TTS failed: 429" }],
+    });
+    expect(notice).toContain("OpenAI TTS failed: 429");
+  });
+
+  it("names the free voice as it is called on the page", () => {
+    expect(speechProviderName(OPENAI)).toBe("OpenAI");
+    expect(speechProviderName(MICROSOFT)).toBe("MICROSOFT");
+    expect(speechProviderName(provider("microsoft", { label: "Microsoft" }))).toBe("Microsoft");
+  });
+});

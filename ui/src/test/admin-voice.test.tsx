@@ -276,7 +276,8 @@ describe("Admin > Voice Models > Models: files, two lists for the installation",
   function setLists(lists: PurposeLists) {
     answer("transcription").lists = lists;
   }
-  const files = () => screen.getByRole("list", { name: "Routable" });
+  const files = () =>
+    within(screen.getByRole("region", { name: "Transcription: files" })).getByRole("list", { name: "Routable" });
   const keys = (list: HTMLElement) => [...list.querySelectorAll("[data-list-row]")].map((node) => node.getAttribute("data-list-row"));
   const rowOf = (key: string) =>
     (document.querySelector(`[data-list-row="${key}"]`) as HTMLElement).closest('[role="listitem"]') as HTMLElement;
@@ -307,7 +308,9 @@ describe("Admin > Voice Models > Models: files, two lists for the installation",
     expect(first.querySelector('[data-account-kind="included"]')).not.toBeNull();
     expect(within(first).getByText("Player One Provider")).toBeTruthy();
     expect(within(rowOf(OWN.key)).getByText("API")).toBeTruthy();
-    expect(within(screen.getByRole("list", { name: "Not routable" })).getByText("Fixture Transcribe B")).toBeTruthy();
+    expect(within(
+        within(screen.getByRole("region", { name: "Transcription: files" })).getByRole("list", { name: "Not routable" }),
+      ).getByText("Fixture Transcribe B")).toBeTruthy();
     expect(screen.queryByRole("group", { name: "File transcription models" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Automatic/ })).toBeNull();
     expect(within(first).queryByText(/groq/i)).toBeNull();
@@ -356,6 +359,74 @@ describe("Admin > Voice Models > Models: files, two lists for the installation",
     await renderFiles();
     expect(screen.getByText(/lists command-line transcribers in its config/)).toBeTruthy();
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("Admin > Voice Models > Models: spoken replies, one list of providers (phase 6)", () => {
+  const VOICE = listRow({
+    key: "fixture-voice",
+    provider: "player-one-fixture-l6",
+    settingId: "fixture-voice",
+    name: "Fixture Voice",
+    label: "Fixture Voice",
+    accountKind: "api",
+  });
+  const FREE = listRow({ key: "microsoft", provider: "microsoft", name: "Microsoft", label: "Microsoft" });
+  const calls = (method: string) =>
+    state.gateway.request.mock.calls.filter(([m]) => m === method).map(([, params]) => params as Record<string, unknown>);
+
+  beforeEach(() => {
+    state.gateway.request.mockImplementation(
+      ((impl) => async (method: string, params: Record<string, unknown>) =>
+        method === "routing.kind.set" || method === "routing.kind.reset" ? { ok: true, payload: { ok: true } } : impl(method, params))(
+        state.gateway.request.getMockImplementation() as (method: string, params: Record<string, unknown>) => Promise<unknown>,
+      ),
+    );
+  });
+
+  async function renderSpeech() {
+    renderModels();
+    const region = await waitFor(() => screen.getByRole("region", { name: "Spoken replies" }));
+    return await waitFor(() => within(region).getByRole("list", { name: "Routable" }));
+  }
+  const rowOf = (key: string) =>
+    (document.querySelector(`[data-list-row="${key}"]`) as HTMLElement).closest('[role="listitem"]') as HTMLElement;
+
+  it("draws the providers in the order they speak, the free Microsoft voice last, above each provider's model pick", async () => {
+    answer("speech").lists = kindLists([VOICE, FREE]);
+    const list = await renderSpeech();
+    expect([...list.querySelectorAll("[data-list-row]")].map((node) => node.getAttribute("data-list-row"))).toEqual([
+      "fixture-voice",
+      "microsoft",
+    ]);
+    expect(within(rowOf("microsoft")).getByText("Microsoft")).toBeTruthy();
+    // The model each provider speaks with stays on the page, one pick for each.
+    expect(screen.getByRole("group", { name: "Spoken reply models" })).toBeTruthy();
+    expect(screen.getByText(/An agent with a voice of its own speaks on that voice's provider/)).toBeTruthy();
+  });
+
+  it("writes both lists of spoken-replies when a provider is moved, and writes no config", async () => {
+    answer("speech").lists = kindLists([VOICE, FREE]);
+    await renderSpeech();
+    fireEvent.click(within(rowOf("microsoft")).getByRole("button", { name: /^Move up \(higher priority\)/ }));
+    await waitFor(() =>
+      expect(calls("routing.kind.set")).toEqual([{ kind: "spoken-replies", routable: ["microsoft", "fixture-voice"], notRoutable: [] }]),
+    );
+    expect(patches()).toEqual([]);
+  });
+
+  it("greys a provider that cannot serve with the reason, and keeps it in its place", async () => {
+    answer("speech").lists = kindLists([listRow({ ...VOICE, usable: false, reason: "not-connected" }), FREE]);
+    await renderSpeech();
+    expect(within(rowOf("fixture-voice")).getByText(/^Not connected\./)).toBeTruthy();
+    expect(within(rowOf("microsoft")).queryByText(/^Not connected\./)).toBeNull();
+  });
+
+  it("resets to the default order through routing.kind.reset once something is placed", async () => {
+    answer("speech").lists = kindLists([FREE, VOICE], [], true);
+    await renderSpeech();
+    fireEvent.click(screen.getByRole("button", { name: "Reset to the default order" }));
+    await waitFor(() => expect(calls("routing.kind.reset")).toEqual([{ kind: "spoken-replies" }]));
   });
 });
 
