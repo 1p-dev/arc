@@ -65,6 +65,14 @@ describe("maskableSecrets", () => {
     }
   });
 
+  it("masks the environment alone while nothing has opened the vault, and never opens it", async () => {
+    const loadVault = vi.fn(async () => undefined);
+    const deps = { loadVault, env: () => [{ name: "GATEWAY_TOKEN", value: stored("gateway") }] };
+    expect((await maskableSecrets(deps)).map((secret) => secret.name)).toEqual(["GATEWAY_TOKEN"]);
+    expect((await maskableSecrets(deps)).map((secret) => secret.name)).toEqual(["GATEWAY_TOKEN"]);
+    expect(loadVault).toHaveBeenCalledTimes(2);
+  });
+
   it("drops an environment value shorter than the minimum", async () => {
     const secrets = await maskableSecrets({
       loadVault: async () => fakeVault([]),

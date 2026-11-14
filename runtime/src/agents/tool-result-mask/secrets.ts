@@ -12,7 +12,8 @@ import { MIN_MASKABLE_SECRET_LENGTH } from "../../vault/maskable-values.js";
  * rotated or removed) or `MAX_AGE_MS` passes, so a tool result costs one
  * number comparison, not a vault read. A locked or unreadable vault leaves the
  * environment set in force and is retried after `RETRY_MS`; it never fails a
- * tool call.
+ * tool call. The mask never opens the vault: until something else has (the
+ * gateway does at boot), only the environment is masked.
  */
 
 const log = createSubsystemLogger("tool-result-mask");
@@ -29,7 +30,8 @@ export type MaskSecretsVault = {
 
 export type MaskSecretsDeps = {
   now?: () => number;
-  loadVault?: () => Promise<MaskSecretsVault>;
+  /** The vault if this process has it open; undefined when it has not (the mask never opens it). */
+  loadVault?: () => Promise<MaskSecretsVault | undefined>;
   env?: () => readonly KnownCredential[];
 };
 
@@ -39,9 +41,9 @@ let cache: Cache | undefined;
 let building: Promise<KnownCredential[]> | undefined;
 let vaultFailedAt: number | undefined;
 
-async function loadVaultService(): Promise<MaskSecretsVault> {
-  const { getVaultService } = await import("../../vault/runtime.js");
-  return await getVaultService();
+async function loadVaultService(): Promise<MaskSecretsVault | undefined> {
+  const { getOpenVaultServiceForMasking } = await import("../../vault/runtime.js");
+  return getOpenVaultServiceForMasking();
 }
 
 function envSecrets(deps: MaskSecretsDeps): KnownCredential[] {
@@ -86,38 +88,53 @@ async function rebuild(vault: MaskSecretsVault, env: KnownCredential[], now: num
   return entries;
 }
 
+async function fromVault(deps: MaskSecretsDeps, env: KnownCredential[], now: number): Promise<KnownCredential[]> {
+  const vault = await (deps.loadVault ?? loadVaultService)();
+  if (!vault) {
+    return env;
+  }
+  if (cache && cache.generation === vault.generation && now - cache.builtAt < MAX_AGE_MS) {
+    return cache.entries;
+  }
+  building ??= rebuild(vault, env, now).finally(() => {
+    building = undefined;
+  });
+  return await building;
+}
+
+/**
+ * The values to mask now. A tool call never waits on the vault for longer than
+ * `REBUILD_WAIT_MS`, the module load included: past that it goes on with the
+ * last set built, or the environment, and the build lands for the next call.
+ */
 export async function maskableSecrets(deps: MaskSecretsDeps = {}): Promise<readonly KnownCredential[]> {
   const now = (deps.now ?? Date.now)();
   const env = envSecrets(deps);
   if (vaultFailedAt !== undefined && now - vaultFailedAt < RETRY_MS) {
     return cache?.entries ?? env;
   }
+  const lookup = fromVault(deps, env, now).then(
+    (entries) => {
+      vaultFailedAt = undefined;
+      return entries;
+    },
+    (error: unknown) => {
+      vaultFailedAt = now;
+      log.warn(`vault unavailable to the tool-result mask; masking the environment only: ${String(error)}`, {
+        evt: "tool-result-mask-vault-unavailable",
+      });
+      return cache?.entries ?? env;
+    },
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), REBUILD_WAIT_MS);
+    timer.unref?.();
+  });
   try {
-    const vault = await (deps.loadVault ?? loadVaultService)();
-    vaultFailedAt = undefined;
-    if (cache && cache.generation === vault.generation && now - cache.builtAt < MAX_AGE_MS) {
-      return cache.entries;
-    }
-    building ??= rebuild(vault, env, now).finally(() => {
-      building = undefined;
-    });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const waited = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), REBUILD_WAIT_MS);
-      timer.unref?.();
-    });
-    try {
-      // A rebuild that outlasts the wait still lands in the cache for the next call.
-      return (await Promise.race([building, waited])) ?? cache?.entries ?? env;
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch (error) {
-    vaultFailedAt = now;
-    log.warn(`vault unavailable to the tool-result mask; masking the environment only: ${String(error)}`, {
-      evt: "tool-result-mask-vault-unavailable",
-    });
-    return cache?.entries ?? env;
+    return (await Promise.race([lookup, waited])) ?? cache?.entries ?? env;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

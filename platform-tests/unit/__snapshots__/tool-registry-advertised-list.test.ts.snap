@@ -226,6 +226,7 @@ exports[`advertised tool list is byte-identical per agent kind for a fixed catal
   "tool_create",
   "tool_list",
   "tool_reachable",
+  "tool_result_unmask",
   "tool_retire",
   "tool_secret_delete",
   "tool_secret_list",
