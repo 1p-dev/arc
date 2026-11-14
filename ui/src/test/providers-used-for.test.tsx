@@ -386,7 +386,10 @@ describe("moving an account in the list", () => {
   it("within its provider writes the provider's account order, and nothing about where it is used", async () => {
     const PRO = { ...CLAUDE, id: "anthropic:pro", customName: "Pro" };
     usedFor = { ...USED_FOR, "anthropic:pro": USED_FOR["anthropic:max"] };
-    await renderPage([CLAUDE, PRO, CHATGPT, KEY]);
+    // Two Claude sign-ins used the same way are a group, whose line is said once, so the page has fewer panels than rows.
+    answer([CLAUDE, PRO, CHATGPT, KEY]);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(document.querySelectorAll("[data-routing-row]").length).toBe(4));
     fireEvent.keyDown(screen.getByRole("button", { name: "Reorder Pro, or press for options" }), { key: "ArrowUp", altKey: true });
     await waitFor(() =>
       expect(calls("providers.setAccountOrder")).toEqual([{ provider: "anthropic", order: ["anthropic:pro", "anthropic:max"] }]),
