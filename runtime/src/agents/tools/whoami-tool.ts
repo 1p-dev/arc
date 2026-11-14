@@ -25,6 +25,7 @@ import {
   findRoutingUnavailable,
   readRoutingUnavailableModels,
 } from "./model-routing-status.js";
+import { billingWords } from "./routing-row-words.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 
 const NOOP_LOG = { info: () => {}, warn: () => {}, error: () => {} };
@@ -88,7 +89,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
     name: "whoami",
     label: "Who am I (model + account)",
     description:
-      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, whether automatic routing currently skips that model, the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
+      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, whether automatic routing currently skips that model, the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org), and how that account bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra; providers action=used_for says what else it is used for). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
       try {
@@ -190,6 +191,8 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           contextBucket: usage?.bucket ?? null,
           providerType: match?.type ?? match?.source ?? null,
           account,
+          // How this account bills, in the words the pages show, as the runtime answers it.
+          billing: billingWords(match?.billing) ?? null,
           // The specific account this resolved to, so multi-account providers are
           // unambiguous: the profile id (e.g. "anthropic:default"), its label, and
           // how it was resolved ("session" = this session's account, "last-served"
