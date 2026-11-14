@@ -1705,9 +1705,12 @@ describe("runWithModelFallback", () => {
 
   // Tests for Bug B fix: Rate limit vs auth/billing cooldown distinction
   describe("fallback behavior with provider cooldowns", () => {
+    // `alsoConnected` are providers that hold an account and are not cooling down. A fallback to a provider with
+    // no account is not tried (the router counts only connected providers), so a test that walks on to one names it.
     async function makeAuthStoreWithCooldown(
       provider: string,
       reason: "rate_limit" | "overloaded" | "auth" | "billing",
+      alsoConnected: string[] = [],
     ): Promise<{ store: AuthProfileStore; dir: string }> {
       const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-test-"));
       const now = Date.now();
@@ -1715,6 +1718,12 @@ describe("runWithModelFallback", () => {
         version: AUTH_STORE_VERSION,
         profiles: {
           [`${provider}:default`]: { type: "api_key", provider, key: "test-key" },
+          ...Object.fromEntries(
+            alsoConnected.map((other) => [
+              `${other}:default`,
+              { type: "api_key" as const, provider: other, key: "test-key" },
+            ]),
+          ),
         },
         usageStats: {
           [`${provider}:default`]:
@@ -1796,8 +1805,8 @@ describe("runWithModelFallback", () => {
       });
     });
 
-    it("skips same-provider models on auth cooldown but still tries no-profile fallback providers", async () => {
-      const { dir } = await makeAuthStoreWithCooldown("anthropic", "auth");
+    it("skips same-provider models on auth cooldown but still tries a fallback provider that has an account", async () => {
+      const { dir } = await makeAuthStoreWithCooldown("anthropic", "auth", ["groq"]);
       const cfg = makeCfg({
         agents: {
           defaults: {
@@ -1824,8 +1833,8 @@ describe("runWithModelFallback", () => {
       expect(run).toHaveBeenNthCalledWith(1, "groq", "llama-3.3-70b-versatile");
     });
 
-    it("skips same-provider models on billing cooldown but still tries no-profile fallback providers", async () => {
-      const { dir } = await makeAuthStoreWithCooldown("anthropic", "billing");
+    it("skips same-provider models on billing cooldown but still tries a fallback provider that has an account", async () => {
+      const { dir } = await makeAuthStoreWithCooldown("anthropic", "billing", ["groq"]);
       const cfg = makeCfg({
         agents: {
           defaults: {
@@ -1905,7 +1914,7 @@ describe("runWithModelFallback", () => {
     });
 
     it("limits cooldown probes to one per provider before moving to cross-provider fallback", async () => {
-      const { dir } = await makeAuthStoreWithCooldown("anthropic", "rate_limit");
+      const { dir } = await makeAuthStoreWithCooldown("anthropic", "rate_limit", ["groq"]);
       const cfg = makeCfg({
         agents: {
           defaults: {
