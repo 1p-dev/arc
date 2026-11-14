@@ -99,6 +99,10 @@ type FakeNode = {
   readonly relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }>;
   /** The `tabId` each attach asked for, undefined where the node was left to pick. */
   readonly attachTabIds: Array<number | undefined>;
+  /** The most `browser.proxy` calls that were in flight at once. */
+  mostProxyCallsAtOnce(): number;
+  /** The wait before each re-attach of a relay that was taken back, in order. */
+  readonly relayPauses: number[];
   /** The `targetId` each relay route named, from its query or its body. */
   readonly relayTargets: Array<string | null>;
   /** Refuse the next attach with a code of the extension's own. */
@@ -107,6 +111,8 @@ type FakeNode = {
   refuseProxy(code: string, message: string): void;
   /** Run this before the next relay dispatch answers. */
   beforeRelayDispatch(hook: () => void | Promise<void>): void;
+  /** The next attach answers with this tab's protocol id instead of the usual one. */
+  attachNextAt(targetId: string): void;
 };
 
 function installFakeNode(
@@ -120,10 +126,15 @@ function installFakeNode(
   const proxyProfiles: Array<string | undefined> = [];
   const relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }> = [];
   const attachTabIds: Array<number | undefined> = [];
+  const relayPauses: number[] = [];
+  let proxyInFlight = 0;
+  let proxyMostInFlight = 0;
   const relayTargets: Array<string | null> = [];
   let attachRefusal: { code: string; message: string } | null = null;
   let proxyRefusal: { code: string; message: string } | null = null;
-  let relayHook: (() => void | Promise<void>) | null = null;
+  const relayHooks: Array<() => void | Promise<void>> = [];
+  /** The protocol id the next attaches answer with, while any are queued: a re-attach that lands elsewhere. */
+  const attachTargets: string[] = [];
 
   const callGatewayTool = vi.fn(async (method: string, _opts: unknown, params?: unknown) => {
     if (method !== "node.invoke") {
@@ -138,7 +149,8 @@ function installFakeNode(
         if (attachRefusal) {
           throw nodeRefusal(attachRefusal.code, attachRefusal.message);
         }
-        return { payload: ATTACH };
+        const elsewhere = attachTargets.shift();
+        return { payload: elsewhere ? { ...ATTACH, targetId: elsewhere } : ATTACH };
       }
       if (action === "send") {
         const frame = invoke.params.message as { id: number };
@@ -147,6 +159,11 @@ function installFakeNode(
       return { payload: { ok: true } };
     }
     if (invoke.command === "browser.proxy") {
+      proxyInFlight += 1;
+      proxyMostInFlight = Math.max(proxyMostInFlight, proxyInFlight);
+      // The extension takes a moment, so calls that were let overlap would show it.
+      await new Promise((done) => setTimeout(done, 5));
+      proxyInFlight -= 1;
       const route = `${String(invoke.params.method)} ${String(invoke.params.path)}`;
       proxyRoutes.push(route);
       proxyProfiles.push(invoke.params.profile as string | undefined);
@@ -170,8 +187,7 @@ function installFakeNode(
     const named =
       parsed.searchParams.get("targetId") ?? (typeof body?.targetId === "string" ? (body.targetId as string) : null);
     relayTargets.push(named);
-    await relayHook?.();
-    relayHook = null;
+    await relayHooks.shift()?.();
     // The relay's profile holds the one tab it attached, by its protocol id,
     // and a route asked for any other id answers as the real one does.
     if (named && named !== ATTACH.targetId) {
@@ -193,6 +209,10 @@ function installFakeNode(
     isBrowserLoginActive: (() => false) as never,
     listChromeMcpSessions: (() => []) as never,
     listNativeBrowserRuntimes: (() => []) as never,
+    // Nobody waits out the pause before a relay is attached again; the test reads it.
+    relayPause: async (ms: number) => {
+      relayPauses.push(ms);
+    },
   });
   browserToolActionsTesting.setDepsForTest({
     loadConfig: (() => ({ browser: {} })) as never,
@@ -204,6 +224,8 @@ function installFakeNode(
     proxyProfiles,
     relayRoutes,
     attachTabIds,
+    relayPauses,
+    mostProxyCallsAtOnce: () => proxyMostInFlight,
     relayTargets,
     refuseAttach: (code, message) => {
       attachRefusal = { code, message };
@@ -212,7 +234,10 @@ function installFakeNode(
       proxyRefusal = { code, message };
     },
     beforeRelayDispatch: (hook) => {
-      relayHook = hook;
+      relayHooks.push(hook);
+    },
+    attachNextAt: (targetId) => {
+      attachTargets.push(targetId);
     },
   };
 }
@@ -774,5 +799,161 @@ describe("a tab named from the person's own tab list", () => {
     await expect(call).rejects.toThrow(/list their tabs/);
     await expect(call).rejects.not.toThrow(/tab not found/);
     expect(node.relayTargets).toEqual(["9F2C0D7E1B3A4C5D"]);
+  });
+});
+
+// The extension's Playwright and the relay take turns on the tab's one debugger, and a browser.proxy call takes
+// it back, ending the relay under the next call (a live run, 2026-11-14: 77 calls at 5 to 9 s).
+describe("a relay that the extension took the tab back from", () => {
+  const TAKEN_BACK = "SIDEKICK_TARGET_NOT_FOUND: Player One is not attached to a tab. Attach first.";
+
+  /** What the relay dropping under a call looks like: the node says so, the relay ends, Playwright errors. */
+  const drops = (reason: string = TAKEN_BACK) => async () => {
+    await failCdpRelayEndpointForNode(NODE_ID, reason);
+    throw new Error("Target page, context or browser has been closed");
+  };
+
+  const clickCall = { action: "act", target: "node", relay: true, request: { kind: "click", ref: "e12" } };
+  it("runs the whole call again over a fresh relay to the same tab, and the agent never hears of it", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+    node.beforeRelayDispatch(drops());
+
+    const result = await tool.execute?.("call-2", clickCall);
+
+    expect(result?.details).toMatchObject({ ok: true, via: "relay" });
+    expect(node.cdpActions.filter((action) => action === "attach")).toHaveLength(2);
+    expect(node.relayRoutes.filter((route) => route.path === "/act"), "the call, not a frame, is sent again").toHaveLength(2);
+    expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
+  });
+
+  it("attaches the same named tab each time it is taken back", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "not served by the extension");
+    const tool = toolInTheirBrowser();
+    await tool.execute?.("call-1", { action: "snapshot", targetId: "1234", selector: "#main" });
+    // Dropped once, and once more.
+    node.beforeRelayDispatch(drops());
+    node.beforeRelayDispatch(drops());
+
+    const result = await tool.execute?.("call-2", { action: "snapshot", targetId: "1234", selector: "#side" });
+
+    expect(result?.details).toMatchObject({ targetId: "1234" });
+    expect(node.attachTabIds, "the first attach and two more, never another tab").toEqual([1234, 1234, 1234]);
+    expect(node.relayPauses).toEqual([100, 250]);
+  });
+
+  it("gives up after three tries and says the relay ended, with the reason", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+    for (let i = 0; i < 4; i += 1) {
+      node.beforeRelayDispatch(drops());
+    }
+
+    await expect(tool.execute?.("call-2", clickCall)).rejects.toThrow(
+      /ended: SIDEKICK_TARGET_NOT_FOUND: Player One is not attached to a tab/,
+    );
+
+    expect(node.relayPauses).toEqual([100, 250, 500]);
+    expect(node.cdpActions.filter((action) => action === "attach"), "the first, and three re-attaches").toHaveLength(4);
+  });
+
+  it("waits 100 ms and 250 ms for a relay that drops twice", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+    node.beforeRelayDispatch(drops());
+    node.beforeRelayDispatch(drops("the browser detached the tab"));
+
+    const result = await tool.execute?.("call-2", clickCall);
+
+    expect(result?.details).toMatchObject({ ok: true });
+    expect(node.relayPauses).toEqual([100, 250]);
+  });
+
+  it("never retries the person's own refusal", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+    node.beforeRelayDispatch(drops("SIDEKICK_PAUSED_BY_USER: the person took control"));
+
+    await expect(tool.execute?.("call-2", clickCall)).rejects.toThrow(/ended: SIDEKICK_PAUSED_BY_USER/);
+
+    expect(node.relayPauses).toEqual([]);
+    expect(node.cdpActions.filter((action) => action === "attach")).toHaveLength(1);
+  });
+
+  it("never retries a relay the chat or another chat ended, or a browser that went", async () => {
+    for (const reason of ["the browser disconnected", "another chat began working in this browser"]) {
+      const node = installFakeNode();
+      const tool = relayTool();
+      await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+      node.beforeRelayDispatch(drops(reason));
+
+      await expect(tool.execute?.("call-2", clickCall)).rejects.toThrow(/ended/);
+
+      expect(node.relayPauses).toEqual([]);
+      await stopAllCdpRelayEndpoints("next case");
+    }
+  });
+
+  it("surfaces the person's refusal when the attach again is the thing refused, without trying more", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+    node.beforeRelayDispatch(async () => {
+      node.refuseAttach("SIDEKICK_SITE_NEVER_CAPTURED", "the person keeps this site out of reach");
+      await drops()();
+    });
+
+    await expect(tool.execute?.("call-2", clickCall)).rejects.toThrow(/SIDEKICK_SITE_NEVER_CAPTURED/);
+
+    expect(node.relayPauses).toEqual([100]);
+    expect(node.cdpActions.filter((action) => action === "attach")).toHaveLength(2);
+  });
+
+  it("does not use an attachment that landed on another tab than the call's", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+    node.beforeRelayDispatch(drops());
+    node.attachNextAt("SOME-OTHER-TAB");
+
+    await expect(tool.execute?.("call-2", clickCall)).rejects.toThrow(/ended: SIDEKICK_TARGET_NOT_FOUND/);
+
+    expect(node.relayRoutes.filter((route) => route.path === "/act"), "the click was not sent to the other tab").toHaveLength(1);
+    expect(getCdpRelayEndpointForNode(NODE_ID), "and it is let go").toBeUndefined();
+  });
+});
+
+describe("two chats working in one person's browser at once", () => {
+  it("send their browser.proxy calls to it one at a time, so neither times out", async () => {
+    const node = installFakeNode();
+    const first = toolInTheirBrowser();
+    const second = toolInTheirBrowser();
+
+    const answers = await Promise.all([
+      first.execute?.("call-1", { action: "snapshot" }),
+      second.execute?.("call-2", { action: "snapshot" }),
+      first.execute?.("call-3", { action: "tabs" }),
+    ]);
+
+    expect(node.proxyRoutes).toHaveLength(3);
+    expect(node.mostProxyCallsAtOnce()).toBe(1);
+    expect(answers.every((answer) => answer?.details)).toBe(true);
+  });
+
+  it("do not queue behind each other on a headless browser host, which serves tabs side by side", async () => {
+    const node = installFakeNode([HEADLESS_NODE]);
+    const tool = createBrowserTool({ agentSessionKey: SESSION_KEY });
+
+    await Promise.all([
+      tool.execute?.("call-1", { action: "snapshot", target: "node" }),
+      tool.execute?.("call-2", { action: "tabs", target: "node" }),
+    ]);
+
+    expect(node.mostProxyCallsAtOnce()).toBe(2);
   });
 });

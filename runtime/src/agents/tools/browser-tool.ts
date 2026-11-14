@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { withAgentBrowserExecution } from "../../browser/agent-activity.js";
 import type { CdpRelayEndpoint } from "../../browser/cdp-relay/endpoint.js";
+import { runWithReattach } from "../../browser/cdp-relay/reattach.js";
 import {
   ensureCdpRelayEndpointForNode,
   getCdpRelayEndpointForNode,
@@ -87,6 +88,7 @@ import {
 } from "./browser-tool.actions.js";
 import { executeGoalAct, isGoalRequest } from "./browser-tool.goal.js";
 import { executeExpectedAct, executeLocateAct, isLocateRequest, readExpectation } from "./browser-tool.locate.js";
+import { runOnBrowserNode } from "./browser-tool.node-queue.js";
 import { executeRead, readQuestion } from "./browser-tool.read.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
 import { createSecretProbe } from "./browser-tool.secrets.js";
@@ -146,6 +148,8 @@ const browserToolDeps = {
   // The relay's own transport: one browser route, run against the loopback CDP
   // endpoint this runtime serves for a person's browser.
   fetchBrowserJson,
+  // The wait before a relay is attached again after the extension took the tab back.
+  relayPause: (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
 };
 
 const log = createSubsystemLogger("browser").child("claim");
@@ -237,9 +241,11 @@ export const __testing = {
       trackSessionBrowserTab: typeof trackSessionBrowserTab;
       untrackSessionBrowserTab: typeof untrackSessionBrowserTab;
       fetchBrowserJson: typeof fetchBrowserJson;
+      relayPause: (ms: number) => Promise<void>;
     }> | null,
   ) {
     browserToolDeps.browserAct = overrides?.browserAct ?? browserAct;
+    browserToolDeps.relayPause = overrides?.relayPause ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms)));
     browserToolDeps.browserArmDialog = overrides?.browserArmDialog ?? browserArmDialog;
     browserToolDeps.browserArmFileChooser = overrides?.browserArmFileChooser ?? browserArmFileChooser;
     browserToolDeps.browserCloseTab = overrides?.browserCloseTab ?? browserCloseTab;
@@ -586,30 +592,34 @@ async function callBrowserProxy(params: {
   profile?: string;
   /** Which chat is asking (`sidekickChatToken`), for a person's own browser. */
   chat?: string;
+  /** One call at a time to this node: the person's own browser serves one tab at a time (browser-tool.node-queue.ts). */
+  serial?: boolean;
 }): Promise<BrowserProxyResult> {
   const proxyTimeoutMs =
     typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
       ? Math.max(1, Math.floor(params.timeoutMs))
       : DEFAULT_BROWSER_PROXY_TIMEOUT_MS;
   const gatewayTimeoutMs = proxyTimeoutMs + BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS;
-  const payload = await browserToolDeps.callGatewayTool<{ payloadJSON?: string; payload?: string }>(
-    "node.invoke",
-    { timeoutMs: gatewayTimeoutMs },
-    {
-      nodeId: params.nodeId,
-      command: "browser.proxy",
-      params: {
-        method: params.method,
-        path: params.path,
-        query: params.query,
-        body: params.body,
-        timeoutMs: proxyTimeoutMs,
-        profile: params.profile,
-        ...(params.chat ? { chat: params.chat } : {}),
+  const invoke = () =>
+    browserToolDeps.callGatewayTool<{ payloadJSON?: string; payload?: string }>(
+      "node.invoke",
+      { timeoutMs: gatewayTimeoutMs },
+      {
+        nodeId: params.nodeId,
+        command: "browser.proxy",
+        params: {
+          method: params.method,
+          path: params.path,
+          query: params.query,
+          body: params.body,
+          timeoutMs: proxyTimeoutMs,
+          profile: params.profile,
+          ...(params.chat ? { chat: params.chat } : {}),
+        },
+        idempotencyKey: crypto.randomUUID(),
       },
-      idempotencyKey: crypto.randomUUID(),
-    },
-  );
+    );
+  const payload = params.serial ? await runOnBrowserNode(params.nodeId, invoke) : await invoke();
   const parsed =
     payload?.payload ??
     (typeof payload?.payloadJSON === "string" && payload.payloadJSON
@@ -1115,7 +1125,7 @@ export function createBrowserTool(opts?: {
       "When the person is talking to you from their own browser (Sidekick in their Chrome, Brave or Edge), page work goes there on its own: the tab in front of them, signed in as them. They are asked before it is touched, may refuse, and see their browser's debugging banner while it is held. Every result from their browser carries browser=<its name>, so say which browser you worked in rather than assuming. Load sidekick-use before working there; tabs lists all of their tabs and a targetId from it works in another one, open, focus and close need a tick of their own, and stop lets go of their browser rather than stopping it.",
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
       'For actionable, self-resolving refs, use snapshotFormat="ai" with refs="aria" (Playwright aria-ref ids such as e12). snapshotFormat="aria" is inspection-only and returns raw Chrome AX node ids such as ax12, which cannot be passed to act. Requests containing refs are automatically normalised to snapshotFormat="ai".',
-      'To click, type into or choose something, name it with act find instead of a ref ({kind:"click", find:"the Continue button under the delivery address"}), and use act steps for a login or a form (up to 8 steps in one call). Another model picks the element from the page, so you need no snapshot first; the result says what was pressed, and when it is not sure it presses nothing and lists the closest elements to pass as ref. Pick the mode by what you know: you have read the page and know exactly what to do, so steps with a ref for each (they run as one batch); you know the steps but not the refs, so steps with find; you know the outcome but not the path, so act goal and doneWhen (a decision model does a short task on one site in one call, at most 16 actions, never presses pay, order, send, delete or publish, hands those back with the snapshot, and reports every step). To confirm an act worked, add expect: what the page should then show ({kind:"click", find:"Add to cart", expect:"the cart shows 1 item"}); the result says yes, no or not sure without a snapshot. To read one thing from a page, ask it: {action:"snapshot", read:"the item total"} returns the passage that answers it, copied from the page, instead of the whole page. Take a full snapshot to read widely, and use ref when you already hold one. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.',
+      'To click, type into or choose something, name it with act find instead of a ref ({kind:"click", find:"the Continue button under the delivery address"}), and use act steps for a login or a form (up to 8 steps in one call). Another model picks the element from the page, so you need no snapshot first; the result says what was pressed, and when it is not sure it presses nothing and lists the closest elements to pass as ref. Pick the mode by what you know: one obvious target, so act find with no snapshot first; a known flow or form, so steps with find, or steps with a ref for each when you already hold the refs (they run as one batch: never take a snapshot and then send single ref acts); an unfamiliar flow over several pages, so act goal and doneWhen (a decision model does a short task on one site in one call, at most 16 actions, never presses pay, order, send, delete or publish, hands those back with the snapshot, and reports every step). A click refused as covered means a pop-up or the browser's own prompt sits on it: dismiss what covers it (find and steps already try its dismiss control once) and click again; never get past it with evaluate. To confirm an act worked, add expect: what the page should then show ({kind:"click", find:"Add to cart", expect:"the cart shows 1 item"}); the result says yes, no or not sure without a snapshot. To read one thing from a page, ask it: {action:"snapshot", read:"the item total"} returns the passage that answers it, copied from the page, instead of the whole page. Take a full snapshot to read widely, and use ref when you already hold one. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.',
       `target selects browser location (sandbox|host|node). Default: ${targetDefault}.`,
       hostHint,
     ].join(" "),
@@ -1450,7 +1460,7 @@ export function createBrowserTool(opts?: {
               (action === "profiles" || isProjectProfile(profile ?? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME)),
           });
 
-      const runOverRelay = async (session: BrowserRelaySession, request: BrowserRouteRequest) => {
+      const runOverRelayOnce = async (session: BrowserRelaySession, request: BrowserRouteRequest) => {
         // A request that names the person's tab by its extension id runs
         // against it under its protocol id, and the answer names it by the
         // extension id again (`sidekickTabIdNamedBy`); `relayFor` has already put
@@ -1475,6 +1485,31 @@ export function createBrowserTool(opts?: {
           }
           throw describeRelayFailure(session, err);
         }
+      };
+
+      // The extension's Playwright and the relay take turns on the tab's one debugger, and a `browser.proxy`
+      // call takes it back, which ends the relay under the next call. That call is run again over a fresh
+      // attachment to the same tab (the person's Allow stands, so there is no prompt), up to three times:
+      // `browser/cdp-relay/reattach.ts`. Their own refusals are not retried.
+      const runOverRelay = async (session: BrowserRelaySession, request: BrowserRouteRequest) => {
+        if (!nodeTarget) {
+          return await runOverRelayOnce(session, request);
+        }
+        return await runWithReattach({
+          session,
+          run: (current) => runOverRelayOnce(current, request),
+          attach: (previous) =>
+            openBrowserRelay({
+              nodeTarget,
+              ...(opts?.agentSessionKey ? { agentSessionKey: opts.agentSessionKey } : {}),
+              ...(previous.endpoint.tabId === undefined ? {} : { tabId: previous.endpoint.tabId }),
+            }),
+          discard: () => stopCdpRelayEndpointForNode(nodeTarget.nodeId, "attached to another tab than the call's"),
+          sleep: (ms) => browserToolDeps.relayPause(ms),
+          onSession: (current) => {
+            relay = current;
+          },
+        });
       };
 
       // The attachment a request runs on: the one up already, unless the
@@ -1525,6 +1560,7 @@ export function createBrowserTool(opts?: {
                 // So the browser keeps a tab per chat: a request that names no
                 // tab is about the one THIS chat was in, or the one in front.
                 chat: sidekickChatToken(opts?.agentSessionKey),
+                serial: await isExtensionNode(),
               });
               const mapping = await persistProxyFiles(proxy.files);
               applyProxyPaths(proxy.result, mapping);
@@ -1555,8 +1591,8 @@ export function createBrowserTool(opts?: {
       // through the extension does (`[masked]`); over the relay, or on a headless node host or the managed
       // browser, nothing does, and a snapshot handed back is masked here by asking the page.
       let sidekickNode: Promise<boolean> | undefined;
-      const maskedByExtension = async (): Promise<boolean> => {
-        if (!nodeTarget || relay !== null) {
+      const isExtensionNode = async (): Promise<boolean> => {
+        if (!nodeTarget) {
           return false;
         }
         sidekickNode ??= browserToolDeps
@@ -1571,6 +1607,7 @@ export function createBrowserTool(opts?: {
           return false;
         }
       };
+      const maskedByExtension = async (): Promise<boolean> => relay === null && (await isExtensionNode());
       const secretProbe = createSecretProbe({ baseUrl, profile, proxyRequest, maskedByExtension });
 
       switch (action) {
