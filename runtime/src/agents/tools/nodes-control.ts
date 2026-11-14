@@ -797,10 +797,14 @@ export function readVerifyMatch(
   };
 }
 
+/** The element a predicate names, as `Button "Save"`. */
+function predicateElement(predicate: SidekickVerifyPredicate): string {
+  return [predicate.role, predicate.label ? `"${predicate.label}"` : ""].filter(Boolean).join(" ") || "element";
+}
+
 /** The predicate in the words somebody reading the result would use. */
 export function describeVerifyPredicate(predicate: SidekickVerifyPredicate): string {
-  const element =
-    [predicate.role, predicate.label ? `"${predicate.label}"` : ""].filter(Boolean).join(" ") || "element";
+  const element = predicateElement(predicate);
   switch (predicate.kind) {
     case "window_exists":
       return "the window is open";
@@ -840,8 +844,18 @@ export function describeSidekickVerify(
     case "satisfied":
       return `satisfied: ${asked}${reason}.`;
     case "unsatisfied":
-      return `not satisfied: ${asked}${reason}; the action has not taken effect, ${look}.`;
+      // A selector that matches nothing is a decided `unsatisfied` only for `element_exists`, which is then the
+      // whole answer: nothing is there by that role and label, which is either the action not having worked or
+      // the element being named differently.
+      return predicate.kind === "element_exists"
+        ? `not satisfied: nothing in the window matches ${predicateElement(predicate)}${reason}; the action has not taken effect or it is named differently, ${look}.`
+        : `not satisfied: ${asked}${reason}; the action has not taken effect, ${look}.`;
     case "unknown":
+      // For every other element predicate, matching nothing is `unknown` / `target_missing` (Sidekick, since
+      // 2026-09-17 and kept through the Cua upgrade), which says what was missing better than "could not tell".
+      if (result.reason === "target_missing" && predicate.kind !== "window_exists") {
+        return `could not tell whether ${asked}: nothing in the window matches ${predicateElement(predicate)} (target_missing), so it is named differently, gone, or the window is; ${look}.`;
+      }
       return options?.snapshotFollows
         ? `could not tell whether ${asked}${reason}; read the snapshot below.`
         : `could not tell whether ${asked}${reason}; snapshot the window and read it yourself.`;
@@ -1119,10 +1133,30 @@ export function sidekickControlFailureText(params: {
         ? `this window did not take that input even in the foreground${detail}; click the element or open the menu it lives in instead`
         : `this window does not take background input for that action${detail}; retry with foreground: true, which asks the user to allow it once`;
     case "SIDEKICK_ACTION_FAILED":
-      return `the action failed before anything was delivered${detail}; snapshot the window again and check the target before retrying`;
+      return actionFailedText(said, detail);
     default:
       return sidekickScreenFailureText(params);
   }
+}
+
+/**
+ * `SIDEKICK_ACTION_FAILED` with nothing delivered, worded for what the driver said. Since the Cua upgrade
+ * (Sidekick, 2026-11-14) the companion puts the driver's own code first in the message, and three of them have a
+ * next move of their own: a disabled element waits on something else in the window, a drag whose start Windows
+ * could not bring forward or found covered needs what covers it moved, and a drop-down with no such option lists
+ * the ones it has. The codes are the driver's machine words, not prose.
+ */
+function actionFailedText(said: string | undefined, detail: string): string {
+  if (/\belement_disabled\b/.test(said ?? "")) {
+    return `that element is disabled, so nothing was delivered${detail}; something else in the window has to happen first, such as a required field or a choice: snapshot the window to see what, and act on it only once it reads enabled`;
+  }
+  if (/\bforeground_unavailable\b/.test(said ?? "")) {
+    return `the window could not be brought to the front, or another window covers where the drag starts, so nothing was drawn${detail}; take a screen_capture to see what is in the way, close or move it (or ask the user to), then drag again`;
+  }
+  if (/\boption_not_found\b/.test(said ?? "")) {
+    return `no option in that list has that text, so nothing was chosen${detail}; replace with one of the options named there`;
+  }
+  return `the action failed before anything was delivered${detail}; snapshot the window again and check the target before retrying`;
 }
 
 /**
@@ -1308,14 +1342,20 @@ export function readDragEnd(params: Record<string, unknown>, end: "from" | "to")
   return readDragPoint(point, end);
 }
 
+/** A drag along a path has 2 to 500 points, the companion's own bounds (Sidekick's Cua upgrade, 2026-11-14). */
+export const DRAG_PATH_MIN_POINTS = 2;
+export const DRAG_PATH_MAX_POINTS = 500;
+
+/** The longest a drag may take, for the whole stroke, as the companion caps it. */
+export const DRAG_MAX_DURATION_MS = 10_000;
+
 /**
- * The points a drag travels through on its way, for a stroke that is not a
- * straight line.
+ * The points a drag is drawn through, for a stroke that is not a straight line: a curve, a signature, a route.
  *
- * An empty list is no waypoints rather than a malformed call: the drag from
- * one end to the other is still a whole drag. A path of hundreds of points is
- * not what this is for -- a drawing is several short drags, each verified --
- * and the companion decides what it can deliver.
+ * The path is the whole stroke, pressed at its first point and released at its last, so it takes the place of
+ * `from` and `to` rather than adding waypoints between them. An empty list is no path, as the companion reads it,
+ * so a straight drag that always sends the field is still a straight drag. Points only, in window pixels: an
+ * element's centre is read off its frame in a snapshot. The bounds are checked here, before anything is sent.
  */
 export function readDragPath(params: Record<string, unknown>): SidekickDragPoint[] | undefined {
   const raw = params.dragPath;
@@ -1328,7 +1368,38 @@ export function readDragPath(params: Record<string, unknown>): SidekickDragPoint
   if (raw.length === 0) {
     return undefined;
   }
+  if (raw.length < DRAG_PATH_MIN_POINTS || raw.length > DRAG_PATH_MAX_POINTS) {
+    throw new Error(
+      `input_drag dragPath takes ${DRAG_PATH_MIN_POINTS} to ${DRAG_PATH_MAX_POINTS} points in window pixels, not ${raw.length}`,
+    );
+  }
   return raw.map((point, index) => readDragPoint(point, `dragPath point ${index + 1}`));
+}
+
+/** What a drag draws: a path, or a straight stroke between two ends. */
+export type SidekickDragStroke =
+  | { path: readonly SidekickDragPoint[] }
+  | { from: SidekickDragEnd; to: SidekickDragEnd };
+
+/**
+ * The stroke a drag call names: `dragPath`, or `from` and `to` (each a point or an element), never both, because
+ * a path already starts and ends somewhere.
+ */
+export function readDragStroke(params: Record<string, unknown>): SidekickDragStroke {
+  const path = readDragPath(params);
+  if (!path) {
+    return { from: readDragEnd(params, "from"), to: readDragEnd(params, "to") };
+  }
+  const ends = ["from", "fromElement", "to", "toElement"].filter((key) => {
+    const value = params[key];
+    return value !== undefined && value !== null && value !== "";
+  });
+  if (ends.length > 0) {
+    throw new Error(
+      `input_drag takes dragPath or from and to, not both: a path is the whole stroke, pressed at its first point and released at its last, so leave ${ends.join(" and ")} out`,
+    );
+  }
+  return { path };
 }
 
 /**
@@ -1340,38 +1411,64 @@ export function readDragPath(params: Record<string, unknown>): SidekickDragPoint
  * computer can only refuse, so the tool sends the takeover pair every time and
  * the person is asked once -- which is why `foreground` is not a parameter here
  * the way it is on the other four.
+ *
+ * `durationMs` is the whole stroke's, along a path as along a straight line: above zero and at most
+ * `DRAG_MAX_DURATION_MS`, sent in whole milliseconds because the companion reads a whole number.
  */
-export function dragParams(params: {
-  from: SidekickDragEnd;
-  to: SidekickDragEnd;
-  path?: readonly SidekickDragPoint[];
-  button?: string;
-  durationMs?: number;
-}): Record<string, unknown> {
+export function dragParams(
+  params: SidekickDragStroke & {
+    button?: string;
+    durationMs?: number;
+  },
+): Record<string, unknown> {
   const { durationMs } = params;
-  if (durationMs !== undefined && !(durationMs > 0)) {
-    throw new Error("input_drag durationMs is how long the pointer takes to travel; it must be above zero");
+  if (durationMs !== undefined && !(durationMs > 0 && durationMs <= DRAG_MAX_DURATION_MS)) {
+    throw new Error(
+      `input_drag durationMs is how long the whole stroke takes: above zero and at most ${DRAG_MAX_DURATION_MS}`,
+    );
   }
   return {
-    from: params.from,
-    to: params.to,
-    ...(params.path?.length ? { path: [...params.path] } : {}),
+    ...("path" in params ? { path: [...params.path] } : { from: params.from, to: params.to }),
     ...(params.button ? { button: params.button } : {}),
-    ...(durationMs === undefined ? {} : { durationMs }),
+    ...(durationMs === undefined ? {} : { durationMs: Math.max(1, Math.round(durationMs)) }),
     ...foregroundParams(true),
   };
 }
 
-/** Typing takes the same two ways of naming a field, and one of them at a time. */
+/**
+ * Typing takes the same two ways of naming a field, and one of them at a time.
+ *
+ * `replace` sets the field's value to `text` instead of typing into it (Cua's `set_value`), which is how a field
+ * is cleared or overwritten without selecting its old text first: an empty `text` clears it, and a drop-down gets
+ * the option with that text. It is a write through the element, so it needs one (a token, or a find that resolves
+ * to one) and is never a takeover. The companion refuses it without an element or in the foreground, so both are
+ * refused here first.
+ */
 export function typeParams(
-  params: SidekickWindowTarget & { text?: string; element?: string; find?: SidekickElementFind },
+  params: SidekickWindowTarget & { text?: string; element?: string; find?: SidekickElementFind; replace?: boolean },
 ): Record<string, unknown> {
+  if (params.find && params.element) {
+    throw new Error("pass find or element: one way of naming what to type into");
+  }
+  if (params.replace) {
+    if (!params.element && !params.find) {
+      throw new Error(
+        "input_type replace sets the value of one field, so it needs element (a token from ui_snapshot) or find",
+      );
+    }
+    if (params.foreground) {
+      throw new Error(
+        "input_type replace writes the value through the element and never needs the foreground; leave foreground out",
+      );
+    }
+    if (params.text === undefined) {
+      throw new Error('input_type replace needs text: the field\'s new value, or "" to clear it');
+    }
+    return { text: params.text, replace: true, ...(params.element ? { element: params.element } : {}) };
+  }
   const text = params.text ?? "";
   if (!text) {
     throw new Error("input_type needs text");
-  }
-  if (params.find && params.element) {
-    throw new Error("pass find or element: one way of naming what to type into");
   }
   return {
     text,

@@ -433,7 +433,7 @@ describe("createNodesTool Sidekick control actions", () => {
     ]);
   });
 
-  it("drags one element onto another, through the points it was given", async () => {
+  it("drags one element onto another with the button it was given", async () => {
     answerWith({ "input.drag": { action: "input.drag", effect: "unverifiable", route: "global_input" } });
     const tool = createNodesTool();
 
@@ -442,18 +442,230 @@ describe("createNodesTool Sidekick control actions", () => {
       window: "331942",
       fromElement: "e2",
       toElement: "e5",
-      dragPath: [{ x: 200, y: 320 }],
       button: "right",
     });
 
     expect(invokedWith("input.drag")).toMatchObject({
-      params: {
-        window: 331_942,
-        from: { element: "e2" },
-        to: { element: "e5" },
-        path: [{ x: 200, y: 320 }],
-        button: "right",
+      params: { window: 331_942, from: { element: "e2" }, to: { element: "e5" }, button: "right" },
+    });
+    // A single action is never batched: its answer is the one that reports what it opened.
+    expect(invokedWith("input.drag")?.params).not.toHaveProperty("batched");
+  });
+
+  it("draws along a path as the whole stroke, in place of from and to", async () => {
+    answerWith({ "input.drag": { action: "input.drag", effect: "unverifiable", route: "global_input" } });
+    const tool = createNodesTool();
+    const square = [
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 300, y: 300 },
+      { x: 100, y: 300 },
+      { x: 100, y: 100 },
+    ];
+
+    await tool.execute("call-1", { action: "input_drag", window: "331942", dragPath: square, durationMs: 2000 });
+
+    expect(invokedWith("input.drag")?.params).toEqual({
+      window: 331_942,
+      path: square,
+      durationMs: 2000,
+      background: false,
+      takeover: true,
+    });
+  });
+
+  it("refuses a path with ends, or out of bounds, before anything is sent", async () => {
+    const tool = createNodesTool();
+    const path = [
+      { x: 1, y: 2 },
+      { x: 3, y: 4 },
+    ];
+
+    await expect(
+      tool.execute("call-1", { action: "input_drag", window: "paint", dragPath: path, to: { x: 5, y: 6 } }),
+    ).rejects.toThrow("input_drag takes dragPath or from and to, not both");
+    await expect(
+      tool.execute("call-2", { action: "input_drag", window: "paint", dragPath: path, durationMs: 10_001 }),
+    ).rejects.toThrow("at most 10000");
+    await expect(
+      tool.execute("call-3", { action: "input_drag", window: "paint", dragPath: [{ x: 1, y: 2 }] }),
+    ).rejects.toThrow("input_drag dragPath takes 2 to 500 points in window pixels, not 1");
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  // Sidekick from before 2026-11-14 answers a path with `from is required`, its list of what it accepts, and
+  // "path is not delivered". The answer says to update it, names the param, and leaves out that list.
+  it("tells the agent to update Sidekick when an older one refuses a path, whichever way the refusal comes", async () => {
+    const older =
+      "input.drag params: from is required; from must be {x, y} in window pixels or {element} (a token from ui.snapshot). every input verb accepts: window (an id from windows.list), background (default true; false is a takeover) and takeover (true asks the user on the tray). input.drag: from and to, button, durationMs; a drag is always foreground, so background is left out and path is not delivered (one straight stroke per call)";
+    const path = [
+      { x: 1, y: 2 },
+      { x: 3, y: 4 },
+    ];
+    const expected =
+      "update Sidekick: the Sidekick on this computer is older than dragPath (a drag along a path), so nothing was sent for it (it answered: input.drag params: from is required; from must be {x, y} in window pixels or {element} (a token from ui.snapshot)). Ask the user to update Sidekick on this computer; until then, draw the stroke as straight drags, point to point.";
+
+    answerWith({ "input.drag": { ok: false, error: { code: "SIDEKICK_INVALID_PARAMS", message: older } } });
+    await expect(
+      createNodesTool().execute("call-1", { action: "input_drag", window: "331942", dragPath: path }),
+    ).rejects.toThrow(expected);
+
+    gatewayMocks.callGatewayTool.mockRejectedValue(new Error(`node.invoke failed: SIDEKICK_INVALID_PARAMS: ${older}`));
+    await expect(
+      createNodesTool().execute("call-2", { action: "input_drag", window: "331942", dragPath: path }),
+    ).rejects.toThrow(expected);
+  });
+
+  it("keeps a parameter refusal on a straight drag as the computer worded it", async () => {
+    answerWith({
+      "input.drag": { ok: false, error: { code: "SIDEKICK_INVALID_PARAMS", message: "durationMs is 20000" } },
+    });
+    const refused = createNodesTool().execute("call-1", {
+      action: "input_drag",
+      window: "331942",
+      from: { x: 1, y: 2 },
+      to: { x: 3, y: 4 },
+    });
+    await expect(refused).rejects.toThrow("durationMs is 20000");
+    await expect(refused).rejects.not.toThrow("update Sidekick");
+  });
+
+  describe("replace", () => {
+    /** The newer companion's refusal of the question: replace needs an element, and its accepted fields name it. */
+    const NEWER_ANSWER = {
+      ok: false,
+      error: {
+        code: "SIDEKICK_INVALID_PARAMS",
+        message:
+          "input.type params: replace sets the value of one field, so it needs element (a token from ui.snapshot). every input verb accepts: ... input.type: text, element (preferred), replace (true sets the field to text instead of typing into it, and needs element; text may then be empty, which clears the field).",
       },
+    };
+    /** An older companion's: it refuses the empty text, and names no replace anywhere. */
+    const OLDER_MESSAGE =
+      "input.type params: text is required. every input verb accepts: window (an id from windows.list), background (default true; false is a takeover) and takeover (true asks the user on the tray). input.type: text, element (preferred).";
+    const OLDER_ANSWER = { ok: false, error: { code: "SIDEKICK_INVALID_PARAMS", message: OLDER_MESSAGE } };
+    const SET = { ...CONFIRMED_TYPE, effect: "unverifiable", evidence: undefined };
+
+    /** Each test its own connection, as a reconnect is: the answer to the question is kept per connection. */
+    let connection = 1_000;
+    beforeEach(() => {
+      connection += 1;
+      nodeUtilsMocks.listNodes.mockResolvedValue([{ ...sidekickPc(), connectedAtMs: connection }]);
+    });
+
+    it("asks once a connection, then sets the field's value and passes an unverifiable answer through", async () => {
+      answerWith({ "input.type": [NEWER_ANSWER, SET] });
+      const tool = createNodesTool();
+
+      const result = await tool.execute("call-1", {
+        action: "input_type",
+        window: "331942",
+        element: "e1",
+        text: "150",
+        replace: true,
+      });
+
+      expect(everyInvokeOf("input.type").map((call) => call.params)).toEqual([
+        { window: 331_942, text: "", replace: true },
+        { window: 331_942, text: "150", replace: true, element: "e1" },
+      ]);
+      expect(resultText(result)).toContain("input.type delivered via accessibility (unverifiable)");
+      expect(resultText(result)).toContain("verify with ui_verify or ui_snapshot before relying on it");
+
+      // The same connection is not asked again, and an empty text clears the field.
+      await tool.execute("call-2", { action: "input_type", window: "331942", element: "e1", text: "", replace: true });
+      expect(everyInvokeOf("input.type").map((call) => call.params)).toHaveLength(3);
+      expect(everyInvokeOf("input.type")[2]?.params).toEqual({
+        window: 331_942,
+        text: "",
+        replace: true,
+        element: "e1",
+      });
+    });
+
+    // An older Sidekick takes `replace` without refusing it and types the text after the field's old value, so
+    // the question is what keeps it from being sent there at all.
+    it("tells the agent to update Sidekick, and sends no replace, when the computer is older than it", async () => {
+      answerWith({ "input.type": [OLDER_ANSWER, SET] });
+
+      await expect(
+        createNodesTool().execute("call-1", {
+          action: "input_type",
+          window: "331942",
+          element: "e1",
+          text: "150",
+          replace: true,
+        }),
+      ).rejects.toThrow(
+        "update Sidekick: the Sidekick on this computer is older than replace (replacing a field's value), so nothing was sent for it. Ask the user to update Sidekick on this computer; until then, select the old text with a foreground ctrl+a (cmd+a on a Mac) and type over it.",
+      );
+      expect(everyInvokeOf("input.type")).toHaveLength(1);
+
+      // The answer stands for the connection, and the question is asked again once the computer reconnects,
+      // which an update makes.
+      const replace = { action: "input_type", window: "331942", element: "e1", text: "1", replace: true };
+      await expect(createNodesTool().execute("call-2", replace)).rejects.toThrow("update Sidekick");
+      expect(everyInvokeOf("input.type")).toHaveLength(1);
+      nodeUtilsMocks.listNodes.mockResolvedValue([{ ...sidekickPc(), connectedAtMs: connection + 500_000 }]);
+      answerWith({ "input.type": [NEWER_ANSWER, SET] });
+      await createNodesTool().execute("call-3", replace);
+      expect(everyInvokeOf("input.type").map((call) => call.params)).toEqual([
+        { window: 331_942, text: "", replace: true },
+        { window: 331_942, text: "", replace: true },
+        { window: 331_942, text: "1", replace: true, element: "e1" },
+      ]);
+    });
+
+    it("reads the older answer out of a thrown gateway error as well", async () => {
+      gatewayMocks.callGatewayTool.mockRejectedValue(
+        new Error(`node.invoke failed: SIDEKICK_INVALID_PARAMS: ${OLDER_MESSAGE}`),
+      );
+      await expect(
+        createNodesTool().execute("call-1", {
+          action: "input_type",
+          window: "331942",
+          element: "e1",
+          text: "150",
+          replace: true,
+        }),
+      ).rejects.toThrow("older than replace");
+      expect(everyInvokeOf("input.type")).toHaveLength(1);
+    });
+
+    it("leaves a question answered some other way to the replace itself", async () => {
+      // The mode refuses both: the replace then meets the refusal and says it in the usual words.
+      answerWith({ "input.type": { ok: false, error: { code: "SIDEKICK_MODE_REFUSED" } } });
+      await expect(
+        createNodesTool().execute("call-1", {
+          action: "input_type",
+          window: "331942",
+          element: "e1",
+          text: "150",
+          replace: true,
+        }),
+      ).rejects.toThrow("this needs Change things or higher");
+      expect(everyInvokeOf("input.type")).toHaveLength(2);
+    });
+
+    it("refuses a replace with no element, in the foreground or on another verb before anything is sent", async () => {
+      const tool = createNodesTool();
+      await expect(
+        tool.execute("call-1", { action: "input_type", window: "331942", text: "150", replace: true }),
+      ).rejects.toThrow("input_type replace sets the value of one field, so it needs element");
+      await expect(
+        tool.execute("call-2", {
+          action: "input_type",
+          window: "331942",
+          element: "e1",
+          text: "150",
+          replace: true,
+          foreground: true,
+        }),
+      ).rejects.toThrow("never needs the foreground");
+      await expect(
+        tool.execute("call-3", { action: "input_click", window: "331942", element: "e2", replace: true }),
+      ).rejects.toThrow("replace is only for typing (input_type, or a type step), not input_click");
+      expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
     });
   });
 
@@ -551,7 +763,7 @@ describe("createNodesTool Sidekick control actions", () => {
     });
 
     expect(result?.content?.[0]).toMatchObject({
-      text: 'not satisfied: Button "Save" is there (reads ""); the action has not taken effect, snapshot the window to see what is there.',
+      text: 'not satisfied: nothing in the window matches Button "Save" (reads ""); the action has not taken effect or it is named differently, snapshot the window to see what is there.',
     });
   });
 

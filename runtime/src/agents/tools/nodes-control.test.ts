@@ -26,6 +26,7 @@ import {
   pickFoundElement,
   readDragEnd,
   readDragPath,
+  readDragStroke,
   readElementFind,
   readNodeTookMs,
   readVerifyMatch,
@@ -412,6 +413,27 @@ describe("ui.verify", () => {
       "could not tell whether the window is open; snapshot the window and read it yourself.",
     );
   });
+
+  // A selector that matches nothing is `unsatisfied` for `element_exists` and `unknown` / `target_missing` for
+  // the rest (the companion's contract), and both say so rather than that the action did nothing.
+  it("says a check matched nothing, in both of the answers that mean it", () => {
+    expect(
+      describeSidekickVerify({ status: "unsatisfied" }, { kind: "element_exists", role: "Button", label: "Saved" }),
+    ).toBe(
+      'not satisfied: nothing in the window matches Button "Saved"; the action has not taken effect or it is named differently, snapshot the window to see what is there.',
+    );
+    const value = { kind: "element_value_equals", label: "Zoom", value: "150" } as const;
+    expect(describeSidekickVerify({ status: "unknown", reason: "target_missing" }, value)).toBe(
+      'could not tell whether "Zoom" reads "150": nothing in the window matches "Zoom" (target_missing), so it is named differently, gone, or the window is; snapshot the window to see what is there.',
+    );
+    expect(
+      describeSidekickVerify({ status: "unknown", reason: "target_missing" }, value, { snapshotFollows: true }),
+    ).toContain("; the snapshot below is what is there.");
+    // Any other reason keeps the plain "could not tell".
+    expect(describeSidekickVerify({ status: "unknown", reason: "multi_match" }, value)).toBe(
+      'could not tell whether "Zoom" reads "150" (multi_match); snapshot the window and read it yourself.',
+    );
+  });
 });
 
 describe("input params", () => {
@@ -432,6 +454,28 @@ describe("input params", () => {
     expect(() => typeParams({})).toThrow("input_type needs text");
     expect(keyParams({ keys: "ctrl+s" })).toEqual({ keys: "ctrl+s" });
     expect(() => keyParams({ keys: "  " })).toThrow('input_key needs keys, like "return" or "ctrl+s"');
+  });
+
+  it("replaces a field's value through its element, an empty text clearing it, and never in the foreground", () => {
+    expect(typeParams({ text: "150", element: "e1", replace: true })).toEqual({
+      text: "150",
+      replace: true,
+      element: "e1",
+    });
+    expect(typeParams({ text: "", element: "e1", replace: true })).toEqual({ text: "", replace: true, element: "e1" });
+    // A find resolves to the element once the lookup answers, so it names the field as well as a token does.
+    expect(typeParams({ text: "", find: { label: "Zoom" }, replace: true })).toEqual({ text: "", replace: true });
+    expect(() => typeParams({ text: "150", replace: true })).toThrow(
+      "input_type replace sets the value of one field, so it needs element (a token from ui_snapshot) or find",
+    );
+    expect(() => typeParams({ text: "150", element: "e1", replace: true, foreground: true })).toThrow(
+      "input_type replace writes the value through the element and never needs the foreground; leave foreground out",
+    );
+    expect(() => typeParams({ element: "e1", replace: true })).toThrow(
+      'input_type replace needs text: the field\'s new value, or "" to clear it',
+    );
+    // Without replace an empty text is still nothing to type.
+    expect(() => typeParams({ text: "", element: "e1" })).toThrow("input_type needs text");
   });
 
   it("scrolls one axis per call", () => {
@@ -507,38 +551,91 @@ describe("input_drag params", () => {
     expect(() => readDragEnd({ from: [40, 12] }, "from")).toThrow("input_drag from takes an object");
   });
 
-  it("sends waypoints only when there are some, and refuses a list that is not points", () => {
+  it("reads a path of 2 to 500 points as the whole stroke, and no path from an empty list", () => {
     expect(readDragPath({})).toBeUndefined();
+    expect(readDragPath({ dragPath: null })).toBeUndefined();
     expect(readDragPath({ dragPath: [] })).toBeUndefined();
-    expect(readDragPath({ dragPath: [{ x: 5, y: 6 }] })).toEqual([{ x: 5, y: 6 }]);
+    const square = [
+      { x: 10, y: 10 },
+      { x: 90, y: 10 },
+      { x: 90, y: 90 },
+    ];
+    expect(readDragPath({ dragPath: square })).toEqual(square);
+    expect(readDragPath({ dragPath: Array.from({ length: 500 }, (_, x) => ({ x, y: 1 })) })).toHaveLength(500);
+  });
+
+  it("refuses a path out of bounds, and one that is not points, before anything is sent", () => {
     expect(() => readDragPath({ dragPath: { x: 5, y: 6 } })).toThrow("input_drag dragPath takes a list of points");
+    expect(() => readDragPath({ dragPath: [{ x: 5, y: 6 }] })).toThrow(
+      "input_drag dragPath takes 2 to 500 points in window pixels, not 1",
+    );
+    expect(() => readDragPath({ dragPath: Array.from({ length: 501 }, (_, x) => ({ x, y: 1 })) })).toThrow(
+      "input_drag dragPath takes 2 to 500 points in window pixels, not 501",
+    );
     // The index is one-based so the message names the point the model wrote,
     // counting the way the list reads rather than the way the array indexes.
     expect(() => readDragPath({ dragPath: [{ x: 5, y: 6 }, { x: 9 }] })).toThrow(
       "input_drag dragPath point 2 needs both x and y",
     );
+    // Numbers only: the companion reads each coordinate as a number.
+    expect(() =>
+      readDragPath({
+        dragPath: [
+          { x: 5, y: 6 },
+          { x: "9", y: 1 },
+        ],
+      }),
+    ).toThrow("input_drag dragPath point 2 needs both x and y");
+    expect(() => readDragPath({ dragPath: [{ x: 5, y: 6 }, { element: "e2" }] })).toThrow(
+      "input_drag dragPath point 2 needs both x and y",
+    );
   });
 
-  it("passes the path, the button and the duration through only when they were set", () => {
-    const ends = { from: readDragEnd({ fromElement: "e2" }, "from"), to: readDragEnd({ toElement: "e5" }, "to") };
-    expect(dragParams({ ...ends, path: [{ x: 5, y: 6 }], button: "right", durationMs: 400 })).toEqual({
-      from: { element: "e2" },
-      to: { element: "e5" },
-      path: [{ x: 5, y: 6 }],
+  it("takes a path or two ends, never both", () => {
+    const path = [
+      { x: 1, y: 2 },
+      { x: 3, y: 4 },
+    ];
+    expect(readDragStroke({ dragPath: path })).toEqual({ path });
+    expect(readDragStroke({ dragPath: [], from: { x: 1, y: 2 }, to: { x: 3, y: 4 } })).toEqual({
+      from: { x: 1, y: 2 },
+      to: { x: 3, y: 4 },
+    });
+    expect(() => readDragStroke({ dragPath: path, from: { x: 1, y: 2 } })).toThrow(
+      "input_drag takes dragPath or from and to, not both: a path is the whole stroke, pressed at its first point and released at its last, so leave from out",
+    );
+    expect(() => readDragStroke({ dragPath: path, fromElement: "e2", toElement: "e5" })).toThrow(
+      "so leave fromElement and toElement out",
+    );
+  });
+
+  it("sends a path in place of the ends, with the button and the duration only when they were set", () => {
+    const path = [
+      { x: 5, y: 6 },
+      { x: 7, y: 8 },
+    ];
+    expect(dragParams({ path, button: "right", durationMs: 1200 })).toEqual({
+      path,
       button: "right",
-      durationMs: 400,
+      durationMs: 1200,
       ...TAKEOVER,
     });
-    expect(dragParams({ ...ends, path: [] })).not.toHaveProperty("path");
+    const ends = { from: readDragEnd({ fromElement: "e2" }, "from"), to: readDragEnd({ toElement: "e5" }, "to") };
+    const straight = dragParams(ends);
+    expect(straight).toEqual({ from: { element: "e2" }, to: { element: "e5" }, ...TAKEOVER });
+    expect(straight).not.toHaveProperty("path");
   });
 
-  it("refuses a duration that cannot be a duration", () => {
+  it("refuses a duration that cannot be a duration or runs past the whole stroke's cap, and sends whole milliseconds", () => {
     const ends = { from: readDragEnd({ fromElement: "e2" }, "from"), to: readDragEnd({ toElement: "e5" }, "to") };
-    for (const durationMs of [0, -1, Number.NaN]) {
+    for (const durationMs of [0, -1, Number.NaN, 10_001]) {
       expect(() => dragParams({ ...ends, durationMs })).toThrow(
-        "input_drag durationMs is how long the pointer takes to travel; it must be above zero",
+        "input_drag durationMs is how long the whole stroke takes: above zero and at most 10000",
       );
     }
+    expect(dragParams({ ...ends, durationMs: 10_000 })).toMatchObject({ durationMs: 10_000 });
+    expect(dragParams({ ...ends, durationMs: 0.4 })).toMatchObject({ durationMs: 1 });
+    expect(dragParams({ ...ends, durationMs: 412.6 })).toMatchObject({ durationMs: 413 });
   });
 
   // The whole reason this verb is not shaped like the other four: a drawing has
@@ -834,6 +931,34 @@ describe("control refusals", () => {
     );
   });
 
+  // Since the Cua upgrade the companion puts the driver's code first in the message (`<code>: <detail>`), with
+  // none of Cua's "Next:" advice after it, and three of those codes have a next move of their own.
+  it("words a disabled element, a covered drag and a missing option for what each needs next", () => {
+    expect(
+      sidekickControlFailureText({
+        code: "SIDEKICK_ACTION_FAILED",
+        message: "element_disabled: the element is disabled",
+      }),
+    ).toBe(
+      "that element is disabled, so nothing was delivered (element_disabled: the element is disabled); something else in the window has to happen first, such as a required field or a choice: snapshot the window to see what, and act on it only once it reads enabled",
+    );
+    expect(
+      sidekickControlMessageFailure(
+        "SIDEKICK_ACTION_FAILED: foreground_unavailable: another window covers the drag's start point",
+      ),
+    ).toBe(
+      "the window could not be brought to the front, or another window covers where the drag starts, so nothing was drawn (foreground_unavailable: another window covers the drag's start point); take a screen_capture to see what is in the way, close or move it (or ask the user to), then drag again",
+    );
+    expect(
+      sidekickControlFailureText({
+        code: "SIDEKICK_ACTION_FAILED",
+        message: 'option_not_found: no option "Huge"; the options are Small, Medium, Large',
+      }),
+    ).toBe(
+      'no option in that list has that text, so nothing was chosen (option_not_found: no option "Huge"; the options are Small, Medium, Large); replace with one of the options named there',
+    );
+  });
+
   it("names Change things in a mode refusal, in the seeing half's own words", () => {
     expect(
       sidekickControlFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Observe only", needs: "Change things" }),
@@ -1039,7 +1164,7 @@ describe("describeSidekickStep", () => {
       snapshot: snapshot(),
     });
     expect(text).toContain(
-      'check not satisfied: Button "Save" is there; the action has not taken effect, the snapshot below is what is there.',
+      'check not satisfied: nothing in the window matches Button "Save"; the action has not taken effect or it is named differently, the snapshot below is what is there.',
     );
     expect(text).toContain("index  role      label");
     expect(text).not.toContain("try again");

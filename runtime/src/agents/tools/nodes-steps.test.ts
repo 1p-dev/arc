@@ -127,7 +127,10 @@ describe("input_steps", () => {
       "windows windows.list",
       "action input.click",
     ]);
-    expect(calls[1].params).toEqual({ window: 100, text: "Ada", element: "s1:2" });
+    // Every step but the last is sent batched: another follows at once.
+    expect(calls[1].params).toEqual({ window: 100, text: "Ada", element: "s1:2", batched: true });
+    expect(calls[3].params).toMatchObject({ batched: true });
+    expect(calls[5].params).toEqual({ window: 100, element: "s1:4" });
     expect(result.details.ok).toBe(true);
     expect(result.text).toContain("1. input.type delivered via accessibility (unverifiable)");
     expect(result.text).toContain("3. input.click delivered");
@@ -169,6 +172,43 @@ describe("input_steps", () => {
 
     expect(calls.filter((call) => call.leg === "action")).toHaveLength(1);
     expect(result.text).toContain("1. type s1:2: failed, Sidekick could not confirm the action took effect");
+  });
+
+  it("sends a replace and a drag along a path as the companion takes them, batched but for the last", async () => {
+    const path = [
+      { x: 10, y: 10 },
+      { x: 90, y: 10 },
+      { x: 90, y: 90 },
+    ];
+    const { deps, calls } = computer(quietForm);
+    const result = await runInputSteps(deps, {
+      window: "100",
+      steps: steps([
+        { kind: "type", element: "s1:2", text: "", replace: true },
+        { kind: "drag", dragPath: path, durationMs: 900 },
+      ]),
+    });
+
+    const actions = calls.filter((call) => call.leg === "action");
+    expect(actions.map((call) => call.params)).toEqual([
+      { window: 100, text: "", replace: true, element: "s1:2", batched: true },
+      { window: 100, path, durationMs: 900, background: false, takeover: true },
+    ]);
+    expect(result.details.ok).toBe(true);
+  });
+
+  it("names a replace as one in its line", async () => {
+    const { deps } = computer((command, params, served) => {
+      if (command === "input.type") {
+        throw refused("SIDEKICK_ACTION_FAILED", "that element is disabled, so nothing was delivered");
+      }
+      return quietForm(command, params, served);
+    });
+    const result = await runInputSteps(deps, {
+      window: "100",
+      steps: steps([{ kind: "type", element: "s1:2", text: "Ada", replace: true }]),
+    });
+    expect(result.text).toContain("1. replace s1:2: failed, that element is disabled, so nothing was delivered");
   });
 
   it.each([
@@ -380,7 +420,7 @@ describe("input_steps", () => {
         { id: "100", pid: 7 },
         { id: "300", pid: 9 },
       ];
-      expect(windowInFront(rows, "100")).toEqual({ id: "200", pid: 7 });
+      expect(windowInFront(rows, "100")).toEqual({ kind: "same-app", window: { id: "200", pid: 7 } });
       expect(windowInFront(rows, "200")).toBeNull();
       expect(windowInFront(rows, "300")).toBeNull();
       expect(windowInFront(rows, "999")).toBeNull();
@@ -393,9 +433,90 @@ describe("input_steps", () => {
           ],
           "1",
         ),
-      ).toEqual({
-        id: "2",
-        process: "crm.exe",
+      ).toEqual({ kind: "same-app", window: { id: "2", process: "crm.exe" } });
+    });
+
+    // Windows since Sidekick's Cua upgrade: each window's enabled state and owner, which say exactly when a window
+    // is under a dialog. Only that stops a list there; macOS and an older companion keep the same-app rule above.
+    describe("with each window's owner and enabled state", () => {
+      it("stops for a dialog the target owns, through a chain of owners, and for an owned window in front", () => {
+        const dialog = { id: "200", pid: 7, enabled: true, owner: "100" };
+        expect(windowInFront([dialog, { id: "100", pid: 7, enabled: false }], "100")).toEqual({
+          kind: "dialog",
+          window: dialog,
+        });
+        // A prompt opened by the dialog the form opened is still the form's.
+        const prompt = { id: "250", pid: 7, enabled: true, owner: "200" };
+        expect(
+          windowInFront([prompt, { ...dialog, enabled: false }, { id: "100", pid: 7, enabled: false }], "100"),
+        ).toEqual({ kind: "dialog", window: prompt });
+        const palette = { id: "300", pid: 7, enabled: true, owner: "100" };
+        expect(windowInFront([palette, { id: "100", pid: 7, enabled: true }], "100")).toEqual({
+          kind: "owned",
+          window: palette,
+        });
+      });
+
+      it("stops for a target that takes no input even when its dialog is not listed", () => {
+        expect(windowInFront([{ id: "100", pid: 7, enabled: false }], "100")).toEqual({ kind: "disabled" });
+      });
+
+      it("is not stopped by another window of the same app that the target does not own", () => {
+        const secondDocument = { id: "200", pid: 7, enabled: true };
+        expect(windowInFront([secondDocument, { id: "100", pid: 7, enabled: true }], "100")).toBeNull();
+        // An owner chain that loops is read once round, not for ever.
+        expect(
+          windowInFront(
+            [
+              { id: "400", pid: 7, enabled: true, owner: "500" },
+              { id: "500", pid: 7, enabled: true, owner: "400" },
+              { id: "100", pid: 7, enabled: true },
+            ],
+            "100",
+          ),
+        ).toBeNull();
+      });
+
+      it("reads both fields off the listing, and stops a list for a dialog with the dialog's own words", async () => {
+        const { deps, calls } = computer((command, params) => {
+          if (command === "windows.list") {
+            return listing({ ...DIALOG, enabled: true, owner: 100 }, { ...FORM, enabled: false });
+          }
+          if (command === "ui.snapshot") {
+            return params.window === 200 ? DIALOG_SNAPSHOT : FORM_SNAPSHOT;
+          }
+          return acted(command);
+        });
+        const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE) });
+
+        expect(calls.filter((call) => call.leg === "action")).toEqual([]);
+        expect(result.text).toContain(
+          '1. type s1:2: not sent, a dialog, "Session expiring" (window 200), is open over this window, so nothing was sent: answer it first. It is shown below.',
+        );
+        expect(result.text).toContain("Stay signed in");
+      });
+
+      it("says to look at the screen when the window takes no input and no dialog is listed", async () => {
+        const { deps, calls } = computer((command) =>
+          command === "windows.list" ? listing({ ...FORM, enabled: false }) : acted(command),
+        );
+        const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE) });
+
+        expect(calls.map((call) => call.command)).toEqual(["windows.list"]);
+        expect(result.text).toContain(
+          "1. type s1:2: not sent, this window takes no input right now, which is how Windows marks a window under a dialog, so nothing was sent. The dialog is not in the window list (it may have no title): take a screen_capture to see it, and answer it first.",
+        );
+        expect(result.details.dialog).toBeUndefined();
+      });
+
+      it("acts on its window with a second window of the same app in front that it does not own", async () => {
+        const { deps } = computer((command) =>
+          command === "windows.list"
+            ? listing({ ...DIALOG, enabled: true }, { ...FORM, enabled: true })
+            : acted(command),
+        );
+        const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE) });
+        expect(result.details.ok).toBe(true);
       });
     });
   });

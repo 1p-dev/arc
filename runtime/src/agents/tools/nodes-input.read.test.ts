@@ -75,6 +75,59 @@ describe("input_steps validation", () => {
     expect(quiet).toHaveLength(4);
   });
 
+  it("holds a replace whose text has a line break to the last step too", () => {
+    expect(
+      read([
+        { kind: "type", element: "s1:2", text: "Ada\n", replace: true },
+        { kind: "key", keys: "tab" },
+      ]),
+    ).toThrow("input_steps steps[0]: typing a line break can submit the window, so it may only be the last step");
+    expect(read([{ kind: "type", element: "s1:2", text: "Ada\n", replace: true }])()).toHaveLength(1);
+  });
+
+  it("takes replace on a type step only, with its element named and no foreground of its own", () => {
+    const [byToken, byFind, clearing] = readInputSteps({
+      foreground: true,
+      steps: [
+        { kind: "type", element: "s1:2", text: "150", replace: true },
+        { kind: "type", find: "the zoom field", text: "150", replace: true },
+        { kind: "type", element: "s1:3", text: "", replace: true },
+      ],
+    });
+    // The call's foreground does not reach a replace, which never takes it.
+    expect(byToken.verbParams).toEqual({ text: "150", replace: true, element: "s1:2" });
+    expect(byToken.foreground).toBe(false);
+    expect(byFind.verbParams).toEqual({ text: "150", replace: true });
+    expect(clearing.verbParams).toEqual({ text: "", replace: true, element: "s1:3" });
+    expect(read([{ kind: "type", element: "s1:2", text: "150", replace: true, foreground: true }])).toThrow(
+      "input_steps steps[0]: input_type replace writes the value through the element and never needs the foreground",
+    );
+    expect(read([{ kind: "click", element: "s1:4", replace: true }])).toThrow(
+      "input_steps steps[0]: replace is only for typing (input_type, or a type step), not input_click",
+    );
+    expect(read([{ kind: "key", keys: "tab" }], { replace: true })).toThrow(
+      "input_steps: replace goes inside each step, not beside steps",
+    );
+  });
+
+  it("checks a drag step's path before anything is sent", () => {
+    const path = [
+      { x: 1, y: 2 },
+      { x: 30, y: 2 },
+    ];
+    const [drag] = readInputSteps({ steps: [{ kind: "drag", dragPath: path }] });
+    expect(drag.verbParams).toEqual({ path, background: false, takeover: true });
+    expect(read([{ kind: "drag", dragPath: [{ x: 1, y: 2 }] }])).toThrow(
+      "input_steps steps[0]: input_drag dragPath takes 2 to 500 points in window pixels, not 1",
+    );
+    expect(read([{ kind: "drag", dragPath: path, from: { x: 1, y: 2 } }])).toThrow(
+      "input_steps steps[0]: input_drag takes dragPath or from and to, not both",
+    );
+    expect(read([{ kind: "drag", dragPath: path, durationMs: 20_000 }])).toThrow(
+      "input_steps steps[0]: input_drag durationMs is how long the whole stroke takes: above zero and at most 10000",
+    );
+  });
+
   it("takes an element named one way only", () => {
     expect(read([{ kind: "click", find: "Save", element: "s1:4" }])).toThrow(
       "input_steps steps[0]: give find or element, not both",

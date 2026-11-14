@@ -153,6 +153,42 @@ describe("input_steps through the nodes tool", () => {
     expect((result.details as { ok?: boolean }).ok).toBe(true);
   });
 
+  // A replace step asks the computer once whether it takes replace (`nodes-sidekick-older.ts`); an older one would
+  // type the text after the field's old value instead, so the step answers "update Sidekick" and nothing more runs.
+  it("runs a replace step once the computer says it takes one, and stops at it on an older Sidekick", async () => {
+    const refusal = (message: string) => ({ ok: false, error: { code: "SIDEKICK_INVALID_PARAMS", message } });
+    const run = async (connectedAtMs: number, probe: unknown) => {
+      nodeUtilsMocks.listNodes.mockResolvedValue([{ ...PC, connectedAtMs }]);
+      invoked = [];
+      answer((call) => (call.command === "input.type" && call.params.element === undefined ? probe : quiet(call)));
+      return await ordered().execute("call-1", {
+        action: "input_steps",
+        window: "331942",
+        steps: [
+          { kind: "type", element: "s4:2", text: "Grace", replace: true },
+          { kind: "key", keys: "tab" },
+        ],
+      });
+    };
+
+    const newer = await run(1, refusal("input.type params: replace sets the value of one field, so it needs element"));
+    expect(invoked.map((call) => [call.command, call.params])).toEqual([
+      ["windows.list", {}],
+      ["input.type", { window: 331_942, text: "", replace: true }],
+      ["input.type", { window: 331_942, text: "Grace", replace: true, element: "s4:2", batched: true }],
+      ["windows.list", {}],
+      ["input.key", { window: 331_942, keys: "tab" }],
+    ]);
+    expect((newer.details as { ok?: boolean }).ok).toBe(true);
+
+    const older = await run(2, refusal("input.type params: text is required. every input verb accepts: window"));
+    expect(invoked.map((call) => call.command)).toEqual(["windows.list", "input.type"]);
+    expect(text(older)).toContain(
+      "1. replace s4:2: failed, update Sidekick: the Sidekick on this computer is older than replace (replacing a field's value)",
+    );
+    expect(text(older)).toContain("2. key tab: not run.");
+  });
+
   it("sends nothing for a list with one malformed step", async () => {
     answer(quiet);
     const tool = ordered();

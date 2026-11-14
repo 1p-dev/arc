@@ -11,8 +11,13 @@
  * - before a step whose element no one element clearly answers;
  * - before a click that would commit (pay, order, send, delete or publish), or that cannot be checked, unless it
  *   is the last step;
- * - before any step while another window of the same app stands in front of the target, or after a step that
- *   opened a new one, which comes back with its snapshot (`nodes-steps.windows.ts`).
+ * - before any step while a dialog or a window the target owns stands in front of it (another window of the same
+ *   app, where the computer does not say which window owns which), or after a step that opened a new one, which
+ *   comes back with its snapshot (`nodes-steps.windows.ts`).
+ *
+ * Every step but the last is sent `batched`, which tells the computer another action follows at once: on a Mac
+ * the action's answer then waits less for a window it opened, which the next listing sees anyway. Pacing only;
+ * an older companion ignores it.
  *
  * The node calls go through `deps`, so the order and every stop are tested without a computer.
  */
@@ -137,7 +142,8 @@ export async function runInputSteps(deps: InputStepsDeps, input: InputStepsInput
       }
       const element = prepared.handle ? { element: prepared.handle } : {};
       try {
-        const acted = await leg(step.command, { window, ...step.verbParams, ...element }, "action", step);
+        const batched = step.index < steps.length - 1 ? { batched: true } : {};
+        const acted = await leg(step.command, { window, ...step.verbParams, ...element, ...batched }, "action", step);
         note(slowLegSentence(acted.timing, { action: step.command }));
         const action = parseSidekickActionPayload(acted.payload);
         const undelivered = sidekickUndeliveredActionText(action);
@@ -195,10 +201,10 @@ export async function runInputSteps(deps: InputStepsDeps, input: InputStepsInput
         break;
       }
     }
-    const front = windowInFront(rows, targetId);
-    if (front) {
-      dialog = front;
-      outcomes[step.index] = { kind: "not-sent", reason: windowInFrontReason(front) };
+    const stop = windowInFront(rows, targetId);
+    if (stop) {
+      dialog = stop.window;
+      outcomes[step.index] = { kind: "not-sent", reason: windowInFrontReason(stop) };
       break;
     }
     const outcome = await runStep(step);

@@ -36,6 +36,7 @@ import {
   describeUiSnapshot,
   findElementMatches,
   INPUT_DRAG_COMMAND,
+  INPUT_TYPE_COMMAND,
   isSidekickStaleElementRefusal,
   isWindowId,
   parseSidekickActionPayload,
@@ -123,8 +124,18 @@ import {
   WINDOWS_LIST_COMMAND,
   writeScreenCapturePayloadToFile,
   sidekickCodeInMessage,
+  sidekickDetailInMessage,
   sidekickRefusalCode,
 } from "./nodes-screen-capture.js";
+import {
+  olderSidekickRefusal,
+  olderSidekickText,
+  readReplaceProbe,
+  replaceProbeAnswer,
+  replaceProbeParams,
+  SIDEKICK_INVALID_PARAMS,
+  SidekickReplaceAnswers,
+} from "./nodes-sidekick-older.js";
 import { runInputSteps, type StepRefusal } from "./nodes-steps.js";
 import { DESKTOP_LOCATE_JOB, askDesktopCommit, SidekickSnapshotMemory } from "./nodes-steps.locate.js";
 import { runNodesDeviceAction } from "./nodes-tool.devices.js";
@@ -329,18 +340,90 @@ class SidekickPayloadRefusal extends Error {
   }
 }
 
+/**
+ * Each computer's answer to whether it takes `replace`, kept for its connection (`nodes-sidekick-older.ts`). One
+ * question a connection is enough, so it outlives a run; a reconnect, which an update makes, is asked again.
+ */
+const SIDEKICK_REPLACE_ANSWERS = new SidekickReplaceAnswers();
+
+/**
+ * Before a replace, unless this connection has answered already: the question that tells a computer that takes
+ * `replace` from an older one, which would not refuse it but type the text after the field's old value
+ * (`nodes-sidekick-older.ts`). Throws the update answer for an older one. A question that was not answered as a
+ * parameter refusal leaves the replace to meet whatever the computer says to it.
+ */
+async function ensureSidekickTakesReplace(params: {
+  gatewayOpts: GatewayCallOptions;
+  computer: SidekickComputer;
+  window: unknown;
+}): Promise<void> {
+  const { node } = params.computer;
+  let takes = SIDEKICK_REPLACE_ANSWERS.get(node);
+  if (takes === undefined) {
+    let outcome: { payload: unknown } | { error: unknown };
+    try {
+      outcome = {
+        payload: await invokeNodeCommandPayload({
+          gatewayOpts: params.gatewayOpts,
+          nodeId: node.nodeId,
+          command: INPUT_TYPE_COMMAND,
+          commandParams: replaceProbeParams(params.window as string | number),
+        }),
+      };
+    } catch (error) {
+      outcome = { error };
+    }
+    takes = readReplaceProbe(replaceProbeAnswer(outcome));
+    if (takes !== undefined) {
+      SIDEKICK_REPLACE_ANSWERS.set(node, takes);
+    }
+  }
+  if (takes === false) {
+    throw new SidekickPayloadRefusal(olderSidekickText("replace"), SIDEKICK_INVALID_PARAMS);
+  }
+}
+
 async function invokeSidekickCommand(params: {
   gatewayOpts: GatewayCallOptions;
   computer: SidekickComputer;
   command: string;
   commandParams?: Record<string, unknown>;
 }): Promise<unknown> {
-  const payload = await invokeNodeCommandPayload({
-    gatewayOpts: params.gatewayOpts,
-    nodeId: params.computer.node.nodeId,
-    command: params.command,
-    commandParams: params.commandParams,
-  });
+  if (params.command === INPUT_TYPE_COMMAND && params.commandParams?.replace === true) {
+    await ensureSidekickTakesReplace({
+      gatewayOpts: params.gatewayOpts,
+      computer: params.computer,
+      window: params.commandParams.window,
+    });
+  }
+  let payload: unknown;
+  try {
+    payload = await invokeNodeCommandPayload({
+      gatewayOpts: params.gatewayOpts,
+      nodeId: params.computer.node.nodeId,
+      command: params.command,
+      commandParams: params.commandParams,
+    });
+  } catch (err) {
+    // An older Sidekick refusing a newer param reads "update Sidekick", whichever way the refusal came.
+    const message = refusalText(err);
+    const code = sidekickCodeInMessage(message);
+    const older = code
+      ? olderSidekickRefusal(code[0], sidekickDetailInMessage(message, code), params.commandParams)
+      : null;
+    if (older) {
+      throw new SidekickPayloadRefusal(older, SIDEKICK_INVALID_PARAMS);
+    }
+    throw err;
+  }
+  const refused = asRecord(asRecord(payload).error);
+  const older =
+    asRecord(payload).ok === true
+      ? null
+      : olderSidekickRefusal(asString(refused.code), asString(refused.message), params.commandParams);
+  if (older) {
+    throw new SidekickPayloadRefusal(older, SIDEKICK_INVALID_PARAMS);
+  }
   const { computer } = params;
   // An input verb asked for the foreground as `background: false`, and a
   // refusal worded for the background must not offer it a second time. A drag
@@ -910,6 +993,9 @@ const InputStepSchema = Type.Object({
     }),
   ),
   text: Type.Optional(Type.String({ description: "type: the text to type." })),
+  replace: Type.Optional(
+    Type.Boolean({ description: 'type: set the field to text instead of typing into it; "" clears it.' }),
+  ),
   keys: Type.Optional(Type.String({ description: 'key: "tab", "ctrl+s"; modifiers first, one key last.' })),
   dx: Type.Optional(Type.Number({ description: "scroll: lines, positive right." })),
   dy: Type.Optional(Type.Number({ description: "scroll: lines, positive down." })),
@@ -919,8 +1005,12 @@ const InputStepSchema = Type.Object({
   to: Type.Optional(Type.Object({ x: Type.Number(), y: Type.Number() })),
   fromElement: Type.Optional(Type.String()),
   toElement: Type.Optional(Type.String()),
-  dragPath: Type.Optional(Type.Array(Type.Object({ x: Type.Number(), y: Type.Number() }))),
-  durationMs: Type.Optional(Type.Number()),
+  dragPath: Type.Optional(
+    Type.Array(Type.Object({ x: Type.Number(), y: Type.Number() }), {
+      description: "drag: 2 to 500 points, the whole stroke, in place of from and to.",
+    }),
+  ),
+  durationMs: Type.Optional(Type.Number({ description: "drag: the whole stroke's time, at most 10000." })),
 });
 
 // Flattened schema: runtime validates per-action requirements.
@@ -950,7 +1040,8 @@ const NodesToolSchema = Type.Object({
   durationMs: Type.Optional(
     Type.Number({
       maximum: 300_000,
-      description: "camera_clip/screen_record: how long to record. input_drag: how long the pointer takes to travel.",
+      description:
+        "camera_clip/screen_record: how long to record. input_drag: how long the whole stroke takes, 400 by default, at most 10000.",
     }),
   ),
   includeAudio: Type.Optional(Type.Boolean()),
@@ -1031,10 +1122,17 @@ const NodesToolSchema = Type.Object({
   ),
   dragPath: Type.Optional(
     Type.Array(Type.Object({ x: Type.Number(), y: Type.Number() }), {
-      description: "input_drag: points to travel through on the way, for a stroke that is not a straight line.",
+      description:
+        "input_drag: the whole stroke as 2 to 500 points in window pixels, pressed at the first and released at the last, in place of from and to: a curve, a signature, a shape.",
     }),
   ),
   text: Type.Optional(Type.String({ description: "input_type: the text to type." })),
+  replace: Type.Optional(
+    Type.Boolean({
+      description:
+        'input_type: set the field\'s value to text instead of typing into it, which is how to clear ("") or overwrite a field. Needs element or find; never with foreground.',
+    }),
+  ),
   keys: Type.Optional(Type.String({ description: 'input_key: "return", "ctrl+s"; modifiers first, one key last.' })),
   dx: Type.Optional(Type.Number({ description: "input_scroll: lines, positive right. One axis per call." })),
   dy: Type.Optional(Type.Number({ description: "input_scroll: lines, positive down. One axis per call." })),
@@ -1053,7 +1151,7 @@ const NodesToolSchema = Type.Object({
   steps: Type.Optional(
     Type.Array(InputStepSchema, {
       maxItems: INPUT_STEPS_MAX,
-      description: `input_steps: up to ${INPUT_STEPS_MAX} steps run in order on one window in one call: a form's fields, then its Save last. Each step finds its element just before it runs. Stops at the first step that fails or whose element is not clearly one, before a click that would commit (pay, order, send, delete or publish) unless it is the last step (an Enter key or typed text with a line break may only be the last step too), and before any step while another window of the same app is in front, which it shows. The check and snapshotAfter come after the last step.`,
+      description: `input_steps: up to ${INPUT_STEPS_MAX} steps run in order on one window in one call: a form's fields, then its Save last. Each step finds its element just before it runs. Stops at the first step that fails or whose element is not clearly one, before a click that would commit (pay, order, send, delete or publish) unless it is the last step (an Enter key or typed text with a line break may only be the last step too), and before any step while a dialog or another window of the app is in front, which it shows. The check and snapshotAfter come after the last step.`,
     }),
   ),
   exists: Type.Optional(
@@ -1140,9 +1238,11 @@ export function createNodesTool(options?: {
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
       "On a Sidekick computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
+      'input_type with replace: true sets a field\'s value instead of typing into it, so it clears ("") or overwrites a field without selecting its text first. ' +
       "input_click and input_type also take find ({label?, role?}) in place of element, which looks the element up by name and acts only on exactly one match. " +
       "input_steps runs a list of clicks, typing, keys, scrolls and drags on one window in one call (steps), each named in words or by token, and stops where it must, saying why. " +
-      "input_drag draws and drags between two points or elements: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
+      "input_drag draws and drags between two points or elements, or along dragPath (2 to 500 points) for a curve or a shape: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
+      'A refusal that starts "update Sidekick" means that computer\'s Sidekick is too old for the param it names: tell the user. ' +
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted (the connection page on a desktop, /etc/sidekick/access.toml on Linux), which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
       "devices lists the paired computers and forget removes one pairing.",
     parameters: NodesToolSchema,

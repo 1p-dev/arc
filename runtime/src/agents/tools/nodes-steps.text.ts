@@ -22,7 +22,7 @@ import {
   type SidekickUiSnapshot,
 } from "./nodes-control.js";
 import type { InputStep } from "./nodes-input.read.js";
-import { describeWindowRow, type SidekickWindowRow } from "./nodes-steps.windows.js";
+import { describeWindowRow, type SidekickWindowRow, type WindowStop } from "./nodes-steps.windows.js";
 
 export type InputStepOutcome =
   | { kind: "delivered"; action: SidekickActionResult; found?: SidekickElement; via?: string }
@@ -35,16 +35,17 @@ function said(value: unknown): string {
   return typeof value === "string" || typeof value === "number" ? String(value) : "";
 }
 
-/** What the step names, in a line: `click "the Save button"`, `type Edit "Name"`, `key ctrl+s`. */
+/** What the step names, in a line: `click "the Save button"`, `type Edit "Name"`, `replace s1:3`, `key ctrl+s`. */
 export function describeInputStep(step: InputStep): string {
   const { target, verbParams } = step;
+  const verb = step.kind === "type" && verbParams.replace === true ? "replace" : step.kind;
   switch (target.by) {
     case "words":
-      return `${step.kind} "${target.words}"`;
+      return `${verb} "${target.words}"`;
     case "label":
-      return `${step.kind} ${describeElementFind(target.find)}`;
+      return `${verb} ${describeElementFind(target.find)}`;
     case "token":
-      return `${step.kind} ${target.token}`;
+      return `${verb} ${target.token}`;
     case "window":
       if (step.kind === "key") {
         return `key ${said(verbParams.keys)}`;
@@ -119,8 +120,18 @@ export function commitStopReason(answer: { commits: string } | { unchecked: stri
     : `it could not be checked that it does not commit (${answer.unchecked}), so it was not pressed. ${rule}`;
 }
 
-export function windowInFrontReason(window: SidekickWindowRow): string {
-  return `another window of this app, ${describeWindowRow(window)}, is in front of this one, so nothing was sent. If it is a dialog, answer it first; if it is only a tool window, close it or send these steps to that window. It is shown below.`;
+/** Why no step was sent while the window stood as it does (`windowInFront`). */
+export function windowInFrontReason(stop: WindowStop): string {
+  switch (stop.kind) {
+    case "dialog":
+      return `a dialog, ${describeWindowRow(stop.window)}, is open over this window, so nothing was sent: answer it first. It is shown below.`;
+    case "owned":
+      return `${describeWindowRow(stop.window)}, a window this one owns, is in front of it, so nothing was sent: close it, or send these steps to it. It is shown below.`;
+    case "disabled":
+      return "this window takes no input right now, which is how Windows marks a window under a dialog, so nothing was sent. The dialog is not in the window list (it may have no title): take a screen_capture to see it, and answer it first.";
+    case "same-app":
+      return `another window of this app, ${describeWindowRow(stop.window)}, is in front of this one, so nothing was sent. If it is a dialog, answer it first; if it is only a tool window, close it or send these steps to that window. It is shown below.`;
+  }
 }
 
 export function newWindowReason(window: SidekickWindowRow): string {

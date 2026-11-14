@@ -210,7 +210,9 @@ export function createStepFinder(input: {
   /** A step was delivered: whether the last read still stands for the next step's find. */
   const acted = (step: InputStep, effect: string): void => {
     if (state.look) {
-      const confirmedType = step.kind === "type" && effect.toLowerCase() === "confirmed";
+      // A replace can choose a drop-down's option, which may change the window even when it reads back.
+      const confirmedType =
+        step.kind === "type" && step.verbParams.replace !== true && effect.toLowerCase() === "confirmed";
       state.look.mayHaveChanged ||= !confirmedType;
       state.look.actedSince = true;
     }

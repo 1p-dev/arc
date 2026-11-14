@@ -2,18 +2,31 @@
  * The window guard of `input_steps`: what `windows.list` says about the window a list of steps acts on, read
  * before every step.
  *
- * Two things stop a list. Another window of the same app in front of the target, which may be a dialog over it:
- * text typed while a modal is up can land in the field behind it, and a second list sent to the main window
- * while a dialog stood open put an email address into the wrong field (the bench on the operator's PC,
- * 2026-11-14). And a window of that app that was not there when the list began, which is how a "Session
- * expiring" prompt arrives in the middle of a form.
+ * Two things stop a list. A window in front of the target that may be a dialog over it: text typed while a modal
+ * is up can land in the field behind it, and a second list sent to the main window while a dialog stood open put
+ * an email address into the wrong field (the bench on the operator's PC, 2026-11-14). And a window of that app that
+ * was not there when the list began, which is how a "Session expiring" prompt arrives in the middle of a form.
+ *
+ * Since Sidekick's Cua upgrade (2026-11-14) a Windows companion lists each window's `enabled` state and its
+ * `owner`, which say exactly when a window is under a dialog. macOS leaves both out, and so does an older
+ * companion; there the rule falls back to any window of the same app in front.
  */
 
-import { asNumber, asRecord, asString } from "../../cli/nodes-media-utils.js";
+import { asBoolean, asNumber, asRecord, asString } from "../../cli/nodes-media-utils.js";
 import { asId } from "./nodes-screen-capture.js";
 
-/** A row of `windows.list`, in the companion's order: front to back. */
-export type SidekickWindowRow = { id: string; title?: string; process?: string; pid?: number };
+/**
+ * A row of `windows.list`, in the companion's order: front to back. `enabled` and `owner` (the id of the listed
+ * window that owns this one) come from Windows only.
+ */
+export type SidekickWindowRow = {
+  id: string;
+  title?: string;
+  process?: string;
+  pid?: number;
+  enabled?: boolean;
+  owner?: string;
+};
 
 /** The rows with what tells one app from another, which the `windows` action's compact view leaves out. */
 export function readWindowRows(payload: unknown): SidekickWindowRow[] {
@@ -30,8 +43,17 @@ export function readWindowRows(payload: unknown): SidekickWindowRow[] {
     const title = asString(entry.title)?.trim();
     const process = asString(entry.process)?.trim();
     const pid = asNumber(entry.pid);
+    const enabled = asBoolean(entry.enabled);
+    const owner = asId(entry.owner);
     return [
-      { id, ...(title ? { title } : {}), ...(process ? { process } : {}), ...(pid === undefined ? {} : { pid }) },
+      {
+        id,
+        ...(title ? { title } : {}),
+        ...(process ? { process } : {}),
+        ...(pid === undefined ? {} : { pid }),
+        ...(enabled === undefined ? {} : { enabled }),
+        ...(owner ? { owner } : {}),
+      },
     ];
   });
 }
@@ -45,23 +67,63 @@ function sameApp(a: SidekickWindowRow, b: SidekickWindowRow): boolean {
 }
 
 /**
- * The window of the target's own app listed in front of it, or null: the one test of whether a list may act on
- * this window now.
+ * Why a list may not act on its window now:
  *
- * Conservative on purpose. The driver says nothing that tells a modal from an ordinary second window: no owner and
- * no enabled state on a listed window, and every element of the window behind a dialog still reads enabled (the
- * bench, 2026-11-14). So any window of that app in front counts, and an ordinary tool window open in front stops
- * a list until it is closed or the list is sent to it. When `windows.list` carries each window's owner and enabled
- * state, this function is where the exact signal goes. A target the list does not show cannot be judged, and is
- * left to the computer's own answer.
+ * - `dialog`: the target takes no input and a window it owns is in front, which is a modal over it;
+ * - `owned`: the target takes input and a window it owns is in front, a tool window or a modeless dialog;
+ * - `disabled`: the target takes no input and the list names no window of its in front (an untitled dialog);
+ * - `same-app`: without `enabled` and `owner`, any window of the target's app in front of it.
  */
-export function windowInFront(windows: readonly SidekickWindowRow[], targetId: string): SidekickWindowRow | null {
+export type WindowStop =
+  | { kind: "dialog" | "owned" | "same-app"; window: SidekickWindowRow }
+  | { kind: "disabled"; window?: undefined };
+
+/** Whether `target` owns `window`, through any chain of owners the list names. */
+function owns(windows: readonly SidekickWindowRow[], target: SidekickWindowRow, window: SidekickWindowRow): boolean {
+  const byId = new Map(windows.map((row) => [row.id, row]));
+  const seen = new Set<string>();
+  let owner = window.owner;
+  while (owner !== undefined && !seen.has(owner)) {
+    if (owner === target.id) {
+      return true;
+    }
+    seen.add(owner);
+    owner = byId.get(owner)?.owner;
+  }
+  return false;
+}
+
+/**
+ * What stops a list acting on the target now, or null: the one test of whether a list may act on this window.
+ *
+ * When the listing carries the target's `enabled` state (Windows, since Sidekick's Cua upgrade), only the exact
+ * signal stops it: the target taking no input, which is how Windows marks a window under a modal, or a window it
+ * owns in front of it. Another window of the same app in front, a second document of a one-process editor, no
+ * longer does.
+ *
+ * Without those fields (macOS, an older companion) the rule is conservative on purpose: nothing then tells a modal
+ * from an ordinary second window, and every element of the window behind a dialog still reads enabled (the bench,
+ * 2026-11-14). So any window of that app in front counts, and an ordinary tool window open in front stops a list
+ * until it is closed or the list is sent to it.
+ *
+ * A target the list does not show cannot be judged, and is left to the computer's own answer.
+ */
+export function windowInFront(windows: readonly SidekickWindowRow[], targetId: string): WindowStop | null {
   const at = windows.findIndex((window) => window.id === targetId);
-  if (at <= 0) {
+  if (at < 0) {
     return null;
   }
   const target = windows[at];
-  return windows.slice(0, at).find((window) => sameApp(window, target)) ?? null;
+  const inFront = windows.slice(0, at);
+  if (target.enabled !== undefined) {
+    const owned = inFront.find((window) => owns(windows, target, window));
+    if (target.enabled === false) {
+      return owned ? { kind: "dialog", window: owned } : { kind: "disabled" };
+    }
+    return owned ? { kind: "owned", window: owned } : null;
+  }
+  const ofApp = inFront.find((window) => sameApp(window, target));
+  return ofApp ? { kind: "same-app", window: ofApp } : null;
 }
 
 /** A window of the target's app that was not open when the list began, or null. */

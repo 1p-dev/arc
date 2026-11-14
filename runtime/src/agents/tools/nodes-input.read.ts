@@ -20,8 +20,7 @@ import {
   INPUT_SCROLL_COMMAND,
   INPUT_TYPE_COMMAND,
   keyParams,
-  readDragEnd,
-  readDragPath,
+  readDragStroke,
   readElementFind,
   SIDEKICK_FIND_UNSUPPORTED,
   type SidekickElementFind,
@@ -63,24 +62,25 @@ export function inputVerbParams(
     const raw = params[key];
     return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
   };
+  // Only a type can replace; the companion refuses it on the other four, so it is refused here first.
+  const replace = params.replace === true;
+  if (replace && action !== "input_type") {
+    throw new Error(`replace is only for typing (input_type, or a type step), not ${action}`);
+  }
   switch (action) {
     case "input_click":
       return clickParams({ element, x: number("x"), y: number("y"), button, foreground, ...(find ? { find } : {}) });
     case "input_drag":
-      return dragParams({
-        from: readDragEnd(params, "from"),
-        to: readDragEnd(params, "to"),
-        path: readDragPath(params),
-        button,
-        durationMs: number("durationMs"),
-      });
+      return dragParams({ ...readDragStroke(params), button, durationMs: number("durationMs") });
     case "input_type":
       // The text is typed as given: a leading space is how " twice" gets
       // appended to "find proof" as a second word, so nothing trims it here.
+      // An empty text is read as one, because a replace with it clears the field.
       return typeParams({
-        text: readStringParam(params, "text", { trim: false }),
+        text: readStringParam(params, "text", { trim: false, allowEmpty: true }),
         element,
         foreground,
+        ...(replace ? { replace } : {}),
         ...(find ? { find } : {}),
       });
     case "input_key":
@@ -186,7 +186,10 @@ function readStep(raw: unknown, index: number, foregroundByDefault: boolean): In
     // Typing aimed at no element goes to whatever has the keyboard, which behind a dialog is the wrong field.
     throw new Error(`${where}: say what to act on: find, in your own words, or element, a token from ui_snapshot`);
   }
-  const foreground = typeof step.foreground === "boolean" ? step.foreground : foregroundByDefault;
+  // A replace never takes the foreground, so the call's own foreground does not reach one; the step's own does,
+  // and is refused.
+  const replaces = kind === "type" && step.replace === true;
+  const foreground = typeof step.foreground === "boolean" ? step.foreground : replaces ? false : foregroundByDefault;
   // The builders only ask whether a find was given: the element it resolves to is merged in when the step runs.
   const asFind = found?.by === "label" ? found.find : found ? { label: found.words } : undefined;
   let verbParams: Record<string, unknown>;
@@ -226,6 +229,9 @@ const ENTER_KEYS = new Set([
  * Whether a step may send what the window holds: an Enter key (alone or with modifiers, so `ctrl+enter` and
  * `cmd+enter` too), or typed text with a line break, which presses Enter in a field. Read from the step alone, so
  * it needs no model. A step that does it is held to the rule of a committing click: the last step of a list.
+ *
+ * A replace with a line break counts too: the rule reads the step, not the field, and whether a field takes a line
+ * break as part of its value or as the Return that submits it is not something the step can say.
  */
 export function stepMaySubmit(step: InputStep): boolean {
   if (step.kind === "key") {
@@ -256,6 +262,7 @@ const PER_STEP_FIELDS = [
   "toElement",
   "dragPath",
   "durationMs",
+  "replace",
 ] as const;
 
 /**
