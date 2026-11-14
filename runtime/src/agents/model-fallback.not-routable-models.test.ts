@@ -7,7 +7,7 @@ import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { FailoverError } from "./failover-error.js";
 import { passOverNotRoutableFallbacks } from "./model-fallback-routable.js";
 import { runWithModelFallback } from "./model-fallback.js";
-import { closeRoutingStore, setModelNotRoutable, setRoutingDbPathForTests } from "./routing/store.js";
+import { setModelNotRoutable } from "./routing/store.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
 
 // Routable model lists, phase 3, the fallback walk: a model in the Not routable
@@ -74,8 +74,6 @@ describe("which candidates of the walk leave it as not routable", () => {
 describe("a walk over models in the Not routable list", () => {
   afterEach(() => {
     resetModelFallbackFixture();
-    closeRoutingStore();
-    setRoutingDbPathForTests(null);
   });
 
   async function walk(params: {
@@ -86,14 +84,14 @@ describe("a walk over models in the Not routable list", () => {
     run: (provider: string, model: string) => Promise<string>;
   }) {
     return withStateDirEnv("not-routable-walk-", async ({ stateDir }) => {
-      setRoutingDbPathForTests(":memory:");
-      for (const key of params.notRoutable) {
-        setModelNotRoutable(key, true);
-      }
       const agentDir = path.join(stateDir, "agent");
       fs.mkdirSync(agentDir, { recursive: true });
       saveAuthProfileStore(accounts, agentDir);
+      // The fixture points the routing store at its own file, so the list goes in after it.
       const cfg = makeModelFallbackCfg({} as never);
+      for (const key of params.notRoutable) {
+        setModelNotRoutable(key, true);
+      }
       return runWithModelFallback({
         cfg,
         provider: params.provider,
