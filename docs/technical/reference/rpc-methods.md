@@ -874,6 +874,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `routing.flagships` | `operator.read` |  | `gateway/server-methods/routing.ts` |  |
 | `routing.get` | `operator.read` |  | `gateway/server-methods/routing.ts` |  |
 | `routing.model.setIgnored` | `operator.admin` |  | `gateway/server-methods/routing.ts` |  |
+| `routing.model.setNotRoutable` | `operator.admin` |  | `gateway/server-methods/routing.ts` |  |
 | `routing.providers` | `operator.read` |  | `gateway/server-methods/routing.ts` |  |
 | `routing.session.get` | `operator.read` |  | `gateway/server-methods/routing.ts` |  |
 | `routing.session.set` | `operator.admin` |  | `gateway/server-methods/routing.ts` |  |
