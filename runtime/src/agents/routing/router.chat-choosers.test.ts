@@ -277,3 +277,29 @@ describe("the implicit default asks the rule for each provider's lead", () => {
     expect(route.dropped).toContainEqual({ ref: FLAGSHIP, reason: "account_not_routable" });
   });
 });
+
+describe("an agent's own chain (a rule on the agent) asks the same rule as the default chain", () => {
+  const agentRule = (models: string[]) => ({
+    rules: [{ id: "agent-helper", when: [{ provider: "agent", value: "helper" }], use: { models } }],
+  });
+  const forHelper = () => resolveRoute({ cfg: {}, context: { agentId: "helper" } });
+
+  it("passes over a kept-out row the operator did not allow, first row included, and runs it once allowed", () => {
+    arrange(accounts(API_KEPT_OUT), agentRule([FLAGSHIP, STRONG]));
+    const before = forHelper();
+    expect(before.source).toBe("rule");
+    expect(chainOf(before)).toEqual([STRONG]);
+    expect(before.dropped).toEqual([{ ref: FLAGSHIP, reason: "account_not_routable", wasPrimary: true }]);
+    // Adding a kept-out model to a chain allows it, as Agent Models and an approved card do: the operator's pick.
+    setModelSwitch("chat", FLAGSHIP, "always");
+    flushRouterCaches();
+    prime();
+    expect(chainOf(forHelper())).toEqual([FLAGSHIP, STRONG]);
+  });
+
+  it("never fails over to a kept-out row, and never leads with one for another agent", () => {
+    arrange(accounts(API_KEPT_OUT), agentRule([STRONG, MINI]));
+    expect(chainOf(forHelper())).toEqual([STRONG]);
+    expect(chainOf(resolveRoute({ cfg: {}, context: { agentId: "main" } }))).not.toContain(MINI);
+  });
+});

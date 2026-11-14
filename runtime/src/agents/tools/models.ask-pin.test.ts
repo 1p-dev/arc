@@ -41,8 +41,10 @@ const { holdRunOperatorText } = await import("../run-operator-text.js");
 const {
   grantModelPin,
   redeemModelPinGrant,
+  readModelSwitches,
   setAgentsMayAskOutsideRouting,
   setModelNotRoutable,
+  setModelSwitch,
   setRoutingDbPathForTests,
   closeRoutingStore,
 } = await import("../routing/store.js");
@@ -87,6 +89,9 @@ beforeEach(() => {
     apply: async (record) => {
       if (record.change.kind === "model-pin") {
         grantModelPin(`${record.change.provider}/${record.change.model}`, Date.now() + 60_000);
+      }
+      if (record.change.kind === "model-allow") {
+        setModelSwitch("chat", record.change.rowKey, "always");
       }
     },
     appendPassive: async () => undefined,
@@ -179,5 +184,36 @@ describe("models ask_pin when the operator named the model, and the switch", () 
     expect(String(result.message)).toContain("The operator can pick it in the model picker.");
     expect(listPermissionRequests()).toEqual([]);
     expect(redeemModelPinGrant(FLAGSHIP)).toBe(false);
+  });
+});
+
+describe("models allow", () => {
+  function allow(params: Record<string, unknown>): Promise<ToolResult> {
+    return (
+      createModelsTool({
+        sessionKey: HELPER,
+        operatorDeviceTurn: { sessionKey: HELPER, agentId: "helper", runId: RUN, origin: { origin: "operator", passedOn: false } },
+      }).execute as (id: string, params: Record<string, unknown>) => Promise<ToolResult>
+    )("call", { action: "allow", ...params });
+  }
+
+  it("asks on the model-allow card, and the yes allows the model for the kind", async () => {
+    const result = await allow({ model: FLAGSHIP, reason: "The operator wants it used automatically" });
+    expect(result).toMatchObject({ status: "ok", asked: true, pending: true, kind: "chat", model: FLAGSHIP });
+    expect(String(result.warning)).toContain("bill per token");
+    const [request] = listPermissionRequests();
+    expect(request?.change).toMatchObject({ kind: "model-allow", routingKind: "chat", rowKey: FLAGSHIP });
+    await resolvePermissionRequest({ id: request?.id ?? "", decision: "approve", resolvedBy: "operator" });
+    expect(readModelSwitches("chat").allowed).toContain(FLAGSHIP);
+  });
+
+  it("allows it at once when the operator's message names it, and refuses with the switch off", async () => {
+    releaseText = holdRunOperatorText(RUN, "Let Player One use Fixture Pin Flagship by itself.");
+    const told = await allow({ model: FLAGSHIP });
+    expect(told).toMatchObject({ status: "ok", allowed: true });
+    expect(readModelSwitches("chat").allowed).toContain(FLAGSHIP);
+    setModelNotRoutable(FLAGSHIP, true);
+    setAgentsMayAskOutsideRouting(false);
+    expect(await allow({ model: FLAGSHIP, reason: "x" })).toMatchObject({ status: "error", error: "outside_routing_off" });
   });
 });

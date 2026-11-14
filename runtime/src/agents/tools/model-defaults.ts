@@ -42,6 +42,7 @@ import type {
 } from "../../gateway/server-methods/model-purposes.js";
 import { accountKindServed } from "../model-billing.js";
 import { isListedKind, type ListedKind } from "../routing/kind-resolver.js";
+import { setModelSwitch, setSessionRoute } from "../routing/store.js";
 import { billingRowsPutAhead, chainAt, type RoutingTable, withRouteAt } from "./routing-chain-order.js";
 
 /** What a `model-default` card carries: one of the instance's defaults, or a chat route (the routing tool's). */
@@ -432,7 +433,8 @@ async function readRoutingTable(): Promise<RoutingTable> {
 /** A chat route's card can still be written: the route it names is there to write (a rule must exist). */
 async function checkChatRoute(change: ChatRouteChange): Promise<{ ok: true } | { ok: false; reason: string }> {
   const target = change.route.target;
-  // An agent's route is made by the write; only a rule's must be there already, since the card carries no conditions.
+  // An agent's route, or a chat's own, is made by the write; only a rule's must be there already, since the card
+  // carries no conditions.
   if (!target.startsWith("rule:") || chainAt(await readRoutingTable(), target).exists) {
     return { ok: true };
   }
@@ -448,12 +450,24 @@ async function applyChatRouteChange(change: ChatRouteChange): Promise<void> {
   if (!checked.ok) {
     throw new Error(`This can't be made now: ${checked.reason}. Nothing was changed.`);
   }
+  const target = change.route.target;
+  if (target.startsWith("chat:")) {
+    // One chat's own route, written as the operator's confirmed choice: its first row runs as a pin does
+    // (agents/routing/router.ts, canon/agent-model-choice.ts).
+    await setSessionRoute(target.slice("chat:".length), { models: change.route.models }, "confirmed");
+    return;
+  }
   await withLoopbackGateway(async (client) => {
     const table = (await client.request<{ table?: RoutingTable }>("routing.get", {}))?.table ?? {};
     await client.request("routing.set", {
-      table: withRouteAt(table, change.route.target, { models: change.route.models }),
+      table: withRouteAt(table, target, { models: change.route.models }),
     });
   });
+  // The rows outside routing the operator approved are their confirmed choice: allowed for chat, as Agent Models
+  // allows a model added to a chain, so routing runs them (canon/model-routability.ts).
+  for (const row of change.outsideRouting ?? []) {
+    setModelSwitch("chat", row, "always");
+  }
 }
 
 /**

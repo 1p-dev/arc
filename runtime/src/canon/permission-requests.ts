@@ -41,6 +41,15 @@
  *   `ask_pin`, after resolving the model through the catalogue. Approving
  *   stores one grant that a single pin of that model redeems within
  *   `MODEL_PIN_GRANT_MINUTES` (agents/model-pin-approval.ts).
+ * - `model-allow`: an agent asking for one model to be used automatically for
+ *   a kind although it is outside routing (its account kept out, or blocked):
+ *   approving writes the model's "always" switch (canon/model-routability.ts),
+ *   as the kind's page does. Raised only by the `models` tool's `allow`, while
+ *   the operator lets agents ask (canon/agent-model-choice.ts).
+ * - `account-place`: an agent asking for an account to be used automatically
+ *   for a kind (its place up): approving writes the place as the account's Used
+ *   for panel does. Raised only by the `providers` tool's `set_place`, while
+ *   the operator lets agents ask.
  * - `share`: a widening act on a share of this chat's files (planning/
  *   shared-documents D7): make one, add documents, hand its link to a member,
  *   ask to join one, be woken by a member, or widen its settings. Instance-wide
@@ -67,6 +76,7 @@ import {
   normalizeShareRequestChange,
   type ShareRequestChange,
 } from "./permission-requests-share.js";
+import { ROUTING_KIND_LABELS } from "./routing-kinds.js";
 
 export const PERMISSION_REQUEST_KINDS = [
   "mode",
@@ -75,6 +85,8 @@ export const PERMISSION_REQUEST_KINDS = [
   "sandbox-admin",
   "model-default",
   "model-pin",
+  "model-allow",
+  "account-place",
   "share",
 ] as const;
 
@@ -150,8 +162,12 @@ export const PROVIDER_ORDER_SETTING = "provider-order";
 /** The most providers a provider order carries on a card. */
 const PROVIDER_ORDER_MAX_ENTRIES = 50;
 
-/** Where a chat route is written, as the card carries it. */
-const CHAT_ROUTE_TARGET = /^(default|agent:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|rule:[A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/u;
+/**
+ * Where a chat route is written, as the card carries it: the default chat route, one agent's, one rule's, or one
+ * chat's own (`chat:<session key>`, written as the operator's confirmed choice).
+ */
+const CHAT_ROUTE_TARGET =
+  /^(default|agent:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|rule:[A-Za-z0-9][A-Za-z0-9._:-]{0,127}|chat:[A-Za-z0-9][A-Za-z0-9._:@+-]{0,255})$/u;
 
 /** One entry of a chain as the routing tool writes it: `provider/model`, a `[level]` or an `@account` on it. */
 const CHAIN_ENTRY = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]{0,255}$/u;
@@ -166,6 +182,9 @@ export function describeChatRouteTarget(target: string): string {
   }
   if (target.startsWith("agent:")) {
     return `agent ${target.slice("agent:".length)}'s chat route`;
+  }
+  if (target.startsWith("chat:")) {
+    return "this chat's own route";
   }
   return `the routing rule ${target.slice("rule:".length)}`;
 }
@@ -206,6 +225,12 @@ export type PermissionRequestChange =
       accountKind?: AccountKind;
       /** The route and the whole chain approving writes, entries as the routing tool writes them. */
       route: { target: string; models: string[] };
+      /**
+       * The chain's rows outside routing (canon/agent-model-choice.ts), as `provider/model`: approving makes them the
+       * operator's confirmed choice (allowed for chat, or, for one chat's own route, its first row held as a pin).
+       * Absent: the card is about a row that bills put ahead of the plan's.
+       */
+      outsideRouting?: string[];
     }
   | {
       kind: "model-default";
@@ -230,6 +255,28 @@ export type PermissionRequestChange =
       /** The kind of account the pin would run on, so an API key is never approved unseen. */
       accountKind?: AccountKind;
     }
+  | {
+      kind: "model-allow";
+      /** The routing kind the model is allowed for (canon/routing-kinds.ts). */
+      routingKind: string;
+      /** The catalogue provider id, and the row's key as the kind's list keys it. */
+      provider: string;
+      rowKey: string;
+      /** The model's name as the catalogue gives it. */
+      label: string;
+      accountKind?: AccountKind;
+    }
+  | {
+      kind: "account-place";
+      /** The routing kind the account is put up for. */
+      routingKind: string;
+      /** The account, and its provider. */
+      profileId: string;
+      provider: string;
+      /** The account's name, as the Providers page names it. */
+      label: string;
+      accountKind?: AccountKind;
+    }
   | ShareRequestChange;
 
 /** How long the operator's yes to a model pin stays good, in minutes (agents/model-pin-approval.ts). */
@@ -239,12 +286,18 @@ export const MODEL_PIN_GRANT_MINUTES = 30;
 export function permissionRequestKindFitsTarget(kind: PermissionRequestKind, targetSandboxed: boolean): boolean {
   return targetSandboxed
     ? kind === "workspaces" || kind === "sandbox-admin"
-    : kind === "mode" || kind === "tools" || kind === "model-default" || kind === "model-pin" || kind === "share";
+    : kind === "mode" || kind === "tools" || permissionRequestKindIsInstanceWide(kind);
 }
 
 /** A kind about the instance rather than an agent: it has no target, and the asking agent stands in for one. */
 export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind): boolean {
-  return kind === "model-default" || kind === "model-pin" || kind === "share";
+  return (
+    kind === "model-default" ||
+    kind === "model-pin" ||
+    kind === "model-allow" ||
+    kind === "account-place" ||
+    kind === "share"
+  );
 }
 
 export const PERMISSION_REQUEST_STATUSES = ["pending", "approved", "denied", "expired"] as const;
@@ -312,6 +365,15 @@ function normalizeChatRouteChange(
   const accountKind = (ACCOUNT_KINDS as readonly unknown[]).includes(raw.accountKind)
     ? (raw.accountKind as AccountKind)
     : undefined;
+  const outside = raw.outsideRouting;
+  if (
+    outside !== undefined &&
+    (!Array.isArray(outside) ||
+      outside.length > CHAT_ROUTE_MAX_ENTRIES ||
+      !outside.every((entry) => typeof entry === "string" && CHAIN_ENTRY.test(entry)))
+  ) {
+    return { ok: false, reason: "outsideRouting is a list of the chain's provider/model rows" };
+  }
   return {
     ok: true,
     change: {
@@ -322,6 +384,7 @@ function normalizeChatRouteChange(
       label,
       ...(accountKind ? { accountKind } : {}),
       route: { target, models: models as string[] },
+      ...(Array.isArray(outside) && outside.length > 0 ? { outsideRouting: outside as string[] } : {}),
     },
   };
 }
@@ -364,6 +427,38 @@ function normalizeProviderOrderChange(
       order: order as string[],
     },
   };
+}
+
+/** A routing kind's id as a card carries it. */
+const ROUTING_KIND_ID = /^[a-z][a-z-]{1,40}$/u;
+
+/** The two cards for an agent's choice outside routing (canon/agent-model-choice.ts): a model allowed, an account put up. */
+function normalizeOutsideRoutingChange(
+  raw: Record<string, unknown>,
+): { ok: true; change: PermissionRequestChange } | { ok: false; reason: string } {
+  const routingKind = typeof raw.routingKind === "string" ? raw.routingKind.trim() : "";
+  const provider = typeof raw.provider === "string" ? raw.provider.trim() : "";
+  const label = typeof raw.label === "string" ? raw.label.trim() : "";
+  if (!ROUTING_KIND_ID.test(routingKind) || !NAME.test(provider)) {
+    return { ok: false, reason: "routingKind is a routing kind, and provider a catalogue provider id" };
+  }
+  if (!label || label.length > 120 || /[\r\n]/u.test(label)) {
+    return { ok: false, reason: "label is a name, one short line" };
+  }
+  const accountKind = (ACCOUNT_KINDS as readonly unknown[]).includes(raw.accountKind)
+    ? (raw.accountKind as AccountKind)
+    : undefined;
+  const extra = accountKind ? { accountKind } : {};
+  if (raw.kind === "model-allow") {
+    const rowKey = typeof raw.rowKey === "string" ? raw.rowKey.trim() : "";
+    return MODEL_ID.test(rowKey)
+      ? { ok: true, change: { kind: "model-allow", routingKind, provider, rowKey, label, ...extra } }
+      : { ok: false, reason: "rowKey is the row's key as the kind's list keys it" };
+  }
+  const profileId = typeof raw.profileId === "string" ? raw.profileId.trim() : "";
+  return NAME.test(profileId)
+    ? { ok: true, change: { kind: "account-place", routingKind, profileId, provider, label, ...extra } }
+    : { ok: false, reason: "profileId is an account id" };
 }
 
 /**
@@ -476,6 +571,9 @@ export function normalizePermissionRequestChange(
         change: { kind: "model-pin", provider, model, label, ...(accountKind ? { accountKind } : {}) },
       };
     }
+    case "model-allow":
+    case "account-place":
+      return normalizeOutsideRoutingChange(raw);
     case "share":
       return normalizeShareRequestChange(raw);
     default:
@@ -522,6 +620,9 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return change.enabled ? "manage other sandboxes as admin" : "stop managing other sandboxes";
     case "model-default":
       if (change.setting === CHAT_ROUTE_SETTING) {
+        if (change.outsideRouting) {
+          return `use ${change.label}, which is outside the routing list and may bill per token, in ${describeChatRouteTarget(change.route.target)}, so that it reads ${change.route.models.join(", ")}`;
+        }
         return `put ${change.label}, which bills per use, ahead of the models in your plan in ${describeChatRouteTarget(change.route.target)}, so that it reads ${change.route.models.join(", ")}`;
       }
       if (change.setting === PROVIDER_ORDER_SETTING) {
@@ -538,9 +639,19 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       }`;
     case "model-pin":
       return `use ${change.label}, which is used only when picked, for itself or for what it starts`;
+    case "model-allow":
+      return `let Player One use ${change.label} by itself for ${routingKindWords(change.routingKind)}, although it is outside the routing list and may bill per token`;
+    case "account-place":
+      return `let Player One use the account ${change.label} by itself for ${routingKindWords(change.routingKind)}, which may bill per token`;
     case "share":
       return describeShareChangeAsked(change);
   }
+}
+
+/** A routing kind in a card's words: its label, lower case ("chat", "making images"). */
+function routingKindWords(kind: string): string {
+  const label = (ROUTING_KIND_LABELS as Readonly<Record<string, string>>)[kind];
+  return label ? label.toLowerCase() : kind;
 }
 
 /** The model a `model-default` change names, with the effort a pick carries: "GPT-6 Luna at low". */
@@ -576,7 +687,9 @@ function describeChatRouteOutcome(
   const route = describeChatRouteTarget(change.route.target);
   switch (status) {
     case "approved":
-      return `The operator approved your request: ${route} now tries ${change.label} before the models in your plan. Continue the task.`;
+      return change.outsideRouting
+        ? `The operator approved your request: ${route} now uses ${change.label}. Continue the task.`
+        : `The operator approved your request: ${route} now tries ${change.label} before the models in your plan. Continue the task.`;
     case "denied":
       return `The operator said no to putting ${change.label} ahead of the models in your plan in ${route}. Nothing changed. Continue the task without it.`;
     case "expired":
@@ -655,6 +768,21 @@ export function describePermissionRequestOutcome(
       case "expired":
         return (
           `Nobody answered the request to use ${change.label} in time, so nothing changed. ` +
+          "Continue the task without it, and ask again only if you still need it."
+        );
+    }
+  }
+  if (change.kind === "model-allow" || change.kind === "account-place") {
+    const subject = change.kind === "model-allow" ? change.label : `the account ${change.label}`;
+    const kindWords = routingKindWords(change.routingKind);
+    switch (status) {
+      case "approved":
+        return `The operator approved your request: Player One now uses ${subject} by itself for ${kindWords}. Continue the task.`;
+      case "denied":
+        return `The operator said no to using ${subject} by itself for ${kindWords}. Nothing changed. Continue the task without it.`;
+      case "expired":
+        return (
+          `Nobody answered the request to use ${subject} by itself for ${kindWords} in time, so nothing changed. ` +
           "Continue the task without it, and ask again only if you still need it."
         );
     }

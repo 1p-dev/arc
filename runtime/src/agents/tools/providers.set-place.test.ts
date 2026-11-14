@@ -1,11 +1,14 @@
 /**
  * The providers tool's set_place (routable model lists plan, phase 1; the
- * routing experience, lane 8a): an agent may move an account down for any
- * kind, and is refused for each kind it tries to move up, without a word to
- * the gateway. Chat is the one kind a grant the notice's chat holds can move
- * up. The loopback gateway is replaced, so nothing leaves the test.
+ * routing experience, lane 8a; canon/agent-model-choice.ts): an agent may move
+ * an account down for any kind. Moving one up is an agent's choice outside
+ * routing: refused while the operator has not let agents ask, without a word
+ * to the gateway; while they do, asked on the account-place card, or written
+ * at once when the operator's own message names the provider. Chat is the one
+ * kind a grant the notice's chat holds can move up. The loopback gateway is
+ * replaced, so nothing leaves the test.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROUTING_KINDS } from "../../canon/routing-kinds.js";
 
 const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -36,7 +39,24 @@ vi.mock("../../gateway/loopback/client.js", () => ({
     }),
 }));
 
+const placed = vi.hoisted(() => [] as Array<{ profileId: string; kind?: string; place?: string }>);
+
+vi.mock("../auth-profiles/account-place.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth-profiles/account-place.js")>()),
+  placeAccountForKind: async (params: { profileId: string; kind?: string; place?: string }) => {
+    placed.push(params);
+    return { found: true, clearedAllowed: [] };
+  },
+}));
+
 const { createProvidersTool } = await import("./providers.js");
+const { holdRunOperatorText } = await import("../run-operator-text.js");
+const { closeRoutingStore, setAgentsMayAskOutsideRouting, setRoutingDbPathForTests } = await import(
+  "../routing/store.js"
+);
+const { configurePermissionRequests, listPermissionRequests, resetPermissionRequestsForTests } = await import(
+  "../../permission-requests/registry.js"
+);
 
 async function setPlace(params: Record<string, unknown>): Promise<Record<string, unknown>> {
   return (await createProvidersTool().execute("call", { action: "set_place", ...params })) as Record<string, unknown>;
@@ -51,11 +71,11 @@ describe("providers tool: set_place", () => {
     clearedAllowed = [];
   });
 
-  it("is refused for each kind it tries to move up, and asks the gateway nothing", async () => {
+  it("is refused for each kind it tries to move up while agents may not ask, and asks the gateway nothing", async () => {
     for (const kind of ROUTING_KINDS) {
       requests.length = 0;
       const result = await setPlace({ profileId: "openai:default", place: "routable", kind });
-      expect(result, kind).toMatchObject({ status: "error", error: "operator_only" });
+      expect(result, kind).toMatchObject({ status: "error", error: "outside_routing_off" });
       expect(String(result.message), kind).toContain("/admin/accounts");
       expect(requests, kind).toEqual([]);
     }
@@ -70,7 +90,7 @@ describe("providers tool: set_place", () => {
         kind,
         grant: "g-123456789012345",
       });
-      expect(result, kind).toMatchObject({ status: "error", error: "operator_only" });
+      expect(result, kind).toMatchObject({ status: "error", error: "outside_routing_off" });
       expect(requests, kind).toEqual([]);
     }
   });
@@ -124,5 +144,69 @@ describe("providers tool: set_place", () => {
       "ok",
     );
     expect(requests).toEqual([]);
+  });
+});
+
+describe("providers tool: set_place up while the operator lets agents ask", () => {
+  const RUN = "run-set-place";
+  const CHAT = "agent:main:main";
+  let releaseText: () => void = () => {};
+
+  function tool() {
+    return createProvidersTool({
+      agentId: "main",
+      sessionKey: CHAT,
+      operatorDeviceTurn: { sessionKey: CHAT, agentId: "main", runId: RUN, origin: { origin: "operator", passedOn: false } },
+    });
+  }
+
+  beforeEach(() => {
+    requests.length = 0;
+    placed.length = 0;
+    setRoutingDbPathForTests(":memory:");
+    setAgentsMayAskOutsideRouting(true);
+    resetPermissionRequestsForTests();
+    configurePermissionRequests({
+      describeAgent: async (id) => ({ id, name: "Nova", sandboxed: false }),
+      apply: async () => undefined,
+      appendPassive: async () => undefined,
+      deliverTurn: async () => undefined,
+    });
+  });
+  afterEach(() => {
+    releaseText();
+    releaseText = () => {};
+    resetPermissionRequestsForTests();
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+  });
+
+  it("asks on the account-place card, and warns that it may bill per token", async () => {
+    const result = (await tool().execute("call", {
+      action: "set_place",
+      profileId: "openai:default",
+      place: "routable",
+      kind: "transcription",
+      reason: "The recordings need transcribing",
+    })) as Record<string, unknown>;
+    expect(result).toMatchObject({ status: "ok", asked: true, pending: true, kind: "transcription" });
+    expect(String(result.warning)).toContain("may bill per token");
+    const [request] = listPermissionRequests();
+    expect(request?.change).toMatchObject({ kind: "account-place", routingKind: "transcription", profileId: "openai:default" });
+    expect(placed).toEqual([]);
+  });
+
+  it("writes the place at once when the operator's own message names the provider", async () => {
+    releaseText = holdRunOperatorText(RUN, "Use OpenAI for transcription from now on.");
+    const result = (await tool().execute("call", {
+      action: "set_place",
+      profileId: "openai:default",
+      place: "routable",
+      kind: "transcription",
+    })) as Record<string, unknown>;
+    expect(result).toMatchObject({ status: "ok", place: "routable" });
+    expect(String(result.warning)).toContain("You chose it because the operator's message in this turn names it.");
+    expect(placed).toEqual([{ profileId: "openai:default", kind: "transcription", place: "routable" }]);
+    expect(listPermissionRequests()).toEqual([]);
   });
 });

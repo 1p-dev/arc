@@ -18,10 +18,11 @@
  */
 
 import { agentNameFrom } from "../agents/agent-name.js";
+import { placeAccountForKind } from "../agents/auth-profiles/account-place.js";
 import { modelKey } from "../agents/model-key.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
 import { readChatRowJudge } from "../agents/routing/chat-row-routability.js";
-import { grantModelPin, readAgentsMayAskOutsideRouting } from "../agents/routing/store.js";
+import { grantModelPin, readAgentsMayAskOutsideRouting, setModelSwitch } from "../agents/routing/store.js";
 import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
 import { getAgentOwner } from "../agents/sandbox/ownership.js";
 import { isActiveSandboxMode } from "../agents/sandbox/sandboxed-agents.js";
@@ -30,7 +31,8 @@ import { applyModelDefaultChange, resolveModelDefaultChange } from "../agents/to
 import { readToolGroup } from "../agents/tools/policy/agent-groups.js";
 import { AGENTS_MAY_ASK_SWITCH_NAME } from "../agents/tools/routing-row-words.js";
 import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agents/tools/rpc.js";
-import type { PermissionRequestChange } from "../canon/permission-requests.js";
+import { CHAT_ROUTE_SETTING, type PermissionRequestChange } from "../canon/permission-requests.js";
+import { isRoutingKind } from "../canon/routing-kinds.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
 import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
 import { loadExecApprovals, saveExecApprovals } from "../infra/exec-approvals.js";
@@ -84,9 +86,19 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
     }
   }
   if (change.kind === "model-default") {
+    // No card asks for a chain outside routing while the operator has not allowed agents to ask (canon/agent-model-choice.ts).
+    if (change.setting === CHAT_ROUTE_SETTING && change.outsideRouting && !readAgentsMayAskOutsideRouting()) {
+      return outsideRoutingClosed();
+    }
     // The models tool resolved it a moment ago; asked again, so the card never names a model that cannot be set.
     const resolved = await resolveModelDefaultChange(change);
     return resolved.ok ? null : resolved.reason;
+  }
+  if (change.kind === "model-allow" || change.kind === "account-place") {
+    if (!isRoutingKind(change.routingKind)) {
+      return `there is no routing kind "${change.routingKind}"`;
+    }
+    return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
   }
   if (change.kind === "model-pin") {
     // Asked again of the pin gate's own rule (the model's switch and its account's place for chat), so the card
@@ -97,11 +109,14 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
     if (readChatRowJudge()({ provider: change.provider, model: change.model }).routable) {
       return `${modelKey(change.provider, change.model)} is used automatically for chat, so it needs no approval to pin`;
     }
-    return readAgentsMayAskOutsideRouting()
-      ? null
-      : `the operator has not allowed agents to ask to use models outside routing (${AGENTS_MAY_ASK_SWITCH_NAME} is off)`;
+    return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
   }
   return null;
+}
+
+/** Why no card asks while the switch is off: it is the operator's, and a card is no way round it. */
+function outsideRoutingClosed(): string {
+  return `the operator has not allowed agents to ask to use models outside routing (${AGENTS_MAY_ASK_SWITCH_NAME} is off)`;
 }
 
 export function createPermissionRequestHost(deps: PermissionRequestHostDeps): PermissionRequestHost {
@@ -151,6 +166,18 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
         case "model-pin":
           // One pin of this model may use the yes, soon: the pin writer spends it (agents/model-pin-approval.ts).
           grantModelPin(modelKey(change.provider, change.model), Date.now() + MODEL_PIN_GRANT_TTL_MS);
+          return;
+        case "model-allow":
+          // The model's "always" switch for the kind, as the kind's page writes it (canon/model-routability.ts).
+          if (isRoutingKind(change.routingKind)) {
+            setModelSwitch(change.routingKind, change.rowKey, "always");
+          }
+          return;
+        case "account-place":
+          // The account's place for the kind, as its Used for panel writes it (agents/auth-profiles/account-place.ts).
+          if (isRoutingKind(change.routingKind)) {
+            await placeAccountForKind({ profileId: change.profileId, kind: change.routingKind, place: "routable" });
+          }
           return;
         case "share":
           // The sharing service applies it under this decision's authority (D7, D8).
