@@ -146,7 +146,7 @@ describe("routing: a model that bills per use ahead of the plan asks the operato
 
     const fresh = await run({ action: "set_rule", ruleId: "night", when, models: [KEY], reason: "x" });
     expect(fresh).toMatchObject({ status: "error", error: "operator_only" });
-    expect(String(fresh.message)).toContain("plan model leading");
+    expect(String(fresh.message)).toContain("in the operator's plan leading its chain");
     expect(state.writes).toHaveLength(1);
   });
 

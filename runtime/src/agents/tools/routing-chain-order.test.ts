@@ -27,9 +27,9 @@ describe("billingRowsPutAhead", () => {
   it("is free when a plan row comes first, when nothing new comes ahead, and with no plan anywhere", () => {
     expect(billingRowsPutAhead({ before: ["key/pro", "plan/a"], after: ["plan/a", "key/pro"], canBill })).toEqual([]);
     expect(billingRowsPutAhead({ before: ["plan/a"], after: ["plan/b", "key/pro"], canBill })).toEqual([]);
-    expect(
-      billingRowsPutAhead({ before: ["key/pro", "plan/a"], after: ["key/pro[high]", "plan/b"], canBill }),
-    ).toEqual([]);
+    expect(billingRowsPutAhead({ before: ["key/pro", "plan/a"], after: ["key/pro[high]", "plan/b"], canBill })).toEqual(
+      [],
+    );
     expect(billingRowsPutAhead({ before: ["key/pro"], after: ["key/mini"], canBill })).toEqual([]);
   });
 

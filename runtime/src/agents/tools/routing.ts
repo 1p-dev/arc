@@ -348,7 +348,7 @@ async function askBeforeBillingAhead(params: {
   const label = aheadLabel(ahead);
   const route = describeChatRouteTarget(params.target);
   const what = `This puts ${label}, which bills per use, ahead of the models in the operator's plan in ${route}. That changes what bills first, so the operator approves it on a card`;
-  if (!exists) {
+  if (!exists && params.target.startsWith("rule:")) {
     return err(
       "operator_only",
       `${what}, and a card cannot carry a new rule's conditions. Write the rule first with a model in the operator's plan leading its chain, then set_rule again with ${label} ahead, which asks them. Nothing was written.`,

@@ -12,9 +12,9 @@
  * provider this installation cannot use for the job is refused with the reason.
  */
 
+import { billingPhraseOfRow, isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { DecidingLevel } from "../../canon/model-routability.js";
-import { billingPhraseOfRow, isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import {
   CHAT_ROUTE_SETTING,
   MODEL_DEFAULT_SETTINGS,
@@ -209,7 +209,10 @@ function putsAheadOfPlan(
     }
   }
   if (!bills.has(key.toLowerCase())) {
-    bills.set(key.toLowerCase(), phraseCanBill(billingPhraseOfRow({ accountKind, keyless: accountKind === undefined })));
+    bills.set(
+      key.toLowerCase(),
+      phraseCanBill(billingPhraseOfRow({ accountKind, keyless: accountKind === undefined })),
+    );
   }
   const before = routable.map((row) => row.key);
   const ahead = billingRowsPutAhead({

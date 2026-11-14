@@ -292,8 +292,24 @@ describe("models tool: block, and no way up", () => {
   it("asks the operator before a row that bills per use becomes a kind's first, ahead of a plan row, even for main", async () => {
     const lists = {
       routable: [
-        { key: "plan-img/draw", provider: "plan-img", name: "Draw", billing: "in_your_plan", decidedBy: "nothing", usable: true, placed: false },
-        { key: "key-img/paint", provider: "key-img", name: "Paint", billing: "pay_per_use", decidedBy: "nothing", usable: true, placed: false },
+        {
+          key: "plan-img/draw",
+          provider: "plan-img",
+          name: "Draw",
+          billing: "in_your_plan",
+          decidedBy: "nothing",
+          usable: true,
+          placed: false,
+        },
+        {
+          key: "key-img/paint",
+          provider: "key-img",
+          name: "Paint",
+          billing: "pay_per_use",
+          decidedBy: "nothing",
+          usable: true,
+          placed: false,
+        },
       ],
       notRoutable: [],
       customised: false,
