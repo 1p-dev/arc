@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { codeOf, RUNTIME_ROOT, sourceFilesIn } from "../../../test/helpers/source-tree.js";
 import { listKnownProviderAuthEnvVarNames } from "../../secrets/provider-env-vars.js";
 import { environmentReferenceOf, evaluateStoredCredentialEligibility } from "../auth-profiles/credential-state.js";
 import { detectAwsCredentialSource } from "../aws-credentials.js";
@@ -36,62 +36,7 @@ import { detectAwsCredentialSource } from "../aws-credentials.js";
  * (`AWS_BEARER_TOKEN_BEDROCK`) is no host credential and no request carries it.
  */
 
-const RUNTIME_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const REPO_ROOT = path.resolve(RUNTIME_ROOT, "..");
-
-/**
- * Source files, and not the tests' own: a test, an e2e, its helpers and its
- * harnesses. A production file whose name only contains "harness" (the agent
- * harness's model, its spawn env) is read like any other.
- */
-function isScannedName(name: string): boolean {
-  return (
-    /\.(?:ts|mts|mjs)$/.test(name) &&
-    !/\.d\.m?ts$/.test(name) &&
-    !name.endsWith(".test.ts") &&
-    !name.endsWith(".e2e.ts") &&
-    !name.includes(".test-") &&
-    !name.includes("test-helpers") &&
-    !name.includes("test-support") &&
-    !/(?:test|e2e|mock)[\w-]*harness\.ts$|\.harness\.ts$/.test(name)
-  );
-}
-
-/**
- * The source files under `dir`, walked by hand: an extension's `node_modules`
- * holds links into the package store, and a recursive read would follow them
- * (it ran a test worker out of memory), so it and every link are skipped.
- */
-function tsFilesIn(dir: string): string[] {
-  const files: string[] = [];
-  const walk = (relative: string) => {
-    for (const entry of fs.readdirSync(path.join(RUNTIME_ROOT, relative), { withFileTypes: true })) {
-      const child = path.join(relative, entry.name).split(path.sep).join("/");
-      if (entry.isDirectory()) {
-        if (entry.name !== "node_modules" && entry.name !== "test-utils" && entry.name !== "__fixtures__") {
-          walk(child);
-        }
-      } else if (entry.isFile() && isScannedName(entry.name)) {
-        files.push(child);
-      }
-    }
-  };
-  walk(dir);
-  return files;
-}
-
-/**
- * The file's code without its comments. Strings are matched first and kept, so
- * a `/*` or `//` inside one (a glob, a URL) starts no comment and hides no code.
- * A quote inside a regular expression literal can still swallow the rest of its
- * line, which only ever hides text on that one line.
- */
-function codeOf(source: string): string {
-  return source.replace(
-    /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
-    (_match: string, literal: string | undefined) => literal ?? "",
-  );
-}
 
 /** Every name a provider's key may sit under in the environment, the scrub lists' too. */
 const PROVIDER_KEY_NAMES = listKnownProviderAuthEnvVarNames({})
@@ -199,17 +144,17 @@ const ALLOWED: Record<ReaderId, ReadonlyMap<string, string>> = {
 
 /** Voice's paths (phase 6): no shell profile files, no speech setting's own key or endpoint, no voice key store. */
 const VOICE_PATHS = (): string[] => [
-  ...tsFilesIn("src/voice"),
-  ...tsFilesIn("src/tts"),
+  ...sourceFilesIn("src/voice"),
+  ...sourceFilesIn("src/tts"),
   "src/config/talk.ts",
   "src/gateway/server-methods/voice.ts",
   "src/gateway/server-methods/tts.ts",
   "src/gateway/server-methods/talk.ts",
   "src/media-understanding/elevenlabs-provider.ts",
-  ...tsFilesIn("extensions/elevenlabs"),
+  ...sourceFilesIn("extensions/elevenlabs"),
   "extensions/openai/speech-provider.ts",
-  ...tsFilesIn("extensions/talk-voice"),
-  ...tsFilesIn("extensions/voice-call"),
+  ...sourceFilesIn("extensions/talk-voice"),
+  ...sourceFilesIn("extensions/voice-call"),
 ];
 const VOICE_READERS: ReadonlyArray<{ name: string; pattern: RegExp }> = [
   {
@@ -229,7 +174,7 @@ const VOICE_OWN_PATH = new Map([
 
 /** The image and media adapters (phase 5): no configured provider endpoint. */
 const MEDIA_PATHS = (): string[] => {
-  const files = [...tsFilesIn("src/media-understanding"), ...tsFilesIn("src/image-generation")];
+  const files = [...sourceFilesIn("src/media-understanding"), ...sourceFilesIn("src/image-generation")];
   for (const extension of fs.readdirSync(path.join(RUNTIME_ROOT, "extensions"))) {
     for (const name of ["media-understanding-provider.ts", "image-generation-provider.ts", "audio.ts"]) {
       if (fs.existsSync(path.join(RUNTIME_ROOT, "extensions", extension, name))) {
@@ -267,7 +212,7 @@ function findReaders(
 const treeReaders = (Object.keys(KEY_READERS) as ReaderId[]).map((id) => ({ id, ...KEY_READERS[id] }));
 
 describe("provider keys", () => {
-  const files = [...tsFilesIn("src"), ...tsFilesIn("extensions")];
+  const files = [...sourceFilesIn("src"), ...sourceFilesIn("extensions")];
 
   it("reads the whole tree", () => {
     expect(files.length).toBeGreaterThan(2000);
