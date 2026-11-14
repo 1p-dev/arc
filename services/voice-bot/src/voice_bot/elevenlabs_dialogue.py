@@ -23,7 +23,8 @@ What differs, from ElevenLabs' API reference for the socket:
   receive loop;
 - the connection closes after 20 seconds without a message, and a keepalive
   must name a registered context, so one context is opened for that alone;
-- voice settings: ``stability`` only (speed and the others are not read).
+- voice settings: ``stability`` only (speed and the others are not read, so a
+  speed tag mid-reply changes nothing here).
 
 Eleven v4 Turbo takes one voice per connection; a call speaks one voice, and a
 voice change reconnects (``voice`` is a URL field of the settings).
@@ -39,6 +40,8 @@ from typing import Any
 from urllib.parse import urlencode
 
 from pipecat.frames.frames import ErrorFrame, Frame, TTSStartedFrame, TTSStoppedFrame
+from pipecat.services.elevenlabs.tts import ElevenLabsTTSService, ElevenLabsTTSSettings
+from pipecat.services.settings import TTSSettings
 from websockets.asyncio.client import connect as websocket_connect
 from websockets.protocol import State
 
@@ -80,6 +83,30 @@ class GuardedElevenLabsDialogueTTSService(GuardedElevenLabsTTSService):
     def _set_voice_settings(self):
         stability = getattr(self._settings, "stability", None)
         return {"stability": stability} if isinstance(stability, (int, float)) else None
+
+    async def _update_settings(self, delta: TTSSettings) -> dict[str, Any]:
+        """Apply a settings delta, closing the reply's context only when what it sends changed.
+
+        pipecat's ElevenLabsTTSService closes every audio context on any voice
+        setting, speed included, so the next context opens with it. Text to
+        Dialogue reads no speed, and a closed context takes no more text, so a
+        speed tag mid-reply (bot.py's SpeedCommandProcessor) would cut the rest
+        of the reply for nothing.
+        """
+        before = self._voice_settings
+        changed = await super(ElevenLabsTTSService, self)._update_settings(delta)
+        if not changed:
+            return changed
+        self._voice_settings = self._set_voice_settings()
+        if changed.keys() & ElevenLabsTTSSettings.URL_FIELDS:
+            await self._disconnect()
+            await self._connect()
+        elif self._voice_settings != before:
+            for context_id in self.get_audio_contexts():
+                await self._close_context(context_id)
+        else:
+            logger.info("ElevenLabs Text to Dialogue does not read %s; not sent", ", ".join(sorted(changed)))
+        return changed
 
     # -- Connection ------------------------------------------------------------
 

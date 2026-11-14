@@ -384,15 +384,29 @@ function buildRecord(
     ttsVoiceId: cleanString(input.ttsVoiceId) ?? existing?.ttsVoiceId,
     ttsInstructions: cleanString(input.ttsInstructions) ?? existing?.ttsInstructions,
     ttsSpeed: input.ttsSpeed ?? existing?.ttsSpeed,
-    // The voice-bot's own start (control.start) echoes the call's socket, or
-    // names none, so the one the call started with survives it.
-    ttsSocket: SPEECH_SOCKETS.find((socket) => socket === input.ttsSocket) ?? existing?.ttsSocket,
+    ttsSocket: ttsSocketFor(input, existing),
     ttsCredentialId: cleanString(input.ttsCredentialId) ?? existing?.ttsCredentialId,
     // The voice-bot's own start (a reconnect over the tunnel) carries none of
     // these, so the mode the gateway decided survives it.
     ...realtimeFields(input, existing),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
   };
+}
+
+/**
+ * The socket the call's replies stream over: the start's, when it names a
+ * socket the catalogue knows. The voice-bot's own start (control.start) echoes
+ * the call's socket or names none, and keeps the one the call started with; a
+ * start naming another model and no socket drops it, so it never pairs with a
+ * model it was not chosen for.
+ */
+function ttsSocketFor(input: VoiceSessionStartInput, existing: VoiceSessionRecord | undefined): SpeechSocket | undefined {
+  const named = SPEECH_SOCKETS.find((socket) => socket === input.ttsSocket);
+  if (named) {
+    return named;
+  }
+  const model = cleanString(input.ttsModel);
+  return !model || model === existing?.ttsModel ? existing?.ttsSocket : undefined;
 }
 
 function realtimeFields(

@@ -166,6 +166,23 @@ class OutgoingMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(1 for msg in socket.sent if msg.get("close_context")), 1)
         self.assertFalse(any(msg.get("flush") for msg in socket.sent))
 
+    async def test_a_speed_tag_mid_reply_leaves_the_reply_s_context_open(self):
+        # bot.py's SpeedCommandProcessor sends a speed delta on [speed:X]; the
+        # dialogue socket reads no speed, and closing the context would drop
+        # the rest of the reply.
+        tts = service()
+        tts._websocket = socket = FakeSocket()
+        await tts._send_text("Hi. ", "ctx-1")
+        with patch.object(tts, "get_audio_contexts", return_value=["ctx-1"]):
+            await tts._update_settings(ElevenLabsTTSSettings(speed=1.1))
+            await tts._send_text("And more. ", "ctx-1")
+            self.assertFalse(any(msg.get("close_context") for msg in socket.sent))
+            self.assertEqual(socket.sent[-1]["inputs"][0]["text"], "And more. ")
+            # A setting it does send does close the context, so the next one opens with it.
+            await tts._update_settings(ElevenLabsTTSSettings(stability=0.5))
+        self.assertEqual(socket.sent[-1], {"context_id": "ctx-1", "close_context": True})
+        self.assertEqual(tts._voice_settings, {"stability": 0.5})
+
     async def test_flush_names_an_open_context(self):
         tts = service()
         tts._websocket = socket = FakeSocket()

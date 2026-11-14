@@ -12,6 +12,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { VoiceModelsConfig } from "../config/types.agent-defaults.js";
 import {
   defaultVoiceModelFor,
+  liveCallSpeechForVoiceBot,
   liveCallSpeechModel,
   liveTranscriptionRefusals,
   offeredVoiceModel,
@@ -172,6 +173,18 @@ describe("liveCallSpeechModel", () => {
       unfit: "l21-speech-plain",
       socket: TTS,
     });
+  });
+
+  it("re-speaks a call prepared for a socket the voice-bot connected now does not speak, and no other", () => {
+    const dialogueCall = { ttsProvider: LIVE, ttsModel: "l21-speech-dialogue", ttsSocket: "text-to-dialogue" as const };
+    expect(liveCallSpeechForVoiceBot({}, dialogueCall, dialogue)).toBeUndefined();
+    expect(liveCallSpeechForVoiceBot({}, dialogueCall, () => false)).toEqual({
+      ttsModel: "l21-speech-socket",
+      ttsSocket: TTS,
+    });
+    const ttsCall = { ttsProvider: LIVE, ttsModel: "l21-speech-socket", ttsSocket: TTS } as const;
+    expect(liveCallSpeechForVoiceBot({}, ttsCall, () => false)).toBeUndefined();
+    expect(liveCallSpeechForVoiceBot({}, { ttsProvider: "openai", ttsModel: "any-model" }, () => false)).toBeUndefined();
   });
 
   it("leaves a provider whose calls no socket bounds as it was", () => {

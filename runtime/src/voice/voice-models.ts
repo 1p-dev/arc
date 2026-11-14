@@ -122,6 +122,29 @@ export function liveCallSpeechModel(
 }
 
 /**
+ * The speech model and socket to send the voice-bot connected now for a call
+ * prepared for a socket it does not speak, which happens when the voice-bot
+ * changed after voice.session.start chose them (a roll or a rollback): the
+ * model `liveCallSpeechModel` gives that voice-bot instead, so a model is never
+ * sent to a voice-bot that cannot speak it. Undefined when the call goes as
+ * prepared.
+ */
+export function liveCallSpeechForVoiceBot(
+  cfg: PlayerOneConfig | undefined,
+  call: { ttsProvider?: string; ttsModel?: string; ttsSocket?: SpeechSocket },
+  supports: VoiceBotSupports,
+): { ttsModel: string; ttsSocket?: SpeechSocket } | undefined {
+  if (!call.ttsProvider || !call.ttsModel || !call.ttsSocket) {
+    return undefined;
+  }
+  const live = liveCallSpeechModel(cfg, call.ttsProvider, call.ttsModel, supports);
+  if (!live.model || live.socket === call.ttsSocket) {
+    return undefined;
+  }
+  return { ttsModel: live.model, ...(live.socket ? { ttsSocket: live.socket } : {}) };
+}
+
+/**
  * Why a config write's live transcription picks are refused: one line for each
  * provider whose pick changed and names no model that streams. An unchanged
  * pick is left alone, so a catalogue change never blocks an unrelated write.

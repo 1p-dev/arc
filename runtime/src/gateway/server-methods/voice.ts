@@ -74,12 +74,17 @@ import {
 } from "../../voice/sessions.js";
 import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import { VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK } from "../../voice/tunnel.js";
-import { defaultVoiceModelFor, liveCallSpeechModel } from "../../voice/voice-models.js";
+import { defaultVoiceModelFor, liveCallSpeechForVoiceBot, liveCallSpeechModel } from "../../voice/voice-models.js";
 import { checkElevenLabsVoicePlan } from "../../voice/voice-plan-check.js";
 import { appendSystemEntry } from "../system-entry.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const logVoice = createSubsystemLogger("voice");
+
+/** Whether the connected voice-bot announced `capability` on the tunnel. */
+function connectedVoiceBotSupports(capability: string): boolean {
+  return Boolean(getVoiceTunnelClient()?.supportsCapability?.(capability));
+}
 
 /** The providers a live call can speak and listen with. */
 const VOICE_PROVIDERS = VOICE_CALL_PROVIDERS;
@@ -546,7 +551,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
               readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
               ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined,
             ),
-        (capability) => Boolean(getVoiceTunnelClient()?.supportsCapability?.(capability)),
+        connectedVoiceBotSupports,
       );
       const ttsModel = liveSpeech.model;
       if (liveSpeech.unfit) {
@@ -872,8 +877,18 @@ export const voiceHandlers: GatewayRequestHandlers = {
     try {
       const tunnel = getVoiceTunnelClient();
       const gatewayId = tunnel?.getGatewayId();
+      // The voice-bot may have changed since the call was prepared: one that
+      // does not speak the call's socket is sent a model it can speak.
+      const respoken = liveCallSpeechForVoiceBot(loadConfig(), session, connectedVoiceBotSupports);
+      if (respoken) {
+        logVoice.warn(
+          `voice.bot.start ${session.sessionKey}: the voice-bot does not speak ${session.ttsSocket}; ` +
+            `speaking with ${respoken.ttsModel} instead of ${session.ttsModel}`,
+        );
+      }
       const started = await startVoiceBotCall({
         ...browserVoiceSession(session),
+        ...respoken,
         ...(gatewayId ? { gatewayId } : {}),
         ...signVoiceBotStart(session, tunnel),
         // The voice-bot greets a call that resumes a conversation with a short cue.

@@ -196,11 +196,13 @@ describe("the speaking model chosen on Voice Models reaches the call's provider 
   let restoreVoice: (() => void) | undefined;
   beforeEach(() => {
     restoreVoice = installFixtureVoiceProviderAs(LIVE, "player-one-fixture-l21");
-    fetchMock.mockReset().mockResolvedValue(
-      new Response(JSON.stringify({ sessionId: "vb-1", wsUrl: "/ws/vb-1" }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
+    // A fresh response each time: a body is read once.
+    fetchMock.mockReset().mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ sessionId: "vb-1", wsUrl: "/ws/vb-1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
     );
     vi.stubGlobal("fetch", fetchMock);
   });
@@ -209,9 +211,13 @@ describe("the speaking model chosen on Voice Models reaches the call's provider 
     restoreVoice?.();
   });
 
-  /** Starts a call, then the voice-bot's side of it, and answers with the start request the voice-bot was sent. */
-  async function voiceBotStart(): Promise<Record<string, unknown>> {
+  /**
+   * Starts a call, then the voice-bot's side of it, and answers with the start request the voice-bot was sent.
+   * `between` runs between the two, as when the voice-bot changes after the call was prepared.
+   */
+  async function voiceBotStart(between?: () => void): Promise<Record<string, unknown>> {
     const started = await startCall(LIVE);
+    between?.();
     getVoiceSession.mockReturnValue(started);
     let ok = false;
     await voiceHandlers["voice.bot.start"]({
@@ -253,6 +259,16 @@ describe("the speaking model chosen on Voice Models reaches the call's provider 
     // An agent's own pin of it too.
     getAgentVoiceConfig.mockReturnValue({ ttsProvider: LIVE, ttsModel: "l21-speech-dialogue-fast" });
     expect(await voiceBotStart()).toMatchObject({ ttsModel: "l21-speech-dialogue-fast", ttsSocket: "text-to-dialogue" });
+  });
+
+  it("sends the default to a voice-bot that stopped speaking Text to Dialogue after the call was prepared", async () => {
+    // A roll back to an older voice-bot between voice.session.start and voice.bot.start.
+    capabilities.add(VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE);
+    withVoiceModels({ speech: { [LIVE]: "l21-speech-dialogue" } });
+    expect(await voiceBotStart(() => capabilities.clear())).toMatchObject({
+      ttsModel: "l21-speech-socket",
+      ttsSocket: "text-to-speech",
+    });
   });
 
   it("swaps a Text to Dialogue model for the default on a voice-bot without the capability, such as an older one", async () => {

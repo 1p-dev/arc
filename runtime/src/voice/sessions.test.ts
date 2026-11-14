@@ -194,14 +194,17 @@ describe("voice session registration", () => {
   it("keeps the socket the call's replies stream over through the voice-bot's own start, and takes only a known one", () => {
     const callId = uniqueCallId("socket");
     const sessionKey = `agent:main:voice:${callId}`;
-    startVoiceSession({ sessionKey, callId, ttsProvider: "elevenlabs", ttsSocket: "text-to-dialogue" });
+    const model = "dialogue-model";
+    startVoiceSession({ sessionKey, callId, ttsProvider: "elevenlabs", ttsModel: model, ttsSocket: "text-to-dialogue" });
     try {
       // control.start names the model and no socket; the voice-bot then opens Text to Dialogue all the same.
-      const again = startVoiceSession({ sessionKey, callId, ttsProvider: "elevenlabs", ttsModel: "speech-model" });
+      const again = startVoiceSession({ sessionKey, callId, ttsProvider: "elevenlabs", ttsModel: model });
       expect(again.ttsSocket).toBe("text-to-dialogue");
       expect(browserVoiceSession(again).ttsSocket).toBe("text-to-dialogue");
       const unknown = startVoiceSession({ sessionKey, callId, ttsSocket: "carrier-pigeon" as never });
       expect(unknown.ttsSocket).toBe("text-to-dialogue");
+      // Another model with no socket named drops it: the socket was chosen for the old model.
+      expect(startVoiceSession({ sessionKey, callId, ttsModel: "other-model" }).ttsSocket).toBeUndefined();
       expect(startVoiceSession({ sessionKey, callId, ttsSocket: "text-to-speech" }).ttsSocket).toBe("text-to-speech");
     } finally {
       endVoiceSession({ sessionKey });
