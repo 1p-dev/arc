@@ -52,12 +52,12 @@ useFixtureCatalogue();
 const { createRoutingTool } = await import("./routing.js");
 
 async function simulate(): Promise<Record<string, unknown>> {
-  return (await (
+  return await (
     createRoutingTool({ sessionKey: "agent:main:chat-1" }).execute as (
       id: string,
       params: Record<string, unknown>,
     ) => Promise<Record<string, unknown>>
-  )("call", { action: "simulate", surface: "ui" })) as Record<string, unknown>;
+  )("call", { action: "simulate", surface: "ui" });
 }
 
 describe("routing simulate: the deciding level", () => {
