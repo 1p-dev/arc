@@ -124,7 +124,7 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
             await app_module.start_session(request)
 
         self.assertEqual(raised.exception.status_code, 422)
-        self.assertIn("Providers page", raised.exception.detail)
+        self.assertIn("Accounts page", raised.exception.detail)
         start_gateway.assert_not_awaited()
         self.assertEqual(app_module.active_sessions, {})
 

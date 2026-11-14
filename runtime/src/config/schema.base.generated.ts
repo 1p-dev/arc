@@ -12320,7 +12320,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.web": {
       label: "Web Tools",
-      help: "Web-tool policy grouping for search/fetch providers, limits, and fallback behavior tuning. A provider's key and endpoint are its connection's (Providers page); keep enabled settings aligned with outbound networking policy.",
+      help: "Web-tool policy grouping for search/fetch providers, limits, and fallback behavior tuning. A provider's key and endpoint are its connection's (Accounts page); keep enabled settings aligned with outbound networking policy.",
       tags: ["tools"],
     },
     "tools.exec": {
@@ -12800,12 +12800,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.web.search.enabled": {
       label: "Enable Web Search Tool",
-      help: "Enable the web_search tool. A provider that needs a key runs on its provider's connection (Providers page); a keyless one needs none.",
+      help: "Enable the web_search tool. A provider that needs a key runs on its provider's connection (Accounts page); a keyless one needs none.",
       tags: ["tools"],
     },
     "tools.web.search.provider": {
       label: "Web Search Provider",
-      help: "Search provider id. Unset picks the first search provider with a connection (Providers page), else a keyless one.",
+      help: "Search provider id. Unset picks the first search provider with a connection (Accounts page), else a keyless one.",
       tags: ["tools"],
     },
     "tools.web.search.maxResults": {
@@ -12875,7 +12875,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.web.fetch.firecrawl.enabled": {
       label: "Enable Firecrawl Fallback",
-      help: "Enable the Firecrawl step for web_fetch. It runs on the Firecrawl provider's connection (Providers page), with no key or endpoint of its own.",
+      help: "Enable the Firecrawl step for web_fetch. It runs on the Firecrawl provider's connection (Accounts page), with no key or endpoint of its own.",
       tags: ["tools"],
     },
     "tools.web.fetch.firecrawl.onlyMainContent": {
@@ -13279,7 +13279,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.memorySearch.provider": {
       label: "Memory Search Provider",
-      help: 'Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or the id of a custom provider connection. A remote provider embeds on its provider\'s connection (Providers page), with no key or endpoint of its own. An agent\'s own entry is a choice of its own; the installation\'s embedding model is the first row of Admin > Embedding Models, which this key only seeded, and an index that is built stays on the model it was built with whatever this says.',
+      help: 'Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or the id of a custom provider connection. A remote provider embeds on its provider\'s connection (Accounts page), with no key or endpoint of its own. An agent\'s own entry is a choice of its own; the installation\'s embedding model is the first row of Admin > Embedding Models, which this key only seeded, and an index that is built stays on the model it was built with whatever this says.',
       tags: ["advanced"],
     },
     "agents.defaults.memorySearch.remote.batch.enabled": {

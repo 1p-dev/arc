@@ -73,7 +73,7 @@ function CloseButton() {
  * provider publishes about itself). Every section is a heading over one
  * surface card (ui-surfaces), and a section with nothing to say is left out.
  *
- * Callers: the Providers page (a row's details, with the rename and the
+ * Callers: the Accounts page (a row's details, with the rename and the
  * account's Used for answer) and the header's usage chips (read only).
  */
 export function ProviderDetailModal({
@@ -113,7 +113,7 @@ export function ProviderDetailModal({
   credential?: { authType?: string; keyPreview?: string; source?: string };
   /** Operator-defined name for this exact provider connection. */
   customName?: string;
-  /** Present on the Providers page, where the connection can be renamed. */
+  /** Present on the Accounts page, where the connection can be renamed. */
   onRename?: (name: string) => Promise<void>;
   /** The catalogue's terms and billing notes for this provider. */
   catalogueAccount?: ProviderAccountNotes;

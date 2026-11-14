@@ -91,7 +91,7 @@ Eighty-two directories, of which eighty are extensions and two hold shared helpe
 | Tool and skill packs | 4 | Including `diffs` (a tool plus an HTTP route plus a shipped skill) and `llm-task`. |
 | Runtime services and commands | 8 | Sandbox and harness backends, device pairing, voice commands, diagnostics. |
 
-Extensions are configured by asking the assistant, which drives the same runtime methods the Admin pages use; Admin > Communications and Admin > Providers (`/admin/providers`) are where the result is checked. The `plugins` CLI group lists, inspects, enables, disables, installs and updates them.
+Extensions are configured by asking the assistant, which drives the same runtime methods the Admin pages use; Admin > Communications and Admin > Accounts (`/admin/accounts`) are where the result is checked. The `plugins` CLI group lists, inspects, enables, disables, installs and updates them.
 
 ## Operator extensions
 

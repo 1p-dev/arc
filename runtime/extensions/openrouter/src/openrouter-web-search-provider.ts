@@ -23,7 +23,7 @@ import { OPENROUTER_BASE_URL, OPENROUTER_PROVIDER_ID } from "../provider-catalog
 
 // OpenRouter's own web search: a web-grounded model (Perplexity's Sonar, the
 // catalogue's OpenRouter row for web search) asked through OpenRouter's chat
-// completions, on the OpenRouter connection (Settings, Providers) and nothing
+// completions, on the OpenRouter connection (Settings, Accounts) and nothing
 // else. It is where Perplexity's search on an OpenRouter key went: Perplexity's
 // own search runs on the Perplexity connection only (plan
 // one-provider-connection, phase 4). The one setting is the model,

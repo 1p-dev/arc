@@ -1,7 +1,7 @@
 import type { PlayerOneConfig } from "player-one/plugin-sdk/config-runtime";
 
 // Firecrawl's defaults and its non-secret scrape settings. The key and endpoint
-// come only from the Firecrawl connection (Settings, Providers), handed over
+// come only from the Firecrawl connection (Settings, Accounts), handed over
 // when a call runs; nothing here reads a key or an endpoint from the config or
 // the environment.
 

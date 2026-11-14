@@ -34,7 +34,7 @@ The Applies column has three values, decided by `runtime/src/gateway/config-relo
 | [`agents`](#agents) | The agent roster: the fallback agent id, the defaults every agent inherits, and one entry per agent. Model selection has moved to the Model Router, so the `model` keys here are migrated and unread. |
 | [`approvals`](#approvals) | Where an exec approval request is delivered and who may answer it. |
 | [`audio`](#audio) | Transcription of inbound audio, including the command that runs it. |
-| [`auth`](#auth) | Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Providers (`/admin/providers`), so the keys here are the tuning surface rather than the place accounts are added. |
+| [`auth`](#auth) | Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Accounts (`/admin/accounts`), so the keys here are the tuning surface rather than the place accounts are added. |
 | [`bindings`](#bindings) | Routing rules that map inbound traffic to one agent, plus ACP-typed and delivery bindings. |
 | [`broadcast`](#broadcast) | Fan-out of one outbound message to several destinations. |
 | [`browser`](#browser) | Managed browser launch and attachment, per-profile routing, and the fetch policy that browser tools obey. |
@@ -172,7 +172,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.memorySearch.multimodal.maxFileBytes` | integer |  | Sets the maximum bytes allowed per multimodal file before it is skipped during memory indexing. | next read |
 | `agents.defaults.memorySearch.multimodal.modalities` | `image` \| `audio` \| `all`[] |  | Selects which multimodal file types are indexed from extraPaths: "image", "audio", or "all". | next read |
 | `agents.defaults.memorySearch.outputDimensionality` | integer |  | Gemini embedding-2 only: chooses the output vector size for memory embeddings. | next read |
-| `agents.defaults.memorySearch.provider` | string |  | Selects the embedding backend: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or a custom provider connection's id. A remote provider embeds on its provider's connection (Admin > Providers), with no key or endpoint of its own. On an agent it is that agent's own choice; in the defaults it only seeded the Embedding Models list at the upgrade and is read again only by a multimodal setup. An index that is built stays on the model it was built with whatever this says. | next read |
+| `agents.defaults.memorySearch.provider` | string |  | Selects the embedding backend: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or a custom provider connection's id. A remote provider embeds on its provider's connection (Admin > Accounts), with no key or endpoint of its own. On an agent it is that agent's own choice; in the defaults it only seeded the Embedding Models list at the upgrade and is read again only by a multimodal setup. An index that is built stays on the model it was built with whatever this says. | next read |
 | `agents.defaults.memorySearch.query.hybrid.candidateMultiplier` | integer | `4` | Expands the candidate pool before reranking. | next read |
 | `agents.defaults.memorySearch.query.hybrid.enabled` | boolean |  | Combines BM25 keyword matching with vector similarity for better recall on mixed exact + semantic queries. | next read |
 | `agents.defaults.memorySearch.query.hybrid.mmr.enabled` | boolean |  | Adds MMR reranking to diversify results and reduce near-duplicate snippets in a single answer window. | next read |
@@ -298,7 +298,7 @@ Transcription of inbound audio, including the command that runs it.
 
 ## auth
 
-Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Providers (`/admin/providers`), so the keys here are the tuning surface rather than the place accounts are added.
+Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Accounts (`/admin/accounts`), so the keys here are the tuning surface rather than the place accounts are added.
 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|

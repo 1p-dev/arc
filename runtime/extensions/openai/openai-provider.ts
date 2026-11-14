@@ -76,7 +76,7 @@ export function buildOpenAIProvider(): ProviderPlugin {
       if (ctx.provider !== PROVIDER_ID || ctx.listProfileIds("openai-codex").length === 0) {
         return undefined;
       }
-      return `No API key found for provider "openai". You are authenticated with OpenAI Codex OAuth. Use ${openaiCodexDefaultModelRef() ?? "an openai-codex model"} (OAuth) or add an OpenAI API key on the Providers page to use ${openaiDefaultModelRef() ?? "an openai model"}.`;
+      return `No API key found for provider "openai". You are authenticated with OpenAI Codex OAuth. Use ${openaiCodexDefaultModelRef() ?? "an openai-codex model"} (OAuth) or add an OpenAI API key on the Accounts page to use ${openaiDefaultModelRef() ?? "an openai model"}.`;
     },
     // Catalog curation and effort metadata are gateway-owned.
   };

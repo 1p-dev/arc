@@ -871,7 +871,7 @@ describe("VoiceCallWebhookServer streaming on OpenAI's connection", () => {
       const server = new VoiceCallWebhookServer(config, {} as CallManager, provider);
       // No handler: calls stay on the non-streaming path instead of a stream nothing hears.
       expect(server.getMediaStreamHandler()).toBeNull();
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Connect OpenAI on the Providers page"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Connect OpenAI on the Accounts page"));
     } finally {
       warn.mockRestore();
     }

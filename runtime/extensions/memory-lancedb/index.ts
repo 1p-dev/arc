@@ -152,7 +152,7 @@ class MemoryDB {
 /**
  * OpenAI embeddings on the OpenAI connection: its key and endpoint come from
  * the provider access seam at each call, so connecting, switching off or
- * re-keying OpenAI on the Providers page takes effect without a restart, and
+ * re-keying OpenAI on the Accounts page takes effect without a restart, and
  * no key of the plugin's own is read (plan one-provider-connection, phase 7).
  */
 const OPENAI_API_BASE = "https://api.openai.com/v1";

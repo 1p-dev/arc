@@ -27,7 +27,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. Needs a judgment provider connected under Admin > Providers",
+    "description": "Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. Needs a judgment provider connected under Admin > Accounts",
     "label": null,
     "name": "decide",
     "parameters": null,

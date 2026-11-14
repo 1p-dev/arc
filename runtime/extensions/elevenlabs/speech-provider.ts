@@ -38,14 +38,14 @@ export async function listElevenLabsVoices(params: { apiKey: string; baseUrl?: s
 
 /**
  * ElevenLabs' speech for spoken replies, Talk and the telephony plugin. It
- * speaks on ElevenLabs' connection (Settings, Providers): the core hands each
+ * speaks on ElevenLabs' connection (Settings, Accounts): the core hands each
  * call its key and endpoint (`connection`), and nothing else is read, neither
  * a key in the speech settings nor one in the environment (plan
  * one-provider-connection, phase 6).
  */
 function requireConnection(connection: { apiKey: string; baseUrl?: string } | undefined) {
   if (!connection?.apiKey) {
-    throw new Error("ElevenLabs is not connected. Connect ElevenLabs on the Providers page (Settings, Providers).");
+    throw new Error("ElevenLabs is not connected. Connect ElevenLabs on the Accounts page (Settings, Accounts).");
   }
   return connection;
 }

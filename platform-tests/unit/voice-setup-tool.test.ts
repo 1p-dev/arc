@@ -68,7 +68,7 @@ describe("voice_setup", () => {
   });
 
   it("takes no key: save_credential is gone, and the schema names no credential field", async () => {
-    // A voice provider is connected once, on the Providers page or with the providers tool.
+    // A voice provider is connected once, on the Accounts page or with the providers tool.
     await expect(run({ action: "save_credential", provider: "openai" })).resolves.toMatchObject({
       error: "unknown_action",
     });
@@ -259,7 +259,7 @@ describe("voice_setup reads from ElevenLabs", () => {
     resolveVoiceConnection.mockRejectedValue(new VoiceConnectionError("elevenlabs", "needs-api-key"));
     const result = await run({ action: "get_voice", agentId: "main" });
     expect(result).toMatchObject({ error: "provider_not_connected", provider: "elevenlabs", reason: "needs-api-key" });
-    expect(String(result.message)).toContain("Providers page");
+    expect(String(result.message)).toContain("Accounts page");
     expect(readElevenLabsVoice).not.toHaveBeenCalled();
   });
 });

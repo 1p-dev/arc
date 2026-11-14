@@ -273,7 +273,7 @@ describe("providers tool", () => {
       (createProvidersTool() as unknown as { description: string }).description,
     );
     expect(description).toMatch(/CANNOT change it/);
-    expect(description).toContain("Settings -> Providers");
+    expect(description).toContain("Settings -> Accounts");
     const actions = (
       createProvidersTool() as unknown as {
         parameters: { properties: { action: { enum: string[] } } };

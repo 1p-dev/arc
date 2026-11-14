@@ -473,7 +473,7 @@ SECTION_SUMMARY: dict[str, str] = {
     "agents": "The agent roster: the fallback agent id, the defaults every agent inherits, and one entry per agent. Model selection has moved to the Model Router, so the `model` keys here are migrated and unread.",
     "approvals": "Where an exec approval request is delivered and who may answer it.",
     "audio": "Transcription of inbound audio, including the command that runs it.",
-    "auth": "Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Providers (`/admin/providers`), so the keys here are the tuning surface rather than the place accounts are added.",
+    "auth": "Provider auth profile references and the cooldown applied after a billing failure. The profiles themselves and their order are managed in `auth-profiles.json` beside the agent by the `providers` tool and Admin > Accounts (`/admin/accounts`), so the keys here are the tuning surface rather than the place accounts are added.",
     "bindings": "Routing rules that map inbound traffic to one agent, plus ACP-typed and delivery bindings.",
     "broadcast": "Fan-out of one outbound message to several destinations.",
     "browser": "Managed browser launch and attachment, per-profile routing, and the fetch policy that browser tools obey.",

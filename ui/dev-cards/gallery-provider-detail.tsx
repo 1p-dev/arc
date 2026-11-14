@@ -1,5 +1,5 @@
 /**
- * The provider account detail modal, opened from the real Providers page (`ProvidersSection`) over a fake gateway:
+ * The provider account detail modal, opened from the real Accounts page (`ProvidersSection`) over a fake gateway:
  * a Claude Max sign-in named "Work", a ChatGPT Plus sign-in, an OpenAI API key, a SuperGrok sign-in and a keyless
  * Ollama endpoint, each with the usage, Used for answer and catalogue notes a live instance would send. Nothing here
  * ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
@@ -239,7 +239,7 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     <GatewayContext.Provider value={gateway}>
       <SiteAssistProvider>
         <TooltipProvider>
-          <MemoryRouter initialEntries={["/admin/providers"]}>
+          <MemoryRouter initialEntries={["/admin/accounts"]}>
             <Page />
           </MemoryRouter>
         </TooltipProvider>

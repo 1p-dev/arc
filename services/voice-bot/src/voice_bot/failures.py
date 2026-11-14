@@ -85,11 +85,11 @@ def _settings_guidance(provider: str | None, action: str) -> str:
     if action == "connect":
         if provider is None:
             return (
-                "Connect a speech provider with an API key on the Providers page (Settings, Providers), "
+                "Connect a speech provider with an API key on the Accounts page (Settings, Accounts), "
                 "then start the call again."
             )
         return (
-            f"Connect {label} with an API key on the Providers page (Settings, Providers), "
+            f"Connect {label} with an API key on the Accounts page (Settings, Accounts), "
             "then start the call again."
         )
     if action == "billing":

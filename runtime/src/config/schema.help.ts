@@ -316,7 +316,7 @@ export const FIELD_HELP: Record<string, string> = {
   "tools.deny":
     "Global tool denylist that blocks listed tools even when profile or provider rules would allow them. Use deny rules for emergency lockouts and long-term defense-in-depth.",
   "tools.web":
-    "Web-tool policy grouping for search/fetch providers, limits, and fallback behavior tuning. A provider's key and endpoint are its connection's (Providers page); keep enabled settings aligned with outbound networking policy.",
+    "Web-tool policy grouping for search/fetch providers, limits, and fallback behavior tuning. A provider's key and endpoint are its connection's (Accounts page); keep enabled settings aligned with outbound networking policy.",
   "tools.exec":
     "Exec-tool policy grouping for shell execution host, security mode, approval behavior, and runtime bindings. Keep conservative defaults in production and tighten elevated execution paths.",
   "tools.exec.host":
@@ -668,9 +668,9 @@ export const FIELD_HELP: Record<string, string> = {
   "tools.message.crossContext.marker.suffix": 'Text suffix for cross-context markers (supports "{channel}").',
   "tools.message.broadcast.enabled": "Enable broadcast action (default: true).",
   "tools.web.search.enabled":
-    "Enable the web_search tool. A provider that needs a key runs on its provider's connection (Providers page); a keyless one needs none.",
+    "Enable the web_search tool. A provider that needs a key runs on its provider's connection (Accounts page); a keyless one needs none.",
   "tools.web.search.provider":
-    "Search provider id. Unset picks the first search provider with a connection (Providers page), else a keyless one.",
+    "Search provider id. Unset picks the first search provider with a connection (Accounts page), else a keyless one.",
   "tools.web.search.maxResults": "Number of results to return (1-10).",
   "tools.web.search.timeoutSeconds": "Timeout in seconds for web_search requests.",
   "tools.web.search.cacheTtlMinutes": "Cache TTL in minutes for web_search results.",
@@ -687,7 +687,7 @@ export const FIELD_HELP: Record<string, string> = {
   "tools.web.fetch.userAgent": "Override User-Agent header for web_fetch requests.",
   "tools.web.fetch.readability": "Use Readability to extract main content from HTML (fallbacks to basic HTML cleanup).",
   "tools.web.fetch.firecrawl.enabled":
-    "Enable the Firecrawl step for web_fetch. It runs on the Firecrawl provider's connection (Providers page), with no key or endpoint of its own.",
+    "Enable the Firecrawl step for web_fetch. It runs on the Firecrawl provider's connection (Accounts page), with no key or endpoint of its own.",
   "tools.web.fetch.firecrawl.onlyMainContent": "When true, Firecrawl returns only the main content (default: true).",
   "tools.web.fetch.firecrawl.maxAgeMs": "Firecrawl maxAge (ms) for cached results when supported by the API.",
   "tools.web.fetch.firecrawl.timeoutSeconds": "Timeout in seconds for Firecrawl requests.",
@@ -785,7 +785,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.memorySearch.experimental.sessionMemory":
     "Indexes session transcripts into memory search so responses can reference prior chat turns. Keep this off unless transcript recall is needed, because indexing cost and storage usage both increase.",
   "agents.defaults.memorySearch.provider":
-    'Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or the id of a custom provider connection. A remote provider embeds on its provider\'s connection (Providers page), with no key or endpoint of its own. An agent\'s own entry is a choice of its own; the installation\'s embedding model is the first row of Admin > Embedding Models, which this key only seeded, and an index that is built stays on the model it was built with whatever this says.',
+    'Selects the embedding backend used to build/query memory vectors: "openai", "gemini", "voyage", "mistral", "perplexity", "ollama", "local", or the id of a custom provider connection. A remote provider embeds on its provider\'s connection (Accounts page), with no key or endpoint of its own. An agent\'s own entry is a choice of its own; the installation\'s embedding model is the first row of Admin > Embedding Models, which this key only seeded, and an index that is built stays on the model it was built with whatever this says.',
   "agents.defaults.memorySearch.model":
     "Embedding model override used by the selected memory provider when a non-default model is required. Set this only when you need explicit recall quality/cost tuning beyond provider defaults.",
   "agents.defaults.memorySearch.outputDimensionality":

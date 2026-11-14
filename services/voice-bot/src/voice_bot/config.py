@@ -81,7 +81,7 @@ class VoiceDefaults:
 @dataclass(frozen=True)
 class ProviderConfig:
     # The provider keys come only with each call, from the runtime, which takes
-    # them from the provider's connection (Settings, Providers): there is no
+    # them from the provider's connection (Settings, Accounts): there is no
     # VOICE_STT_API_KEY or VOICE_TTS_API_KEY to fall back to (one provider
     # connection, phase 6). The endpoints stay for a test or local stand-in.
     stt_base_url: str | None

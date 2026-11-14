@@ -6,14 +6,14 @@ const OPENAI_API_ROOT = "https://api.openai.com/v1";
 
 /**
  * OpenAI's speech for spoken replies, Talk and the telephony plugin. It speaks
- * on OpenAI's connection (Settings, Providers): the core hands each call its
+ * on OpenAI's connection (Settings, Accounts): the core hands each call its
  * key and endpoint (`connection`), and nothing else is read, neither a key in
  * the speech settings nor one in the environment (plan one-provider-connection,
  * phase 6).
  */
 function requireConnection(connection: { apiKey: string; baseUrl?: string } | undefined) {
   if (!connection?.apiKey) {
-    throw new Error("OpenAI is not connected. Connect OpenAI on the Providers page (Settings, Providers).");
+    throw new Error("OpenAI is not connected. Connect OpenAI on the Accounts page (Settings, Accounts).");
   }
   const baseUrl = (connection.baseUrl?.trim() || OPENAI_API_ROOT).replace(/\/+$/, "");
   return { apiKey: connection.apiKey, baseUrl }; // secret-scan-ok: the connection's key passed on, no literal

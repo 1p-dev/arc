@@ -54,7 +54,7 @@ Designed to be called from workflow engines (for example, Lobster via `player-on
 
 `allowedModels` is an allowlist of `provider/model` strings. If set, any request outside the list is rejected.
 
-A call runs on the model it names (`provider` and `model`), else the agent's default model, on that provider's connection from the Providers page. The plugin keeps no provider, model or account of its own: `defaultProvider`, `defaultModel` and `defaultAuthProfileId` were retired and are removed on load.
+A call runs on the model it names (`provider` and `model`), else the agent's default model, on that provider's connection from the Accounts page. The plugin keeps no provider, model or account of its own: `defaultProvider`, `defaultModel` and `defaultAuthProfileId` were retired and are removed on load.
 
 ## Tool API
 

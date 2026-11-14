@@ -104,9 +104,9 @@ Expected result: Vite serves on port 3248, bound to `0.0.0.0` (`ui/vite.config.t
 
 Open `http://localhost:3248` and sign in with the seeded username and password.
 
-Until a provider is connected, the app does not open. The runtime answers `onboard.status` (`runtime/src/gateway/server-methods/onboard.ts`), the UI asks it on every connect (`ui/src/gateway/useGatewayReadiness.ts`), and while it reports no credentials the app is replaced by the same provider manager that Admin > Providers (`/admin/providers`) uses (`ui/src/components/setup/OnboardingGate.tsx`). Connect one account there, by OAuth or by API key.
+Until a provider is connected, the app does not open. The runtime answers `onboard.status` (`runtime/src/gateway/server-methods/onboard.ts`), the UI asks it on every connect (`ui/src/gateway/useGatewayReadiness.ts`), and while it reports no credentials the app is replaced by the same provider manager that Admin > Accounts (`/admin/accounts`) uses (`ui/src/components/setup/OnboardingGate.tsx`). Connect one account there, by OAuth or by API key.
 
-Player One works with a wide range of providers and which one you connect is your choice. Credentials go to the vault and apply live, with no restart. Once the first one is connected, the assistant can add and remove further accounts through the same runtime methods that page uses, and Admin > Providers is where you check the result.
+Player One works with a wide range of providers and which one you connect is your choice. Credentials go to the vault and apply live, with no restart. Once the first one is connected, the assistant can add and remove further accounts through the same runtime methods that page uses, and Admin > Accounts is where you check the result.
 
 Expected result: the chat opens, and a first message gets a reply.
 

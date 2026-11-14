@@ -295,7 +295,7 @@ function GroupView({
             disabled={!canSetAccount || disabled || writing === group.provider}
             onCheckedChange={onFlipAccount}
             aria-label={`Use ${label} for chat by itself`}
-            title={canSetAccount ? undefined : `Set ${label} on the Providers page`}
+            title={canSetAccount ? undefined : `Set ${label} on the Accounts page`}
           />
         </label>
       </div>

@@ -40,7 +40,7 @@ Setup is on demand and agent-first: nothing is installed or enabled until someon
 3. The first enable is a restart-required change, which the runtime schedules itself and defers while runs are in flight, up to five minutes. `backendRegistered` in the result says whether a spawn can be served right now; until it is true, spawns fail with "ACP runtime backend is not configured". A manual restart is on Admin > Runtime (`/admin/gateway`).
 4. `oc_acp_test({ agent })` runs one bounded, read-only turn with the same principal, credential and model resolution as a real session.
 
-Two steps stay with the person: connecting the account on Admin > Providers (`/admin/providers`) or adding the API key a vault binding points at, and completing a native login for an isolated-home harness. The setup skills ask permission before wiring any account into a coding harness, even one already connected for models.
+Two steps stay with the person: connecting the account on Admin > Accounts (`/admin/accounts`) or adding the API key a vault binding points at, and completing a native login for an isolated-home harness. The setup skills ask permission before wiring any account into a coding harness, even one already connected for models.
 
 ## A session, from spawn to close
 

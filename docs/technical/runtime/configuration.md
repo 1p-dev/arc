@@ -43,7 +43,7 @@ The document type is `PlayerOneConfig` in `runtime/src/config/types.player-one.t
 | Section | Governs | Changed by |
 |---|---|---|
 | `meta`, `wizard` | Provenance stamps: last version and timestamp that wrote the file, last setup run | System managed; never hand-edited |
-| `auth` | Provider auth profile ordering and billing-failure cooldowns | `config-auth`; accounts themselves on Admin > Providers (`/admin/providers`) |
+| `auth` | Provider auth profile ordering and billing-failure cooldowns | `config-auth`; accounts themselves on Admin > Accounts (`/admin/accounts`) |
 | `agents` | The agent roster: `agents.default`, `agents.defaults`, `agents.list[]`, identity, workspace, sandbox, runtime mode | `config-agents`; see [Agents and Forge](../subsystems/agents.md) |
 | `bindings` | Routing rules mapping an inbound channel, peer or account to one agent | `config-bindings` |
 | `tools` | Global and per-agent tool policy: `deny`, `allow`, `alsoAllow`, profiles, exec policy, subagents | `config-tools`; see [Tools and tool policy](tools.md) |

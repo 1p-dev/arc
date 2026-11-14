@@ -87,7 +87,7 @@ class VoiceConfigurationValidationTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.failure.code, "voice_provider_missing_credential")
         self.assertEqual(raised.exception.failure.provider, "elevenlabs")
-        self.assertIn("Providers page", raised.exception.failure.guidance)
+        self.assertIn("Accounts page", raised.exception.failure.guidance)
 
     def test_cross_provider_model_is_rejected(self):
         session = make_session(
@@ -200,7 +200,7 @@ class VoiceFailureClassificationTests(unittest.TestCase):
         self.assertEqual(data["code"], "voice_provider_authentication_failed")
         self.assertEqual(data["provider"], "openai")
         self.assertTrue(data["terminal"])
-        self.assertIn("Providers page", data["guidance"])
+        self.assertIn("Accounts page", data["guidance"])
         self.assertNotIn(secret, payload)
         self.assertNotIn("invalid_api_key", payload)
 

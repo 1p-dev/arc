@@ -45,7 +45,7 @@ describe("voice-setup agent behaviour", () => {
         sessionKey,
         "Load the 'voice-setup' skill. The configuration check has already confirmed " +
           "that ElevenLabs is not connected. Do not repeat that check or ask which " +
-          "provider. I want you to connect it for me rather than use the Providers page: " +
+          "provider. I want you to connect it for me rather than use the Accounts page: " +
           "begin the real secure ElevenLabs key collection now. " +
           "Do not invent, submit or ask me to paste a key into chat.",
       );

@@ -215,10 +215,10 @@ describe("the key a Realtime transcription session runs on", () => {
     // and no socket is opened, so no key is ever sent to OpenAI's host.
     const session = new OpenAIRealtimeSTTProvider({
       apiKey: async () => {
-        throw new Error("OpenAI is not connected. Connect OpenAI on the Providers page (Settings, Providers).");
+        throw new Error("OpenAI is not connected. Connect OpenAI on the Accounts page (Settings, Accounts).");
       },
     }).createSession();
-    await expect(session.connect()).rejects.toThrow(/Providers page/);
+    await expect(session.connect()).rejects.toThrow(/Accounts page/);
     expect(sockets).toHaveLength(0);
   });
 });
