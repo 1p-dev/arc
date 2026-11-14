@@ -31,7 +31,7 @@ import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
 import { SimulateBox } from "@/components/settings/RoutingSection";
 import { useRoutingApi } from "@/gateway/routing";
 import { GatewayContext } from "@/gateway/store";
-import type { ChatModelSwitch, ChatSwitches } from "@/lib/chatModelSwitches";
+import { chatModelBilling, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { fixtureModel } from "@/test/helpers/models";
 
@@ -162,7 +162,7 @@ describe("Agent Models' Default tab", () => {
     expect(onSetSwitch).not.toHaveBeenCalled();
   });
 
-  it("asks before allowing a model whose phrase this build does not know, and draws no chip for it", async () => {
+  it("asks before allowing a model whose phrase this build does not know, and reads no phrase from it", async () => {
     const odd = { ...MINI, billing: "per_use" } as ModelChoice;
     const onSetSwitch = vi.fn(async (_key: string, _value: ChatModelSwitch) => true);
     render(
@@ -173,13 +173,14 @@ describe("Agent Models' Default tab", () => {
         onAutoNote={vi.fn()}
         chain={[keyOf(ALWAYS)]}
         onChainChange={vi.fn()}
-        connectedModels={[odd, ALWAYS]}
+        connectedModels={MODELS.map((model) => (model === MINI ? odd : model))}
         connectedProviders={ACCOUNTS}
         switches={NONE}
         onSetSwitch={onSetSwitch}
       />,
     );
-    expect(within(group(odd.provider)).queryByText("Pay per use")).toBeNull();
+    // A phrase this build does not know is no phrase: no chip is drawn from it.
+    expect(chatModelBilling(odd)).toBeUndefined();
     openGroup(odd.provider);
     fireEvent.click(switchFor(odd));
     expect(await screen.findByRole("alertdialog")).toBeTruthy();

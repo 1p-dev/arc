@@ -97,6 +97,13 @@ describe("why each use is where it is, on the Used for answer", () => {
     expect(rows.get("spoken-replies")).not.toHaveProperty("why");
   });
 
+  it("names no plan account the operator switched off for the kind as covering it", () => {
+    const store = chatGptAndKey({ accountPlace: { [KEY]: "not_routable", [CODEX]: "not_routable" } });
+    const chat = (accountUsedFor({ store, profileId: KEY }) ?? []).find((row) => row.kind === "chat");
+    expect(chat).toMatchObject({ routable: false, why: "placed_off" });
+    expect(chat).not.toHaveProperty("coveredBy");
+  });
+
   it("says a use the last step holds is held, before anything a plan covers", () => {
     const store = chatGptAndKey({
       accountPlace: { [KEY]: "not_routable" },

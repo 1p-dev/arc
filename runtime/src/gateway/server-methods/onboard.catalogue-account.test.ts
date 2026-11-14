@@ -161,7 +161,8 @@ describe("onboard.status rows, for the provider panel", () => {
   it("carry each stored account's own kind, so a page draws the runtime's answer for every account alike", async () => {
     state.store.profiles = {
       [`${api}:default`]: apiKey(api),
-      [`${plan}:sub`]: { type: "oauth", provider: plan, access: "a", refresh: "r", expires: Date.now() + 3_600_000 },
+      // The fixture plan's accounts are on the plan when the operator says so.
+      [`${plan}:sub`]: apiKey(plan, { accountPlan: "on" }),
       ["player-one-fixture-l18:default"]: apiKey("player-one-fixture-l18"),
     };
     const rows = new Map((await status()).map((row) => [row.id, row]));
