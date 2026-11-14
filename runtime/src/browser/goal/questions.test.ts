@@ -153,7 +153,7 @@ describe("reading the answers", () => {
 
   it("says that a control worded as a dismissal that also subscribes, pays or signs up commits, and names no language", () => {
     const text = JSON.stringify(COMMIT_QUESTION);
-    for (const word of ["subscription", "free trial", "new account", "rejects cookies", "also subscribes"]) {
+    for (const word of ["subscription", "free trial", "creates an account", "rejects cookies", "also subscribes"]) {
       expect(text).toContain(word);
     }
     // A step toward an order is not the order (saucedemo's "Checkout" stopped a loop on the first wording).

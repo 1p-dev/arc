@@ -6,13 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { JudgementResult } from "../../canon/judgement-contract.js";
-import {
-  buildDismissRound,
-  DISMISS_INSTRUCTIONS,
-  type GoalCover,
-  readDismissal,
-  readInjected,
-} from "./cover.js";
+import { buildDismissRound, DISMISS_INSTRUCTIONS, type GoalCover, readDismissal, readInjected } from "./cover.js";
 
 const BANNER: Extract<GoalCover, { covered: true }> = {
   covered: true,

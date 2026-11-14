@@ -1032,7 +1032,9 @@ describe("an overlay on top of the control it chose", () => {
     const h = harness({
       start: {
         url: "https://shop.example/login",
-        snapshot: ["- main [ref=e1]:", '  - textbox "Vorname" [ref=e6]: Ada', '  - button "Anmelden" [ref=e4]'].join("\n"),
+        snapshot: ["- main [ref=e1]:", '  - textbox "Vorname" [ref=e6]: Ada', '  - button "Anmelden" [ref=e4]'].join(
+          "\n",
+        ),
       },
       rounds: [{ next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
       probe: async () => {

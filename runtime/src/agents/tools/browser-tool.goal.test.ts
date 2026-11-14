@@ -7,7 +7,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GoalOutcome } from "../../browser/goal/loop.js";
 import { GoalBrowserError } from "../../browser/goal/refusal.js";
-import { COVER_UNSERVED_MS, createGoalBrowser, forgetNodesWithoutCover, type GoalBrowser, toGoalError } from "./browser-tool.goal.browser.js";
+import {
+  COVER_UNSERVED_MS,
+  createGoalBrowser,
+  forgetNodesWithoutCover,
+  type GoalBrowser,
+  toGoalError,
+} from "./browser-tool.goal.browser.js";
 import { __testing, executeGoalAct, isGoalRequest, readGoalRequest } from "./browser-tool.goal.js";
 
 const GOAL = { goal: "log in", doneWhen: "the account page is open" };
@@ -273,7 +279,11 @@ describe("the loop's hands", () => {
 
   it("asks what covers a control in every browser: the managed one, a node host, and the person's own", async () => {
     const managed = browser(false);
-    expect(await managed.goalBrowser.cover?.("e4")).toEqual({ covered: true, dialog: true, snapshot: '- button "OK" [ref=e9]' });
+    expect(await managed.goalBrowser.cover?.("e4")).toEqual({
+      covered: true,
+      dialog: true,
+      snapshot: '- button "OK" [ref=e9]',
+    });
     expect(managed.asked).toEqual([{ ref: "e4", targetId: undefined, profile: "player-one" }]);
     const sent: unknown[] = [];
     const proxied = (masked: boolean) =>
@@ -299,20 +309,28 @@ describe("the loop's hands", () => {
       expect(await proxied(masked).cover?.("e4")).toEqual({ covered: false });
       // The relay is held off for it: an extension that serves no /cover is not attached to for this.
       expect(sent).toEqual([
-        { method: "POST", path: "/cover", profile: "player-one", body: { ref: "e4", targetId: undefined }, holdToProxy: true },
+        {
+          method: "POST",
+          path: "/cover",
+          profile: "player-one",
+          body: { ref: "e4", targetId: undefined },
+          holdToProxy: true,
+        },
       ]);
     }
   });
 
   describe("toward an extension that does not serve /cover yet", () => {
-    const unknown = Object.assign(new Error("SIDEKICK_UNKNOWN_COMMAND: no such command"), { code: "SIDEKICK_UNKNOWN_COMMAND" });
+    const unknown = Object.assign(new Error("SIDEKICK_UNKNOWN_COMMAND: no such command"), {
+      code: "SIDEKICK_UNKNOWN_COMMAND",
+    });
     const make = (nodeId: string, sent: unknown[], error: unknown = unknown) =>
       createGoalBrowser(
         {
           profile: "player-one",
           nodeId,
           // The real check reads the code off the error, which the guard has already turned into the loop's own.
-          isUnknownCommand: (e) => /^SIDEKICK_UNKNOWN_COMMAND/.test(e instanceof Error ? e.message : ""),
+          isUnknownCommand: (e) => (e instanceof Error ? e.message : "").startsWith("SIDEKICK_UNKNOWN_COMMAND"),
           proxyRequest: async (request) => {
             sent.push(request);
             throw error;

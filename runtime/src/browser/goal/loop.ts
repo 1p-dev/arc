@@ -12,13 +12,7 @@
 
 import type { JudgementQuestions, JudgementResult, JudgementState } from "../../canon/judgement-contract.js";
 import type { LocateCandidate } from "../locate/candidates.js";
-import {
-  buildDismissRound,
-  type GoalCover,
-  GOAL_MAX_DISMISSALS,
-  readDismissal,
-  readInjected,
-} from "./cover.js";
+import { buildDismissRound, type GoalCover, GOAL_MAX_DISMISSALS, readDismissal, readInjected } from "./cover.js";
 import { commitStops, decideRound } from "./decide.js";
 import { GOAL_CAPS, GOAL_DIALOG_SCOPING, GOAL_THRESHOLDS } from "./limits.js";
 import {
@@ -465,7 +459,10 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
           }
           continue;
         }
-        return finish({ stop: "browser-failed", detail: `could not tell what is on top of ${labelFor(ref)}: ${message(error)}` });
+        return finish({
+          stop: "browser-failed",
+          detail: `could not tell what is on top of ${labelFor(ref)}: ${message(error)}`,
+        });
       }
       if (cover && !cover.covered) {
         // Nothing covers it now: the next overlay is a new one, and every control of it is offered again.
@@ -509,7 +506,10 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
         const chosen = overlay.options.find((option) => option.ref === dismissal?.ref);
         if (!chosen) {
           // The browser's refs are the overlay's now, so the control chosen before is not pressed: the call stops here.
-          return finish({ stop: "unsure", detail: `${covered} is covered by an overlay, and none of its controls was chosen` });
+          return finish({
+            stop: "unsure",
+            detail: `${covered} is covered by an overlay, and none of its controls was chosen`,
+          });
         }
         const stopped = await commitGate(chosen);
         if (stopped?.stop === "commit") {
