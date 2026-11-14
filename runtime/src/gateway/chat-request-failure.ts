@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
-import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { isModelFallbackFailureError, serializeTerminalModelFailure } from "../agents/model-fallback-failure.js";
+import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { isDrainRefusalHeldByQueue } from "../agents/session-input/drain-hold.js";
 import { isSamePath } from "../canon/paths.js";

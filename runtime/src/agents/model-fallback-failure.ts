@@ -267,7 +267,9 @@ function formatSoonestLimitReset(attempts: readonly FallbackAttempt[], now: numb
   const soonest = attempts
     .map((attempt) => (attempt.reason === "rate_limit" ? attempt.until : undefined))
     // A value no clock can show (Infinity, past the Date range) is no time.
-    .filter((until): until is number => typeof until === "number" && until > now && !Number.isNaN(new Date(until).getTime()))
+    .filter(
+      (until): until is number => typeof until === "number" && until > now && !Number.isNaN(new Date(until).getTime()),
+    )
     .reduce<number | undefined>((best, until) => (best === undefined || until < best ? until : best), undefined);
   if (soonest === undefined) {
     return undefined;

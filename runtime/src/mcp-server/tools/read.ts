@@ -266,7 +266,9 @@ const chatRead = defineMcpTool({
     }
     const cursor = page.throughSeq ?? page.latestSeq ?? args.after ?? 0;
     const rows = (page.messages ?? [])
-      .filter((message) => isChatHistoryMessage(message, { includeSystem: false, includeTools: false, includeRunRefusals: true }))
+      .filter((message) =>
+        isChatHistoryMessage(message, { includeSystem: false, includeTools: false, includeRunRefusals: true }),
+      )
       .map((message) => sanitizeHistoryMessage(message, { includeReasoning: false, includeTurnInfo: false }))
       .filter((entry) => !entry.drop && historyMessageText(entry.message, false) !== NON_TEXT_HISTORY_MESSAGE)
       .map((entry) => entry.message);
