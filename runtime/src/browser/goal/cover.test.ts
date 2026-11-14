@@ -13,7 +13,7 @@ const BANNER: Extract<GoalCover, { covered: true }> = {
   dialog: true,
   snapshot: [
     '- dialog "Datenschutz" [ref=e20]:',
-    '  - paragraph [ref=e21]: Wir nutzen Cookies.',
+    "  - paragraph [ref=e21]: Wir nutzen Cookies.",
     '  - button "Alle akzeptieren" [ref=e22]',
     '  - button "Nur notwendige" [ref=e23]',
     '  - button "Ablehnen" [ref=e24]',
@@ -56,7 +56,9 @@ describe("the question about an overlay", () => {
   });
 
   it("has no question when the overlay offers nothing to press", () => {
-    expect(buildDismissRound(page, { covered: true, dialog: false, snapshot: '- paragraph [ref=e1]: Hallo' }, new Set())).toBeNull();
+    expect(
+      buildDismissRound(page, { covered: true, dialog: false, snapshot: "- paragraph [ref=e1]: Hallo" }, new Set()),
+    ).toBeNull();
   });
 });
 

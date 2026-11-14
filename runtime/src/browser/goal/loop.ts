@@ -230,8 +230,6 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       : null;
   }
 
-
-
   try {
     page = await deps.look();
   } catch (error) {

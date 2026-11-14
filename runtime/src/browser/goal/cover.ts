@@ -78,9 +78,7 @@ export function buildDismissRound(
 }
 
 /** The best control to press and how much of the answer the controls together carry, or null with no answer. */
-export function readDismissal(
-  result: Pick<JudgementResult, "answers">,
-): { ref: string | null; total: number } | null {
+export function readDismissal(result: Pick<JudgementResult, "answers">): { ref: string | null; total: number } | null {
   const answer = result.answers.dismiss;
   if (answer?.type !== "choice") {
     return null;
@@ -92,4 +90,3 @@ export function readDismissal(
   const best = ranked[0]?.[0];
   return { ref: best && total >= GOAL_DISMISS_THRESHOLD ? best : null, total };
 }
-

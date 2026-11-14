@@ -528,7 +528,9 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
         break;
       }
       if (failure !== undefined) {
-        lines.push(`${step.kind} on ${describeTarget(decision.candidate)} for "${step.find ?? step.ref}" failed: ${failure}`);
+        lines.push(
+          `${step.kind} on ${describeTarget(decision.candidate)} for "${step.find ?? step.ref}" failed: ${failure}`,
+        );
         reports[index] = { ...reports[index], outcome: "failed", ref: decision.candidate.ref };
         break;
       }

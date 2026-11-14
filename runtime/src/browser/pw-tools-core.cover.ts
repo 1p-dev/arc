@@ -11,7 +11,11 @@ export type CoverAnswer = { covered: false } | { covered: true; dialog: boolean;
  * element's own AI snapshot (its refs resolve against the page like any other),
  * from the frame's body when the covering element is a frame. See ./cover.ts.
  */
-export async function coverViaPlaywright(opts: { cdpUrl: string; targetId?: string; ref: string }): Promise<CoverAnswer> {
+export async function coverViaPlaywright(opts: {
+  cdpUrl: string;
+  targetId?: string;
+  ref: string;
+}): Promise<CoverAnswer> {
   const page = await getPageForTargetId({ cdpUrl: opts.cdpUrl, targetId: opts.targetId });
   ensurePageState(page);
   restoreRoleRefsForTarget({ cdpUrl: opts.cdpUrl, targetId: opts.targetId, page });
@@ -43,8 +47,10 @@ export async function coverViaPlaywright(opts: { cdpUrl: string; targetId?: stri
   } catch {
     return { covered: false };
   } finally {
-    await page.evaluate((attribute) => {
-      document.querySelectorAll(`[${attribute}]`).forEach((node) => node.removeAttribute(attribute));
-    }, COVER_ATTRIBUTE).catch(() => {});
+    await page
+      .evaluate((attribute) => {
+        document.querySelectorAll(`[${attribute}]`).forEach((node) => node.removeAttribute(attribute));
+      }, COVER_ATTRIBUTE)
+      .catch(() => {});
   }
 }

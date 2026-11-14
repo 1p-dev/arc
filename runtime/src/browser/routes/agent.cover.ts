@@ -26,7 +26,11 @@ export function registerBrowserAgentCoverRoutes(app: BrowserRouteRegistrar, ctx:
         if (getBrowserProfileCapabilities(profileCtx.profile).usesChromeMcp) {
           return jsonError(res, 501, "existing-session browsers cannot say what covers a control.");
         }
-        res.json({ ok: true, targetId: tab.targetId, ...(await pw.coverViaPlaywright({ cdpUrl, targetId: tab.targetId, ref })) });
+        res.json({
+          ok: true,
+          targetId: tab.targetId,
+          ...(await pw.coverViaPlaywright({ cdpUrl, targetId: tab.targetId, ref })),
+        });
       },
     });
   });

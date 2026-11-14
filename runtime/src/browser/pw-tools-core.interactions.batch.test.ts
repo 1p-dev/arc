@@ -86,10 +86,7 @@ describe("batchViaPlaywright", () => {
     const result = await batchViaPlaywright({
       cdpUrl: "http://127.0.0.1:9222",
       targetId: "tab-1",
-      actions: [
-        { kind: "batch", actions: [{ kind: "resize", width: 800, height: 600 }] },
-        { kind: "close" },
-      ],
+      actions: [{ kind: "batch", actions: [{ kind: "resize", width: 800, height: 600 }] }, { kind: "close" }],
     });
 
     expect(result).toEqual({ results: [{ ok: false, error: "nested batch failed: viewport refused" }] });

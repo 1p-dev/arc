@@ -52,7 +52,11 @@ describe("coverViaPlaywright", () => {
 
   it("returns the covering element's own snapshot, and whether it is a dialog, and clears its tag", async () => {
     const { removed } = setup({ evaluate: () => ({ dialog: true }) });
-    expect(await mod.coverViaPlaywright(OPTS)).toEqual({ covered: true, dialog: true, snapshot: '- button "Accept" [ref=e9]' });
+    expect(await mod.coverViaPlaywright(OPTS)).toEqual({
+      covered: true,
+      dialog: true,
+      snapshot: '- button "Accept" [ref=e9]',
+    });
     expect(removed).toHaveLength(1);
   });
 

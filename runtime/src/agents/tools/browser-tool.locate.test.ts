@@ -463,7 +463,12 @@ describe("steps that name a ref", () => {
   ];
 
   it("takes a ref in place of find in a step, beside a step that finds its element", async () => {
-    const result = await run({ steps: [{ kind: "type", find: "postcode", text: "SW1A 1AA" }, { kind: "click", ref: "e23" }] });
+    const result = await run({
+      steps: [
+        { kind: "type", find: "postcode", text: "SW1A 1AA" },
+        { kind: "click", ref: "e23" },
+      ],
+    });
     expect(acts).toEqual([
       { kind: "type", ref: "e20", text: "SW1A 1AA", targetId: "tab-1" },
       { kind: "click", ref: "e23", targetId: "tab-1" },
@@ -488,17 +493,26 @@ describe("steps that name a ref", () => {
     ]);
     expect(snapshots).toEqual([]);
     expect(textOf(result)).toContain("typed into e14 (by ref)");
-    expect(result.details).toMatchObject({ ok: true, batch: true, steps: [{ outcome: "acted" }, { outcome: "acted" }, { outcome: "acted" }] });
+    expect(result.details).toMatchObject({
+      ok: true,
+      batch: true,
+      steps: [{ outcome: "acted" }, { outcome: "acted" }, { outcome: "acted" }],
+    });
   });
 
   it("maps the batch's results onto the steps, and says which did not run", async () => {
-    __testing.setDepsForTest({ executeActAction: batchOf({ ok: true }, { ok: false, error: "element is covered" }) as never });
+    __testing.setDepsForTest({
+      executeActAction: batchOf({ ok: true }, { ok: false, error: "element is covered" }) as never,
+    });
     const result = await run({ steps });
     const text = textOf(result);
     expect(text).toContain("typed into e14 (by ref)");
     expect(text).toContain("type on e20 failed: element is covered");
     expect(text).toContain("1 later step did not run.");
-    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "acted" }, { outcome: "failed" }, { outcome: "not-run" }] });
+    expect(result.details).toMatchObject({
+      ok: false,
+      steps: [{ outcome: "acted" }, { outcome: "failed" }, { outcome: "not-run" }],
+    });
   });
 
   it("does not act again when the browser ran a batch and did not say what happened", async () => {
@@ -511,7 +525,12 @@ describe("steps that name a ref", () => {
   });
 
   it("goes one act at a time when any step finds its element in words", async () => {
-    await run({ steps: [{ kind: "type", ref: "e14", text: "Ada" }, { kind: "click", find: "continue to payment" }] });
+    await run({
+      steps: [
+        { kind: "type", ref: "e14", text: "Ada" },
+        { kind: "click", find: "continue to payment" },
+      ],
+    });
     expect(acts.map((act) => (act as { kind: string }).kind)).toEqual(["type", "click"]);
   });
 
@@ -585,15 +604,26 @@ describe("steps that name a ref", () => {
     __testing.setDepsForTest({
       browserSnapshot: vi.fn(async () => {
         snapshots.push({});
-        return { ok: true as const, format: "ai" as const, targetId: "tab-1", url: "https://shop.example/", snapshot: SNAPSHOT };
+        return {
+          ok: true as const,
+          format: "ai" as const,
+          targetId: "tab-1",
+          url: "https://shop.example/",
+          snapshot: SNAPSHOT,
+        };
       }) as never,
       executeActAction: vi.fn(async () => {
         throw new Error("SIDEKICK_STALE_ELEMENT: snapshot again");
       }) as never,
     });
-    const result = await run({ steps: [{ kind: "click", ref: "e23" }, { kind: "click", find: "continue to payment" }] });
+    const result = await run({
+      steps: [
+        { kind: "click", ref: "e23" },
+        { kind: "click", find: "continue to payment" },
+      ],
+    });
     // The one look at the start, for the step that names its element in words, and no second look.
     expect(snapshots).toHaveLength(1);
-    expect(textOf(result)).toContain("click on e23 element \"\" for \"e23\" failed");
+    expect(textOf(result)).toContain('click on e23 element "" for "e23" failed');
   });
 });

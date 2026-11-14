@@ -269,7 +269,11 @@ describe("the loop's hands", () => {
 
   it("asks what covers a control: the managed browser and a node host answer, the person's own browser is not asked", async () => {
     const managed = browser(false);
-    expect(await managed.goalBrowser.cover?.("e4")).toEqual({ covered: true, dialog: true, snapshot: '- button "OK" [ref=e9]' });
+    expect(await managed.goalBrowser.cover?.("e4")).toEqual({
+      covered: true,
+      dialog: true,
+      snapshot: '- button "OK" [ref=e9]',
+    });
     expect(managed.asked).toEqual([{ ref: "e4", targetId: undefined, profile: "player-one" }]);
     const sent: unknown[] = [];
     const proxied = (masked: boolean) =>
@@ -282,10 +286,18 @@ describe("the loop's hands", () => {
           },
           maskedByExtension: () => masked,
         },
-        { takeSnapshot: (async () => snapshotOf("")) as never, executeActAction: (async () => ({})) as never, browserSecretFields: (async () => ({})) as never, browserCover: (async () => ({})) as never, pause: async () => {} },
+        {
+          takeSnapshot: (async () => snapshotOf("")) as never,
+          executeActAction: (async () => ({})) as never,
+          browserSecretFields: (async () => ({})) as never,
+          browserCover: (async () => ({})) as never,
+          pause: async () => {},
+        },
       );
     expect(await proxied(false).cover?.("e4")).toEqual({ covered: false });
-    expect(sent).toEqual([{ method: "POST", path: "/cover", profile: "player-one", body: { ref: "e4", targetId: undefined } }]);
+    expect(sent).toEqual([
+      { method: "POST", path: "/cover", profile: "player-one", body: { ref: "e4", targetId: undefined } },
+    ]);
     sent.length = 0;
     expect(await proxied(true).cover?.("e4")).toBeNull();
     expect(sent).toEqual([]);

@@ -6,8 +6,8 @@ import { describe, expect, it, vi } from "vitest";
  * value ever reaches the model or the report.
  */
 import type { JudgementResult } from "../../canon/judgement-contract.js";
-import { GOAL_CAPS } from "./limits.js";
 import type { GoalCover } from "./cover.js";
+import { GOAL_CAPS } from "./limits.js";
 import { type GoalDeps, type GoalRequest, runGoalLoop } from "./loop.js";
 import { GoalBrowserError } from "./refusal.js";
 
@@ -761,7 +761,9 @@ describe("an overlay on top of the control it chose", () => {
     const h = withBanner();
     const out = await h.run();
     expect(h.calls.click).toEqual(["e23", "e4"]);
-    expect(out.steps).toContain('button "Anmelden" was covered by an overlay; pressed button "Nur notwendige" to get past it');
+    expect(out.steps).toContain(
+      'button "Anmelden" was covered by an overlay; pressed button "Nur notwendige" to get past it',
+    );
     expect(out.stop).toBe("done");
   });
 
@@ -775,9 +777,14 @@ describe("an overlay on top of the control it chose", () => {
   it("holds it to the secret-field stop as well", async () => {
     const prefilled: Page = {
       url: "https://shop.example/login",
-      snapshot: ["- main [ref=e1]:", '  - textbox "Passwort" [ref=e6]: 0000', '  - button "Anmelden" [ref=e4]'].join("\n"),
+      snapshot: ["- main [ref=e1]:", '  - textbox "Passwort" [ref=e6]: 0000', '  - button "Anmelden" [ref=e4]'].join(
+        "\n",
+      ),
     };
-    const h = withBanner({ start: prefilled, probe: async (refs) => Object.fromEntries(refs.map((ref) => [ref, true])) });
+    const h = withBanner({
+      start: prefilled,
+      probe: async (refs) => Object.fromEntries(refs.map((ref) => [ref, true])),
+    });
     expect((await h.run()).stop).toBe("secret");
     expect(h.calls.click).toEqual([]);
   });
@@ -786,8 +793,16 @@ describe("an overlay on top of the control it chose", () => {
     // Pressing "Nur notwendige" does nothing, so the next dismissal must not offer it, and rejecting does.
     const h = withBanner({
       closes: ["e24"],
-      dismiss: [{ e23: 0.7, none: 0.3 }, { e24: 0.7, none: 0.3 }],
-      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      dismiss: [
+        { e23: 0.7, none: 0.3 },
+        { e24: 0.7, none: 0.3 },
+      ],
+      rounds: [
+        { next: { ref: "e4", p: 0.9 } },
+        { next: { ref: "e4", p: 0.9 } },
+        { next: { ref: "e4", p: 0.9 } },
+        { done: 0.9 },
+      ],
     });
     const out = await h.run();
     expect(h.calls.click).toEqual(["e23", "e24", "e4"]);
@@ -802,7 +817,11 @@ describe("an overlay on top of the control it chose", () => {
     const h = harness({
       start: loginPage(),
       rounds: Array.from({ length: 6 }, () => ({ next: { ref: "e4", p: 0.9 } })),
-      dismiss: [{ e22: 0.8, none: 0.2 }, { e23: 0.8, none: 0.2 }, { e24: 0.8, none: 0.2 }],
+      dismiss: [
+        { e22: 0.8, none: 0.2 },
+        { e23: 0.8, none: 0.2 },
+        { e24: 0.8, none: 0.2 },
+      ],
       cover: () => BANNER(),
       onClick: () => undefined,
     });
@@ -874,9 +893,11 @@ describe("an overlay on top of the control it chose", () => {
     };
     const offered = (h: ReturnType<typeof harness>) =>
       Object.keys(
-        (h.calls.ask.filter((request) => "next" in (request as { questions: object }).questions)[1] as {
-          questions: { next: { criteria: object } };
-        }).questions.next.criteria,
+        (
+          h.calls.ask.filter((request) => "next" in (request as { questions: object }).questions)[1] as {
+            questions: { next: { criteria: object } };
+          }
+        ).questions.next.criteria,
       );
     const run = async (scoping: boolean | undefined, dialog: boolean) => {
       const h = harness({
