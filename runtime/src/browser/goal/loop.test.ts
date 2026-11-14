@@ -879,9 +879,18 @@ describe("an overlay on top of the control it chose", () => {
   it("holds the overlay's control to the commit question too: a paid way past it is not pressed, and the next is looked for", async () => {
     const h = withBanner({
       closes: ["e22"],
+      rounds: [
+        { next: { ref: "e4", p: 0.9 } },
+        { next: { ref: "e4", p: 0.9 } },
+        { next: { ref: "e4", p: 0.9 } },
+        { done: 0.9 },
+      ],
       // "Nur notwendige" is chosen first and commits (a paid reject); accepting is chosen next and does not.
       commitFor: (control) => (control.includes("Nur notwendige") ? 0.9 : 0.02),
-      dismiss: [{ e23: 0.8, none: 0.2 }, { e22: 0.8, none: 0.2 }],
+      dismiss: [
+        { e23: 0.8, none: 0.2 },
+        { e22: 0.8, none: 0.2 },
+      ],
     });
     const out = await h.run();
     expect(h.calls.click).toEqual(["e22", "e4"]);
