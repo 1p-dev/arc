@@ -108,7 +108,10 @@ export function decideNewModels(inputs: {
     }
     known[provider] = [...seen].toSorted();
   }
-  return { record: { version: 1, revision, known, ...(record?.requestId ? { requestId: record.requestId } : {}) }, announce };
+  return {
+    record: { version: 1, revision, known, ...(record?.requestId ? { requestId: record.requestId } : {}) },
+    announce,
+  };
 }
 
 /** Each kind a provider's accounts are used automatically for, from the credential store in hand. */
@@ -129,7 +132,11 @@ export function automaticKindsOf(store: AuthProfileStore, provider: string, now:
 
 /** The bell's sentence: which new models Player One may now pick by itself, where, how each bills, and the way out. */
 export function newModelsMessage(models: readonly NewAutomaticModel[]): string {
-  const named = models.slice(0, NAMED_IN_MESSAGE).map((model) => `${model.name} on ${providerConsumerLabel(model.provider)} (${BILLING_PHRASE_LABELS[model.billing]})`);
+  const named = models
+    .slice(0, NAMED_IN_MESSAGE)
+    .map(
+      (model) => `${model.name} on ${providerConsumerLabel(model.provider)} (${BILLING_PHRASE_LABELS[model.billing]})`,
+    );
   const rest = models.length - named.length;
   const list = rest > 0 ? `${named.join(", ")} and ${rest} more` : joinAnd(named);
   const one = models.length === 1;

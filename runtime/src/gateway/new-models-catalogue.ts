@@ -1,6 +1,6 @@
 import type { RoutingKind } from "../canon/routing-kinds.js";
-import { currentCatalogue } from "../catalog/catalogue-holder.js";
 import type { ModelKind } from "../catalog/catalogue-format.js";
+import { currentCatalogue } from "../catalog/catalogue-holder.js";
 import {
   curatedImageModelIdsForProvider,
   curatedJudgementOfferedModelIdsForProvider,

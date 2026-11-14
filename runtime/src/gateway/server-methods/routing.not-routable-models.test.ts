@@ -112,9 +112,7 @@ describe("the Not routable model list over the routing RPCs", () => {
       passedOver: Array<{ ref: string; reason: string; why: string }>;
     };
     expect(`${body.route.primary.provider}/${body.route.primary.model}`).toBe(B);
-    expect(body.passedOver).toEqual([
-      { ref: A, reason: "model_not_routable", why: "switched off for chat by you" },
-    ]);
+    expect(body.passedOver).toEqual([{ ref: A, reason: "model_not_routable", why: "switched off for chat by you" }]);
   });
 
   it("refuses a table that puts a model kept out in the default chain, and accepts one that does not", async () => {
