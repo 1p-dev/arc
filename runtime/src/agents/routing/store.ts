@@ -1123,7 +1123,9 @@ export function readKindLists(kind: string): KindListsValue {
   if (!s) {
     return { routable: [], notRoutable: [] };
   }
-  const rows = stmt(s, `SELECT row_key, place FROM routing_kind_rows WHERE kind = ? ORDER BY position`).all(kind) as Array<{
+  const rows = stmt(s, `SELECT row_key, place FROM routing_kind_rows WHERE kind = ? ORDER BY position`).all(
+    kind,
+  ) as Array<{
     row_key: string;
     place: string;
   }>;
@@ -1154,7 +1156,9 @@ export async function writeKindLists(kind: string, lists: KindListsValue): Promi
       s.db.exec("BEGIN IMMEDIATE");
       try {
         s.db.prepare(`DELETE FROM routing_kind_rows WHERE kind = ?`).run(kind);
-        const insert = s.db.prepare(`INSERT INTO routing_kind_rows (kind, row_key, place, position) VALUES (?, ?, ?, ?)`);
+        const insert = s.db.prepare(
+          `INSERT INTO routing_kind_rows (kind, row_key, place, position) VALUES (?, ?, ?, ?)`,
+        );
         routable.forEach((key, position) => insert.run(kind, key, "routable", position));
         notRoutable.forEach((key, position) => insert.run(kind, key, "not_routable", routable.length + position));
         s.db.exec("COMMIT");

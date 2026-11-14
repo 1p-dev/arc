@@ -87,7 +87,39 @@
           "reason": "not-connected"
         }
       ],
-      "active": "fixture-keyless"
+      "active": "fixture-search",
+      "lists": {
+        "routable": [
+          {
+            "key": "fixture-search",
+            "provider": "player-one-fixture-l3",
+            "settingId": "fixture-search",
+            "name": "Fixture Named Small",
+            "accountKind": "api",
+            "usable": true,
+            "placed": false
+          },
+          {
+            "key": "fixture-keyed",
+            "provider": "fixture-keyed",
+            "name": "Fixture fixture-keyed",
+            "label": "Fixture fixture-keyed",
+            "usable": false,
+            "reason": "not-connected",
+            "placed": false
+          },
+          {
+            "key": "fixture-keyless",
+            "provider": "fixture-keyless",
+            "name": "Fixture fixture-keyless",
+            "label": "Fixture fixture-keyless",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [],
+        "customised": false
+      }
     },
     "audio-description": {
       "providers": []
@@ -282,7 +314,22 @@
           "usable": true,
           "accountKind": "api"
         }
-      ]
+      ],
+      "lists": {
+        "routable": [
+          {
+            "key": "player-one-fixture-media/media-judge",
+            "provider": "player-one-fixture-media",
+            "id": "media-judge",
+            "name": "Fixture Media Judge",
+            "accountKind": "api",
+            "usable": true,
+            "placed": false
+          }
+        ],
+        "notRoutable": [],
+        "customised": false
+      }
     }
   }
 }

@@ -566,7 +566,10 @@ describe("models.purposes", () => {
       const payload = modelPurposesPayload(deps({ connected: [IMAGE, API, KINDS, JUDGE] }));
       expect(payload.purposes["web-search"].active).toBe("keyless");
       expect(payload.purposes["web-search"].lists?.customised).toBe(false);
-      expect(payload.purposes["web-search"].lists?.routable.map((row) => row.key)).toEqual(["fixture-search", "keyless"]);
+      expect(payload.purposes["web-search"].lists?.routable.map((row) => row.key)).toEqual([
+        "fixture-search",
+        "keyless",
+      ]);
     });
   });
 
@@ -600,8 +603,11 @@ describe("models.purposes", () => {
       const judge = fixtureModel("media-judge");
       // The resolver keeps only rows that exist, so a placed key is the row's own id.
       const read = (key: string) =>
-        provider(modelPurposesPayload(deps({ placed: { judgement: { routable: [key], notRoutable: [] } } })), "judgement", JUDGE)
-          .current;
+        provider(
+          modelPurposesPayload(deps({ placed: { judgement: { routable: [key], notRoutable: [] } } })),
+          "judgement",
+          JUDGE,
+        ).current;
       expect(read(judge.ref)).toEqual({ saved: judge.id, row: judge.id, status: "current" });
       // Nothing placed on another provider says nothing about this one.
       expect(read("player-one-fixture-judge-elsewhere/judge-x")).toBeUndefined();
@@ -612,7 +618,14 @@ describe("models.purposes", () => {
       const payload = modelPurposesPayload(deps({ ignored: [judge.ref] }));
       const lists = payload.purposes.judgement.lists;
       expect(lists?.routable).toEqual([
-        expect.objectContaining({ key: judge.ref, id: judge.id, provider: JUDGE, usable: false, ignored: true, placed: false }),
+        expect.objectContaining({
+          key: judge.ref,
+          id: judge.id,
+          provider: JUDGE,
+          usable: false,
+          ignored: true,
+          placed: false,
+        }),
       ]);
       expect(lists?.notRoutable).toEqual([]);
     });
@@ -620,11 +633,19 @@ describe("models.purposes", () => {
     it("moves a model to the lower list when the operator placed it there, and keeps the reason of a provider that is off", () => {
       const judge = fixtureModel("media-judge");
       const payload = modelPurposesPayload(
-        deps({ placed: { judgement: { routable: [], notRoutable: [judge.ref] } }, isSwitchedOff: (id) => id === JUDGE }),
+        deps({
+          placed: { judgement: { routable: [], notRoutable: [judge.ref] } },
+          isSwitchedOff: (id) => id === JUDGE,
+        }),
       );
       const lists = payload.purposes.judgement.lists;
       expect(lists?.routable).toEqual([]);
-      expect(lists?.notRoutable[0]).toMatchObject({ key: judge.ref, usable: false, reason: "switched-off", placed: true });
+      expect(lists?.notRoutable[0]).toMatchObject({
+        key: judge.ref,
+        usable: false,
+        reason: "switched-off",
+        placed: true,
+      });
     });
   });
 });

@@ -1,6 +1,11 @@
 import { modelKey } from "../agents/model-key.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
-import { resolveKindOrder, type KindOrder, type KindRow, type KindStoredLists } from "../agents/routing/kind-resolver.js";
+import {
+  resolveKindOrder,
+  type KindOrder,
+  type KindRow,
+  type KindStoredLists,
+} from "../agents/routing/kind-resolver.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "../agents/routing/store.js";
 import { curatedDefaultFor } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";

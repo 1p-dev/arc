@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderAccessReason } from "../agents/providers/provider-access.js";
+import { closeRoutingStore, setRoutingDbPathForTests, writeKindLists } from "../agents/routing/store.js";
+import { curatedDefaultFor } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import type { PluginWebSearchProviderEntry, WebSearchConnection } from "../plugins/types.js";
-import { closeRoutingStore, setRoutingDbPathForTests, writeKindLists } from "../agents/routing/store.js";
-import { curatedDefaultFor } from "../catalog/curated-models.js";
 import { resolveWebSearchProviderId, runWebSearch, webSearchCandidates } from "./runtime.js";
 import type { WebSearchKindSources } from "./search-kind.js";
 

@@ -1,5 +1,5 @@
-import type { AccountKind } from "../../canon/account-kind.js";
 import type { KindOrder, KindRowState } from "../../agents/routing/kind-resolver.js";
+import type { AccountKind } from "../../canon/account-kind.js";
 import type { PurposeProvider, PurposeUnusableReason } from "./model-purposes.js";
 
 /**
@@ -41,7 +41,11 @@ export type PurposeLists = {
   customised: boolean;
 };
 
-function rowOf(kind: "judgement" | "web-search", state: KindRowState, providers: readonly PurposeProvider[]): PurposeListRow | undefined {
+function rowOf(
+  kind: "judgement" | "web-search",
+  state: KindRowState,
+  providers: readonly PurposeProvider[],
+): PurposeListRow | undefined {
   const { row } = state;
   const entry =
     kind === "web-search"

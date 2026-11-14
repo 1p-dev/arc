@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  closeRoutingStore,
-  readKindLists,
-  setRoutingDbPathForTests,
-  writeKindLists,
-} from "../agents/routing/store.js";
 import { fixtureModel, installFixtureCatalogue } from "../../test/helpers/models.js";
+import { closeRoutingStore, readKindLists, setRoutingDbPathForTests, writeKindLists } from "../agents/routing/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { seedKindListsFromConfig } from "./kind-lists-seed.js";
 
@@ -25,7 +20,9 @@ describe("the old one-pick settings read into the kinds' lists", () => {
   });
 
   it("puts each pick first in its kind's routable list and names the setting it carried", async () => {
-    const carried = await seedKindListsFromConfig(cfg({ judgementModel: "openai/gpt-6-luna", searchProvider: "Brave" }));
+    const carried = await seedKindListsFromConfig(
+      cfg({ judgementModel: "openai/gpt-6-luna", searchProvider: "Brave" }),
+    );
     expect(readKindLists("judgement")).toEqual({ routable: ["openai/gpt-6-luna"], notRoutable: [] });
     expect(readKindLists("web-search")).toEqual({ routable: ["brave"], notRoutable: [] });
     expect(carried).toEqual([

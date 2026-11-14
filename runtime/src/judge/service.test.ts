@@ -151,9 +151,9 @@ describe("the Decision Models lists", () => {
   });
 
   it("lets a call's own pin win over it, with no fallback", () => {
-    expect(
-      resolveJudgementTarget({ model: `${LEAD}/judge-a-pinned` }, two(placed([`${OTHER}/judge-b-lead`]))),
-    ).toEqual({ provider: LEAD, model: "judge-a-pinned" });
+    expect(resolveJudgementTarget({ model: `${LEAD}/judge-a-pinned` }, two(placed([`${OTHER}/judge-b-lead`])))).toEqual(
+      { provider: LEAD, model: "judge-a-pinned" },
+    );
   });
 
   it("passes over a placed row whose provider is not connected, switched off or has no adapter", () => {
@@ -233,7 +233,10 @@ describe("the Decision Models lists", () => {
   it("is what the judge calls", async () => {
     const result = await judge(
       { state, questions },
-      two({ ...placed([`${OTHER}/judge-b-lead`]), adapters: [adapter({ provider: LEAD }), adapter({ provider: OTHER })] }),
+      two({
+        ...placed([`${OTHER}/judge-b-lead`]),
+        adapters: [adapter({ provider: LEAD }), adapter({ provider: OTHER })],
+      }),
     );
     expect(result).toMatchObject({ provider: OTHER, model: "judge-b-lead" });
   });

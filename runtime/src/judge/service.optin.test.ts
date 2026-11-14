@@ -33,7 +33,9 @@ function deps(overrides: Partial<JudgeServiceDeps> = {}): JudgeServiceDeps {
   };
 }
 
-const placing = (...routable: string[]): Partial<JudgeServiceDeps> => ({ kindLists: () => ({ routable, notRoutable: [] }) });
+const placing = (...routable: string[]): Partial<JudgeServiceDeps> => ({
+  kindLists: () => ({ routable, notRoutable: [] }),
+});
 
 describe("`limited` judgement models outside the chain", () => {
   it("are never taken unasked while the chain leaves them out", () => {

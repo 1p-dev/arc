@@ -123,7 +123,11 @@ function listHint(setting: ModelDefaultSetting): string {
 }
 
 /** The row's key in its kind's lists: `provider/model` for decision models, the search provider's id for web search. */
-function listKey(setting: ModelDefaultSetting, resolved: { provider: string; model: string }, settingId: string): string {
+function listKey(
+  setting: ModelDefaultSetting,
+  resolved: { provider: string; model: string },
+  settingId: string,
+): string {
   return setting === "web-search" ? settingId : `${resolved.provider}/${resolved.model}`;
 }
 
@@ -203,7 +207,12 @@ async function resolvePurposeSetting(
   if (!row) {
     return { ok: false, reason: `${asked} is not one of ${providerName}'s models for ${job}; ${listHint(setting)}` };
   }
-  const refusal = notRoutableRefusal(setting, answer, listKey(setting, { provider: entry.provider, model: row.id }, settingId), job);
+  const refusal = notRoutableRefusal(
+    setting,
+    answer,
+    listKey(setting, { provider: entry.provider, model: row.id }, settingId),
+    job,
+  );
   if (refusal) {
     return refusal;
   }
@@ -425,7 +434,8 @@ async function applyFirstRow(resolved: ResolvedModelDefault & { change: { settin
   const { change, settingId } = resolved;
   const key = listKey(change.setting, change, settingId);
   await withLoopbackGateway(async (client) => {
-    const lists = (await client.request<ModelPurposesPayload>("models.purposes", {}))?.purposes?.[change.setting]?.lists;
+    const lists = (await client.request<ModelPurposesPayload>("models.purposes", {}))?.purposes?.[change.setting]
+      ?.lists;
     const placed = (rows: ReadonlyArray<{ key: string; placed: boolean }> | undefined) =>
       (rows ?? []).filter((row) => row.placed).map((row) => row.key);
     await client.request("routing.kind.set", {

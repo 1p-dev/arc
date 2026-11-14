@@ -1,5 +1,5 @@
-import { readKindLists, readKindSeed, writeKindLists, writeKindSeed } from "../agents/routing/store.js";
 import type { ListedKind } from "../agents/routing/kind-resolver.js";
+import { readKindLists, readKindSeed, writeKindLists, writeKindSeed } from "../agents/routing/store.js";
 import { curatedDispatchModelId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { formatErrorMessage } from "../infra/errors.js";

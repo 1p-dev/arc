@@ -170,6 +170,7 @@ import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
+import { seedKindListsFromConfig } from "./kind-lists-seed.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 import { writeManagerStopNotice } from "./manager-stop-notice.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
@@ -179,7 +180,6 @@ import { installPlayerOneRegistrations } from "./player-one-registrations/instal
 import { reportProviderConfigNotices } from "./provider-config-notices.js";
 import { installProviderDiscoveryNotices } from "./provider-discovery-notices.js";
 import { PROVIDER_READD_CHECK_DELAY_MS, runProviderReaddCheck } from "./provider-readd-notice.js";
-import { seedKindListsFromConfig } from "./kind-lists-seed.js";
 import { captureRetiredProviderSettings } from "./provider-readd-record.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
 import {

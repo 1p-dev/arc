@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { defaultOrder, describeKindDrop, resolveKindOrder, type KindFacts, type KindRow } from "./kind-resolver.js";
 
-const row = (key: string, extra: Partial<KindRow> = {}): KindRow => ({ key, provider: key.split("/")[0] as string, ...extra });
+const row = (key: string, extra: Partial<KindRow> = {}): KindRow => ({
+  key,
+  provider: key.split("/")[0] as string,
+  ...extra,
+});
 const facts = (overrides: Partial<KindFacts> = {}): KindFacts => ({ providerOrder: [], ...overrides });
 const none = { routable: [], notRoutable: [] };
 const keys = (states: Array<{ row: KindRow }>) => states.map((state) => state.row.key);
@@ -109,7 +113,10 @@ describe("what keeps a row from being picked", () => {
     const order = resolveKindOrder({
       rows,
       stored: { routable: [], notRoutable: ["a/1"] },
-      facts: facts({ accountReason: (candidate) => (candidate.provider === "a" || candidate.provider === "b" ? "placed_not_routable" : undefined) }),
+      facts: facts({
+        accountReason: (candidate) =>
+          candidate.provider === "a" || candidate.provider === "b" ? "placed_not_routable" : undefined,
+      }),
     });
     // a/1 is not routable at both levels: the account's reason, the broader one, is given.
     expect(order.passedOver.map((entry) => [entry.row.key, entry.drop])).toEqual([

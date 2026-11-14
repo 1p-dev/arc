@@ -1,5 +1,5 @@
-import { isListedKind } from "../../agents/routing/kind-resolver.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
+import { isListedKind } from "../../agents/routing/kind-resolver.js";
 import { resetKindLists, writeKindLists } from "../../agents/routing/store.js";
 import {
   ErrorCodes,

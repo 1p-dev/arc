@@ -1,5 +1,6 @@
 import { connectionProviderName } from "../agents/providers/provider-access-message.js";
 import { providerAccessStatus, type ProviderAccessReason } from "../agents/providers/provider-access.js";
+import { describeKindDrop, type KindOrder } from "../agents/routing/kind-resolver.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import type { PluginWebSearchProviderEntry, WebSearchProviderToolDefinition } from "../plugins/types.js";
@@ -7,7 +8,6 @@ import { resolveBundledPluginWebSearchProviders } from "../plugins/web-search-pr
 import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
 import { resolveRuntimeWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
 import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
-import { describeKindDrop, type KindOrder } from "../agents/routing/kind-resolver.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
 import { resolveWebToolConnection } from "./connection.js";
 import { type WebSearchKindSources, webSearchKindOrder } from "./search-kind.js";
@@ -98,7 +98,9 @@ export function webSearchCandidates(params: {
   const byId = new Map(params.providers.map((provider) => [provider.id, provider] as const));
   return {
     order,
-    candidates: order.candidates.flatMap((row) => (byId.has(row.key) ? [byId.get(row.key) as PluginWebSearchProviderEntry] : [])),
+    candidates: order.candidates.flatMap((row) =>
+      byId.has(row.key) ? [byId.get(row.key) as PluginWebSearchProviderEntry] : [],
+    ),
   };
 }
 

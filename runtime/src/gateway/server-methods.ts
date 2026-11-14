@@ -79,8 +79,8 @@ import {
   rejectReservedEngramGatewayMutation,
   rejectUnregisteredPluginChatAppend,
 } from "./server-methods/reserved-engram-session.js";
-import { routingHandlers } from "./server-methods/routing.js";
 import { routingKindListsHandlers } from "./server-methods/routing-kind-lists.js";
+import { routingHandlers } from "./server-methods/routing.js";
 import { searchEventsHandlers } from "./server-methods/search-events.js";
 import { sendHandlers } from "./server-methods/send.js";
 import { sessionIndexHandlers } from "./server-methods/session-index.js";

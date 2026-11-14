@@ -85,11 +85,16 @@ function fixturePayload() {
       }),
     webSearchOrder: (_cfg, plugins) =>
       resolveKindOrder({
-        rows: plugins.map((plugin) => ({ key: plugin.id, provider: plugin.connection ?? plugin.id, tier: plugin.connection ? 0 : 1 })),
+        rows: plugins.map((plugin) => ({
+          key: plugin.id,
+          provider: plugin.connection ?? plugin.id,
+          tier: plugin.connection ? 0 : 1,
+        })),
         stored: { routable: [], notRoutable: [] },
         facts: {
           providerOrder: [],
-          providerBlock: (row) => (connected.has(row.provider) || row.provider === "fixture-keyless" ? undefined : "not-connected"),
+          providerBlock: (row) =>
+            connected.has(row.provider) || row.provider === "fixture-keyless" ? undefined : "not-connected",
         },
       }),
     // Each provider's kind as its catalogue file gives it to an account that states nothing (no store is read).

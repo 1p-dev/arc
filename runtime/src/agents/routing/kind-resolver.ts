@@ -97,10 +97,7 @@ export function defaultOrder(rows: readonly KindRow[], providerOrder: readonly s
   };
   return rows
     .map((row, index) => ({ row, index }))
-    .toSorted(
-      (a, b) =>
-        (a.row.tier ?? 0) - (b.row.tier ?? 0) || rank(a.row) - rank(b.row) || a.index - b.index,
-    )
+    .toSorted((a, b) => (a.row.tier ?? 0) - (b.row.tier ?? 0) || rank(a.row) - rank(b.row) || a.index - b.index)
     .map((entry) => entry.row);
 }
 
@@ -124,7 +121,8 @@ export function resolveKindOrder(params: {
   const { stored, facts } = params;
   const rows = unique(params.rows);
   const byKey = new Map(rows.map((row) => [row.key, row] as const));
-  const known = (keys: readonly string[]) => [...new Set(keys)].flatMap((key) => (byKey.has(key) ? [byKey.get(key) as KindRow] : []));
+  const known = (keys: readonly string[]) =>
+    [...new Set(keys)].flatMap((key) => (byKey.has(key) ? [byKey.get(key) as KindRow] : []));
 
   const placedUp = known(stored.routable);
   const upKeys = new Set(placedUp.map((row) => row.key));

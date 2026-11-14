@@ -229,7 +229,10 @@ describe("writing a model default", () => {
           { key: JUDGE.ref, placed: true },
           { key: "other/model-b", placed: false },
         ],
-        notRoutable: [{ key: "kept/model-c", placed: true }, { key: "offered/model-d", placed: false }],
+        notRoutable: [
+          { key: "kept/model-c", placed: true },
+          { key: "offered/model-d", placed: false },
+        ],
       },
     };
     expect(await asked("judgement", JUDGE.ref)).toEqual([

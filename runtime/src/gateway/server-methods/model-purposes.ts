@@ -4,6 +4,7 @@ import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { accountKindServed } from "../../agents/model-billing.js";
 import { providerAccessStatus } from "../../agents/providers/provider-access.js";
 import { getProvider } from "../../agents/providers/store.js";
+import type { KindOrder } from "../../agents/routing/kind-resolver.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
@@ -29,16 +30,19 @@ import {
   judgementDefaultFor,
   judgementOfferedModelIds,
 } from "../../judge/judgement-providers.js";
-import { judgementAdapterProviders, judgementKindOrder, productionDeps as judgeProductionDeps } from "../../judge/service.js";
+import {
+  judgementAdapterProviders,
+  judgementKindOrder,
+  productionDeps as judgeProductionDeps,
+} from "../../judge/service.js";
 import { defaultAudioModelFor, defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";
 import { listManagedInfrastructureProviders } from "../../media-understanding/recording-transcriber.js";
 import { resolveModelEntries } from "../../media-understanding/resolve.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import { embeddingCatalogueProvider, MEMORY_REMOTE_EMBEDDING_PROVIDERS } from "../../memory/embedding-catalogue.js";
-import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
 import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
-import type { KindOrder } from "../../agents/routing/kind-resolver.js";
+import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
 import { purposeLists, type PurposeLists } from "./model-purpose-lists.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
