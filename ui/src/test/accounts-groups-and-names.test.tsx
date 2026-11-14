@@ -81,14 +81,14 @@ const key = (id: string, provider: string, extra: Row = {}): Row => ({
 });
 const account = (provider: string, extra: Row): Row => ({ provider, profileSource: "oauth", fetchedAt: 1, ...extra });
 
-const use = (kind: string, routable: boolean, phrase = "in_your_plan") => ({
+const usedRow = (kind: string, routable: boolean, phrase = "in_your_plan") => ({
   kind,
   place: routable ? "routable" : "not_routable",
   routable,
   phrase,
   canBill: phrase === "pay_per_use" || phrase === "plan_can_cost_extra",
 });
-const PLAN_USES = [use("chat", true), use("image-description", true), use("pdf-reading", true)];
+const PLAN_USES = [usedRow("chat", true), usedRow("image-description", true), usedRow("pdf-reading", true)];
 
 function serve(providers: Row[], providerOrder: string[] = [], usedFor: Record<string, Row[]> = {}) {
   state.routing.getTable.mockResolvedValue({ providerOrder });
@@ -355,7 +355,7 @@ describe("what a group is used for, said once", () => {
     serve(claudeThree(), [], {
       "anthropic:a": PLAN_USES,
       "anthropic:b": PLAN_USES,
-      "anthropic:c": [use("chat", true), use("image-description", true), use("pdf-reading", false)],
+      "anthropic:c": [usedRow("chat", true), usedRow("image-description", true), usedRow("pdf-reading", false)],
     });
     render(<ProvidersSection />);
     await waitFor(() => expect(usedPanels()).toEqual(["anthropic:c"]));
@@ -440,7 +440,7 @@ describe("moving a row past a group", () => {
 });
 
 describe("Pay per use beside the kind", () => {
-  const PER_USE = [use("chat", false, "pay_per_use"), use("embedding", true, "pay_per_use")];
+  const PER_USE = [usedRow("chat", false, "pay_per_use"), usedRow("embedding", true, "pay_per_use")];
   const kindTag = (id: string) => rowOf(id).querySelector("[data-account-kind]");
 
   it("shows the shared chip right after API on a key whose uses all bill per use, and not on a subscription", async () => {
@@ -465,7 +465,7 @@ describe("Pay per use beside the kind", () => {
 
   it("takes the phrase from the runtime's answer, not from the kind tag", async () => {
     // An API key whose uses are not all per use gets no chip.
-    serve([key("xai:default", "xai")], [], { "xai:default": [use("chat", true, "in_your_plan"), use("embedding", true, "pay_per_use")] });
+    serve([key("xai:default", "xai")], [], { "xai:default": [usedRow("chat", true, "in_your_plan"), usedRow("embedding", true, "pay_per_use")] });
     render(<ProvidersSection />);
     await waitFor(() => expect(rows()).toHaveLength(1));
     await waitFor(() => expect(document.querySelector("[data-used-for]")).not.toBeNull());

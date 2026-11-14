@@ -16,10 +16,13 @@ const INPUT_BASE =
   "min-w-[6ch] max-w-full rounded-none border-0 border-b border-border bg-transparent p-0 text-foreground " +
   "placeholder:text-muted-foreground/60 focus:outline-none focus-visible:border-ring focus-visible:shadow-[0_1px_0_0_hsl(var(--ring))]";
 
-/** A small quiet round icon button at the row's control size: 32px, 44px on a touch screen. */
+/**
+ * A small quiet round icon button at the row's control size: 32px, 44px on a touch screen. The negative margin keeps the
+ * line as tall as the title it replaces (20px), so the row's other lines do not move when the field opens.
+ */
 const ICON_BUTTON =
-  "flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground " +
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 [@media(pointer:coarse)]:size-11";
+  "-my-1.5 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 [@media(pointer:coarse)]:my-0 [@media(pointer:coarse)]:size-11";
 
 /** Quiet words for the account window, where a cross beside the dialog's own close would read as two closes. */
 const WORD_BUTTON =
