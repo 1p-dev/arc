@@ -160,8 +160,10 @@ describe("the Used for panel", () => {
     }
     // The chevron is inline, after the summary text, in the same button.
     const summary = within(panel("openai:default")).getByRole("button", { expanded: false });
-    expect(summary.querySelector("svg")).not.toBeNull();
-    expect(summary.lastElementChild?.tagName.toLowerCase()).toBe("svg");
+    // It is kept with the summary's last word (one no-wrap span), so a wrapped line never leaves it alone.
+    const tail = summary.lastElementChild as HTMLElement;
+    expect(tail.textContent?.trim().length).toBeGreaterThan(0);
+    expect(tail.lastElementChild?.tagName.toLowerCase()).toBe("svg");
   });
 
   it("still opens the panel a ?account= link names, and only that one", async () => {
