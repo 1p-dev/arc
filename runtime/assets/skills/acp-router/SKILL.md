@@ -58,7 +58,7 @@ Required behavior:
 3. Use the loaded `oc_sessions_spawn` tool with:
    - `runtime: "acp"`
    - `thread: true`
-   - `mode: "session"` (unless user explicitly wants one-shot)
+   - `mode: "session"` (unless user explicitly wants one-shot); session mode needs `thread: true`, and the spawn is refused without it
 4. For webchat, `thread: true` creates a linked child chat because webchat has no external channel-thread adapter. For supported external channels, it creates and binds the channel thread.
 5. For ACP harness thread creation, use `oc_sessions_spawn`; ordinary message-thread creation does not attach ACP lifecycle handling.
 6. Put requested work in `task` so the ACP session gets it immediately.
