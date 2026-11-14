@@ -546,6 +546,99 @@ describe("search across providers", () => {
   });
 });
 
+describe("provider column", () => {
+  const providersColumn = () => document.querySelector<HTMLElement>("[role=group][aria-label=Providers]")!;
+  const providerRow = (m: ModelChoice) =>
+    providersColumn().querySelector<HTMLElement>(`[data-provider="${resolveProviderFamily(m.provider).id}"]`)!;
+
+  it("switches the models on a click, not on a hover", async () => {
+    renderPicker();
+    await openPicker();
+    expect(row(FLAGSHIP)).toBeTruthy();
+    expect(document.querySelector(`[data-model-row="${ref(PLAN)}"]`)).toBeNull();
+
+    // The pointer crossing another provider on its way to the models changes nothing.
+    fireEvent.mouseEnter(providerRow(PLAN));
+    fireEvent.mouseOver(providerRow(PLAN));
+    fireEvent.pointerEnter(providerRow(PLAN));
+    expect(row(FLAGSHIP)).toBeTruthy();
+    expect(document.querySelector(`[data-model-row="${ref(PLAN)}"]`)).toBeNull();
+    expect(providerRow(FLAGSHIP)).toHaveAttribute("aria-current", "true");
+
+    fireEvent.click(providerRow(PLAN));
+    expect(row(PLAN)).toBeTruthy();
+    expect(document.querySelector(`[data-model-row="${ref(FLAGSHIP)}"]`)).toBeNull();
+    expect(providerRow(PLAN)).toHaveAttribute("aria-current", "true");
+  });
+
+  it("switches the models on a click in the stacked (phone) layout too", async () => {
+    mocks.mobile = true;
+    renderPicker();
+    await openPicker();
+    fireEvent.mouseEnter(providerRow(PLAN));
+    expect(document.querySelector(`[data-model-row="${ref(PLAN)}"]`)).toBeNull();
+    fireEvent.click(providerRow(PLAN));
+    expect(row(PLAN)).toBeTruthy();
+  });
+
+  it("switches the models when the keyboard moves to another provider", async () => {
+    renderPicker();
+    await openPicker();
+    providerRow(FLAGSHIP).focus();
+    fireEvent.keyDown(providerRow(FLAGSHIP), { key: "ArrowDown" });
+    expect(row(PLAN)).toBeTruthy();
+    expect(providerRow(PLAN)).toHaveAttribute("aria-current", "true");
+  });
+});
+
+describe("search by provider name", () => {
+  const search = (value: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: "Search all models" }), { target: { value } });
+  const rowsShown = () => [...document.querySelectorAll<HTMLElement>("[data-model-row]")].map((r) => r.dataset.modelRow);
+
+  it("lists a provider's models for its display name, its id, and the start of either", async () => {
+    renderPicker();
+    await openPicker();
+    const family = resolveProviderFamily(PLAN.provider);
+    for (const query of [family.label, family.id, family.label.slice(0, 6).toUpperCase()]) {
+      search(query);
+      expect(rowsShown()).toContain(ref(PLAN));
+      expect(rowsShown()).not.toContain(ref(FLAGSHIP));
+    }
+  });
+
+  it("finds the real provider names: claude, anthropic, openai, google, xai", async () => {
+    const rows = ["anthropic", "openai", "google", "xai"].map(
+      (provider) => ({ ...fixtureModel("api-flagship"), id: `${provider}-model`, provider, connected: true }) as ModelChoice,
+    );
+    mocks.models = rows;
+    mocks.ctx = chatModel({ effectiveModel: ref(rows[0]) });
+    renderPicker();
+    await openPicker();
+    const shown = (query: string) => {
+      search(query);
+      return rowsShown();
+    };
+    expect(shown("claude")).toEqual([ref(rows[0])]);
+    expect(shown("anthropic")).toEqual([ref(rows[0])]);
+    expect(shown("openai")).toEqual([ref(rows[1])]);
+    expect(shown("google")).toEqual([ref(rows[2])]);
+    expect(shown("gemini")).toEqual([ref(rows[2])]);
+    expect(shown("xai")).toEqual([ref(rows[3])]);
+  });
+
+  it("puts the provider a query names ahead of models that only match by name, and keeps those", async () => {
+    const stray = { ...fixtureModel("api-flagship"), id: "claude-lookalike", name: "Claude lookalike", provider: "xai", connected: true } as ModelChoice;
+    const claude = { ...fixtureModel("api-flagship"), id: "sonnet-x", provider: "anthropic", connected: true } as ModelChoice;
+    mocks.models = [stray, claude];
+    mocks.ctx = chatModel({ effectiveModel: ref(claude) });
+    renderPicker();
+    await openPicker();
+    search("claude");
+    expect(rowsShown()).toEqual([ref(claude), ref(stray)]);
+  });
+});
+
 describe("picking a model", () => {
   it("only highlights a row on a click, and Use pins it and closes the modal", async () => {
     renderPicker();

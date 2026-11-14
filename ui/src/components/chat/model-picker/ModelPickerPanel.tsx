@@ -27,6 +27,7 @@ import {
   buildPickerFamilies,
   modelMatchesQuery,
   modelRowFacts,
+  providerQueryRank,
   splitByAgentic,
   type PickerFamily,
 } from "./pickerRows";
@@ -190,11 +191,20 @@ export function ModelPickerPanel({
   const q = query.trim();
   const matches = useMemo(() => {
     if (!q) return null;
-    return families.flatMap((family) =>
-      family.models.filter((m) => modelMatchesQuery(m, q)).map((m) => ({ family, model: m })),
-    );
+    // A family the query names (exact provider first, then a start of one)
+    // lists all its models; every family also lists the models that match by
+    // name. Providers named by the query lead, the rest keep their order.
+    const ranked = families.map((family) => {
+      const rank = providerQueryRank(family, q);
+      const rows = family.models.filter((m) => rank !== null || modelMatchesQuery(m, q)).map((m) => ({ family, model: m }));
+      return { rank: rank ?? 2, rows };
+    });
+    return ranked
+      .map((r, i) => ({ ...r, i }))
+      .sort((a, b) => a.rank - b.rank || a.i - b.i)
+      .flatMap((r) => r.rows);
   }, [families, q]);
-  const visibleFamilies = matches ? families.filter((f) => matches.some((r) => r.family.id === f.id)) : families;
+  const visibleFamilies = matches ? [...new Set(matches.map((r) => r.family))] : families;
 
   const rowOf = (ref: string) => models.find((m) => `${m.provider}/${m.id}` === ref);
   const routingRow = routingModel
@@ -467,9 +477,6 @@ export function ModelPickerPanel({
         onFocus={() => {
           setProviderStop(family.id);
           if (!q) setChosenFamily(family.id);
-        }}
-        onMouseEnter={() => {
-          if (!q && !stacked) setChosenFamily(family.id);
         }}
         onClick={() => {
           setChosenFamily(family.id);
