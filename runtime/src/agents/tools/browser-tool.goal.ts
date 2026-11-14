@@ -17,10 +17,10 @@ import { GOAL_STOPS_WITHOUT_SNAPSHOT, goalReportLines } from "../../browser/goal
 import { hostOf } from "../../browser/goal/view.js";
 import { EXPECT_MAX_CHARS } from "../../browser/locate/expect.js";
 import type { LocateContext } from "../../browser/locate/locate.runtime.js";
+import type { SecretFieldProbe } from "../../browser/secret-fields.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { executeSnapshotAction } from "./browser-tool.actions.js";
 import { createGoalBrowser, goalBrowserDeps } from "./browser-tool.goal.browser.js";
-import type { SecretFieldProbe } from "../../browser/secret-fields.js";
 import type { SnapshotPlace } from "./browser-tool.locate.js";
 import { ToolInputError } from "./common.js";
 

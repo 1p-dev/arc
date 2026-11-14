@@ -8,8 +8,8 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { LocateContext } from "../../browser/locate/locate.runtime.js";
 import { READ_MAX_CHARS, readLines } from "../../browser/locate/read.js";
-import type { SecretFieldProbe } from "../../browser/secret-fields.js";
 import type { ReadOutcome, ReadParams } from "../../browser/locate/read.runtime.js";
+import type { SecretFieldProbe } from "../../browser/secret-fields.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { type SnapshotPlace, takeSnapshot } from "./browser-tool.locate.js";
 import { ToolInputError } from "./common.js";

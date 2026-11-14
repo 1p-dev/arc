@@ -43,7 +43,9 @@ describe("masking the secret fields of a snapshot", () => {
 
   it("blanks a value the loop typed itself, because it reads the page and not who wrote the value", async () => {
     const typed = '- textbox "Passwort" [ref=e5]: secret_sauce';
-    expect((await maskSecretValues(typed, probeOf({ e5: true }))).snapshot).toBe('- textbox "Passwort" [ref=e5]: [masked]');
+    expect((await maskSecretValues(typed, probeOf({ e5: true }))).snapshot).toBe(
+      '- textbox "Passwort" [ref=e5]: [masked]',
+    );
   });
 
   it("masks a field the page could not be asked about, and every filled field when the probe fails", async () => {
@@ -66,7 +68,9 @@ describe("masking the secret fields of a snapshot", () => {
 
   it("masks the fields past the probe's cap rather than read them", async () => {
     const many = Array.from({ length: 205 }, (_, i) => `- textbox "Feld ${i}" [ref=e${i + 1}]: wert${i}`).join("\n");
-    const { snapshot } = await maskSecretValues(many, async (refs) => Object.fromEntries(refs.map((ref) => [ref, false])));
+    const { snapshot } = await maskSecretValues(many, async (refs) =>
+      Object.fromEntries(refs.map((ref) => [ref, false])),
+    );
     expect(snapshot).toContain("wert0");
     expect(snapshot).not.toContain("wert204");
   });

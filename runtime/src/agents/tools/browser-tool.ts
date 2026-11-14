@@ -86,10 +86,10 @@ import {
   executeTabsAction,
 } from "./browser-tool.actions.js";
 import { executeGoalAct, isGoalRequest } from "./browser-tool.goal.js";
-import { createSecretProbe } from "./browser-tool.secrets.js";
 import { executeExpectedAct, executeLocateAct, isLocateRequest, readExpectation } from "./browser-tool.locate.js";
 import { executeRead, readQuestion } from "./browser-tool.read.js";
 import { BrowserToolSchema } from "./browser-tool.schema.js";
+import { createSecretProbe } from "./browser-tool.secrets.js";
 import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
 import { listNodes, resolveNodeIdFromList, selectDefaultNodeFromList, type NodeListNode } from "./nodes-utils.js";

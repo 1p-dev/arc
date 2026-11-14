@@ -5,9 +5,9 @@ import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
 import { describeOpenTabs } from "../../browser/errors.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
+import { MASKED_VALUE, maskSecretValues, type SecretFieldProbe, VALUE_ROLES } from "../../browser/secret-fields.js";
 import { resolveBrowserActionTransportTimeoutMs } from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
-import { MASKED_VALUE, maskSecretValues, type SecretFieldProbe, VALUE_ROLES } from "../../browser/secret-fields.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { imageResultFromFile, jsonResult } from "./common.js";
 

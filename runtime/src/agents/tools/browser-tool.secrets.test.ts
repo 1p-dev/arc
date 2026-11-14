@@ -45,13 +45,13 @@ afterEach(() => {
 describe("the probe that says which fields are secret", () => {
   it("asks the managed browser, a headless node host through the proxy, and not the person's own browser", async () => {
     const fetched: unknown[] = [];
-    const managed = createSecretProbe(
-      { baseUrl: "http://browser", proxyRequest: null },
-      (async (_base: unknown, opts: unknown) => {
-        fetched.push(opts);
-        return { ok: true, targetId: "t", isSecret: { e5: true } };
-      }) as never,
-    );
+    const managed = createSecretProbe({ baseUrl: "http://browser", proxyRequest: null }, (async (
+      _base: unknown,
+      opts: unknown,
+    ) => {
+      fetched.push(opts);
+      return { ok: true, targetId: "t", isSecret: { e5: true } };
+    }) as never);
     expect(await managed(["e5"], "tab-1")).toEqual({ e5: true });
     expect(fetched).toEqual([{ refs: ["e5"], targetId: "tab-1", profile: undefined }]);
 
@@ -60,7 +60,13 @@ describe("the probe that says which fields are secret", () => {
     expect(await headless(["e5"], "tab-1")).toEqual(KINDS);
     // The relay is held off: a browser that serves no such route answers, and is not attached to for this.
     expect(node.sent).toEqual([
-      { method: "POST", path: "/secret-fields", profile: undefined, body: { refs: ["e5"], targetId: "tab-1" }, holdToProxy: true },
+      {
+        method: "POST",
+        path: "/secret-fields",
+        profile: undefined,
+        body: { refs: ["e5"], targetId: "tab-1" },
+        holdToProxy: true,
+      },
     ]);
 
     const person = browserBehindProxy();
@@ -100,7 +106,10 @@ describe("a snapshot handed back to the agent", () => {
   it("is left as it came when no probe is given or the browser masks its own", async () => {
     actionsTesting.setDepsForTest({ loadConfig: (() => ({})) as never });
     const browser = browserBehindProxy();
-    const bare = await executeSnapshotAction({ input: { snapshotFormat: "ai" }, proxyRequest: browser.proxyRequest as never });
+    const bare = await executeSnapshotAction({
+      input: { snapshotFormat: "ai" },
+      proxyRequest: browser.proxyRequest as never,
+    });
     expect(text(bare)).toContain("hunter2!");
     const own = await executeSnapshotAction({
       input: { snapshotFormat: "ai" },
@@ -168,7 +177,10 @@ describe("the snapshot a goal stop hands back", () => {
     const browser = browserBehindProxy();
     goalTesting.setDepsForTest({
       loadGoalRuntime: async () =>
-        ({ openGoalJudge: () => ({ model: "typesafe/jev-1.13.0", ask: vi.fn(), fits: () => true }), logGoal: () => {} }) as never,
+        ({
+          openGoalJudge: () => ({ model: "typesafe/jev-1.13.0", ask: vi.fn(), fits: () => true }),
+          logGoal: () => {},
+        }) as never,
       runGoalLoop: async () => OUTCOME,
     });
     const result = await executeGoalAct({

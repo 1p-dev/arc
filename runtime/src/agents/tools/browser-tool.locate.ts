@@ -250,7 +250,11 @@ export async function executeExpectedAct(params: {
     (typeof details.targetId === "string" && details.targetId) ||
     (typeof request.targetId === "string" && request.targetId.trim()) ||
     undefined;
-  const checked = await checkAfterAct(expect, { baseUrl, profile, proxyRequest, targetId, secretProbe: params.secretProbe }, params.locate);
+  const checked = await checkAfterAct(
+    expect,
+    { baseUrl, profile, proxyRequest, targetId, secretProbe: params.secretProbe },
+    params.locate,
+  );
   return {
     content: [
       ...acted.content,
@@ -654,7 +658,11 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
   const ok = reports.every((report) => report.outcome === "acted");
   let expected: ExpectReport | undefined;
   if (expect && ok) {
-    const checked = await checkAfterAct(expect, { baseUrl, profile, proxyRequest, targetId, secretProbe: params.secretProbe }, params.locate);
+    const checked = await checkAfterAct(
+      expect,
+      { baseUrl, profile, proxyRequest, targetId, secretProbe: params.secretProbe },
+      params.locate,
+    );
     lines.push(checked.line);
     expected = checked.report;
   } else if (expect) {
