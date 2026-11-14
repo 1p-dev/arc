@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
+import type { LocateContext } from "../../browser/locate/locate.runtime.js";
 import {
   type CameraFacing,
   cameraTempPath,
@@ -9,6 +10,7 @@ import {
   writeCameraClipPayloadToFile,
   writeCameraPayloadToFile,
 } from "../../cli/nodes-camera.js";
+import { asRecord, asString } from "../../cli/nodes-media-utils.js";
 import { parseEnvPairs, parseTimeoutMs } from "../../cli/nodes-run.js";
 import { parseScreenRecordPayload, screenRecordTempPath, writeScreenRecordToFile } from "../../cli/nodes-screen.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
@@ -26,28 +28,20 @@ import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { sanitizeToolResultImages } from "../tool-images.js";
 import { type AnyAgentTool, jsonResult, readStringOrNumberParam, readStringParam, textResult } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
+import { createNodeCallQueue } from "./node-call-queue.js";
 import {
   appendSidekickNotes,
-  clickParams,
   describeSidekickStep,
   describeSidekickVerify,
   describeUiSnapshot,
-  dragParams,
   findElementMatches,
-  INPUT_CLICK_COMMAND,
   INPUT_DRAG_COMMAND,
-  INPUT_KEY_COMMAND,
-  INPUT_SCROLL_COMMAND,
-  INPUT_TYPE_COMMAND,
   isSidekickStaleElementRefusal,
   isWindowId,
-  keyParams,
   parseSidekickActionPayload,
   parseSidekickVerifyPayload,
   parseUiSnapshotPayload,
   pickFoundElement,
-  readDragEnd,
-  readDragPath,
   readElementFind,
   readVerifyMatch,
   SIDEKICK_CLICK_BUTTONS,
@@ -67,9 +61,7 @@ import {
   type SidekickStepLeg,
   sidekickUndeliveredActionText,
   type SidekickVerifyPredicate,
-  scrollParams,
   slowLegSentence,
-  typeParams,
   UI_SNAPSHOT_COMMAND,
   UI_VERIFY_COMMAND,
   uiSnapshotParams,
@@ -104,6 +96,14 @@ import {
   sidekickFilesPayloadFailure,
   writeFsReadPayloadToFile,
 } from "./nodes-files.js";
+import { runSidekickFollowUps, type SidekickLegCall } from "./nodes-followups.js";
+import {
+  INPUT_ACTION_COMMANDS,
+  INPUT_STEP_KINDS,
+  INPUT_STEPS_MAX,
+  inputVerbParams,
+  readInputSteps,
+} from "./nodes-input.read.js";
 import {
   compactDisplays,
   compactWindows,
@@ -122,8 +122,13 @@ import {
   undeclaredCommandMessage,
   WINDOWS_LIST_COMMAND,
   writeScreenCapturePayloadToFile,
+  sidekickCodeInMessage,
+  sidekickRefusalCode,
 } from "./nodes-screen-capture.js";
+import { runInputSteps, type StepRefusal } from "./nodes-steps.js";
+import { DESKTOP_LOCATE_JOB, askDesktopCommit, SidekickSnapshotMemory } from "./nodes-steps.locate.js";
 import { runNodesDeviceAction } from "./nodes-tool.devices.js";
+import { createTurnOrder } from "./nodes-tool.order.js";
 import { listNodes, type NodeListNode, resolveNode, resolveNodeId, resolveNodeIdFromList } from "./nodes-utils.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
 
@@ -151,6 +156,7 @@ const NODES_TOOL_ACTIONS = [
   "input_type",
   "input_key",
   "input_scroll",
+  "input_steps",
   "fs_list",
   "fs_stat",
   "fs_read",
@@ -166,14 +172,33 @@ const NODES_TOOL_ACTIONS = [
   "invoke",
 ] as const;
 
-/** The five input verbs, by the action name the model asks for them under. */
-const INPUT_ACTION_COMMANDS = {
-  input_click: INPUT_CLICK_COMMAND,
-  input_drag: INPUT_DRAG_COMMAND,
-  input_type: INPUT_TYPE_COMMAND,
-  input_key: INPUT_KEY_COMMAND,
-  input_scroll: INPUT_SCROLL_COMMAND,
-} as const;
+/**
+ * The actions that are calls to the person's screen: one run's go one at a time, in the order the model wrote
+ * them (`nodes-tool.order.ts`). The acting ones also stop the rest of their turn's when one fails.
+ */
+const SIDEKICK_ACTING_ACTIONS: ReadonlySet<string> = new Set([...Object.keys(INPUT_ACTION_COMMANDS), "input_steps"]);
+const SIDEKICK_ORDERED_ACTIONS: ReadonlySet<string> = new Set([
+  ...SIDEKICK_ACTING_ACTIONS,
+  "displays",
+  "windows",
+  "screen_capture",
+  "ui_snapshot",
+  "ui_verify",
+]);
+
+/**
+ * The longest an input waits behind another chat's on the same computer. Longer than the browser's 30 s: one list
+ * of steps can hold a takeover prompt up for 30 s on its own.
+ */
+const SIDEKICK_COMPUTER_MAX_WAIT_MS = 60_000;
+const SIDEKICK_COMPUTER_QUEUE_CLOCK = { now: () => Date.now(), maxWaitMs: SIDEKICK_COMPUTER_MAX_WAIT_MS };
+
+/** Input calls to one computer, one at a time across chats (`node-call-queue.ts`). */
+const runOnComputer = createNodeCallQueue(
+  (seconds) =>
+    `The computer was busy with another chat's actions for ${seconds} seconds, so this call was not sent. ` +
+    "Look at the window again before acting.",
+);
 
 /** The four Files verbs, by the action name the model asks for them under. */
 const FILES_ACTION_COMMANDS = {
@@ -305,6 +330,20 @@ function unsupportedResult(computer: SidekickComputer, command: string) {
   return textResult(message, { status: "unsupported", nodeId: computer.node.nodeId, command });
 }
 
+/**
+ * A refusal the computer put in its payload, already in the agent's words, with the code it came under. The code
+ * is what `input_steps` reads to tell a person taking control from any other refusal; every other reader of it
+ * reads the message, which is what a plain `Error` carried before.
+ */
+class SidekickPayloadRefusal extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+  }
+}
+
 async function invokeSidekickCommand(params: {
   gatewayOpts: GatewayCallOptions;
   computer: SidekickComputer;
@@ -329,9 +368,24 @@ async function invokeSidekickCommand(params: {
       ? sidekickControlPayloadFailure(payload, computer.mode, computer.needs, foreground, computer.platform)
       : sidekickPayloadFailure(payload, computer.mode, computer.needs, computer.platform);
   if (refusal) {
-    throw new Error(refusal);
+    throw new SidekickPayloadRefusal(refusal, sidekickRefusalCode(asString(asRecord(asRecord(payload).error).code)));
   }
   return payload;
+}
+
+/**
+ * A refused leg of a list of steps, as the agent reads it and with its code: the payload's own, or the one a
+ * gateway error carries in its text, worded the way the call's own refusal would be.
+ */
+function sidekickStepRefusal(err: unknown, computer: SidekickComputer, foreground: boolean): StepRefusal {
+  const message = refusalText(err);
+  if (err instanceof SidekickPayloadRefusal) {
+    return { text: message, ...(err.code ? { code: err.code } : {}) };
+  }
+  const code = sidekickRefusalCode(sidekickCodeInMessage(message)?.[0]);
+  const text =
+    sidekickControlMessageFailure(message, computer.mode, computer.needs, foreground, computer.platform) ?? message;
+  return { text, ...(code ? { code } : {}) };
 }
 
 function parseInvokeParamsJson(raw: unknown): unknown {
@@ -531,58 +585,6 @@ async function resolveControlWindow(params: {
   return windowParam(resolveWindowId(parseWindowsPayload(listed), wanted));
 }
 
-type InputAction = keyof typeof INPUT_ACTION_COMMANDS;
-
-/**
- * What each input verb sends, built from the flattened parameters the model
- * filled in.
- *
- * Every one of these throws rather than substituting a default, and the caller
- * builds them BEFORE resolving the window, so a malformed call is refused
- * before a `windows.list` has run on somebody's computer. A `find` is passed in
- * so the same rules decide it: the element it will resolve to is merged in
- * afterwards, and every other thing the call has to be right about -- a type
- * with no text above all -- is still settled here.
- */
-function inputVerbParams(
-  action: InputAction,
-  params: Record<string, unknown>,
-  find?: SidekickElementFind,
-): Record<string, unknown> {
-  const foreground = params.foreground === true;
-  const element = readStringParam(params, "element");
-  const button = readStringParam(params, "button");
-  const number = (key: string) => {
-    const raw = params[key];
-    return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
-  };
-  switch (action) {
-    case "input_click":
-      return clickParams({ element, x: number("x"), y: number("y"), button, foreground, ...(find ? { find } : {}) });
-    case "input_drag":
-      return dragParams({
-        from: readDragEnd(params, "from"),
-        to: readDragEnd(params, "to"),
-        path: readDragPath(params),
-        button,
-        durationMs: number("durationMs"),
-      });
-    case "input_type":
-      // The text is typed as given: a leading space is how " twice" gets
-      // appended to "find proof" as a second word, so nothing trims it here.
-      return typeParams({
-        text: readStringParam(params, "text", { trim: false }),
-        element,
-        foreground,
-        ...(find ? { find } : {}),
-      });
-    case "input_key":
-      return keyParams({ keys: readStringParam(params, "keys"), foreground });
-    case "input_scroll":
-      return scrollParams({ dx: number("dx"), dy: number("dy"), foreground });
-  }
-}
-
 /**
  * A node call with a clock around it.
  *
@@ -601,6 +603,21 @@ async function timedSidekickCommand(params: {
   const startedAt = Date.now();
   const payload = await invokeSidekickCommand(params);
   return { payload, timing: sidekickLegTiming(params.leg, Date.now() - startedAt, payload) };
+}
+
+/**
+ * The legs of a composed step on this computer, each under its own verb's mode, so a refusal on a reading leg
+ * names what reading a window needs rather than what clicking in it needs.
+ */
+function sidekickLegCall(gatewayOpts: GatewayCallOptions, computer: SidekickComputer): SidekickLegCall {
+  return async (command, commandParams, leg) =>
+    await timedSidekickCommand({
+      gatewayOpts,
+      computer: { ...computer, needs: SIDEKICK_CONTROL_MODE_NEEDED[command] ?? computer.needs },
+      command,
+      commandParams,
+      leg,
+    });
 }
 
 /**
@@ -634,6 +651,7 @@ async function sidekickFindElement(params: {
   computer: SidekickComputer;
   window: string | number;
   find: SidekickElementFind;
+  memory: SidekickSnapshotMemory;
 }): Promise<{ element: SidekickElement; timing: SidekickLegTiming }> {
   const { gatewayOpts, computer, find } = params;
   const undeclared = sidekickUndeclaredMessage(computer.node, UI_SNAPSHOT_COMMAND);
@@ -653,6 +671,7 @@ async function sidekickFindElement(params: {
     leg: "find",
   });
   const snapshot = parseUiSnapshotPayload(payload);
+  params.memory.remember(computer.node.nodeId, snapshot);
   const matches = findElementMatches(snapshot.elements, find);
   const element = pickFoundElement(matches, find);
   if (!element) {
@@ -684,6 +703,7 @@ async function sidekickFoundAction(params: {
   window: string | number;
   verbParams: Record<string, unknown>;
   find: SidekickElementFind;
+  memory: SidekickSnapshotMemory;
 }): Promise<{ found: SidekickElement; legs: SidekickLegTiming[]; payload: unknown }> {
   const legs: SidekickLegTiming[] = [];
   for (let attempt = 1; ; attempt += 1) {
@@ -735,6 +755,7 @@ async function sidekickInputResult(params: {
   find?: SidekickElementFind;
   check?: { predicate: SidekickVerifyPredicate; timeoutMs?: number };
   snapshot?: { query?: string; maxElements?: number };
+  memory: SidekickSnapshotMemory;
 }): Promise<AgentToolResult<unknown>> {
   const unsupported = unsupportedResult(params.computer, params.command);
   if (unsupported) {
@@ -753,6 +774,7 @@ async function sidekickInputResult(params: {
       window,
       verbParams: params.verbParams,
       find: params.find,
+      memory: params.memory,
     });
     found = acted.found;
     payload = acted.payload;
@@ -781,56 +803,28 @@ async function sidekickInputResult(params: {
       notes.push(slow);
     }
   }
-  if (params.check) {
-    const { predicate, timeoutMs } = params.check;
-    try {
-      const undeclared = sidekickUndeclaredMessage(computer.node, UI_VERIFY_COMMAND);
-      if (undeclared) {
-        throw new Error(undeclared);
-      }
-      const checked = await timedSidekickCommand({
-        gatewayOpts,
-        // The verb's own mode, not the action's: a refusal on this leg must
-        // name what reading a window needs, not what clicking in it needs.
-        computer: { ...computer, needs: SIDEKICK_CONTROL_MODE_NEEDED[UI_VERIFY_COMMAND] ?? computer.needs },
-        command: UI_VERIFY_COMMAND,
-        commandParams: { window, ...verifyParams({ predicate, timeoutMs }) },
-        leg: "check",
-      });
-      timings.push(checked.timing);
-      const result = parseSidekickVerifyPayload(checked.payload);
-      step.check = { result, predicate };
-      const slowCheck = slowLegSentence(checked.timing, { checkSatisfied: result.status === "satisfied" });
-      if (slowCheck) {
-        notes.push(slowCheck);
-      }
-    } catch (err) {
-      step.checkUnrun = refusalText(err);
-    }
+  const followed = await runSidekickFollowUps({
+    call: sidekickLegCall(gatewayOpts, computer),
+    undeclared: (command) => sidekickUndeclaredMessage(computer.node, command),
+    refusalText,
+    window,
+    ...(params.check ? { check: params.check } : {}),
+    ...(params.snapshot ? { snapshot: params.snapshot } : {}),
+  });
+  timings.push(...followed.timings);
+  notes.push(...followed.notes);
+  if (followed.check) {
+    step.check = followed.check;
   }
-  if (params.snapshot) {
-    const { query, maxElements } = params.snapshot;
-    try {
-      const undeclared = sidekickUndeclaredMessage(computer.node, UI_SNAPSHOT_COMMAND);
-      if (undeclared) {
-        throw new Error(undeclared);
-      }
-      const shot = await timedSidekickCommand({
-        gatewayOpts,
-        computer: { ...computer, needs: SIDEKICK_CONTROL_MODE_NEEDED[UI_SNAPSHOT_COMMAND] ?? computer.needs },
-        command: UI_SNAPSHOT_COMMAND,
-        commandParams: { window, ...uiSnapshotParams({ query, maxElements }) },
-        leg: "snapshot",
-      });
-      timings.push(shot.timing);
-      step.snapshot = parseUiSnapshotPayload(shot.payload);
-      const slowSnapshot = slowLegSentence(shot.timing, { hadQuery: query !== undefined });
-      if (slowSnapshot) {
-        notes.push(slowSnapshot);
-      }
-    } catch (err) {
-      step.snapshotUnrun = refusalText(err);
-    }
+  if (followed.checkUnrun !== undefined) {
+    step.checkUnrun = followed.checkUnrun;
+  }
+  if (followed.snapshot) {
+    step.snapshot = followed.snapshot;
+    params.memory.remember(computer.node.nodeId, followed.snapshot);
+  }
+  if (followed.snapshotUnrun !== undefined) {
+    step.snapshotUnrun = followed.snapshotUnrun;
   }
   step.notes = notes;
   return textResult(describeSidekickStep(step), {
@@ -915,6 +909,34 @@ function verifyElementSchema(description: string) {
     { description },
   );
 }
+
+/** One step of `input_steps`: the input verb's own fields, named as on a single action. */
+const InputStepSchema = Type.Object({
+  kind: stringEnum(INPUT_STEP_KINDS),
+  find: Type.Optional(
+    Type.Unknown({
+      description:
+        'click and type: the element in your own words ("the Save button", "the email field"), or {role?, label} to match its label as ui_snapshot shows it.',
+    }),
+  ),
+  element: Type.Optional(
+    Type.String({
+      description: "click and type: a token from your last ui_snapshot of this window, in place of find.",
+    }),
+  ),
+  text: Type.Optional(Type.String({ description: "type: the text to type." })),
+  keys: Type.Optional(Type.String({ description: 'key: "tab", "ctrl+s"; modifiers first, one key last.' })),
+  dx: Type.Optional(Type.Number({ description: "scroll: lines, positive right." })),
+  dy: Type.Optional(Type.Number({ description: "scroll: lines, positive down." })),
+  button: optionalStringEnum(SIDEKICK_CLICK_BUTTONS),
+  foreground: Type.Optional(Type.Boolean({ description: "Take the real pointer and keyboard for this step." })),
+  from: Type.Optional(Type.Object({ x: Type.Number(), y: Type.Number() })),
+  to: Type.Optional(Type.Object({ x: Type.Number(), y: Type.Number() })),
+  fromElement: Type.Optional(Type.String()),
+  toElement: Type.Optional(Type.String()),
+  dragPath: Type.Optional(Type.Array(Type.Object({ x: Type.Number(), y: Type.Number() }))),
+  durationMs: Type.Optional(Type.Number()),
+});
 
 // Flattened schema: runtime validates per-action requirements.
 const NodesToolSchema = Type.Object({
@@ -1043,6 +1065,12 @@ const NodesToolSchema = Type.Object({
         "input_*: snapshot the same window after the action and return the element table with it, scoped by query and maxElements. Saves a second call.",
     }),
   ),
+  steps: Type.Optional(
+    Type.Array(InputStepSchema, {
+      maxItems: INPUT_STEPS_MAX,
+      description: `input_steps: up to ${INPUT_STEPS_MAX} steps run in order on one window in one call: a form's fields, then its Save last. Each step finds its element just before it runs. Stops at the first step that fails or whose element is not clearly one, before a click that would commit (pay, order, send, delete or publish) unless it is the last step, and before any step while another window of the same app is in front, which it shows. The check and snapshotAfter come after the last step.`,
+    }),
+  ),
   exists: Type.Optional(
     verifyElementSchema("ui_verify, or an input_* check: this element is there. One check per call."),
   ),
@@ -1103,6 +1131,8 @@ export function createNodesTool(options?: {
   config?: PlayerOneConfig;
   modelHasVision?: boolean;
   allowMediaInvokeCommands?: boolean;
+  /** The turn `input_steps` locates elements named in words for, and asks the commit question for. */
+  locate?: LocateContext;
 }): AnyAgentTool {
   const sessionKey = options?.agentSessionKey?.trim() || undefined;
   const turnSourceChannel = options?.agentChannel?.trim() || undefined;
@@ -1114,7 +1144,11 @@ export function createNodesTool(options?: {
     config: options?.config,
   });
   const imageSanitization = resolveImageSanitizationLimits(options?.config);
-  return {
+  // One run's: the snapshots it has read, so a token can be named, and its calls to the computer in order.
+  const memory = new SidekickSnapshotMemory();
+  const inOrder = createTurnOrder();
+  const locate = options?.locate ?? null;
+  const tool: AnyAgentTool = {
     label: "Nodes",
     name: "nodes",
     ownerOnly: true,
@@ -1123,6 +1157,7 @@ export function createNodesTool(options?: {
       "On a Sidekick computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
       "input_click and input_type also take find ({label?, role?}) in place of element, which looks the element up by name and acts only on exactly one match. " +
+      "input_steps runs a list of clicks, typing, keys, scrolls and drags on one window in one call (steps), each named in words or by token, and stops where it must, saying why. " +
       "input_drag draws and drags between two points or elements: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted (the connection page on a desktop, /etc/sidekick/access.toml on Linux), which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
       "devices lists the paired computers and forget removes one pairing.",
@@ -1620,6 +1655,7 @@ export function createNodesTool(options?: {
               leg: "snapshot",
             });
             const snapshot = parseUiSnapshotPayload(payload);
+            memory.remember(computer.node.nodeId, snapshot);
             const slow = slowLegSentence(timing, { hadQuery: scope.query !== undefined });
             return textResult(appendSidekickNotes(describeUiSnapshot(snapshot), slow ? [slow] : []), {
               ...snapshot,
@@ -1681,16 +1717,54 @@ export function createNodesTool(options?: {
             const find = readElementFind(params, command);
             const check = readStepCheck(params);
             const snapshot = params.snapshotAfter === true ? readSnapshotScope(params) : undefined;
-            return await sidekickInputResult({
-              gatewayOpts,
-              computer,
-              command,
-              window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
-              verbParams: inputVerbParams(action, params, find),
-              ...(find ? { find } : {}),
-              ...(check ? { check } : {}),
-              ...(snapshot ? { snapshot } : {}),
-            });
+            const window = readStringOrNumberParam(params, "window", { required: true }) ?? "";
+            const verbParams = inputVerbParams(action, params, find);
+            return await runOnComputer(
+              computer.node.nodeId,
+              () =>
+                sidekickInputResult({
+                  gatewayOpts,
+                  computer,
+                  command,
+                  window,
+                  verbParams,
+                  ...(find ? { find } : {}),
+                  ...(check ? { check } : {}),
+                  ...(snapshot ? { snapshot } : {}),
+                  memory,
+                }),
+              SIDEKICK_COMPUTER_QUEUE_CLOCK,
+            );
+          }
+          case "input_steps": {
+            // The whole list, the check and the snapshot are read before the computer is asked anything.
+            const steps = readInputSteps(params);
+            const check = readStepCheck(params);
+            const snapshot = params.snapshotAfter === true ? readSnapshotScope(params) : undefined;
+            const window = readStringOrNumberParam(params, "window", { required: true }) ?? "";
+            const computer = await sidekickComputer(steps[0].command);
+            const ran = await runOnComputer(
+              computer.node.nodeId,
+              () =>
+                runInputSteps(
+                  {
+                    call: sidekickLegCall(gatewayOpts, computer),
+                    undeclared: (verb) => sidekickUndeclaredMessage(computer.node, verb),
+                    refusal: (err, foreground) => sidekickStepRefusal(err, computer, foreground),
+                    locate: async (wanted, candidates, page) => {
+                      const { locateAmong } = await import("../../browser/locate/locate.runtime.js");
+                      return await locateAmong(locate, { steps: wanted, candidates, page }, DESKTOP_LOCATE_JOB);
+                    },
+                    commits: (page, control) => askDesktopCommit(locate, page, control),
+                    memory,
+                    nodeId: computer.node.nodeId,
+                    now: Date.now,
+                  },
+                  { window, steps, ...(check ? { check } : {}), ...(snapshot ? { snapshot } : {}) },
+                ),
+              SIDEKICK_COMPUTER_QUEUE_CLOCK,
+            );
+            return textResult(ran.text, ran.details);
           }
           case "fs_list":
           case "fs_stat":
@@ -2022,6 +2096,26 @@ export function createNodesTool(options?: {
           cause: err,
         });
       }
+    },
+  };
+
+  // The computer's own calls go one at a time in the model's order, each taking its place before anything awaits
+  // (`nodes-tool.order.ts`); every other action runs as it always has.
+  const run = tool.execute;
+  return {
+    ...tool,
+    execute: async (toolCallId, args, ...rest) => {
+      const named = (args as Record<string, unknown>).action;
+      const asked = typeof named === "string" ? named.trim() : "";
+      if (!SIDEKICK_ORDERED_ACTIONS.has(asked)) {
+        return await run(toolCallId, args, ...rest);
+      }
+      return await inOrder(
+        SIDEKICK_ACTING_ACTIONS.has(asked),
+        () => run(toolCallId, args, ...rest),
+        (result) => (result.details as { ok?: unknown } | undefined)?.ok === false,
+        rest[0],
+      );
     },
   };
 }

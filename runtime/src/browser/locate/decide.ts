@@ -54,12 +54,26 @@ function optionsFrom(
   return [...fromModel, ...lexical].slice(0, LOCATE_CLOSEST_SHOWN);
 }
 
+/**
+ * A stricter bar a caller may set: the choice at `p` or more AND `margin` ahead of the runner-up. Sidekick's
+ * desktop steps set the goal loop's (0.6 and 0.1), the bar its desk bench ran on, because a step there runs
+ * unseen before the next one.
+ */
+export type LocateClearWinner = { p: number; margin: number };
+
+/** How far the choice leads the next element the model ranked; a chat answer names no runner-up. */
+function leadOf(answer: LocateAnswer): number {
+  const runnerUp = answer.ranked.find((entry) => entry.ref !== answer.ref)?.p ?? 0;
+  return answer.p - runnerUp;
+}
+
 /** What to do with one step's answer from the model that answered it. */
 export function decideStep(
   answer: LocateAnswer | null,
   candidates: readonly LocateCandidate[],
   step: LocateStep,
   route: HelperKind,
+  clear?: LocateClearWinner,
 ): LocateDecision {
   const threshold = LOCATE_ACT_THRESHOLD[route];
   if (answer && answer.p >= threshold) {
@@ -67,7 +81,9 @@ export function decideStep(
       return { kind: "none", options: optionsFrom(answer, candidates, step) };
     }
     const candidate = candidates.find((entry) => entry.ref === answer.ref);
-    if (candidate) {
+    // Written so that a probability that is not a number is not clear.
+    const isClear = !clear || (answer.p >= clear.p && leadOf(answer) >= clear.margin);
+    if (candidate && isClear) {
       return { kind: "act", candidate, p: answer.p, via: route };
     }
   }

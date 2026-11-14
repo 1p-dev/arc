@@ -1,0 +1,560 @@
+/**
+ * `input_steps` on fake node calls: the steps run in order with a window listing before each one after the
+ * first, and the list stops, before anything more is sent, at the first failure, before a click that commits
+ * unless it is last, at a window of the same app in front or newly opened, and on the person taking control.
+ */
+import { describe, expect, it, vi } from "vitest";
+import type { LocateCandidate } from "../../browser/locate/candidates.js";
+import type { LocateOutcome } from "../../browser/locate/locate.runtime.js";
+import type { LocatePage, LocateStep } from "../../browser/locate/questions.js";
+import { readInputSteps } from "./nodes-input.read.js";
+import { type InputStepsDeps, runInputSteps } from "./nodes-steps.js";
+import { type CommitAnswer, SidekickSnapshotMemory } from "./nodes-steps.locate.js";
+import { windowInFront } from "./nodes-steps.windows.js";
+
+const FORM = { id: 100, title: "Customer - CRM", process: "Crm.exe", pid: 7 };
+const DIALOG = { id: 200, title: "Session expiring", process: "Crm.exe", pid: 7 };
+const OTHER_APP = { id: 300, title: "Inbox - Mail", process: "Mail.exe", pid: 9 };
+
+const listing = (...rows: object[]) => ({ windows: rows });
+
+const FORM_SNAPSHOT = {
+  window: { id: 100, title: "Customer - CRM", process: "Crm.exe" },
+  snapshotId: "s1",
+  elements: [
+    { token: "s1:1", index: 1, role: "Pane", label: "Customer" },
+    { token: "s1:2", index: 2, role: "Edit", label: "First name", parentIndex: 1 },
+    { token: "s1:3", index: 3, role: "Edit", label: "Email", parentIndex: 1 },
+    { token: "s1:4", index: 4, role: "Button", label: "Save", parentIndex: 1 },
+    { token: "s1:5", index: 5, role: "Button", label: "Send invoice", parentIndex: 1 },
+  ],
+  totalElementCount: 5,
+};
+
+/** The same window read again, after something changed it: the same controls under a newer snapshot's tokens. */
+const relooked = (id: string) => ({
+  ...FORM_SNAPSHOT,
+  snapshotId: id,
+  elements: FORM_SNAPSHOT.elements.map((element) => ({ ...element, token: element.token.replace("s1", id) })), // secret-scan-ok: fake tokens
+});
+
+const DIALOG_SNAPSHOT = {
+  window: { id: 200, title: "Session expiring", process: "Crm.exe" },
+  snapshotId: "s9",
+  elements: [{ token: "s9:1", index: 1, role: "Button", label: "Stay signed in" }],
+};
+
+const acted = (action: string, effect = "unverifiable") => ({
+  action,
+  effect,
+  route: "accessibility",
+  mode: "background",
+  target: { kind: "window", id: 100, title: "Customer - CRM" },
+});
+
+const refused = (code: string, text: string) => Object.assign(new Error(text), { code });
+
+type Respond = (command: string, params: Record<string, unknown>, served: number) => unknown;
+
+/**
+ * A computer that answers from `respond`, given how many times that command was served before, and records
+ * every call. The locator and the commit question are stubs a test fills in.
+ */
+function computer(respond: Respond) {
+  const calls: Array<{ command: string; params: Record<string, unknown>; leg: string }> = [];
+  const served = new Map<string, number>();
+  const memory = new SidekickSnapshotMemory();
+  const locate = vi.fn(
+    async (_steps: LocateStep[], _candidates: LocateCandidate[], _page: LocatePage): Promise<LocateOutcome> => ({
+      decisions: [],
+      route: "none",
+      candidateCount: 0,
+      calls: 0,
+    }),
+  );
+  const commits = vi.fn(async (_page: unknown, _control: LocateCandidate): Promise<CommitAnswer> => null);
+  const deps: InputStepsDeps = {
+    call: async (command, params, leg) => {
+      calls.push({ command, params, leg });
+      const count = served.get(command) ?? 0;
+      served.set(command, count + 1);
+      const payload = await respond(command, params, count);
+      return { payload, timing: { leg, gatewayMs: 4 } };
+    },
+    undeclared: () => null,
+    refusal: (err) => {
+      const code = (err as { code?: string }).code;
+      return { text: err instanceof Error ? err.message : String(err), ...(code ? { code } : {}) };
+    },
+    locate,
+    commits,
+    memory,
+    nodeId: "pc-1",
+    now: () => 0,
+  };
+  return { deps, calls, locate, commits, memory };
+}
+
+/** A form behind which nothing else of the app is open, where every action is delivered. */
+const quietForm: Respond = (command) => {
+  if (command === "windows.list") {
+    return listing(FORM, OTHER_APP);
+  }
+  if (command === "ui.snapshot") {
+    return FORM_SNAPSHOT;
+  }
+  return acted(command);
+};
+
+const steps = (list: object[]) => readInputSteps({ steps: list });
+
+const FILL_AND_SAVE = [
+  { kind: "type", element: "s1:2", text: "Ada" },
+  { kind: "type", element: "s1:3", text: "ada@example.com" },
+  { kind: "click", element: "s1:4" },
+];
+
+describe("input_steps", () => {
+  it("runs the steps in order, watching the windows before each one after the first and not after the last", async () => {
+    const { deps, calls } = computer(quietForm);
+    const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE) });
+
+    expect(calls.map((call) => `${call.leg} ${call.command}`)).toEqual([
+      "windows windows.list",
+      "action input.type",
+      "windows windows.list",
+      "action input.type",
+      "windows windows.list",
+      "action input.click",
+    ]);
+    expect(calls[1].params).toEqual({ window: 100, text: "Ada", element: "s1:2" });
+    expect(result.details.ok).toBe(true);
+    expect(result.text).toContain("1. input.type delivered via accessibility (unverifiable)");
+    expect(result.text).toContain("3. input.click delivered");
+    expect(result.text).toContain("verify with ui_verify or ui_snapshot before relying on it");
+    // Every listing is a timed leg, named for the step it ran before.
+    expect(result.details.timings).toEqual([
+      { leg: "windows", gatewayMs: 4 },
+      { leg: "action", gatewayMs: 4, step: 1 },
+      { leg: "windows", gatewayMs: 4, step: 2 },
+      { leg: "action", gatewayMs: 4, step: 2 },
+      { leg: "windows", gatewayMs: 4, step: 3 },
+      { leg: "action", gatewayMs: 4, step: 3 },
+    ]);
+  });
+
+  it("stops at the first step that fails and sends nothing after it", async () => {
+    const { deps, calls } = computer((command, params, served) => {
+      if (command === "input.type" && served === 1) {
+        throw refused("SIDEKICK_ACTION_FAILED", "the action failed before anything was delivered");
+      }
+      return quietForm(command, params, served);
+    });
+    const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE) });
+
+    expect(calls.filter((call) => call.command === "input.click")).toEqual([]);
+    expect(result.details.ok).toBe(false);
+    expect(result.text).toContain("2. type s1:3: failed, the action failed before anything was delivered");
+    expect(result.text).toContain("3. click s1:4: not run.");
+    expect(result.text).toContain(
+      "Stopped at step 2. 1 step did not run. Look at the window again before acting, and send only what is still to do, never the whole list again.",
+    );
+  });
+
+  it("stops on an action the computer could not confirm was delivered", async () => {
+    const { deps, calls } = computer((command, params, served) =>
+      command === "input.type" ? acted("input.type", "suspected_noop") : quietForm(command, params, served),
+    );
+    const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE) });
+
+    expect(calls.filter((call) => call.leg === "action")).toHaveLength(1);
+    expect(result.text).toContain("1. type s1:2: failed, Sidekick could not confirm the action took effect");
+  });
+
+  it.each([
+    ["SIDEKICK_PAUSED_BY_USER", "the user has taken control; wait for them to hand back"],
+    ["SIDEKICK_TAKEOVER_REQUIRED", "this action needs the foreground; ask the user to allow it once"],
+    ["SIDEKICK_REOBSERVE_REQUIRED", "snapshot the window again before acting"],
+  ])("ends on %s, says why, and asks the computer nothing more", async (code, said) => {
+    const { deps, calls } = computer((command, params, served) => {
+      if (command === "input.type" && served === 1) {
+        throw refused(code, said);
+      }
+      return quietForm(command, params, served);
+    });
+    const result = await runInputSteps(deps, {
+      window: "100",
+      steps: steps(FILL_AND_SAVE),
+      snapshot: {},
+    });
+
+    expect(result.text).toContain(`2. type s1:3: failed, ${said}`);
+    // The snapshot it asked for is not taken while the person holds the computer.
+    expect(calls.map((call) => call.command).slice(-1)).toEqual(["input.type"]);
+    expect(result.details.snapshot).toBeUndefined();
+  });
+
+  it("finds a step named by find once more after a stale token, and never retries a token it was given", async () => {
+    const byFind = computer((command, params, served) => {
+      if (command === "input.click" && served === 0) {
+        throw refused("SIDEKICK_STALE_ELEMENT", "snapshot again, the element token is stale");
+      }
+      if (command === "ui.snapshot") {
+        return served === 0 ? FORM_SNAPSHOT : relooked("s2");
+      }
+      return quietForm(command, params, served);
+    });
+    const found = await runInputSteps(byFind.deps, {
+      window: "100",
+      steps: steps([{ kind: "click", find: { role: "Button", label: "Save" } }]),
+    });
+    expect(byFind.calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+      "s1:4",
+      "s2:4",
+    ]);
+    expect(found.details.ok).toBe(true);
+
+    const heldElement = computer((command, params, served) => {
+      if (command === "input.click") {
+        throw refused("SIDEKICK_STALE_ELEMENT", "snapshot again, the element token is stale");
+      }
+      return quietForm(command, params, served);
+    });
+    const held = await runInputSteps(heldElement.deps, {
+      window: "100",
+      steps: steps([{ kind: "click", element: "s1:4" }]),
+    });
+    expect(heldElement.calls.filter((call) => call.leg === "action")).toHaveLength(1);
+    expect(held.text).toContain("1. click s1:4: failed, snapshot again, the element token is stale");
+  });
+
+  describe("a click that commits", () => {
+    const send = [
+      { kind: "click", find: { label: "Send invoice" } },
+      { kind: "type", element: "s1:2", text: "Ada" },
+    ];
+
+    it("is not pressed before the last step, and nothing after it runs", async () => {
+      const { deps, calls, commits } = computer(quietForm);
+      commits.mockResolvedValue({
+        commits: 'Button "Send invoice" would commit (pay, subscribe, sign up or start a trial)',
+      });
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: readInputSteps({ steps: [send[0], { kind: "key", keys: "tab" }] }),
+      });
+
+      expect(calls.filter((call) => call.leg === "action")).toEqual([]);
+      expect(commits).toHaveBeenCalledWith(
+        { title: "Customer - CRM", url: "" },
+        expect.objectContaining({ ref: "s1:5", role: "Button", label: "Send invoice", section: 'Pane "Customer"' }),
+      );
+      expect(result.text).toContain(
+        '1. click "Send invoice": not sent, Button "Send invoice" would commit (pay, subscribe, sign up or start a trial), so it was not pressed. A step that may commit runs only as the last step of a list: send it on its own, or last.',
+      );
+      expect(result.text).toContain("2. key tab: not run.");
+    });
+
+    it("is not pressed before the last step when nothing can tell whether it commits", async () => {
+      const { deps, calls, commits } = computer(quietForm);
+      commits.mockResolvedValue({ unchecked: "no decision model is connected to ask" });
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: readInputSteps({ steps: [send[0], { kind: "key", keys: "tab" }] }),
+      });
+      expect(calls.filter((call) => call.leg === "action")).toEqual([]);
+      expect(result.text).toContain(
+        "it could not be checked that it does not commit (no decision model is connected to ask), so it was not pressed",
+      );
+    });
+
+    it("runs as the last step without asking", async () => {
+      const { deps, commits } = computer(quietForm);
+      commits.mockResolvedValue({ commits: "would commit" });
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([send[1], { kind: "click", element: "s1:5" }]),
+      });
+      expect(commits).not.toHaveBeenCalled();
+      expect(result.details.ok).toBe(true);
+    });
+
+    it("is asked about a token by the words of the snapshot the run read it from, and stopped when there is none", async () => {
+      const unknown = computer(quietForm);
+      const stopped = await runInputSteps(unknown.deps, {
+        window: "100",
+        steps: steps([{ kind: "click", element: "s1:5" }, send[1]]),
+      });
+      expect(unknown.commits).not.toHaveBeenCalled();
+      expect(stopped.text).toContain(
+        "1. click s1:5: not sent, element s1:5 is in no snapshot this run has read, so it could not be checked that it does not commit",
+      );
+
+      const seen = computer(quietForm);
+      seen.memory.remember("pc-1", FORM_SNAPSHOT as never);
+      await runInputSteps(seen.deps, { window: "100", steps: steps([{ kind: "click", element: "s1:5" }, send[1]]) });
+      expect(seen.commits).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ ref: "s1:5", label: "Send invoice" }),
+      );
+    });
+  });
+
+  describe("the window guard", () => {
+    it("refuses before step 1 while a window of the same app is in front, and shows it", async () => {
+      const { deps, calls } = computer((command, params) => {
+        if (command === "windows.list") {
+          return listing(DIALOG, FORM);
+        }
+        if (command === "ui.snapshot") {
+          return params.window === 200 ? DIALOG_SNAPSHOT : FORM_SNAPSHOT;
+        }
+        return acted(command);
+      });
+      const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE), snapshot: {} });
+
+      expect(calls.map((call) => `${call.leg} ${call.command} ${JSON.stringify(call.params.window ?? "")}`)).toEqual([
+        'windows windows.list ""',
+        "dialog ui.snapshot 200",
+      ]);
+      expect(result.text).toContain(
+        '1. type s1:2: not sent, another window of this app, "Session expiring" (window 200), is in front of this one, so nothing was sent. If it is a dialog, answer it first; if it is only a tool window, close it or send these steps to that window.',
+      );
+      expect(result.text).toContain('"Session expiring" (window 200), the window the steps stopped for:');
+      expect(result.text).toContain("Stay signed in");
+      expect(result.details.dialog).toEqual({ id: "200", title: "Session expiring" });
+    });
+
+    it("lets a list act on the window in front itself", async () => {
+      const { deps, calls } = computer((command) =>
+        command === "windows.list" ? listing(DIALOG, FORM) : acted(command),
+      );
+      const result = await runInputSteps(deps, {
+        window: "200",
+        steps: steps([{ kind: "click", element: "s9:1" }]),
+      });
+      expect(result.details.ok).toBe(true);
+      expect(calls.map((call) => call.command)).toEqual(["windows.list", "input.click"]);
+    });
+
+    it("is not stopped by a window of the same app behind it, or another app's in front", async () => {
+      for (const order of [listing(FORM, DIALOG), listing(OTHER_APP, FORM)]) {
+        const { deps } = computer((command) => (command === "windows.list" ? order : acted(command)));
+        const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE) });
+        expect(result.details.ok).toBe(true);
+      }
+    });
+
+    it("stops before the next step when the app opens a window, and shows it", async () => {
+      const { deps, calls } = computer((command, params, served) => {
+        if (command === "windows.list") {
+          // A dialog that opens behind would not be in front, and still stops the list.
+          return served === 0 ? listing(FORM) : listing(FORM, DIALOG);
+        }
+        if (command === "ui.snapshot") {
+          return DIALOG_SNAPSHOT;
+        }
+        return acted(command);
+      });
+      const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE) });
+
+      expect(calls.filter((call) => call.leg === "action")).toHaveLength(1);
+      expect(result.text).toContain(
+        '2. type s1:3: not sent, a new window of this app appeared, "Session expiring" (window 200): deal with it first.',
+      );
+      expect(result.text).toContain("Stay signed in");
+    });
+
+    it("stops when the window it acts on has closed", async () => {
+      const { deps } = computer((command, _params, served) =>
+        command === "windows.list" ? (served === 0 ? listing(FORM) : listing(OTHER_APP)) : acted(command),
+      );
+      const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE) });
+      expect(result.text).toContain("2. type s1:3: not sent, window 100 closed after step 1.");
+    });
+
+    it("is one function of the list and the target: same app in front of it, nothing else", () => {
+      const rows = [
+        { id: "200", pid: 7 },
+        { id: "100", pid: 7 },
+        { id: "300", pid: 9 },
+      ];
+      expect(windowInFront(rows, "100")).toEqual({ id: "200", pid: 7 });
+      expect(windowInFront(rows, "200")).toBeNull();
+      expect(windowInFront(rows, "300")).toBeNull();
+      expect(windowInFront(rows, "999")).toBeNull();
+      // Without process ids, the program's name says which app a window is.
+      expect(
+        windowInFront(
+          [
+            { id: "2", process: "crm.exe" },
+            { id: "1", process: "Crm.exe" },
+          ],
+          "1",
+        ),
+      ).toEqual({
+        id: "2",
+        process: "crm.exe",
+      });
+    });
+  });
+
+  describe("find in words", () => {
+    const words = [
+      { kind: "type", find: "the first name field", text: "Ada" },
+      { kind: "type", find: "the email field", text: "ada@example.com" },
+      { kind: "click", find: "the Save button" },
+    ];
+
+    /** A locator that picks by the label a test names for each phrase, whatever snapshot the tokens are from. */
+    function locator(decide: (step: LocateStep) => string | null) {
+      return async (wanted: LocateStep[], candidates: LocateCandidate[]): Promise<LocateOutcome> => ({
+        decisions: wanted.map((step) => {
+          const label = decide(step);
+          const candidate = candidates.find((entry) => entry.label === label);
+          return candidate
+            ? { kind: "act" as const, candidate, p: 0.9, via: "judgement" as const }
+            : {
+                kind: "unsure" as const,
+                options: candidates.slice(0, 2).map((option) => ({ candidate: option, p: 0.4 })),
+              };
+        }),
+        route: "judgement",
+        model: "typesafe/jev-1.13.0",
+        candidateCount: candidates.length,
+        calls: 1,
+      });
+    }
+
+    const byWords = (step: LocateStep): string | null =>
+      step.find.includes("first")
+        ? "First name"
+        : step.find.includes("email")
+          ? "Email"
+          : step.find.includes("Save")
+            ? "Save"
+            : null;
+
+    it("locates every find of one look at once, and keeps the look while confirmed typing changes nothing else", async () => {
+      const { deps, calls, locate } = computer((command, params, served) =>
+        command === "input.type" ? acted("input.type", "confirmed") : quietForm(command, params, served),
+      );
+      locate.mockImplementation(locator(byWords));
+      const result = await runInputSteps(deps, { window: "100", steps: steps(words) });
+
+      expect(result.details.ok).toBe(true);
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(1);
+      expect(locate).toHaveBeenCalledTimes(1);
+      const [asked, candidates, page] = locate.mock.calls[0];
+      expect(asked).toEqual([
+        { kind: "type", find: "the first name field" },
+        { kind: "type", find: "the email field" },
+        { kind: "click", find: "the Save button" },
+      ]);
+      // The window's own controls, not the window, with their labelled parent as the section.
+      expect(candidates.map((candidate) => candidate.ref)).toEqual(["s1:1", "s1:2", "s1:3", "s1:4", "s1:5"]);
+      expect(page).toEqual({
+        title: "Customer - CRM",
+        url: "",
+        content: 'Pane "Customer"\nEdit "First name"\nEdit "Email"\nButton "Save"\nButton "Send invoice"',
+      });
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s1:3",
+        "s1:4",
+      ]);
+      expect(result.text).toContain(
+        '1. found Edit "First name" (s1:2) for "the first name field" (typesafe/jev-1.13.0, 0.90); input.type confirmed',
+      );
+    });
+
+    it("reads the window again after a step that may have changed it, so a later page's controls are found", async () => {
+      const { deps, calls, locate } = computer((command, params, served) => {
+        if (command === "ui.snapshot") {
+          return served === 0 ? FORM_SNAPSHOT : relooked("s2");
+        }
+        return quietForm(command, params, served);
+      });
+      locate.mockImplementation(locator(byWords));
+      await runInputSteps(deps, { window: "100", steps: steps(words) });
+
+      // Unconfirmed typing may have gone anywhere: each step after it is found in a fresh look.
+      expect(calls.filter((call) => call.command === "ui.snapshot")).toHaveLength(3);
+      expect(calls.filter((call) => call.leg === "action").map((call) => call.params.element)).toEqual([
+        "s1:2",
+        "s2:3",
+        "s2:4",
+      ]);
+    });
+
+    it("refuses a step no one element clearly answers, names the closest, and stops", async () => {
+      const { deps, calls, locate } = computer(quietForm);
+      locate.mockImplementation(locator(() => null));
+      const result = await runInputSteps(deps, { window: "100", steps: steps(words) });
+
+      expect(calls.filter((call) => call.leg === "action")).toEqual([]);
+      expect(result.text).toContain(
+        '1. type "the first name field": not sent, no one element clearly matches "the first name field", so nothing was sent. Closest: Pane "Customer" (s1:1) 0.40; Edit "First name" (s1:2) 0.40. Pass the one you mean as element, or name it in the window\'s own words.',
+      );
+      expect(result.text).toContain('3. click "the Save button": not run.');
+    });
+  });
+
+  describe("the check and the snapshot after the last step", () => {
+    const ask = {
+      check: { predicate: { kind: "element_exists" as const, label: "Saved" } },
+      snapshot: { query: "Save" },
+    };
+
+    it("run in that order once every step was delivered", async () => {
+      const { deps, calls } = computer((command, params, served) =>
+        command === "ui.verify" ? { status: "satisfied" } : quietForm(command, params, served),
+      );
+      const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE), ...ask });
+
+      expect(calls.slice(-2).map((call) => `${call.leg} ${call.command}`)).toEqual([
+        "check ui.verify",
+        "snapshot ui.snapshot",
+      ]);
+      expect(calls.at(-1)?.params).toEqual({ window: 100, query: "Save" });
+      expect(result.text).toContain('Check satisfied: "Saved" is there.');
+      expect(result.text).toContain('window 100 "Customer - CRM" (Crm.exe), snapshot s1: 5 elements.');
+    });
+
+    it("skip the check and keep the snapshot when the list stopped after delivering something", async () => {
+      const { deps, calls } = computer((command, params, served) => {
+        if (command === "input.click") {
+          throw refused("SIDEKICK_ACTION_FAILED", "the action failed before anything was delivered");
+        }
+        return quietForm(command, params, served);
+      });
+      const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE), ...ask });
+
+      expect(calls.some((call) => call.command === "ui.verify")).toBe(false);
+      expect(calls.at(-1)?.command).toBe("ui.snapshot");
+      expect(result.text).toContain("Did not check, because not every step ran.");
+    });
+
+    it("never fail the call when they cannot be run", async () => {
+      const { deps } = computer((command, params, served) => {
+        if (command === "ui.verify" || command === "ui.snapshot") {
+          throw new Error("the window is gone");
+        }
+        return quietForm(command, params, served);
+      });
+      const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE), ...ask });
+      expect(result.details.ok).toBe(true);
+      expect(result.text).toContain(
+        "the check could not be run (the window is gone) and the snapshot could not be taken (the window is gone); what was delivered stands, so look again rather than sending it a second time.",
+      );
+    });
+  });
+
+  it("answers a computer that does not offer a verb before anything is sent", async () => {
+    const { deps, calls } = computer(quietForm);
+    deps.undeclared = (command) => (command === "input.key" ? "this computer does not offer clicking" : null);
+    const result = await runInputSteps(deps, { window: "100", steps: steps([{ kind: "key", keys: "tab" }]) });
+    expect(result.text).toBe("this computer does not offer clicking");
+    expect(calls).toEqual([]);
+  });
+});

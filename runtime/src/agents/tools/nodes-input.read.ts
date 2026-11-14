@@ -1,0 +1,256 @@
+/**
+ * The input verbs' parameters as the `nodes` tool reads them, for one action (`input_click` and the rest) and
+ * for a list of them in one call (`input_steps`, private-repo/1p/plans/sidekick/sections/06-step-cost.md,
+ * step 3).
+ *
+ * Everything here throws rather than substituting a default, and runs BEFORE anything is sent: a malformed
+ * call, or one malformed step of a list, is refused before a `windows.list` has run on somebody's computer, and
+ * never after a click has landed.
+ */
+
+import { GOAL_CAPS } from "../../browser/goal/limits.js";
+import { LOCATE_FIND_MAX_CHARS } from "../../browser/locate/questions.js";
+import { readStringParam } from "./common.js";
+import {
+  clickParams,
+  dragParams,
+  INPUT_CLICK_COMMAND,
+  INPUT_DRAG_COMMAND,
+  INPUT_KEY_COMMAND,
+  INPUT_SCROLL_COMMAND,
+  INPUT_TYPE_COMMAND,
+  keyParams,
+  readDragEnd,
+  readDragPath,
+  readElementFind,
+  SIDEKICK_FIND_UNSUPPORTED,
+  type SidekickElementFind,
+  scrollParams,
+  typeParams,
+} from "./nodes-control.js";
+
+/** The five input verbs, by the action name the model asks for them under. */
+export const INPUT_ACTION_COMMANDS = {
+  input_click: INPUT_CLICK_COMMAND,
+  input_drag: INPUT_DRAG_COMMAND,
+  input_type: INPUT_TYPE_COMMAND,
+  input_key: INPUT_KEY_COMMAND,
+  input_scroll: INPUT_SCROLL_COMMAND,
+} as const;
+
+export type InputAction = keyof typeof INPUT_ACTION_COMMANDS;
+
+/**
+ * What each input verb sends, built from the flattened parameters the model
+ * filled in.
+ *
+ * Every one of these throws rather than substituting a default, and the caller
+ * builds them BEFORE resolving the window, so a malformed call is refused
+ * before a `windows.list` has run on somebody's computer. A `find` is passed in
+ * so the same rules decide it: the element it will resolve to is merged in
+ * afterwards, and every other thing the call has to be right about -- a type
+ * with no text above all -- is still settled here.
+ */
+export function inputVerbParams(
+  action: InputAction,
+  params: Record<string, unknown>,
+  find?: SidekickElementFind,
+): Record<string, unknown> {
+  const foreground = params.foreground === true;
+  const element = readStringParam(params, "element");
+  const button = readStringParam(params, "button");
+  const number = (key: string) => {
+    const raw = params[key];
+    return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
+  };
+  switch (action) {
+    case "input_click":
+      return clickParams({ element, x: number("x"), y: number("y"), button, foreground, ...(find ? { find } : {}) });
+    case "input_drag":
+      return dragParams({
+        from: readDragEnd(params, "from"),
+        to: readDragEnd(params, "to"),
+        path: readDragPath(params),
+        button,
+        durationMs: number("durationMs"),
+      });
+    case "input_type":
+      // The text is typed as given: a leading space is how " twice" gets
+      // appended to "find proof" as a second word, so nothing trims it here.
+      return typeParams({
+        text: readStringParam(params, "text", { trim: false }),
+        element,
+        foreground,
+        ...(find ? { find } : {}),
+      });
+    case "input_key":
+      return keyParams({ keys: readStringParam(params, "keys"), foreground });
+    case "input_scroll":
+      return scrollParams({ dx: number("dx"), dy: number("dy"), foreground });
+  }
+}
+
+/** Steps one call may run: Frank's ruling for the browser's goal loop, 16 actions a call, holds here too. */
+export const INPUT_STEPS_MAX = GOAL_CAPS.actions;
+
+export const INPUT_STEP_KINDS = ["click", "type", "key", "scroll", "drag"] as const;
+export type InputStepKind = (typeof INPUT_STEP_KINDS)[number];
+
+const STEP_ACTIONS: Record<InputStepKind, InputAction> = {
+  click: "input_click",
+  type: "input_type",
+  key: "input_key",
+  scroll: "input_scroll",
+  drag: "input_drag",
+};
+
+/**
+ * What a step acts on: an element named in words (the locator picks it), an element named by its label the way
+ * `find` has always worked, a token the agent holds, or the window itself (a key, a scroll, a drag by points).
+ */
+export type InputStepTarget =
+  | { by: "words"; words: string }
+  | { by: "label"; find: SidekickElementFind }
+  | { by: "token"; token: string }
+  | { by: "window" };
+
+export type InputStep = {
+  /** Its place in the list, from 0. */
+  index: number;
+  kind: InputStepKind;
+  command: string;
+  target: InputStepTarget;
+  /** The verb's own params, checked; the element a find resolves to is merged in when the step runs. */
+  verbParams: Record<string, unknown>;
+  foreground: boolean;
+};
+
+/** A step's element named by find: in words, or by `{role, label}`. */
+type FoundBy = Extract<InputStepTarget, { by: "words" | "label" }>;
+
+/** The words a step names its element in, or `{role, label}`; a JSON object sent as text reads as the object. */
+function readStepFind(raw: unknown, command: string, where: string): FoundBy | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  let value = raw;
+  if (typeof raw === "string" && /^\s*\{[\s\S]*\}\s*$/.test(raw)) {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      value = raw;
+    }
+  }
+  if (typeof value === "string") {
+    const words = value.trim();
+    if (!words) {
+      throw new Error(`${where}: find says what to act on, in your own words`);
+    }
+    if (words.length > LOCATE_FIND_MAX_CHARS) {
+      throw new Error(`${where}: find is at most ${LOCATE_FIND_MAX_CHARS} characters`);
+    }
+    return { by: "words", words };
+  }
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`${where}: find takes words, like "the Save button", or {role, label}`);
+  }
+  const find = readElementFind({ find: value }, command);
+  return find ? { by: "label", find } : undefined;
+}
+
+function readStep(raw: unknown, index: number, foregroundByDefault: boolean): InputStep {
+  const where = `input_steps steps[${index}]`;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error(`${where}: give an object with kind, and find or element`);
+  }
+  const step = raw as Record<string, unknown>;
+  const kind = INPUT_STEP_KINDS.find((candidate) => candidate === step.kind);
+  if (!kind) {
+    throw new Error(`${where}: kind is ${INPUT_STEP_KINDS.slice(0, -1).join(", ")} or ${INPUT_STEP_KINDS.at(-1)}`);
+  }
+  const action = STEP_ACTIONS[kind];
+  const command = INPUT_ACTION_COMMANDS[action];
+  const element = readStringParam(step, "element");
+  const named = step.find !== undefined && step.find !== null;
+  if ((named || element) && (kind === "key" || kind === "scroll" || kind === "drag")) {
+    throw new Error(`${where}: ${SIDEKICK_FIND_UNSUPPORTED[command]}`);
+  }
+  const found = readStepFind(step.find, command, where);
+  if (found && element) {
+    throw new Error(`${where}: give find or element, not both`);
+  }
+  if (kind === "click" && (step.x !== undefined || step.y !== undefined)) {
+    throw new Error(`${where}: a click in a list names its element with find or element, not x and y`);
+  }
+  if ((kind === "click" || kind === "type") && !found && !element) {
+    // Typing aimed at no element goes to whatever has the keyboard, which behind a dialog is the wrong field.
+    throw new Error(`${where}: say what to act on: find, in your own words, or element, a token from ui_snapshot`);
+  }
+  const foreground = typeof step.foreground === "boolean" ? step.foreground : foregroundByDefault;
+  // The builders only ask whether a find was given: the element it resolves to is merged in when the step runs.
+  const asFind = found?.by === "label" ? found.find : found ? { label: found.words } : undefined;
+  let verbParams: Record<string, unknown>;
+  try {
+    verbParams = inputVerbParams(action, { ...step, foreground }, asFind);
+  } catch (err) {
+    throw new Error(`${where}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+  }
+  const target: InputStepTarget = found ?? (element ? { by: "token", token: element } : { by: "window" });
+  return { index, kind, command, target, verbParams, foreground };
+}
+
+/** The tokens a step carries: its element, or either end of a drag. */
+export function stepTokens(step: InputStep): string[] {
+  const ends = [step.verbParams.from, step.verbParams.to].flatMap((end) => {
+    const token = (end as { element?: unknown } | undefined)?.element;
+    return typeof token === "string" ? [token] : [];
+  });
+  return step.target.by === "token" ? [step.target.token, ...ends] : ends;
+}
+
+/** The fields one action carries that a list carries per step instead. */
+const PER_STEP_FIELDS = [
+  "element",
+  "find",
+  "text",
+  "keys",
+  "dx",
+  "dy",
+  "x",
+  "y",
+  "button",
+  "from",
+  "to",
+  "fromElement",
+  "toElement",
+  "dragPath",
+  "durationMs",
+] as const;
+
+/**
+ * The steps of an `input_steps` call, every one checked before anything is sent.
+ *
+ * A token belongs to the snapshot it came from, and a step named by `find` reads the window again, which makes
+ * every token of the agent's snapshot stale. So a step by token after one by find is refused here rather than
+ * met as a stale token halfway through the list.
+ */
+export function readInputSteps(params: Record<string, unknown>): InputStep[] {
+  const raw = params.steps;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > INPUT_STEPS_MAX) {
+    throw new Error(`input_steps: steps takes 1 to ${INPUT_STEPS_MAX} steps`);
+  }
+  const stray = PER_STEP_FIELDS.find((key) => params[key] !== undefined && params[key] !== null);
+  if (stray) {
+    throw new Error(`input_steps: ${stray} goes inside each step, not beside steps`);
+  }
+  const steps = raw.map((step, index) => readStep(step, index, params.foreground === true));
+  const firstFind = steps.find((step) => step.target.by === "words" || step.target.by === "label");
+  for (const step of steps) {
+    if (firstFind && step.index > firstFind.index && stepTokens(step).length > 0) {
+      throw new Error(
+        `input_steps steps[${step.index}]: a token from your last ui_snapshot is stale once steps[${firstFind.index}]'s find reads the window again; name this element with find too, or put this step first`,
+      );
+    }
+  }
+  return steps;
+}

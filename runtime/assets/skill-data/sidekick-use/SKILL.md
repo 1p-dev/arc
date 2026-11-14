@@ -141,6 +141,40 @@ The check is the one `ui_verify` takes (`exists`, `valueEquals`, `enabled` or `s
 - `unknown (untrusted_source)` means the computer will not vouch for that control's value; the new Notepad's editor is one. Waiting does not change it: read the value in the table.
 - When the check or the table could not be run, the result says so and the action still stands: look again, never send it a second time.
 
+### Several steps in one call
+
+`input_steps` runs up to 16 steps on one window in one call, in order: clicks, typing, keys, scrolls and drags. Batch the steps whose targets you can name before you see what the step before them shows, like a form's fields and then its Save. Split the list where the next step depends on what the last one shows, like a search and then one of its results, so that you choose with the results in front of you.
+
+```
+oc_nodes { action: "input_steps", window: 331942, steps: [
+  { kind: "type", find: "the first name field", text: "Ada" },
+  { kind: "type", find: "the email field", text: "ada@example.com" },
+  { kind: "click", find: "the Save button" }
+], exists: { label: "Saved" }, snapshotAfter: true }
+```
+
+```
+1. found Edit "First name" (s00000004:2) for "the first name field" (typesafe/jev-1.13.0, 0.94); input.type confirmed via accessibility on window 331942 "Customer - CRM" (element s00000004:2), background, evidence value_readback.
+2. found Edit "Email" (s00000004:3) for "the email field" (typesafe/jev-1.13.0, 0.97); input.type confirmed via accessibility on window 331942 "Customer - CRM" (element s00000004:3), background, evidence value_readback.
+3. found Button "Save" (s00000004:9) for "the Save button" (its label matched exactly); input.click delivered via accessibility (unverifiable) on window 331942 "Customer - CRM" (element s00000004:9), background.
+
+Check satisfied: "Saved" is there.
+
+window 331942 "Customer - CRM" (Crm.exe), snapshot s00000005: 28 elements.
+...
+```
+
+- Name every element a step clicks or types into, with `find` in words ("the email field") or with `element`, a token from your last `ui_snapshot` of that window, so that the text lands in that field and nowhere else: text aimed at no element goes to whatever has the keyboard, and with a dialog up that is a field behind it. `find` also takes `{role, label}`, matched as on `input_click`.
+- A `find` reads the window again, which makes the tokens you hold stale, so a list puts its token steps before its first `find`, or names everything with `find`. Each step is found just before it runs, so a field that only appears after an earlier step, such as the next page of a wizard, is found too.
+- A step that may pay, order, send, delete or publish goes last, so that nothing runs after it unseen. A click before the last step is checked first, and one that would commit, or that cannot be checked, is not pressed. Keys and drags are not checked, so a key that submits or sends, and a drag onto a bin, go last too.
+- A `find` that no one element clearly answers sends nothing for that step and names the closest elements with their tokens.
+- Before every step the windows are listed. When another window of the same app stands in front of yours, or a new one opens, the list stops and shows you that window: answer the dialog, close the tool window, or send the steps to the window in front.
+- The result has a line per step (delivered, failed, not sent or not run, with the reason) and says where it stopped. The answer to a stop is to look again and send only what is still to do, never the whole list again: the steps before the stop were delivered.
+- The check and `snapshotAfter` come once, after the last step. The check runs only when every step was delivered; the snapshot comes whenever something was.
+- `foreground: true` beside `steps` applies to every step, or put it on one step. The first foreground step may put the prompt up, and the person's Allow once covers the rest of the list.
+
+Several input calls in one turn run one at a time, in the order you wrote them, and once one fails the inputs after it in that turn are not sent ("Not executed: an earlier action in this turn failed."). A list in one call is the better shape: it says exactly where it stopped and why.
+
 ### The verbs
 
 - `oc_nodes { action: "ui_snapshot", window: "notepad", query: "save" }` -- the window's elements as a table of index, role, label, value and token. `query` keeps the ones whose label contains it, which is how you avoid reading a whole window to find one button. Sixty rows reach you and the header line says when there were more.
@@ -177,6 +211,7 @@ Every input verb but `input_drag` runs in the background by default and leaves t
 
 - A hotkey is refused outright on a modern app (Notepad, Settings, Calculator) unless it exposes the accelerator. Click the element instead.
 - Text aimed at a window rather than an element does not arrive on those apps. Always pass `element` to `input_type`.
+- Do not clear a field with `ctrl+a` in the background: on some apps it types a literal "a" into the field. Type into an empty field, or ask for the foreground to select its text.
 - What "background click" means differs per toolkit, so the answer is in each result rather than in a rule you can carry between apps.
 
 ## In the person's own browser
@@ -300,7 +335,7 @@ Offer to clean up entries that have not been seen for a long time, since a re-in
 
 ## Where the `oc_nodes` tool ends
 
-`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the five `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on a Sidekick computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
+`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify`, the five `input_` actions and `input_steps`, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on a Sidekick computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
 
 ## Worked examples
 

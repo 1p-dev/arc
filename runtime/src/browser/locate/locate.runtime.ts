@@ -16,7 +16,7 @@ import { curatedTokenizerFamily } from "../../catalog/curated-models.js";
 import { judge } from "../../judge/service.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 import { buildLocateCandidates, fitsKind, type LocateCandidate } from "./candidates.js";
-import { decideStep, type LocateDecision } from "./decide.js";
+import { decideStep, type LocateClearWinner, type LocateDecision } from "./decide.js";
 import {
   buildLocateChatPrompt,
   type LocateAnswer,
@@ -89,17 +89,42 @@ async function askJudgement(
 export type LocateParams = { steps: readonly LocateStep[]; snapshot: string; page: LocatePage };
 
 /**
+ * Who is locating: the name the model chooser and the chat route give the job, the log line's `evt`, which
+ * elements can take which action, and, for a caller that wants it, a stricter bar than the route's own
+ * threshold (`decide.ts`). The browser's is the default; Sidekick's desktop steps bring their own
+ * (`agents/tools/nodes-steps.locate.ts`), under the same routing scope.
+ */
+export type LocateJob = {
+  label: string;
+  evt: string;
+  fits: (candidate: LocateCandidate, kind: LocateStep["kind"]) => boolean;
+  clear?: LocateClearWinner;
+};
+
+const BROWSER_LOCATE_JOB: LocateJob = { label: "browser locate", evt: "browser-locate", fits: fitsKind };
+
+/**
  * Where each step's element is: the exact label when one matches, otherwise
  * the helper model's answer. With no turn context (a tool built outside an
  * agent run) only the exact match runs, and an unmatched step names the
  * closest elements by their words.
  */
 export async function locateSteps(ctx: LocateContext | null, params: LocateParams): Promise<LocateOutcome> {
-  const now = ctx?.now ?? Date.now;
-  const started = now();
-  const { steps, page } = params;
+  const started = (ctx?.now ?? Date.now)();
   const candidates = buildLocateCandidates(params.snapshot);
-  const fitting = steps.map((step) => candidates.filter((candidate) => fitsKind(candidate, step.kind)));
+  return await locateAmong(ctx, { steps: params.steps, candidates, page: params.page }, BROWSER_LOCATE_JOB, started);
+}
+
+/** `locateSteps` for elements the caller has already read, from a page or from anywhere else. */
+export async function locateAmong(
+  ctx: LocateContext | null,
+  params: { steps: readonly LocateStep[]; candidates: readonly LocateCandidate[]; page: LocatePage },
+  job: LocateJob,
+  started: number = (ctx?.now ?? Date.now)(),
+): Promise<LocateOutcome> {
+  const now = ctx?.now ?? Date.now;
+  const { steps, page, candidates } = params;
+  const fitting = steps.map((step) => candidates.filter((candidate) => job.fits(candidate, step.kind)));
   const exact = steps.map((step, index) => exactMatch(fitting[index], step.find));
   const open = steps.flatMap((_, index) => (exact[index] ? [] : [index]));
 
@@ -110,10 +135,13 @@ export async function locateSteps(ctx: LocateContext | null, params: LocateParam
   let step: string | undefined;
   const answers: Array<LocateAnswer | null> = steps.map(() => null);
   let note: string | undefined;
-  /** One call to a chat model for every open step; sets the answers, the model, the call count or the reason. */
-  const viaChat = async (choice: HelperChoice): Promise<void> => {
+  /**
+   * One call to a chat model for every open step; sets the answers, the model, the call count or the reason, and
+   * hands back the reason, which a caller reading `reason` after the await could not see the type of.
+   */
+  const viaChat = async (choice: HelperChoice): Promise<string | undefined> => {
     if (!ctx) {
-      return;
+      return undefined;
     }
     const openSteps = open.map((index) => steps[index]);
     // One list for every step: the step's own kinds when there is one step.
@@ -129,7 +157,7 @@ export async function locateSteps(ctx: LocateContext | null, params: LocateParam
       nextEntryReserveMs: LOCATE_CHAT_NEXT_ENTRY_RESERVE_MS,
       maxTokens: (level) => chatBudgetForLevel(LOCATE_CHAT_MAX_TOKENS, level),
       noun: "the locator",
-      logLabel: "browser locate",
+      logLabel: job.label,
     });
     calls += 1 + (run.attempts?.length ?? 0);
     if (run.ok) {
@@ -140,12 +168,13 @@ export async function locateSteps(ctx: LocateContext | null, params: LocateParam
     } else {
       reason = run.reason;
     }
+    return reason;
   };
   if (open.length > 0) {
     const chooser = ctx
       ? createHelperModelChooser(ctx, {
           scope: BROWSER_LOCATE_ROUTING_SCOPE,
-          label: "browser locate",
+          label: job.label,
           judgement: !ctx.jailed,
         })
       : null;
@@ -154,7 +183,7 @@ export async function locateSteps(ctx: LocateContext | null, params: LocateParam
     route = choice?.kind ?? "none";
     step = choice?.step;
     if (!choice) {
-      reason = chooser?.noModelReason() ?? "no model is available for browser locate";
+      reason = chooser?.noModelReason() ?? `no model is available for ${job.label}`;
     } else if (choice.kind === "judgement" && ctx) {
       model = `${choice.provider}/${choice.model}`;
       try {
@@ -175,7 +204,7 @@ export async function locateSteps(ctx: LocateContext | null, params: LocateParam
         try {
           const fallback = createHelperModelChooser(ctx, {
             scope: BROWSER_LOCATE_ROUTING_SCOPE,
-            label: "browser locate",
+            label: job.label,
             judgement: false,
           }).choose();
           if (fallback && fallback.kind === "chat") {
@@ -183,9 +212,9 @@ export async function locateSteps(ctx: LocateContext | null, params: LocateParam
             model = undefined;
             route = "chat";
             step = fallback.step;
-            await viaChat(fallback);
-            if (reason) {
-              reason = `${judgementFailure}; then the chat route failed: ${reason}`;
+            const chatFailure = await viaChat(fallback);
+            if (chatFailure) {
+              reason = `${judgementFailure}; then the chat route failed: ${chatFailure}`;
             } else {
               note = `The decision model did not answer (${judgementFailure}), so a chat model chose instead.`;
             }
@@ -205,11 +234,11 @@ export async function locateSteps(ctx: LocateContext | null, params: LocateParam
     if (hit) {
       return { kind: "act", candidate: hit, via: "exact" };
     }
-    return decideStep(answers[index], fitting[index], entry, route === "judgement" ? "judgement" : "chat");
+    return decideStep(answers[index], fitting[index], entry, route === "judgement" ? "judgement" : "chat", job.clear);
   });
   // Counts and timings only: never the phrases or anything from the page.
   log.info({
-    evt: "browser-locate",
+    evt: job.evt,
     session: ctx?.sessionKey,
     steps: steps.length,
     exact: steps.length - open.length,

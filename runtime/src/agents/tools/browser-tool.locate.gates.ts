@@ -36,10 +36,13 @@ export async function secretGateReason(params: {
     : "a secret field holds a value that was not typed here";
 }
 
-/** Why pressing `control` must not go ahead because it would commit, or null. A chat model, or no answer, is a stop. */
+/**
+ * Why pressing `control` must not go ahead because it would commit, or null. A chat model, or no answer, is a stop.
+ * A desktop window has a title and no address (`nodes-steps.locate.ts`).
+ */
 export async function commitGateReason(
   judge: { ask: GoalDeps["ask"] },
-  page: { url: string },
+  page: { url: string; title?: string },
   control: LocateCandidate,
 ): Promise<string | null> {
   const gate = await judge.ask(buildCommitRequest(page, control));

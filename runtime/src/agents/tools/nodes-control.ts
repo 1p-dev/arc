@@ -849,13 +849,15 @@ export function describeSidekickVerify(
 }
 
 /**
- * The four node calls one composed step can make, in the order it makes them.
+ * The four node calls one composed step can make, in the order it makes them,
+ * and the two more a list of steps makes: the window listing that watches for
+ * a dialog before each step, and the snapshot of a dialog it stopped for.
  *
  * Naming them is what lets a timing say which leg was slow: the gateway log of
  * 2026-09-15 had a 7.9 s call with no way to tell a slow computer from a slow
  * link, let alone a slow snapshot from a slow click.
  */
-export const SIDEKICK_STEP_LEGS = ["find", "action", "check", "snapshot"] as const;
+export const SIDEKICK_STEP_LEGS = ["find", "action", "check", "snapshot", "windows", "dialog"] as const;
 export type SidekickStepLeg = (typeof SIDEKICK_STEP_LEGS)[number];
 
 /**
@@ -960,6 +962,10 @@ export function slowLegSentence(
       return about?.hadQuery
         ? `the snapshot took ${took}; narrow query further.`
         : `the snapshot took ${took}; pass query to narrow it.`;
+    case "windows":
+      return `listing the windows, to watch for a dialog between steps, took ${took}; fewer steps in a list cost fewer of these.`;
+    case "dialog":
+      return `reading the window that stopped the steps took ${took}.`;
   }
 }
 

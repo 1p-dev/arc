@@ -1,0 +1,126 @@
+/**
+ * `input_steps` reads the whole list before anything is sent: a malformed step, a step with nothing named, and a
+ * token that a find before it would make stale are refused with nothing delivered.
+ */
+import { describe, expect, it } from "vitest";
+import { INPUT_STEPS_MAX, readInputSteps } from "./nodes-input.read.js";
+
+const read =
+  (steps: unknown, extra: Record<string, unknown> = {}) =>
+  () =>
+    readInputSteps({ action: "input_steps", window: "100", steps, ...extra });
+
+describe("input_steps validation", () => {
+  it("takes 1 to 16 steps, Frank's cap of actions a call", () => {
+    expect(INPUT_STEPS_MAX).toBe(16);
+    expect(read([])).toThrow("input_steps: steps takes 1 to 16 steps");
+    expect(read(Array.from({ length: 17 }, () => ({ kind: "key", keys: "tab" })))).toThrow("1 to 16 steps");
+    expect(read(undefined)).toThrow("1 to 16 steps");
+    expect(read(Array.from({ length: 16 }, () => ({ kind: "key", keys: "tab" })))()).toHaveLength(16);
+  });
+
+  it("names the step and what is wrong with it", () => {
+    expect(read([{ kind: "key", keys: "tab" }, { kind: "press" }])).toThrow(
+      "input_steps steps[1]: kind is click, type, key, scroll or drag",
+    );
+    expect(read(["click Save"])).toThrow("input_steps steps[0]: give an object with kind, and find or element");
+    expect(read([{ kind: "type", element: "s1:2" }])).toThrow("input_steps steps[0]: input_type needs text");
+    expect(read([{ kind: "key" }])).toThrow("input_steps steps[0]: input_key needs keys");
+    expect(read([{ kind: "scroll", dx: 1, dy: 2 }])).toThrow("input_steps steps[0]: input_scroll takes dx or dy");
+  });
+
+  it("takes an element named one way only", () => {
+    expect(read([{ kind: "click", find: "Save", element: "s1:4" }])).toThrow(
+      "input_steps steps[0]: give find or element, not both",
+    );
+  });
+
+  it("never types or clicks at nothing in particular", () => {
+    // Typing aimed at no element goes to the field with the keyboard, which behind a dialog is the wrong one.
+    expect(read([{ kind: "type", text: "grace@example.com" }])).toThrow(
+      "input_steps steps[0]: say what to act on: find, in your own words, or element, a token from ui_snapshot",
+    );
+    expect(read([{ kind: "click" }])).toThrow("say what to act on");
+    expect(read([{ kind: "click", x: 10, y: 20 }])).toThrow(
+      "input_steps steps[0]: a click in a list names its element with find or element, not x and y",
+    );
+  });
+
+  it("refuses an element on a step that acts on the window", () => {
+    expect(read([{ kind: "key", keys: "return", find: "Save" }])).toThrow(
+      "input_steps steps[0]: input_key presses keys at the window, so there is no element to find",
+    );
+    expect(read([{ kind: "scroll", dy: 3, element: "s1:2" }])).toThrow("input_scroll scrolls the window");
+    expect(read([{ kind: "drag", from: { x: 1, y: 1 }, to: { x: 9, y: 9 }, find: "slider" }])).toThrow(
+      "input_drag has two ends",
+    );
+  });
+
+  it("refuses a token after a find, whose lookup makes it stale", () => {
+    expect(
+      read([
+        { kind: "type", find: "the email field", text: "ada@example.com" },
+        { kind: "click", element: "s3:9" },
+      ]),
+    ).toThrow(
+      "input_steps steps[1]: a token from your last ui_snapshot is stale once steps[0]'s find reads the window again",
+    );
+    expect(
+      read([
+        { kind: "type", find: "the email field", text: "ada@example.com" },
+        { kind: "drag", fromElement: "s3:2", to: { x: 5, y: 5 } },
+      ]),
+    ).toThrow("steps[1]: a token from your last ui_snapshot is stale");
+    // Before the first find the token is still the agent's current one.
+    expect(
+      read([
+        { kind: "type", element: "s3:2", text: "Ada" },
+        { kind: "click", find: "Save" },
+      ])(),
+    ).toHaveLength(2);
+  });
+
+  it("keeps each step's fields inside its step", () => {
+    expect(read([{ kind: "key", keys: "tab" }], { element: "s1:2" })).toThrow(
+      "input_steps: element goes inside each step, not beside steps",
+    );
+  });
+
+  it("reads find as words, as {role, label}, or as that object sent as text", () => {
+    const [words, label, sentAsText] = readInputSteps({
+      steps: [
+        { kind: "click", find: "  the Save button  " },
+        { kind: "click", find: { role: "Button", label: "Save" } },
+        { kind: "type", find: '{"label": "Email"}', text: "ada@example.com" },
+      ],
+    });
+    const [token] = readInputSteps({ steps: [{ kind: "type", element: "s1:2", text: " twice" }] });
+    expect(words.target).toEqual({ by: "words", words: "the Save button" });
+    expect(label.target).toEqual({ by: "label", find: { role: "Button", label: "Save" } });
+    expect(sentAsText.target).toEqual({ by: "label", find: { label: "Email" } });
+    expect(token.target).toEqual({ by: "token", token: "s1:2" });
+    // The element a find resolves to is merged in when the step runs; a token is already there, and typed text
+    // keeps its edges.
+    expect(words.verbParams).toEqual({});
+    expect(token.verbParams).toEqual({ text: " twice", element: "s1:2" });
+    expect(read([{ kind: "click", find: "x".repeat(301) }])).toThrow("find is at most 300 characters");
+    expect(read([{ kind: "click", find: "   " }])).toThrow("find says what to act on, in your own words");
+    expect(read([{ kind: "click", find: 7 }])).toThrow('find takes words, like "the Save button", or {role, label}');
+  });
+
+  it("takes the foreground per step, or for every step from the call", () => {
+    const [byCall, ownBackground] = readInputSteps({
+      foreground: true,
+      steps: [
+        { kind: "key", keys: "ctrl+s" },
+        { kind: "scroll", dy: 3, foreground: false },
+      ],
+    });
+    expect(byCall.verbParams).toEqual({ keys: "ctrl+s", background: false, takeover: true });
+    expect(byCall.foreground).toBe(true);
+    expect(ownBackground.verbParams).toEqual({ dy: 3 });
+    // A drag is a takeover by construction, as a single input_drag is.
+    const [drag] = readInputSteps({ steps: [{ kind: "drag", from: { x: 1, y: 2 }, to: { x: 30, y: 2 } }] });
+    expect(drag.verbParams).toMatchObject({ from: { x: 1, y: 2 }, to: { x: 30, y: 2 }, background: false });
+  });
+});

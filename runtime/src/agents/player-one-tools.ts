@@ -321,6 +321,16 @@ export function createPlayerOneTools(
   // Every action of `nodes` is on one of the operator's paired devices, so a
   // turn that may not reach them is not given the tool at all, and each call
   // asks again, as exec and the browser do.
+  // The turn a side model locates elements for, in a page (`browser`) or in a window (`nodes` input_steps).
+  const locateContext = {
+    agentId: requesterAgentId,
+    sessionKey: options?.agentSessionKey,
+    config: options?.config,
+    agentDir: options?.agentDir,
+    modelProvider: options?.modelProvider,
+    modelId: options?.modelId,
+    jailed: isAgentJailed(requesterAgentId),
+  };
   const nodesTool = resolveOperatorDeviceDenial(operatorDeviceTurn)
     ? null
     : withOperatorDeviceCheckAtCall(
@@ -334,6 +344,7 @@ export function createPlayerOneTools(
           config: options?.config,
           modelHasVision: options?.modelHasVision,
           allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
+          locate: locateContext,
         }),
       );
   // One set of options for `teammate` and its send-only form, which a coding
@@ -372,15 +383,7 @@ export function createPlayerOneTools(
       allowHostControl: options?.allowHostBrowserControl,
       agentSessionKey: options?.agentSessionKey,
       operatorDeviceTurn,
-      locate: {
-        agentId: requesterAgentId,
-        sessionKey: options?.agentSessionKey,
-        config: options?.config,
-        agentDir: options?.agentDir,
-        modelProvider: options?.modelProvider,
-        modelId: options?.modelId,
-        jailed: isAgentJailed(requesterAgentId),
-      },
+      locate: locateContext,
     }),
     ...(nodesTool ? [nodesTool] : []),
     // Agents never change permissions; they ask (private-repo/1p/plans/exec-approvals/

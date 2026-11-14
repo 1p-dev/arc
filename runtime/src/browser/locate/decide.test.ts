@@ -19,6 +19,33 @@ const PAGE = [
 const STEP = { kind: "click" as const, find: "continue" };
 
 describe("decideStep", () => {
+  it("holds a caller's clear-winner bar on top of the route's: 0.6 and a lead of 0.1 over the runner-up", () => {
+    const clear = { p: 0.6, margin: 0.1 };
+    const close = {
+      ref: "e23",
+      p: 0.62,
+      ranked: [
+        { ref: "e23", p: 0.62 },
+        { ref: "e34", p: 0.55 },
+      ],
+    };
+    expect(decideStep(close, PAGE, STEP, "judgement").kind).toBe("act");
+    expect(decideStep(close, PAGE, STEP, "judgement", clear).kind).toBe("unsure");
+    const low = { ref: "e23", p: 0.45, ranked: [{ ref: "e23", p: 0.45 }] };
+    expect(decideStep(low, PAGE, STEP, "judgement", clear).kind).toBe("unsure");
+    const clearWin = {
+      ref: "e23",
+      p: 0.81,
+      ranked: [
+        { ref: "e23", p: 0.81 },
+        { ref: "e34", p: 0.1 },
+      ],
+    };
+    expect(decideStep(clearWin, PAGE, STEP, "judgement", clear)).toMatchObject({ kind: "act", p: 0.81 });
+    // A chat answer names no runner-up, so its lead is its whole probability.
+    expect(decideStep({ ref: "e23", p: 0.7, ranked: [] }, PAGE, STEP, "chat", clear).kind).toBe("act");
+  });
+
   it("acts on a judgement answer at or above its bar", () => {
     const decision = decideStep({ ref: "e23", p: LOCATE_ACT_THRESHOLD.judgement, ranked: [] }, PAGE, STEP, "judgement");
     expect(decision).toMatchObject({ kind: "act", via: "judgement", candidate: { ref: "e23" } });

@@ -1,0 +1,81 @@
+/**
+ * A run's calls to the person's computer, one at a time and in the order the model wrote them, and the calls of
+ * one assistant turn stopped at the first input that failed.
+ *
+ * The agent loop runs the tool calls of one assistant message at the same time (`pi-agent-core`'s default
+ * `toolExecution: "parallel"`): it prepares them in order, then starts every one before any can finish. Three
+ * clicks sent in one turn would reach the computer in whatever order their gateway round trips came back. So each
+ * call takes its place here before it awaits anything, which is the order the loop started them in, and waits for
+ * the one before it.
+ *
+ * The same property tells a turn apart. A run's calls overlap only when they came in one message, because the
+ * next message is written after every result of this one is in. So a call that arrives while another of this run
+ * is still in flight belongs to that one's turn, and a call that arrives to none in flight starts a new one. An
+ * input that fails marks its turn, and every input queued behind it in that turn is not sent, in the words of
+ * Anthropic's contract for parallel calls (the operator's brief, 2026-11-14). Looks (a snapshot, a screenshot)
+ * still run: they change nothing and show where the turn stopped. When the loop runs a batch one call at a time
+ * instead (a batch with `tools_load` in it), no two calls overlap, the order holds by construction, and each call
+ * is its own turn here.
+ */
+
+export const NOT_EXECUTED_TEXT = "Not executed: an earlier action in this turn failed.";
+
+/** A call that waited behind another is never sent once its run has been stopped meanwhile. */
+export const STOPPED_TEXT = "Not executed: the run was stopped.";
+
+export type TurnOrder = <T>(
+  acts: boolean,
+  task: () => Promise<T>,
+  failed?: (result: T) => boolean,
+  signal?: AbortSignal,
+) => Promise<T>;
+
+/** One per tool instance, which is one per run. */
+export function createTurnOrder(): TurnOrder {
+  let tail: Promise<void> = Promise.resolve();
+  let inFlight = 0;
+  let turn = { failed: false };
+  return async function inOrder<T>(
+    acts: boolean,
+    task: () => Promise<T>,
+    failed?: (result: T) => boolean,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    // Everything up to the first await runs as the loop starts the call, in the model's order.
+    if (inFlight === 0) {
+      turn = { failed: false };
+    }
+    const mine = turn;
+    inFlight += 1;
+    const ahead = tail;
+    let release = (): void => {};
+    tail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await ahead;
+      if (signal?.aborted) {
+        throw new Error(STOPPED_TEXT);
+      }
+      if (acts && mine.failed) {
+        throw new Error(NOT_EXECUTED_TEXT);
+      }
+      let result: T;
+      try {
+        result = await task();
+      } catch (err) {
+        if (acts) {
+          mine.failed = true;
+        }
+        throw err;
+      }
+      if (acts && failed?.(result)) {
+        mine.failed = true;
+      }
+      return result;
+    } finally {
+      inFlight -= 1;
+      release();
+    }
+  };
+}

@@ -32,7 +32,7 @@ vi.mock("../../logging/tagged-log.js", () => ({
 }));
 
 import { BROWSER_LOCATE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
-import { locateSteps } from "./locate.runtime.js";
+import { locateAmong, locateSteps } from "./locate.runtime.js";
 
 const SNAPSHOT = [
   "- main [ref=e1]:",
@@ -170,6 +170,42 @@ describe("locateSteps", () => {
     const outcome = await locateSteps(CTX, { ...PARAMS, steps: [{ kind: "click", find: "Save for later" }] });
     expect(doubles.judge).not.toHaveBeenCalled();
     expect(outcome).toMatchObject({ route: "exact", decisions: [{ kind: "act", via: "exact" }] });
+  });
+
+  it("locates among elements a caller read itself, under its own name, fit and bar", async () => {
+    doubles.choice = { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" };
+    doubles.judge.mockResolvedValue({
+      answers: {
+        step0: { type: "choice", choice: "w2", probabilities: { w2: 0.55, w3: 0.4, none: 0.05 }, confidence: 0.5 },
+      },
+    });
+    const option = (ref: string, role: string, label: string, order: number) => ({
+      ref,
+      role,
+      label,
+      near: "",
+      section: "",
+      after: "",
+      order,
+    });
+    const outcome = await locateAmong(
+      CTX,
+      {
+        steps: [{ kind: "click", find: "keep it" }],
+        candidates: [
+          option("w1", "Edit", "Name", 1),
+          option("w2", "Button", "Save", 2),
+          option("w3", "Button", "Save as", 3),
+        ],
+        page: { title: "Customer - CRM", content: 'Button "Save"' },
+      },
+      { label: "desktop locate", evt: "desktop-locate", fits: () => true, clear: { p: 0.6, margin: 0.1 } },
+    );
+    expect(doubles.jobs[0]).toMatchObject({ label: "desktop locate" });
+    expect(doubles.judge.mock.calls[0]?.[0]).toMatchObject({ state: { content: 'Button "Save"' } });
+    // 0.55 is over the route's bar and under the caller's: not one clear winner.
+    expect(outcome.decisions[0]?.kind).toBe("unsure");
+    expect(doubles.logged[0]).toMatchObject({ evt: "desktop-locate" });
   });
 
   it("logs counts and timings, never the agent's words or the page's", async () => {

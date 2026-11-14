@@ -42,6 +42,16 @@ describe("buildLocateJudgeRequest", () => {
     expect(second.instructions).toContain('"continue"');
   });
 
+  it("puts what the place shows in the state only when there is some, which a web page never sends", () => {
+    const steps = [{ kind: "click" as const, find: "save" }];
+    expect(buildLocateJudgeRequest(steps, [OPTIONS], PAGE).state).toEqual({
+      page: { title: PAGE.title ?? "", url: PAGE.url ?? "" },
+    });
+    const window = buildLocateJudgeRequest(steps, [OPTIONS], { title: "Customer - CRM", content: 'Button "Save"' });
+    expect(window.state).toEqual({ page: { title: "Customer - CRM", url: "" }, content: 'Button "Save"' });
+    expect(validateJudgementRequest(window.state, window.questions)).toEqual([]);
+  });
+
   it("asks only the steps it is told to, keeping their ids", () => {
     const steps = [
       { kind: "click" as const, find: "a" },

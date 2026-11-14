@@ -30,7 +30,7 @@ import { EXPECT_MAX_CHARS, expectLine } from "../../browser/locate/expect.js";
 import type { ExpectOutcome, ExpectParams } from "../../browser/locate/expect.runtime.js";
 import type { LocateContext, LocateOutcome, LocateParams } from "../../browser/locate/locate.runtime.js";
 import { pageStructureFingerprint } from "../../browser/locate/page-change.js";
-import type { LocateStep } from "../../browser/locate/questions.js";
+import { LOCATE_FIND_MAX_CHARS, type LocateStep } from "../../browser/locate/questions.js";
 import { timingLine } from "../../browser/locate/timing.js";
 import { isCoveredRefusal } from "../../browser/pw-tools-core.shared.js";
 import { maskSecretValues, type SecretFieldProbe } from "../../browser/secret-fields.js";
@@ -44,8 +44,8 @@ import { isSidekickStaleElementRefusal } from "./nodes-control.js";
 
 /** Steps one call may run: a form or a login, not a script (the oversight question in STEP-COST.md step 3). */
 export const LOCATE_MAX_STEPS = 8;
-/** The phrase is the agent's description of one element, not a page of text. */
-export const LOCATE_FIND_MAX_CHARS = 300;
+// The phrase's cap is the locator's own, which Sidekick's desktop steps hold to as well.
+export { LOCATE_FIND_MAX_CHARS } from "../../browser/locate/questions.js";
 /**
  * The locate snapshot never reaches the agent, so it is not held to the 80k
  * the agent reads: German Wikipedia's article is 930k characters, and the
