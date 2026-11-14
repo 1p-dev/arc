@@ -24,8 +24,8 @@ import {
   type RoutableKind,
 } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
-import { type DecidingLevel, resolveRowRoutability } from "../../canon/model-routability.js";
 import { type BillingPhrase, billingPhraseOfRow, phraseCanBill } from "../../canon/billing-phrase.js";
+import { type DecidingLevel, resolveRowRoutability } from "../../canon/model-routability.js";
 import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import { curatedAutoModelRows, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { kindsServedByAccount } from "../../catalog/provider-offers.js";

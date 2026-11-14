@@ -1,8 +1,8 @@
-import type { RoutingKind } from "../../canon/routing-kinds.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
+import type { RoutingKind } from "../../canon/routing-kinds.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { ModelPurposesPayload } from "./model-purposes.js";
 import type { PurposeLists } from "./model-purpose-lists.js";
+import type { ModelPurposesPayload } from "./model-purposes.js";
 
 /**
  * Where a provider comes in each kind's order, for an account's Used for row
@@ -38,7 +38,9 @@ let kept: { at: number; orders: Map<RoutingKind, string[]> } | undefined;
 /** Each kind's providers, in the order its upper list tries them, each once. */
 export function providerOrdersOfKinds(payload: ModelPurposesPayload): Map<RoutingKind, string[]> {
   const orders = new Map<RoutingKind, string[]>();
-  for (const [kind, listsOf] of Object.entries(LISTS_OF_KIND) as Array<[RoutingKind, (p: ModelPurposesPayload) => PurposeLists | undefined]>) {
+  for (const [kind, listsOf] of Object.entries(LISTS_OF_KIND) as Array<
+    [RoutingKind, (p: ModelPurposesPayload) => PurposeLists | undefined]
+  >) {
     const lists = listsOf(payload);
     if (!lists) {
       continue;
@@ -85,7 +87,11 @@ export function forgetProviderOrders(): void {
 }
 
 /** Where `provider` comes in `kind`'s order, 1 first; undefined when it is not in its upper list or the kind has none. */
-export function providerPosition(orders: Map<RoutingKind, string[]>, kind: RoutingKind, provider: string): number | undefined {
+export function providerPosition(
+  orders: Map<RoutingKind, string[]>,
+  kind: RoutingKind,
+  provider: string,
+): number | undefined {
   const index = orders.get(kind)?.indexOf(normalizeProviderIdForAuth(provider)) ?? -1;
   return index >= 0 ? index + 1 : undefined;
 }

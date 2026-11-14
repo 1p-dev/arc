@@ -4,11 +4,20 @@
  * read again after a place is written.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { currentProviderOrders, forgetProviderOrders, providerOrdersOfKinds, providerPosition } from "./kind-positions.js";
+import {
+  currentProviderOrders,
+  forgetProviderOrders,
+  providerOrdersOfKinds,
+  providerPosition,
+} from "./kind-positions.js";
 import type { ModelPurposesPayload } from "./model-purposes.js";
 
 const row = (provider: string, key = `${provider}/m`) => ({ key, provider, name: key, usable: true, placed: false });
-const lists = (...providers: string[]) => ({ routable: providers.map((provider) => row(provider)), notRoutable: [], customised: false });
+const lists = (...providers: string[]) => ({
+  routable: providers.map((provider) => row(provider)),
+  notRoutable: [],
+  customised: false,
+});
 
 function payload(): ModelPurposesPayload {
   return {

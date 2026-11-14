@@ -88,7 +88,12 @@ describe("why each use is where it is, on the Used for answer", () => {
     });
     const rows = new Map((accountUsedFor({ store, profileId: KEY }) ?? []).map((row) => [row.kind, row]));
     // Chat is off, and ChatGPT's plan covers it.
-    expect(rows.get("chat")).toMatchObject({ routable: false, decidedBy: "account", why: "plan_covers", coveredBy: [CODEX] });
+    expect(rows.get("chat")).toMatchObject({
+      routable: false,
+      decidedBy: "account",
+      why: "plan_covers",
+      coveredBy: [CODEX],
+    });
     // Transcription is off, and no plan covers it: it was placed off.
     expect(rows.get("transcription")).toMatchObject({ routable: false, decidedBy: "account", why: "placed_off" });
     expect(rows.get("transcription")).not.toHaveProperty("coveredBy");
