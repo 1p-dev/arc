@@ -64,11 +64,12 @@ const MODELS = [SONNET, OPUS, HAIKU, GPT, CODEX, CODEX_MINI, KEY_MINI, KEY_NANO,
 const keyOf = (m: ModelChoice) => `${m.provider}/${m.id}`;
 
 const PLAN_BILLING = { perToken: false, plan: true };
-const ACCOUNTS = [
+// onboard.status rows carry each account's verdict for chat.
+const ACCOUNTS: Array<ProviderMeta & { routable: boolean }> = [
   { provider: "anthropic", source: "profile", type: "oauth", catalogueBilling: PLAN_BILLING, routable: true },
   { provider: "openai-codex", source: "profile", type: "oauth", catalogueBilling: PLAN_BILLING, routable: true },
   { provider: "openai", source: "profile", type: "api_key", catalogueBilling: { perToken: true, plan: false }, routable: false },
-] as ProviderMeta[];
+];
 
 /** The tab as the page holds it: the chain and the switches in state, written by the callbacks. */
 function DefaultTab() {

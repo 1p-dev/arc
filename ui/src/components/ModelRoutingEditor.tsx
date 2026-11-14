@@ -231,7 +231,7 @@ export function ModelRoutingEditor({
   };
 
   // "Use it automatically" on a refused model: switch each on, then let the change through.
-  const useRefusedAutomatically = async () => {
+  const switchRefusedOn = async () => {
     if (!refusal) return;
     const { keys, next } = refusal;
     for (const key of keys) {
@@ -283,7 +283,7 @@ export function ModelRoutingEditor({
       <span
         key={chipIndex}
         title={chip.title}
-        className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${availabilityToneClasses(chip.tone)}`}
+        className={`mr-1.5 inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${availabilityToneClasses(chip.tone)}`}
       >
         {chip.tone === "automatic" && <TriangleAlert className="h-3 w-3" aria-hidden="true" />}
         {chip.text}
@@ -291,18 +291,18 @@ export function ModelRoutingEditor({
     ));
     const note =
       chips.length > 0 || roleGrade ? (
-        <span className="flex flex-wrap items-center gap-1.5">
+        <>
           {chips}
           {roleGrade && (
             <span
-              className="inline-flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold text-destructive"
+              className="mr-1.5 inline-flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold text-destructive"
               title={`This model is ${roleGrade} for ${role} work: it may behave poorly on this route.`}
             >
               <TriangleAlert className="h-3 w-3" aria-hidden="true" />
               {roleGrade === "unsupported" ? `No ${role}` : `Weak ${role}`}
             </span>
           )}
-        </span>
+        </>
       ) : undefined;
     return {
       id: ids[index],
@@ -448,7 +448,7 @@ export function ModelRoutingEditor({
             </NoticeText>
             {onSetSwitch && (
               <NoticeEnd>
-                <Button type="button" size="sm" className="h-8 text-xs" disabled={busy} onClick={() => void useRefusedAutomatically()}>
+                <Button type="button" size="sm" className="h-8 text-xs" disabled={busy} onClick={() => void switchRefusedOn()}>
                   Use it automatically
                 </Button>
               </NoticeEnd>

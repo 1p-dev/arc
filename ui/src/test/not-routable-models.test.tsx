@@ -19,7 +19,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const gateway = vi.hoisted(() => ({
   request: vi.fn(async () => ({ ok: true, payload: { request: {} } }) as { ok: boolean; payload?: unknown }),
 }));
-vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway }));
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => gateway, useGatewayStatus: () => ({ status: "disconnected" }) }));
 
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
@@ -43,11 +43,12 @@ const THINKER = { ...fixtureModel("api-thinker"), billing: "per_use" } as ModelC
 const PLAN = { ...fixtureModel("plan-default"), billing: "in_plan" } as ModelChoice;
 const ALWAYS = { ...fixtureModel("always-default"), billing: "in_plan" } as ModelChoice;
 const MODELS = [FLAGSHIP, MINI, THINKER, PLAN, ALWAYS];
-const ACCOUNTS = [
+// onboard.status rows carry each account's verdict for chat.
+const ACCOUNTS: Array<ProviderMeta & { routable: boolean }> = [
   { provider: FLAGSHIP.provider, source: "profile", routable: false },
   { provider: PLAN.provider, source: "profile", routable: true },
   { provider: ALWAYS.provider, source: "profile", routable: true },
-] as ProviderMeta[];
+];
 const NONE: ChatSwitches = { allowed: new Set(), blocked: new Set() };
 
 // The older names the rule-chain tests use.
