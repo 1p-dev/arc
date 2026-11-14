@@ -147,7 +147,9 @@ describe("what keeps a row from being picked", () => {
       }),
     });
     expect(keys(order.routable)).toEqual(["b/1", "c/1"]);
-    expect(order.notRoutable.map((state) => [state.row.key, state.kept?.drop])).toEqual([["a/1", "provider_unavailable"]]);
+    expect(order.notRoutable.map((state) => [state.row.key, state.kept?.drop])).toEqual([
+      ["a/1", "provider_unavailable"],
+    ]);
   });
 
   it("answers no candidate when nothing can serve, and still lists every row", () => {

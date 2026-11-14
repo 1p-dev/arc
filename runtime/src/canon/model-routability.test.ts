@@ -56,7 +56,11 @@ describe("an API key for a kind a plan account also serves (canon)", () => {
   it("is routable for a row the operator placed, and the answer joins the account level", () => {
     expect(keyKeptOutOfKind({ ...key, placedByOperator: true })).toBeUndefined();
     expect(
-      resolveRowRoutability({ modelKey: "google/img", accountReason: keyKeptOutOfKind(key), notRoutableModels: new Set() }),
+      resolveRowRoutability({
+        modelKey: "google/img",
+        accountReason: keyKeptOutOfKind(key),
+        notRoutableModels: new Set(),
+      }),
     ).toMatchObject({ routable: false, drop: "account_not_routable" });
   });
 });
