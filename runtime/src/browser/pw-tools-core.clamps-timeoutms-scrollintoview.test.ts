@@ -102,12 +102,12 @@ describe("pw-tools-core", () => {
     setPwToolsCoreCurrentPage({});
 
     const failure = mod.clickViaPlaywright({ cdpUrl: "http://127.0.0.1:18792", targetId: "T1", ref: "e5" });
-    await expect(failure).rejects.toThrow(/on the page but cannot be acted on/);
+    await expect(failure).rejects.toThrow(/on the page but hidden/);
     await expect(failure).rejects.toThrow(/choose a different element/);
     await expect(failure).rejects.not.toThrow(/not found|Run a new snapshot/i);
   });
 
-  it("rewrites covered/hidden errors into interactable hints", async () => {
+  it("says a covered element is covered, with the mark a caller reads it by", async () => {
     const click = vi.fn(async () => {
       throw new Error("Element is not receiving pointer events because another element intercepts pointer events");
     });
@@ -120,6 +120,6 @@ describe("pw-tools-core", () => {
         targetId: "T1",
         ref: "1",
       }),
-    ).rejects.toThrow(/not interactable/i);
+    ).rejects.toThrow(/\[covered\].*covered by another element/);
   });
 });

@@ -16,8 +16,9 @@
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { BrowserActRequest } from "../../browser/client-actions-core.js";
+import { type BrowserActRequest, browserCover } from "../../browser/client-actions-core.js";
 import { browserSnapshot } from "../../browser/client.js";
+import { refSignatures } from "../../browser/goal/view.js";
 import type { LocateKind } from "../../browser/locate/candidates.js";
 import { actedLine, describeTarget, type LocateDecision, stoppedLine } from "../../browser/locate/decide.js";
 import { EXPECT_MAX_CHARS, expectLine } from "../../browser/locate/expect.js";
@@ -26,9 +27,11 @@ import type { LocateContext, LocateOutcome, LocateParams } from "../../browser/l
 import { pageStructureFingerprint } from "../../browser/locate/page-change.js";
 import type { LocateStep } from "../../browser/locate/questions.js";
 import { timingLine } from "../../browser/locate/timing.js";
+import { isCoveredRefusal } from "../../browser/pw-tools-core.shared.js";
 import { maskSecretValues, type SecretFieldProbe } from "../../browser/secret-fields.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { executeActAction } from "./browser-tool.actions.js";
+import type { Dismissal, DismissalPlace } from "./browser-tool.locate.cover.js";
 import { ToolInputError } from "./common.js";
 import { isSidekickStaleElementRefusal } from "./nodes-control.js";
 
@@ -89,8 +92,36 @@ async function runCheck(ctx: LocateContext | null, params: ExpectParams): Promis
 
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
+/**
+ * Get past what covers a click (browser-tool.locate.cover.ts), loaded only when a click was refused as
+ * covered. Its browser effects are this module's own, so a test's fakes for the snapshot, the act and the
+ * pause reach it too; it is loaded here and not imported, because the goal loop's client imports this file.
+ */
+async function runDismissal(input: {
+  ref: string;
+  place: DismissalPlace;
+  locate: LocateContext | null;
+  secretProbe?: SecretFieldProbe;
+  typed: ReadonlyMap<string, string>;
+}): Promise<Dismissal> {
+  const { dismissCover } = await import("./browser-tool.locate.cover.js");
+  const { goalBrowserDeps } = await import("./browser-tool.goal.browser.js");
+  return dismissCover({
+    ...input,
+    effects: {
+      ...goalBrowserDeps,
+      takeSnapshot,
+      executeActAction: (call) => deps.executeActAction(call),
+      browserCover: (base, opts) => deps.browserCover(base, opts),
+      pause: (ms) => deps.pause(ms),
+    },
+  });
+}
+
 const deps = {
   browserSnapshot,
+  browserCover,
+  dismissCover: runDismissal,
   executeActAction,
   locateSteps: runLocator,
   checkExpectation: runCheck,
@@ -101,6 +132,8 @@ const deps = {
 export const __testing = {
   setDepsForTest(overrides: Partial<typeof deps> | null): void {
     deps.browserSnapshot = overrides?.browserSnapshot ?? browserSnapshot;
+    deps.browserCover = overrides?.browserCover ?? browserCover;
+    deps.dismissCover = overrides?.dismissCover ?? runDismissal;
     deps.executeActAction = overrides?.executeActAction ?? executeActAction;
     deps.locateSteps = overrides?.locateSteps ?? runLocator;
     deps.checkExpectation = overrides?.checkExpectation ?? runCheck;
@@ -352,6 +385,8 @@ type StepReport = {
   kind: LocateKind;
   outcome: "acted" | "unsure" | "none" | "failed" | "not-run";
   p?: number;
+  /** The control pressed to get past what covered this step's element, by its label. */
+  dismissed?: string;
 };
 
 const PAST_TENSE: Record<LocateKind, string> = { click: "clicked", type: "typed into", select: "selected in" };
@@ -504,8 +539,12 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
       !locatedPage ||
       pageStructureFingerprint(page.url, page.snapshot) !==
         pageStructureFingerprint(locatedPage.url, locatedPage.snapshot);
+    /** The snapshot the steps were last located against, or none. */
+    const locatedSnapshot = (): string => locatedPage?.snapshot ?? "";
     /** Something was acted on since the page was last looked at. */
     let actedSinceLook = false;
+    /** What this call typed, by ref with the line each ref was: a secret field the call did not fill stops a dismissal. */
+    const typed = new Map<string, string>();
     /**
      * Locate the steps that name their element in words, from `from` on; a step with a ref needs no locating.
      * `fresh` is a snapshot already taken, so a look made to see whether the page changed is not made twice.
@@ -579,11 +618,18 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
         }
       }
       let failure: string | undefined;
+      let dismissed: string | undefined;
+      /** What the dismissal did or why it did nothing, said after the step's own line. */
+      const notes: string[] = [];
       // One fresh look when Sidekick says its refs went stale: it checks the ref
       // before it acts, so nothing happened, and the extension re-attaching to
       // the tab mid-sequence is what makes them stale (live, 2026-11-02). A ref
       // the agent gave cannot be found again, so that one is its to renew.
-      for (let attempt = 0; attempt < 2 && decision?.kind === "act"; attempt++) {
+      // And one dismissal when a click was covered (a password manager's prompt, a banner), then the click
+      // once more: never a second dismissal for a step.
+      let retriedStale = false;
+      let triedDismissal = false;
+      while (decision?.kind === "act") {
         try {
           await deps.executeActAction({
             request: toActRequest(step, decision.candidate.ref, targetId),
@@ -595,11 +641,41 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
           break;
         } catch (error) {
           failure = error instanceof Error ? error.message : String(error);
-          if (attempt > 0 || hasRef(step) || !isSidekickStaleElementRefusal(failure)) {
+          if (!hasRef(step) && !retriedStale && isSidekickStaleElementRefusal(failure)) {
+            retriedStale = true;
+            current = await locate(index);
+            decision = current.outcome?.decisions[0];
+            continue;
+          }
+          if (step.kind !== "click" || triedDismissal || !isCoveredRefusal(failure)) {
             break;
           }
-          current = await locate(index);
-          decision = current.outcome?.decisions[0];
+          triedDismissal = true;
+          const got = await deps.dismissCover({
+            ref: decision.candidate.ref,
+            place: {
+              baseUrl,
+              profile,
+              proxyRequest,
+              targetId,
+              nodeId: params.nodeId,
+              isUnknownCommand: params.isUnknownCommand,
+            },
+            locate: params.locate,
+            secretProbe: params.secretProbe,
+            typed,
+          });
+          notes.push(...got.lines);
+          targetId = got.targetId ?? targetId;
+          if (!got.retry) {
+            break;
+          }
+          dismissed = got.pressed;
+          if (!hasRef(step)) {
+            // The page moved on: the element is located again, in the page as it is now.
+            current = await locate(index, got.page);
+            decision = current.outcome?.decisions[0];
+          }
         }
       }
       if (!decision || decision.kind !== "act") {
@@ -611,27 +687,39 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
         if (current.outcome?.reason) {
           lines.push(`The locator could not answer: ${current.outcome.reason}.`);
         }
+        lines.push(...notes);
         reports[index].outcome = stopped.kind;
         break;
       }
       if (failure !== undefined) {
         lines.push(
           `${step.kind} on ${describeTarget(decision.candidate)} for "${step.find ?? step.ref}" failed: ${failure}`,
+          ...notes,
         );
-        reports[index] = { ...reports[index], outcome: "failed", ref: decision.candidate.ref };
+        reports[index] = {
+          ...reports[index],
+          outcome: "failed",
+          ref: decision.candidate.ref,
+          ...(dismissed ? { dismissed } : {}),
+        };
         break;
       }
       lines.push(
         hasRef(step)
           ? `${PAST_TENSE[step.kind]} ${step.ref} (by ref)`
           : actedLine({ kind: step.kind, find: step.find ?? "" }, decision, current.outcome?.model),
+        ...notes,
       );
       reports[index] = {
         ...reports[index],
         outcome: "acted",
         ref: decision.candidate.ref,
         ...(decision.p !== undefined ? { p: decision.p } : {}),
+        ...(dismissed ? { dismissed } : {}),
       };
+      if (step.kind === "type") {
+        typed.set(decision.candidate.ref, refSignatures(locatedSnapshot()).get(decision.candidate.ref) ?? "");
+      }
       // A step that can change the page (a click, a choice, a submit) makes the rest stale: look once, and
       // locate them again only if what the page is made of changed. Typing alone does not change it.
       actedSinceLook = true;

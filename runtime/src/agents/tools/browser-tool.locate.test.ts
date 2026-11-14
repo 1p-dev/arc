@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocateCandidate } from "../../browser/locate/candidates.js";
 import type { ExpectOutcome, ExpectParams } from "../../browser/locate/expect.runtime.js";
 import type { LocateOutcome, LocateParams } from "../../browser/locate/locate.runtime.js";
+import { toAIFriendlyError } from "../../browser/pw-tools-core.shared.js";
+import { dismissDeps } from "./browser-tool.locate.cover.js";
 import {
   __testing,
   EXPECT_LOOK_WAITS_MS,
@@ -837,5 +839,165 @@ describe("steps that name a ref", () => {
     // The one look at the start, for the step that names its element in words, and no second look.
     expect(snapshots).toHaveLength(1);
     expect(textOf(result)).toContain('click on e23 element "" for "e23" failed');
+  });
+});
+
+describe("a click covered by something (live, 2026-11-14)", () => {
+  const PAGE = ["- main [ref=e8]:", '  - button "Add to cart" [ref=e48]', '  - button "Remove" [ref=e49]'].join("\n");
+  const PROMPT = [
+    '- dialog "Save password?" [ref=e90]:',
+    '  - button "Save" [ref=e91]',
+    '  - button "Not now" [ref=e92]',
+  ].join("\n");
+  const COVERED = `SIDEKICK_ACTION_FAILED: ${
+    toAIFriendlyError(
+      new Error(
+        [
+          "locator.click: Timeout 8000ms exceeded.",
+          "Call log:",
+          "  - waiting for locator('aria-ref=e48')",
+          '    - locator resolved to <button id="add-to-cart">Add to cart</button>',
+          '      - <div id="pm-save" class="pm-prompt">Save password?</div> intercepts pointer events',
+        ].join("\n"),
+      ),
+      "e48",
+    ).message
+  }`;
+
+  type Setup = {
+    /** Act errors in order, by the ref clicked: a covered one stays covered until the prompt is pressed. */
+    stillCovered?: boolean;
+    commit?: number;
+    cover?: Error;
+    /** The act fails with this instead of a covered click. */
+    actError?: string;
+  };
+
+  function set(options: Setup = {}) {
+    const clicks: string[] = [];
+    const coverCalls: unknown[] = [];
+    let dismissed = false;
+    const probe = {
+      browserSnapshot: vi.fn(async () => ({
+        ok: true as const,
+        format: "ai" as const,
+        targetId: "tab-1",
+        url: "https://shop.example/inventory",
+        snapshot: PAGE,
+      })),
+      browserCover: vi.fn(async (_base: unknown, opts: unknown) => {
+        coverCalls.push(opts);
+        if (options.cover instanceof Error) {
+          throw options.cover;
+        }
+        return { ok: true as const, targetId: "tab-1", covered: true as const, dialog: true, snapshot: PROMPT };
+      }),
+      executeActAction: vi.fn(async ({ request }: { request: { kind: string; ref: string } }) => {
+        clicks.push(request.ref);
+        if (request.ref === "e92") {
+          dismissed = true;
+        }
+        if (options.actError) {
+          throw new Error(options.actError);
+        }
+        if (request.ref === "e48" && (!dismissed || options.stillCovered)) {
+          throw new Error(COVERED);
+        }
+        return { content: [], details: { ok: true } };
+      }),
+      pause: async () => {},
+    };
+    __testing.setDepsForTest(probe as never);
+    dismissDeps.openJudge = async () => ({
+      model: "typesafe/jev",
+      fits: () => true,
+      ask: async (request) =>
+        ("dismiss" in request.questions
+          ? {
+              answers: {
+                dismiss: { type: "choice", choice: "e92", probabilities: { e92: 0.9, none: 0.1 }, confidence: 0.9 },
+                injected: { type: "noul", noul: 0.01 },
+              },
+            }
+          : { answers: { commit: { type: "noul", noul: options.commit ?? 0.02 } } }) as never,
+    });
+    return { clicks, coverCalls };
+  }
+
+  const runWith = (request: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    executeLocateAct({
+      request,
+      baseUrl: "http://browser",
+      profile: "player-one",
+      proxyRequest: null,
+      locate: null,
+      secretProbe: async () => ({}),
+      ...extra,
+    });
+
+  const original = dismissDeps.openJudge;
+  afterEach(() => {
+    dismissDeps.openJudge = original;
+  });
+
+  it("dismisses what covers it, clicks once more, and says what it pressed", async () => {
+    const s = set();
+    const result = await runWith({ steps: [{ kind: "click", find: "add to cart" }] });
+    expect(s.clicks).toEqual(["e48", "e92", "e48"]);
+    expect(s.coverCalls).toHaveLength(1);
+    const text = textOf(result);
+    expect(text).toContain("clicked");
+    expect(text).toContain('The element was covered: pressed button "Not now"');
+    expect(result.details).toMatchObject({ ok: true, steps: [{ outcome: "acted", dismissed: 'button "Not now"' }] });
+  });
+
+  it("dismisses once a step, and reports the covered error when the click is covered again", async () => {
+    const s = set({ stillCovered: true });
+    const result = await runWith({ steps: [{ kind: "click", find: "add to cart" }] });
+    expect(s.clicks).toEqual(["e48", "e92", "e48"]);
+    expect(s.coverCalls).toHaveLength(1);
+    expect(textOf(result)).toContain("[covered]");
+    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", dismissed: 'button "Not now"' }] });
+  });
+
+  it("never presses a way past that commits, and gives the covered error with the reason", async () => {
+    const s = set({ commit: 0.9 });
+    const result = await runWith({ steps: [{ kind: "click", find: "add to cart" }] });
+    expect(s.clicks).toEqual(["e48"]);
+    const text = textOf(result);
+    expect(text).toContain('<div id="pm-save" class="pm-prompt">Save password?</div>');
+    expect(text).toMatch(/Nothing was pressed.*would commit/);
+    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed" }] });
+  });
+
+  it("gives the clear covered error, and presses nothing, toward an extension with no /cover", async () => {
+    const s = set();
+    const unknown = Object.assign(new Error("SIDEKICK_UNKNOWN_COMMAND: no such command"), {
+      code: "SIDEKICK_UNKNOWN_COMMAND",
+    });
+    const result = await runWith(
+      { steps: [{ kind: "click", find: "add to cart" }] },
+      {
+        nodeId: "node-cover-1",
+        isUnknownCommand: (error: unknown) =>
+          (error instanceof Error ? error.message : "").startsWith("SIDEKICK_UNKNOWN_COMMAND"),
+        proxyRequest: vi.fn(async (call: { path: string }) => {
+          if (call.path === "/cover") {
+            throw unknown;
+          }
+          return { ok: true, format: "ai", targetId: "tab-1", url: "https://shop.example/inventory", snapshot: PAGE };
+        }),
+      },
+    );
+    expect(s.clicks).toEqual(["e48"]);
+    expect(textOf(result)).toContain("[covered]");
+    expect(textOf(result)).toMatch(/cannot say what covers/);
+    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed" }] });
+  });
+
+  it("asks nothing for a failure that is not a covered click", async () => {
+    const s = set({ actError: "SIDEKICK_ACTION_FAILED: Element is on the page but hidden." });
+    await runWith({ steps: [{ kind: "click", find: "add to cart" }] });
+    expect(s.coverCalls).toHaveLength(0);
   });
 });

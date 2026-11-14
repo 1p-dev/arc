@@ -128,7 +128,7 @@ export type GoalBrowser = Pick<GoalDeps, "look" | "fill" | "click" | "probe" | "
   targetId: () => string | undefined;
 };
 
-type BrowserEffects = {
+export type BrowserEffects = {
   takeSnapshot: typeof takeSnapshot;
   executeActAction: typeof executeActAction;
   browserSecretFields: typeof browserSecretFields;
