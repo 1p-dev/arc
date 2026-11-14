@@ -844,7 +844,7 @@ describe("an overlay on top of the control it chose", () => {
     let n = 0;
     const h = harness({
       start: loginPage(),
-      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
       cover: () => {
         n += 1;
         if (n === 1) {
