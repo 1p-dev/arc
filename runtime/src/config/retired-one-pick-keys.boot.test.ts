@@ -16,8 +16,13 @@ import { seedKindListsFromConfig } from "../gateway/kind-lists-seed.js";
 import { RETIRED_ONE_PICK_KEY_PATHS, retiredOnePicksOf, stripRetiredOnePickKeys } from "./retired-one-pick-keys.js";
 import { withTempHome, writePlayerOneConfig } from "./test-helpers.js";
 
-const { migrateLegacyConfig, readConfigFileSnapshot, readConfigFileSnapshotForWrite, readGatewayBootConfigSnapshot, writeConfigFile } =
-  await vi.importActual<typeof import("./config.js")>("./config.js");
+const {
+  migrateLegacyConfig,
+  readConfigFileSnapshot,
+  readConfigFileSnapshotForWrite,
+  readGatewayBootConfigSnapshot,
+  writeConfigFile,
+} = await vi.importActual<typeof import("./config.js")>("./config.js");
 
 const STORED = {
   agents: {

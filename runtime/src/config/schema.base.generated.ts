@@ -1513,32 +1513,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 },
                 additionalProperties: false,
               },
-              judgementModel: {
-                type: "string",
-                pattern: "^[^/\\s]+\\/\\S+$",
-              },
-              pdfModel: {
-                anyOf: [
-                  {
-                    type: "string",
-                  },
-                  {
-                    type: "object",
-                    properties: {
-                      primary: {
-                        type: "string",
-                      },
-                      fallbacks: {
-                        type: "array",
-                        items: {
-                          type: "string",
-                        },
-                      },
-                    },
-                    additionalProperties: false,
-                  },
-                ],
-              },
               modelPicks: {
                 type: "object",
                 properties: {
@@ -13892,21 +13866,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Fast Voice Models",
       help: "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
       tags: ["advanced"],
-    },
-    "agents.defaults.judgementModel": {
-      label: "Decision Model",
-      help: "The installation's decision model (provider/model), used by the decide tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading decision model. A superseded id runs as its successor. Admin > Decision Models sets it.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.pdfModel.primary": {
-      label: "PDF Model",
-      help: "Optional PDF model (provider/model) for the PDF analysis tool. Defaults to imageModel, then session model.",
-      tags: ["advanced"],
-    },
-    "agents.defaults.pdfModel.fallbacks": {
-      label: "PDF Model Fallbacks",
-      help: "Ordered fallback PDF models (provider/model).",
-      tags: ["reliability"],
     },
     "agents.defaults.pdfMaxBytesMb": {
       label: "PDF Max Size (MB)",

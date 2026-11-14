@@ -205,9 +205,6 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.models` | record of object |  | Configured model catalog (keys are full provider/model IDs). | hot |
 | `agents.defaults.pdfMaxBytesMb` | number | `10` | Maximum PDF file size in megabytes for the PDF tool. | next read |
 | `agents.defaults.pdfMaxPages` | integer | `20` | Maximum number of PDF pages to process for the PDF tool. | next read |
-| `agents.defaults.pdfModel` | string \| object |  |  | next read |
-| `agents.defaults.pdfModel.fallbacks` | string[] |  | Ordered fallback PDF models (provider/model). | next read |
-| `agents.defaults.pdfModel.primary` | string | `imageModel` | Optional PDF model (provider/model) for the PDF analysis tool. | next read |
 | `agents.defaults.repoRoot` | string |  | Optional repository root shown in the system prompt runtime line (overrides auto-detect). | next read |
 | `agents.defaults.sandbox` | object |  |  | next read |
 | `agents.defaults.sandbox.browser.cdpSourceRange` | string |  | Optional CIDR allowlist for container-edge CDP ingress (for example 172.21.0.1/32). | next read |

@@ -1759,20 +1759,6 @@
       "hasChildren": false
     },
     {
-      "path": "agents.defaults.judgementModel",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "advanced"
-      ],
-      "label": "Decision Model",
-      "help": "The installation's decision model (provider/model), used by the decide tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading decision model. A superseded id runs as its successor. Admin > Decision Models sets it.",
-      "hasChildren": false
-    },
-    {
       "path": "agents.defaults.maxConcurrent",
       "kind": "core",
       "type": "integer",
@@ -2780,57 +2766,6 @@
       ],
       "label": "PDF Max Pages",
       "help": "Maximum number of PDF pages to process for the PDF tool (default: 20).",
-      "hasChildren": false
-    },
-    {
-      "path": "agents.defaults.pdfModel",
-      "kind": "core",
-      "type": [
-        "object",
-        "string"
-      ],
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": true
-    },
-    {
-      "path": "agents.defaults.pdfModel.fallbacks",
-      "kind": "core",
-      "type": "array",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "reliability"
-      ],
-      "label": "PDF Model Fallbacks",
-      "help": "Ordered fallback PDF models (provider/model).",
-      "hasChildren": true
-    },
-    {
-      "path": "agents.defaults.pdfModel.fallbacks.*",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [],
-      "hasChildren": false
-    },
-    {
-      "path": "agents.defaults.pdfModel.primary",
-      "kind": "core",
-      "type": "string",
-      "required": false,
-      "deprecated": false,
-      "sensitive": false,
-      "tags": [
-        "advanced"
-      ],
-      "label": "PDF Model",
-      "help": "Optional PDF model (provider/model) for the PDF analysis tool. Defaults to imageModel, then session model.",
       "hasChildren": false
     },
     {

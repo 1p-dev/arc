@@ -13,7 +13,9 @@ describe("agent defaults schema", () => {
   });
 
   it("refuses the retired one-pick model settings: each kind's list holds that choice now", () => {
-    expect(AgentDefaultsSchema.safeParse({ judgementModel: "player-one-fixture-media/media-judge" }).success).toBe(false);
+    expect(AgentDefaultsSchema.safeParse({ judgementModel: "player-one-fixture-media/media-judge" }).success).toBe(
+      false,
+    );
     expect(AgentDefaultsSchema.safeParse({ pdfModel: { primary: "openai/gpt-5-mini" } }).success).toBe(false);
   });
 });

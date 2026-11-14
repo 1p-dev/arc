@@ -93,7 +93,10 @@ describe("the old one-pick settings read into the kinds' lists", () => {
     const carried = await seedKindListsFromConfig({}, stored);
     expect(readKindLists("judgement").routable).toEqual(["openai/gpt-6-luna"]);
     expect(readKindLists("pdf-reading").routable[0]).toBe(`openai/${curatedDispatchModelId("openai", "gpt-5-mini")}`);
-    expect(carried.map((entry) => entry.setting)).toEqual(["agents.defaults.judgementModel", "agents.defaults.pdfModel"]);
+    expect(carried.map((entry) => entry.setting)).toEqual([
+      "agents.defaults.judgementModel",
+      "agents.defaults.pdfModel",
+    ]);
     // The loaded config alone carries nothing: the retired keys are read only from the config as stored.
     closeRoutingStore();
     setRoutingDbPathForTests(":memory:");
