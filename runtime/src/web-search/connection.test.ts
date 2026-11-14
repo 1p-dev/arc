@@ -143,7 +143,7 @@ describe("resolveWebToolConnection", () => {
       }
       expect(resolved.reason).toBe(reason);
       expect(resolved.result).toMatchObject({ error: code, provider: "brave", reason });
-      expect(String(resolved.result.message)).toMatch(/^tavily_extract cannot run: .*Providers/);
+      expect(String(resolved.result.message)).toMatch(/^tavily_extract cannot run: .*Accounts/);
     },
   );
 
