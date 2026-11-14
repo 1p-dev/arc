@@ -126,7 +126,14 @@ export function ConnectionNameField({
         autoFocus
         placeholder={defaultName}
         aria-label="Connection name"
-        className={cn(INPUT_BASE, typeClassName, "[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:leading-[2.75rem]")}
+        className={cn(
+          INPUT_BASE,
+          typeClassName,
+          // A touch target is 44px tall; the hairline stays under the text instead of at the bottom of the box.
+          "[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:border-b-0 " +
+            "[@media(pointer:coarse)]:[background:linear-gradient(hsl(var(--border)),hsl(var(--border)))_0_calc(50%+12px)/100%_1px_no-repeat] " +
+            "[@media(pointer:coarse)]:focus-visible:[background-image:linear-gradient(hsl(var(--ring)),hsl(var(--ring)))]",
+        )}
       />
       {row ? (
         <>
