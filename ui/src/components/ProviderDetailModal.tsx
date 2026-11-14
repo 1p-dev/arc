@@ -14,7 +14,7 @@ import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import { PROVIDER_PANEL_LINKS, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
 import { cn } from "@/lib/utils";
 import { buildAccountFacts, buildCredentialFacts, fmtDateTime, planBadge } from "@/components/provider-detail/account-facts";
-import { AccountUsageSection, WithAccountUsage } from "@/components/provider-detail/AccountUsage";
+import { AccountUsageSection, WithAccountUsage, type UsageRefresh } from "@/components/provider-detail/AccountUsage";
 import { BillingSection } from "@/components/provider-detail/BillingSection";
 import { billingLines } from "@/components/provider-detail/billing-lines";
 import { ConnectionTitle } from "@/components/provider-detail/ConnectionTitle";
@@ -152,12 +152,12 @@ export function ProviderDetailModal({
   const nothingToSay = facts.groups.length === 0 && !statusUrl && pageLinks.length === 0 && !catalogueAccount?.termsNote;
   const subtitle = [titleIsName || titleIsEmail ? title : undefined, identity].filter((part): part is string => Boolean(part));
 
-  const body = (usage: ProviderUsageSnapshot | undefined): ReactNode => {
+  const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
     const twoColumns = Boolean(usage) || hasBilling;
     const factsColumn = (
       <div className={COLUMN} data-provider-detail-column="facts">
         {facts.groups.map((group) => (
-          <FactSection key={group.title} title={group.title} facts={group.facts} />
+          <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
         ))}
         <ProviderAbout
           providerName={title}
@@ -216,7 +216,7 @@ export function ProviderDetailModal({
           <div className={COLUMNS}>
             {twoColumns ? (
               <div className={COLUMN} data-provider-detail-column="use">
-                {usage ? <AccountUsageSection snapshot={usage} /> : null}
+                {usage ? <AccountUsageSection snapshot={usage} refresh={refresh} /> : null}
                 <BillingSection
                   lines={lines}
                   note={catalogueAccount?.billingNote}

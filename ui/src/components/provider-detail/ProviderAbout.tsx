@@ -28,7 +28,7 @@ export function ProviderAbout({
   if (!termsNote && !statusUrl && links.length === 0) return null;
   const statusHost = statusUrl?.replace(/^https?:\/\//, "").replace(/\/$/, "");
   return (
-    <DetailSection title={`About ${providerName}`}>
+    <DetailSection title={`About ${providerName}`} description={`What ${providerName} publishes about itself.`}>
       <div className={DETAIL_CARD}>
         {termsNote ? (
           <p className="px-4 py-3 text-sm leading-relaxed text-muted-foreground" data-provider-terms>

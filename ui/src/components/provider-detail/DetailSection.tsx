@@ -13,16 +13,25 @@ import type { Fact } from "./account-facts";
 export function DetailSection({
   title,
   description,
+  action,
   children,
 }: {
   title: ReactNode;
-  description?: ReactNode;
+  /** The one quiet line under the heading. Every section has one, so the columns' cards line up. */
+  description: ReactNode;
+  /** A 32px round button at the right end of the heading's line (Usage's refresh). */
+  action?: ReactNode;
   children: ReactNode;
 }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId} className="space-y-3">
-      <SubsectionHeader headingId={headingId} title={title} description={description} />
+    <section aria-labelledby={headingId} className="relative space-y-3">
+      {/* The action stands over the heading's line rather than in it, so it adds no height: the
+          sections in the two columns keep the same heading block and their cards start level. */}
+      <div className={cn(action && "pr-10")}>
+        <SubsectionHeader headingId={headingId} title={title} description={description} />
+      </div>
+      {action ? <div className="absolute -top-1 right-0">{action}</div> : null}
       {children}
     </section>
   );
@@ -57,9 +66,9 @@ export function FactRow({ fact }: { fact: Fact }) {
 }
 
 /** A titled list of facts: the Account, Organisation, Credential and other cards. */
-export function FactSection({ title, facts }: { title: string; facts: Fact[] }) {
+export function FactSection({ title, description, facts }: { title: string; description: string; facts: Fact[] }) {
   return (
-    <DetailSection title={title}>
+    <DetailSection title={title} description={description}>
       <dl className={DETAIL_CARD}>
         {facts.map((fact) => (
           <FactRow key={fact.label} fact={fact} />

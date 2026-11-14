@@ -65,6 +65,11 @@ async function measure(page, touch) {
       bodySideways: body ? body.scrollWidth - body.clientWidth : null,
       pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
       title: dialog.querySelector("h2")?.textContent,
+      // Where each column's first card starts: level when the headings over them match.
+      firstCardTops: Array.from(dialog.querySelectorAll("[data-provider-detail-column]")).map((col) =>
+        Math.round(col.querySelector("section")?.lastElementChild?.getBoundingClientRect().top ?? -1),
+      ),
+      refreshButton: Boolean(dialog.querySelector("[data-refresh-usage]")),
       sections: Array.from(dialog.querySelectorAll("h3")).map((h) => h.textContent),
       small,
     };

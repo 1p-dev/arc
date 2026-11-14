@@ -11,7 +11,8 @@ import type { ProviderAccount } from "@/gateway/jobsApi";
 
 /** One labelled fact. `mono` draws an identifier in the mono face; `verified` adds the provider's verified tick. */
 export type Fact = { label: string; value: string; mono?: boolean; verified?: boolean };
-export type FactGroup = { title: string; facts: Fact[] };
+/** A titled card of facts, with the one quiet line under its heading. */
+export type FactGroup = { title: string; description: string; facts: Fact[] };
 export type AccountFacts = { billing: Fact[]; groups: FactGroup[] };
 
 function fmtDate(iso?: string): string | undefined {
@@ -45,6 +46,19 @@ function prettify(s?: string): string | undefined {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+/**
+ * The line under each card's heading: what the card answers, in a few plain
+ * words. Every section of the modal carries one, so the two columns' headings
+ * and first cards line up (Frank, 2026-11-14: "so it balances out with the
+ * panel on the left").
+ */
+const GROUP_LINES: Readonly<Record<string, string>> = {
+  Organisation: "The organisation the account belongs to.",
+  Identifiers: "The provider's own ids for this account.",
+  Region: "Where the provider runs your requests.",
+  Other: "Anything else the provider reported.",
+};
+
 const isClaude = (p: string) => /claude|anthropic/i.test(p);
 const isChatGPT = (p: string) => /codex|chatgpt|openai|gpt/i.test(p);
 
@@ -75,9 +89,11 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
     account.profileSource === "oauth" ? "OAuth" : account.profileSource === "api_key" ? "API key" : account.profileSource;
 
   const groups: FactGroup[] = [];
+  const accountLine = account.profileSource === "oauth" ? "Who this sign-in belongs to." : "Who this account belongs to.";
   const group = (title: string, facts: (Fact | null)[]) => {
     const rows = kept(facts);
-    if (rows.length) groups.push({ title, facts: rows });
+    const description = title === "Account" ? accountLine : (GROUP_LINES[title] ?? "");
+    if (rows.length) groups.push({ title, description, facts: rows });
   };
   let billing: Fact[] = [];
 
@@ -136,7 +152,7 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
     const value = typeof v === "boolean" ? (v ? "Yes" : "No") : typeof v === "object" ? JSON.stringify(v) : String(v);
     other.push({ label: prettify(k) ?? k, value, mono: typeof v !== "boolean" && /id$|uuid|user/i.test(k) });
   }
-  if (other.length) groups.push({ title: "Other", facts: other });
+  if (other.length) groups.push({ title: "Other", description: GROUP_LINES.Other, facts: other });
 
   return { billing, groups };
 }
@@ -149,7 +165,8 @@ export function buildCredentialFacts(credential?: { authType?: string; keyPrevie
     credential.keyPreview ? { label: "Key", value: credential.keyPreview, mono: true } : null,
     credential.source ? { label: "Source", value: credential.source } : null,
   ]);
-  return facts.length ? [{ title: "Credential", facts }] : [];
+  const description = credential.keyPreview ? "The key and where it came from." : "How Player One connects to it.";
+  return facts.length ? [{ title: "Credential", description, facts }] : [];
 }
 
 /** Short plan tier for the header chip: an explicit override, else the

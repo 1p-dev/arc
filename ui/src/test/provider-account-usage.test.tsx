@@ -7,15 +7,24 @@
  * provider that reports no quota gives us no basis for it.
  */
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   usage: { updatedAt: 0, providers: [] as Array<Record<string, unknown>> },
+  refreshing: false,
+  error: null as string | null,
+  refetch: (() => {}) as () => void,
 }));
 
 vi.mock("@/gateway/jobsApi", () => ({
-  useProviderUsage: () => ({ data: state.usage, loading: false }),
+  useProviderUsage: () => ({
+    data: state.usage,
+    loading: false,
+    refreshing: state.refreshing,
+    error: state.error,
+    refetch: () => state.refetch(),
+  }),
 }));
 
 vi.mock("@/components/ProviderLogo", () => ({
@@ -26,8 +35,8 @@ import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 
 const PROFILE_ID = "openai-codex:default";
 
-function renderModal(profileId?: string) {
-  return render(
+function modal(profileId?: string) {
+  return (
     <ProviderDetailModal
       open
       onOpenChange={() => {}}
@@ -41,13 +50,23 @@ function renderModal(profileId?: string) {
         email: "owner@example.com",
         fetchedAt: 1,
       }}
-    />,
+    />
   );
+}
+
+const renderModal = (profileId?: string) => render(modal(profileId));
+
+/** This account's usage snapshot, as `usage.status` answers it. */
+function snapshot(extra: Record<string, unknown>) {
+  return { provider: "openai-codex", displayName: "ChatGPT", profileId: PROFILE_ID, windows: [], ...extra };
 }
 
 describe("provider detail: this account's usage", () => {
   beforeEach(() => {
     state.usage = { updatedAt: Date.now(), providers: [] };
+    state.refreshing = false;
+    state.error = null;
+    state.refetch = () => {};
   });
 
   it("shows a meter per window, carrying its value for a screen reader", () => {
@@ -195,5 +214,102 @@ describe("provider detail: this account's usage", () => {
 
     expect(screen.queryByText("Usage")).not.toBeInTheDocument();
     expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+  });
+});
+
+describe("provider detail: refreshing this account's usage", () => {
+  beforeEach(() => {
+    state.refreshing = false;
+    state.error = null;
+    state.refetch = () => {};
+  });
+
+  // Frank, 2026-11-14: "can we have a refresh button on the usage panel". It
+  // is the header panel's usage refresh (a forced usage.status), not a new call.
+  it("refreshes from the button beside the heading, and the figures update", () => {
+    state.usage = { updatedAt: Date.now(), providers: [snapshot({ windows: [{ label: "5-hour limit", usedPercent: 40 }], stale: true })] };
+    const refetch = vi.fn(() => {
+      state.usage = { updatedAt: Date.now(), providers: [snapshot({ windows: [{ label: "5-hour limit", usedPercent: 55 }] })] };
+    });
+    state.refetch = refetch;
+    const view = renderModal(PROFILE_ID);
+    expect(screen.getByText(/Last known figures/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    view.rerender(modal(PROFILE_ID));
+
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("meter", { name: /5-hour limit: 55% used/ })).toHaveAttribute("aria-valuenow", "55");
+    expect(screen.queryByText(/Last known figures/)).not.toBeInTheDocument();
+  });
+
+  it("shows busy, and takes no second press, while a read is in flight", () => {
+    state.usage = { updatedAt: Date.now(), providers: [snapshot({ windows: [{ label: "5-hour limit", usedPercent: 40 }] })] };
+    state.refreshing = true;
+    renderModal(PROFILE_ID);
+
+    const button = screen.getByRole("button", { name: "Refresh usage" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("keeps the last known figures line, with the runtime's reason, when the refresh fails", () => {
+    state.usage = { updatedAt: Date.now(), providers: [snapshot({ windows: [{ label: "5-hour limit", usedPercent: 40 }] })] };
+    state.refetch = () => {
+      state.usage = {
+        updatedAt: Date.now(),
+        providers: [
+          snapshot({
+            windows: [{ label: "5-hour limit", usedPercent: 40 }],
+            stale: true,
+            refreshIssue: { message: "The provider rate-limited the read.", observedAt: Date.now() },
+          }),
+        ],
+      };
+    };
+    const view = renderModal(PROFILE_ID);
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    view.rerender(modal(PROFILE_ID));
+
+    expect(
+      screen.getByText("Last known figures: the latest refresh did not get through (The provider rate-limited the read)."),
+    ).toBeInTheDocument();
+  });
+
+  it("offers no refresh for an account with no usage to show", () => {
+    state.usage = { updatedAt: Date.now(), providers: [snapshot({})] };
+    renderModal(PROFILE_ID);
+
+    expect(screen.queryByRole("button", { name: "Refresh usage" })).not.toBeInTheDocument();
+  });
+});
+
+// Frank, 2026-11-14: "add some minor subtitle to account so it balances out
+// with the panel on the left". Every heading carries one quiet line, so the two
+// columns' headings are the same height and their first cards start level.
+describe("provider detail: a quiet line under every heading", () => {
+  it("gives each section, in both columns, a line under its heading", () => {
+    state.usage = { updatedAt: Date.now(), providers: [snapshot({ windows: [{ label: "5-hour limit", usedPercent: 40 }] })] };
+    renderModal(PROFILE_ID);
+
+    expect(screen.getByText("How much of each allowance is used.")).toBeInTheDocument();
+    expect(screen.getByText("Who this sign-in belongs to.")).toBeInTheDocument();
+    for (const heading of screen.getAllByRole("heading", { level: 3 })) {
+      expect(heading.parentElement?.parentElement?.querySelector("p")?.textContent, heading.textContent ?? "").toBeTruthy();
+    }
+  });
+
+  it("says what a key's credential card holds", () => {
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="openai"
+        title="OpenAI"
+        credential={{ authType: "API key", keyPreview: "sk-proj-...f3Qa", source: "Saved profile" }}
+      />,
+    );
+    expect(screen.getByText("The key and where it came from.")).toBeInTheDocument();
   });
 });

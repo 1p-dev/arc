@@ -32,7 +32,7 @@ export function BillingSection({
   const planFact: Fact[] = onPlan === undefined ? [] : [{ label: "On a plan", value: onPlan ? "Yes" : "No" }];
   if (lines.length === 0 && !noteRow && planFact.length === 0 && facts.length === 0) return null;
   return (
-    <DetailSection title="Billing">
+    <DetailSection title="Billing" description="How each use is paid for.">
       <dl className={DETAIL_CARD} data-provider-billing>
         {lines.map((line) => (
           <div key={line.phrase} className="px-4 py-3">
