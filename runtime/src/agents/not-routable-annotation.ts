@@ -7,14 +7,13 @@
  * properties: an additive field, absent on any store trouble, copies never
  * mutate shared catalogue entries. It is NOT an availability verdict: a model
  * of such a provider is still selectable, and serves when it is chosen on
- * purpose. The answer is the one the implicit default gives
- * (canon/account-routability.ts, a row Player One chose by itself).
+ * purpose. A provider is marked when every account of it was placed in the
+ * not-routable list (canon/account-routability.ts).
  */
 
 import type { NotRoutableReason } from "../canon/account-routability.js";
-import { planAccountServesKind, providerRoutability } from "./auth-profiles/routability.js";
+import { providerRoutability } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
-import { chatServingProviderPredicate } from "./chat-serving-providers.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
 
 export type NotRoutableAnnotation = {
@@ -29,16 +28,6 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
   let verdictFor: NotRoutableLookup = () => undefined;
   try {
     const store = ensureAuthProfileStore(params?.agentDir);
-    const servesChat = chatServingProviderPredicate();
-    const planServesKind = planAccountServesKind({
-      store,
-      providers: new Set(
-        Object.values(store.profiles ?? {})
-          .map((credential) => credential.provider)
-          .filter(servesChat),
-      ),
-      now: params?.now,
-    });
     const memo = new Map<string, NotRoutableAnnotation | undefined>();
     verdictFor = (provider) => {
       const key = normalizeProviderIdForAuth(provider);
@@ -47,14 +36,7 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
       }
       let annotation: NotRoutableAnnotation | undefined;
       try {
-        const answer = providerRoutability({
-          store,
-          provider,
-          kind: "chat",
-          origin: "default",
-          planServesKind,
-          now: params?.now,
-        });
+        const answer = providerRoutability({ store, provider, kind: "chat", now: params?.now });
         annotation = answer.routable ? undefined : { level: "account", reason: answer.reason };
       } catch {
         annotation = undefined;

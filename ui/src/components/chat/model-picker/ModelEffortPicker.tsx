@@ -1,6 +1,7 @@
-import { forwardRef, memo, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
+import { forwardRef, memo, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactElement } from "react";
 import { AlertTriangle, ChevronDown, Cpu, Hourglass, Zap } from "lucide-react";
 import { MODEL_PIN_CHIP_WORDS } from "@/lib/modelInitiatedBy";
+import { SELECT_MODEL_EVENT } from "@/lib/selectModelEvent";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { ComposerActionTooltip, EXPANDING_CONTROL_TOOLTIP_DELAY_MS } from "@/components/chat/ComposerActionTooltip";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
@@ -48,6 +49,14 @@ function ModelEffortPickerImpl({
   const providersRef = useRef<HTMLDivElement>(null);
   const modelsRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  // A send the composer refused for want of a model opens the picker straight
+  // to the choice (the chat reads "Select a model").
+  useEffect(() => {
+    const openPicker = () => setOpen(true);
+    window.addEventListener(SELECT_MODEL_EVENT, openPicker);
+    return () => window.removeEventListener(SELECT_MODEL_EVENT, openPicker);
+  }, []);
 
   if (!state) return null;
 
@@ -174,11 +183,13 @@ const PickerTrigger = forwardRef<
   // Operator ruling 2026-09-11: during a fallback the trigger names the model
   // that is SERVING, in the warn tone with the alert glyph; the panel's notice
   // and the tooltip say which model was selected.
-  const modelText = state.fallback
-    ? state.fallback.activeLabel
-    : ready
-      ? state.label
-      : handoffModelLabel ?? state.label;
+  const modelText = state.needsSelection
+    ? "Select a model"
+    : state.fallback
+      ? state.fallback.activeLabel
+      : ready
+        ? state.label
+        : handoffModelLabel ?? state.label;
   const effortText = ready ? state.effortText : handoffEffortLabel ?? state.effortText;
   return (
     <button
@@ -193,7 +204,7 @@ const PickerTrigger = forwardRef<
         // inherited from the 14px body; a finger gets the touch reach below.
         "relative inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-[9px] pl-[9px] pr-2 text-xs font-medium tracking-[-0.154px] transition-colors",
         "hover:bg-accent aria-expanded:bg-accent dark:hover:bg-sidebar-primary dark:aria-expanded:bg-sidebar-primary",
-        state.fallback ? WARN_TEXT : "text-foreground",
+        state.fallback || state.needsSelection ? WARN_TEXT : "text-foreground",
         !visible && "invisible",
         className,
       )}

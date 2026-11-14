@@ -31,9 +31,7 @@ import {
   resolvePlayerOneConfigPath as getConfigPath,
   resolvePlayerOneStateDir as getStateDir,
 } from "../../canon/paths.js";
-import { isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
-import { curatedAutoModelRows } from "../../catalog/curated-models.js";
 import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { readConfigSourceForProjection } from "../../config/io.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
@@ -53,16 +51,8 @@ import type {
 function routabilityFields(
   store: AuthProfileStore,
   profileId: string,
-  disabledProviders: ReadonlySet<string>,
 ): Pick<ProviderInfo, "place" | "routable" | "notRoutableReason"> {
-  const answer = chatRoutabilityOfProfile({
-    store: store as unknown as CoreAuthProfileStore,
-    profileId,
-    servesChat: (provider) =>
-      !isVoiceOnlyProvider(provider) &&
-      !isProviderSwitchedOff(provider, disabledProviders, normalizeProviderIdForAuth) &&
-      curatedAutoModelRows(provider).length > 0,
-  });
+  const answer = chatRoutabilityOfProfile({ store: store as unknown as CoreAuthProfileStore, profileId });
   if (!answer) {
     return {};
   }
@@ -307,7 +297,7 @@ export type ProviderInfo = {
    */
   place?: "routable" | "not_routable";
   routable?: boolean;
-  notRoutableReason?: "placed_by_operator" | "key_beside_plan" | "plan_serves_kind";
+  notRoutableReason?: "placed_not_routable";
   /** The operator switched this row's PROVIDER off (providers store
    *  `enabled: false`; #488). Provider-level intent, broader than the
    *  per-account `disabled` above: enforced at route compile and run-primary
@@ -666,7 +656,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
               ...(operatorDisable.note ? { note: operatorDisable.note } : {}),
             }
           : undefined,
-        ...routabilityFields(store, profileId, disabledProviders),
+        ...routabilityFields(store, profileId),
       });
     }
   }

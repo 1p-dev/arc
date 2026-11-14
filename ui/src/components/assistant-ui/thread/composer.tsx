@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
 import { useModelEffortState } from "@/hooks/useModelEffortState";
+import { requestModelSelection } from "@/lib/selectModelEvent";
 import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurface } from "@/hooks/use-surface";
@@ -972,7 +973,15 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // Every typed or pasted text send funnels through here (form submit / Enter,
   // Enter-to-queue while running, mobile keyboard-dismiss). The warning scan
   // runs once at this boundary, never while the operator is typing.
+  // Nothing routable can serve and the chat has no pin: a send waits for a model
+  // (the trigger reads "Select a model"). Set from the picker's own state below.
+  const needsModelSelectionRef = useRef(false);
   const acceptComposerTurn = useCallback((send: () => void) => {
+    if (needsModelSelectionRef.current) {
+      // The draft stays; the picker opens straight to the choice, and a pick pins it for this chat.
+      requestModelSelection();
+      return;
+    }
     const text = aui.composer().getState().text;
     requestApiKeyCheckedSend(text, () => finishComposerTurn(send));
   }, [requestApiKeyCheckedSend, aui, finishComposerTurn]);
@@ -1007,6 +1016,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // The composer doesn't need the whole catalogue, only the current model's
   // window for the token-fit hint.
   const modelState = useModelEffortState();
+  needsModelSelectionRef.current = modelState?.needsSelection === true;
   const [fitProvider, fitModelId] = splitModelRef(modelState?.effectiveModel ?? null);
   const activeModelForFit = modelState?.current ?? null;
   const modelControlsReady = modelState?.ready === true;

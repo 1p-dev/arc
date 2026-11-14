@@ -722,6 +722,33 @@ export function noConnectedProviderFailure(): ModelFallbackFailureError {
   });
 }
 
+/** What the card says when every connected account is kept out of automatic use. */
+export const NO_ROUTABLE_MODEL_TITLE = "No model is selected";
+export const NO_ROUTABLE_MODEL_MESSAGE =
+  "Every connected account is kept out of automatic use, so there is no model to run on by itself. Select a model for this chat, or make an account routable under Settings → Providers.";
+
+/**
+ * The refusal for a turn with no model to run on because every connected
+ * account is kept out of automatic use (routable model lists plan): routing
+ * does not fall back to such an account, so the chat reads "Select a model" and
+ * a turn started any other way (a job, a teammate, a channel) stops here and
+ * names the fix. Same card as `noConnectedProviderFailure`, other words.
+ */
+export function noRoutableModelFailure(): ModelFallbackFailureError {
+  const base = presentTerminalModelFailure({ attempts: [], reason: "no_usable_account" });
+  return new ModelFallbackFailureError(NO_ROUTABLE_MODEL_MESSAGE, {
+    attempts: [],
+    presentation: {
+      ...base,
+      title: NO_ROUTABLE_MODEL_TITLE,
+      message: NO_ROUTABLE_MODEL_MESSAGE,
+      action: { label: "Review accounts", path: "/admin/providers" },
+      why: NO_ROUTABLE_MODEL_MESSAGE,
+      remedy: "What you can do: select a model for this chat, or make an account routable under Settings → Providers.",
+    },
+  });
+}
+
 export function formatTerminalModelFailureForUser(error: ModelFallbackFailureError): string {
   return `⚠️ ${error.presentation.title}. ${error.presentation.message}`;
 }

@@ -63,6 +63,7 @@ import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPic
 import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
 import { resolveProviderFamily } from "@/components/modelProviders";
 import { effortLevelNote, thinkingNote } from "@/lib/effort-notes";
+import { requestModelSelection } from "@/lib/selectModelEvent";
 
 const spec = (levels: string[], def: string, extra: Partial<ModelEffortSpec> = {}): ModelEffortSpec => ({
   levels,
@@ -206,6 +207,32 @@ describe("the trigger reads model and effort", () => {
     expect(trigger().querySelector("[data-composer-model-label]")?.textContent).toBe(MINI.name);
     expect(trigger().className).toContain("tone-warning-fg");
     expect(within(trigger()).getByText("(running on a fallback)")).toBeInTheDocument();
+  });
+
+  it("reads Select a model when nothing routable can serve, and a refused send opens the picker straight to the choice", async () => {
+    mocks.ctx = chatModel({
+      effectiveModel: null,
+      routingModel: null,
+      defaultModel: null,
+      routedModel: null,
+      needsModelSelection: true,
+    });
+    renderPicker();
+    expect(trigger().querySelector("[data-composer-model-label]")?.textContent).toBe("Select a model");
+    expect(trigger().className).toContain("tone-warning-fg");
+    expect(trigger()).toHaveAttribute("aria-expanded", "false");
+    // The composer asks for the picker when it refuses a send.
+    await act(async () => {
+      requestModelSelection();
+    });
+    expect(await screen.findByRole("dialog", { name: "Choose a model" })).toBeInTheDocument();
+    expect(trigger()).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("reads the model, not Select, once the chat has a pin", () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP), needsModelSelection: true });
+    renderPicker();
+    expect(trigger().querySelector("[data-composer-model-label]")?.textContent).toBe(FLAGSHIP.name);
   });
 
   it("marks a change waiting for the next turn", () => {

@@ -1,3 +1,4 @@
+import { newAccountPlace } from "./routability.js";
 import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
 import { type Deadline, deadlineSignal } from "../../infra/timeout.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
@@ -588,6 +589,21 @@ async function upsertAuthProfileWithLockInternal(params: {
 // clear is never resurrected: `providers.setAccountName` writes the profile
 // directly rather than through this seam.
 
+/**
+ * Decide, once, where a newly added API key goes (canon/account-routability.ts,
+ * `placementForNewAccount`): routable when no other account serves chat on a
+ * plan, not routable when one does. Stored as the account's place and never
+ * evaluated again; only the operator moves it. Every other kind of account has
+ * no stored place and is routable.
+ */
+function placeNewApiKey(store: AuthProfileStore, profileId: string): void {
+  const credential = store.profiles[profileId]; // secret-scan-ok: credential shape only
+  if (credential?.type !== "api_key" || store.accountPlace?.[profileId] !== undefined) {
+    return;
+  }
+  store.accountPlace = { ...store.accountPlace, [profileId]: newAccountPlace({ store, profileId }) };
+}
+
 function applyAuthProfileUpdate(
   store: AuthProfileStore,
   profileId: string,
@@ -600,6 +616,7 @@ function applyAuthProfileUpdate(
   );
   if (isNew) {
     appendNewProfileToExplicitOrder(store, profileId, credential.provider);
+    placeNewApiKey(store, profileId);
   }
   // A deliberate reconnect lifts the operator's removal of this slot.
   delete store.externalCliRemoved?.[profileId];

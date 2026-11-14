@@ -120,6 +120,11 @@ interface ChatModelContextValue {
    *  never flashes the global default (e.g. "haiku") before the agent's routed
    *  model lands. */
   modelReady: boolean;
+  /** Every connected account is kept out of automatic use, so following routing
+   *  names no model and the chat has no pin: the model control reads "Select a
+   *  model" and the send waits until one is picked, which pins it for this chat
+   *  (routable model lists plan, phase 1). */
+  needsModelSelection?: boolean;
   /** EFFECTIVE session thinking level (server value; null until known). */
   activeEffort: string | null;
   /** Whether activeEffort is an explicit chat override. False means the
@@ -266,7 +271,12 @@ const ChatStartedRefCtx = createContext<React.MutableRefObject<boolean>>({ curre
 const SessionKeyRefCtx = createContext<React.MutableRefObject<string | null>>({ current: null });
 
 interface RoutingTestPayload {
-  route?: { autoPick?: { models?: string[] }; primary?: { provider?: string; model?: string } };
+  route?: {
+    autoPick?: { models?: string[] };
+    primary?: { provider?: string; model?: string };
+    dropped?: Array<{ reason?: string }>;
+  };
+  passedOver?: Array<{ reason?: string }>;
   /** Per chain entry, primary first: the level the ladder resolves for it
    *  and the tier that set it. */
   effort?: Array<{ model?: string; level?: string | null; source?: string | null }>;
@@ -275,6 +285,15 @@ interface RoutingTestPayload {
 function routePrimary(payload: unknown): string | null {
   const primary = (payload as RoutingTestPayload | undefined)?.route?.primary;
   return primary?.provider && primary?.model ? `${primary.provider}/${primary.model}` : null;
+}
+
+/** The route names no model because every connected account was placed out of automatic use. */
+function routeHasNoRoutableModel(payload: unknown): boolean {
+  const body = payload as RoutingTestPayload | undefined;
+  if (routePrimary(payload) !== null) return false;
+  return [...(body?.route?.dropped ?? []), ...(body?.passedOver ?? [])].some(
+    (row) => row?.reason === "account_not_routable",
+  );
 }
 
 /** Whether the route is an Auto pick: a new chat on it is chosen by the decision model (runtime agents/auto-model). */
@@ -381,6 +400,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
   const [routedModel, setRoutedModel] = useState<string | null>(null);
   const [defaultAutoPick, setDefaultAutoPick] = useState(false);
+  const [defaultNoRoutable, setDefaultNoRoutable] = useState(false);
+  const [routedNoRoutable, setRoutedNoRoutable] = useState(false);
   const [routedAutoPick, setRoutedAutoPick] = useState<boolean | null>(null);
   const [defaultEffort, setDefaultEffort] = useState<string | null>(null);
   const [routedAgentEffort, setRoutedAgentEffort] = useState<string | null>(null);
@@ -412,6 +433,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         if (mySeq !== defaultSeq) return;
         if (res.ok) {
           setDefaultModel(routePrimary(res.payload));
+          setDefaultNoRoutable(routeHasNoRoutableModel(res.payload));
           setDefaultAutoPick(routeIsAutoPick(res.payload));
           setDefaultEffort(routePrimaryEffort(res.payload));
           setDefaultEntryEfforts(routeEntryEfforts(res.payload));
@@ -424,6 +446,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           if (myAgentSeq !== agentSeq) return;
           if (res.ok) {
             setRoutedModel(routePrimary(res.payload));
+            setRoutedNoRoutable(routeHasNoRoutableModel(res.payload));
             setRoutedAutoPick(routeIsAutoPick(res.payload));
             setRoutedAgentEffort(routePrimaryEffort(res.payload));
             setAgentEntryEfforts(routeEntryEfforts(res.payload));
@@ -432,6 +455,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         });
       } else {
         setRoutedModel(null);
+        setRoutedNoRoutable(false);
         setRoutedAutoPick(null);
         setRoutedAgentEffort(null);
         setAgentEntryEfforts(null);
@@ -470,6 +494,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // agent's own route, since the agent route outranks the default and lands a
   // beat later -- that lag is exactly the haiku-then-real flash.
   const modelReady = activeModel != null || (defaultFetched && (!agentId || routedFetched));
+  const needsModelSelection =
+    modelReady && activeModel == null && routingModel === null && (routedNoRoutable || defaultNoRoutable);
 
   // Apply a settings patch to the live session. The response entry carries the
   // runtime's truth (levels clamped to the model's catalogue effort spec, fit
@@ -969,6 +995,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 routedModel,
                 routeIsAutoPick: routeIsAutoPickNow,
                 modelReady,
+                needsModelSelection,
                 activeEffort,
                 activeEffortIsOverride,
                 activeEffortSource,

@@ -34,6 +34,8 @@ function store(extra: Partial<AuthProfileStore> = {}, subCooled = true): AuthPro
       "openai-codex:me": { type: "oauth", provider: "openai-codex", access: "a", refresh: "r", expires: now + HOUR },
     },
     order: { anthropic: [SUB, KEY] },
+    // Placed not routable when it was added beside the subscription (decided once).
+    accountPlace: { [KEY]: "not_routable" },
     usageStats: subCooled
       ? {
           [SUB]: {

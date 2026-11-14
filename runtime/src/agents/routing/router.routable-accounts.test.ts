@@ -88,8 +88,8 @@ describe("the router reads which accounts may be picked by themselves", () => {
     flushRouterCaches();
   });
 
-  it("leaves a key's provider out of the implicit default while a subscription serves chat, and says so", () => {
-    arrange(store());
+  it("leaves a provider whose every account was placed out of the implicit default, and says so", () => {
+    arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "not_routable" } }));
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(chainOf(route)).toEqual(["anthropic/flag-a"]);
     expect(route.dropped).toEqual(
@@ -101,39 +101,32 @@ describe("the router reads which accounts may be picked by themselves", () => {
   });
 
   it("puts the provider back once the operator places its key routable", () => {
-    arrange(store({ accountPlace: { "openai:key": "routable" } }));
+    arrange(store({ accountPlace: { "openai:key": "routable", "google:key": "not_routable" } }));
     expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a", "openai/flag-o"]);
   });
 
-  it("keeps the rows the operator wrote into the default chain, since no plan account of those providers serves them", () => {
-    arrange(store(), { default: { models: ["anthropic/flag-a", "openai/flag-o", "google/flag-g"] } });
+  it("does not re-evaluate: a key with no stored place is routable whatever else is connected", () => {
+    arrange(store());
+    expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a", "openai/flag-o", "google/flag-g"]);
+  });
+
+  it("drops a row of a provider placed out from a chain the operator wrote, first row included", () => {
+    arrange(store({ accountPlace: { "google:key": "not_routable" } }), {
+      default: { models: ["google/flag-g", "anthropic/flag-a", "openai/flag-o"] },
+    });
     const route = resolveRoute({ cfg: {}, context: {} });
-    expect(route.source).toBe("default");
-    expect(chainOf(route)).toEqual(["anthropic/flag-a", "openai/flag-o", "google/flag-g"]);
-    expect(route.dropped ?? []).toEqual([]);
+    expect(chainOf(route)).toEqual(["anthropic/flag-a", "openai/flag-o"]);
+    expect(route.dropped).toEqual([{ ref: "google/flag-g", reason: "account_not_routable", wasPrimary: true }]);
   });
 
-  it("drops a failover row whose provider has no routable account, and keeps the same row as the first (a choice on purpose)", () => {
-    const placedOut = store({ accountPlace: { "google:key": "not_routable" } });
-    arrange(placedOut, { default: { models: ["anthropic/flag-a", "google/flag-g"] } });
-    const asFallback = resolveRoute({ cfg: {}, context: {} });
-    expect(chainOf(asFallback)).toEqual(["anthropic/flag-a"]);
-    expect(asFallback.dropped).toEqual([{ ref: "google/flag-g", reason: "account_not_routable" }]);
-
-    arrange(placedOut, { default: { models: ["google/flag-g", "anthropic/flag-a"] } });
-    const asFirst = resolveRoute({ cfg: {}, context: {} });
-    expect(chainOf(asFirst)).toEqual(["google/flag-g", "anthropic/flag-a"]);
-  });
-
-  it("keeps a provider that has a routable account even when its key is kept out", () => {
-    // Anthropic has a subscription and a key; the key is out, the provider is in.
+  it("keeps a provider that has a routable account even when its key was placed out", () => {
     arrange(store({ accountPlace: { "anthropic:work": "not_routable" } }), {
       default: { models: ["openai/flag-o", "anthropic/flag-a"] },
     });
     expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["openai/flag-o", "anthropic/flag-a"]);
   });
 
-  it("falls back to every provider when none has an account that may be picked by itself", () => {
+  it("names no model when every provider was placed out, and does not fall back to one", () => {
     arrange(
       store({
         accountPlace: {
@@ -144,18 +137,22 @@ describe("the router reads which accounts may be picked by themselves", () => {
         },
       }),
     );
-    expect(chainOf(resolveRoute({ cfg: {}, context: {} })).length).toBe(3);
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.primary).toBeUndefined();
+    expect(route.source).toBe("none");
+    expect(route.dropped?.every((row) => row.reason === "account_not_routable")).toBe(true);
+    expect(route.dropped).toHaveLength(3);
   });
 
-  it("still routes an instance whose accounts are only in the credential store (4.0.26), keeping the key's provider out beside a subscription", () => {
+  it("still routes an instance whose accounts are only in the credential store (4.0.26), with the rule on top", () => {
     // No providers-store row and no config registration: the store is the connection.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-routable-store-only-"));
     setProvidersDbPathForTests(path.join(dir, "providers.db"));
-    arrange(store());
+    arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "not_routable" } }));
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(route.source).not.toBe("none");
     expect(chainOf(route)).toEqual(["anthropic/flag-a"]);
-    // Only a sign-in in the store: it is routed, and nothing is kept out.
+    // Only a sign-in in the store: it is routed.
     arrange({
       version: 1,
       profiles: {
@@ -163,7 +160,7 @@ describe("the router reads which accounts may be picked by themselves", () => {
       },
     });
     expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a"]);
-    // Only keys in the store: every key's provider is routed, as before.
+    // Only keys in the store, no place stored: every key's provider is routed, as before.
     arrange({
       version: 1,
       profiles: {
@@ -174,10 +171,16 @@ describe("the router reads which accounts may be picked by themselves", () => {
     expect(chainOf(resolveRoute({ cfg: {}, context: {} }))).toEqual(["anthropic/flag-a", "openai/flag-o"]);
   });
 
-  it("offers Auto the same providers the implicit default would", () => {
-    arrange(store());
+  it("offers Auto the same providers the implicit default would, and none when none is routable", () => {
+    arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "not_routable" } }));
     expect(connectedProvidersInRoutingOrder({})).toEqual(["anthropic"]);
-    arrange(store({ accountPlace: { "openai:key": "routable" } }));
+    arrange(store({ accountPlace: { "openai:key": "routable", "google:key": "not_routable" } }));
     expect(connectedProvidersInRoutingOrder({})).toEqual(["anthropic", "openai"]);
+    arrange(
+      store({
+        accountPlace: { "anthropic:max": "not_routable", "anthropic:work": "not_routable", "openai:key": "not_routable", "google:key": "not_routable" },
+      }),
+    );
+    expect(connectedProvidersInRoutingOrder({})).toEqual([]);
   });
 });

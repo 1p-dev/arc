@@ -8,6 +8,8 @@ const HOUR = 60 * 60 * 1000;
 
 const withSubscription: AuthProfileStore = {
   version: 1,
+  // Placed when each key was added, beside the subscription.
+  accountPlace: { "anthropic:work": "not_routable", "openai:key": "not_routable" },
   profiles: {
     "anthropic:max": { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: Date.now() + HOUR },
     "anthropic:work": { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
@@ -16,12 +18,12 @@ const withSubscription: AuthProfileStore = {
 };
 
 describe("which providers' models Player One may not pick by itself (models.list)", () => {
-  it("marks a key's provider while a subscription serves chat, and leaves the subscription's provider alone", async () => {
+  it("marks a provider whose every account was placed out, and leaves the subscription's provider alone", async () => {
     await withStateDirEnv("not-routable-annotation-", async () => {
       saveAuthProfileStore(withSubscription);
       const lookup = collectNotRoutableAnnotations();
       expect(lookup("anthropic")).toBeUndefined();
-      expect(lookup("openai")).toEqual({ level: "account", reason: "plan_serves_kind" });
+      expect(lookup("openai")).toEqual({ level: "account", reason: "placed_not_routable" });
     });
   });
 
@@ -32,7 +34,7 @@ describe("which providers' models Player One may not pick by itself (models.list
     });
   });
 
-  it("marks nothing on an instance with only keys", async () => {
+  it("marks nothing on an instance with only keys (no place is stored for a key with nothing beside it)", async () => {
     await withStateDirEnv("not-routable-annotation-keys-", async () => {
       saveAuthProfileStore({
         version: 1,

@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  decideRoutableKeysNotice,
+  announceKeptOutKeys,
   EMPTY_ROUTABLE_KEYS_RECORD,
-  type KeptOutKey,
+  type KeyToPlace,
   parseRoutableKeysRecord,
+  placeExistingKeys,
+  redeemRoutableGrant,
+  ROUTABLE_GRANT_TTL_MS,
   ROUTABLE_KEYS_DEDUPE_KEY,
   type RoutableKeysDeps,
   type RoutableKeysRecord,
-  redeemRoutableGrant,
-  ROUTABLE_GRANT_TTL_MS,
   routableKeysMessage,
   routableKeysPrompt,
   runRoutableKeysCheck,
@@ -16,82 +17,76 @@ import {
 
 const GRANT = "grant-0123456789abcdef"; // secret-scan-ok -- a fixture grant, not a credential
 const INVENTED = "made-up-by-an-agent-0123"; // secret-scan-ok -- a fixture grant, not a credential
-const WORK: KeptOutKey = { profileId: "anthropic:work", provider: "anthropic", subject: "Anthropic (work)" };
-const OPENAI: KeptOutKey = { profileId: "openai:key", provider: "openai", subject: "OpenAI" };
+const WORK: KeyToPlace = { profileId: "anthropic:work", provider: "anthropic", subject: "Claude (work)", place: "not_routable" };
+const OPENAI: KeyToPlace = { profileId: "openai:key", provider: "openai", subject: "OpenAI", place: "not_routable" };
+const GOOGLE: KeyToPlace = { profileId: "google:key", provider: "google", subject: "Google", place: "routable" };
 
-function deps(input: Omit<Partial<RoutableKeysDeps>, "keys"> & { keys: KeptOutKey[]; record?: RoutableKeysRecord }) {
-  const { keys, record: seed, ...over } = input;
+function harness(keys: KeyToPlace[], seed?: RoutableKeysRecord) {
   let record: RoutableKeysRecord = seed ?? EMPTY_ROUTABLE_KEYS_RECORD;
   const calls = {
     notify: vi.fn(async () => ({ requestId: "req-1" })),
     cancel: vi.fn(async () => undefined),
-    keepRoutable: vi.fn(async () => undefined),
-    writeRecord: vi.fn(async (next: typeof record) => {
-      record = next;
-    }),
+    place: vi.fn(async () => undefined),
   };
-  const full: RoutableKeysDeps = {
-    keys: () => keys,
+  const deps: RoutableKeysDeps = {
+    keysToPlace: () => keys,
     newToken: () => GRANT,
     now: () => 1_000_000,
     readRecord: async () => record,
-    writeRecord: calls.writeRecord,
-    keepRoutable: calls.keepRoutable,
+    writeRecord: async (next) => {
+      record = next;
+    },
+    place: calls.place,
     notify: calls.notify,
     cancel: calls.cancel,
     isPending: () => false,
-    ...over,
   };
-  return { full, calls, record: () => record };
+  return { deps, calls, record: () => record };
 }
 
-describe("the routable-keys notice", () => {
-  it("names each key once, and nothing when there is none or every one was named", () => {
-    expect(decideRoutableKeysNotice({ record: EMPTY_ROUTABLE_KEYS_RECORD, keys: [] })).toEqual({ action: "none" });
-    const first = decideRoutableKeysNotice({ record: EMPTY_ROUTABLE_KEYS_RECORD, keys: [WORK, OPENAI] });
-    expect(first).toMatchObject({ action: "notify", keys: [WORK, OPENAI] });
-    if (first.action !== "notify") {
-      throw new Error("expected a notice");
-    }
-    expect(decideRoutableKeysNotice({ record: first.record, keys: [WORK, OPENAI] })).toEqual({ action: "none" });
-    const later = decideRoutableKeysNotice({
-      record: first.record,
-      keys: [WORK, OPENAI, { ...WORK, profileId: "anthropic:two" }],
-    });
-    expect(later).toMatchObject({ action: "notify", keys: [{ profileId: "anthropic:two" }] });
+describe("the upgrade places the API keys already connected, once", () => {
+  it("places each key by the rule and remembers the ones placed not routable", async () => {
+    const { deps, calls, record } = harness([WORK, OPENAI, GOOGLE]);
+    const kept = await placeExistingKeys(deps);
+    expect(calls.place.mock.calls).toEqual([
+      ["anthropic:work", "not_routable"],
+      ["openai:key", "not_routable"],
+      ["google:key", "routable"],
+    ]);
+    expect(kept.map((key) => key.profileId)).toEqual(["anthropic:work", "openai:key"]);
+    expect(record().pending.map((key) => key.profileId)).toEqual(["anthropic:work", "openai:key"]);
   });
 
-  it("keeps the keys routable and says nothing when the upgrade does not take the new default", () => {
-    expect(
-      decideRoutableKeysNotice({ record: EMPTY_ROUTABLE_KEYS_RECORD, keys: [WORK], takeNewDefault: false }),
-    ).toMatchObject({
-      action: "keep_routable",
-      keys: [WORK],
-    });
+  it("finds nothing the second time, since a placed key is not found again", async () => {
+    const { deps, calls } = harness([]);
+    expect(await placeExistingKeys(deps)).toEqual([]);
+    expect(calls.place).not.toHaveBeenCalled();
   });
 
-  it("raises one bell notice with a button that makes them routable, then remembers it", async () => {
-    const { full, calls, record } = deps({ keys: [WORK, OPENAI] });
-    await runRoutableKeysCheck(full);
+  it("raises one bell notice with a button that makes them routable, then forgets them", async () => {
+    const { deps, calls, record } = harness([WORK, OPENAI, GOOGLE]);
+    await runRoutableKeysCheck(deps);
     expect(calls.cancel).toHaveBeenCalledWith(ROUTABLE_KEYS_DEDUPE_KEY, "superseded");
     expect(calls.notify).toHaveBeenCalledTimes(1);
     const sent = (calls.notify.mock.calls[0] as unknown as [Record<string, unknown>])[0];
-    expect(sent.message).toBe(routableKeysMessage([WORK, OPENAI]));
-    expect(sent.prompt).toBe(routableKeysPrompt([WORK, OPENAI], GRANT));
-    expect(sent).toMatchObject({
-      buttonLabel: "Make them routable",
-      hidden: true,
-      dedupeKey: ROUTABLE_KEYS_DEDUPE_KEY,
-    });
+    const named = [WORK, OPENAI].map(({ profileId, provider, subject }) => ({ profileId, provider, subject }));
+    expect(sent.message).toBe(routableKeysMessage(named));
+    expect(sent.prompt).toBe(routableKeysPrompt(named, GRANT));
+    expect(sent).toMatchObject({ buttonLabel: "Make them routable", hidden: true, dedupeKey: ROUTABLE_KEYS_DEDUPE_KEY });
     expect(record()).toMatchObject({
-      announced: ["anthropic:work", "openai:key"],
+      pending: [],
       requestId: "req-1",
       grants: [{ token: GRANT, profileIds: ["anthropic:work", "openai:key"] }],
     });
-
-    // The next boot finds the same keys and says nothing.
-    await runRoutableKeysCheck(full);
+    // The next boot places nothing and says nothing.
+    await announceKeptOutKeys(deps);
     expect(calls.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing when every key went in routable", async () => {
+    const { deps, calls } = harness([GOOGLE]);
+    await runRoutableKeysCheck(deps);
+    expect(calls.notify).not.toHaveBeenCalled();
   });
 
   it("names every key and the way to place it in the agent's first message, and no secret", () => {
@@ -99,37 +94,37 @@ describe("the routable-keys notice", () => {
     expect(prompt).toContain("action=set_place");
     expect(prompt).toContain("profileId anthropic:work");
     expect(prompt).toContain(`grant: ${GRANT}`);
-    expect(routableKeysMessage([WORK, OPENAI])).toContain("Anthropic (work) and OpenAI bill per token");
+    expect(routableKeysMessage([WORK, OPENAI])).toContain("Claude (work) and OpenAI bill per token");
   });
 
   it("swallows a failure, so a diagnostic never costs a boot", async () => {
-    const { full } = deps({
-      keys: [WORK],
+    const { deps } = harness([WORK]);
+    const broken: RoutableKeysDeps = {
+      ...deps,
       notify: async () => {
         throw new Error("bell down");
       },
-    });
-    await expect(runRoutableKeysCheck(full)).resolves.toBeUndefined();
+    };
+    await expect(runRoutableKeysCheck(broken)).resolves.toBeUndefined();
   });
 
   it("reads a damaged record as an empty one", () => {
     expect(parseRoutableKeysRecord("nonsense")).toEqual(EMPTY_ROUTABLE_KEYS_RECORD);
-    expect(parseRoutableKeysRecord({ announced: ["a", 3, ""], requestId: 9 })).toEqual({
-      version: 1,
-      announced: ["a"],
-    });
+    expect(
+      parseRoutableKeysRecord({ pending: [{ profileId: "a:b", provider: "a", subject: "A" }, { profileId: 3 }], requestId: 9 }),
+    ).toEqual({ version: 1, pending: [{ profileId: "a:b", provider: "a", subject: "A" }] });
   });
 });
 
 describe("the grant that only the notice's chat holds", () => {
-  const grantRecord = (at: number) => ({
-    version: 1 as const,
-    announced: ["anthropic:work", "openai:key"],
+  const grantRecord = (at: number): RoutableKeysRecord => ({
+    version: 1,
+    pending: [],
     grants: [{ token: GRANT, profileIds: ["anthropic:work", "openai:key"], at }],
   });
 
   function holder(at: number, now = at + 1000) {
-    let record: RoutableKeysRecord = grantRecord(at);
+    let record = grantRecord(at);
     return {
       deps: {
         readRecord: async () => record,
@@ -160,9 +155,10 @@ describe("the grant that only the notice's chat holds", () => {
   });
 
   it("reads a damaged grant as none", () => {
-    expect(parseRoutableKeysRecord({ announced: [], grants: [{ token: "short", profileIds: ["a"], at: 1 }] })).toEqual({
+    expect(parseRoutableKeysRecord({ pending: [], grants: [{ token: "short", profileIds: ["a"], at: 1 }] })).toEqual({
       version: 1,
-      announced: [],
+      pending: [],
     });
   });
 });
+

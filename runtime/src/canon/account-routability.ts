@@ -4,29 +4,38 @@
  * Every list of models, and the list of provider accounts, has an automatic
  * order: the routable list. An account that is not routable is never picked
  * automatically and never a failover target, and still serves when it is
- * chosen on purpose (a pin, the first model of a chain, an account named in a
- * chain entry as `provider/model@profile`). Frank, 2026-11-12 and 2026-11-13
- * (private-repo/1p/plans/routable-model-lists, sections 02 and 04).
+ * chosen on purpose (a pin, an account named by the user for a chat). Frank,
+ * 2026-11-12 and 2026-11-13 (private-repo/1p/plans/routable-model-lists,
+ * sections 02 and 04).
  *
  * "Automatic" is any choice Player One makes without being told for that use.
- * "On purpose" is a choice the operator or an agent names for that use. This
- * module answers one question and owns nothing else: given the kind of use,
- * the account's own kind and place, and what else could serve, is the account
- * routable, and if not, why.
+ * "On purpose" is a choice the operator or an agent names for that use.
  *
- * The default (nothing placed by the operator) is the part Frank left open on
- * 2026-11-13, and the build follows the plan's recommendations. Each answer is
- * one constant or one function below, so another answer changes this file and
- * its test and nothing else:
+ * THE PLACE IS DECIDED ONCE (Frank, 2026-11-14: "if there's no other kind then
+ * it goes in as routable, ONCE - it doesnt automatically do that.. just when
+ * they add it"). When an account is added, {@link placementForNewAccount}
+ * answers, and the answer is stored as the account's place
+ * (`accountPlace` in the auth profile store). It is never evaluated again:
+ * removing the subscription later does not make a key routable, and adding one
+ * later does not demote it. Only the operator moves an account. An account with
+ * no stored place (a subscription, an included account, a keyless endpoint, a
+ * key added by a path that bypasses the store's add) is routable.
  *
- *   1. {@link apiKeyRoutableByDefault}: when an API key is not routable by
- *      default. Recommendation: only for a kind that a subscription or an
- *      included account also serves.
- *   2. {@link EXISTING_KEYS_TAKE_NEW_DEFAULT}: whether the keys already
- *      connected take that default at the upgrade. Recommendation: yes.
- *   3. {@link PLACED_ROWS_STAY_ROUTABLE}: whether a row the operator wrote
- *      into a chain keeps its key routable when no plan account of that
- *      PROVIDER serves it. Recommendation: yes.
+ * When nothing routable can serve, routing does not fall back to a not-routable
+ * account: the chat's model control reads "Select a model" and the person picks
+ * one, which pins it for that chat; any other turn fails with a card naming the
+ * fix.
+ *
+ * The three answers Frank gave are each one function or constant here, so
+ * another answer changes this file and its test and nothing else:
+ *
+ *   1. {@link placementForNewAccount}: an API key added where no other account
+ *      serves the kind goes in routable; where a subscription or included
+ *      account serves it, in not routable.
+ *   2. {@link EXISTING_KEYS_TAKE_NEW_DEFAULT}: the keys already connected are
+ *      placed once at the upgrade by the same rule, with one notice.
+ *   3. {@link CHAIN_KEYS_STAY_ROUTABLE_AT_UPGRADE}: at the upgrade, a key whose
+ *      provider an operator-written chain already names goes in routable.
  *
  * Phase 1 covers chat. A kind joins {@link ROUTABLE_KINDS} with its phase.
  */
@@ -37,7 +46,7 @@ import type { AccountKind } from "./account-kind.js";
 export const ROUTABLE_KINDS = ["chat"] as const;
 export type RoutableKind = (typeof ROUTABLE_KINDS)[number];
 
-/** Where the operator placed an account. An account never placed has no entry and takes the default. */
+/** Where an account was placed. An account never placed has no entry and is routable. */
 export const ACCOUNT_PLACES = ["routable", "not_routable"] as const;
 export type AccountPlace = (typeof ACCOUNT_PLACES)[number];
 
@@ -45,94 +54,62 @@ export function isAccountPlace(value: unknown): value is AccountPlace {
   return typeof value === "string" && (ACCOUNT_PLACES as readonly string[]).includes(value);
 }
 
-/**
- * Where a row came from. `placed` is a row the operator (or an agent for them)
- * wrote into a list: the default chain, a rule's, an agent's. `default` is a
- * row Player One chose by itself: the implicit default, a pick by need or by
- * role, Auto's candidates.
- */
-export type RowOrigin = "placed" | "default";
-
-/** Why an account is not routable, at its own level. */
-export type NotRoutableReason =
-  /** The operator placed the account in the not-routable list. */
-  | "placed_by_operator"
-  /** A subscription or included account of the same provider serves, and this key bills per token. */
-  | "key_beside_plan"
-  /** A plan account of another provider serves the kind, and this key bills per token. */
-  | "plan_serves_kind";
+/** Why an account is not routable: it was placed in the not-routable list, when it was added or since. */
+export type NotRoutableReason = "placed_not_routable";
 
 export type AccountRoutability = { routable: true } | { routable: false; reason: NotRoutableReason };
 
-/** Default 2: the API keys already connected take the new default at the upgrade, with one notice. */
+/** Answer 2: the API keys already connected are placed once at the upgrade, by the same rule, with one notice. */
 export const EXISTING_KEYS_TAKE_NEW_DEFAULT = true;
 
-/** Default 3: a row the operator wrote into a chain keeps its key routable unless a plan account of that provider serves it. */
-export const PLACED_ROWS_STAY_ROUTABLE = true;
+/** Answer 3: at the upgrade, a key whose provider an operator-written chain names stays routable. */
+export const CHAIN_KEYS_STAY_ROUTABLE_AT_UPGRADE = true;
 
-/**
- * Default 1: is an API key routable when the operator has not placed it?
- * Recommendation: only where no plan account can serve the kind. An operator
- * with only API keys sees no change; a key beside a subscription on the same
- * provider, or beside a subscription on another provider that serves the same
- * kind, is kept from automatic use.
- */
-export function apiKeyRoutableByDefault(facts: {
-  origin: RowOrigin;
-  /** A routable subscription or included account of the same provider serves. */
-  planBesideOnProvider: boolean;
-  /** A subscription or included account of any provider serves the kind. */
-  planServesKind: boolean;
-}): AccountRoutability {
-  if (facts.planBesideOnProvider) {
-    return { routable: false, reason: "key_beside_plan" };
-  }
-  if (facts.origin === "placed" && PLACED_ROWS_STAY_ROUTABLE) {
-    return { routable: true };
-  }
-  if (facts.planServesKind) {
-    return { routable: false, reason: "plan_serves_kind" };
-  }
-  return { routable: true };
+/** The rule for a stored place: the operator's (or the add-time) placement is the whole answer. */
+export function resolveAccountRoutability(params: { kind: RoutableKind; place?: AccountPlace }): AccountRoutability {
+  return params.place === "not_routable" ? { routable: false, reason: "placed_not_routable" } : { routable: true };
 }
 
 /**
- * The rule. A place the operator set wins over the default. A plan account, an
- * included account and an account with no kind (a keyless or local endpoint)
- * cost nothing per token and are routable. An API key takes the default.
+ * Answer 1: where a newly added account goes. A subscription, an included
+ * account and a keyless endpoint are routable. An API key is routable when no
+ * other connected account serves chat on a plan, and not routable when one
+ * does. A key for a provider that serves no chat is routable (the place only
+ * matters for chat). Decided once, when the account is added.
  */
-export function resolveAccountRoutability(params: {
-  kind: RoutableKind;
+export function placementForNewAccount(facts: {
   accountKind: AccountKind | undefined;
-  place?: AccountPlace;
-  origin: RowOrigin;
-  planBesideOnProvider: boolean;
-  planServesKind: boolean;
-}): AccountRoutability {
-  if (params.place === "routable") {
-    return { routable: true };
+  /** The account's provider has chat models. */
+  servesChat: boolean;
+  /** A subscription or included account, other than this one, serves chat. */
+  otherPlanAccountServesChat: boolean;
+}): AccountPlace {
+  if (facts.accountKind !== "api" || !facts.servesChat) {
+    return "routable";
   }
-  if (params.place === "not_routable") {
-    return { routable: false, reason: "placed_by_operator" };
-  }
-  if (params.accountKind !== "api") {
-    return { routable: true };
-  }
-  return apiKeyRoutableByDefault({
-    origin: params.origin,
-    planBesideOnProvider: params.planBesideOnProvider,
-    planServesKind: params.planServesKind,
-  });
+  return facts.otherPlanAccountServesChat ? "not_routable" : "routable";
 }
 
-/** The reason in a sentence a card, a tool and Simulate print, after the account's name. */
+/** The same rule at the upgrade, for a key already connected: a provider an operator-written chain names stays routable. */
+export function placementAtUpgrade(facts: {
+  accountKind: AccountKind | undefined;
+  servesChat: boolean;
+  otherPlanAccountServesChat: boolean;
+  providerNamedInWrittenChain: boolean;
+}): AccountPlace {
+  if (!EXISTING_KEYS_TAKE_NEW_DEFAULT) {
+    return "routable";
+  }
+  if (CHAIN_KEYS_STAY_ROUTABLE_AT_UPGRADE && facts.providerNamedInWrittenChain) {
+    return "routable";
+  }
+  return placementForNewAccount(facts);
+}
+
+/** The reason in a sentence a card, a tool and Simulate print. */
 export function describeNotRoutableReason(reason: NotRoutableReason): string {
   switch (reason) {
-    case "placed_by_operator":
-      return "you kept it out of automatic use";
-    case "key_beside_plan":
-      return "a subscription on the same provider serves, and this key bills per token";
-    case "plan_serves_kind":
-      return "a subscription serves chat, and this key bills per token";
+    case "placed_not_routable":
+      return "it was kept out of automatic use, when it was added or since";
   }
 }

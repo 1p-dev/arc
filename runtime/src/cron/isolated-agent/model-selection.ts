@@ -1,5 +1,6 @@
 import { loadModelCatalog } from "../../agents/model-catalog.js";
-import { formatTerminalModelFailureForUser, noConnectedProviderFailure } from "../../agents/model-fallback-failure.js";
+import { formatTerminalModelFailureForUser } from "../../agents/model-fallback-failure.js";
+import { noModelToRunOnFailure } from "../../agents/no-model-failure.js";
 import {
   buildModelAliasIndex,
   getModelRefStatus,
@@ -309,7 +310,7 @@ export async function resolveCronModelSelection(
     // Nothing names a model: no route (no provider connected), no job model,
     // no pin. The fire refuses before dispatch, with the terminal failure's
     // auth arm every other turn path gives; it never picks a model.
-    return { ok: false, error: formatTerminalModelFailureForUser(noConnectedProviderFailure()) };
+    return { ok: false, error: formatTerminalModelFailureForUser(noModelToRunOnFailure(params.cfgWithAgentDefaults)) };
   }
   return selected(resolvedDefault.provider, resolvedDefault.model);
 }

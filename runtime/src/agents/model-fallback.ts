@@ -60,11 +60,11 @@ import type { ModelInputType } from "./model-catalog.js";
 import {
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
-  noConnectedProviderFailure,
   serializeTerminalModelFailure,
   toFallbackTraceSteps,
 } from "./model-fallback-failure.js";
 import { logModelFallbackDecision } from "./model-fallback-observation.js";
+import { noModelToRunOnFailure } from "./no-model-failure.js";
 import { passOverNotRoutableFallbacks, resolveKeysThatCouldServe } from "./model-fallback-routable.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import {
@@ -766,7 +766,7 @@ function resolveFallbackCandidates(params: {
   const providerRaw = (params.provider ?? "").trim() || primary?.provider;
   const modelRaw = (params.model ?? "").trim() || primary?.model;
   if (!providerRaw || !modelRaw) {
-    throw noConnectedProviderFailure();
+    throw noModelToRunOnFailure(params.cfg);
   }
   const normalizedPrimary = normalizeModelRef(providerRaw, modelRaw);
   const configuredPrimary = primary ? normalizeModelRef(primary.provider, primary.model) : normalizedPrimary;

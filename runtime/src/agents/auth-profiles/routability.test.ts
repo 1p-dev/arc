@@ -4,11 +4,12 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearAccountPlace, setAccountPlace } from "./account-place.js";
 import { resolveAuthProfileOrder } from "./order.js";
+import { upsertAuthProfileWithLock } from "./profiles.js";
 import {
   chatRoutabilityOfProfile,
+  newAccountPlace,
+  otherPlanAccountServesChat,
   partitionRoutableProfiles,
-  planAccountServesKind,
-  providerHasRoutablePlanAccount,
   providerRoutability,
 } from "./routability.js";
 import { selectAuthProfile } from "./select.js";
@@ -16,8 +17,7 @@ import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from ".
 import type { AuthProfileStore } from "./types.js";
 
 // The real catalogue: a Claude sign-in is a subscription and an Anthropic key
-// bills per token; the ChatGPT sign-in is `openai-codex`, the OpenAI key is
-// `openai`.
+// bills per token; the ChatGPT sign-in is `openai-codex`, the OpenAI key is `openai`.
 const HOUR = 60 * 60 * 1000;
 const SUB = "anthropic:max";
 const KEY = "anthropic:work";
@@ -30,6 +30,7 @@ function claudeStore(extra: Partial<AuthProfileStore> = {}): AuthProfileStore {
       [KEY]: { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok
     },
     order: { anthropic: [SUB, KEY] },
+    accountPlace: { [KEY]: "not_routable" },
     ...extra,
   };
 }
@@ -42,7 +43,7 @@ function cooled(store: AuthProfileStore, ...ids: string[]): AuthProfileStore {
   return { ...store, usageStats };
 }
 
-describe("an API key beside a subscription: the account order", () => {
+describe("a key placed not routable: the account order", () => {
   it("leaves the key out for a chat turn and keeps it for every other reader", () => {
     const store = claudeStore();
     expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([SUB]);
@@ -54,10 +55,11 @@ describe("an API key beside a subscription: the account order", () => {
     expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([SUB]);
   });
 
-  it("serves a key that is named on purpose", () => {
-    expect(
-      resolveAuthProfileOrder({ store: claudeStore(), provider: "anthropic", routableFor: "chat", named: [KEY] }),
-    ).toEqual([SUB, KEY]);
+  it("serves a key the user named", () => {
+    expect(resolveAuthProfileOrder({ store: claudeStore(), provider: "anthropic", routableFor: "chat", named: [KEY] })).toEqual([
+      SUB,
+      KEY,
+    ]);
   });
 
   it("serves the key once the operator places it routable", () => {
@@ -65,46 +67,25 @@ describe("an API key beside a subscription: the account order", () => {
     expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([SUB, KEY]);
   });
 
-  it("serves the key while the subscription is switched off or placed out, since nothing else could serve", () => {
-    const switchedOff = claudeStore({ operatorDisabled: { [SUB]: { setAt: Date.now() } } });
-    expect(resolveAuthProfileOrder({ store: switchedOff, provider: "anthropic", routableFor: "chat" })).toContain(KEY);
-    const placedOut = claudeStore({ accountPlace: { [SUB]: "not_routable" } });
-    expect(resolveAuthProfileOrder({ store: placedOut, provider: "anthropic", routableFor: "chat" })).toEqual([KEY]);
-  });
-
-  it("counts a subscription that needs reconnecting, so the key beside it never starts billing by itself", () => {
-    const lapsed = {
-      version: 1,
-      profiles: {
-        "anthropic:setup": { type: "token", provider: "anthropic", token: "t", expires: Date.now() - HOUR },
-        [KEY]: { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok
-      },
-    } satisfies AuthProfileStore;
-    expect(providerHasRoutablePlanAccount({ store: lapsed, provider: "anthropic" })).toBe(true);
-    // The implicit default would not pick the provider; a chain's first row, a choice on purpose, still runs on the key.
-    expect(
-      providerRoutability({ store: lapsed, provider: "anthropic", kind: "chat", origin: "default" }),
-    ).toMatchObject({
-      routable: false,
-      reason: "key_beside_plan",
-    });
-    expect(resolveAuthProfileOrder({ store: lapsed, provider: "anthropic", routableFor: "chat" })).toEqual([KEY]);
-  });
-
-  it("keeps the whole order when every account is placed out, since a choice on purpose may still use one", () => {
+  it("keeps the whole order when every account is placed out, for a pin on one of the provider's models", () => {
     const store = claudeStore({ accountPlace: { [SUB]: "not_routable", [KEY]: "not_routable" } });
     expect(resolveAuthProfileOrder({ store, provider: "anthropic", routableFor: "chat" })).toEqual([SUB, KEY]);
   });
 
   it("partitions an order into what routes and what is kept out, with the reason", () => {
-    const parts = partitionRoutableProfiles({
-      store: claudeStore(),
-      provider: "anthropic",
-      kind: "chat",
-      order: [SUB, KEY],
-    });
+    const parts = partitionRoutableProfiles({ store: claudeStore(), provider: "anthropic", kind: "chat", order: [SUB, KEY] });
     expect(parts.routable).toEqual([SUB]);
-    expect(parts.keptOut).toEqual([{ profileId: KEY, reason: "key_beside_plan" }]);
+    expect(parts.keptOut).toEqual([{ profileId: KEY, reason: "placed_not_routable" }]);
+  });
+
+  it("does not re-evaluate: removing the subscription does not make the key routable", () => {
+    const withoutSub = claudeStore();
+    delete withoutSub.profiles[SUB];
+    expect(chatRoutabilityOfProfile({ store: withoutSub, profileId: KEY })).toEqual({
+      place: "not_routable",
+      routable: false,
+      reason: "placed_not_routable",
+    });
   });
 });
 
@@ -125,74 +106,49 @@ describe("an instance with only API keys is not touched by the rule", () => {
     );
   });
 
-  it("answers routable for a provider with only keys, and no plan serves chat", () => {
-    expect(providerRoutability({ store: keysOnly, provider: "openai", kind: "chat", origin: "default" })).toEqual({
-      routable: true,
-    });
-    expect(planAccountServesKind({ store: keysOnly, providers: ["anthropic", "openai"] })).toBe(false);
+  it("answers routable for a provider with only keys, and places each added key routable", () => {
+    expect(providerRoutability({ store: keysOnly, provider: "openai", kind: "chat" })).toEqual({ routable: true });
+    expect(newAccountPlace({ store: keysOnly, profileId: "openai:a" })).toBe("routable");
+    expect(otherPlanAccountServesChat({ store: keysOnly, excludeProfileId: "openai:a" })).toBe(false);
   });
 });
 
-describe("a key on another provider", () => {
+describe("where a newly added key goes", () => {
   const codexAndOpenAi: AuthProfileStore = {
     version: 1,
     profiles: {
-      "openai-codex:me": {
-        type: "oauth",
-        provider: "openai-codex",
-        access: "a",
-        refresh: "r",
-        expires: Date.now() + HOUR,
-      },
+      "openai-codex:me": { type: "oauth", provider: "openai-codex", access: "a", refresh: "r", expires: Date.now() + HOUR },
       "openai:key": { type: "api_key", provider: "openai", key: "sk-o" }, // secret-scan-ok
     },
   };
 
-  it("is kept out of a row Player One chose by itself while a subscription serves chat", () => {
-    const planServesKind = planAccountServesKind({ store: codexAndOpenAi, providers: ["openai-codex", "openai"] });
-    expect(planServesKind).toBe(true);
-    expect(
-      providerRoutability({
-        store: codexAndOpenAi,
-        provider: "openai",
-        kind: "chat",
-        origin: "default",
-        planServesKind,
-      }),
-    ).toEqual({ routable: false, reason: "plan_serves_kind", keptOut: ["openai:key"] });
+  it("is not routable when a subscription of any provider serves chat", () => {
+    expect(otherPlanAccountServesChat({ store: codexAndOpenAi, excludeProfileId: "openai:key" })).toBe(true);
+    expect(newAccountPlace({ store: codexAndOpenAi, profileId: "openai:key" })).toBe("not_routable");
   });
 
-  it("stays routable in a row the operator wrote, since no plan account of that provider serves it", () => {
-    expect(
-      providerRoutability({
-        store: codexAndOpenAi,
-        provider: "openai",
-        kind: "chat",
-        origin: "placed",
-        planServesKind: true,
-      }),
-    ).toEqual({ routable: true });
+  it("is routable when the only plan account is the one being judged, or none exists", () => {
+    expect(newAccountPlace({ store: codexAndOpenAi, profileId: "openai-codex:me" })).toBe("routable");
+    expect(newAccountPlace({ store: claudeStore({ profiles: { [KEY]: claudeStore().profiles[KEY] } }), profileId: KEY })).toBe(
+      "routable",
+    );
   });
 
-  it("reports the verdict for an account the way a page or a tool reads it", () => {
-    const answer = chatRoutabilityOfProfile({
-      store: codexAndOpenAi,
-      profileId: "openai:key",
-      servesChat: () => true,
-    });
-    expect(answer).toEqual({ routable: false, reason: "plan_serves_kind" });
+  it("counts a subscription that needs reconnecting, and not a switched-off or a voice-only one", () => {
+    const lapsed: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:setup": { type: "token", provider: "anthropic", token: "t", expires: Date.now() - HOUR },
+        [KEY]: { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok
+      },
+    };
+    expect(otherPlanAccountServesChat({ store: lapsed, excludeProfileId: KEY })).toBe(true);
     expect(
-      chatRoutabilityOfProfile({
-        store: { ...codexAndOpenAi, accountPlace: { "openai:key": "routable" } },
-        profileId: "openai:key",
-        servesChat: () => true,
+      otherPlanAccountServesChat({
+        store: { ...lapsed, operatorDisabled: { "anthropic:setup": { setAt: Date.now() } } },
+        excludeProfileId: KEY,
       }),
-    ).toEqual({ place: "routable", routable: true });
-  });
-
-  it("does not count a plan account of a provider that serves no chat", () => {
-    expect(planAccountServesKind({ store: codexAndOpenAi, providers: ["openai"] })).toBe(false);
-    expect(providerHasRoutablePlanAccount({ store: codexAndOpenAi, provider: "openai-codex" })).toBe(true);
+    ).toBe(false);
   });
 });
 
@@ -207,7 +163,7 @@ describe("a subscription at its limit", () => {
     expect(selectAuthProfile({ store, provider: "anthropic" }).profileId).toBe(KEY);
   });
 
-  it("is served by the key once the operator makes it routable", () => {
+  it("is served by the key once the operator places it routable", () => {
     const store = { ...cooled(claudeStore(), SUB), accountPlace: { [KEY]: "routable" as const } };
     const sel = selectAuthProfile({ store, provider: "anthropic", routableFor: "chat" });
     expect(sel.profileId).toBe(KEY);
@@ -216,26 +172,14 @@ describe("a subscription at its limit", () => {
 
   it("serves a key the user named for this chat, and not one the rotation chose", () => {
     const store = cooled(claudeStore(), SUB);
-    const named = selectAuthProfile({
-      store,
-      provider: "anthropic",
-      routableFor: "chat",
-      preferredProfile: KEY,
-      preferredSource: "user",
-    });
+    const named = selectAuthProfile({ store, provider: "anthropic", routableFor: "chat", preferredProfile: KEY, preferredSource: "user" });
     expect(named.profileId).toBe(KEY);
-    const sticky = selectAuthProfile({
-      store,
-      provider: "anthropic",
-      routableFor: "chat",
-      preferredProfile: KEY,
-      preferredSource: "auto",
-    });
+    const sticky = selectAuthProfile({ store, provider: "anthropic", routableFor: "chat", preferredProfile: KEY, preferredSource: "auto" });
     expect(sticky.profileId).toBe(SUB);
   });
 });
 
-describe("an account's place, kept with its credentials", () => {
+describe("an account's place, kept with its credentials and decided once at the add", () => {
   let agentDir: string;
   let previousSingleStore: string | undefined;
 
@@ -245,7 +189,7 @@ describe("an account's place, kept with its credentials", () => {
     agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "account-place-"));
     fs.writeFileSync(
       path.join(agentDir, "auth-profiles.json"),
-      JSON.stringify({ version: 1, profiles: claudeStore().profiles }),
+      JSON.stringify({ version: 1, profiles: { [SUB]: claudeStore().profiles[SUB] } }),
       "utf8",
     );
   });
@@ -260,16 +204,56 @@ describe("an account's place, kept with its credentials", () => {
     fs.rmSync(agentDir, { recursive: true, force: true });
   });
 
-  it("persists beside the profiles, is read back, and clears to the default", async () => {
-    expect(await setAccountPlace({ profileId: KEY, place: "routable", agentDir })).toBe(true);
-    const onDisk = JSON.parse(fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"));
-    expect(onDisk.accountPlace).toEqual({ [KEY]: "routable" });
-    expect(Object.keys(onDisk.profiles).toSorted()).toEqual([KEY, SUB].toSorted());
-    expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({ [KEY]: "routable" });
+  it("places a key added beside a subscription not routable, and a key added with none routable, and never again", async () => {
+    await upsertAuthProfileWithLock({
+      profileId: KEY,
+      credential: { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok
+      agentDir,
+    });
+    expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({ [KEY]: "not_routable" });
 
-    expect(await clearAccountPlace({ profileId: KEY, agentDir })).toBe(true);
+    // Reconnecting the same account is not an add: its place stands.
+    await upsertAuthProfileWithLock({
+      profileId: KEY,
+      credential: { type: "api_key", provider: "anthropic", key: "sk-test-2" }, // secret-scan-ok
+      agentDir,
+    });
+    expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({ [KEY]: "not_routable" });
+
+    // The operator moves it; later changes to the accounts do not.
+    expect(await setAccountPlace({ profileId: KEY, place: "routable", agentDir })).toBe(true);
+    await upsertAuthProfileWithLock({
+      profileId: "anthropic:two",
+      credential: { type: "api_key", provider: "anthropic", key: "sk-two" }, // secret-scan-ok
+      agentDir,
+    });
+    expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({ [KEY]: "routable", "anthropic:two": "not_routable" });
+  });
+
+  it("places a key added where no plan account serves routable", async () => {
+    fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify({ version: 1, profiles: {} }), "utf8");
+    await upsertAuthProfileWithLock({
+      profileId: KEY,
+      credential: { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok
+      agentDir,
+    });
+    expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({ [KEY]: "routable" });
+    // A subscription added later does not demote it.
+    await upsertAuthProfileWithLock({
+      profileId: SUB,
+      credential: { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: Date.now() + HOUR },
+      agentDir,
+    });
+    expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({ [KEY]: "routable" });
+  });
+
+  it("persists beside the profiles, is read back, and clears to no stored place", async () => {
+    expect(await setAccountPlace({ profileId: SUB, place: "not_routable", agentDir })).toBe(true);
+    const onDisk = JSON.parse(fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"));
+    expect(onDisk.accountPlace).toEqual({ [SUB]: "not_routable" });
+    expect(await clearAccountPlace({ profileId: SUB, agentDir })).toBe(true);
     expect(ensureAuthProfileStore(agentDir).accountPlace).toBeUndefined();
-    expect(await clearAccountPlace({ profileId: KEY, agentDir })).toBe(false);
+    expect(await clearAccountPlace({ profileId: SUB, agentDir })).toBe(false);
   });
 
   it("refuses an account that does not exist, and a name that only the object prototype has", async () => {
@@ -281,11 +265,7 @@ describe("an account's place, kept with its credentials", () => {
   it("drops a malformed place on load", () => {
     fs.writeFileSync(
       path.join(agentDir, "auth-profiles.json"),
-      JSON.stringify({
-        version: 1,
-        profiles: claudeStore().profiles,
-        accountPlace: { [KEY]: "sideways", [SUB]: "not_routable" },
-      }),
+      JSON.stringify({ version: 1, profiles: claudeStore().profiles, accountPlace: { [KEY]: "sideways", [SUB]: "not_routable" } }),
       "utf8",
     );
     expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({ [SUB]: "not_routable" });

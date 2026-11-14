@@ -18,11 +18,7 @@ import { isOperatorDisableActive } from "../canon/availability.js";
 import type { TraceStep } from "../canon/displacement.js";
 import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { curatedBareModelCandidates } from "../catalog/curated-models.js";
-import {
-  providerHasRoutablePlanAccount,
-  providerRoutability,
-  resolveProviderAccountRoutability,
-} from "./auth-profiles/routability.js";
+import { providerRoutability, resolveProviderAccountRoutability } from "./auth-profiles/routability.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
@@ -46,7 +42,6 @@ export function passOverNotRoutableFallbacks(params: {
         store,
         provider: candidate.provider,
         kind: "chat",
-        origin: "placed",
         now: params.now,
       });
       if (!answer.routable) {
@@ -105,18 +100,7 @@ export function resolveKeysThatCouldServe(params: {
         continue;
       }
       seen.add(dedupe);
-      // The attempted provider's own accounts sit beside the plan account that
-      // just failed. Another provider's accounts are judged as the implicit
-      // default judges them: kept out when the failed provider's plan serves.
-      const isAttempted = normalizeProviderId(provider) === normalizeProviderId(attempt.provider);
-      const verdicts = resolveProviderAccountRoutability({
-        store,
-        provider,
-        kind: "chat",
-        origin: isAttempted ? "placed" : "default",
-        planServesKind: !isAttempted && providerHasRoutablePlanAccount({ store, provider: attempt.provider, now }),
-        now,
-      });
+      const verdicts = resolveProviderAccountRoutability({ store, provider, kind: "chat", now });
       for (const [profileId, verdict] of verdicts) {
         if (verdict.routable || found.has(profileId)) {
           continue;

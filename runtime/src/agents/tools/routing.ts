@@ -488,8 +488,9 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               effort: result?.effort,
               // Rows the router left out of the chain, each with its reason in
               // words: ignored by you, switched off, not connected, or kept out
-              // of automatic use (an API key beside a subscription, or an
-              // account placed in the not-routable list).
+              // of automatic use (an account placed in the not-routable list: an
+              // API key placed there when it was added beside a subscription, or
+              // one the operator moved).
               passedOver: result?.passedOver ?? [],
               note: "`passedOver` names what the router left out of this chain and why; an account kept out of automatic use still serves when chosen on purpose. `effort` is the level each entry would run at: its own `[level]` where it carries one, else the defaults. A chat that sets its own level wins over every row.",
             });

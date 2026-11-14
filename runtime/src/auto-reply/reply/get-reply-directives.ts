@@ -1,7 +1,8 @@
 import { listAgentEntries } from "../../agents/agent-scope.js";
 import type { ExecToolDefaults } from "../../agents/bash-tools.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
-import { formatTerminalModelFailureForUser, noConnectedProviderFailure } from "../../agents/model-fallback-failure.js";
+import { formatTerminalModelFailureForUser } from "../../agents/model-fallback-failure.js";
+import { noModelToRunOnFailure } from "../../agents/no-model-failure.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
@@ -434,7 +435,7 @@ export async function resolveReplyDirectives(params: {
     typing.cleanup();
     return {
       kind: "reply",
-      reply: { text: formatTerminalModelFailureForUser(noConnectedProviderFailure()), isError: true },
+      reply: { text: formatTerminalModelFailureForUser(noModelToRunOnFailure(cfg)), isError: true },
     };
   }
   model = modelState.model;

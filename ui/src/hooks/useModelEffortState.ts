@@ -96,6 +96,8 @@ export interface ModelEffortState {
   /** A new chat set to Auto: its first message asks the decision model for
    *  the model and effort, so the trigger reads "Auto" until then. */
   autoModel: boolean;
+  /** Nothing routable can serve and the chat has no pin: the trigger reads "Select a model" and sending waits for a pick. */
+  needsSelection: boolean;
   /** The chat has not started, so it can be set to Auto. */
   canStartOnAuto: boolean;
   /** This chat's route is an Auto pick and the chat has not started: Follow routing means Auto. */
@@ -324,6 +326,7 @@ export function useModelEffortState(): ModelEffortState | null {
     pickEffort: (next) => selectEffort?.(next),
     setFast: (on) => selectFast?.(on),
     autoModel,
+    needsSelection: ctx.needsModelSelection === true && activeModel === null,
     canStartOnAuto: ctx.isChatStarted?.() === false,
     routeIsAutoPick: ctx.routeIsAutoPick === true && ctx.isChatStarted?.() === false,
     pickAuto: () => ctx.selectAuto?.(),

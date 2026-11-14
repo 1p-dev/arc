@@ -65,7 +65,7 @@ import {
   estimateModelFallbackPendingInputTokens,
   resolveModelFallbackInitialInputTokens,
 } from "../agents/model-fallback-compaction.js";
-import { noConnectedProviderFailure } from "../agents/model-fallback-failure.js";
+import { noModelToRunOnFailure } from "../agents/no-model-failure.js";
 import {
   combineModelFallbackAbortSignals,
   maybeForceDevRateLimit,
@@ -2190,7 +2190,7 @@ async function agentCommandInternalAdmitted(
     // with the terminal failure's auth arm, naming no provider: the refusal an
     // unconnected turn already reached, without trying a model first.
     if (!model) {
-      throw noConnectedProviderFailure();
+      throw noModelToRunOnFailure(cfg);
     }
     if (
       !preDispatchFallbackTransition &&

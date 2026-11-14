@@ -349,8 +349,8 @@ const COMPACT_LEGEND =
   "off:provider=the operator switched this PROVIDER off (no model of it can be picked, pinned or " +
   "routed -- you cannot change that; point at Settings → Providers) · off:account=every account " +
   "of the provider is off · off:model=model unavailable · cooled=temporarily cooling. " +
-  "not-routable=every account of the provider is kept out of automatic use (an API key beside a subscription, " +
-  "or an account the operator placed there): the model is still selectable and serves when chosen on purpose, and " +
+  "not-routable=every account of the provider is kept out of automatic use (an API key placed there when it was added " +
+  "beside a subscription, or by the operator): the model is still selectable and serves when chosen on purpose, and " +
   "routing never picks it or fails over to it by itself (providers action=set_place changes that). " +
   "format:'full' adds capability grades, both groups of grades as fields (with the evidence for each global " +
   "grade and the speed's basis), accepted effort levels, taglines and input modes. " +

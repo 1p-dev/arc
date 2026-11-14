@@ -187,7 +187,7 @@ import {
   installResourcePressureNotices,
   writeSafeModeCommandNotices,
 } from "./resource-pressure-notices.js";
-import { ROUTABLE_KEYS_CHECK_DELAY_MS, runRoutableKeysCheck } from "./routable-keys-notice.js";
+import { announceKeptOutKeys, placeExistingKeys, ROUTABLE_KEYS_CHECK_DELAY_MS } from "./routable-keys-notice.js";
 import { createGatewaySecretsConfigRefreshCoordinator } from "./secrets-config-refresh.js";
 import type { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { createChannelManager } from "./server-channels.js";
@@ -1597,13 +1597,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await runSettingsSwapCheck();
     });
   }
-  // The routable-keys notice: one bell notice naming the API keys the new
-  // default keeps out of chat's automatic use, once per key (routable model
-  // lists plan, phase 1). It swallows its own failures.
+  // The routable-keys upgrade: each API key with no place is placed once, and
+  // one bell notice names the keys placed out of chat's automatic use
+  // (routable model lists plan, phase 1). It swallows its own failures.
   if (!minimalTestGateway) {
     bootJobs.start("routable-keys-check", async (signal) => {
+      // The placement is at once, so no turn routes on a key before it has its
+      // place; the notice waits for the bell.
+      await placeExistingKeys();
       await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);
-      await runRoutableKeysCheck();
+      await announceKeptOutKeys();
     });
   }
   if (!minimalTestGateway) {
