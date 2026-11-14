@@ -94,6 +94,11 @@ function writes(): unknown[] {
     .map(([, params]) => JSON.parse(String(params.raw)));
 }
 
+/** The writes to a kind's two lists: the routing store, not the config. */
+function kindWrites(): unknown[] {
+  return loopbackRequest.mock.calls.filter(([method]) => method === "routing.kind.set").map(([, params]) => params);
+}
+
 const SPEECH_WRITE = {
   agents: { defaults: { voiceModels: { speech: { "player-one-fixture-am": "am-speech-alt" } } } },
 };
@@ -131,18 +136,38 @@ describe("models set, as the main agent", () => {
     expect(listPermissionRequests()).toEqual([]);
   });
 
-  it("asks before an embedding change, and writes it once confirmed", async () => {
-    const first = await run(MAIN, { setting: "embedding", model: "player-one-fixture-embed/embed-small" });
-    expect(first).toMatchObject({ status: "ok", applied: false, needsConfirm: true });
-    expect(String(first.warning)).toContain("anything already embedded is embedded again with the new model");
-    expect(writes()).toEqual([]);
-    const confirmed = await run(MAIN, {
+  it("never rebuilds a memory index on its own: an embedding change asks the operator on a card, even for the main agent", async () => {
+    const noReason = await run(MAIN, { setting: "embedding", model: "player-one-fixture-embed/embed-small" });
+    expect(noReason).toMatchObject({ status: "error", error: "reason_required" });
+    expect(String(noReason.message)).toContain("only the operator confirms");
+    const asked = await run(MAIN, {
       setting: "embedding",
       model: "player-one-fixture-embed/embed-small",
+      reason: "The operator asked for a larger embedding model",
+    });
+    expect(asked).toMatchObject({ status: "ok", applied: false, pending: true });
+    expect(String(asked.note)).toContain("blind until it finishes");
+    // A confirm argument is no confirmation: nothing is written until the operator approves the card.
+    const again = await run(MAIN, {
+      setting: "embedding",
+      model: "player-one-fixture-embed/embed-small",
+      reason: "x",
       confirm: true,
     });
-    expect(confirmed).toMatchObject({ applied: true });
-    expect(writes()).toHaveLength(1);
+    expect(again).toMatchObject({ applied: false });
+    expect(writes()).toEqual([]);
+    expect(kindWrites()).toEqual([]);
+    const [request] = listPermissionRequests();
+    await resolvePermissionRequest({ id: request?.id ?? "", decision: "approve", resolvedBy: "operator" });
+    // The approval is the operator's confirmation: the write to the embeddings list carries it.
+    expect(kindWrites()).toEqual([
+      {
+        kind: "embedding",
+        routable: ["player-one-fixture-embed/embed-small"],
+        notRoutable: [],
+        confirmRebuild: true,
+      },
+    ]);
   });
 
   it("refuses a model this installation cannot use for the job, and writes nothing", async () => {

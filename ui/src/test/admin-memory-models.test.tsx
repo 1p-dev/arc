@@ -52,7 +52,8 @@ function rows() {
   const other = provider.rows.find((row) => row.id !== provider.default)!;
   return { provider, current, other };
 }
-const key = (id: string) => `${rows().provider.settingId ?? rows().provider.provider}/${id}`;
+const settingProvider = () => rows().provider.settingId ?? rows().provider.provider;
+const key = (id: string) => `${settingProvider()}/${id}`;
 
 function setLists(lists: PurposeLists) {
   embedding().lists = lists;
@@ -157,7 +158,7 @@ describe("Embedding Models", () => {
 
   it("asks before another row becomes the first when an index would move, with a plain warning, and writes nothing on No", async () => {
     const { current, other } = rows();
-    state.atStake = [{ agentId: "main", built: { provider: "x", model: current.id }, wants: { provider: "x", model: other.id } }];
+    state.atStake = [{ agentId: "main", built: { provider: settingProvider(), model: current.id }, wants: { provider: settingProvider(), model: other.id } }];
     setLists(
       kindLists(
         [listRow({ key: key(current.id), provider: rows().provider.provider, id: current.id, name: current.name }), listRow({ key: key(other.id), provider: rows().provider.provider, id: other.id, name: other.name })],
@@ -181,7 +182,7 @@ describe("Embedding Models", () => {
 
   it("sends the same write again with the confirmation once the operator confirms the rebuild", async () => {
     const { current, other } = rows();
-    state.atStake = [{ agentId: "main", built: { provider: "x", model: current.id }, wants: { provider: "x", model: other.id } }];
+    state.atStake = [{ agentId: "main", built: { provider: settingProvider(), model: current.id }, wants: { provider: settingProvider(), model: other.id } }];
     setLists(
       kindLists(
         [listRow({ key: key(current.id), provider: rows().provider.provider, id: current.id, name: current.name }), listRow({ key: key(other.id), provider: rows().provider.provider, id: other.id, name: other.name })],
@@ -245,7 +246,11 @@ describe("Embedding Models", () => {
     const ref = (id: string) => ({ provider: rows().provider.settingId ?? rows().provider.provider, model: id });
     state.indexes = [{ agentId: "main", built: ref(other.id), wants: ref(current.id), own: false, state: "differs", lastError: "embedding failure: rejected" }];
     renderPage();
-    const notice = await waitFor(() => document.querySelector('[data-index-differs="main"]') as HTMLElement);
+    const notice = await waitFor(() => {
+      const found = document.querySelector('[data-index-differs="main"]');
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
     expect(notice.textContent).toContain("The last rebuild failed: embedding failure: rejected");
   });
 

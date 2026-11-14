@@ -99,7 +99,7 @@ describe("a model-default request", () => {
       "Nova asks to make Fixture Mini at low the fast model for background jobs",
     );
     expect(describePermissionRequest(nova, { ...speech, setting: "embedding" })).toBe(
-      "Nova asks to make Fixture Voice Speech Fast the embedding model, so anything already embedded is embedded again with the new model",
+      "Nova asks to make Fixture Voice Speech Fast the embedding model, which rebuilds a search index built on another model: every file is embedded again, the provider is billed, and search is blind until it finishes",
     );
   });
 

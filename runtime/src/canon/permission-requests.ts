@@ -360,9 +360,12 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
     case "sandbox-admin":
       return change.enabled ? "manage other sandboxes as admin" : "stop managing other sandboxes";
     case "model-default":
-      // Anything already embedded is embedded again with a new embedding model; the operator reads that before approving.
+      // A new first embedding model rebuilds an index that is built on another model; the operator reads that before approving,
+      // and approving is the confirmation (routable model lists plan, phase 7).
       return `make ${modelDefaultSubject(change)} ${MODEL_DEFAULT_SETTING_PHRASES[change.setting]}${
-        change.setting === "embedding" ? ", so anything already embedded is embedded again with the new model" : ""
+        change.setting === "embedding"
+          ? ", which rebuilds a search index built on another model: every file is embedded again, the provider is billed, and search is blind until it finishes"
+          : ""
       }`;
     case "model-pin":
       return `use ${change.label}, which is kept out of automatic use, for itself or for what it starts`;
