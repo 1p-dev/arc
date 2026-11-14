@@ -12,6 +12,7 @@ from voice_bot.auth import log_refusal, log_safe, tunnel_refusal
 from voice_bot.tunnel.connection import TunnelConnection
 from voice_bot.tunnel.registry import get_registry
 from voice_bot.version import get_version
+from voice_bot.wire import TUNNEL_CAPABILITIES
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ async def tunnel_endpoint(ws: WebSocket) -> None:
             "type": "auth_ok",
             "gatewayId": gateway_id,
             "version": get_version(),
-            "capabilities": ["preparation-ack-v1"],
+            "capabilities": list(TUNNEL_CAPABILITIES),
         }))
         logger.info("tunnel authenticated: gateway=%s", log_id)
 

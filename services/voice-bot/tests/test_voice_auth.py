@@ -160,6 +160,8 @@ class TunnelAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(socket.sent[0]["type"], "auth_ok")
         self.assertEqual(socket.sent[0]["gatewayId"], gateway_id)
         self.assertIn("preparation-ack-v1", socket.sent[0]["capabilities"])
+        # Calls on Eleven v4 and v4 Turbo: the runtime sends them only to a voice-bot that announces this.
+        self.assertIn("elevenlabs-text-to-dialogue-v1", socket.sent[0]["capabilities"])
         conn = self.registry.get(gateway_id)
         self.assertEqual(conn.credential, runtime_credential(RUNTIME_TOKEN))
         self.assertNotIn(RUNTIME_TOKEN, json.dumps(vars(conn), default=str))

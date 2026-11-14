@@ -35,6 +35,9 @@ class SessionDescriptor(BaseModel):
     tts_voice_id: str | None = None
     tts_instructions: str | None = None
     tts_speed: float | None = None
+    # The socket the runtime chose for the replies (the catalogue's name for
+    # it, wire.TEXT_TO_DIALOGUE_SOCKET or "text-to-speech"); none is Text to Speech.
+    tts_socket: str | None = None
     tts_credential_id: str | None = None
     tts_api_key: str | None = None
     tts_base_url: str | None = None
@@ -134,6 +137,11 @@ class SessionDescriptor(BaseModel):
                 else config.defaults.tts_instructions
             ),
             tts_speed=tts_speed,
+            tts_socket=(
+                str(_pick(data, "tts_socket", "ttsSocket")).strip().lower()
+                if _pick(data, "tts_socket", "ttsSocket")
+                else None
+            ),
             tts_credential_id=(
                 str(_pick(data, "tts_credential_id", "ttsCredentialId")).strip()
                 if _pick(data, "tts_credential_id", "ttsCredentialId")

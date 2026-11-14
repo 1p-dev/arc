@@ -35,6 +35,21 @@ TUNNEL_API_KEY = "player-one-tunnel"
 # The chat target that means a Player One runtime.
 PLAYER_ONE_CHAT_TARGET = "player-one"
 
+# The speech socket a session's ``tts_socket`` names when its ElevenLabs
+# replies stream over Text to Dialogue (the runtime's SPEECH_SOCKETS, in
+# runtime/src/catalog/catalogue-format.ts). Any other value, or none, is the
+# Text to Speech socket.
+TEXT_TO_DIALOGUE_SOCKET = "text-to-dialogue"
+
+# The tunnel capabilities this voice-bot announces in its auth_ok. The runtime
+# reads preparation-ack-v1 in runtime/src/voice/tunnel.ts, and the Text to
+# Dialogue one in runtime/src/canon/voice-speech-models.ts, whose test pins
+# this copy: with it, the runtime sends a call a model served only on Text to
+# Dialogue (Eleven v4, v4 Turbo) instead of replacing it.
+CAPABILITY_PREPARATION_ACK = "preparation-ack-v1"
+CAPABILITY_TEXT_TO_DIALOGUE = "elevenlabs-text-to-dialogue-v1"
+TUNNEL_CAPABILITIES = (CAPABILITY_PREPARATION_ACK, CAPABILITY_TEXT_TO_DIALOGUE)
+
 
 def gateway_headers(
     session: SessionDescriptor,

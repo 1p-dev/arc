@@ -88,6 +88,8 @@ def _session_payload(session: SessionDescriptor) -> dict[str, Any]:
         payload["ttsVoiceId"] = session.tts_voice_id
     if session.tts_instructions:
         payload["ttsInstructions"] = session.tts_instructions
+    if session.tts_socket:
+        payload["ttsSocket"] = session.tts_socket
     return payload
 
 

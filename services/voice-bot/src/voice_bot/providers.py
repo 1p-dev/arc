@@ -30,6 +30,7 @@ from voice_bot.speech_models import (
     openai_realtime_model,
     openai_stt_model,
 )
+from voice_bot.wire import TEXT_TO_DIALOGUE_SOCKET
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +125,9 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
             _count = 0
             _ctx_has_audio: set[str] = set()
             async for message in self._get_websocket():
-                msg = _json.loads(message)
+                msg = self._normalise_message(_json.loads(message))
+                if msg is None:
+                    continue
                 _count += 1
                 has_audio = bool(msg.get("audio"))
                 ctx = msg.get("contextId", "?")
@@ -175,6 +178,14 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
         # Replace the parent's _receive_messages with our logging version
         self._receive_messages = _logging_recv
         await super()._receive_task_handler(on_error)
+
+    def _normalise_message(self, msg: dict) -> dict | None:
+        """The server message in the Text to Speech socket's shape, or None to skip it.
+
+        The Text to Speech socket's messages are already in that shape; the
+        Text to Dialogue service (elevenlabs_dialogue.py) translates its own.
+        """
+        return msg
 
     # -- Interruption: flush instead of close --------------------------------
 
@@ -291,8 +302,12 @@ class GuardedElevenLabsTTSService(ElevenLabsTTSService):
         # Track this context as live until ElevenLabs sends isFinal.
         self._live_ctxs.add(context_id)
 
-        async for frame in super().run_tts(text, context_id):
+        async for frame in self._stream_tts(text, context_id):
             yield frame
+
+    def _stream_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
+        """Send one piece of a reply on its context; the Text to Dialogue service sends its own."""
+        return super().run_tts(text, context_id)
 
 
 def _resolve_language(code: str) -> Language:
@@ -380,6 +395,8 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
     if provider == "elevenlabs":
         if not session.tts_voice_id:
             raise ValueError("ElevenLabs TTS requires a voice_id but none was provided")
+        if session.tts_socket == TEXT_TO_DIALOGUE_SOCKET:
+            return _build_dialogue_tts_service(session, config)
         return GuardedElevenLabsTTSService(
             api_key=_resolve_tts_api_key(session, config),
             url=(session.tts_base_url or config.providers.tts_base_url or "wss://api.elevenlabs.io"),
@@ -401,6 +418,25 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
         )
 
     raise ValueError(f"Unsupported TTS provider '{provider}'")
+
+
+def _build_dialogue_tts_service(session: SessionDescriptor, config: AppConfig):
+    """Eleven v3, v4 and v4 Turbo: the models ElevenLabs serves only on its Text to Dialogue socket.
+
+    The runtime names the socket (``tts_socket``) from the model catalogue, and
+    only to a voice-bot that announced wire.CAPABILITY_TEXT_TO_DIALOGUE.
+    """
+    # Imported here: the dialogue service subclasses GuardedElevenLabsTTSService above.
+    from voice_bot.elevenlabs_dialogue import GuardedElevenLabsDialogueTTSService
+
+    if session.tts_speed is not None:
+        logger.info("ElevenLabs Text to Dialogue takes no speed; not sending tts_speed")
+    logger.info("ElevenLabs TTS over Text to Dialogue: model=%s", session.tts_model)
+    return GuardedElevenLabsDialogueTTSService(
+        api_key=_resolve_tts_api_key(session, config),  # secret-scan-ok: the call's key passed on, no literal
+        url=(session.tts_base_url or config.providers.tts_base_url or "wss://api.elevenlabs.io"),
+        settings=ElevenLabsTTSSettings(model=session.tts_model, voice=session.tts_voice_id),
+    )
 
 
 def realtime_instructions(session: SessionDescriptor, language_label: str) -> str:
