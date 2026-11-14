@@ -892,6 +892,20 @@ describe("a reply that hands the turn back to the operator (test arc 7)", () => 
     expect(result.message.content).toBe(AS_CORRECTED);
   });
 
+  it("a waiting entry lapses as the turn's other records do, so a wake hours later is not covered", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { hooks } = staffingTurn([journal("waiting")]);
+      vi.setSystemTime(Date.now() + 6 * 60 * 60_000 + 1);
+      hooks.write({ role: "user", content: "[system] timer", provenance: { kind: "internal_system" } });
+
+      const result = hooks.write({ role: "assistant", content: STAFFING_QUESTION });
+      expect(result.message.content).toBe(AS_CORRECTED);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a waiting entry does not carry into the operator's next turn", () => {
     const { hooks } = staffingTurn([journal("waiting")]);
     hooks.write({ role: "user", content: "Yes, go ahead.", provenance: { kind: "external_user" } });
@@ -909,9 +923,18 @@ describe("a reply that hands the turn back to the operator (test arc 7)", () => 
     ["a question in brackets", `${SETUP} (Or would you rather write it yourself?)`],
     ["a full-width question mark", `${SETUP} 我现在开始吗？`],
     ["the Arabic question mark", `${SETUP} هل أبدأ الآن؟`],
-    ["the Greek question mark", `${SETUP} Να ξεκινήσω τώρα;`],
+    ["the Greek question mark", `${SETUP} Να ξεκινήσω τώρα\u037E`],
     ["a question and the options it offers", `${SETUP}\n\nWhich agent should write it?\n\n- General\n- Writer`],
     ["a list of questions", `${SETUP}\n\nTwo things before I start:\n1. Which agent?\n2. By when?`],
+    ["a question and an exclamation", `${SETUP} Shall I start it?!`],
+    ["a question and an emoji", `${SETUP} Shall I start it? 🙂`],
+    ["an interrobang, which is a pictograph too", `${SETUP} Start it now\u2049`],
+    ["a question in CJK quotation marks", `${SETUP} 「现在开始吗？」`],
+    ["a question in German quotation marks", `${SETUP} „Soll ich anfangen?“`],
+    [
+      "a question and options that wrap",
+      `${SETUP}\n\nWhich agent should write it?\n\n- General, the default for a short\n  document like this one\n- Writer`,
+    ],
     ["even a promise", "I'll keep working on this in the background while you're away. Shall I send you the draft?"],
   ])("leaves a reply that ends by asking alone: %s", (_name, reply) => {
     const hooks = installHooks(sessionTree());
@@ -925,6 +948,8 @@ describe("a reply that hands the turn back to the operator (test arc 7)", () => 
     ["a list after a statement", `${SETUP} It covers:\n- the opening\n- the close`],
     ["a semicolon, not the Greek mark", `${SETUP} It is ready;`],
     ["a question mark inside the last sentence", `${SETUP} It answers "who runs it?" for the volunteers.`],
+    ["a heading over a closing list", `${SETUP}\n\n### What's next?\n\n- the checklist\n- the review`],
+    ["trailing blank lines", `${SETUP}\n\n\n`],
   ])("still corrects a reply that does not end by asking: %s", (_name, reply) => {
     const hooks = installHooks(sessionTree());
 

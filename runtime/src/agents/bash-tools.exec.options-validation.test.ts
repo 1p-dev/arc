@@ -40,7 +40,9 @@ describe("exec option validation", () => {
   it.each([
     ["command", { command: "cat > guide.md <<'EOF'\nRun \u0000npm\u0000 first.\nEOF" }, "The command holds a NUL byte"],
     ["workdir", { command: "pwd", workdir: "/tmp/arc\u0000run" }, "workdir holds a NUL byte"],
-    ["env value", { command: "env", env: { TOKEN: "hunter2\u0000" } }, "An env entry holds a NUL byte"],
+    ["shell", { command: "pwd", shell: "/bin/ba\u0000sh" }, "shell holds a NUL byte"],
+    ["env value", { command: "env", env: { TOKEN: "hunter2\u0000" } }, "env TOKEN holds a NUL byte"],
+    ["env name", { command: "env", env: { "TO\u0000KEN": "hunter2" } }, "An env entry holds a NUL byte"],
   ] as const)("refuses a %s holding a NUL byte in a sentence, before anything runs", async (_name, args, sentence) => {
     const tool = createExecTool({ host: "gateway", security: "full", ask: "off" });
 

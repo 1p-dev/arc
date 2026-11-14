@@ -36,7 +36,10 @@
 // session waits on someone's answer, and nothing is left unattended for the
 // correction to warn about. Test arc 7 on the dev host (2026-11-11) read the
 // correction in front of a main chat's staffing question, written after its
-// `waiting` entry.
+// `waiting` entry. What this gives up: a false promise in such a reply, and
+// in a session waiting on a worker rather than the operator, stands as
+// written. The check of state that replaces the sentence patterns decides
+// those (private-repo, `promise-guard-state-based-replacement`).
 //
 // Out of scope: a turn that simply stops with stages left and says nothing
 // about them. There is no false statement to correct, so that silent stop
@@ -148,22 +151,42 @@ function refusedStarts(): Set<string> {
   return created;
 }
 
-/** Sessions whose current turn last recorded, in the journal, that they are waiting. */
-function waitingSessions(): Set<string> {
+/** Sessions whose current turn last recorded, in the journal, that they are waiting: when it did. */
+function waitingSessions(): Map<string, number> {
   const globals = globalThis as Record<string, unknown>;
   const existing = globals[WAITING_KEY];
-  if (existing instanceof Set) {
-    return existing as Set<string>;
+  if (existing instanceof Map) {
+    return existing as Map<string, number>;
   }
-  const created = new Set<string>();
+  const created = new Map<string, number>();
   globals[WAITING_KEY] = created;
   return created;
 }
 
 /**
+ * Is the session still waiting, by its own latest journal write? A system
+ * entry does not clear the wait, since it can arrive inside a turn, so a wait
+ * lasts as long as the turn's other records do and no longer: a wake that
+ * opens a turn hours later is not covered by it.
+ */
+function isWaiting(sessionKey: string): boolean {
+  const since = waitingSessions().get(sessionKey);
+  if (since === undefined) {
+    return false;
+  }
+  if (Date.now() - since <= EVIDENCE_MAX_AGE_MS) {
+    return true;
+  }
+  waitingSessions().delete(sessionKey);
+  return false;
+}
+
+/**
  * The status a `journal` write recorded, or undefined for a read, a refused
  * write and any other call. A refused write records nothing: it throws, or
- * answers with status `error`.
+ * answers with status `error`. The tool's name is typed here, not imported
+ * from `agents/tools/journal-tool.ts`, which would bring the journal's
+ * database into the guard's import graph.
  */
 function journalStatusWritten(event: Record<string, unknown>): string | undefined {
   if (event.toolName !== "journal" || typeof event.error === "string" || resultStatus(event.result) === "error") {
@@ -401,7 +424,7 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: Una
       // The session's latest word on where it stands: a later write in the
       // same turn that says it is active again ends the wait.
       if (journalStatus === WAITING_STATUS) {
-        waitingSessions().add(sessionKey);
+        waitingSessions().set(sessionKey, Date.now());
       } else {
         waitingSessions().delete(sessionKey);
       }
@@ -450,7 +473,7 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: Una
       return;
     }
     // A reply that hands the turn back promises nothing past it.
-    if (waitingSessions().has(sessionKey) || endsByAsking(messageText(message.content))) {
+    if (isWaiting(sessionKey) || endsByAsking(messageText(message.content))) {
       return;
     }
 

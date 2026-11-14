@@ -13,23 +13,30 @@ const NUL = "\u0000";
 type ExecTextFields = {
   command: string;
   workdir?: string;
+  shell?: string;
+  outputFile?: unknown;
   env?: Record<string, string>;
 };
 
 const holdsNul = (value: unknown): boolean => typeof value === "string" && value.includes(NUL);
+// A variable is named in the refusal only when its name is an ordinary one.
+const PLAIN_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/u;
 
 /** The refusal for the first field of an `exec` call that holds a NUL byte, or undefined. */
 export function describeExecNulByte(params: ExecTextFields): string | undefined {
   if (holdsNul(params.command)) {
     return "The command holds a NUL byte (\\0), which no command can carry: the system ends an argument at the first one. Take it out and run the command again; to write a NUL byte, have the command make it, as printf '\\0' does.";
   }
-  if (holdsNul(params.workdir)) {
-    return "workdir holds a NUL byte (\\0), which no path can carry. Take it out and run the command again.";
+  for (const field of ["workdir", "shell", "outputFile"] as const) {
+    if (holdsNul(params[field])) {
+      return `${field} holds a NUL byte (\\0), which no path can carry. Take it out and run the command again.`;
+    }
   }
   const env = params.env && typeof params.env === "object" ? params.env : {};
   for (const [name, value] of Object.entries(env)) {
     if (holdsNul(name) || holdsNul(value)) {
-      return "An env entry holds a NUL byte (\\0), which no environment variable can carry. Take it out and run the command again.";
+      const which = PLAIN_ENV_NAME.test(name) ? `env ${name}` : "An env entry";
+      return `${which} holds a NUL byte (\\0), which no environment variable can carry. Take it out and run the command again.`;
     }
   }
   return undefined;

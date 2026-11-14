@@ -10,23 +10,47 @@
 //
 // What is read is where the reply ends, by its punctuation, not its words: the
 // question marks of the scripts Player One is written in. A question followed
-// by the options it offers, as a list, still ends the reply by asking.
+// by the options it offers, as a list, still ends the reply by asking; a
+// heading that ends in a question mark does not ask anyone anything.
 
 type ContentPart = { type?: string; text?: string };
 
 // "?" for Latin, Cyrillic and most other scripts; the full-width, small and
 // vertical forms for CJK (U+FF1F, U+FE56, U+FE16); the Arabic mark for Arabic,
-// Persian and Urdu (U+061F); the Greek question mark (U+037E, not the
-// semicolon it looks like); Armenian (U+055E); Ethiopic (U+1367); and the
-// reversed mark and interrobangs (U+2E2E, U+203D, U+2047 to U+2049).
-const QUESTION_MARK = /[?？﹖︖؟;՞፧⸮‽⁇-⁉]$/u;
-// What may close a question after its mark: quotes, brackets and Markdown.
-const CLOSING_MARKS = /[\s"'’”»›)\]}*_~`]+$/u;
-const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s+/u;
+// Persian and Urdu (U+061F); the Greek question mark (U+037E); Armenian
+// (U+055E); Ethiopic (U+1367); and the reversed mark and interrobangs (U+2E2E,
+// U+203D, U+2047 to U+2049). Greek is usually typed with the semicolon, which
+// is not read as a question: the guard's own patterns are English, so a Greek
+// reply never reaches a correction anyway.
+const QUESTION_MARK = /[?？﹖︖؟;՞፧⸮‽⁇-⁉]/u;
+// What may close a question after its mark, one character at a time: space,
+// quotes and brackets (Latin, German, French and CJK), Markdown emphasis, an
+// exclamation mark ("Really?!") and emoji.
+const CLOSING_MARK =
+  /[\s"'’”“»›)\]}*_~`!！」』）】》〉‍️\p{Extended_Pictographic}]/u;
+const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s/u;
+// An indented line under a list item: the item's wrapped text.
+const CONTINUATION = /^\s{2}/u;
+const HEADING = /^\s*#{1,6}\s/u;
 
-function endsWithQuestionMark(line: string): boolean {
-  return QUESTION_MARK.test(line.replace(CLOSING_MARKS, ""));
+/**
+ * Does this line ask: does its last mark, past closing quotes, brackets,
+ * emphasis and emoji, end a question? Read a character at a time from the end,
+ * so a long line costs one pass.
+ */
+function asks(line: string): boolean {
+  if (HEADING.test(line)) {
+    return false;
+  }
+  const chars = Array.from(line);
+  // The interrobangs are pictographs too, so a question mark stops the walk.
+  while (chars.length > 0 && !QUESTION_MARK.test(chars.at(-1) ?? "") && CLOSING_MARK.test(chars.at(-1) ?? "")) {
+    chars.pop();
+  }
+  return QUESTION_MARK.test(chars.at(-1) ?? "");
 }
+
+const inList = (line: string): boolean => LIST_ITEM.test(line) || CONTINUATION.test(line);
 
 /** Does this text end by asking: its last line, or the line a closing list of options hangs from? */
 export function endsByAsking(text: string): boolean {
@@ -35,14 +59,14 @@ export function endsByAsking(text: string): boolean {
   if (last === undefined) {
     return false;
   }
-  if (endsWithQuestionMark(last)) {
+  if (asks(last)) {
     return true;
   }
-  if (!LIST_ITEM.test(last)) {
+  if (!inList(last)) {
     return false;
   }
-  const lead = lines.findLast((line) => !LIST_ITEM.test(line));
-  return lead !== undefined && endsWithQuestionMark(lead);
+  const lead = lines.findLast((line) => !inList(line));
+  return lead !== undefined && asks(lead);
 }
 
 /** The text a message shows, its text parts in order; tool calls and thinking are not read. */
