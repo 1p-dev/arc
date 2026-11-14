@@ -232,7 +232,12 @@ export function decideProviderReadd(inputs: ReaddInputs): ReaddDecision {
     return {
       action: "clear",
       cancelPending: noticePending,
-      record: { version: 1, ...(record.raisedAt ? { raisedAt: record.raisedAt } : {}), announced: record.announced, retired: [] },
+      record: {
+        version: 1,
+        ...(record.raisedAt ? { raisedAt: record.raisedAt } : {}),
+        announced: record.announced,
+        retired: [],
+      },
     };
   }
   const keys = findings.map(findingKey);

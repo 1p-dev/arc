@@ -89,7 +89,8 @@ export function parseReaddRecord(value: unknown): ReaddRecord {
         .slice(0, MAX_ENTRIES)
     : [];
   const requestId = typeof raw.requestId === "string" && raw.requestId ? raw.requestId : undefined;
-  const raisedAt = typeof raw.raisedAt === "string" && raw.raisedAt && raw.raisedAt.length <= 64 ? raw.raisedAt : undefined;
+  const raisedAt =
+    typeof raw.raisedAt === "string" && raw.raisedAt && raw.raisedAt.length <= 64 ? raw.raisedAt : undefined;
   return { version: 1, ...(requestId ? { requestId } : {}), ...(raisedAt ? { raisedAt } : {}), announced, retired };
 }
 

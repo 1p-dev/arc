@@ -156,7 +156,8 @@ export function parseRoutableKeysRecord(value: unknown): RoutableKeysRecord {
         .slice(0, 64)
     : [];
   const requestId = typeof raw.requestId === "string" && raw.requestId ? raw.requestId : undefined;
-  const raisedAt = typeof raw.raisedAt === "string" && raw.raisedAt && raw.raisedAt.length <= 64 ? raw.raisedAt : undefined;
+  const raisedAt =
+    typeof raw.raisedAt === "string" && raw.raisedAt && raw.raisedAt.length <= 64 ? raw.raisedAt : undefined;
   const grants = Array.isArray(raw.grants)
     ? raw.grants
         .flatMap((entry): RoutableGrant[] => {

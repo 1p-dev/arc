@@ -90,11 +90,17 @@ describe("the re-add decision", () => {
 
   it("announces a retired setting no record has named, once, for a later upgrade's new record", () => {
     const raised = { ...boot({ choices: [VOYAGE] }).record, raisedAt: "2026-11-14T10:00:00.000Z" };
-    const decision = decideProviderReadd(inputs({ record: raised, noticePending: true, choices: [VOYAGE], retiredNow: [KEY] }));
+    const decision = decideProviderReadd(
+      inputs({ record: raised, noticePending: true, choices: [VOYAGE], retiredNow: [KEY] }),
+    );
     expect(decision).toMatchObject({ action: "announce", findings: [VOYAGE, { kind: "retired", ...KEY }] });
     // Once it is raised the new record is shown too.
     const again = decideProviderReadd(
-      inputs({ record: { ...decision.record, raisedAt: "2026-11-15T10:00:00.000Z" }, choices: [VOYAGE], retiredNow: [KEY] }),
+      inputs({
+        record: { ...decision.record, raisedAt: "2026-11-15T10:00:00.000Z" },
+        choices: [VOYAGE],
+        retiredNow: [KEY],
+      }),
     );
     expect(again.action).toBe("keep");
   });

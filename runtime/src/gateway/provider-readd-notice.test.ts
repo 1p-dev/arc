@@ -153,7 +153,9 @@ describe("the re-add notice in the bell", () => {
     const state = { embedding: VOYAGE_LOST };
     const both = (embedding: PurposeAnswer) => ({
       ...deps({ embedding }),
-      savedDefaults: () => [{ purpose: "image-generation" as const, provider: "xai", reason: "needs-api-key" as const }],
+      savedDefaults: () => [
+        { purpose: "image-generation" as const, provider: "xai", reason: "needs-api-key" as const },
+      ],
     });
     await runProviderReaddCheck({ retiredAtLoad: [] }, both(state.embedding));
     // Voyage is re-added; the image default is still open. The bell copy is cleared by nobody: still the one.
