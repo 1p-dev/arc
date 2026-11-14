@@ -42,7 +42,12 @@ async function shoot(page: Page, name: string): Promise<void> {
 async function open(page: Page): Promise<void> {
   await page.goto(GALLERY);
   await expect(row(page, "openai:g1")).toBeVisible({ timeout: 15_000 });
+  // Every row's Used for line is in: they load after the rows and move the rows below them, and a press aimed at a
+  // grip before they settle lands somewhere else.
+  await expect(page.locator('[data-used-for="openai:g1"]')).toBeVisible();
+  await expect(page.locator("[data-group-used-for]")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(300);
 }
 
 /** Press the grip of `id` and move to `(x, y)` in steps, as a hand does, without releasing. */
@@ -69,7 +74,6 @@ test.describe("dragging over a group", () => {
     expect(await order(page)).toEqual(["anthropic:d1", "anthropic:d2", "anthropic:d3", "openai-codex:sent", "xai:me", "xai:default", "openai:g1"]);
 
     await dragTo(page, "openai:g1", await inRow(page, "anthropic:d2", 0.25));
-    await shoot(page, "debug-top");
     await expect.poll(() => dropLines(page)).toHaveLength(1);
     // One line, on the group's top edge: above D1. Never above D2 or D3, which would be between the group's rows.
     expect(await dropLines(page)).toEqual([{ row: "anthropic:d1", edge: "before" }]);
