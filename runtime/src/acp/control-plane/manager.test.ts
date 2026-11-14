@@ -1476,6 +1476,43 @@ describe("AcpSessionManager", () => {
     expect(extractStatesFromUpserts()).not.toContain("error");
   });
 
+  it("a stop from a session above cuts the running turn as cancelled, and says so only while one runs", async () => {
+    // Arc for coding: "a manager can start a harness at once and stop it at once".
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:claude:acp:session-1",
+      storeSessionKey: "agent:claude:acp:session-1",
+      acp: readySessionMeta({ agent: "claude" }),
+    });
+    let entered = false;
+    runtimeState.runTurn.mockImplementation(async function* (input: { signal?: AbortSignal }) {
+      entered = true;
+      await new Promise<void>((resolve) => {
+        input.signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      yield { type: "done" as const, stopReason: "cancelled" };
+    });
+    const settled: string[] = [];
+    const manager = new AcpSessionManager();
+    expect(manager.cancelTurnForStop("agent:claude:acp:session-1")).toBe(false);
+
+    const turn = manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:claude:acp:session-1",
+      text: "long task",
+      mode: "prompt",
+      requestId: "run-1",
+      onTurnSettled: ({ failed, cancelled }) => void settled.push(`failed=${failed} cancelled=${cancelled}`),
+    });
+    await vi.waitFor(() => expect(entered).toBe(true));
+    expect(manager.cancelTurnForStop("agent:claude:acp:session-1")).toBe(true);
+    await turn;
+
+    expect(settled).toEqual(["failed=false cancelled=true"]);
+    expect(manager.cancelTurnForStop("agent:claude:acp:session-1")).toBe(false);
+  });
+
   it("runs a message sent after a finished turn and a stalled one, even when the harness ignores the cancel", async () => {
     // Codex chat on mai, 2026-11-13: the first turn finished, the second message
     // never produced anything, and the next one, 40 s later, never started. A
