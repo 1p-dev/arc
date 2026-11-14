@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 /** The journal database's schema version, kept in `PRAGMA user_version`. */
-export const JOURNAL_DB_SCHEMA_VERSION = 3;
+export const JOURNAL_DB_SCHEMA_VERSION = 4;
 
 /**
  * The schema of the arc journal's own database, journal.db
@@ -48,26 +48,28 @@ export const JOURNAL_DB_SCHEMA_VERSION = 3;
  * the arc the writer belongs to (null outside one), with an index so a read
  * by arc walks it. A read by scale or urgency checks the rows another index
  * yields, as a read by role does.
+ *
+ * Version 4 (a status for stopped work): `status` takes `stopped`. A CHECK in
+ * SQLite changes only by rebuilding its table, so a file written before is
+ * rebuilt once (`rebuildEntriesForStatuses`), in one transaction, keeping
+ * every row and its id; a new file is made with the six. The rebuild runs
+ * before the indexes and triggers are made, since dropping the old table
+ * drops its own.
  */
 export function ensureJournalSchema(db: DatabaseSync): void {
   const stored = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
   if (stored >= JOURNAL_DB_SCHEMA_VERSION) {
     return;
   }
+  db.exec(`CREATE TABLE IF NOT EXISTS journal_entries (${ENTRIES_COLUMNS})`);
+  addColumnIfMissing(db, "role", COLUMN_DEFINITIONS.role);
+  addColumnIfMissing(db, "teams", COLUMN_DEFINITIONS.teams);
+  addColumnIfMissing(db, "kind", COLUMN_DEFINITIONS.kind);
+  addColumnIfMissing(db, "scale", COLUMN_DEFINITIONS.scale);
+  addColumnIfMissing(db, "urgency", COLUMN_DEFINITIONS.urgency);
+  addColumnIfMissing(db, "arc", COLUMN_DEFINITIONS.arc);
+  rebuildEntriesForStatuses(db);
   db.exec(`
-    CREATE TABLE IF NOT EXISTS journal_entries (
-      id          INTEGER PRIMARY KEY,
-      at          INTEGER NOT NULL,
-      who         TEXT NOT NULL,
-      session_key TEXT NOT NULL,
-      manager_key TEXT,
-      root_key    TEXT NOT NULL,
-      status      TEXT NOT NULL CHECK (status IN ('active', 'waiting', 'blocked', 'completed', 'failed')),
-      task_id     TEXT,
-      note        TEXT NOT NULL,
-      idem_key    TEXT
-    );
-
     CREATE INDEX IF NOT EXISTS idx_journal_entries_at
       ON journal_entries(at, id);
 
@@ -103,20 +105,6 @@ export function ensureJournalSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_journal_files_name
       ON journal_files(name, at, entry_id);
   `);
-  addColumnIfMissing(db, "role", "TEXT CHECK (role IN ('manager', 'worker'))");
-  addColumnIfMissing(db, "teams", "TEXT");
-  addColumnIfMissing(db, "kind", "TEXT NOT NULL DEFAULT 'status' CHECK (kind IN ('status', 'event'))");
-  addColumnIfMissing(
-    db,
-    "scale",
-    "TEXT NOT NULL DEFAULT 'task' CHECK (scale IN ('step', 'task', 'milestone', 'goal'))",
-  );
-  addColumnIfMissing(
-    db,
-    "urgency",
-    "TEXT NOT NULL DEFAULT 'routine' CHECK (urgency IN ('routine', 'notable', 'major', 'emergency'))",
-  );
-  addColumnIfMissing(db, "arc", "TEXT");
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_journal_entries_arc
       ON journal_entries(arc, at, id) WHERE arc IS NOT NULL;
@@ -144,6 +132,94 @@ export function ensureJournalSchema(db: DatabaseSync): void {
     END;
   `);
   db.exec(`PRAGMA user_version = ${JOURNAL_DB_SCHEMA_VERSION};`);
+}
+
+/**
+ * The columns added after the first version, as `ALTER TABLE ADD COLUMN`
+ * takes them and as the table is made with them.
+ */
+const COLUMN_DEFINITIONS = {
+  role: "TEXT CHECK (role IN ('manager', 'worker'))",
+  teams: "TEXT",
+  kind: "TEXT NOT NULL DEFAULT 'status' CHECK (kind IN ('status', 'event'))",
+  scale: "TEXT NOT NULL DEFAULT 'task' CHECK (scale IN ('step', 'task', 'milestone', 'goal'))",
+  urgency: "TEXT NOT NULL DEFAULT 'routine' CHECK (urgency IN ('routine', 'notable', 'major', 'emergency'))",
+  arc: "TEXT",
+} as const;
+
+/** The status CHECK, with every status `journal/fields.ts` takes. */
+const STATUS_CHECK = "CHECK (status IN ('active', 'waiting', 'blocked', 'stopped', 'completed', 'failed'))";
+
+const ENTRIES_COLUMN_NAMES = [
+  "id",
+  "at",
+  "who",
+  "session_key",
+  "manager_key",
+  "root_key",
+  "status",
+  "task_id",
+  "note",
+  "idem_key",
+  ...Object.keys(COLUMN_DEFINITIONS),
+] as const;
+
+const ENTRIES_COLUMNS = `
+      id          INTEGER PRIMARY KEY,
+      at          INTEGER NOT NULL,
+      who         TEXT NOT NULL,
+      session_key TEXT NOT NULL,
+      manager_key TEXT,
+      root_key    TEXT NOT NULL,
+      status      TEXT NOT NULL ${STATUS_CHECK},
+      task_id     TEXT,
+      note        TEXT NOT NULL,
+      idem_key    TEXT,
+      role        ${COLUMN_DEFINITIONS.role},
+      teams       ${COLUMN_DEFINITIONS.teams},
+      kind        ${COLUMN_DEFINITIONS.kind},
+      scale       ${COLUMN_DEFINITIONS.scale},
+      urgency     ${COLUMN_DEFINITIONS.urgency},
+      arc         ${COLUMN_DEFINITIONS.arc}
+    `;
+
+/**
+ * Rebuild `journal_entries` with the current status CHECK when the stored
+ * table has an older one (SQLite's own procedure for a changed constraint:
+ * make the new table, copy, drop the old, rename). One transaction, so a
+ * failed rebuild leaves the old table whole and the next open tries again.
+ * Foreign keys are off for it, or dropping the old table would delete every
+ * `journal_files` row through the cascade; ids are copied, so those rows and
+ * `journal_teams` still name their entries. The old table's indexes and
+ * triggers go with it and are made again after this by the schema's own
+ * `IF NOT EXISTS` statements. Nothing to do on a table that has the check.
+ */
+function rebuildEntriesForStatuses(db: DatabaseSync): void {
+  const stored = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'journal_entries'").get() as
+    | { sql: string }
+    | undefined;
+  if (!stored || stored.sql.includes(STATUS_CHECK)) {
+    return;
+  }
+  const foreignKeys = Number((db.prepare("PRAGMA foreign_keys").get() as { foreign_keys: number }).foreign_keys);
+  const columns = ENTRIES_COLUMN_NAMES.join(", ");
+  db.exec("PRAGMA foreign_keys = OFF");
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`DROP TABLE IF EXISTS journal_entries_rebuild`);
+      db.exec(`CREATE TABLE journal_entries_rebuild (${ENTRIES_COLUMNS})`);
+      db.exec(`INSERT INTO journal_entries_rebuild (${columns}) SELECT ${columns} FROM journal_entries`);
+      db.exec("DROP TABLE journal_entries");
+      db.exec("ALTER TABLE journal_entries_rebuild RENAME TO journal_entries");
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  } finally {
+    db.exec(`PRAGMA foreign_keys = ${foreignKeys ? "ON" : "OFF"}`);
+  }
 }
 
 /** One step of the upgrade, safe to repeat: an open that died after it runs it again. */

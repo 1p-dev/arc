@@ -43,6 +43,6 @@ Finishing
 
 Told to stop
 - [ ] What cannot be left half done finished, and the commands you started closed
-- [ ] Your work saved where it can be picked up, and the journal says where it stands, as `waiting` with a note that starts "stopped": `completed` is for finished work
+- [ ] Your work saved where it can be picked up, and the journal says where it stands, as `stopped`: `completed` is for finished work
 - [ ] Your status line cleared, and one line to your manager: "stopped, nothing lost"
 - [ ] A message from your manager resumes you: set your status line again

@@ -22,7 +22,7 @@ describe("what a run's lifecycle means for the task", () => {
       "routine",
       "waiting",
     ],
-    ["a manager's stop", END({ aborted: true, abortReason: "manager_stop" }), "Stopped.", "routine", "waiting"],
+    ["a manager's stop", END({ aborted: true, abortReason: "manager_stop" }), "Stopped.", "routine", "stopped"],
     [
       "a timeout",
       END({ aborted: true, abortReason: "request_timeout" }),
@@ -32,7 +32,7 @@ describe("what a run's lifecycle means for the task", () => {
     ],
     ["an error", { data: { phase: "error" } }, "Stuck: the run failed.", "notable", "failed"],
     ["an abort nothing named", END({ aborted: true }), "Stuck: the run timed out.", "notable", "blocked"],
-    ["a stop reported by its stop reason alone", END({ stopReason: "aborted" }), "Stopped.", "routine", "waiting"],
+    ["a stop reported by its stop reason alone", END({ stopReason: "aborted" }), "Stopped.", "routine", "stopped"],
   ])("%s", (_name, event, note, urgency, status) => {
     expect(taskEventOf(event)).toEqual({ note, urgency, status });
   });

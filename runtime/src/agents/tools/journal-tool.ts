@@ -36,7 +36,7 @@ export const JOURNAL_TOOL_MAX_BYTES = 24_000;
 
 const DESCRIPTION =
   "Arc's journal: the shared record of what each session in a tree is doing and has done. " +
-  "action=write records one entry for THIS session: kind, scale, urgency, status (active, waiting, blocked, completed or failed) and a short note are all required; taskId and files (paths you touched, as data) are optional. " +
+  "action=write records one entry for THIS session: kind, scale, urgency, status (active, waiting, blocked, stopped, completed or failed; stopped is a task stopped or called off before it was done) and a short note are all required; taskId and files (paths you touched, as data) are optional. " +
   "kind is status (where your work stands) or event (something happened: a task in or out, blocked, handed off, escalated, a decision; one short plain line). " +
   "scale says what it is about: step (a micro-task inside a task), task (one agent's task), milestone (a team's or division's deliverable) or goal (the arc's or project's direction). " +
   "urgency is routine, notable, major or emergency. " +

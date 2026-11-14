@@ -1,6 +1,7 @@
 import { isStopAbortReason, readAbortReason, type AbortReason } from "../agents/abort-reason.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { logWarn } from "../logger.js";
+import type { JournalStatus } from "./fields.js";
 import { appendJournalEntry, type JournalServiceDeps } from "./service.js";
 
 /**
@@ -26,7 +27,7 @@ export type LifecycleEventLike = {
 type TaskEvent = {
   note: string;
   urgency: "routine" | "notable";
-  status: "active" | "waiting" | "blocked" | "completed" | "failed";
+  status: JournalStatus;
 };
 
 /** An end for one of these is the run being stuck: a timeout, or an abort nothing named. */
@@ -55,7 +56,7 @@ export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
       return { note: "Handed off: paused for another task.", urgency: "routine", status: "waiting" };
     }
     if (isStopAbortReason(reason)) {
-      return { note: "Stopped.", urgency: "routine", status: "waiting" };
+      return { note: "Stopped.", urgency: "routine", status: "stopped" };
     }
     // A superseded run, a dropped connection, a disk safeguard and the like
     // are not the task being stuck: nothing is recorded for them.
@@ -64,7 +65,7 @@ export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
       : null;
   }
   if (event.data?.stopReason === "aborted") {
-    return { note: "Stopped.", urgency: "routine", status: "waiting" };
+    return { note: "Stopped.", urgency: "routine", status: "stopped" };
   }
   return { note: "Finished the task.", urgency: "routine", status: "completed" };
 }

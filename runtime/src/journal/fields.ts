@@ -21,7 +21,13 @@
 import { redactSensitiveText } from "../logging/redact.js";
 import type { ArcRole } from "../sessions/session-role.js";
 
-export const JOURNAL_STATUSES = ["active", "waiting", "blocked", "completed", "failed"] as const;
+/**
+ * Where the writer's work stands. `stopped` is a task that was stopped or
+ * called off before it was finished: neither `completed`, which is for
+ * finished work, nor `waiting`, which a program cannot tell from a real wait
+ * (test arc 7, 2026-11-11).
+ */
+export const JOURNAL_STATUSES = ["active", "waiting", "blocked", "stopped", "completed", "failed"] as const;
 export type JournalStatus = (typeof JOURNAL_STATUSES)[number];
 
 /** `status`: where the writer's work stands. `event`: something happened (a task in or out, blocked, handed off, escalated, a decision). */

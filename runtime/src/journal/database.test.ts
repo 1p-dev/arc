@@ -105,7 +105,7 @@ describe("journal.db", () => {
     }
   });
 
-  it("a status outside the five is refused by the table itself", () => {
+  it("a status outside the six is refused by the table itself", () => {
     const db = openJournalDb(":memory:");
     expect(() => db.prepare(insertEntry).run("done")).toThrow(/CHECK constraint failed/);
   });

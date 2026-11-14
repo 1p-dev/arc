@@ -156,7 +156,7 @@ describe("the journal tool", () => {
 
   it.each<[string, Record<string, unknown>]>([
     [
-      "a status outside the five",
+      "a status outside the six",
       { action: "write", kind: "status", scale: "task", urgency: "routine", status: "paused", note: "x" },
     ],
     [

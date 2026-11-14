@@ -116,7 +116,7 @@ function view(row: JournalRow, files: string[]): JournalEntryView {
     kind: row.kind as JournalKind,
     scale: row.scale as JournalScale,
     urgency: row.urgency as JournalUrgency,
-    // The table's CHECK holds this to the five.
+    // The table's CHECK holds this to the six.
     status: row.status as JournalStatus,
     taskId: row.task_id,
     files,

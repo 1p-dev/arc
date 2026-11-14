@@ -119,7 +119,7 @@ describe("journal.append and journal.query", () => {
       /sessionKey is required/,
     ],
     [
-      "a status outside the five",
+      "a status outside the six",
       {
         sessionKey: ARC.worker1.sessionKey,
         kind: "status",

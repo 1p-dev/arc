@@ -127,7 +127,7 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
 
   // ── Arc ───────────────────────────────────────────────────────────────
   journal:
-    "Arc's shared record: writes this session's status (active, waiting, blocked, completed, failed) with its task and files, and reads its branch's entries by time, status, file, task, writer or text.",
+    "Arc's shared record: writes this session's status (active, waiting, blocked, stopped, completed, failed) with its task and files, and reads its branch's entries by time, status, file, task, writer or text.",
   lock: "The installation's locks on shared things (a test runner, a deploy target, a machine seat): claim, queue and be woken, release, see who holds what and why; claims time out on their own, and the operator can break one.",
 
   // ── Machines ──────────────────────────────────────────────────────────
