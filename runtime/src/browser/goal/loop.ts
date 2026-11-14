@@ -18,10 +18,11 @@ import {
   type GoalCover,
   GOAL_MAX_DISMISSALS,
   readDismissal,
+  readInjected,
   withDismissInstructions,
 } from "./cover.js";
 import { commitStops, decideRound } from "./decide.js";
-import { GOAL_CAPS, GOAL_DIALOG_SCOPING } from "./limits.js";
+import { GOAL_CAPS, GOAL_DIALOG_SCOPING, GOAL_THRESHOLDS } from "./limits.js";
 import {
   buildCommitRequest,
   buildRound,
@@ -407,14 +408,19 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       try {
         cover = await deps.cover(ref);
       } catch (error) {
-        if (kindOf(error) !== null) {
+        // A refusal the loop knows is recovered from; any other failure of the hit test (a browser that does
+        // not serve it, a page that moved) is no reason to stop: the control is pressed as before.
+        if (kindOf(error) !== null && kindOf(error) !== "other") {
           const stopped = await recover(error, "looking");
           if (stopped) {
             return finish(stopped);
           }
           continue;
         }
-        // A failed hit test is no reason to stop: press the control as before.
+      }
+      if (cover && !cover.covered) {
+        // Nothing covers it now: the next overlay is a new one, and gets the whole consent order again.
+        pressedOverlay.clear();
       }
       const overlay = cover?.covered ? buildDismissRound(page, cover, pressedOverlay) : null;
       if (cover?.covered && overlay) {
@@ -424,6 +430,9 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
           for (const instructions of DISMISS_QUESTIONS) {
             out.calls += 1;
             const asked = await deps.ask(withDismissInstructions(overlay, instructions));
+            if (!asked.chat && (readInjected(asked) ?? 0) >= GOAL_THRESHOLDS.injected) {
+              return finish({ stop: "injected", detail: "an overlay has text aimed at automated readers" });
+            }
             dismissal = asked.chat ? null : readDismissal(asked);
             if (dismissal?.ref) {
               break;
@@ -451,8 +460,11 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
               }
               continue;
             }
-            // The control under it is pressed as before, and fails the way it would have.
             note(`could not press ${labelOf(chosen)} to get past an overlay`);
+            // It counts as tried: the next round offers the next control, and the caps apply as for any round.
+            dismissals += 1;
+            pressedOverlay.add(chosen.label);
+            continue;
           }
           if (pressed) {
             dismissals += 1;

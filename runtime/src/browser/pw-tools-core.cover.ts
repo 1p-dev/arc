@@ -34,7 +34,10 @@ export async function coverViaPlaywright(opts: {
   if (!found) {
     return { covered: false };
   }
-  const cover = page.locator(`[${COVER_ATTRIBUTE}]`).first();
+  // The covering element was tagged in the control's own frame, which is the page unless the control is in a frame.
+  const owner = await (await control.elementHandle({ timeout: PROBE_TIMEOUT_MS }).catch(() => null))?.ownerFrame();
+  const scope = owner ?? page;
+  const cover = scope.locator(`[${COVER_ATTRIBUTE}]`).first();
   try {
     const handle = await cover.elementHandle({ timeout: PROBE_TIMEOUT_MS });
     const tag = handle ? await handle.evaluate((node) => node.tagName) : "";

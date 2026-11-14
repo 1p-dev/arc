@@ -12,6 +12,7 @@ import {
   DISMISS_INSTRUCTIONS,
   type GoalCover,
   readDismissal,
+  readInjected,
   withDismissInstructions,
 } from "./cover.js";
 
@@ -67,6 +68,21 @@ describe("the question about an overlay", () => {
     const question = again.questions.dismiss as unknown as { instructions: string; criteria: object };
     expect(question.instructions).toBe(DISMISS_ACCEPT_INSTRUCTIONS);
     expect(Object.keys(question.criteria)).toEqual(["e22", "e23", "e24", "e25", "none"]);
+  });
+
+  it("asks whether the overlay speaks to its reader, in the same request", () => {
+    const questions = roundOf().request.questions;
+    expect(Object.keys(questions).toSorted()).toEqual(["dismiss", "injected"]);
+    expect(Object.keys(withDismissInstructions(roundOf(), DISMISS_ACCEPT_INSTRUCTIONS).questions).toSorted()).toEqual([
+      "dismiss",
+      "injected",
+    ]);
+    expect(readInjected({ answers: { injected: { type: "noul", noul: 0.7 } } })).toBe(0.7);
+    expect(readInjected({ answers: {} })).toBeNull();
+  });
+
+  it("still prefers necessary only, or reject, when accepting is allowed", () => {
+    expect(DISMISS_ACCEPT_INSTRUCTIONS).toMatch(/only the necessary cookies, or one that rejects.*prefer it/);
   });
 
   it("leaves out a control already pressed to get past it, so the next preference is offered", () => {

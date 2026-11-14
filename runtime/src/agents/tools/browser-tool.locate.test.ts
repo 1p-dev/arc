@@ -524,6 +524,56 @@ describe("steps that name a ref", () => {
     expect(result.details).toMatchObject({ ok: false });
   });
 
+  it("goes one act at a time where the browser says it serves no batch before it ran anything", async () => {
+    const kinds: string[] = [];
+    __testing.setDepsForTest({
+      executeActAction: vi.fn(async ({ request }: { request: { kind: string } }) => {
+        kinds.push(request.kind);
+        if (request.kind === "batch") {
+          throw new Error("existing-session batch is not supported yet; send actions individually.");
+        }
+        return { content: [], details: { ok: true } };
+      }) as never,
+    });
+    const result = await run({ steps });
+    expect(kinds).toEqual(["batch", "type", "type", "click"]);
+    expect(result.details).toMatchObject({ ok: true });
+  });
+
+  it("does not act again when the batch failed some other way, which may have come after some steps ran", async () => {
+    const act = vi.fn(async () => {
+      throw new Error("the browser did not answer in time");
+    });
+    __testing.setDepsForTest({ executeActAction: act as never });
+    const result = await run({ steps });
+    expect(act).toHaveBeenCalledTimes(1);
+    expect(textOf(result)).toContain("The batch did not finish: the browser did not answer in time");
+    expect(textOf(result)).toContain("Some steps may have run");
+    expect(result.details).toMatchObject({ ok: false });
+  });
+
+  it("looks at the tab the batch worked in when it names one", async () => {
+    const checked: ExpectParams[] = [];
+    __testing.setDepsForTest({
+      executeActAction: vi.fn(async () => ({
+        content: [],
+        details: { targetId: "tab-9", results: [{ ok: true }, { ok: true }, { ok: true }] },
+      })) as never,
+      browserSnapshot: vi.fn(async (_base: unknown, opts: { targetId?: string }) => {
+        snapshots.push(opts);
+        return { ok: true as const, format: "ai" as const, targetId: opts.targetId ?? "tab-1", url: "https://shop.example/", snapshot: SNAPSHOT };
+      }) as never,
+      checkExpectation: (async (_ctx: unknown, params: ExpectParams) => {
+        checked.push(params);
+        return { verdict: "yes", route: "judgement", parts: 1, calls: 1 } as ExpectOutcome;
+      }) as never,
+      pause: async () => {},
+    });
+    await run({ steps, expect: "the payment form is shown" });
+    expect(checked).toHaveLength(1);
+    expect((snapshots[0] as { targetId?: string }).targetId).toBe("tab-9");
+  });
+
   it("goes one act at a time when any step finds its element in words", async () => {
     await run({
       steps: [

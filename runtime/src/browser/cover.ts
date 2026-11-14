@@ -27,8 +27,19 @@ export function coverProbeInPage(element: Element, attribute: string): CoverProb
   }
   const x = Math.min(Math.max(rect.left + rect.width / 2, 0), innerWidth - 1);
   const y = Math.min(Math.max(rect.top + rect.height / 2, 0), innerHeight - 1);
-  const top = document.elementFromPoint(x, y);
-  if (!top || element.contains(top) || top.contains(element)) {
+  // A control inside a shadow root is hit-tested in its own root, and "contains" crosses shadow
+  // boundaries by walking to the host.
+  const scope = element.getRootNode() as Document | ShadowRoot;
+  const top = (typeof scope.elementFromPoint === "function" ? scope : document).elementFromPoint(x, y);
+  const within = (outer: Element, inner: Element | null): boolean => {
+    for (let node: Node | null = inner; node; node = node.parentNode ?? (node as ShadowRoot).host ?? null) {
+      if (node === outer) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (!top || within(element, top) || within(top, element)) {
     return false;
   }
   let root: Element = top;

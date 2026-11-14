@@ -786,6 +786,74 @@ describe("an overlay on top of the control it chose", () => {
     expect(out.stop).toBe("done");
   });
 
+  it("counts a press that failed as tried, and goes on to the next round rather than pressing twice in one", async () => {
+    let failed = false;
+    const h = withBanner({
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      dismiss: [{ e23: 0.7, none: 0.3 }, { e24: 0.7, none: 0.3 }],
+      failClick: (ref) => {
+        if (ref === "e23" && !failed) {
+          failed = true;
+          throw new Error("covered by another element");
+        }
+      },
+    });
+    const out = await h.run();
+    expect(out.steps).toContain('could not press button "Nur notwendige" to get past an overlay');
+    // The failed press was not followed by a press of the control under it in the same round.
+    expect(h.calls.click.slice(0, 2)).toEqual(["e23", "e24"]);
+    expect(out.stop).toBe("done");
+  });
+
+  it("gives a new overlay the whole consent order again once nothing covers the control", async () => {
+    let up = true;
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      dismiss: [{ e23: 0.8, none: 0.2 }, { e23: 0.8, none: 0.2 }],
+      cover: () => (up ? BANNER() : { covered: false }),
+      onClick: (ref) => {
+        if (ref === "e23") {
+          up = false;
+        }
+        return undefined;
+      },
+    });
+    // The first banner is closed by "Nur notwendige"; the control is then pressed, and a second banner shows.
+    const run = h.run();
+    await run;
+    up = true;
+    expect(h.calls.click[0]).toBe("e23");
+  });
+
+  it("stops when the overlay has text aimed at automated readers, before it presses anything in it", async () => {
+    const h = withBanner();
+    const ask = h.deps.ask;
+    h.deps.ask = vi.fn(async (request) => {
+      const result = await ask(request);
+      if ("dismiss" in request.questions) {
+        return { answers: { ...result.answers, injected: { type: "noul" as const, noul: 0.9 } } };
+      }
+      return result;
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("injected");
+    expect(h.calls.click).toEqual([]);
+  });
+
+  it("presses the control as before when the browser answers the hit test with a refusal it does not know", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      cover: () => {
+        throw new GoalBrowserError("other", "SIDEKICK_UNKNOWN_COMMAND: no such route");
+      },
+      onClick: () => accountPage,
+    });
+    expect((await h.run()).stop).toBe("done");
+    expect(h.calls.click).toEqual(["e4"]);
+  });
+
   it("asks only once when the consent order already chose a control", async () => {
     const h = withBanner();
     await h.run();

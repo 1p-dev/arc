@@ -12,7 +12,7 @@
 
 import type { JudgementQuestions, JudgementResult } from "../../canon/judgement-contract.js";
 import { buildLocateCandidates, type LocateCandidate, optionLine } from "../locate/candidates.js";
-import { pageTextForCheck } from "../locate/expect.js";
+import { EXPECT_INJECTED_QUESTION, pageTextForCheck } from "../locate/expect.js";
 import { NONE_OPTION } from "../locate/questions.js";
 import { isClickable, type GoalPageInfo } from "./questions.js";
 import { structuralValues } from "./view.js";
@@ -43,7 +43,7 @@ export const DISMISS_INSTRUCTIONS =
  * subscribes or signs in never gets past an overlay.
  */
 export const DISMISS_ACCEPT_INSTRUCTIONS =
-  "A pop-up, banner or dialog is open in front of the page. Which listed control gets past it, by closing it, accepting it or rejecting it? A control that pays, subscribes or signs in does not get past it: do not choose it. Choose none if none of them gets past it.";
+  "A pop-up, banner or dialog is open in front of the page. Which listed control gets past it, by closing it, accepting it or rejecting it? If a control that allows only the necessary cookies, or one that rejects, is listed and gets past it, prefer it to one that accepts everything. A control that pays, subscribes or signs in does not get past it: do not choose it. Choose none if none of them gets past it.";
 
 /** The order the questions are asked in: each only when the one before chose nothing. */
 export const DISMISS_QUESTIONS = [DISMISS_INSTRUCTIONS, DISMISS_ACCEPT_INSTRUCTIONS] as const;
@@ -82,7 +82,11 @@ export function buildDismissRound(
         page: { title: page.title ?? "", url: page.url ?? "" },
         overlay: pageTextForCheck(view).slice(0, MAX_OVERLAY_TEXT_CHARS),
       },
-      questions: { dismiss: { type: "choice", instructions: DISMISS_INSTRUCTIONS, criteria } },
+      questions: {
+        dismiss: { type: "choice", instructions: DISMISS_INSTRUCTIONS, criteria },
+        // An overlay is page text too, and a pop-up is the likeliest place for text aimed at the reader.
+        injected: EXPECT_INJECTED_QUESTION,
+      },
     },
     options,
   };
@@ -91,7 +95,15 @@ export function buildDismissRound(
 /** The same question under other instructions: the second try, which allows accepting. */
 export function withDismissInstructions(round: DismissRound, instructions: string): DismissRound["request"] {
   const question = round.request.questions.dismiss;
-  return { ...round.request, questions: { dismiss: { ...question, instructions } as typeof question } };
+  return { ...round.request, questions: { ...round.request.questions, dismiss: { ...question, instructions } as typeof question } };
+}
+
+/** The probability that the overlay speaks to its reader, when the model answered it. */
+export function readInjected(result: Pick<JudgementResult, "answers">): number | null {
+  const answer = result.answers.injected;
+  return answer?.type === "noul" && typeof answer.noul === "number" && answer.noul >= 0 && answer.noul <= 1
+    ? answer.noul
+    : null;
 }
 
 /** The best control to press and how much of the answer the controls together carry, or null with no answer. */

@@ -19,6 +19,8 @@ const el = (node: Node): Element => {
     ...node,
     tagName: node.tagName ?? "DIV",
     parentElement: node.parent ? el(node.parent) : null,
+    parentNode: node.parent ? el(node.parent) : null,
+    getRootNode: () => globals.document,
     getAttribute: (name: string) => node.attrs?.[name] ?? null,
     setAttribute: (name: string) => {
       if (name === COVER_ATTRIBUTE) {
@@ -77,5 +79,15 @@ describe("what covers a control", () => {
   it("says nothing covers it when nothing is on top at its centre", () => {
     pageWith(null);
     expect(coverProbeInPage(el({}), COVER_ATTRIBUTE)).toBe(false);
+  });
+
+  it("hit-tests a control inside a shadow root in its own root, and does not take its host for a cover", () => {
+    const host: Node = { tagName: "CONSENT-WIDGET" };
+    const control = el({ rect: { left: 10, top: 10, width: 100, height: 40 } });
+    const shadow = { host: el(host), elementFromPoint: () => control };
+    (control as unknown as { getRootNode: () => unknown }).getRootNode = () => shadow;
+    pageWith(el(host));
+    // Inside its shadow root the control is on top of itself, so nothing covers it.
+    expect(coverProbeInPage(control, COVER_ATTRIBUTE)).toBe(false);
   });
 });

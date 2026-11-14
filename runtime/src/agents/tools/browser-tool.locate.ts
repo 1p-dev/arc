@@ -373,7 +373,7 @@ async function runRefBatch(
   params: LocateActParams,
   steps: readonly ActStep[],
   targetId: string | undefined,
-): Promise<{ lines: string[]; reports: StepReport[]; ok: boolean } | null> {
+): Promise<{ lines: string[]; reports: StepReport[]; ok: boolean; targetId?: string } | null> {
   const { baseUrl, profile, proxyRequest } = params;
   if (!steps.every(hasRef) || (params.nodeId && nodesWithoutBatch.has(params.nodeId))) {
     return null;
@@ -394,11 +394,25 @@ async function runRefBatch(
       ...(proxyRequest ? { holdToProxy: true } : {}),
     });
   } catch (error) {
-    if (proxyRequest && params.nodeId && params.isUnknownCommand?.(error)) {
-      nodesWithoutBatch.add(params.nodeId);
+    // Nothing ran when the browser serves no batch: one act per step instead, and remembered for that node.
+    if (proxyRequest && params.isUnknownCommand?.(error)) {
+      if (params.nodeId) {
+        nodesWithoutBatch.add(params.nodeId);
+      }
       return null;
     }
-    throw error;
+    // An existing-session browser answers that it does not serve a batch, before it ran anything.
+    const reason = error instanceof Error ? error.message : String(error);
+    if (/batch is not supported/i.test(reason)) {
+      return null;
+    }
+    // Any other failure may have come after some steps ran: say so, and do not act again.
+    const reports = steps.map((step): StepReport => ({ ref: step.ref, kind: step.kind, outcome: "not-run" }));
+    return {
+      lines: [`The batch did not finish: ${reason}. Some steps may have run; take a snapshot to look.`],
+      reports,
+      ok: false,
+    };
   }
   const results = (acted.details as { results?: unknown } | undefined)?.results;
   const reports: StepReport[] = steps.map((step) => ({ ref: step.ref, kind: step.kind, outcome: "not-run" }));
@@ -422,7 +436,13 @@ async function runRefBatch(
     reports[index].outcome = "failed";
     break;
   }
-  return { lines, reports, ok: reports.every((report) => report.outcome === "acted") };
+  const batchTarget = (acted.details as { targetId?: unknown } | undefined)?.targetId;
+  return {
+    lines,
+    reports,
+    ok: reports.every((report) => report.outcome === "acted"),
+    ...(typeof batchTarget === "string" && batchTarget ? { targetId: batchTarget } : {}),
+  };
 }
 
 /** Locate the steps and act on them in order; the agent reads one line a step. */
@@ -445,6 +465,7 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
   if (batched) {
     lines.push(...batched.lines);
     reports = batched.reports;
+    targetId = batched.targetId ?? targetId;
   } else {
     const look = async (): Promise<{ snapshot: string; url: string }> => {
       const taken = await takeSnapshot({ baseUrl, profile, proxyRequest, targetId });

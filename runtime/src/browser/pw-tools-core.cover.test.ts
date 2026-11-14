@@ -28,6 +28,7 @@ function setup(over: { evaluate?: () => unknown; scroll?: () => Promise<void>; s
   });
   getPwToolsCoreSessionMocks().refLocator.mockImplementation((() => ({
     scrollIntoViewIfNeeded: over.scroll ?? (async () => {}),
+    elementHandle: async () => ({ ownerFrame: async () => null }),
     evaluate: async () => over.evaluate?.(),
   })) as never);
   return { removed };
