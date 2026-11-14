@@ -396,18 +396,11 @@ export const ProvidersSetEnabledParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const ProvidersSetOrderParamsSchema = Type.Object(
-  {
-    ids: Type.Array(NonEmptyString),
-  },
-  { additionalProperties: false },
-);
-
 // Per-provider ACCOUNT (auth-profile) failover order: `order` is the ordered
 // list of profile ids (e.g. ["anthropic:default", "anthropic:work"]) for one
 // provider. Drives resolveAuthProfileOrder -> the model-fallback engine's
 // credential rotation. An empty `order` clears the explicit order (back to the
-// default round-robin). Distinct from ProvidersSetOrder, which is provider-level.
+// default round-robin). The provider-level order is the routing store's `providerOrder`.
 export const ProvidersSetAccountOrderParamsSchema = Type.Object(
   {
     provider: NonEmptyString,

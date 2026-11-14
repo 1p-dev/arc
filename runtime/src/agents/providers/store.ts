@@ -47,6 +47,11 @@ export interface ProviderRecord {
   discovery: boolean;
   /** Non-secret display/connection metadata (labels, default ctx, headers). */
   meta?: Record<string, unknown>;
+  /**
+   * The order the row was added in, kept so a read lists providers the same way
+   * every time. NOT an operator order, and nothing writes it after the insert:
+   * the operator's provider order is the routing store's `providerOrder`.
+   */
   position: number;
   /**
    * When the row last changed, epoch ms. **NULL means "changed before this was
@@ -342,17 +347,17 @@ export function getProvider(id: string): ProviderRecord | undefined {
 
 /**
  * Create or replace one provider. Throws on store failure -- writes must never
- * silently no-op. A new provider with no explicit position is appended last.
+ * silently no-op. A new provider is appended last; an existing one keeps its place.
  */
 export function upsertProvider(
-  rec: Omit<ProviderRecord, "position" | "updatedAt" | "updatedBy"> & { position?: number },
+  rec: Omit<ProviderRecord, "position" | "updatedAt" | "updatedBy">,
   source: ProviderWriteSource,
 ): void {
   const s = open();
   if (!s) {
     throw new Error("providers store unavailable");
   }
-  const position = typeof rec.position === "number" && Number.isFinite(rec.position) ? rec.position : nextPosition(s);
+  const position = nextPosition(s);
   s.db
     .prepare(
       // `enabled` is operator intent (the provider arm of the three-level
@@ -365,7 +370,7 @@ export function upsertProvider(
        ON CONFLICT(id) DO UPDATE SET
          type = excluded.type, base_url = excluded.base_url, api = excluded.api,
          enabled = excluded.enabled, discovery = excluded.discovery,
-         meta_json = excluded.meta_json, position = excluded.position,
+         meta_json = excluded.meta_json,
          updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
     )
     .run(
@@ -407,68 +412,5 @@ export function setProviderEnabled(id: string, enabled: boolean, source: Provide
   s.db
     .prepare(`UPDATE providers SET enabled = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
     .run(enabled ? 1 : 0, Date.now(), source, id);
-  bump(s);
-}
-
-/** Set the display/iteration order; ids not listed keep their relative order after. */
-export function setProviderOrder(ids: string[]): void {
-  const s = open();
-  if (!s) {
-    throw new Error("providers store unavailable");
-  }
-  const tx = s.db;
-  tx.exec("BEGIN");
-  try {
-    const update = tx.prepare(`UPDATE providers SET position = ? WHERE id = ?`);
-    ids.forEach((id, index) => update.run(index, id));
-    tx.exec("COMMIT");
-  } catch (err) {
-    tx.exec("ROLLBACK");
-    throw err;
-  }
-  bump(s);
-}
-
-export function countProviders(): number {
-  const s = open();
-  if (!s) {
-    return 0;
-  }
-  return (s.db.prepare(`SELECT COUNT(*) AS n FROM providers`).get() as { n: number }).n;
-}
-
-/**
- * The seeding-migration marker: the value the store was seeded from
- * (`models.providers`), or undefined if it has never been migrated. It is the
- * seed's own run-once gate, so a boot that has already seeded does not re-check
- * every provider. Fail-open: undefined on any error.
- */
-export function providersStoreMigratedFrom(): string | undefined {
-  const s = open();
-  if (!s) {
-    return undefined;
-  }
-  try {
-    const row = stmt(s, `SELECT value_json FROM providers_settings WHERE key = 'migratedFrom'`).get() as
-      | { value_json: string }
-      | undefined;
-    return row ? (JSON.parse(row.value_json) as string) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Stamp the seeding-migration marker (the seed's own run-once gate). */
-export function markProvidersStoreMigrated(from: string): void {
-  const s = open();
-  if (!s) {
-    throw new Error("providers store unavailable");
-  }
-  s.db
-    .prepare(
-      `INSERT INTO providers_settings (key, value_json) VALUES ('migratedFrom', ?)
-       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
-    )
-    .run(JSON.stringify(from));
   bump(s);
 }

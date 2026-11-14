@@ -977,7 +977,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.set",
     "providers.delete",
     "providers.setEnabled",
-    "providers.setOrder",
     "providers.setAccountOrder",
     "providers.setAccountName",
     "providers.setAccountDisabled",

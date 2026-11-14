@@ -851,7 +851,6 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `providers.setAccountOrder` | `operator.admin` |  | `gateway/server-methods/providers.ts` |  |
 | `providers.setAccountPlace` | `operator.admin` |  | `gateway/server-methods/providers.ts` | Place one account in the routable or the not-routable list; null takes it back to the default. |
 | `providers.setEnabled` | `operator.admin` |  | `gateway/server-methods/providers.ts` |  |
-| `providers.setOrder` | `operator.admin` |  | `gateway/server-methods/providers.ts` |  |
 | `providers.test` | `operator.read` |  | `gateway/server-methods/providers.ts` |  |
 
 ## `push`

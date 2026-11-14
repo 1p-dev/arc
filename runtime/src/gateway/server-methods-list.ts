@@ -109,7 +109,6 @@ const BASE_METHODS = [
   "providers.set",
   "providers.delete",
   "providers.setEnabled",
-  "providers.setOrder",
   "providers.setAccountOrder",
   "providers.setAccountName",
   "providers.test",

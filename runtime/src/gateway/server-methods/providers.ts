@@ -44,7 +44,6 @@ import {
   getProvider,
   readProviders,
   setProviderEnabled,
-  setProviderOrder,
   upsertProvider,
 } from "../../agents/providers/store.js";
 import { validateTypeSafeProviderCredential } from "../../agents/providers/typesafe-credential-validation.js";
@@ -85,7 +84,6 @@ import {
   validateProvidersGetParams,
   validateProvidersListParams,
   validateProvidersSetEnabledParams,
-  validateProvidersSetOrderParams,
   validateProvidersSetAccountOrderParams,
   validateProvidersClearAccountDisabledParams,
   validateProvidersSetAccountPlaceParams,
@@ -97,6 +95,7 @@ import {
   validateProvidersDiscoverParams,
 } from "../protocol/index.js";
 import { redeemRoutableGrant } from "../routable-keys-notice.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export function providerConnectErrorShape(error: unknown): ErrorShape {
@@ -528,7 +527,6 @@ export const providersHandlers: GatewayRequestHandlers = {
           }),
           discovery,
           meta: parsed.value.meta,
-          position: parsed.value.position,
         },
         "operator",
       );
@@ -642,34 +640,12 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "providers.setOrder": async ({ params, respond }) => {
-    if (!validateProvidersSetOrderParams(params)) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `invalid providers.setOrder params: ${formatValidationErrors(validateProvidersSetOrderParams.errors)}`,
-        ),
-      );
-      return;
-    }
-    const { ids } = params as { ids: string[] };
-    try {
-      setProviderOrder(ids);
-      emitCatalogChanged("providers.setOrder");
-      respond(true, { ok: true }, undefined);
-    } catch (err) {
-      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
-    }
-  },
-
   // Per-provider ACCOUNT (auth-profile) failover order. `order` is the ordered
   // list of profile ids for ONE provider (e.g. anthropic:default before
   // anthropic:work). This is what resolveAuthProfileOrder reads, so the
   // model-fallback engine tries the operator's preferred account first, then
   // falls over (cooldown-aware) to the next. An empty `order` clears the explicit
-  // order (back to round-robin). Distinct from providers.setOrder (provider-level).
+  // order (back to round-robin). The provider-level order is the routing store's `providerOrder`.
   "providers.setAccountOrder": async ({ params, respond }) => {
     if (!validateProvidersSetAccountOrderParams(params)) {
       respond(
@@ -829,7 +805,14 @@ export const providersHandlers: GatewayRequestHandlers = {
 
   // An account's place: whether Player One may pick it by itself (canon
   // account-routability). Its own store key beside the order and the switch.
-  "providers.setAccountPlace": async ({ params, respond }) => {
+  //
+  // Moving an account DOWN is open to an agent (the `providers` tool's
+  // set_place). Moving one UP (a place of "routable", or null, which takes it
+  // back to the default, and the default is routable) makes a per-token key a
+  // failover whenever a subscription is at its limit: the operator's call, from
+  // Settings -> Providers. An agent makes a key routable only through
+  // providers.redeemPlaceGrant, with the one-time grant the notice's chat holds.
+  "providers.setAccountPlace": async ({ params, respond, client }) => {
     if (!validateProvidersSetAccountPlaceParams(params)) {
       respond(
         false,
@@ -844,6 +827,17 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     const { profileId, place } = params as { profileId: string; place: "routable" | "not_routable" | null };
+    if (place !== "not_routable" && !isOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "making an account routable is the operator's: they do it in Settings -> Providers, or hand an agent the notice's grant",
+        ),
+      );
+      return;
+    }
     try {
       const agentDir = resolvePlayerOneCodingAgentDir();
       if (place === null) {
@@ -1129,7 +1123,6 @@ export const providersHandlers: GatewayRequestHandlers = {
           }),
           discovery,
           meta: parsed.value.meta,
-          position: parsed.value.position,
         },
         "connect",
       );

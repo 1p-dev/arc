@@ -7,6 +7,7 @@ import {
   DECISIONS_RANK_META_KEY,
   MAX_DECISIONS_MODELS,
   decisionsEndpointsFrom,
+  orderEndpointsByOperator,
   readDecisionsModels,
 } from "./decisions-endpoints.js";
 
@@ -102,5 +103,24 @@ describe("decisionsEndpointsFrom: the switched-on decisions connections", () => 
         record({ id: "hostile", meta: { [DECISIONS_MODELS_META_KEY]: ["has space"] } }),
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("orderEndpointsByOperator: providers have one order, the operator's", () => {
+  const endpoint = (provider: string) => ({
+    provider,
+    baseUrl: `https://${provider}.example/v1`,
+    models: ["decider"],
+    api: "openai-decisions" as const,
+  });
+
+  it("puts the endpoints in the order the Providers page wrote, and the unlisted after them in the order connected", () => {
+    const connected = [endpoint("a"), endpoint("b"), endpoint("c"), endpoint("d")];
+    expect(orderEndpointsByOperator(connected, ["c", "B"]).map((e) => e.provider)).toEqual(["c", "b", "a", "d"]);
+  });
+
+  it("leaves the connection order alone when the operator has written none", () => {
+    const connected = [endpoint("b"), endpoint("a")];
+    expect(orderEndpointsByOperator(connected, []).map((e) => e.provider)).toEqual(["b", "a"]);
   });
 });

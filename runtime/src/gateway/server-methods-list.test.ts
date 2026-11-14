@@ -398,7 +398,6 @@ const ADVERTISED = [
   "providers.setAccountOrder",
   "providers.setAccountPlace",
   "providers.setEnabled",
-  "providers.setOrder",
   "providers.test",
   "push.test",
   "queue.pause",

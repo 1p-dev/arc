@@ -21,6 +21,7 @@
  * call that fails on one moves to the next (judge/service.ts).
  */
 import { getKnownProvider } from "../agents/providers/known-providers.js";
+import { readRoutingTable } from "../agents/routing/store.js";
 import {
   curatedJudgementChain,
   curatedJudgementFallbacks,
@@ -28,7 +29,7 @@ import {
   curatedJudgementOptInRefs,
   curatedJudgementWire,
 } from "../catalog/curated-models.js";
-import { decisionsEndpoints, type DecisionsEndpoint } from "./decisions-endpoints.js";
+import { decisionsEndpoints, orderEndpointsByOperator, type DecisionsEndpoint } from "./decisions-endpoints.js";
 import type { JudgementAdapter } from "./types.js";
 import { wireAdapter } from "./wires.js";
 
@@ -37,7 +38,18 @@ export interface JudgementProviderSources {
   endpoints: () => DecisionsEndpoint[];
 }
 
-const PRODUCTION: JudgementProviderSources = { endpoints: decisionsEndpoints };
+/** The operator's provider order; none when the routing store cannot be read (embedded and test contexts). */
+function operatorProviderOrder(): string[] {
+  try {
+    return readRoutingTable().providerOrder ?? [];
+  } catch {
+    return [];
+  }
+}
+
+const PRODUCTION: JudgementProviderSources = {
+  endpoints: () => orderEndpointsByOperator(decisionsEndpoints(), operatorProviderOrder()),
+};
 
 function providerOf(ref: string): string {
   return ref.slice(0, ref.indexOf("/"));

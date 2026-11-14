@@ -25,3 +25,18 @@ export function isAgentConfigWriter(client: GatewayClient | null | undefined): b
     info?.displayName === AGENT_TOOL_CLIENT_DISPLAY_NAME
   );
 }
+
+/**
+ * Is this request the operator's own? Only a connection that is neither an
+ * agent's (above) nor the runtime's own backend client, which every tool,
+ * plugin and the provider seam connect as under one id whatever display name
+ * they give, and not a request with no connection at all. An action that spends
+ * the operator's money (making a per-token key routable) asks this, so a tool
+ * that reaches the method over the loopback is refused as an agent is.
+ */
+export function isOperatorCaller(client: GatewayClient | null | undefined): boolean {
+  if (!client?.connect?.client || isAgentConfigWriter(client)) {
+    return false;
+  }
+  return normalizeGatewayClientId(client.connect.client.id) !== GATEWAY_CLIENT_IDS.GATEWAY_CLIENT;
+}

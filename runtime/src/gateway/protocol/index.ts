@@ -198,8 +198,6 @@ import {
   ProvidersDeleteParamsSchema,
   type ProvidersSetEnabledParams,
   ProvidersSetEnabledParamsSchema,
-  type ProvidersSetOrderParams,
-  ProvidersSetOrderParamsSchema,
   type ProvidersSetAccountOrderParams,
   ProvidersSetAccountOrderParamsSchema,
   type ProvidersSetAccountNameParams,
@@ -508,7 +506,6 @@ export const validateProvidersDeleteParams = compileLazily<ProvidersDeleteParams
 export const validateProvidersSetEnabledParams = compileLazily<ProvidersSetEnabledParams>(
   ProvidersSetEnabledParamsSchema,
 );
-export const validateProvidersSetOrderParams = compileLazily<ProvidersSetOrderParams>(ProvidersSetOrderParamsSchema);
 export const validateProvidersSetAccountOrderParams = compileLazily<ProvidersSetAccountOrderParams>(
   ProvidersSetAccountOrderParamsSchema,
 );

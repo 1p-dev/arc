@@ -74,7 +74,7 @@ export function assertNoCredentialFields(value: unknown, path = "provider"): voi
 
 /**
  * Connection-only provider record as accepted over the wire. Mirrors
- * `ProviderRecord` (store.ts) minus `position` (the store appends/orders it) and
+ * `ProviderRecord` (store.ts) minus `position` (the store keeps the order a provider was added in) and
  * minus any credential. `meta` is an open record for non-secret display/headers;
  * `assertNoCredentialFields` polices its contents separately.
  */
@@ -87,7 +87,6 @@ export const ProviderWriteSchema = z
     enabled: z.boolean().optional(),
     discovery: z.boolean().optional(),
     meta: z.record(z.string(), z.unknown()).optional(),
-    position: z.number().int().min(0).optional(),
   })
   .strict();
 

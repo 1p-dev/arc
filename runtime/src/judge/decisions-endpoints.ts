@@ -22,6 +22,7 @@
  * read them.
  */
 import { readProviders, type ProviderRecord } from "../agents/providers/store.js";
+import { providerOrderRank } from "../canon/provider-preference.js";
 // The format module, not curated-models: the providers overlay reads this module, and needs no catalogue.
 import { JUDGEMENT_APIS, type JudgementApi } from "../catalog/catalogue-format.js";
 
@@ -111,6 +112,19 @@ export function decisionsEndpointsFrom(records: readonly ProviderRecord[]): Deci
     const rank = readDecisionsRank(record.meta?.[DECISIONS_RANK_META_KEY]);
     return [{ provider: record.id, baseUrl: record.baseUrl, models: models.value, api, ...(rank ? { rank } : {}) }];
   });
+}
+
+/**
+ * The endpoints in the operator's provider order (the routing store's
+ * `providerOrder`, which the Providers page writes): the one order providers
+ * have. An endpoint the order does not list comes after every one it does, and
+ * endpoints the order does not separate keep the order they were connected in.
+ */
+export function orderEndpointsByOperator(
+  endpoints: readonly DecisionsEndpoint[],
+  order: readonly string[],
+): DecisionsEndpoint[] {
+  return endpoints.toSorted((a, b) => providerOrderRank(a.provider, order) - providerOrderRank(b.provider, order));
 }
 
 /** The connected decisions endpoints, read from the providers store; none when the store cannot be read. */

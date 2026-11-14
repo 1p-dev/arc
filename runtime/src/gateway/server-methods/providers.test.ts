@@ -185,8 +185,8 @@ describe("providers.* handlers", () => {
     await call("providers.setEnabled", { id: "a", enabled: false }).run();
     expect(getProvider("a")?.enabled).toBe(false);
 
-    await call("providers.setOrder", { ids: ["b", "a"] }).run();
-    expect(readProviders().map((p) => p.id)).toEqual(["b", "a"]);
+    // There is one provider order, the routing store's, so the RPC that wrote a second one is gone.
+    expect(providersHandlers["providers.setOrder"]).toBeUndefined();
 
     const del = call("providers.delete", { id: "a" });
     await del.run();

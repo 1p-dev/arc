@@ -10,7 +10,6 @@ import {
   providersStoreRevision,
   readProviders,
   setProviderEnabled,
-  setProviderOrder,
   setProvidersDbPathForTests,
   upsertProvider,
 } from "./store.js";
@@ -43,7 +42,6 @@ describe("providers store", () => {
         enabled: true,
         discovery: false,
         meta: { label: "Cloud Ollama" },
-        position: 0,
       },
       "operator",
     );
@@ -90,12 +88,12 @@ describe("providers store", () => {
 
   it("upsert replaces an existing row", () => {
     upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
-    upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false, position: 0 }, "operator");
+    upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false }, "operator");
     expect(getProvider("openai")?.enabled).toBe(false);
     expect(countProviders()).toBe(1);
   });
 
-  it("toggles enabled and reorders", () => {
+  it("toggles enabled, and a changed provider keeps the place it was added at", () => {
     upsertProvider({ id: "a", type: "openai", enabled: true, discovery: false }, "operator");
     upsertProvider({ id: "b", type: "anthropic", enabled: true, discovery: false }, "operator");
     upsertProvider({ id: "c", type: "google", enabled: true, discovery: false }, "operator");
@@ -103,8 +101,11 @@ describe("providers store", () => {
     setProviderEnabled("b", false, "operator");
     expect(getProvider("b")?.enabled).toBe(false);
 
-    setProviderOrder(["c", "a", "b"]);
-    expect(readProviders().map((p) => p.id)).toEqual(["c", "a", "b"]);
+    // The only order a provider row has is the order it was added in: an upsert
+    // never moves it, and nothing else writes it. The operator's order is the
+    // routing store's providerOrder.
+    upsertProvider({ id: "a", type: "openai", enabled: false, discovery: false }, "operator");
+    expect(readProviders().map((p) => p.id)).toEqual(["a", "b", "c"]);
   });
 
   it("deletes a provider", () => {
