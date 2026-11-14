@@ -977,6 +977,76 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
+  test("an agent's switch to a not-routable model is answered at once while its own turn holds the chat's lane", async () => {
+    // mai roll 44: the refusal's system entry is written in the chat's own lane,
+    // behind the running turn, and the agent's `models switch` is called from
+    // inside that turn, so waiting for the entry timed the tool call out at 30 s.
+    const { dir } = await createSessionStoreDir();
+    const sessionId = "sess-not-routable-refusal";
+    const transcriptPath = path.join(dir, `${sessionId}.jsonl`);
+    await fs.writeFile(
+      transcriptPath,
+      `${JSON.stringify(createSessionTranscriptHeader({ sessionId, cwd: dir }))}\n`,
+      "utf-8",
+    );
+    await writeSessionStore({
+      entries: {
+        main: {
+          sessionId,
+          updatedAt: Date.now(),
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-8",
+        },
+      },
+    });
+    const { setModelNotRoutable } = await import("../agents/routing/store.js");
+    setModelNotRoutable("openai/gpt-small", true);
+    const { enqueueCommandInLane } = await import("../process/command-queue.js");
+    const { resolveSessionLane } = await import("../agents/pi-embedded-runner/lanes.js");
+    // The running turn: the chat's lane is held until the test lets it go.
+    let endTurn: () => void = () => {};
+    const turn = enqueueCommandInLane(
+      resolveSessionLane("agent:main:main"),
+      () => new Promise<void>((resolve) => (endTurn = resolve)),
+    );
+    const respond = vi.fn();
+    const sessionsHandlers = await getSessionsHandlers();
+    const startedAt = Date.now();
+    await sessionsHandlers["sessions.patch"]({
+      req: {} as never,
+      params: { key: "agent:main:main", model: "openai/gpt-small", initiatedBy: "agent" },
+      respond,
+      context: {
+        broadcastToConnIds: vi.fn(),
+        getSessionEventSubscriberConnIds: () => new Set(),
+        loadGatewayModelCatalog: async () => [
+          { id: "gpt-small", name: "GPT Small", provider: "openai", contextWindow: 128_000 },
+          { id: "claude-opus-4-8", name: "Opus", provider: "anthropic", contextWindow: 200_000 },
+        ],
+      } as never,
+      client: null,
+      isWebchatConnect: () => false,
+    });
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(respond).toHaveBeenCalledWith(true, expect.any(Object), undefined);
+    const patched = respond.mock.calls[0]?.[1] as { modelRefused?: { candidate?: string; message?: string } };
+    expect(patched.modelRefused?.candidate).toBe("openai/gpt-small");
+    expect(patched.modelRefused?.message).toContain("ask_pin");
+
+    // No lock is left held for the transcript: the turn's own writer can take it.
+    const lock = await acquireSessionWriteLock({ sessionFile: transcriptPath, timeoutMs: 1_000 });
+    await lock.release();
+
+    // The entry waited its turn in the lane, and lands once the turn is over.
+    endTurn();
+    await turn;
+    await vi.waitFor(async () => {
+      const lines = (await fs.readFile(transcriptPath, "utf-8")).trim().split(/\r?\n/);
+      expect(lines.at(-1)).toContain("model-refused");
+      expect(lines.at(-1)).toContain("model_not_routable");
+    });
+  });
+
   test("sessions.patch persists a context-fit refusal before returning", async () => {
     const { dir, storePath } = await createSessionStoreDir();
     const sessionId = "sess-model-refusal";

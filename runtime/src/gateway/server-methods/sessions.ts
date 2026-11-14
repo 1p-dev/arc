@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { releaseA2aConversationContacts } from "../../a2a/conversation/contact-cleanup.js";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { offerRunModelSwitch } from "../../agents/pi-embedded-runner/run/model-switch-seam.js";
 import {
   abortEmbeddedPiRun,
@@ -33,6 +34,7 @@ import {
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { getResourceMonitorSnapshot, isResourceSnapshotStale } from "../../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getQueueSize } from "../../process/command-queue.js";
 import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
 import { getProject } from "../../projects/store.js";
 import {
@@ -1740,23 +1742,46 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         : {}),
     };
     if (applied.modelRefused) {
-      const appended = await appendModelFitRefusalSystemEntry({
+      // Read before the entry is queued: once it is, the lane is never empty.
+      const laneBusy = getQueueSize(resolveSessionLane(target.canonicalKey)) > 0;
+      const appending = appendModelFitRefusalSystemEntry({
         sessionKey: target.canonicalKey,
         refusal: applied.modelRefused,
         sessionEntry: applied.entry,
         storePath,
         agentId,
       });
-      if (!appended.ok) {
-        respond(
-          false,
-          undefined,
-          errorShape(
-            ErrorCodes.UNAVAILABLE,
-            `Model switch refusal could not be recorded: ${appended.error ?? "unknown error"}`,
-          ),
-        );
-        return;
+      // The entry is written in the chat's own lane, behind the turn that is
+      // running in it. An agent's own `models switch` calls this from INSIDE
+      // that turn and waits for the answer, so waiting for the entry here waits
+      // for the turn that waits for us: the call timed out at 30 s and the agent
+      // met its refusal only as a later system entry (mai roll 44). With the
+      // lane busy the entry stays queued in lane order (it still lands before
+      // the next turn starts) and the answer, which carries the same refusal,
+      // goes out at once; an idle lane keeps the write-before-answer order.
+      if (laneBusy) {
+        const failed = (error: string) =>
+          sessionGroupLog.warn(`evt=model_refusal_entry_failed key=${target.canonicalKey ?? key} error=${error}`);
+        void appending
+          .then((appended) => {
+            if (!appended.ok) {
+              failed(appended.error ?? "unknown error");
+            }
+          })
+          .catch((error: unknown) => failed(error instanceof Error ? error.message : String(error)));
+      } else {
+        const appended = await appending;
+        if (!appended.ok) {
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.UNAVAILABLE,
+              `Model switch refusal could not be recorded: ${appended.error ?? "unknown error"}`,
+            ),
+          );
+          return;
+        }
       }
     }
     respond(true, result, undefined);
