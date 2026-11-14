@@ -73,7 +73,8 @@ export type RouteDroppedModel = {
     | "operator_ignored"
     | "provider_not_connected"
     | "provider_disabled"
-    | "account_not_routable";
+    | "account_not_routable"
+    | "model_not_routable";
 };
 
 export type ResolvedRoute = {
@@ -201,6 +202,8 @@ export function useRoutingApi() {
     unavailable: RoutingUnavailableModel[];
     diagnostics: RoutingDiagnostic[];
     defaultRules: DefaultRoutingRule[];
+    /** The models the operator keeps out of automatic use (`provider/model` keys). */
+    notRoutableModels: string[];
   }> => {
     const res = await gw.request("routing.get", {});
     if (!res.ok) throw new Error(errMessage(res.error, "routing.get failed"));
@@ -209,6 +212,7 @@ export function useRoutingApi() {
       unavailable?: RoutingUnavailableModel[];
       diagnostics?: RoutingDiagnostic[];
       defaultRules?: DefaultRoutingRule[];
+      notRoutableModels?: string[];
     };
     return {
       table: payload.table ?? {},
@@ -216,6 +220,8 @@ export function useRoutingApi() {
       diagnostics: payload.diagnostics ?? [],
       // Older runtimes send none: the page then lists no default rules.
       defaultRules: payload.defaultRules ?? [],
+      // Older runtimes send none: the lower list is then empty.
+      notRoutableModels: payload.notRoutableModels ?? [],
     };
   }, [gw]);
 
@@ -238,6 +244,17 @@ export function useRoutingApi() {
       const res = await gw.request("routing.model.setIgnored", { modelKey, ignored });
       if (!res.ok) {
         throw new Error(errMessage(res.error, "routing.model.setIgnored failed"));
+      }
+    },
+    [gw],
+  );
+
+  /** Put a model in, or take it out of, the Not routable list. Does not touch the chains. */
+  const setModelNotRoutable = useCallback(
+    async (modelKey: string, notRoutable: boolean): Promise<void> => {
+      const res = await gw.request("routing.model.setNotRoutable", { modelKey, notRoutable });
+      if (!res.ok) {
+        throw new Error(errMessage(res.error, "routing.model.setNotRoutable failed"));
       }
     },
     [gw],
@@ -285,6 +302,7 @@ export function useRoutingApi() {
       getRouting,
       setTable,
       setModelIgnored,
+      setModelNotRoutable,
       test,
       providers,
       getSessionRoute,
@@ -295,6 +313,7 @@ export function useRoutingApi() {
       getRouting,
       setTable,
       setModelIgnored,
+      setModelNotRoutable,
       test,
       providers,
       getSessionRoute,

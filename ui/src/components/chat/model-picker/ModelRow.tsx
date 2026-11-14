@@ -3,6 +3,7 @@ import { AlertTriangle, Check, ChevronDown, Star, Zap } from "lucide-react";
 import type { ModelChoice } from "@/monitors/hooks";
 import type { AccountKind } from "@/lib/accountKind";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { notRoutablePresentation } from "@/lib/notRoutable";
 import { cn } from "@/lib/utils";
 import { capabilityChips, modelDetailLines, modelDocsLink, type ModelRowFacts } from "./pickerRows";
 import {
@@ -71,6 +72,7 @@ export function ModelRow({
   const chips = capabilityChips(model, accountKind);
   const compactCta = facts.tooSmall && !!onCompact;
   const unusable = facts.disabled;
+  const notRoutable = notRoutablePresentation(model.notRoutable);
 
   const onRowKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key === "Enter") {
@@ -194,7 +196,12 @@ export function ModelRow({
               Pinned
             </span>
           )}
-          {model.routed === false && (
+          {notRoutable && (
+            <span title={notRoutable.title} className={cn(CHIP_BASE, CHIP_OUTLINE)}>
+              {notRoutable.chip}
+            </span>
+          )}
+          {model.routed === false && !notRoutable && (
             <span
               title="Not in any routing chain, so never picked automatically. Using it here pins it to this chat."
               className={cn(CHIP_BASE, CHIP_OUTLINE)}

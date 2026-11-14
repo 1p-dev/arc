@@ -10,6 +10,7 @@ import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import { notRoutablePresentation } from "@/lib/notRoutable";
 import { useProviderAccounts } from "@/gateway/jobsApi";
 import { allAccountsOperatorDisabled } from "@/gateway/providerAccounts";
 import {
@@ -718,6 +719,9 @@ export function ModelPickerModal({
                       // count -- that model still serves, and greying it would
                       // claim otherwise.
                       const unavailable = !!avail?.chip;
+                      // Marked, never blocked: a model kept out of automatic
+                      // use still serves when it is picked here.
+                      const notRoutable = notRoutablePresentation(m.notRoutable);
                       return (
                         <div key={m.id} className="relative group h-full">
                           {/* The WHOLE card selects the model (click = pick,
@@ -808,6 +812,14 @@ export function ModelPickerModal({
                                         {chip.text}
                                       </span>
                                     ) : null,
+                                  )}
+                                  {notRoutable && (
+                                    <span
+                                      title={notRoutable.title}
+                                      className="text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))]"
+                                    >
+                                      {notRoutable.chip}
+                                    </span>
                                   )}
                                   {recommendation && (
                                     <span

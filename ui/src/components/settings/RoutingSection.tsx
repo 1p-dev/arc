@@ -110,6 +110,7 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   provider_not_connected: "Provider not connected",
   provider_disabled: "Switched off by you",
   account_not_routable: "Accounts kept out of automatic use",
+  model_not_routable: "Kept out of automatic use by you",
 };
 
 // Named lists are HIDDEN for now (operator call, 2026-06-12): the runtime
@@ -357,6 +358,8 @@ function RuleEditModal(props: {
   agents: { id: string }[];
   /** routing_unavailable flags -- rows the router skips get an "Ignored" pill. */
   unavailableModels?: RoutingUnavailableModel[];
+  /** Takes a refused model out of the Not routable list ("Make it routable"). */
+  onSetNotRoutable?: (modelKey: string, notRoutable: boolean) => Promise<boolean>;
   onSave: (next: RoutingRule) => void;
   onClose: () => void;
   /** Header label — "Add Rule" for a brand-new rule, "Edit Rule" otherwise. */
@@ -584,6 +587,9 @@ function RuleEditModal(props: {
               connectedProviders={connectedProviders}
               role={draft.role}
               unavailableModels={props.unavailableModels}
+              // An Auto pick chooses among its models, so every one is an automatic pick.
+              chainKind={isAutoPick(draft.use) ? "default" : "rule"}
+              onSetNotRoutable={props.onSetNotRoutable}
             />
             </>
           )}
@@ -1069,6 +1075,10 @@ export function RoutingSection() {
   // routing_unavailable flags: models the compiler skips wherever a chain
   // names them. Drives the per-row "Ignored" pills.
   const [unavailable, setUnavailable] = useState<RoutingUnavailableModel[]>([]);
+  // The models the operator keeps out of automatic use (the lower list on the
+  // Default tab). Display state like the flags above, not part of the draft:
+  // it is written by its own call and never by the table's autosave.
+  const [notRoutableModels, setNotRoutableModels] = useState<string[]>([]);
   // The built-in default rules (runtime routing/needs.ts), from routing.get.
   const [defaultRules, setDefaultRules] = useState<DefaultRoutingRule[]>([]);
   const [editingRuleIdx, setEditingRuleIdx] = useState<number | null>(null);
@@ -1098,8 +1108,11 @@ export function RoutingSection() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [{ table, unavailable: flags, diagnostics: findings, defaultRules: defaults }, info] =
-        await Promise.all([routing.getRouting(), routing.providers()]);
+      const [
+        { table, unavailable: flags, diagnostics: findings, defaultRules: defaults, notRoutableModels: notRoutable },
+        info,
+      ] = await Promise.all([routing.getRouting(), routing.providers()]);
+      setNotRoutableModels(notRoutable ?? []);
       setServerTable(table);
       setDraft(clone(table));
       setUnavailable(flags);
@@ -1181,10 +1194,19 @@ export function RoutingSection() {
       }
       if (type !== "route.table_updated") return;
       const guard = externalRefetchGuard.current;
-      if (guard.dirty || guard.saving || guard.modalOpen) return;
+      if (guard.dirty || guard.saving || guard.modalOpen) {
+        // The Not routable list is display state with its own write: follow it
+        // even while an edit of the table is in flight.
+        routing
+          .getRouting()
+          .then(({ notRoutableModels: notRoutable }) => setNotRoutableModels(notRoutable ?? []))
+          .catch(() => {});
+        return;
+      }
       routing
         .getRouting()
-        .then(({ table, unavailable: flags, diagnostics: findings, defaultRules: defaults }) => {
+        .then(({ table, unavailable: flags, diagnostics: findings, defaultRules: defaults, notRoutableModels: notRoutable }) => {
+          setNotRoutableModels(notRoutable ?? []);
           setUnavailable(flags);
           setDiagnostics(findings);
           setDefaultRules(defaults);
@@ -1199,6 +1221,25 @@ export function RoutingSection() {
     });
     return () => unsub();
   }, [status, gw, routing]);
+
+  // Put a model in, or take it out of, the Not routable list. True when it was
+  // written; the failure is told here, once, and the lists stay as they were.
+  const setModelNotRoutable = useCallback(
+    async (modelKey: string, notRoutable: boolean): Promise<boolean> => {
+      try {
+        await routing.setModelNotRoutable(modelKey, notRoutable);
+        setNotRoutableModels((prev) => {
+          const without = prev.filter((key) => key !== modelKey);
+          return notRoutable ? [...without, modelKey].sort() : without;
+        });
+        return true;
+      } catch (err) {
+        toast.error(`Couldn't change the Not routable list: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
+      }
+    },
+    [routing],
+  );
 
   const updateRule = useCallback((index: number, next: RoutingRule) => {
     setDraft((prev) => {
@@ -1415,6 +1456,11 @@ export function RoutingSection() {
             connectedProviders={connectedProviders}
             saving={saving}
             unavailableModels={unavailable}
+            // Every row of the default chain is picked automatically; the lower
+            // list holds the models kept out of automatic use.
+            chainKind="default"
+            notRoutableModels={notRoutableModels}
+            onSetNotRoutable={setModelNotRoutable}
           />
         </div>
       )}
@@ -1717,6 +1763,7 @@ export function RoutingSection() {
           roles={roles}
           agents={agents}
           unavailableModels={unavailable}
+          onSetNotRoutable={setModelNotRoutable}
           onSave={(next) => updateRule(editingRuleIdx, next)}
           onClose={() => setEditingRuleIdx(null)}
         />
@@ -1730,6 +1777,7 @@ export function RoutingSection() {
           roles={roles}
           agents={agents}
           unavailableModels={unavailable}
+          onSetNotRoutable={setModelNotRoutable}
           title="Add Rule"
           // Commit only on Done; closing (Cancel or X) discards the rule.
           onSave={(next) =>

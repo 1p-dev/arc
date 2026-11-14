@@ -292,7 +292,7 @@ function routeHasNoRoutableModel(payload: unknown): boolean {
   const body = payload as RoutingTestPayload | undefined;
   if (routePrimary(payload) !== null) return false;
   return [...(body?.route?.dropped ?? []), ...(body?.passedOver ?? [])].some(
-    (row) => row?.reason === "account_not_routable",
+    (row) => row?.reason === "account_not_routable" || row?.reason === "model_not_routable",
   );
 }
 

@@ -30,6 +30,20 @@ export type PermissionRequestChange =
     }
   | {
       /**
+       * An agent asks to pin itself, or what it starts, to a model kept out of
+       * automatic use (runtime canon/permission-requests.ts). Instance-wide, like
+       * a model default: no target agent. Approving lets it pin the model once,
+       * in the next 30 minutes.
+       */
+      kind: "model-pin";
+      provider: string;
+      model: string;
+      label: string;
+      /** The kind of account the pin would run on, so an API key is never approved unseen. */
+      accountKind?: AccountKind;
+    }
+  | {
+      /**
        * A share the agent asks to widen (private-repo/1p/plans/shared-documents/ D7; the canon's
        * `ShareRequestChange`, files-and-wake's). The card reads it through
        * `components/sharing/share-permission-change.tsx`, never this type.

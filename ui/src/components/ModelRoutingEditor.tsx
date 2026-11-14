@@ -28,7 +28,9 @@ import {
   resolveChainEntryState,
   UNAVAILABLE_CONFIG_ROW_CLASSES,
 } from "@/lib/modelAvailability";
-import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { KEPT_OUT_NOTE } from "@/lib/notRoutable";
+import { newlyRefusedKeys, type ChainKind } from "@/lib/routableChainPlace";
 import { Button } from "@/components/ui/button";
 
 // ---------------------------------------------------------------------------
@@ -84,6 +86,26 @@ interface ModelRoutingEditorProps {
    * place in its row. Apply and Discard then take the toolbar size.
    */
   header?: (controls: { addModel: ReactNode }) => ReactNode;
+  /**
+   * What the chain is. `default` (the Agent Models default chain): every row is
+   * picked automatically, so none may be a not-routable model. `rule` (a rule's
+   * or an agent's chain, the default here): the first row is a choice on
+   * purpose and may be one; the rest are fallbacks and may not
+   * (lib/routableChainPlace.ts, which the runtime's routing.set enforces too).
+   */
+  chainKind?: ChainKind;
+  /**
+   * The models the operator keeps out of automatic use (`provider/model`
+   * keys). Given, the lower Not routable list is drawn under the chain and a
+   * row moves between the two lists; leave it out and the lower list is hidden.
+   */
+  notRoutableModels?: string[];
+  /**
+   * Put a model in, or take it out of, the Not routable list. Resolves true
+   * when it was written (the page shows the failure itself). Given, a refused
+   * model gets a "Make it routable" button, and the lower list can move rows.
+   */
+  onSetNotRoutable?: (modelKey: string, notRoutable: boolean) => Promise<boolean>;
 }
 
 export function ModelRoutingEditor({
@@ -102,8 +124,15 @@ export function ModelRoutingEditor({
   role,
   unavailableModels,
   header,
+  chainKind = "rule",
+  notRoutableModels,
+  onSetNotRoutable,
 }: ModelRoutingEditorProps) {
   const [showPicker, setShowPicker] = useState(false);
+  // Models a change would have put where this chain refuses them, shown with the way on.
+  const [refusal, setRefusal] = useState<{ keys: string[]; next: string[] } | null>(null);
+  // A write of the Not routable list is in flight: the lists wait for it.
+  const [movingNotRoutable, setMovingNotRoutable] = useState(false);
   // Row whose full information modal is open (Info button on each row).
   const [infoModelId, setInfoModelId] = useState<string | null>(null);
 
@@ -117,28 +146,107 @@ export function ModelRoutingEditor({
   // bare ref, and the level is written back through the same grammar.
   const bareRef = (id: string) => splitTrailingThinkingLevel(id).ref;
 
-  const handlePickerSelect = useCallback((modelId: string) => {
-    // Uniqueness by RESOLVED model, not raw string: "provider/id" and a bare
-    // "id" naming the same catalogue row must not coexist in one chain.
-    const refKey = (raw: string) => {
+  // The model key of a chain entry: the catalogue row it resolves to, else the ref as written.
+  const keyOf = useCallback(
+    (raw: string) => {
       const ref = splitTrailingThinkingLevel(raw).ref;
       const m = connectedModels.find((c) => buildModelKey(c.provider, c.id) === ref || c.id === ref);
       return m ? buildModelKey(m.provider, m.id) : ref;
-    };
-    if (!modelList.some((existing) => refKey(existing) === refKey(modelId))) {
-      onChange([...modelList, modelId]);
+    },
+    [connectedModels],
+  );
+
+  // Every model kept out of automatic use: the operator's list, and what
+  // models.list marks at the model level (so a rule's or an agent's editor,
+  // which is not handed the list, refuses the same models).
+  const notRoutableSet = useMemo(
+    () =>
+      new Set([
+        ...(notRoutableModels ?? []),
+        ...connectedModels.filter((m) => m.notRoutable?.level === "model").map((m) => buildModelKey(m.provider, m.id)),
+      ]),
+    [notRoutableModels, connectedModels],
+  );
+
+  // The one gate for a change to the chain's models: add, reorder. A model the
+  // chain may not hold where it would land is not added; the notice says so.
+  const commit = useCallback(
+    (next: string[]) => {
+      const refusedKeys = newlyRefusedKeys(chainKind, modelList.map(keyOf), next.map(keyOf), notRoutableSet);
+      if (refusedKeys.length > 0) {
+        setRefusal({ keys: refusedKeys, next });
+        return;
+      }
+      setRefusal(null);
+      onChange(next);
+    },
+    [chainKind, modelList, keyOf, notRoutableSet, onChange],
+  );
+
+  const handlePickerSelect = useCallback((modelId: string) => {
+    // Uniqueness by RESOLVED model, not raw string: "provider/id" and a bare
+    // "id" naming the same catalogue row must not coexist in one chain.
+    if (!modelList.some((existing) => keyOf(existing) === keyOf(modelId))) {
+      commit([...modelList, modelId]);
     }
     setShowPicker(false);
-  }, [modelList, onChange, connectedModels]);
+  }, [modelList, commit, keyOf]);
 
   const handleRemoveModel = useCallback((modelId: string) => {
     onChange(modelList.filter((id) => id !== modelId));
   }, [modelList, onChange]);
 
+  // "Make it routable" on a refused model: take it out of the Not routable
+  // list first (the runtime's write gate reads it), then add what was refused.
+  const makeRoutableAndApply = async () => {
+    if (!onSetNotRoutable || !refusal) return;
+    const { keys, next } = refusal;
+    setMovingNotRoutable(true);
+    let ok = true;
+    for (const key of keys) {
+      ok = (await onSetNotRoutable(key, false)) && ok;
+    }
+    setMovingNotRoutable(false);
+    if (!ok) return;
+    setRefusal(null);
+    onChange(next);
+  };
+
+  // A row moved between the two lists: write the list FIRST, and the chain only
+  // once that landed, so a failed write leaves both exactly as they were. A
+  // model coming up is cleared from the list before it joins the chain (the
+  // write gate refuses a chain that names one still in it).
+  const handleListsChange = async (
+    next: { routable: { raw: string }[]; notRoutable: { raw: string }[] },
+    change: { kind: "reorder" | "move"; from: { list: string }; to: { list: string; index: number } },
+  ) => {
+    if (change.kind === "reorder") {
+      // The lower list has no order that decides anything.
+      if (change.from.list === "routable") commit(next.routable.map((row) => row.raw));
+      return;
+    }
+    if (!onSetNotRoutable) return;
+    const goingDown = change.to.list === "notRoutable";
+    const moved = goingDown ? next.notRoutable[change.to.index] : next.routable[change.to.index];
+    if (!moved) return;
+    setMovingNotRoutable(true);
+    const ok = await onSetNotRoutable(keyOf(moved.raw), goingDown);
+    setMovingNotRoutable(false);
+    if (!ok) return;
+    setRefusal(null);
+    onChange(next.routable.map((row) => row.raw));
+  };
+
   // One row per entry, keyed by the bare ref so a changed level keeps the row.
   const rows = useMemo(
     () => modelList.map((raw) => ({ id: bareRef(raw), raw })),
     [modelList],
+  );
+  // The lower list: one row per not-routable model. The id is its own, so a
+  // model that is also in the chain keeps two distinct rows.
+  const lowerRows = useMemo(
+    () => (notRoutableModels ? notRoutableModels.map((key) => ({ id: `not-routable:${key}`, raw: key })) : undefined),
+    [notRoutableModels],
   );
 
   // Label resolver
@@ -208,6 +316,18 @@ export function ModelRoutingEditor({
     return () => window.clearTimeout(timer);
   });
 
+  // The picker marks what the chain would refuse: a model on the operator's list
+  // wears the mark even when models.list has not caught up with the write.
+  const pickerModels = useMemo(
+    () =>
+      connectedModels.map((m) =>
+        notRoutableSet.has(buildModelKey(m.provider, m.id)) && !m.notRoutable
+          ? { ...m, notRoutable: { level: "model" as const, reason: "model_placed_not_routable" } }
+          : m,
+      ),
+    [connectedModels, notRoutableSet],
+  );
+
   return (
     <>
       <div className="space-y-4">
@@ -241,12 +361,21 @@ export function ModelRoutingEditor({
 
         <RoutableLists
           routable={rows}
-          onChange={(next) => onChange(next.routable.map((row) => row.raw))}
+          notRoutable={lowerRows}
+          onChange={(next, change) => void handleListsChange(next, change)}
           getLabel={(row) => resolveLabel(row.raw)}
-          disabled={saving}
+          disabled={saving || movingNotRoutable}
           compact={compact}
-          onRemove={(row) => handleRemoveModel(row.raw)}
+          onRemove={(row, { list }) =>
+            list === "notRoutable" ? void onSetNotRoutable?.(row.raw, false) : handleRemoveModel(row.raw)
+          }
           removeTitle="Remove model"
+          notRoutableHint="Never picked by the default, a role, a need, Auto or a fallback. Still works when you pick it in a chat."
+          notRoutableEmpty={
+            <p className="px-1 text-xs text-muted-foreground">
+              Nothing here. Drag a model down to keep it from automatic choices.
+            </p>
+          }
           rowClassName={(row) =>
             // Greyed while it cannot serve, and still fully editable -- this
             // is a configuration surface, so the grey informs and never blocks.
@@ -263,9 +392,10 @@ export function ModelRoutingEditor({
               </button>
             </div>
           }
-          renderRow={(row, { index: i }) => {
+          renderRow={(row, { index: i, list }) => {
             const modelId = row.raw;
-            const isPrimary = i === 0;
+            const lower = list === "notRoutable";
+            const isPrimary = i === 0 && !lower;
             const provider = resolveProvider(modelId) ?? resolveModel(modelId)?.provider;
             const roleGrade = resolveRoleGrade(modelId);
             const entryState = resolveEntryState(modelId);
@@ -298,7 +428,7 @@ export function ModelRoutingEditor({
                   <span className={`shrink-0 w-4 text-center text-xs font-semibold tabular-nums ${
                     isPrimary ? "text-primary" : "text-muted-foreground/40"
                   }`}>
-                    {i + 1}
+                    {lower ? "·" : i + 1}
                   </span>
 
                   {/* Provider logo — turns a technical model-id row into a
@@ -356,6 +486,9 @@ export function ModelRoutingEditor({
                           </span>
                         )}
                         <AccountKindLabel kind={entryAccountKind(modelId)} className="mr-1" />
+                        {lower && (
+                          <span className="mr-1 text-[10px] text-muted-foreground">{KEPT_OUT_NOTE}</span>
+                        )}
                         {resolveModel(modelId) && (
                           <ModelCapabilityBadges
                             capabilities={resolveModel(modelId)?.capabilities}
@@ -368,7 +501,9 @@ export function ModelRoutingEditor({
                   </div>
             );
           }}
-          renderTrailing={(row, { index: i }) => {
+          renderTrailing={(row, { index: i, list }) => {
+            // A model in the lower list is on no chain, so it has no effort entry.
+            if (list === "notRoutable") return null;
             const modelId = row.raw;
             // The entry's own thinking level. The choices are the model's own
             // list (Default first; Off where the model can switch reasoning
@@ -439,6 +574,33 @@ export function ModelRoutingEditor({
             );
           }}
         />
+
+        {refusal && (
+          <Notice tone="warning" accent role="alert" data-chain-refusal>
+            <RouteWarnIcon aria-hidden="true" />
+            <NoticeTitle>
+              {refusal.keys.map((key) => resolveLabel(key)).join(", ")} can&apos;t go here.
+            </NoticeTitle>
+            <NoticeText>
+              {chainKind === "default"
+                ? "It is kept out of automatic use, and every model in this list is picked automatically."
+                : "It is kept out of automatic use, so it can lead a rule but not follow it as a fallback."}
+            </NoticeText>
+            {onSetNotRoutable && (
+              <NoticeEnd>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 text-xs"
+                  disabled={movingNotRoutable}
+                  onClick={() => void makeRoutableAndApply()}
+                >
+                  Make it routable
+                </Button>
+              </NoticeEnd>
+            )}
+          </Notice>
+        )}
 
         {modelList.length === 1 && (
           <Notice tone="warning" accent role="alert">
@@ -519,7 +681,7 @@ export function ModelRoutingEditor({
 
       {showPicker && (
         <ModelPickerModal
-          models={connectedModels}
+          models={pickerModels}
           connectedProviders={connectedProviders}
           onSelect={handlePickerSelect}
           onClose={() => setShowPicker(false)}

@@ -85,6 +85,7 @@ type Change =
       effort?: string;
       accountKind?: AccountKind;
     }
+  | { kind: "model-pin"; provider: string; model: string; label: string; accountKind?: AccountKind }
   | { kind: "share"; share: ShareChange }
   | { kind: "unknown" };
 
@@ -125,6 +126,19 @@ function readChange(value: unknown): Change {
             ...(effort ? { effort } : {}),
             ...(accountKind ? { accountKind } : {}),
           }
+        : { kind: "unknown" };
+    }
+    case "model-pin": {
+      const field = (key: string): string | undefined => {
+        const value = raw[key];
+        return typeof value === "string" && value ? value : undefined;
+      };
+      const provider = field("provider");
+      const model = field("model");
+      const label = field("label");
+      const accountKind = ACCOUNT_KINDS.find((kind) => kind === raw.accountKind);
+      return provider && model && label
+        ? { kind: "model-pin", provider, model, label, ...(accountKind ? { accountKind } : {}) }
         : { kind: "unknown" };
     }
     case "share": {
@@ -170,7 +184,7 @@ function ChangeIcon({ change }: { change: Change }) {
   if (change.kind === "share") {
     return <ShareChangeIcon />;
   }
-  if (change.kind === "model-default") {
+  if (change.kind === "model-default" || change.kind === "model-pin") {
     return <ProviderLogo
         providerId={change.provider}
         name={resolveProviderFamily(change.provider).label}
@@ -233,6 +247,30 @@ function ChangeDetail({ change }: { change: Change }) {
           {MODEL_DEFAULT_SETTING_LABELS[change.setting] ?? change.setting}
         </span>
       </div>
+    );
+  }
+  if (change.kind === "model-pin") {
+    return (
+      <>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          <span
+            data-permission-request-model={`${change.provider}/${change.model}`}
+            className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-foreground/75"
+          >
+            {change.label}
+          </span>
+          <span
+            data-permission-request-provider={change.provider}
+            className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-foreground/75"
+          >
+            {resolveProviderFamily(change.provider).label}
+          </span>
+          <AccountKindLabel kind={change.accountKind} className="self-center" />
+        </div>
+        <p data-permission-request-pin-note className="mt-1 text-[11px] text-muted-foreground">
+          Kept out of automatic use. Approving lets the agent use it once, within 30 minutes. Nothing else changes.
+        </p>
+      </>
     );
   }
   if (change.kind === "tools" || change.kind === "workspaces") {
@@ -435,7 +473,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
             <DecisionButton
               icon={Check}
               label="Approve"
-              title="Make this change now"
+              title={change.kind === "model-pin" ? "Let the agent use this model once" : "Make this change now"}
               primary
               disabled={busy}
               onClick={() => void decide("approve")}
@@ -458,7 +496,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
               {failure}
             </p>
           ) : null}
-          {targetId && change.kind !== "model-default" && change.kind !== "share" ? (
+          {targetId && change.kind !== "model-default" && change.kind !== "model-pin" && change.kind !== "share" ? (
             <Link
               to={permissionTabPath(targetId)}
               data-permission-request-permissions-link

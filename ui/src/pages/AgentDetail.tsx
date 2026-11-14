@@ -733,6 +733,18 @@ function AgentDetailContent({
                   isDirty={agentModelDirty}
                   onApply={() => void handleAgentModelApply()}
                   onDiscard={handleAgentModelDiscard}
+                  // An Auto pick chooses among its models, so each is an automatic pick;
+                  // otherwise the first model is a choice on purpose and the rest are fallbacks.
+                  chainKind={agentAuto ? "default" : "rule"}
+                  onSetNotRoutable={async (modelKey, notRoutable) => {
+                    try {
+                      await routingApi.setModelNotRoutable(modelKey, notRoutable);
+                      return true;
+                    } catch (err) {
+                      toast.error(`Couldn't change the Not routable list: ${err instanceof Error ? err.message : String(err)}`);
+                      return false;
+                    }
+                  }}
                   header={({ addModel }) => (
                     <>
                       <SectionHeader

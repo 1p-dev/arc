@@ -16,6 +16,7 @@ import {
   subscribeModelCatalogRevision,
 } from "../gateway/modelCatalogRevision";
 import type { ModelAvailabilityInfo } from "../lib/modelAvailability";
+import type { ModelNotRoutable } from "../lib/notRoutable";
 
 // ---------------------------------------------------------------------------
 // Generic hook -- works with any ResourceMonitor<T>
@@ -658,6 +659,13 @@ export interface ModelChoice {
    * absent = usable-as-today (older runtimes too) — show nothing. Rendering
    * rules live in `@/lib/modelAvailability`. */
   availability?: ModelAvailabilityInfo;
+  /** From models.list (routable model lists plan): Player One never picks this
+   * model by itself, because the operator put it in the Not routable list
+   * (`level: "model"`) or every account of its provider is kept out of
+   * automatic use (`level: "account"`). It stays selectable and serves when
+   * chosen on purpose, so this is a mark, never an unavailable state. Absent =
+   * routable (older runtimes too). Copy lives in `@/lib/notRoutable`. */
+  notRoutable?: ModelNotRoutable;
 }
 
 /** A row's list price as models.list carries it, USD per million tokens. */
