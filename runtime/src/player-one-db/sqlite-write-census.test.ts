@@ -312,6 +312,15 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       note: "No busy_timeout: a contended write throws at once. Fail-open by design (a dropped sample, a warning), so it cannot block the loop.",
     },
   ],
+  "memory/embedding-binding.ts": [
+    {
+      file: "<memory store>.sqlite",
+      busyTimeoutMs: 2_000,
+      writable: false,
+      contention: "none",
+      note: "readOnly. Reads the one meta row to learn which embedding model an index is bound to, before the manager opens the file (the bound kinds, routable model lists phase 7); it writes nothing and takes no lock a writer waits on.",
+    },
+  ],
   "memory/manager-sync-ops.ts": [
     {
       file: "<memory store>.sqlite",
