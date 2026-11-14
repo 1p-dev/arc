@@ -1,5 +1,5 @@
 import { modelKey } from "../../agents/model-key.js";
-import { parseModelRef } from "../../agents/model-selection.js";
+import { jobAccount, parseModelRef } from "../../agents/model-selection.js";
 import { diagnoseRoutingTable, newRoutingDiagnosticErrors } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { describeDefaultRules } from "../../agents/routing/needs.js";
@@ -24,7 +24,7 @@ import {
 } from "../../agents/routing/store.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { describeTraceReason } from "../../canon/displacement.js";
-import { loadConfig } from "../../config/config.js";
+import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { ModelRoutingSchema, SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
 import {
   ErrorCodes,
@@ -43,6 +43,8 @@ import {
   validateRoutingSetParams,
   validateRoutingTestParams,
 } from "../protocol/index.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { loadSessionEntry } from "../session-utils.lookup.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -85,6 +87,35 @@ export function sanitizeContext(raw: Record<string, unknown> | undefined): Routi
     })(),
     ...(typeof raw?.attended === "boolean" ? { attended: raw.attended } : {}),
   };
+}
+
+/** The chat's model, as its session row carries it: what `jobAccount` reads for a job of that chat. */
+type ChatModelRow = { modelProvider?: string; model?: string; authProfileOverride?: string };
+
+/**
+ * A job by need simulated for one chat (`need` with `sessionId`) resolves as that job does
+ * (`resolveModelForJob`): on the chat's account and model, read from its session row as `jobAccount` reads them
+ * (unless the simulation names the account itself), attended, and without the chat's own route, which is the
+ * chat's and not its jobs'. So a cheap or fast job in a chat pinned to a kept-out key shows the chat's own model
+ * (`needSource: session-model`), as the run gets it. Any other simulation is unchanged.
+ */
+export function jobSimulationContext(params: {
+  cfg: PlayerOneConfig;
+  context: RoutingContext;
+  readChat: (sessionKey: string) => ChatModelRow | undefined;
+}): RoutingContext {
+  const { sessionId, ...rest } = params.context;
+  if (!rest.need || !sessionId) {
+    return params.context;
+  }
+  // The chat's agent, as a job of that chat names it.
+  const job = { ...rest, agentId: rest.agentId ?? resolveAgentIdFromSessionKey(sessionId) };
+  if (job.account) {
+    return job;
+  }
+  const row = params.readChat(sessionId);
+  const chat = jobAccount({ cfg: params.cfg, agentId: job.agentId, ...(row ? { session: row } : {}) });
+  return chat ? { ...job, account: chat.account, attended: job.attended ?? chat.attended } : job;
 }
 
 export const routingHandlers: GatewayRequestHandlers = {
@@ -344,7 +375,11 @@ export const routingHandlers: GatewayRequestHandlers = {
       // Make sure availability/capability data is primed so simulations match
       // live resolution (no-op when already primed).
       await primeRouterCatalog(cfg);
-      const routingContext = sanitizeContext((params as { context?: Record<string, unknown> }).context);
+      const routingContext = jobSimulationContext({
+        cfg,
+        context: sanitizeContext((params as { context?: Record<string, unknown> }).context),
+        readChat: (sessionKey) => loadSessionEntry(sessionKey).entry,
+      });
       const route = resolveRoute({ cfg, context: routingContext });
       // The effective thinking level of every chain entry, primary first,
       // from the same ladder every attempt runs (agents/thinking-resolution.ts)
@@ -385,7 +420,20 @@ export const routingHandlers: GatewayRequestHandlers = {
         reason: row.reason,
         why: describeTraceReason(row.reason),
       }));
-      respond(true, { route, effort, passedOver }, undefined);
+      respond(
+        true,
+        {
+          route,
+          effort,
+          passedOver,
+          // A job by need: where its model came from, as resolveModelForJob names it (`session-model` when the
+          // account had nothing for the need, which `fellBack` says), and why there is none when there is none.
+          ...(route.needPick ? { needSource: route.needPick.source } : {}),
+          ...(route.needPick?.fellBack ? { fellBack: route.needPick.fellBack } : {}),
+          ...(route.source === "none" ? { reason: route.reason } : {}),
+        },
+        undefined,
+      );
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

@@ -207,10 +207,13 @@ export type NoRoute = {
   needPick?: undefined;
   authProfile?: undefined;
   autoPick?: undefined;
+  /** Why there is no model, in words: every empty answer says why, Simulate's included. */
+  reason: string;
   /**
-   * A job by need that must not run: one no person watches, on an account
-   * whose terms rule out background use (agents/model-picks.ts). The caller
-   * fails the job with `reason`; it never moves to another account.
+   * A job by need that has no model: one no person watches, on an account
+   * whose terms rule out background use, or one naming an account with
+   * nothing for its need and no model of its own (agents/model-picks.ts). The
+   * caller fails the job with `message`; it never moves to another account.
    */
   refused?: {
     need: RoutingNeed;
@@ -223,9 +226,15 @@ export type NoRoute = {
 
 export type ResolvedRoute = RoutedRoute | NoRoute;
 
-/** The route with no model, reporting any configured chain that collapsed on the way. */
-function noRoute(dropped: RouteDroppedModel[], refused?: NoRoute["refused"]): NoRoute {
-  return { fallbacks: [], source: "none", ...(dropped.length > 0 ? { dropped } : {}), ...(refused ? { refused } : {}) };
+/** The route with no model, saying why and reporting any configured chain that collapsed on the way. */
+function noRoute(dropped: RouteDroppedModel[], reason: string, refused?: NoRoute["refused"]): NoRoute {
+  return {
+    fallbacks: [],
+    source: "none",
+    reason,
+    ...(dropped.length > 0 ? { dropped } : {}),
+    ...(refused ? { refused } : {}),
+  };
 }
 
 type CompiledChain = {
@@ -1441,7 +1450,7 @@ export function collectRoutedModelKeys(cfg: PlayerOneConfig): Set<string> {
           connected,
           account: { provider },
           attended: true,
-          base: () => noRoute([]),
+          base: () => noRoute([], "the job names its account"),
           judge,
         }).chain.raw,
     );
@@ -1611,7 +1620,7 @@ export function resolveNeedPickOnAccount(params: {
     connected,
     account: params.account,
     attended: params.attended,
-    base: () => noRoute([]),
+    base: () => noRoute([], "the job names its account"),
     judge: routerChatJudge(compiled, () => (keptOut ??= resolveKeptOutProviders({ connectedIds: connected.ids }))),
   });
   return {
@@ -2124,11 +2133,15 @@ function resolveRouteTier(params: {
     });
     if (pick?.source === "none") {
       const label = job?.label ?? "this background job";
-      return noRoute(bypassed, {
+      const message =
+        pick.refusedBy === "background-use"
+          ? `This account's terms don't allow background use, so ${label} has no model. Add a routing rule for ${label} to choose one.`
+          : `${label.charAt(0).toUpperCase()}${label.slice(1)} has no model: ${pick.refused}. Name the model it runs beside, or add a routing rule for ${label} to choose one.`;
+      return noRoute(bypassed, pick.refused, {
         need,
         provider: pick.account?.provider,
         reason: pick.refused,
-        message: `This account's terms don't allow background use, so ${label} has no model. Add a routing rule for ${label} to choose one.`,
+        message,
       });
     }
     if (chain.refs.length > 0) {
@@ -2244,7 +2257,15 @@ function resolveBelowNeedTiers(params: {
   if (implicit.refs.length === 0) {
     // No connected provider has a model to lead with: the route names none.
     // `implicit.dropped` says when that is because every account is kept out.
-    return noRoute([...bypassed, ...defaultDropped, ...implicit.dropped]);
+    const dropped = [...bypassed, ...defaultDropped, ...implicit.dropped];
+    return noRoute(
+      dropped,
+      connected().ids.length === 0
+        ? "no provider is connected"
+        : dropped.length > 0
+          ? "every model this context could use was passed over (dropped says why)"
+          : "no connected provider has a model to lead with",
+    );
   }
   return toResolved({
     chain: withBypassed(

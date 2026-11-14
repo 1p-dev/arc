@@ -69,6 +69,13 @@ export type NeedRefused = {
   source: "none";
   /** Why, in a sentence an operator can act on. */
   refused: string;
+  /**
+   * `background-use`: a job no person watches, on an account whose terms rule it out. `no-model`: the account has
+   * nothing for the need (none clears its floors, or none is used automatically) and the job names no model of its
+   * own, which only a caller that names an account without its model (Simulate) meets: a job in a chat names the
+   * chat's model and runs on it.
+   */
+  refusedBy: "background-use" | "no-model";
 };
 
 export type NeedPick = NeedPicked | NeedRefused;
@@ -175,15 +182,17 @@ export function pickFor(
   const usable = params.usable ?? (() => true);
   const routable = params.routable ?? (() => true);
   const barred = curatedProviderAccount(account.provider)?.unattended === false;
-  const ranked: NeedPickEntry[] = barred
+  // The account's rows that clear the need and can serve here, then those the rule lets run by themselves.
+  const graded: NeedPickEntry[] = barred
     ? []
     : curatedPicksForNeed(need, {
         providers: [account.provider],
         servedOnPlan: new Set(accountServedOnPlan(account, params.now ?? Date.now()) ? [account.provider] : []),
       }).flatMap((pick) => {
         const entry = entryOf(formatChainEntry(`${pick.provider}/${pick.id}`, pick.effort));
-        return entry && usable(entry.ref) && routable(entry.ref) ? [entry] : [];
+        return entry && usable(entry.ref) ? [entry] : [];
       });
+  const ranked = graded.filter((entry) => routable(entry.ref));
 
   const configured = configuredModelPick(params.cfg, need);
   const operatorEntry = configured ? entryOf(configured) : undefined;
@@ -204,14 +213,22 @@ export function pickFor(
 
   const why = barred
     ? `${account.provider}'s terms don't allow background use`
-    : `${account.provider} has no model that clears the ${need} need's floors`;
+    : graded.length > 0
+      ? `none of ${account.provider}'s models for the ${need} need is used automatically on this account`
+      : `${account.provider} has no model that clears the ${need} need's floors`;
   if (barred && !params.attended) {
-    return { need, account, source: "none", refused: why };
+    return { need, account, source: "none", refused: why, refusedBy: "background-use" };
   }
   if (params.sessionModel) {
     return { ...params.sessionModel, need, account, fallbacks: [], source: "session-model", fellBack: why };
   }
-  return { need, account, source: "none", refused: `${why}, and the job has no model of its own to run on` };
+  return {
+    need,
+    account,
+    source: "none",
+    refused: `${why}, and the job names no model of its own to run on (a job in a chat runs on the chat's own model)`,
+    refusedBy: "no-model",
+  };
 }
 
 /**
