@@ -35,7 +35,8 @@ const ARCHIVE_CONFIG = fs.readFileSync(
   path.resolve(import.meta.dirname, "../../test/fixtures/backup/pre-4.0.29-archive-config.json"),
   "utf-8",
 );
-const IMPORT_ID = "pre-4029";
+// An import id is letters and digits only (full-contracts.ts `restoreStagingDir`).
+const IMPORT_ID = "pre4029";
 const RUNTIME = "4.0.30";
 const quiet = { info: () => {}, warn: () => {} };
 
