@@ -11,6 +11,8 @@ export type SegmentedFilterOption<Value extends string> = {
   label: string;
   /** Shown after the label ("Assigned 37") where the side's size is known. */
   count?: number;
+  /** Shown but not choosable; the caller says why on screen. */
+  disabled?: boolean;
 };
 
 /**
@@ -57,7 +59,18 @@ export function SegmentedFilter<Value extends string>({
       className={cn(SEGMENTED_TRACK_CLASS, fill && "flex w-full")}
     >
       {options.map((option) => (
-        <ToggleGroupItem key={option.value} value={option.value} className={cn(SEGMENTED_ITEM_CLASS, onCard && SEGMENTED_ITEM_ON_CARD_CLASS, fill && "min-w-0 flex-1", itemClassName)}>
+        <ToggleGroupItem
+          key={option.value}
+          value={option.value}
+          disabled={option.disabled}
+          className={cn(
+            SEGMENTED_ITEM_CLASS,
+            onCard && SEGMENTED_ITEM_ON_CARD_CLASS,
+            fill && "min-w-0 flex-1",
+            option.disabled && "opacity-50",
+            itemClassName,
+          )}
+        >
           {option.label}
           {option.count !== undefined ? (
             // The margin is the gap on screen (a flex row drops a lone space); the space is for the

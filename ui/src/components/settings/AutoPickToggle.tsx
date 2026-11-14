@@ -10,6 +10,9 @@ import { decisionModelReadiness } from "@/components/chat-home/notices/decision-
  * pins the answer (runtime agents/auto-model). Offered only while a decision
  * model is ready, the readiness the new-chat notice and the chat picker read;
  * a route that already is one keeps its switch, so it can be turned off.
+ * While no chat model is used automatically (`models.purposes` says
+ * `auto.routable: false`), Auto has nothing to choose and does not start, so
+ * the switch cannot be turned on, and one line says why.
  *
  * The control is a native checkbox (`role="checkbox"`, `data-auto-pick-toggle`)
  * drawn as a switch: the input itself is visually hidden and a sibling track
@@ -27,6 +30,9 @@ export function AutoPickToggle(props: {
 }) {
   const { purposes } = useModelPurposes();
   const ready = decisionModelReadiness(purposes?.purposes?.judgement) === "ready";
+  // Turning it on is what needs a model to choose; a route already on Auto can still be turned off.
+  const nothingToChoose = purposes?.auto?.routable === false && !props.on;
+  const disabled = props.disabled || nothingToChoose;
   // React 18 has no `inert` prop, so the attribute is set on the node, by a
   // callback ref: it runs when the panel mounts (readiness can arrive after
   // the first render) as well as whenever the switch moves.
@@ -36,14 +42,19 @@ export function AutoPickToggle(props: {
     <div className="rounded-xl bg-card shadow-surface" data-auto-pick-panel>
       {/* Only the switch row dims while saving: the guidance below autosaves mid-typing. */}
       <label
-        className={cn("flex cursor-pointer items-center gap-3 px-4 py-3", props.disabled && "opacity-60")}
+        className={cn(
+          "flex items-center gap-3 px-4 py-3",
+          disabled ? "cursor-not-allowed" : "cursor-pointer",
+          disabled && "opacity-60",
+        )}
         data-auto-pick-toggle
+        data-auto-pick-unavailable={nothingToChoose || undefined}
       >
         <input
           type="checkbox"
           className="sr-only"
           checked={props.on}
-          disabled={props.disabled}
+          disabled={disabled}
           onChange={(e) => props.onChange(e.target.checked)}
         />
         <span
@@ -55,9 +66,11 @@ export function AutoPickToggle(props: {
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold text-foreground">Auto pick</span>
           <span className="block text-xs text-muted-foreground">
-            {ready
-              ? "Your decision model reads the chat's first message and picks its model and effort."
-              : "No decision model is ready, so chats run on routing's own answer for now."}
+            {nothingToChoose
+              ? "No model is used automatically, so Auto has nothing to pick from."
+              : ready
+                ? "Your decision model reads the chat's first message and picks its model and effort."
+                : "No decision model is ready, so chats run on routing's own answer for now."}
           </span>
         </span>
         <span

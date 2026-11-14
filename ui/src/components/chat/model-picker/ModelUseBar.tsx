@@ -28,6 +28,7 @@ const KIND_ICON: Record<Kind, LucideIcon> = { model: Cpu, routing: RouteIcon, au
 export function ModelUseBar({
   draft,
   offerAuto,
+  autoUnavailable,
   description,
   canUse,
   inUse,
@@ -37,6 +38,8 @@ export function ModelUseBar({
   draft: PickerChoice;
   /** A new chat whose decision model can answer. */
   offerAuto: boolean;
+  /** Why Auto is shown but cannot be chosen now (no chat model is used automatically), in one short line. */
+  autoUnavailable?: string;
   /** One plain line on what Use would do; a model's name is set in bold. */
   description: ReactNode;
   canUse: boolean;
@@ -49,7 +52,7 @@ export function ModelUseBar({
   const options: { value: Kind; label: string }[] = [
     { value: "model", label: "This model" },
     { value: "routing", label: "Your routing" },
-    ...(offerAuto ? [{ value: "auto" as const, label: "Auto" }] : []),
+    ...(offerAuto ? [{ value: "auto" as const, label: "Auto", disabled: autoUnavailable !== undefined }] : []),
   ];
   const Icon = KIND_ICON[draft.kind];
   return (
@@ -88,6 +91,11 @@ export function ModelUseBar({
             </span>
           )}
         </p>
+        {offerAuto && autoUnavailable ? (
+          <p data-auto-unavailable className="px-1 text-[12px] leading-snug text-muted-foreground sm:col-span-2 sm:row-start-3">
+            {autoUnavailable}
+          </p>
+        ) : null}
         <Button
           type="button"
           data-model-use

@@ -57,6 +57,8 @@ const state = vi.hoisted(() => {
     decisionReady: false,
     /** Whether routing.test reports the route as an Auto pick. */
     routeAutoPick: false,
+    /** models.purposes' `auto.routable`: whether Auto has a chat model used automatically. Undefined: left out. */
+    autoRoutable: undefined as boolean | undefined,
   };
 });
 
@@ -129,6 +131,7 @@ beforeEach(() => {
   state.agentRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: "high" } };
   state.decisionReady = false;
   state.routeAutoPick = false;
+  state.autoRoutable = undefined;
   state.gateway.request.mockReset();
   state.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
     const rows = state.list as ModelChoice[];
@@ -155,6 +158,7 @@ beforeEach(() => {
                 providers: state.decisionReady ? [{ provider: "typesafe", usable: true, default: { id: "jev-1.13.0" } }] : [],
               },
             },
+            ...(state.autoRoutable === undefined ? {} : { auto: { routable: state.autoRoutable } }),
           },
         };
       case "models.get":
@@ -596,6 +600,20 @@ describe("the picker against the chat's own session", () => {
     state.routeAutoPick = true;
     await renderChat({ live: true });
     expect(modelLabel()).toBe(FLAGSHIP.name);
+  });
+
+  it("shows Auto but will not take it, saying why, while no model is used automatically", async () => {
+    state.decisionReady = true;
+    state.autoRoutable = false;
+    await renderChat();
+    await openPanel();
+    await waitFor(() => expect(autoRow()).toBeTruthy());
+    await waitFor(() => expect(autoRow()).toBeDisabled());
+    expect(document.querySelector("[data-auto-unavailable]")?.textContent).toBe(
+      "Auto needs a model that is used automatically, and none is now.",
+    );
+    fireEvent.click(autoRow()!);
+    expect(context!.autoModel).toBe(false);
   });
 
   it("does not offer Auto with no decision model, nor on a chat that has started", async () => {

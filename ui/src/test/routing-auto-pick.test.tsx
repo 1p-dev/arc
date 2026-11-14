@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { catalogueRouteLabel, listRefModels } from "@/gateway/routingDisplay";
 import { withAgentRule, withAutoNote, withDefaultAutoPick, withDefaultChain, withAutoPick } from "@/gateway/routing";
 
-const purposes = vi.hoisted(() => ({ ready: true }));
+const purposes = vi.hoisted(() => ({ ready: true, autoRoutable: undefined as boolean | undefined }));
 vi.mock("@/gateway/modelPurposesApi", () => ({
   useModelPurposes: () => ({
     purposes: {
@@ -18,6 +18,7 @@ vi.mock("@/gateway/modelPurposesApi", () => ({
       purposes: {
         judgement: { providers: purposes.ready ? [{ provider: "typesafe", usable: true, default: { id: "jev" } }] : [] },
       },
+      ...(purposes.autoRoutable === undefined ? {} : { auto: { routable: purposes.autoRoutable } }),
     },
     loading: false,
     error: null,
@@ -31,6 +32,7 @@ import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 afterEach(() => {
   cleanup();
   purposes.ready = true;
+  purposes.autoRoutable = undefined;
 });
 
 describe("Auto pick routes", () => {
@@ -75,6 +77,21 @@ describe("AutoPickToggle", () => {
     render(<AutoPickToggle on={false} onChange={onChange} />);
     fireEvent.click(await screen.findByRole("checkbox"));
     expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it("cannot be turned on while no model is used automatically, and says why; a route on Auto can still be turned off", async () => {
+    purposes.autoRoutable = false;
+    const onChange = vi.fn();
+    const { container, rerender } = render(<AutoPickToggle on={false} onChange={onChange} />);
+    const box = await screen.findByRole("checkbox");
+    expect(box).toBeDisabled();
+    expect(container.querySelector("[data-auto-pick-unavailable]")).not.toBeNull();
+    expect(container.textContent).toContain("No model is used automatically, so Auto has nothing to pick from.");
+    fireEvent.click(box);
+    expect(onChange).not.toHaveBeenCalled();
+    rerender(<AutoPickToggle on onChange={onChange} />);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(onChange).toHaveBeenCalledWith(false);
   });
 
   it("is hidden with no decision model, unless the route already is an Auto pick", async () => {

@@ -160,6 +160,12 @@ export type ModelPurposes = {
    * before 4.0.29 leaves it out, and Vision then draws no PDFs list.
    */
   pdfReading?: { lists: PurposeLists };
+  /**
+   * Auto (runtime agents/auto-model/available.ts): `routable` says whether the rule lets Auto choose any chat model by
+   * itself. While it is false Auto does not start, so the chat picker and the Auto pick switch do not offer it. Left
+   * out by a gateway from before 4.0.29, or when its stores could not be read: then Auto is offered as before.
+   */
+  auto?: { routable: boolean };
 };
 
 type GatewayResponse<T> = { ok: boolean; payload?: T; error?: { message?: string } };

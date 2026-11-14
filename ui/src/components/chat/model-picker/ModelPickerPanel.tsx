@@ -225,6 +225,12 @@ export function ModelPickerPanel({
   const decisionReady = decisionModelReadiness(purposes?.purposes?.judgement) === "ready";
   // Follow routing already means Auto when the route is an Auto pick.
   const offerAuto = state.canStartOnAuto && !routeIsAutoPick && (decisionReady || state.autoModel);
+  // Auto chooses only among models used automatically; with none it does not start, so it cannot be chosen (the
+  // runtime's answer, runtime agents/auto-model/available.ts). A chat already on Auto keeps the choice it made.
+  const autoUnavailable =
+    purposes?.auto?.routable === false && !state.autoModel
+      ? "Auto needs a model that is used automatically, and none is now."
+      : undefined;
 
   // What a click highlights and Use applies. It opens on the chat's own
   // choice and goes back to it whenever that moves (a Use, or the server).
@@ -602,6 +608,7 @@ export function ModelPickerPanel({
     <ModelUseBar
       draft={draft}
       offerAuto={offerAuto}
+      autoUnavailable={autoUnavailable}
       description={barDescription}
       canUse={!draftIsCurrent}
       inUse={draftIsCurrent}
