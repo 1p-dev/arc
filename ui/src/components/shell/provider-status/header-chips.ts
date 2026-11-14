@@ -16,6 +16,7 @@ import {
 } from "@/gateway/providerUsage";
 import { allAccountsOperatorDisabled, isDisableStanding, providerFamilySwitchedOff } from "@/gateway/providerAccounts";
 import { formatDurationSpan } from "@/lib/duration";
+import { accountDisplayName } from "@/lib/accountName";
 
 function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
   const clamp = (w: { usedPercent: number }) => Math.round(Math.max(0, Math.min(100, w.usedPercent)));
@@ -393,7 +394,13 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
     seen.set(chip.family, index);
     const repeated = (totals.get(chip.family) ?? 0) > 1;
     const customName = chip.account?.customName?.trim();
-    const label = customName || (repeated ? `${chip.family} ${index}` : chip.family);
+    // The account's name by the one rule: its name, else its email, else the provider's (told apart by a number
+    // when the family repeats).
+    const label = accountDisplayName({
+      accountName: customName,
+      email: chip.account?.email,
+      providerName: repeated ? `${chip.family} ${index}` : chip.family,
+    });
     const identity =
       chip.account?.customName ?? chip.account?.email ?? chip.account?.planLabel;
     return {

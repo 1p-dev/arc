@@ -98,10 +98,25 @@ function usedFor(profileId: string) {
   };
 }
 
+// The orders the operator writes, kept here so a drag that lands is the order the next read shows.
+let providerOrder = ["anthropic", "openai-codex", "xai", "openai"];
+const accountOrder: Record<string, string[]> = {};
+
 function answer(method: string, request: Record<string, unknown>): unknown {
   switch (method) {
     case "onboard.status":
-      return { providers: PROVIDERS, accountOrder: {} };
+      return { providers: PROVIDERS, accountOrder };
+    case "routing.get":
+      return { table: { providerOrder, rules: [], lists: [] } };
+    case "routing.set": {
+      const table = request.table as { providerOrder?: string[] } | undefined;
+      if (table?.providerOrder) providerOrder = table.providerOrder;
+      return { ok: true };
+    }
+    case "providers.setAccountOrder": {
+      accountOrder[String(request.provider)] = request.order as string[];
+      return { ok: true };
+    }
     case "providers.usedFor":
       return usedFor(typeof request.profileId === "string" ? request.profileId : "");
     case "providers.setAccountName": {

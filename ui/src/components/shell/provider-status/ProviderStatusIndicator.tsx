@@ -95,6 +95,7 @@ import {
   type ProviderAlertStates,
 } from "@/lib/provider-alert-mutes";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { accountDisplayName } from "@/lib/accountName";
 import { cn } from "@/lib/utils";
 import {
   BACKGROUND_STATUS_TAB_VALUE,
@@ -227,22 +228,25 @@ function AccountStatusLine({ account }: { account: ProviderAccount }) {
   );
 }
 
-/** Signed-in identity block for a subscription provider: custom name, email (or plan tier
- *  when the email is absent), the branded plan tier as a badge, org name, and
+/** Signed-in identity block for a subscription provider: the account's name (its own name, else its email, else
+ *  the provider's), the branded plan tier as a badge, org name, and
  *  the status line. The raw rate tier is intentionally not shown -- the plan
  *  tier ("Max 20x", "Pro", ...) conveys it in human terms. */
 function AccountSummary({
   account,
+  providerName,
   onOpenDetails,
 }: {
   account: ProviderAccount;
+  /** The provider's name, what the account is called when it has neither a name nor an email. */
+  providerName: string;
   onOpenDetails: () => void;
 }) {
   const tier = planTierLabel(account);
   const verified = !!account.email && detailFlag(account, "emailVerified");
-  // Never render a blank identity row: fall back to the plan tier when a
-  // sign-in path returned no email.
-  const primary = account.customName ?? account.email ?? tier ?? account.planLabel;
+  // Never render a blank identity row: the account's name by the one rule (its name, else its email, else the
+  // provider's); the plan tier is its own chip beside it.
+  const primary = accountDisplayName({ accountName: account.customName, email: account.email, providerName });
 
   // The whole block opens the full-detail modal; the chevron signals it. Its
   // heading is the panel's header row above it (B61). The hover is opaque
@@ -264,9 +268,9 @@ function AccountSummary({
           {primary}
         </span>
         {/* Branded plan tier -- a separate chip only when an email leads. */}
-        {tier && (account.customName || account.email) && (
+        {(tier ?? account.planLabel) && (
           <span className="shrink-0 rounded-full bg-primary/10 text-primary text-xs font-semibold px-1.5 py-0.5 leading-none">
-            {tier}
+            {tier ?? account.planLabel}
           </span>
         )}
         <ChevronRight className="w-3.5 h-3.5 ml-auto shrink-0 text-muted-foreground/40 group-hover:text-muted-foreground transition-colors" />
@@ -665,7 +669,7 @@ function ProviderStatusTab({
       <div className="flex flex-wrap items-stretch border-b border-border">
         <div className="min-w-0 flex-[1_1_11rem]">
           {chip.account && (chip.account.customName || chip.account.email || chip.account.planLabel) ? (
-            <AccountSummary account={chip.account} onOpenDetails={onOpenDetails} />
+            <AccountSummary account={chip.account} providerName={chip.family} onOpenDetails={onOpenDetails} />
           ) : null}
         </div>
 
