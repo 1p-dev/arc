@@ -11,7 +11,8 @@
  * reconcile (the Tools tab), shares are the sandbox share rows, and admin
  * rights are the sandbox-agent tool's sudoers rule. A model default is
  * written as its admin model page writes it, config.get then config.patch
- * over the loopback (agents/tools/model-defaults.ts). A share is the sharing
+ * over the loopback (agents/tools/model-defaults.ts). A model pin stores one
+ * grant that the pin writer spends (agents/model-pin-approval.ts). A share is the sharing
  * service's own act under the decision's authority
  * (`sharing/files/share-request-apply.ts`).
  */
@@ -24,6 +25,9 @@ import { applyWorkspaceShares } from "../agents/sandbox/workspace-shares.js";
 import { applyModelDefaultChange, resolveModelDefaultChange } from "../agents/tools/model-defaults.js";
 import { readToolGroup } from "../agents/tools/policy/agent-groups.js";
 import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agents/tools/rpc.js";
+import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
+import { modelKey } from "../agents/model-key.js";
+import { grantModelPin, readNotRoutableModelKeys } from "../agents/routing/store.js";
 import type { PermissionRequestChange } from "../canon/permission-requests.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
 import { readAgentCardName } from "../flowdown/runtime/agent-card-names.js";
@@ -82,6 +86,12 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
     const resolved = await resolveModelDefaultChange(change);
     return resolved.ok ? null : resolved.reason;
   }
+  if (change.kind === "model-pin") {
+    // Asked again, so the card never offers a pin nobody needs: a model that is routable now is pinned without asking.
+    return readNotRoutableModelKeys().has(modelKey(change.provider, change.model))
+      ? null
+      : `${change.provider}/${change.model} is not in the Not routable list, so it needs no approval to pin`;
+  }
   return null;
 }
 
@@ -128,6 +138,10 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           return;
         case "model-default":
           await applyModelDefaultChange(change);
+          return;
+        case "model-pin":
+          // One pin of this model may use the yes, soon: the pin writer spends it (agents/model-pin-approval.ts).
+          grantModelPin(modelKey(change.provider, change.model), Date.now() + MODEL_PIN_GRANT_TTL_MS);
           return;
         case "share":
           // The sharing service applies it under this decision's authority (D7, D8).

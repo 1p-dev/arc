@@ -107,7 +107,7 @@ export const modelsHandlers: GatewayRequestHandlers = {
       })();
       const models = base.map((entry) => {
         const availability = availabilityFor(entry.provider, entry.id);
-        const notRoutable = notRoutableFor(entry.provider);
+        const notRoutable = notRoutableFor(entry.provider, entry.id);
         return {
           ...withConfiguredEffort({ entry, cfg, catalog }),
           connected: connectedByProvider.get(entry.provider) ?? false,

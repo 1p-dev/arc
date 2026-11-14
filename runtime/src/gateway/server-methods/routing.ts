@@ -12,8 +12,10 @@ import {
   deleteSessionRoutingRows,
   getSessionRoute,
   readRoutingTable,
+  readNotRoutableModelKeys,
   readUnavailableModels,
   setModelIgnored,
+  setModelNotRoutable,
   setSessionRoute,
   writeRoutingTable,
 } from "../../agents/routing/store.js";
@@ -30,6 +32,7 @@ import {
   validateRoutingFlagshipsParams,
   validateRoutingGetParams,
   validateRoutingModelSetIgnoredParams,
+  validateRoutingModelSetNotRoutableParams,
   validateRoutingProvidersParams,
   validateRoutingSessionGetParams,
   validateRoutingSessionSetParams,
@@ -97,12 +100,16 @@ export const routingHandlers: GatewayRequestHandlers = {
     // of letting a chain shrink silently. Additive: routing.* registers
     // params-only schemas, so older clients simply ignore the field.
     const table = readRoutingTable();
+    const notRoutableModels = readNotRoutableModelKeys();
     respond(
       true,
       {
         table,
         unavailable: readUnavailableModels(),
-        diagnostics: diagnoseRoutingTable(table),
+        // The models the operator keeps out of automatic use (the lower list on
+        // Agent Models): `provider/model` keys, in no order.
+        notRoutableModels: [...notRoutableModels].toSorted(),
+        diagnostics: diagnoseRoutingTable(table, notRoutableModels),
         // The valid role vocabulary, inline. Callers that cannot reach
         // `routing.providers` (the agent-facing `routing` tool exposes no such
         // action) still need to know what a role may be before writing one.
@@ -137,7 +144,9 @@ export const routingHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const diagnostics = diagnoseRoutingTable(parsed.data);
+    // A fallback is an automatic choice, so the write refuses a model the operator keeps out of automatic use.
+    const notRoutableModels = readNotRoutableModelKeys();
+    const diagnostics = diagnoseRoutingTable(parsed.data, notRoutableModels);
     // The gate is NON-REGRESSIVE: it refuses the errors this write would
     // introduce, not every error the table happens to carry. An absolute gate
     // deadlocks a table that is already invalid -- the offending rules cannot
@@ -148,7 +157,7 @@ export const routingHandlers: GatewayRequestHandlers = {
     let baseline: ReturnType<typeof diagnoseRoutingTable> = [];
     try {
       existing = readRoutingTable();
-      baseline = diagnoseRoutingTable(existing);
+      baseline = diagnoseRoutingTable(existing, notRoutableModels);
     } catch {
       existing = undefined;
       baseline = [];
@@ -219,6 +228,45 @@ export const routingHandlers: GatewayRequestHandlers = {
         emitRouteEvent({ type: "route.table_updated" });
       }
       respond(true, { ok: true, changed, modelKey: canonicalModelKey, ignored }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  "routing.model.setNotRoutable": async ({ params, respond }) => {
+    if (!validateRoutingModelSetNotRoutableParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid routing.model.setNotRoutable params: ${formatValidationErrors(
+            validateRoutingModelSetNotRoutableParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const { modelKey: rawModelKey, notRoutable } = params as { modelKey: string; notRoutable: boolean };
+    const slash = rawModelKey.indexOf("/");
+    const provider = rawModelKey.slice(0, slash).trim();
+    const model = rawModelKey.slice(slash + 1).trim();
+    if (slash <= 0 || !provider || !model) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "modelKey must be a full provider/model reference"),
+      );
+      return;
+    }
+    // The same derivation as the ignore and every reader (#491).
+    const canonicalModelKey = modelKey(provider, model);
+    try {
+      const changed = setModelNotRoutable(canonicalModelKey, notRoutable);
+      if (changed) {
+        emitRouteEvent({ type: "route.table_updated" });
+      }
+      respond(true, { ok: true, changed, modelKey: canonicalModelKey, notRoutable }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

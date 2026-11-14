@@ -150,7 +150,11 @@ const sameRef = (a: NeedModelRef, b: NeedModelRef) =>
  *     any other unattended job runs on `sessionModel` too.
  *
  * `usable` drops what cannot serve here (a flagged model, an unconnected
- * provider); the caller knows which. Never another account's row.
+ * provider); the caller knows which. `routable` drops, from the catalogue's
+ * ranking only, a model the operator keeps out of automatic use (the Not
+ * routable list, canon/model-routability.ts): a need is a choice Player One
+ * makes by itself, and the operator's own `modelPicks` row is not. Never
+ * another account's row.
  */
 export function pickFor(
   need: RankedModelNeed,
@@ -162,11 +166,13 @@ export function pickFor(
     /** A job inside a chat the operator is using; false for one no person watches. */
     attended: boolean;
     usable?: (ref: NeedModelRef) => boolean;
+    routable?: (ref: NeedModelRef) => boolean;
     now?: number;
   },
 ): NeedPick {
   const account = { ...params.account, provider: normalizeProviderId(params.account.provider) };
   const usable = params.usable ?? (() => true);
+  const routable = params.routable ?? (() => true);
   const barred = curatedProviderAccount(account.provider)?.unattended === false;
   const ranked: NeedPickEntry[] = barred
     ? []
@@ -175,7 +181,7 @@ export function pickFor(
         servedOnPlan: new Set(accountServedOnPlan(account, params.now ?? Date.now()) ? [account.provider] : []),
       }).flatMap((pick) => {
         const entry = entryOf(formatChainEntry(`${pick.provider}/${pick.id}`, pick.effort));
-        return entry && usable(entry.ref) ? [entry] : [];
+        return entry && usable(entry.ref) && routable(entry.ref) ? [entry] : [];
       });
 
   const configured = configuredModelPick(params.cfg, need);

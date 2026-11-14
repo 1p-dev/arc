@@ -27,6 +27,12 @@
  *   an agent, so it has no target: the asking agent stands in for one. Only
  *   the `models` tool raises it (`models action=set`), after resolving the
  *   model through the catalogue, so the card names what will be stored.
+ * - `model-pin`: an agent pinning itself, or what it starts, to a model the
+ *   operator keeps out of automatic use (routable model lists plan, phase 3).
+ *   Instance-wide like a model default, and raised only by the `models` tool's
+ *   `ask_pin`, after resolving the model through the catalogue. Approving
+ *   stores one grant that a single pin of that model redeems within
+ *   `MODEL_PIN_GRANT_MINUTES` (agents/model-pin-approval.ts).
  * - `share`: a widening act on a share of this chat's files (planning/
  *   shared-documents D7): make one, add documents, hand its link to a member,
  *   ask to join one, be woken by a member, or widen its settings. Instance-wide
@@ -60,12 +66,13 @@ export const PERMISSION_REQUEST_KINDS = [
   "workspaces",
   "sandbox-admin",
   "model-default",
+  "model-pin",
   "share",
 ] as const;
 
 export type PermissionRequestKind = (typeof PERMISSION_REQUEST_KINDS)[number];
 
-/** The kinds the `permission_request` tool asks for. `model-default` is the `models` tool's own. */
+/** The kinds the `permission_request` tool asks for. `model-default` and `model-pin` are the `models` tool's own. */
 export const PERMISSION_TOOL_REQUEST_KINDS = [
   "mode",
   "tools",
@@ -137,18 +144,31 @@ export type PermissionRequestChange =
        */
       accountKind?: AccountKind;
     }
+  | {
+      kind: "model-pin";
+      /** The catalogue provider id. */
+      provider: string;
+      model: string;
+      /** The model's name as the catalogue gives it; the card shows the provider beside it. */
+      label: string;
+      /** The kind of account the pin would run on, so an API key is never approved unseen. */
+      accountKind?: AccountKind;
+    }
   | ShareRequestChange;
+
+/** How long the operator's yes to a model pin stays good, in minutes (agents/model-pin-approval.ts). */
+export const MODEL_PIN_GRANT_MINUTES = 30;
 
 /** Which kinds are for a sandboxed agent, and which for one that runs on this computer. */
 export function permissionRequestKindFitsTarget(kind: PermissionRequestKind, targetSandboxed: boolean): boolean {
   return targetSandboxed
     ? kind === "workspaces" || kind === "sandbox-admin"
-    : kind === "mode" || kind === "tools" || kind === "model-default" || kind === "share";
+    : kind === "mode" || kind === "tools" || kind === "model-default" || kind === "model-pin" || kind === "share";
 }
 
 /** A kind about the instance rather than an agent: it has no target, and the asking agent stands in for one. */
 export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind): boolean {
-  return kind === "model-default" || kind === "share";
+  return kind === "model-default" || kind === "model-pin" || kind === "share";
 }
 
 export const PERMISSION_REQUEST_STATUSES = ["pending", "approved", "denied", "expired"] as const;
@@ -273,6 +293,24 @@ export function normalizePermissionRequestChange(
         },
       };
     }
+    case "model-pin": {
+      const provider = typeof raw.provider === "string" ? raw.provider.trim() : "";
+      const model = typeof raw.model === "string" ? raw.model.trim() : "";
+      if (!NAME.test(provider) || !MODEL_ID.test(model)) {
+        return { ok: false, reason: "provider and model are a catalogue provider id and model id" };
+      }
+      const label = typeof raw.label === "string" ? raw.label.trim() : "";
+      if (!label || label.length > 120 || /[\r\n]/u.test(label)) {
+        return { ok: false, reason: "label is the model's name, one short line" };
+      }
+      const accountKind = (ACCOUNT_KINDS as readonly unknown[]).includes(raw.accountKind)
+        ? (raw.accountKind as AccountKind)
+        : undefined;
+      return {
+        ok: true,
+        change: { kind: "model-pin", provider, model, label, ...(accountKind ? { accountKind } : {}) },
+      };
+    }
     case "share":
       return normalizeShareRequestChange(raw);
     default:
@@ -322,6 +360,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return `make ${modelDefaultSubject(change)} ${MODEL_DEFAULT_SETTING_PHRASES[change.setting]}${
         change.setting === "embedding" ? ", so anything already embedded is embedded again with the new model" : ""
       }`;
+    case "model-pin":
+      return `use ${change.label}, which is kept out of automatic use, for itself or for what it starts`;
     case "share":
       return describeShareChangeAsked(change);
   }
@@ -378,6 +418,22 @@ export function describePermissionRequestOutcome(
       case "expired":
         return (
           `Nobody answered the request to make ${subject} ${setting} in time, so nothing changed. ` +
+          "Continue the task without it, and ask again only if you still need it."
+        );
+    }
+  }
+  if (change.kind === "model-pin") {
+    switch (status) {
+      case "approved":
+        return (
+          `The operator approved your request: you may pin ${change.label} once, in the next ${MODEL_PIN_GRANT_MINUTES} minutes. ` +
+          "Do it now, with models(action=switch) or the call that starts the work on it. Continue the task."
+        );
+      case "denied":
+        return `The operator said no to using ${change.label}, which is kept out of automatic use. Nothing changed. Continue the task without it.`;
+      case "expired":
+        return (
+          `Nobody answered the request to use ${change.label} in time, so nothing changed. ` +
           "Continue the task without it, and ask again only if you still need it."
         );
     }

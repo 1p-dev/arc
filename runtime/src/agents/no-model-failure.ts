@@ -17,7 +17,7 @@ import { resolveRoute } from "./routing/router.js";
 export function routeIsEmptyBecauseNotRoutable(cfg: PlayerOneConfig | undefined): boolean {
   try {
     const route = resolveRoute({ cfg: cfg ?? {}, context: {} });
-    return !route.primary && (route.dropped ?? []).some((row) => row.reason === "account_not_routable");
+    return !route.primary && (route.dropped ?? []).some((row) => row.reason === "account_not_routable" || row.reason === "model_not_routable");
   } catch {
     return false;
   }

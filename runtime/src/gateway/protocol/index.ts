@@ -178,6 +178,8 @@ import {
   RoutingGetParamsSchema,
   type RoutingModelSetIgnoredParams,
   RoutingModelSetIgnoredParamsSchema,
+  type RoutingModelSetNotRoutableParams,
+  RoutingModelSetNotRoutableParamsSchema,
   type RoutingProvidersParams,
   RoutingProvidersParamsSchema,
   type RoutingSessionGetParams,
@@ -491,6 +493,9 @@ export const validateRoutingGetParams = compileLazily<RoutingGetParams>(RoutingG
 export const validateRoutingSetParams = compileLazily<RoutingSetParams>(RoutingSetParamsSchema);
 export const validateRoutingModelSetIgnoredParams = compileLazily<RoutingModelSetIgnoredParams>(
   RoutingModelSetIgnoredParamsSchema,
+);
+export const validateRoutingModelSetNotRoutableParams = compileLazily<RoutingModelSetNotRoutableParams>(
+  RoutingModelSetNotRoutableParamsSchema,
 );
 export const validateRoutingTestParams = compileLazily<RoutingTestParams>(RoutingTestParamsSchema);
 export const validateRoutingProvidersParams = compileLazily<RoutingProvidersParams>(RoutingProvidersParamsSchema);

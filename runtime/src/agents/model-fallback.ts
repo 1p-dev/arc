@@ -88,6 +88,7 @@ import {
   markRouteModelUnavailable,
   resolveRoute,
 } from "./routing/router.js";
+import { readNotRoutableModelKeys } from "./routing/store.js";
 
 const log = createSubsystemLogger("model-fallback");
 
@@ -1126,6 +1127,15 @@ function resolveCooldownDecision(params: {
  */
 type SwitchQueued = WeakSet<ModelCandidate>;
 
+/** The Not routable list, or none when the routing store cannot be read: a read error never strips a walk of its fallbacks. */
+function readNotRoutableModelKeysSafely(): ReadonlySet<string> {
+  try {
+    return readNotRoutableModelKeys();
+  } catch {
+    return new Set();
+  }
+}
+
 export async function runWithModelFallback<T>(params: {
   cfg: PlayerOneConfig | undefined;
   provider: string;
@@ -1210,6 +1220,7 @@ export async function runWithModelFallback<T>(params: {
       fallbacksOverride: params.fallbacksOverride,
     }),
     store: authStore,
+    notRoutableModels: readNotRoutableModelKeysSafely(),
   });
   const priorTrace: ReadonlyArray<TraceStep> = [...(params.priorTrace ?? []), ...notRoutablePassedOver];
   const attempts: FallbackAttempt[] = [];

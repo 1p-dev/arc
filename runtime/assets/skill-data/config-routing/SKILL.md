@@ -523,6 +523,18 @@ the `providers` tool shows each account's `routable` verdict and `place`, and
 subscription is at its limit, so it is the operator's: the "Make them routable"
 notice, or Settings → Providers. Never try to do it for them.
 
+**Models kept out of automatic use (the Not routable list).** The operator can
+also keep single MODELS out, in the lower list on Settings → Agent Models. Such
+a model is never chosen by the default, a role, a need, Auto or a fallback, and
+`routing` simulate lists it in `passedOver` with the reason `model_not_routable`.
+It still serves when chosen on purpose: a chat pinned to it, the first model of
+a rule, one call that names it. A routing write is refused when it puts one in
+the default chain, in an Auto pick's list or as a rule's fallback
+(`model_not_routable_in_chain`): leave it out, or tell the operator to make it
+routable. Placing a model in or out of the list is the operator's. If you need
+to pin one for yourself or for what you start, `models(action=ask_pin)` asks the
+operator on a card first; never route work at a model they keep out.
+
 ## Translating operator goals into routes (recipes)
 
 Operators state goals, not predicates. Work from FIRST PRINCIPLES each time:

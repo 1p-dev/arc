@@ -309,6 +309,12 @@ export type AgentModelNotInCatalogueRefusal =
       kind: "PROVIDER_NOT_CONNECTED";
       candidate: string;
       message: string;
+    }
+  | {
+      /** The operator keeps the model out of automatic use, and has not yet said yes to an agent pinning it. */
+      kind: "MODEL_NOT_ROUTABLE";
+      candidate: string;
+      message: string;
     };
 
 /** The sentence for a provider with no account behind it, in the same voice. */

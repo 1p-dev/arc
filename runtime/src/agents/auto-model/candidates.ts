@@ -47,6 +47,12 @@ export interface AutoCandidateParams {
   providers: readonly string[];
   /** Model keys the operator ignored; automatic choice never takes one. */
   ignored: ReadonlySet<string>;
+  /**
+   * Model keys the operator keeps out of automatic use (the Not routable list,
+   * canon/model-routability.ts). Auto chooses by itself, so it never offers
+   * one. Absent: none.
+   */
+  notRoutable?: ReadonlySet<string>;
   /** An Auto pick's listed model keys: only these rows are offered. Absent or empty: every eligible row. */
   only?: ReadonlySet<string>;
   kindOf: (provider: string) => AccountKind | undefined;
@@ -62,7 +68,7 @@ export function autoModelChoices(params: AutoCandidateParams): AutoModelChoice[]
   for (const provider of providers) {
     for (const row of rowsOf(provider)) {
       const key = modelKey(row.provider, row.id);
-      if (params.ignored.has(key) || (params.only && params.only.size > 0 && !params.only.has(key))) {
+      if (params.ignored.has(key) || params.notRoutable?.has(key) || (params.only && params.only.size > 0 && !params.only.has(key))) {
         continue;
       }
       const choiceKey = row.family ?? key;

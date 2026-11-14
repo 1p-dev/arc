@@ -5,9 +5,9 @@
  * Two jobs, both pure over an auth profile store already in hand:
  *
  *   - `passOverNotRoutableFallbacks`: a failover target is an automatic choice,
- *     so a candidate after the first whose provider has no routable account
- *     leaves the walk. The first candidate is the requested model, a choice on
- *     purpose, and always stays.
+ *     so a candidate after the first whose provider has no routable account, or
+ *     whose model is in the Not routable list, leaves the walk. The first
+ *     candidate is the requested model, a choice on purpose, and always stays.
  *   - `resolveKeysThatCouldServe`: when the walk ends with a limit, the keys it
  *     was not allowed to use that could answer now, so the card can name them
  *     and offer the two ways on.
@@ -16,21 +16,26 @@
 import { authProfileDisplayName } from "../canon/account-name.js";
 import { isOperatorDisableActive } from "../canon/availability.js";
 import type { TraceStep } from "../canon/displacement.js";
+import { resolveRowRoutability } from "../canon/model-routability.js";
 import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { curatedBareModelCandidates } from "../catalog/curated-models.js";
 import { providerRoutability, resolveProviderAccountRoutability } from "./auth-profiles/routability.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
+import { modelKey } from "./model-key.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import { normalizeProviderId } from "./provider-id.js";
 
 export function passOverNotRoutableFallbacks(params: {
   candidates: readonly ModelCandidate[];
   store: AuthProfileStore | null;
+  /** The operator's Not routable models (canon/model-routability.ts); absent: none. */
+  notRoutableModels?: ReadonlySet<string>;
   now?: number;
 }): { candidates: ModelCandidate[]; passedOver: TraceStep[]; passedOverCandidates: ModelCandidate[] } {
   const { store } = params;
-  if (!store || params.candidates.length < 2) {
+  const notRoutableModels = params.notRoutableModels ?? new Set<string>();
+  if ((!store && notRoutableModels.size === 0) || params.candidates.length < 2) {
     return { candidates: [...params.candidates], passedOver: [], passedOverCandidates: [] };
   }
   const candidates: ModelCandidate[] = [];
@@ -38,17 +43,20 @@ export function passOverNotRoutableFallbacks(params: {
   const passedOverCandidates: ModelCandidate[] = [];
   for (const [index, candidate] of params.candidates.entries()) {
     if (index > 0) {
-      const answer = providerRoutability({
-        store,
-        provider: candidate.provider,
-        kind: "chat",
-        now: params.now,
+      const account = store
+        ? providerRoutability({ store, provider: candidate.provider, kind: "chat", now: params.now })
+        : { routable: true as const };
+      // The one rule for a row, the router's too: account before model.
+      const verdict = resolveRowRoutability({
+        modelKey: modelKey(candidate.provider, candidate.model),
+        ...(account.routable ? {} : { accountReason: account.reason }),
+        notRoutableModels,
       });
-      if (!answer.routable) {
+      if (!verdict.routable) {
         passedOver.push({
           ref: `${candidate.provider}/${candidate.model}`,
           outcome: "skipped",
-          reason: "account_not_routable",
+          reason: verdict.drop,
         });
         passedOverCandidates.push(candidate);
         continue;

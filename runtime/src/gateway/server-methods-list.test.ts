@@ -406,6 +406,7 @@ const ADVERTISED = [
   "routing.flagships",
   "routing.get",
   "routing.model.setIgnored",
+  "routing.model.setNotRoutable",
   "routing.providers",
   "routing.session.get",
   "routing.session.set",

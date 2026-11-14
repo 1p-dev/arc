@@ -8,28 +8,41 @@
  * mutate shared catalogue entries. It is NOT an availability verdict: a model
  * of such a provider is still selectable, and serves when it is chosen on
  * purpose. A provider is marked when every account of it was placed in the
- * not-routable list (canon/account-routability.ts).
+ * not-routable list (canon/account-routability.ts), and a model when the
+ * operator put it in the Not routable list on Agent Models
+ * (canon/model-routability.ts). The two meet in `resolveRowRoutability`, so
+ * the account's level is the one reported when both apply.
  */
 
 import type { NotRoutableReason } from "../canon/account-routability.js";
+import { type ModelNotRoutableReason, resolveRowRoutability } from "../canon/model-routability.js";
 import { providerRoutability } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
+import { modelKey } from "./model-key.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
+import { readNotRoutableModelKeys } from "./routing/store.js";
 
-export type NotRoutableAnnotation = {
-  /** The level the reason lives at: the provider's accounts. */
-  level: "account";
-  reason: NotRoutableReason;
-};
+export type NotRoutableAnnotation =
+  /** The provider's accounts are all kept out. */
+  | { level: "account"; reason: NotRoutableReason }
+  /** The model is in the Not routable list on Agent Models. */
+  | { level: "model"; reason: ModelNotRoutableReason };
 
-export type NotRoutableLookup = (provider: string) => NotRoutableAnnotation | undefined;
+/** The verdict for a provider's models, or, given a model id, for that model on it. */
+export type NotRoutableLookup = (provider: string, modelId?: string) => NotRoutableAnnotation | undefined;
 
 export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?: number }): NotRoutableLookup {
-  let verdictFor: NotRoutableLookup = () => undefined;
+  let accountFor: (provider: string) => NotRoutableAnnotation | undefined = () => undefined;
+  let notRoutableModels: ReadonlySet<string> = new Set();
+  try {
+    notRoutableModels = readNotRoutableModelKeys();
+  } catch {
+    // Degraded: no model is marked, as the list was before.
+  }
   try {
     const store = ensureAuthProfileStore(params?.agentDir);
     const memo = new Map<string, NotRoutableAnnotation | undefined>();
-    verdictFor = (provider) => {
+    accountFor = (provider) => {
       const key = normalizeProviderIdForAuth(provider);
       if (memo.has(key)) {
         return memo.get(key);
@@ -47,5 +60,19 @@ export function collectNotRoutableAnnotations(params?: { agentDir?: string; now?
   } catch {
     // Degraded: annotate nothing, as the list was before.
   }
-  return verdictFor;
+  return (provider, modelId) => {
+    const account = accountFor(provider);
+    // One rule for a row, account before model, as the router and the walk ask it.
+    const verdict = resolveRowRoutability({
+      modelKey: modelId ? modelKey(provider, modelId) : "",
+      ...(account?.level === "account" ? { accountReason: account.reason } : {}),
+      notRoutableModels,
+    });
+    if (verdict.routable) {
+      return undefined;
+    }
+    return verdict.level === "account"
+      ? { level: "account", reason: verdict.reason }
+      : { level: "model", reason: verdict.reason };
+  };
 }

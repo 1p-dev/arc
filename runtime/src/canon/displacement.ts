@@ -51,6 +51,7 @@ const SILENT_ON_DEFAULT: ReadonlySet<DisplacementReason> = new Set<DisplacementR
   "provider_disabled",
   "provider_switched_off",
   "account_not_routable",
+  "model_not_routable",
 ]);
 
 /** The operator's own decision (calm substitution framing), as opposed to a fault. */
@@ -60,7 +61,8 @@ export function isOperatorIntentDisplacement(reason: DisplacementReason): boolea
     reason === "model_ignored" ||
     reason === "provider_disabled" ||
     reason === "provider_switched_off" ||
-    reason === "account_not_routable"
+    reason === "account_not_routable" ||
+    reason === "model_not_routable"
   );
 }
 
@@ -94,6 +96,8 @@ export function formatDisplacementDetail(params: {
       return `You've switched off the provider of ${params.from}`;
     case "account_not_routable":
       return `The accounts of ${params.from}'s provider are kept out of automatic use`;
+    case "model_not_routable":
+      return `You've kept ${params.from} out of automatic use`;
     default:
       return undefined;
   }
@@ -151,6 +155,8 @@ export function describeTraceReason(reason: TraceReason | undefined, opts?: { un
       return "ignored by you";
     case "account_not_routable":
       return "its accounts are kept out of automatic use";
+    case "model_not_routable":
+      return "kept out of automatic use by you";
     case "flagged_unavailable":
     case "model_not_found":
       return "model not found";
@@ -224,6 +230,8 @@ function describeSelectedModelReason(reason: TraceReason | undefined, opts?: { u
       return "Selected model ignored by you";
     case "account_not_routable":
       return "Selected model's accounts are kept out of automatic use";
+    case "model_not_routable":
+      return "Selected model kept out of automatic use by you";
     case "flagged_unavailable":
     case "model_not_found":
       return "Selected model not found";
@@ -324,7 +332,8 @@ type RemedyKey =
   | "retry_shortly"
   | "fix_config"
   | "plan_includes"
-  | "make_routable";
+  | "make_routable"
+  | "make_model_routable";
 
 const REMEDY_TEXT: Record<RemedyKey, string> = {
   add_fallback: "add a fallback under Routes so the chat can continue on another model",
@@ -342,6 +351,7 @@ const REMEDY_TEXT: Record<RemedyKey, string> = {
   fix_config: "ask an operator to fix this instance's configuration — no model or account is at fault",
   plan_includes: "pick another model, or connect an account whose plan includes this one",
   make_routable: "make an account of the provider routable under Settings → Providers",
+  make_model_routable: "make the model routable under Settings → Agent Models",
 };
 
 function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
@@ -379,6 +389,8 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
       return "plan_includes";
     case "account_not_routable":
       return "make_routable";
+    case "model_not_routable":
+      return "make_model_routable";
     case "gateway_restarting":
       return "retry_shortly";
     case "invalid_config":

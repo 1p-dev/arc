@@ -37,7 +37,7 @@ import {
 } from "./provider-id.js";
 import { readProviders } from "./providers/store.js";
 import { resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
-import { readRoutingTable, readUnavailableModels } from "./routing/store.js";
+import { readNotRoutableModelKeys, readRoutingTable, readUnavailableModels } from "./routing/store.js";
 import { isSubscriptionServedByStore } from "./subscription-served.js";
 
 export type ModelRef = {
@@ -673,6 +673,12 @@ function needPickOnAccount(params: {
   } catch {
     flagged = new Set();
   }
+  let notRoutable: ReadonlySet<string>;
+  try {
+    notRoutable = readNotRoutableModelKeys();
+  } catch {
+    notRoutable = new Set();
+  }
   const { account } = params;
   const pick: NeedPick = pickFor(params.need, {
     cfg: params.cfg,
@@ -688,6 +694,7 @@ function needPickOnAccount(params: {
     attended: params.attended,
     usable: (ref) =>
       connected.has(normalizeProviderId(ref.provider)) && !flagged.has(modelKey(ref.provider, ref.model)),
+    routable: (ref) => !notRoutable.has(modelKey(ref.provider, ref.model)),
   });
   if (!pick.ref) {
     return pick.account ? { refused: pick.refused } : undefined;

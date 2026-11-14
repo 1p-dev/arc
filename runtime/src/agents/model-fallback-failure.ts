@@ -725,7 +725,7 @@ export function noConnectedProviderFailure(): ModelFallbackFailureError {
 /** What the card says when every connected account is kept out of automatic use. */
 export const NO_ROUTABLE_MODEL_TITLE = "No model is selected";
 export const NO_ROUTABLE_MODEL_MESSAGE =
-  "Every connected account is kept out of automatic use, so there is no model to run on by itself. Select a model for this chat, or make an account routable under Settings → Providers.";
+  "Every connected account, or every model it serves, is kept out of automatic use, so there is no model to run on by itself. Select a model for this chat, or make an account routable under Settings → Providers or a model routable under Settings → Agent Models.";
 
 /**
  * The refusal for a turn with no model to run on because every connected
@@ -744,7 +744,8 @@ export function noRoutableModelFailure(): ModelFallbackFailureError {
       message: NO_ROUTABLE_MODEL_MESSAGE,
       action: { label: "Review accounts", path: "/admin/providers" },
       why: NO_ROUTABLE_MODEL_MESSAGE,
-      remedy: "What you can do: select a model for this chat, or make an account routable under Settings → Providers.",
+      remedy:
+        "What you can do: select a model for this chat, or make an account routable under Settings → Providers or a model routable under Settings → Agent Models.",
     },
   });
 }

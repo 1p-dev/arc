@@ -12,7 +12,7 @@ import { judge } from "../../judge/service.js";
 import { accountKindServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
 import { connectedProvidersInRoutingOrder, type ResolvedRoute } from "../routing/router.js";
-import { readOperatorIgnoredModelKeys, readRoutingTable } from "../routing/store.js";
+import { readNotRoutableModelKeys, readOperatorIgnoredModelKeys, readRoutingTable } from "../routing/store.js";
 import { accountsText, modelNamer, routingText } from "./blocks.js";
 import { type AutoModelChoice, autoModelChoices } from "./candidates.js";
 import { type AutoChooseParams, type AutoModelOutcome, type AutoWorkChoice, chooseAutoModel } from "./choose.js";
@@ -38,6 +38,7 @@ export function autoModelInputs(params: {
   const choices = autoModelChoices({
     providers: connectedProvidersInRoutingOrder(params.cfg),
     ignored,
+    notRoutable: readNotRoutableModelKeys(),
     ...(params.narrowTo && params.narrowTo.length > 0 ? { only: new Set(params.narrowTo) } : {}),
     kindOf: accountKindServed,
   });
@@ -77,13 +78,20 @@ export function autoWorkChoices(params: {
     return [];
   }
   const ignored = readOperatorIgnoredModelKeys();
+  const notRoutable = readNotRoutableModelKeys();
   const providers = connectedProvidersInRoutingOrder(params.cfg);
-  const every = autoModelChoices({ providers, ignored, kindOf: accountKindServed });
+  const every = autoModelChoices({ providers, ignored, notRoutable, kindOf: accountKindServed });
   return routes.flatMap(({ scope, ruleId, route }): AutoWorkChoice[] => {
     if (route.autoPick) {
       const among =
         route.autoPick.models.length > 0
-          ? autoModelChoices({ providers, ignored, kindOf: accountKindServed, only: new Set(route.autoPick.models) })
+          ? autoModelChoices({
+              providers,
+              ignored,
+              notRoutable,
+              kindOf: accountKindServed,
+              only: new Set(route.autoPick.models),
+            })
           : every;
       return among.length > 0
         ? [{ scope, ruleId, serve: { among, ...(route.thinking ? { thinking: route.thinking } : {}) } }]

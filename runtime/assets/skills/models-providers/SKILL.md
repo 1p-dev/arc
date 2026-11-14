@@ -97,6 +97,8 @@ single tool loads in the same turn.
   - `action: "ignore", model: "provider/model-id"`: makes automatic routing skip that model instance-wide. `action: "unignore"` clears either a manual ignore or an automatic availability quarantine. Both leave the model available for explicit manual selection. Catalogue rows expose this as `route:ignored` / `route:quarantined` in compact format and `automaticRouting` in full format.
   - `action: "effort_defaults"` reads the instance-wide effort defaults; `action: "set_effort_default"` writes one, global or per model.
 
+  - `action: "ask_pin", model: "provider/model-id", reason: "..."`: a model flagged `not-routable` is one the operator keeps out of automatic use (the Not routable list, Settings → Agent Models). It still serves when chosen on purpose, but an agent that pins it for itself, or for what it starts (a switch, a spawn, a teammate, a job's model), asks first: this puts a card in the chat and you are told the answer. A yes covers one pin within 30 minutes; try the switch or the spawn again then. A single call that names a model, such as one image, needs no card. Never move a model in or out of the list yourself.
+
 Every active agent has this tool, and `list`, `pick`, `levels`, `effort_defaults` and `switch` are open to all of them. `ignore`, `unignore` and `set_effort_default` change the whole instance, so they are the main agent's alone — any other agent is refused by name and told to ask the operator or main. `set` changes the instance too: the main agent's applies, and any other agent's becomes the operator's approval card.
 - **`whoami`** — current identity in full: live model + provider, context-window
   fullness, and the signed-in subscription account behind it (email, plan, org).

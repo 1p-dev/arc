@@ -96,6 +96,7 @@ const BASE_METHODS = [
   "routing.get",
   "routing.set",
   "routing.model.setIgnored",
+  "routing.model.setNotRoutable",
   "routing.test",
   "routing.providers",
   "routing.flagships",

@@ -1,4 +1,5 @@
 import type { NotRoutableReason } from "../../canon/account-routability.js";
+import { resolveRowRoutability } from "../../canon/model-routability.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
@@ -39,6 +40,7 @@ import {
   getSessionRoute,
   maintainRoutingStore,
   purgeStaleUnavailable,
+  readNotRoutableModelKeys,
   readOperatorIgnoredModelKeys,
   readRetryableUnavailableModelKeys,
   readRoutingTable,
@@ -120,7 +122,11 @@ export type RouteDroppedModel = {
     /** Every account of the provider is kept out of automatic use: the operator placed it in the not-routable
      * list, when it was added or since (canon/account-routability.ts). Routing does not fall back to
      * it, and a choice on purpose (the user's pin) still serves on it. */
-    | "account_not_routable";
+    | "account_not_routable"
+    /** The model is in the Not routable list on Agent Models (canon/model-routability.ts): the default, a
+     * role, a need, Auto and a fallback never pick it, and a choice on purpose (a pin, the first model of a
+     * rule the operator wrote) still serves on it. */
+    | "model_not_routable";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;
 };
@@ -277,6 +283,12 @@ type CompiledRoutes = {
    * reports as the operator's own decision or as a fault (#496).
    */
   operatorIgnored: Set<string>;
+  /**
+   * The models the operator keeps out of automatic use, as of this compile
+   * (store data, so revision-keyed). Not in `unavailable`: a model here still
+   * serves when chosen on purpose.
+   */
+  notRoutableModels: ReadonlySet<string>;
   /**
    * Connected providers as of this compile, used ONLY to decide whether a
    * catalogue miss is worth recording. Never to shape a chain: that stays at
@@ -763,6 +775,7 @@ function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
     unavailable,
     retryableUnavailable: readRetryableUnavailableModelKeys(),
     operatorIgnored: readOperatorIgnoredModelKeys(),
+    notRoutableModels: readNotRoutableModelKeys(),
     ...(() => {
       const connectivity = resolveProviderConnectivity(cfg);
       return {
@@ -985,6 +998,9 @@ function connectedProviderIds(cfg: PlayerOneConfig): string[] {
  * ref's drops). ON for rule and default chains, where the entry is something
  * the operator wrote and the shrink must stay visible.
  */
+/** No models: the default for a reader of the Not routable list that has none to hand. */
+const NO_MODELS: ReadonlySet<string> = new Set();
+
 function restrictToConnectedProviders(params: {
   chain: CompiledChain;
   connected: ReadonlySet<string>;
@@ -999,32 +1015,53 @@ function restrictToConnectedProviders(params: {
    * reads "Select a model". A choice on purpose (a pin) is not a chain.
    */
   keptOut?: ReadonlyMap<string, NotRoutableReason>;
+  /**
+   * The models the operator keeps out of automatic use. Composed with `keptOut`
+   * by `resolveRowRoutability`, the one rule: account before model.
+   */
+  notRoutableModels?: ReadonlySet<string>;
+  /**
+   * The chain's first row is a choice on purpose (the first model of a rule
+   * the operator wrote): a not-routable MODEL leading it stays. Every other
+   * row of every chain is a fallback or an automatic pick and goes. An
+   * account kept out is dropped from the first row too, as before.
+   */
+  firstRowOnPurpose?: boolean;
 }): CompiledChain {
-  if (params.connected.size === 0 || params.chain.refs.length === 0) {
+  const notRoutableModels = params.notRoutableModels ?? NO_MODELS;
+  if (params.chain.refs.length === 0) {
     return params.chain;
   }
   const refs: ModelRef[] = [];
   const raw: string[] = [];
   const dropped: RouteDroppedModel[] = [...params.chain.dropped];
-  const reportedKeptOut = new Set<string>();
+  const reported = new Set<string>();
   for (const [index, ref] of params.chain.refs.entries()) {
-    if (params.connected.has(ref.provider)) {
-      if (params.keptOut?.has(ref.provider)) {
-        // A chain the operator wrote reports every row; a catalogue-derived
-        // one (a role's) reports each provider once, so Simulate can say what
-        // was passed over without a line for every model.
-        if (params.report || !reportedKeptOut.has(ref.provider)) {
-          reportedKeptOut.add(ref.provider);
-          dropped.push({
-            ref: params.chain.raw[index],
-            reason: "account_not_routable",
-            ...(index === 0 ? { wasPrimary: true as const } : {}),
-          });
-        }
+    const key = params.chain.raw[index];
+    const noConnectionData = params.connected.size === 0;
+    if (noConnectionData || params.connected.has(ref.provider)) {
+      const verdict = resolveRowRoutability({
+        modelKey: key,
+        accountReason: params.keptOut?.get(ref.provider),
+        notRoutableModels,
+      });
+      if (verdict.routable || (verdict.level === "model" && index === 0 && params.firstRowOnPurpose)) {
+        refs.push(ref);
+        raw.push(key);
         continue;
       }
-      refs.push(ref);
-      raw.push(params.chain.raw[index]);
+      // A chain the operator wrote reports every row; a catalogue-derived one
+      // (a role's) reports each provider, or each model, once, so Simulate can
+      // say what was passed over without a line for every model.
+      const once = verdict.level === "account" ? `account:${ref.provider}` : `model:${key}`;
+      if (params.report || !reported.has(once)) {
+        reported.add(once);
+        dropped.push({
+          ref: key,
+          reason: verdict.drop,
+          ...(index === 0 ? { wasPrimary: true as const } : {}),
+        });
+      }
       continue;
     }
     if (params.report) {
@@ -1032,7 +1069,7 @@ function restrictToConnectedProviders(params: {
         params.disabled !== undefined &&
         isProviderSwitchedOff(ref.provider, params.disabled, normalizeProviderIdForAuth);
       dropped.push({
-        ref: params.chain.raw[index],
+        ref: key,
         reason: switchedOff ? "provider_disabled" : "provider_not_connected",
         ...(index === 0 ? { wasPrimary: true as const } : {}),
       });
@@ -1086,6 +1123,7 @@ function implicitDefaultChain(
   providerOrder?: string[],
   unavailable: ReadonlySet<string> = new Set(),
   keptOut: ReadonlyMap<string, NotRoutableReason> = new Map(),
+  notRoutableModels: ReadonlySet<string> = NO_MODELS,
 ): CompiledChain {
   const orderedIds = orderConnectedProviders(connectedIds, providerOrder);
   // A provider whose every account is kept out of automatic use never leads
@@ -1098,7 +1136,14 @@ function implicitDefaultChain(
     if (refs.length >= IMPLICIT_DEFAULT_CHAIN_CAP) {
       break;
     }
-    const flagship = flagshipForProvider(cfg, providerId);
+    // The default is an automatic choice: a model in the Not routable list is
+    // never its flagship. The provider leads with its next model instead, and
+    // the passed-over flagship is reported so Simulate can say why.
+    const top = flagshipForProvider(cfg, providerId);
+    if (top && notRoutableModels.has(modelKey(providerId, top))) {
+      dropped.push({ ref: modelKey(providerId, top), reason: "model_not_routable" });
+    }
+    const flagship = flagshipForProvider(cfg, providerId, notRoutableModels);
     if (!flagship || unavailable.has(modelKey(providerId, flagship))) {
       continue;
     }
@@ -1119,8 +1164,17 @@ function implicitDefaultChain(
  * specialists falls back to row 0), else for catalogue-only providers the
  * primed equivalent.
  */
-function flagshipForProvider(cfg: PlayerOneConfig, providerId: string): string | undefined {
-  const models = cfg.models?.providers?.[providerId]?.models;
+function flagshipForProvider(
+  cfg: PlayerOneConfig,
+  providerId: string,
+  /** Model keys never to answer with (the Not routable list); the next best row answers instead. */
+  exclude: ReadonlySet<string> = NO_MODELS,
+): string | undefined {
+  const configured = cfg.models?.providers?.[providerId]?.models;
+  const models =
+    exclude.size > 0 && Array.isArray(configured)
+      ? configured.filter((m) => !(typeof m?.id === "string" && exclude.has(modelKey(providerId, m.id.trim()))))
+      : configured;
   if (Array.isArray(models) && models.length > 0) {
     const recommended = models.find(
       (m) => (m as { recommended?: boolean }).recommended === true && typeof m?.id === "string" && m.id.trim(),
@@ -1142,7 +1196,8 @@ function flagshipForProvider(cfg: PlayerOneConfig, providerId: string): string |
       return flagship.trim();
     }
   }
-  return primedCatalog?.firstModelByProvider.get(providerId);
+  const catalogueFirst = primedCatalog?.firstModelByProvider.get(providerId);
+  return catalogueFirst && exclude.has(modelKey(providerId, catalogueFirst)) ? undefined : catalogueFirst;
 }
 
 /**
@@ -1208,22 +1263,37 @@ export function collectRoutedModelKeys(cfg: PlayerOneConfig): Set<string> {
         }).chain.raw,
     );
   };
+  // A model kept out of automatic use is reachable only as the first row of a
+  // rule the operator wrote (a choice on purpose); the picker reads `routed`
+  // as "an automatic choice can reach it".
+  const keptOutOfAutomatic = compiled.notRoutableModels;
   for (const rule of compiled.rules) {
-    for (const key of reachable(rule.chain)) {
-      keys.add(key);
+    for (const [index, key] of reachable(rule.chain).entries()) {
+      if (!keptOutOfAutomatic.has(key) || (index === 0 && !rule.catalogueDerived && !rule.chain.auto)) {
+        keys.add(key);
+      }
     }
   }
   const defaultKeys = compiled.defaultChain ? reachable(compiled.defaultChain) : [];
   if (defaultKeys.length > 0) {
     for (const key of defaultKeys) {
-      keys.add(key);
+      if (!keptOutOfAutomatic.has(key)) {
+        keys.add(key);
+      }
     }
   } else {
     // Deliberately NOT credential-filtered, unlike resolution: `routed` answers
     // "can a compiled chain reach this model", a question about routing config,
     // not about credentials. Narrowing it to connected providers was part of the
     // package the operator rejected on 2026-07-22; keep the two separate.
-    const implicit = implicitDefaultChain(cfg, connectedProviderIds(cfg), compiled.providerOrder, compiled.unavailable);
+    const implicit = implicitDefaultChain(
+      cfg,
+      connectedProviderIds(cfg),
+      compiled.providerOrder,
+      compiled.unavailable,
+      undefined,
+      keptOutOfAutomatic,
+    );
     for (const key of implicit.raw) {
       keys.add(key);
     }
@@ -1281,6 +1351,8 @@ function resolveNeedChain(params: {
     ...(sessionModel ? { sessionModel } : {}),
     attended: params.attended,
     usable: (ref) => params.connected.set.size === 0 || params.connected.set.has(ref.provider),
+    // A need is a choice Player One makes by itself: never a model kept out of automatic use.
+    routable: (ref) => !params.compiled.notRoutableModels.has(modelKey(ref.provider, ref.model)),
   });
   if (!pick.ref) {
     return { chain: empty, pick };
@@ -1655,6 +1727,9 @@ function resolveRouteTier(params: { cfg: PlayerOneConfig | undefined; context: R
           disabled: connected().disabled,
           report: !rule.catalogueDerived,
           keptOut: keptOut(),
+          notRoutableModels: compiled.notRoutableModels,
+          // The first model of a rule the operator wrote is a choice on purpose.
+          firstRowOnPurpose: !rule.catalogueDerived && !rule.chain.auto,
         });
       if (chain.refs.length > 0) {
         return toResolved({
@@ -1763,6 +1838,7 @@ function resolveBelowNeedTiers(params: {
         disabled: connected().disabled,
         report: false,
         keptOut: keptOut(),
+        notRoutableModels: compiled.notRoutableModels,
       });
     if (chain && chain.refs.length > 0) {
       return toResolved({
@@ -1787,6 +1863,7 @@ function resolveBelowNeedTiers(params: {
           disabled: connected().disabled,
           report: true,
           keptOut: keptOut(),
+          notRoutableModels: compiled.notRoutableModels,
         })
       : null;
   if (defaultChain && defaultChain.refs.length > 0) {
@@ -1802,7 +1879,14 @@ function resolveBelowNeedTiers(params: {
   // Computed per call, NOT cached in CompiledRoutes -- it depends on cfg
   // (models.providers), which can change without a store-revision bump (hot
   // config reload), and the compiled cache keys only on revision + catalogue.
-  const implicit = implicitDefaultChain(cfg, connected().ids, compiled.providerOrder, compiled.unavailable, keptOut());
+  const implicit = implicitDefaultChain(
+    cfg,
+    connected().ids,
+    compiled.providerOrder,
+    compiled.unavailable,
+    keptOut(),
+    compiled.notRoutableModels,
+  );
   // A configured default chain that lost EVERY entry lands here; keep its
   // dropped report so the collapse stays visible on the resolved route.
   const defaultDropped = defaultChain?.dropped ?? [];

@@ -219,6 +219,14 @@ function migrate(db: DatabaseSync): void {
       catalog_signature TEXT NOT NULL,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS routing_not_routable_models (
+      model_key TEXT PRIMARY KEY,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS routing_pin_grants (
+      model_key TEXT PRIMARY KEY,
+      expires_at INTEGER NOT NULL
+    );
   `);
   const row = db.prepare(`SELECT value_json FROM routing_settings WHERE key = 'schema_version'`).get() as
     | { value_json: string }
@@ -1051,6 +1059,79 @@ export function setModelIgnored(modelKey: string, ignored: boolean): boolean {
     .run(modelKey, Date.now());
   bump(s);
   return true;
+}
+
+// ── Not-routable models and the grants to pin one ───────────────────────────
+
+/**
+ * Put a model in, or take it out of, the Not routable list on Agent Models
+ * (canon/model-routability.ts). Kept beside the ignore but in its own table:
+ * an ignore is a hard block read everywhere, and this is not. A model here is
+ * never picked by itself and still serves when chosen on purpose, so it must
+ * not reach the readers of `routing_unavailable`. Returns whether it changed.
+ */
+export function setModelNotRoutable(modelKey: string, notRoutable: boolean): boolean {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  const result = notRoutable
+    ? s.db
+        .prepare(`INSERT INTO routing_not_routable_models (model_key, created_at) VALUES (?, ?) ON CONFLICT DO NOTHING`)
+        .run(modelKey, Date.now())
+    : s.db.prepare(`DELETE FROM routing_not_routable_models WHERE model_key = ?`).run(modelKey);
+  if (Number(result.changes ?? 0) === 0) {
+    return false;
+  }
+  bump(s);
+  return true;
+}
+
+/** The operator's not-routable models, as `provider/model` keys. Empty when the store cannot be read. */
+export function readNotRoutableModelKeys(): Set<string> {
+  const s = open();
+  if (!s) {
+    return new Set();
+  }
+  const rows = s.db.prepare(`SELECT model_key FROM routing_not_routable_models`).all() as Array<{
+    model_key: string;
+  }>;
+  return new Set(rows.map((r) => r.model_key));
+}
+
+/**
+ * The operator said yes to an agent pinning a not-routable model (the approval
+ * card, permission-requests kind `model-pin`). One pin may use it before
+ * `expiresAt`; `redeemModelPinGrant` spends it. Kept in the store so a restart
+ * does not lose an answer the operator already gave.
+ */
+export function grantModelPin(modelKey: string, expiresAt: number): void {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  s.db
+    .prepare(
+      `INSERT INTO routing_pin_grants (model_key, expires_at) VALUES (?, ?)
+       ON CONFLICT(model_key) DO UPDATE SET expires_at = excluded.expires_at`,
+    )
+    .run(modelKey, expiresAt);
+}
+
+/** Spend the grant for a model: true once per grant, and false when none is held or it has lapsed. */
+export function redeemModelPinGrant(modelKey: string, now: number = Date.now()): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  const row = s.db.prepare(`SELECT expires_at FROM routing_pin_grants WHERE model_key = ?`).get(modelKey) as
+    | { expires_at: number }
+    | undefined;
+  if (!row) {
+    return false;
+  }
+  s.db.prepare(`DELETE FROM routing_pin_grants WHERE model_key = ?`).run(modelKey);
+  return row.expires_at > now;
 }
 
 /**

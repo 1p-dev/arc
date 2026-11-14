@@ -969,6 +969,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // owner/admin territory).
     "routing.set",
     "routing.model.setIgnored",
+    "routing.model.setNotRoutable",
     "routing.session.set",
     "routing.activate",
     "routing.deactivate",

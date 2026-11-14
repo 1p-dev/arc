@@ -11,6 +11,7 @@ import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import { isRecord, truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
+import { resolveAgentNotRoutableRefRefusal } from "../model-pin-approval.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
 import { type AnyAgentTool, jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions, type GatewayCallOptions } from "./gateway.js";
@@ -596,6 +597,15 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             ).origin;
             job.payload = settingOrigin ? { ...payload, origin: settingOrigin } : payload;
           }
+          // A job's model outlasts one call, so it is a pin: an agent may put a
+          // model the operator keeps out of automatic use on a job only with
+          // the operator's yes (agents/model-pin-approval.ts).
+          const jobModelRefusal = resolveAgentNotRoutableRefRefusal(
+            isRecord(job) && isRecord(job.payload) ? job.payload.model : undefined,
+          );
+          if (jobModelRefusal) {
+            throw new Error(jobModelRefusal.message);
+          }
           const created = await callGateway("cron.add", gatewayOpts, job);
           const createdId = readNonEmptyString(created?.id);
           if (createdId) {
@@ -658,6 +668,12 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             throw new Error("patch required");
           }
           const patch = normalizeCronJobPatch(params.patch) ?? params.patch;
+          const patchModelRefusal = resolveAgentNotRoutableRefRefusal(
+            isRecord(patch) && isRecord(patch.payload) ? patch.payload.model : undefined,
+          );
+          if (patchModelRefusal) {
+            throw new Error(patchModelRefusal.message);
+          }
           return jsonResult(
             await callGateway("cron.update", gatewayOpts, {
               id,

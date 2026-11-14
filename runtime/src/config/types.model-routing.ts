@@ -140,6 +140,7 @@ export type RoutingDiagnosticCode =
   | "unknown_list"
   | "unknown_role"
   | "empty_model_chain"
+  | "model_not_routable_in_chain"
   | "shadowed_rule"
   | "flowdown_stages_collapsed";
 

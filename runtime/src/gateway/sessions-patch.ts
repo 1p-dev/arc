@@ -3,6 +3,7 @@ import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { autoModelUnavailable } from "../agents/auto-model/available.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
+import { resolveAgentNotRoutablePinRefusal } from "../agents/model-pin-approval.js";
 import {
   type ModelPinRefusal,
   resolveAllowedModelRef,
@@ -679,6 +680,16 @@ export async function applySessionsPatchToStore(params: {
             provider: resolved.ref.provider,
             model: resolved.ref.model,
           }) ?? undefined;
+      }
+      // The fifth arm, agent-only: a model the operator keeps out of automatic
+      // use is the operator's to allow an agent to pin, for itself or for what
+      // it starts (agents/model-pin-approval.ts). The operator's own pin, from
+      // the picker or /model, never meets this arm, and nor does one call that
+      // merely names a model.
+      if (!modelRefused && patch.initiatedBy === "agent") {
+        modelRefused =
+          resolveAgentNotRoutablePinRefusal({ provider: resolved.ref.provider, model: resolved.ref.model }) ??
+          undefined;
       }
       // Context-fit guard (same policy as the inline /model directive path):
       // when an existing conversation no longer fits a candidate model, SKIP
