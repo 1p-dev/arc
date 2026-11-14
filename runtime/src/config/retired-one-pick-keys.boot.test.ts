@@ -17,6 +17,7 @@ import { RETIRED_ONE_PICK_KEY_PATHS, retiredOnePicksOf, stripRetiredOnePickKeys 
 import { withTempHome, writePlayerOneConfig } from "./test-helpers.js";
 
 const {
+  loadConfig,
   migrateLegacyConfig,
   readConfigFileSnapshot,
   readConfigFileSnapshotForWrite,
@@ -59,8 +60,17 @@ describe("booting on a config that still holds the retired one-pick model settin
     await withTempHome(async (home) => {
       const configPath = await writePlayerOneConfig(home, STORED);
 
+      // The config loads as it is, on every read: a key this build retired never refuses it (operator, 2026-11-14:
+      // the dry run on a copy of mai's stores found `loadConfig` refusing a stored judgementModel). The loaded
+      // config leaves the keys out, and the file keeps them for the seed.
+      const loaded = loadConfig();
+      expect(retiredOnePicksOf(loaded)).toEqual({});
+      expect(loaded.agents?.defaults?.pdfMaxPages).toBe(25);
+
       // The boot read leaves the retired keys out of the config it hands on; the config as stored still has them.
       const boot = await readGatewayBootConfigSnapshot();
+      expect(boot.valid).toBe(true);
+      expect(boot.sanitized).toBeFalsy();
       expect(boot.legacyIssues.map((issue) => issue.path)).toEqual(
         expect.arrayContaining([...RETIRED_ONE_PICK_KEY_PATHS]),
       );
@@ -82,6 +92,10 @@ describe("booting on a config that still holds the retired one-pick model settin
         `anthropic/${curatedDispatchModelId("anthropic", "claude-opus-4-6")}`,
         `openai/${curatedDispatchModelId("openai", "gpt-5-mini")}`,
       ]);
+
+      // Nothing has removed the keys from the file before the seed carried them.
+      expect(fs.readFileSync(configPath, "utf-8")).toContain("judgementModel");
+      expect(fs.readFileSync(configPath, "utf-8")).toContain("pdfModel");
 
       // The legacy migration, on the boot's own path.
       const initial = await readConfigFileSnapshotForWrite();

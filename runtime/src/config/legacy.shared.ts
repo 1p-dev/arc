@@ -5,6 +5,16 @@ export type LegacyConfigRule = {
   // If true, only report when the legacy value is present in the original parsed
   // source (not only after include/env resolution).
   requireSourceLiteral?: boolean;
+  /**
+   * A key this build retired that a stored config may still hold: validation
+   * takes it out of the copy it checks (this removes it from that copy, in
+   * place) instead of refusing the config, so every reader loads the config
+   * while the boot's legacy migration has yet to rewrite the file. The issue is
+   * still reported, so the boot migrates it. A config is never refused for a
+   * key this build retired (operator, 2026-11-14: a stored `judgementModel`
+   * must not stop an upgraded instance from loading its config).
+   */
+  acceptOnLoad?: (root: Record<string, unknown>) => void;
 };
 
 export type LegacyConfigMigration = {

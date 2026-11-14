@@ -4,6 +4,7 @@ import {
   hasRetiredMemorySearchFallback,
   RETIRED_MEMORY_SEARCH_FALLBACK_NOTE,
   retiredMemorySearchKeysIn,
+  stripRetiredMemorySearchFallback,
 } from "./retired-memory-search-keys.js";
 import { RETIRED_ONE_PICK_DEFAULTS_KEYS, RETIRED_ONE_PICK_KEYS_NOTE } from "./retired-one-pick-keys.js";
 import { RETIRED_PROVIDER_KEYS_NOTE, retiredProviderKeyPathsUnder } from "./retired-provider-keys.js";
@@ -12,6 +13,10 @@ import { RETIRED_WEB_SEARCH_KEY_PATHS, RETIRED_WEB_SEARCH_KEYS_NOTE } from "./re
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function getRecord(value: unknown): Record<string, unknown> | undefined {
+  return isRecord(value) ? value : undefined;
 }
 
 function hasLegacyThreadBindingTtl(value: unknown): boolean {
@@ -85,12 +90,23 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     path: ["agents", "defaults", "memorySearch"],
     message: `agents.defaults.memorySearch.fallback was retired (${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}) and is removed automatically on load.`,
     match: hasRetiredMemorySearchFallback,
+    // Retired in 4.0.29: accepted on load, so an upgraded config loads before the boot rewrites it.
+    acceptOnLoad: (root) => {
+      stripRetiredMemorySearchFallback(getRecord(getRecord(root.agents)?.defaults)?.memorySearch);
+    },
   },
   // The one-pick model settings (routable model lists, phase 8): one rule per key, so the boot sanitizer, should the
-  // migration not reach it, drops only that key.
+  // migration not reach it, drops only that key. Retired in 4.0.29 and accepted on load: the boot seed carries each
+  // value into its kind's list from the config as stored, and only then does the legacy migration remove it.
   ...RETIRED_ONE_PICK_DEFAULTS_KEYS.map((key) => ({
     path: ["agents", "defaults", key],
     message: `agents.defaults.${key} was retired (${RETIRED_ONE_PICK_KEYS_NOTE}) and is removed automatically on load.`,
+    acceptOnLoad: (root: Record<string, unknown>) => {
+      const defaults = getRecord(getRecord(root.agents)?.defaults);
+      if (defaults) {
+        delete defaults[key];
+      }
+    },
   })),
   {
     path: ["agents", "list"],
@@ -103,6 +119,12 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
           typeof entry === "object" &&
           hasRetiredMemorySearchFallback((entry as { memorySearch?: unknown }).memorySearch),
       ),
+    acceptOnLoad: (root) => {
+      const list = getRecord(root.agents)?.list;
+      for (const entry of Array.isArray(list) ? list : []) {
+        stripRetiredMemorySearchFallback(getRecord(entry)?.memorySearch);
+      }
+    },
   },
   {
     path: ["agents", "list"],

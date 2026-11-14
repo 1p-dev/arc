@@ -30,9 +30,10 @@ describe("config schema regressions", () => {
     expect(res.ok).toBe(true);
   });
 
-  it("no longer takes memorySearch.fallback: the strict schema refuses it, and the boot's migration removes it first", () => {
+  it("reads a stored memorySearch.fallback as absent, never refusing the config, and the boot's migration removes it", () => {
     const res = validateConfigObject({ agents: { defaults: { memorySearch: { fallback: "voyage" } } } });
-    expect(res.ok).toBe(false);
+    expect(res.ok).toBe(true);
+    expect(res.ok ? JSON.stringify(res.config) : "").not.toContain("voyage");
   });
 
   it('accepts memorySearch provider "mistral"', () => {
