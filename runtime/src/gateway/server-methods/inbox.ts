@@ -15,7 +15,7 @@ import { readRemotePeerAuthor } from "../../sessions/input-provenance.js";
 import { mcpHarnessPeerId } from "../../sessions/remote-author.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
-import { harnessChannelChatKey } from "../harness-chat-ownership.js";
+import { harnessChannelChatKey, harnessStartedChat } from "../harness-chat-ownership.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { readChatHistoryPage } from "./chat-history-page.js";
@@ -153,7 +153,7 @@ function harnessChannelChats(keyId: string): string[] {
 }
 
 /** Chats the harness started that the catalogue saw active since `sinceMs`, newest first. */
-function startedChatsActiveSince(peerId: string, sinceMs: number, skip: ReadonlySet<string>): string[] {
+function startedChatsActiveSince(keyId: string, sinceMs: number, skip: ReadonlySet<string>): string[] {
   const rows = getChatCatalogDb()
     .prepare(
       `SELECT sessionKey FROM session_index
@@ -168,7 +168,7 @@ function startedChatsActiveSince(peerId: string, sinceMs: number, skip: Readonly
     if (skip.has(sessionKey)) {
       continue;
     }
-    if (loadSessionEntry(sessionKey).entry?.startedBy === peerId) {
+    if (harnessStartedChat(keyId, loadSessionEntry(sessionKey).entry?.startedBy)) {
       started.push(sessionKey);
     }
   }
@@ -281,7 +281,7 @@ export function readHarnessInbox(params: {
   const channelChats = harnessChannelChats(params.keyId);
   const chats = [
     ...channelChats,
-    ...startedChatsActiveSince(peerId, floorTs - INBOX_READ_LIMITS.activitySlackMs, new Set(channelChats)),
+    ...startedChatsActiveSince(params.keyId, floorTs - INBOX_READ_LIMITS.activitySlackMs, new Set(channelChats)),
   ];
   const ready: Array<InboxRow & { position: Position }> = [];
   const truncated: string[] = [];

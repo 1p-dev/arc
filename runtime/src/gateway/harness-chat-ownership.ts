@@ -28,13 +28,18 @@ export function harnessChannelChatKey(agentId: string, keyId: string): string {
   });
 }
 
+/** Did this harness start the chat? `startedBy` is the chat's own record, written once by `sessions.create`. */
+export function harnessStartedChat(keyId: string, startedBy: string | undefined): boolean {
+  return startedBy !== undefined && startedBy === mcpHarnessPeerId(keyId);
+}
+
 export function harnessOwnsChat(params: {
   keyId: string;
   sessionKey: string;
   /** The chat's `startedBy`, from its session entry. */
   startedBy: string | undefined;
 }): boolean {
-  if (params.startedBy !== undefined && params.startedBy === mcpHarnessPeerId(params.keyId)) {
+  if (harnessStartedChat(params.keyId, params.startedBy)) {
     return true;
   }
   const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
