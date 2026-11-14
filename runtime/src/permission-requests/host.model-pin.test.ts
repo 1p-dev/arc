@@ -114,6 +114,8 @@ describe("the host and a model-pin request on an account kept out of chat", () =
       },
       accountPlace: { "openai:key": "not_routable" },
     });
+    // The operator lets agents ask for models outside routing: with the switch off no card is raised at all.
+    setAgentsMayAskOutsideRouting(true);
   });
   afterEach(() => {
     restoreEnv?.();
