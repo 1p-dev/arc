@@ -922,3 +922,70 @@ describe("a save and a read never go through a hard link (sharing security code 
     expect(readdirSync(ws.localPath).filter((name) => name.startsWith("."))).toEqual([]);
   });
 });
+
+describe("a destructive call is guarded on the folder a link leads to inside the root", () => {
+  // The protection lists were matched against the path as typed, so a link
+  // inside the workspace that leads to a protected folder named an entry that
+  // looked ordinary. The guard now reads the name once the folders above the
+  // entry are resolved; the entry itself stays as named, so deleting a link
+  // still removes only the link.
+  async function linked(): Promise<{ id: string; localPath: string }> {
+    const ws = await makeWorkspace("Inside links");
+    mkdirSync(join(ws.localPath, "engram", "inbox"), { recursive: true });
+    writeFileSync(join(ws.localPath, "engram", "inbox", "note.md"), "memory\n");
+    writeFileSync(join(ws.localPath, "AGENTS.md"), "structure\n");
+    mkdirSync(join(ws.localPath, "docs", "sub"), { recursive: true });
+    writeFileSync(join(ws.localPath, "docs", "sub", "a.md"), "hello\n");
+    symlinkSync("engram", join(ws.localPath, "alias"));
+    symlinkSync(".", join(ws.localPath, "self"));
+    symlinkSync("docs", join(ws.localPath, "shortcut"));
+    return ws;
+  }
+
+  const intact = (ws: { localPath: string }) => {
+    expect(readFileSync(join(ws.localPath, "engram", "inbox", "note.md"), "utf8")).toBe("memory\n");
+    expect(readFileSync(join(ws.localPath, "AGENTS.md"), "utf8")).toBe("structure\n");
+  };
+
+  it.each([
+    ["alias/inbox/note.md", "engram/inbox/note.md"],
+    ["alias/inbox", "engram/inbox"],
+    ["self/AGENTS.md", "AGENTS.md"],
+    ["self/engram/inbox/note.md", "engram/inbox/note.md"],
+  ])("delete through %s is refused as %s", async (spelling, resolved) => {
+    const ws = await linked();
+    const [success, payload, error] = await call("workspace.files.delete", { workspaceId: ws.id, path: spelling });
+    expect(success).toBe(false);
+    expect(payload).toBeUndefined();
+    expect(error).toEqual({ code: "protected_path", message: `"${resolved}" is protected and cannot be deleted.` });
+    intact(ws);
+  });
+
+  it("rename and move through such a link are refused too", async () => {
+    const ws = await linked();
+    const [renamed, , renameError] = await call("workspace.files.rename", {
+      workspaceId: ws.id,
+      path: "self/AGENTS.md",
+      newName: "gone.md",
+    });
+    expect(renamed).toBe(false);
+    expect(renameError).toMatchObject({ code: "protected_path" });
+    const [moved, , moveError] = await call("workspace.files.move", {
+      workspaceId: ws.id,
+      path: "alias/inbox/note.md",
+      destPath: "docs",
+    });
+    expect(moved).toBe(false);
+    expect(moveError).toMatchObject({ code: "protected_path" });
+    intact(ws);
+  });
+
+  it("an ordinary file under a link to an ordinary folder still deletes, and a link itself deletes alone", async () => {
+    const ws = await linked();
+    await ok("workspace.files.delete", { workspaceId: ws.id, path: "shortcut/sub/a.md" });
+    expect(existsSync(join(ws.localPath, "docs", "sub", "a.md"))).toBe(false);
+    await ok("workspace.files.delete", { workspaceId: ws.id, path: "alias" });
+    expect(existsSync(join(ws.localPath, "alias"))).toBe(false);
+    intact(ws);
+  });
+});
