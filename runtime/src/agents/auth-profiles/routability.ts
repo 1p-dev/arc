@@ -183,7 +183,7 @@ export function providerRoutability(params: {
   now?: number;
 }): ProviderRoutability {
   const verdicts = resolveProviderAccountRoutability(params);
-  for (const profileId of [...verdicts.keys()]) {
+  for (const profileId of verdicts.keys()) {
     if (!servedKindsOfStoredProfile(params.store, profileId).includes(params.kind)) {
       verdicts.delete(profileId);
     }

@@ -7,6 +7,7 @@ import { connectionReasonOf, providerAccessStatus } from "../../agents/providers
 import { getProvider } from "../../agents/providers/store.js";
 import type { KindOrder, ListedKind } from "../../agents/routing/kind-resolver.js";
 import type { KindSources } from "../../agents/routing/kind-sources.js";
+import { pdfReadingKindOrder } from "../../agents/tools/pdf-kind.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
@@ -61,7 +62,6 @@ import { listSpeechProviders } from "../../tts/provider-registry.js";
 import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
 import { resolveTtsConfig } from "../../tts/tts.js";
 import { liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
-import { pdfReadingKindOrder } from "../../agents/tools/pdf-kind.js";
 import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
 import { purposeLists, type PurposeLists } from "./model-purpose-lists.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -810,17 +810,19 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       blockOf: (provider) =>
         deps.isSwitchedOff(provider) ? "switched-off" : deps.hasProviderAuth(provider) ? undefined : "not-connected",
     });
-  const pdfProviders = [...new Set([...pdfOrder.routable, ...pdfOrder.notRoutable].map((state) => state.row.provider))].map(
-    (provider): PurposeProvider => {
-      const usable = deps.isSwitchedOff(provider) ? { usable: false, reason: "switched-off" as const } : accountFor(provider);
-      return {
-        provider,
-        rows: curatedRowsForProvider(provider).map(chatRow),
-        ...usable,
-        ...accountsKind(provider),
-      };
-    },
-  );
+  const pdfProviders = [
+    ...new Set([...pdfOrder.routable, ...pdfOrder.notRoutable].map((state) => state.row.provider)),
+  ].map((provider): PurposeProvider => {
+    const usable = deps.isSwitchedOff(provider)
+      ? { usable: false, reason: "switched-off" as const }
+      : accountFor(provider);
+    return {
+      provider,
+      rows: curatedRowsForProvider(provider).map(chatRow),
+      ...usable,
+      ...accountsKind(provider),
+    };
+  });
 
   // Web search: every search provider, each on its provider's connection (plan
   // one-provider-connection, phase 4), so it is usable exactly when the provider
