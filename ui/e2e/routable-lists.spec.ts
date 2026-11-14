@@ -53,6 +53,11 @@ for (const viewport of VIEWPORTS) {
       await expect(kept.getByTitle("View provider details")).toHaveCount(1);
       await expect(kept.getByText("Kept from chat.")).toBeVisible();
       await expect(routable.getByText("Serves chat, embeddings and web search.")).toBeVisible();
+      // No name is cut short by the kind and plan chips beside it: they wrap under the name instead.
+      for (const name of await page.getByTitle("View provider details").locator("span.truncate").all()) {
+        const cut = await name.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+        expect(cut, `"${await name.textContent()}" shows whole`).toBe(false);
+      }
       await shoot(page, `providers-${viewport.name}-before`);
 
       await page.getByRole("button", { name: /^Make routable: Claude Work key/ }).click();

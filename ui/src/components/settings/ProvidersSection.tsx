@@ -1669,9 +1669,9 @@ export function ProvidersSection({
                       {accountsInGroup === 1 ? (
                         (p.customName || p.account?.email || p.account?.planLabel) && (
                           <div className="mt-1 space-y-0.5">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                               {p.customName && (
-                                <span className="truncate text-[11px] font-medium text-foreground" title={p.customName}>
+                                <span className="max-w-full truncate text-[11px] font-medium text-foreground" title={p.customName}>
                                   {p.customName}
                                 </span>
                               )}
@@ -1692,9 +1692,12 @@ export function ProvidersSection({
                           </div>
                         )
                       ) : (
-                        <div className="flex items-center gap-1.5">
+                        /* The line wraps: on a phone the name keeps the first
+                           line and the kind and plan chips drop under it,
+                           where inline they crushed the name to nothing. */
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                           <span
-                            className="truncate text-sm font-medium text-foreground"
+                            className="max-w-full truncate text-sm font-medium text-foreground"
                             title={p.customName || (p.account?.email ? maskAccountIdentity(p.account.email) : providerName)}
                           >
                             {p.customName || (p.account?.email ? maskAccountIdentity(p.account.email) : providerName)}
