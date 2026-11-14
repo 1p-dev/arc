@@ -32,6 +32,39 @@ describe("maskableSecrets", () => {
     expect(secrets.map((secret) => secret.name)).toEqual(["OPENAI_API_KEY", "Stripe key"]);
   });
 
+  it("also matches a value as JSON writes it, so a key with newlines is caught in a JSON result", async () => {
+    const pem = `${stored("line-one")}\n${stored("line-two")}`;
+    const secrets = await maskableSecrets({
+      loadVault: async () => fakeVault([{ name: "Deploy key", values: [pem] }]),
+      env: () => [],
+    });
+    expect(secrets.map((secret) => secret.value)).toEqual([JSON.stringify(pem).slice(1, -1), pem]);
+    expect(secrets.every((secret) => secret.name === "Deploy key")).toBe(true);
+  });
+
+  it("does not hold a tool call for a slow vault: the environment goes on while the rebuild lands", async () => {
+    vi.useFakeTimers();
+    try {
+      let release: (items: Array<{ name: string; values: string[] }>) => void = () => {};
+      const vault = {
+        generation: 1,
+        listMaskableSecrets: () =>
+          new Promise<Array<{ name: string; values: string[] }>>((resolve) => {
+            release = resolve;
+          }),
+      };
+      const deps = { loadVault: async () => vault, env: () => [{ name: "GATEWAY_TOKEN", value: stored("gateway") }] };
+      const first = maskableSecrets(deps);
+      await vi.advanceTimersByTimeAsync(2_001);
+      expect((await first).map((secret) => secret.name)).toEqual(["GATEWAY_TOKEN"]);
+      release([{ name: "Stripe key", values: [stored("stripe")] }]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await maskableSecrets(deps)).map((secret) => secret.name)).toEqual(["GATEWAY_TOKEN", "Stripe key"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("drops an environment value shorter than the minimum", async () => {
     const secrets = await maskableSecrets({
       loadVault: async () => fakeVault([]),

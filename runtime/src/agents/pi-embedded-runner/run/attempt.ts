@@ -164,7 +164,7 @@ import { createTestHarnessContextWrapper } from "../../test-harness/stream-wrapp
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveEffectiveToolFsWorkspaceOnly } from "../../tool-fs-policy.js";
 import { normalizeToolName } from "../../tool-policy.js";
-import { UNMASK_TOOL_NAME } from "../../tool-result-mask/mask.js";
+import { turnCanUnmask } from "../../tool-result-mask/mask.js";
 import { buildTurnAllowDropLog } from "../../tools/policy/turn-allow-drop.js";
 import { resolveTurnToolDispatch, type TurnToolUniverseOptions } from "../../tools/policy/turn-allow-list.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
@@ -2180,11 +2180,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // MCP tools are in it, so they reach the turn exactly as a registry tool
     // does: when the session loaded them.
     const runTools = withholdBundleTools ? tools : [...tools, ...bundleMcpTurnTools.loadable];
-    // Tool results are masked of stored secrets only where the agent can undo
-    // it: a run whose universe holds `tool_result_unmask` (tool-result-mask/).
-    const toolResultMaskScope = runTools.some((tool) => tool.name === UNMASK_TOOL_NAME)
-      ? { sessionKey: sandboxSessionKey }
-      : undefined;
     const baseTools = (() => {
       if (!toolsFilter) {
         return runTools;
@@ -2292,6 +2287,16 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           allToolNames,
           allowedToolNames,
         });
+    // Tool results are masked of stored secrets only where this turn can undo
+    // it: `tools_load` dispatchable and `tool_result_unmask` reachable through
+    // it, neither denied by the turn's filter (tool-result-mask/).
+    const toolResultMaskScope = turnCanUnmask({
+      allowed: allowedToolNames,
+      loadable: loadableToolNames,
+      deny: toolsFilter?.deny,
+    })
+      ? { sessionKey: sandboxSessionKey }
+      : undefined;
     logToolSchemasForGoogle({ tools: effectiveTools, provider: params.provider });
 
     const machineName = await getMachineDisplayName();

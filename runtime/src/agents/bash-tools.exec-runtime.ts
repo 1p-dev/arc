@@ -16,6 +16,7 @@ import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
 import { optionalStringEnum } from "./schema/typebox.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
+import { maskStoredSecretsInOutput } from "./tool-result-mask/output.js";
 export { applyPathPrepend, findPathKey, normalizePathPrepend } from "../infra/path-prepend.js";
 export { normalizeExecAsk, normalizeExecHost, normalizeExecSecurity } from "../infra/exec-approvals.js";
 import { logWarn } from "../logger.js";
@@ -402,7 +403,14 @@ export function registerExecCompletionCallback(opts: {
             ? "no exit code"
             : `code ${outcome.exitCode}`;
       const reason = outcome.status === "failed" && outcome.reason?.trim() ? `: ${outcome.reason.trim()}` : "";
-      const output = compactNotifyOutput(tail(outcome.aggregated || session.tail || "", DEFAULT_NOTIFY_TAIL_CHARS));
+      // The wake hands the model the output itself, outside a tool result, so
+      // the tool-result mask is applied here (tool-result-mask/output.ts).
+      const output = await maskStoredSecretsInOutput({
+        text: compactNotifyOutput(tail(outcome.aggregated || session.tail || "", DEFAULT_NOTIFY_TAIL_CHARS)),
+        sessionKey,
+        holdId: `exec-wake:${session.id}`,
+        source: "exec",
+      });
       // Named for what it is. Read as an auto-message this event was answered
       // NO_REPLY, and a scheduled callback's report died with it (#725): the
       // command belonged to the agent's own turn, and whatever that turn owed

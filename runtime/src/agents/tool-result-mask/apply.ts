@@ -34,13 +34,15 @@ export async function maskToolResultForChat(params: {
     if (outcome.maskedNames.length === 0) {
       return result;
     }
-    holdUnmaskedResult({
-      sessionKey: scope.sessionKey,
-      toolCallId,
-      toolName,
-      content: result.content,
-      names: outcome.maskedNames,
-    });
+    if (outcome.hinted) {
+      holdUnmaskedResult({
+        sessionKey: scope.sessionKey,
+        toolCallId,
+        toolName,
+        content: result.content,
+        names: outcome.maskedNames,
+      });
+    }
     log.info(`masked ${outcome.maskedNames.join(", ")} in a ${toolName} result`, {
       evt: TOOL_RESULT_MASKED_EVENT,
       tool: toolName,

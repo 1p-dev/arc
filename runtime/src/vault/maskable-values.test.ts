@@ -43,12 +43,31 @@ describe("maskableSecretValues", () => {
       username: "sample-operator-account",
       host: "db.sample-host.example.com",
       keyId: "sample-key-identifier-0001",
-      ["pass" + "word"]: stored("db"),
+      [["pass", "word"].join("")]: stored("db"),
       client_secret: stored("client"),
     });
     expect(maskableSecretValues("credential-bundle", material).toSorted()).toEqual(
       [stored("client"), stored("db")].toSorted(),
     );
+  });
+
+  it("judges a field by the words of its name, not by a substring", () => {
+    const material = JSON.stringify({
+      access_level: "sample-administrator",
+      accessScope: "sample-read-write-scope",
+      keyboardLayout: "sample-british-layout",
+      token_endpoint: "https://auth.sample-host.example.com/token",
+      refreshToken: stored("refresh"),
+      tokens: [stored("one"), stored("two")],
+    });
+    expect(maskableSecretValues("credential-bundle", material).toSorted()).toEqual(
+      [stored("one"), stored("refresh"), stored("two")].toSorted(),
+    );
+  });
+
+  it("takes a one-token secure note and never a note in words", () => {
+    expect(maskableSecretValues("secure-note", stored("note"))).toEqual([stored("note")]);
+    expect(maskableSecretValues("secure-note", "sample production database notes")).toEqual([]);
   });
 
   it("treats a credential bundle that is not JSON as one value", () => {

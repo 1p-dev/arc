@@ -705,7 +705,9 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createChatInfoTool({ sessionKey: ctx?.sessionKey }));
   // The back-off from the tool-result mask: a masked result in full, for this
   // chat only, logged and noted in the chat (agents/tool-result-mask/).
-  api.registerTool((ctx: any) => createToolResultUnmaskTool({ sessionKey: ctx?.sessionKey }));
+  api.registerTool((ctx: { sessionKey?: unknown }) =>
+    createToolResultUnmaskTool({ sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined }),
+  );
   // Safe, non-secret instance/environment facts retained as a narrowed dynamic-
   // alias target. Direct agent discovery/loading is intentionally not granted.
   api.registerTool((_ctx: any) => createEnvInfoTool());

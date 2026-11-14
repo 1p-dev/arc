@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { MASKED_VALUE } from "../../browser/secret-fields.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { scrubExactValues } from "../../vault/exact-scrub.js";
 import { createSensitiveToolResultDetails } from "../sensitive-tool-result.js";
 import { HOLD_MS, readUnmaskedResult } from "./held.js";
 import { UNMASK_TOOL_NAME } from "./mask.js";
+import { type MaskSecretsDeps, maskableSecrets } from "./secrets.js";
 
 /**
  * `tool_result_unmask`: the back-off from the tool-result mask (operator
@@ -37,6 +40,7 @@ export type UnmaskEntry = {
 export type UnmaskToolDeps = {
   deliver?: (entry: UnmaskEntry) => Promise<unknown>;
   now?: () => number;
+  secrets?: MaskSecretsDeps;
 };
 
 async function deliverEntry(entry: UnmaskEntry): Promise<unknown> {
@@ -52,8 +56,30 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
 }
 
+/** The agent's reason, as the log and the chat line keep it: one line, bounded, with no stored secret in it. */
+async function cleanReason(raw: unknown, deps: UnmaskToolDeps): Promise<string> {
+  const reason = text(raw).slice(0, REASON_LIMIT);
+  if (!reason) {
+    return reason;
+  }
+  try {
+    const known = await maskableSecrets(deps.secrets);
+    return scrubExactValues(
+      reason,
+      known.map((entry) => entry.value),
+      MASKED_VALUE,
+    ).text;
+  } catch {
+    return reason;
+  }
+}
+
+/**
+ * The chat is the one this tool was built for, never one a call names: a held
+ * result is read only by the chat that held it.
+ */
 export function createToolResultUnmaskTool(registrationCtx?: { sessionKey?: string }, deps: UnmaskToolDeps = {}) {
-  const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
+  const sessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   return {
     name: UNMASK_TOOL_NAME,
     label: "Unmask tool result",
@@ -67,13 +93,12 @@ export function createToolResultUnmaskTool(registrationCtx?: { sessionKey?: stri
       },
       required: ["toolCallId", "reason"],
     },
-    async execute(_id: string, params: Record<string, unknown>, ctx?: { sessionKey?: unknown }) {
-      const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
+    async execute(_id: string, params: Record<string, unknown>) {
       if (!sessionKey) {
         return refusal("no_session_key", "No chat is known in this context, so no masked result can be found.");
       }
       const toolCallId = text(params.toolCallId);
-      const reason = text(params.reason).slice(0, REASON_LIMIT);
+      const reason = await cleanReason(params.reason, deps);
       if (!toolCallId || !reason) {
         return refusal("missing_argument", "Pass the masked result's toolCallId and a short reason.");
       }

@@ -55,6 +55,9 @@ export function scrubExactValues(
   }
   const segments: string[] = [];
   const found = new Set<string>();
+  // Each value's next occurrence, searched again only once the scan has passed
+  // it: a long output with many hits costs one pass per value, not one per hit.
+  const nextAt = patterns.map((pattern) => text.indexOf(pattern));
   let index = 0;
   let matches = 0;
   while (index < text.length) {
@@ -62,8 +65,12 @@ export function scrubExactValues(
     // what the ordering above already guarantees.
     let hitAt = -1;
     let hit = "";
-    for (const pattern of patterns) {
-      const at = text.indexOf(pattern, index);
+    for (const [slot, pattern] of patterns.entries()) {
+      let at = nextAt[slot] ?? -1;
+      if (at !== -1 && at < index) {
+        at = text.indexOf(pattern, index);
+        nextAt[slot] = at;
+      }
       if (at === -1) {
         continue;
       }

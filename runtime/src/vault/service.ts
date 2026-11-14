@@ -602,7 +602,14 @@ export class VaultService {
     await this.#ensureInitialized();
     const found: Array<{ name: string; values: string[] }> = [];
     for (const item of await this.#store.listItems()) {
-      const material = await this.#store.getMaterial(item.id);
+      // One unreadable item (a corrupt row, a retired key) costs that item, not
+      // the mask: the rest are still listed.
+      let material: Buffer;
+      try {
+        material = await this.#store.getMaterial(item.id);
+      } catch {
+        continue;
+      }
       try {
         const values = maskableSecretValues(item.metadata.kind, material.toString("utf8"));
         if (values.length > 0) {

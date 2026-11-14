@@ -10,13 +10,20 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { toToolDefinitions } from "../pi-tool-definition-adapter.js";
 import { hasSensitiveMarker } from "../sensitive-tool-result.js";
-import { HOLD_MS, resetUnmaskStoreForTests } from "./held.js";
+import {
+  HOLD_MS,
+  holdUnmaskedResult,
+  MAX_HELD_PER_CHAT,
+  readUnmaskedResult,
+  resetUnmaskStoreForTests,
+} from "./held.js";
+import { maskStoredSecretsInOutput } from "./output.js";
 import { createToolResultUnmaskTool, type UnmaskEntry, UNMASK_NOTICE_SOURCE } from "./unmask-tool.js";
 
 const stored = (label: string) => `sample-${label}-${"q7Lm".repeat(4)}`;
@@ -54,7 +61,7 @@ function execPrinting(text: string): AgentTool {
 
 async function run(tool: AgentTool, toolCallId: string, maskScope?: { sessionKey: string }) {
   const [def] = toToolDefinitions([tool], { maskScope });
-  return (await def.execute(toolCallId, {}, undefined, undefined, extensionContext)) as AgentToolResult<unknown>;
+  return await def.execute(toolCallId, {}, undefined, undefined, extensionContext);
 }
 
 function allText(result: unknown): string {
@@ -175,5 +182,40 @@ describe("the tool-result mask and its back-off", () => {
   it("masks nothing in a run with no chat scope, where nothing could be unmasked", async () => {
     const result = await run(execPrinting(OPENAI), "call_0");
     expect(allText(result)).toContain(OPENAI);
+  });
+
+  it("masks a background command's wake text too, and the same back-off gives it back", async () => {
+    const wake = await maskStoredSecretsInOutput({
+      text: `printed ${OPENAI}`,
+      sessionKey: CHAT,
+      holdId: "exec-wake:run-1",
+      source: "exec",
+    });
+    expect(wake).not.toContain(OPENAI);
+    expect(wake).toContain('"toolCallId":"exec-wake:run-1"');
+    const unmask = createToolResultUnmaskTool({ sessionKey: CHAT }, { deliver });
+    const full = (await unmask.execute("call_1", { toolCallId: "exec-wake:run-1", reason: "read the output" })) as {
+      content: Array<{ text?: string }>;
+    };
+    expect(full.content[0]?.text).toBe(`printed ${OPENAI}`);
+  });
+
+  it("keeps a stored secret out of the logged and noted reason", async () => {
+    await run(execPrinting(OPENAI), "call_0", { sessionKey: CHAT });
+    const unmask = createToolResultUnmaskTool({ sessionKey: CHAT }, { deliver });
+    await unmask.execute("call_1", { toolCallId: "call_0", reason: `compare with ${OPENAI}` });
+    await vi.waitFor(() => expect(delivered).toHaveLength(1));
+    expect(records.join("\n")).not.toContain(OPENAI);
+    expect(JSON.stringify(delivered[0])).not.toContain(OPENAI);
+  });
+
+  it("holds a bounded number of results per chat, so one chat cannot push out another's", () => {
+    holdUnmaskedResult({ sessionKey: OTHER_CHAT, toolCallId: "keep", toolName: "exec", content: [], names: ["x"] });
+    for (let i = 0; i <= MAX_HELD_PER_CHAT; i += 1) {
+      holdUnmaskedResult({ sessionKey: CHAT, toolCallId: `call_${i}`, toolName: "exec", content: [], names: ["x"] });
+    }
+    expect(readUnmaskedResult(CHAT, "call_0")).toBeUndefined();
+    expect(readUnmaskedResult(CHAT, `call_${MAX_HELD_PER_CHAT}`)).toBeDefined();
+    expect(readUnmaskedResult(OTHER_CHAT, "keep")).toBeDefined();
   });
 });

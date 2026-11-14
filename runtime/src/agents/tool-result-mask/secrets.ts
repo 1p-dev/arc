@@ -19,6 +19,8 @@ const log = createSubsystemLogger("tool-result-mask");
 
 const MAX_AGE_MS = 10 * 60_000;
 const RETRY_MS = 60_000;
+/** A rebuild slower than this is not waited for: the tool call goes on with what is known. */
+const REBUILD_WAIT_MS = 2_000;
 
 export type MaskSecretsVault = {
   readonly generation: number;
@@ -46,13 +48,24 @@ function envSecrets(deps: MaskSecretsDeps): KnownCredential[] {
   return (deps.env ?? knownCredentials)().filter((secret) => secret.value.length >= MIN_MASKABLE_SECRET_LENGTH);
 }
 
-/** Longest first, so a value that contains another is masked whole; one name per value. */
+/**
+ * Longest first, so a value that contains another is masked whole; one name per
+ * value. A value with a newline, a quote or a backslash is also matched as JSON
+ * writes it, because a tool that answers in JSON prints a PEM key as `\n`.
+ */
 function merge(lists: readonly (readonly KnownCredential[])[]): KnownCredential[] {
   const byValue = new Map<string, KnownCredential>();
+  const add = (entry: KnownCredential) => {
+    if (!byValue.has(entry.value)) {
+      byValue.set(entry.value, entry);
+    }
+  };
   for (const list of lists) {
-    for (const secret of list) {
-      if (!byValue.has(secret.value)) {
-        byValue.set(secret.value, secret);
+    for (const entry of list) {
+      add(entry);
+      const escaped = JSON.stringify(entry.value).slice(1, -1);
+      if (escaped !== entry.value) {
+        add({ name: entry.name, value: escaped });
       }
     }
   }
@@ -88,7 +101,17 @@ export async function maskableSecrets(deps: MaskSecretsDeps = {}): Promise<reado
     building ??= rebuild(vault, env, now).finally(() => {
       building = undefined;
     });
-    return await building;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), REBUILD_WAIT_MS);
+      timer.unref?.();
+    });
+    try {
+      // A rebuild that outlasts the wait still lands in the cache for the next call.
+      return (await Promise.race([building, waited])) ?? cache?.entries ?? env;
+    } finally {
+      clearTimeout(timer);
+    }
   } catch (error) {
     vaultFailedAt = now;
     log.warn(`vault unavailable to the tool-result mask; masking the environment only: ${String(error)}`, {

@@ -9,7 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
 import { createSensitiveToolResultDetails } from "../sensitive-tool-result.js";
-import { maskToolResult, UNMASK_TOOL_NAME, unmaskHint } from "./mask.js";
+import { maskToolResult, turnCanUnmask, UNMASK_TOOL_NAME, unmaskHint } from "./mask.js";
 
 const stored = (label: string) => `sample-${label}-${"q7Lm".repeat(4)}`;
 const SECRETS = [
@@ -49,7 +49,7 @@ describe("maskToolResult", () => {
       createHash("sha1").update("commit").digest("hex"),
       randomUUID(),
       Buffer.from(stored("openai").toUpperCase()).toString("base64"),
-      "sk" + "-proj-" + "Zx9".repeat(12),
+      ["sk", "proj", "Zx9".repeat(12)].join("-"),
       stored("openai").slice(0, -1),
     ];
     const result = textResult(lookalikes.join("\n"));
@@ -76,10 +76,43 @@ describe("maskToolResult", () => {
     expect(outcome.maskedNames).toEqual([]);
   });
 
+  it("masks the details the transcript and the tool card keep, without a hint when the model saw none", () => {
+    const result: AgentToolResult<unknown> = {
+      content: [{ type: "text", text: "done" }],
+      details: { status: "completed", aggregated: `KEY=${stored("openai")}`, tail: [stored("stripe")] },
+    };
+    const outcome = maskToolResult(result, SECRETS, "call-7");
+    expect(JSON.stringify(outcome.result)).not.toContain(stored("openai"));
+    expect(JSON.stringify(outcome.result)).not.toContain(stored("stripe"));
+    expect(outcome.result.details).toEqual({ status: "completed", aggregated: "KEY=[masked]", tail: ["[masked]"] });
+    expect(outcome.hinted).toBe(false);
+    expect(texts(outcome.result)).toEqual(["done"]);
+    expect(outcome.maskedNames.toSorted()).toEqual(["OpenAI key", "Stripe key"]);
+  });
+
   it("leaves images and a result with nothing stored in it exactly as they were", () => {
     const image = { type: "image" as const, data: "aGVsbG8=", mimeType: "image/png" };
     const result: AgentToolResult<unknown> = { content: [image, { type: "text", text: "nothing here" }], details: {} };
     expect(maskToolResult(result, SECRETS, "call-5").result).toBe(result);
     expect(maskToolResult(textResult(stored("openai")), [], "call-6").maskedNames).toEqual([]);
+  });
+});
+
+describe("turnCanUnmask", () => {
+  const allowed = (...names: string[]) => new Set(names);
+  it("masks a turn that can load the unmask tool, or already has it", () => {
+    expect(turnCanUnmask({ allowed: allowed("tools_load"), loadable: allowed(UNMASK_TOOL_NAME) })).toBe(true);
+    expect(turnCanUnmask({ allowed: allowed("tools_load", UNMASK_TOOL_NAME), loadable: allowed() })).toBe(true);
+  });
+
+  it("never masks a turn that cannot undo it", () => {
+    expect(turnCanUnmask({ allowed: allowed(), loadable: allowed(UNMASK_TOOL_NAME) })).toBe(false);
+    expect(turnCanUnmask({ allowed: allowed("tools_load"), loadable: allowed() })).toBe(false);
+    expect(
+      turnCanUnmask({ allowed: allowed("tools_load"), loadable: allowed(UNMASK_TOOL_NAME), deny: [UNMASK_TOOL_NAME] }),
+    ).toBe(false);
+    expect(
+      turnCanUnmask({ allowed: allowed("tools_load"), loadable: allowed(UNMASK_TOOL_NAME), deny: ["tools_load"] }),
+    ).toBe(false);
   });
 });
