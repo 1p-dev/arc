@@ -19,6 +19,12 @@ export type CronJobBase<TSchedule, TSessionTarget, TWakeMode, TPayload, TDeliver
   agentId?: string;
   sessionKey?: string;
   createdBy?: CronJobCreatedBy;
+  /**
+   * The operator wrote this job's words: set by the gateway when the operator's
+   * own connection makes the job or saves its message, cleared by anyone
+   * else's edit, never taken from params (`cron/written-by.ts`).
+   */
+  writtenBy?: "operator";
   name: string;
   description?: string;
   enabled: boolean;

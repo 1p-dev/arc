@@ -22,6 +22,7 @@ import type {
   CronTimesSchedule,
 } from "../types.js";
 import { normalizeHttpWebhookUrl } from "../webhook-url.js";
+import { CRON_JOB_WRITTEN_BY_OPERATOR } from "../written-by.js";
 import { resolveInitialCronDelivery } from "./initial-delivery.js";
 import {
   normalizeOptionalAgentId,
@@ -650,6 +651,8 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
     // missing, `cron.add` accepted `createdBy`, `normalizeCronJobCreate`
     // trimmed it, and the store then wrote `"createdBy": null` (0.3.205 N2).
     ...(input.createdBy ? { createdBy: input.createdBy } : {}),
+    // Who wrote its words: the gateway's stamp from the caller, never params (`cron/written-by.ts`).
+    ...(input.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR ? { writtenBy: CRON_JOB_WRITTEN_BY_OPERATOR } : {}),
     name: normalizeRequiredName(input.name),
     description: normalizeOptionalText(input.description),
     enabled,
@@ -699,6 +702,14 @@ export function applyJobPatch(
   if ("agentId" in patch) {
     const nextAgentId = normalizeOptionalAgentId((patch as { agentId?: unknown }).agentId);
     assertCronAgentIdAllowed({ agentId: nextAgentId }, opts);
+  }
+  // The gateway states it on every edit it applies (`cron/written-by.ts`): set, or present and empty to clear.
+  if ("writtenBy" in patch) {
+    if (patch.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR) {
+      job.writtenBy = CRON_JOB_WRITTEN_BY_OPERATOR;
+    } else {
+      delete job.writtenBy;
+    }
   }
   if ("name" in patch) {
     job.name = normalizeRequiredName(patch.name);

@@ -5,21 +5,26 @@
  * (canon/agent-model-choice.ts has the rule).
  *
  * It gathers the facts the canon decides on: the switch "Agents can ask to use
- * models outside routing" (the routing store), and whether an instruction the
- * operator is RECORDED as writing names the model or its provider. The agent
- * cites the instruction (`instruction`); it is never taken on trust, and today
- * one source has such a record: `message` (or none), the operator's own
- * message that started this run (`run-operator-text.ts` holds it only on a
- * positive record: an owner's turn started by a message typed in the
- * dashboard, or sent by a harness with `mcp.owner`).
+ * models outside routing" (the routing store), and whether words the operator
+ * is RECORDED as writing name the model or its provider. The agent may cite a
+ * source (`instruction`); its words are never taken on trust, and Player One
+ * reads them itself:
  *
- * Nothing else counts, and the choice asks on the card: a scheduled job (the
- * gateway stamps the same creator on a job the operator scheduled and on one
- * an agent's cron tool made in their chat, and an agent can rewrite its
- * message), a pinned file or text (`pins.add` records the operator as pinner
- * for any caller with the scope, and a pinned file can be rewritten), the
- * instruction files (written by `instructions.set` with no origin stamp), and
- * any file in a workspace an agent could have written */
+ *   - `message`: the words that started this run, held by the run only on a
+ *     positive record (`run-operator-text.ts`): the operator's own message
+ *     (typed in the dashboard, or sent by a harness with `mcp.owner`), or the
+ *     words of a scheduled job the operator's own connection wrote, for that
+ *     job's run (`cron/written-by.ts`).
+ *   - `pins`: inside an arc the operator approved (`sessions/arc-approval.ts`),
+ *     the files and notes pinned to this session by the operator or a session
+ *     above it: its brief and directives. Not the ones it pinned itself.
+ *   - left out: both.
+ *
+ * Nothing else counts, and the choice asks on the card: a job's `payload.origin`
+ * (whose turn its run acts as, which an agent's cron tool in the operator's
+ * chat stamps `operator` too), a pin outside an approved arc, the instruction
+ * files, and any file in a workspace an agent could have written.
+ */
 
 import {
   type AgentModelChoiceOutcome,
@@ -29,6 +34,11 @@ import {
   parseInstructionRef,
 } from "../canon/agent-model-choice.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import type { SessionPin } from "../config/sessions/types.js";
+import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
+import { approvedArcOf } from "../sessions/arc-approval.js";
+import { isSessionAncestor } from "../sessions/session-subtree.js";
+import { preparePinnedFiles } from "./pi-embedded-runner/pinned-files-context.js";
 import { readAgentsMayAskOutsideRouting } from "./routing/store.js";
 import { readRunOperatorText } from "./run-operator-text.js";
 
@@ -42,23 +52,79 @@ export type AgentModelChoiceResult = {
   agentsMayAsk: boolean;
   /** For `told`: the operator's instruction that names it, in words ("the operator's message in this turn"). */
   toldBy?: string;
-  /** For `ask` with an instruction cited: why it did not count. */
+  /** For `ask`: why each source read did not count. */
   notTold?: string;
 };
 
 /** An instruction's words and where they are, when the operator wrote them; or why it does not count. */
 type InstructionText = { text: string; where: string } | { notOperators: string };
 
-function readInstruction(ref: InstructionRef, caller: AgentModelChoiceCaller): InstructionText {
-  if (ref.kind === "other") {
-    return {
-      notOperators: `Player One keeps no record that the operator wrote "${ref.raw}"; only their own message in this turn counts`,
-    };
+/** Where the brief and directives of a session in an approved arc are, in the words an answer names them by. */
+const ARC_PINS_WHERE = "the brief and directives pinned to you in an arc the operator approved";
+
+function readRunWords(caller: AgentModelChoiceCaller): InstructionText {
+  return (
+    readRunOperatorText(caller.runId) ?? {
+      notOperators: "this turn did not start with the operator's own words (their message, or a scheduled job they wrote)",
+    }
+  );
+}
+
+/** Handed down: pinned by the operator, or by a session the stored links prove above this one. */
+function handedDown(pin: SessionPin, sessionKey: string): boolean {
+  if ("operator" in pin.by) {
+    return true;
   }
-  const text = readRunOperatorText(caller.runId);
-  return text
-    ? { text, where: "the operator's message in this turn" }
-    : { notOperators: "this turn did not start with the operator's own message" };
+  return pin.by.sessionKey !== sessionKey && isSessionAncestor({ ancestorKey: pin.by.sessionKey, sessionKey });
+}
+
+/** The files and notes pinned to a session inside an approved arc, by its manager or the operator, as delivery reads them. */
+async function readArcPins(caller: AgentModelChoiceCaller): Promise<InstructionText> {
+  const sessionKey = caller.sessionKey?.trim();
+  const arc = sessionKey ? approvedArcOf(sessionKey) : null;
+  if (!sessionKey || !arc) {
+    return { notOperators: "this session is not working inside an arc the operator approved" };
+  }
+  try {
+    const { cfg, entry, canonicalKey } = loadSessionEntry(sessionKey);
+    const pins = (entry?.pins ?? []).filter(
+      (pin) => (pin.kind === "file" || pin.kind === "text") && handedDown(pin, canonicalKey),
+    );
+    const prepared = await preparePinnedFiles({
+      cfg: caller.cfg ?? cfg,
+      sessionKey: canonicalKey,
+      entry: { pins, spawnedWorkspaceDir: entry?.spawnedWorkspaceDir },
+    });
+    const text = (prepared?.blocks ?? [])
+      .filter((block) => block.hasText)
+      .map((block) => block.full)
+      .join("\n\n");
+    return text ? { text, where: ARC_PINS_WHERE } : { notOperators: "no brief or directive is pinned to you" };
+  } catch {
+    return { notOperators: "the brief and directives pinned to you could not be read" };
+  }
+}
+
+type InstructionSource = (caller: AgentModelChoiceCaller) => InstructionText | Promise<InstructionText>;
+
+/** The sources a cited instruction points at, in the order they are read. */
+function sourcesFor(ref: InstructionRef): InstructionSource[] {
+  switch (ref.kind) {
+    case "message":
+      return [readRunWords];
+    case "pins":
+      return [readArcPins];
+    case "recorded":
+      return [readRunWords, readArcPins];
+    case "other":
+      return [
+        () => ({
+          notOperators:
+            `Player One keeps no record that the operator wrote "${ref.raw}"; what counts is their own message in ` +
+            "this turn, a scheduled job they wrote, or, in an arc they approved, the brief and directives pinned to you",
+        }),
+      ];
+  }
 }
 
 /**
@@ -75,7 +141,7 @@ export async function resolveAgentModelChoice(params: {
   /** The one rule lets it run by itself (chat-row-routability.ts, or the account's place for the kind). */
   routable: boolean;
   caller: AgentModelChoiceCaller;
-  /** The instruction the agent cites: `message` (the default); anything else asks on the card. */
+  /** The source the agent cites: `message`, `pins`, or left out for both; anything else asks on the card. */
   instruction?: string;
 }): Promise<AgentModelChoiceResult> {
   const agentsMayAsk = readAgentsMayAskOutsideRouting();
@@ -85,22 +151,23 @@ export async function resolveAgentModelChoice(params: {
       agentsMayAsk,
     };
   }
-  const read = readInstruction(parseInstructionRef(params.instruction), params.caller);
-  const told =
-    "text" in read &&
-    instructionNamesModel({ text: read.text, provider: params.provider, model: params.model, names: params.names });
-  const outcome = decideAgentModelChoice({ routable: false, agentsMayAsk, told });
-  if (outcome === "told" && "where" in read) {
-    return { outcome, agentsMayAsk, toldBy: read.where };
+  const notTold: string[] = [];
+  for (const source of sourcesFor(parseInstructionRef(params.instruction))) {
+    const read = await source(params.caller);
+    if ("notOperators" in read) {
+      notTold.push(read.notOperators);
+      continue;
+    }
+    if (
+      instructionNamesModel({ text: read.text, provider: params.provider, model: params.model, names: params.names })
+    ) {
+      return { outcome: decideAgentModelChoice({ routable: false, agentsMayAsk, told: true }), agentsMayAsk, toldBy: read.where };
+    }
+    notTold.push(`${read.where} does not name it`);
   }
   return {
-    outcome,
+    outcome: decideAgentModelChoice({ routable: false, agentsMayAsk, told: false }),
     agentsMayAsk,
-    notTold:
-      "notOperators" in read
-        ? read.notOperators
-        : params.instruction
-          ? `${read.where} does not name it`
-          : `${read.where} does not name it, and no other instruction was cited`,
+    notTold: notTold.join("; "),
   };
 }

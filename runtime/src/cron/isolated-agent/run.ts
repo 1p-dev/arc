@@ -34,6 +34,7 @@ import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compac
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
+import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
@@ -75,6 +76,7 @@ import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-for
 import { scheduledRunOrigin } from "../creator-owner.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import type { CronJob, CronRunDeliveryOutcome, CronRunOutcome, CronRunTelemetry } from "../types.js";
+import { operatorWordsOfJob } from "../written-by.js";
 import {
   type IsolatedDeliveryContract,
   dispatchCronDelivery,
@@ -611,9 +613,17 @@ export async function runCronIsolatedAgentTurn(params: {
     }
     lifecycleEnded = true;
   };
+  // The job's own words, when the operator wrote it: an agent's choice of a model
+  // outside routing in this run may count them (agents/agent-model-choice.ts).
+  const releaseOperatorJobWords = holdRunOperatorText(
+    runId,
+    operatorWordsOfJob(params.job),
+    RUN_OPERATOR_WORDS_WHERE.job(params.job.name),
+  );
   const closeLifecycleContext = (): void => {
     terminalError.cancel();
     clearAgentRunContext(runId);
+    releaseOperatorJobWords();
   };
   try {
     const sessionFile = resolveSessionTranscriptPath(cronSession.sessionEntry.sessionId, agentId);

@@ -347,6 +347,9 @@ export const CronJobSchema = Type.Object(
     agentId: Type.Optional(NonEmptyString),
     sessionKey: Type.Optional(NonEmptyString),
     createdBy: Type.Optional(CronJobCreatedBySchema),
+    // The operator wrote the job's words. Answered, never taken: the gateway sets it from the caller
+    // (`cron/written-by.ts`), so the add and patch params have no such field.
+    writtenBy: Type.Optional(Type.Literal("operator")),
     name: NonEmptyString,
     description: Type.Optional(Type.String()),
     enabled: Type.Boolean(),

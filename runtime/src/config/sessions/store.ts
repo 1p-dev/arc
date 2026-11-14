@@ -1870,7 +1870,16 @@ function changedPluginSessionState(
   // what had just been cleared (#650). The live row owns these fields whether
   // or not it has a value; only a genuinely new row takes the incoming one.
   const revived = (
-    ["loadedTools", "loadedSkills", "hydrated", "conversationModes", "todos", "pins", "arcTeamsLed"] as const
+    [
+      "loadedTools",
+      "loadedSkills",
+      "hydrated",
+      "conversationModes",
+      "todos",
+      "pins",
+      "arcTeamsLed",
+      "arcApprovedAt",
+    ] as const
   ).filter((field) => existing[field] === undefined && next[field] !== undefined);
   const droppedOf = (field: "loadedTools" | "loadedSkills"): string[] => {
     const before = existing[field];
@@ -1892,11 +1901,13 @@ function changedPluginSessionState(
   // it, hold fewer entries or name an older compaction. Any difference is a
   // change; the absent-live direction is `revived` above.
   // The pins are the same kind of record, written mid-run by the `pins` tool,
-  // and so are the teams a session leads, appended by `teammate` start.
+  // and so are the teams a session leads, appended by `teammate` start, and
+  // the operator's go-ahead for an arc, set or withdrawn by `arc.approve`.
   const hydratedChanged =
     (existing.hydrated !== undefined && !isDeepStrictEqual(existing.hydrated, next.hydrated)) ||
     (existing.pins !== undefined && !isDeepStrictEqual(existing.pins, next.pins)) ||
-    (existing.arcTeamsLed !== undefined && !isDeepStrictEqual(existing.arcTeamsLed, next.arcTeamsLed));
+    (existing.arcTeamsLed !== undefined && !isDeepStrictEqual(existing.arcTeamsLed, next.arcTeamsLed)) ||
+    (existing.arcApprovedAt !== undefined && existing.arcApprovedAt !== next.arcApprovedAt);
   return {
     tools: droppedOf("loadedTools"),
     skills: droppedOf("loadedSkills"),

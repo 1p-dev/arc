@@ -34,6 +34,7 @@ import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import {
   instructionNotCountedNote,
+  OUTSIDE_ROUTING_INSTRUCTION_PARAM,
   OUTSIDE_ROUTING_TOOL_RULE,
   outsideRoutingSwitchOffRefusal,
   outsideRoutingWarning,
@@ -504,7 +505,7 @@ export function createProvidersTool(ctx?: {
         instruction: {
           type: "string",
           description:
-            "set_place place='routable': the instruction the operator wrote that names the account's provider. 'message': their own message in this turn (the default), the one source Player One records as theirs. Checked, never taken on trust; anything else asks them on a card.",
+            `set_place place='routable', for the account's provider: ${OUTSIDE_ROUTING_INSTRUCTION_PARAM}`,
         },
         profileId: {
           type: "string",

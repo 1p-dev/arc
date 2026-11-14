@@ -7,6 +7,7 @@ import { applyJobPatch, CronJobParamError } from "../../cron/service/jobs.js";
 import { normalizeCronTimesSchedule } from "../../cron/times.js";
 import type { CronJob, CronJobCreate, CronJobCreatedBy, CronJobPatch } from "../../cron/types.js";
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
+import { writtenByAfterEdit, writtenByOnCreate } from "../../cron/written-by.js";
 import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, normalizeGatewayClientName } from "../../utils/message-channel.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
@@ -23,6 +24,7 @@ import {
   validateCronUpdateParams,
   validateWakeParams,
 } from "../protocol/index.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
 import { cronEmptyPatchMessage, cronParamsErrorMessage } from "./cron-param-errors.js";
 import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 
@@ -338,6 +340,14 @@ export const cronHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // Who wrote its words, from the caller alone: the operator's own connection, never an agent's tool or a
+    // harness. The schema has no such param, so nothing on the wire can state it (`cron/written-by.ts`).
+    const writtenBy = writtenByOnCreate(isOperatorCaller(client));
+    if (writtenBy) {
+      jobCreate.writtenBy = writtenBy;
+    } else {
+      delete jobCreate.writtenBy;
+    }
     const timestampValidation = validateScheduleTimestamp(jobCreate.schedule);
     if (!timestampValidation.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, timestampValidation.message));
@@ -372,7 +382,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     context.logGateway.info(`cron: job created ${job.id}`, { jobId: job.id, schedule: jobCreate.schedule });
     respond(true, job, undefined);
   },
-  "cron.update": async ({ params, respond, context }) => {
+  "cron.update": async ({ params, respond, context, client }) => {
     const normalizedPatch = normalizeCronJobPatch((params as { patch?: unknown } | null)?.patch);
     const candidate =
       normalizedPatch && typeof params === "object" && params !== null ? { ...params, patch: normalizedPatch } : params;
@@ -454,6 +464,14 @@ export const cronHandlers: GatewayRequestHandlers = {
           return;
         }
       }
+    }
+    // Anyone but the operator's own connection editing a job clears who wrote its words; the operator's own
+    // save of its message makes them theirs (`cron/written-by.ts`). Never from the wire: the schema has no such param.
+    const stamp = writtenByAfterEdit({ operatorCaller: isOperatorCaller(client), patch });
+    if (stamp === "keep") {
+      delete patch.writtenBy;
+    } else {
+      patch.writtenBy = stamp === "clear" ? undefined : stamp.set;
     }
     let job: CronJob;
     try {

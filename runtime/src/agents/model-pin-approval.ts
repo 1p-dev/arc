@@ -24,8 +24,8 @@
  * The instance switch "Agents can ask to use models outside routing"
  * (canon/agent-model-choice.ts) comes first: while it is off, no agent pins
  * such a model at all, and no card asks. While it is on, a grant lets one pin
- * through: the operator's yes on the card, or the `models` tool's own when an
- * instruction the operator wrote names the model (agents/agent-model-choice.ts).
+ * through: the operator's yes on the card, or the `models` tool's own when
+ * words the operator is recorded as writing name the model (agents/agent-model-choice.ts).
  */
 
 import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
@@ -66,8 +66,9 @@ export function formatNotRoutablePinRefusal(
   return (
     `Model "${candidate}" is used only when picked (${why}), so an agent may pin ` +
     `it, or start something on it, only with the operator's yes. Ask with models(action=ask_pin, model="${candidate}", ` +
-    `reason="<one sentence the operator reads on the card>"); when the operator's own message in this turn names it, ` +
-    `no card is needed. Try again once ` +
+    `reason="<one sentence the operator reads on the card>"); when the operator's recorded words name it (their ` +
+    `message in this turn, a scheduled job they wrote, or, in an arc they approved, your pinned brief), no card is ` +
+    `needed. Try again once ` +
     `they approve. Nothing was changed. A single call that names a model, such as one image, is not a pin and needs no approval.`
   );
 }

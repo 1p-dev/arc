@@ -20,11 +20,20 @@
  *   3. An agent (any agent, and a harness without `mcp.owner`): decided here.
  *      With the instance's one switch, "Agents can ask to use models outside
  *      routing", OFF (the default): never; the operator can pick it in the
- *      model picker. ON: when an instruction the operator is RECORDED as
- *      writing (today, their own message in this turn) names the model or its
- *      provider (`instructionNamesModel`), it goes ahead with a warning that it
- *      bills per token; otherwise it asks on a card, and a yes is saved as the
- *      operator's confirmed choice.
+ *      model picker. ON: when words the operator is RECORDED as writing name
+ *      the model or its provider (`instructionNamesModel`), it goes ahead with
+ *      a warning that it bills per token; otherwise it asks on a card, and a
+ *      yes is saved as the operator's confirmed choice.
+ *
+ * What counts as the operator's words (Frank, 2026-11-14: jobs and directives
+ * the operator wrote count as being told, "yes, but still we want to create
+ * whole organisations (arcs) that have the operator's 'go ahead' - so dont
+ * over do this"): their own message that started this turn; the words of a
+ * scheduled job their own connection wrote, for that job's run (the job's
+ * `writtenBy`, cron/written-by.ts); and, inside an arc the operator approved
+ * (`arcApprovedAt` on the arc's top session, sessions/arc-approval.ts), the
+ * files and notes pinned to the session by its manager or the operator: its
+ * brief and directives. Nothing else.
  *
  * Only the operator turns the switch on. An agent may turn it off freely, like
  * any move down; turning it on is refused, and no card can do it.
@@ -61,26 +70,29 @@ export function decideAgentModelChoice(facts: {
 
 /**
  * The instruction an agent cites: where the operator's words are. Only a source
- * Player One keeps a RECORDED operator origin for can count, and today that is
- * one: the operator's own message that started this turn (the turn's recorded
- * owner authority, typed in the dashboard or sent by a harness with
- * `mcp.owner`). Nothing else has such a record, so nothing else counts,
- * whatever it says, and the choice asks on the card: a scheduled job (its
- * creator stamp is the same for a job the operator scheduled and one an
- * agent's cron tool made in the operator's chat, and an agent can rewrite its
- * message), a pinned file or text, an instruction file, a directive in a
- * workspace.
+ * Player One keeps a RECORDED operator origin for can count (see above), so a
+ * reference names a source, never a text. A scheduled job's creator stamp
+ * (`payload.origin`) is not one: it says whose turn a run acts as, and an
+ * agent's cron tool in the operator's chat stamps `operator` too. Nor is a
+ * file, a pin outside an approved arc, or an instruction file.
  */
 export type InstructionRef =
-  /** The operator's own message that started this turn. */
+  /** Left out: every source Player One records for this turn. */
+  | { kind: "recorded" }
+  /** The words that started this turn: the operator's message, or a scheduled job they wrote. */
   | { kind: "message" }
+  /** Inside an arc the operator approved: the brief and directives pinned to this session by its manager or the operator. */
+  | { kind: "pins" }
   /** Anything else: never the operator's on its say-so. */
   | { kind: "other"; raw: string };
 
-/** Pure. An instruction reference as a tool call carries it: `message` (also when left out); anything else is `other`. */
+/** Pure. An instruction reference as a tool call carries it: left out, `message`, `pins`; anything else is `other`. */
 export function parseInstructionRef(raw: string | undefined): InstructionRef {
   const text = raw?.trim() ?? "";
-  return !text || text === "message" ? { kind: "message" } : { kind: "other", raw: text };
+  if (!text) {
+    return { kind: "recorded" };
+  }
+  return text === "message" || text === "pins" ? { kind: text } : { kind: "other", raw: text };
 }
 
 /** The text's words as ids are written: split at spaces and sentence marks, `-`, `.`, `/` and `_` kept inside. */

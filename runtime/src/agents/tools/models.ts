@@ -112,6 +112,7 @@ import {
   DECIDING_LEVEL_WORDS,
   decidingLevelFlag,
   instructionNotCountedNote,
+  OUTSIDE_ROUTING_INSTRUCTION_PARAM,
   OUTSIDE_ROUTING_TOOL_RULE,
   outsideRoutingSwitchOffRefusal,
   outsideRoutingWarning,
@@ -695,7 +696,7 @@ export function createModelsTool(registrationCtx?: {
         instruction: {
           type: "string",
           description:
-            "switch, ask_pin and allow, for a model outside routing: the instruction the operator wrote that names it. 'message': their own message in this turn (the default), the one source Player One records as theirs. Checked, never taken on trust; anything else asks the operator on a card.",
+            `switch, ask_pin and allow, for a model outside routing: ${OUTSIDE_ROUTING_INSTRUCTION_PARAM}`,
         },
         thinkingLevel: {
           type: "string",
@@ -846,7 +847,9 @@ async function gatePinOutsideRouting(params: {
   /** How long a `told` grant stays open, for the pin that follows at once; 0 opens none (ask_pin, which pins nothing). */
   toldGrantMs: number;
   operatorDeviceTurn?: OperatorDeviceTurn;
-}): Promise<{ go: true; warning?: string; granted?: "card" | "told" } | { answer: Record<string, unknown> }> {
+}): Promise<
+  { go: true; warning?: string; granted?: "card" | "told"; toldBy?: string } | { answer: Record<string, unknown> }
+> {
   const row = { provider: params.model.provider, model: params.model.id };
   if (readChatRowJudge()(row).routable) {
     return { go: true };
@@ -875,7 +878,7 @@ async function gatePinOutsideRouting(params: {
     if (params.toldGrantMs > 0) {
       grantModelPin(key, Date.now() + params.toldGrantMs);
     }
-    return { go: true, warning, granted: "told" };
+    return { go: true, warning, granted: "told", ...(choice.toldBy ? { toldBy: choice.toldBy } : {}) };
   }
   const caller = callerOf(params.sessionKey);
   const asked = await askForAccess({
@@ -959,12 +962,12 @@ async function executeAskPin(
     });
   }
   if (gated.granted === "told") {
-    // The operator's own message names it: no card. The pin is made by switch, which checks the message again.
+    // The operator's recorded words name it: no card. The pin is made by switch, which reads them again.
     return ok({
       asked: false,
       model: resolved.ref,
       warning: gated.warning,
-      note: `No card is needed: the operator's message in this turn names ${resolved.ref}. Pin it with models(action=switch) in this turn.`,
+      note: `No card is needed: ${gated.toldBy ?? "the operator's recorded words"} names ${resolved.ref}. Pin it with models(action=switch) in this turn.`,
     });
   }
   return ok({

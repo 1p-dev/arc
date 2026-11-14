@@ -51,6 +51,8 @@ const LIVE_ROW_OWNS = [
   "pins",
   // `teammate` start appends to it during the starter's own turn.
   "arcTeamsLed",
+  // The operator's go-ahead for an arc, set or withdrawn by `arc.approve` while its top chat may be mid-run.
+  "arcApprovedAt",
 ] as const satisfies readonly (keyof SessionEntry)[];
 
 export function mergeSessionEntryPreservingLoadState(

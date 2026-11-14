@@ -498,6 +498,8 @@ export async function performGatewaySessionReset(params: {
       arcTeam: currentEntry?.arcTeam,
       role: currentEntry?.role,
       arcTeamsLed: currentEntry?.arcTeamsLed,
+      // The operator's go-ahead for the arc it heads (`sessions/arc-approval.ts`): the arc outlives a reset.
+      arcApprovedAt: currentEntry?.arcApprovedAt,
       // The team it works in (`sessions/session-core-team.ts`): the chat stays in it.
       team: currentEntry?.team,
       origin: snapshotSessionOrigin(currentEntry),

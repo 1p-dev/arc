@@ -69,6 +69,7 @@ import {
   DECIDING_LEVEL_WORDS,
   DROP_REASON_LEVEL,
   instructionNotCountedNote,
+  OUTSIDE_ROUTING_INSTRUCTION_PARAM,
   OUTSIDE_ROUTING_TOOL_RULE,
   outsideRoutingSwitchOffRefusal,
   outsideRoutingWarning,
@@ -899,7 +900,7 @@ export function createRoutingTool(registrationCtx?: {
         instruction: {
           type: "string",
           description:
-            "set_chat, set_agent, set_rule, for a model outside routing: the instruction the operator wrote that names it. 'message': their own message in this turn (the default), the one source Player One records as theirs. Checked, never taken on trust; anything else asks the operator on a card.",
+            `set_chat, set_agent, set_rule, for a model outside routing: ${OUTSIDE_ROUTING_INSTRUCTION_PARAM}`,
         },
         auto: {
           type: "boolean",

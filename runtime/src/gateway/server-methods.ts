@@ -8,6 +8,7 @@ import { createJournalHandlers } from "../journal/rpc.js";
 import { createPanelsHandlers } from "../panels/rpc.js";
 import { getPanelsService } from "../panels/service.js";
 import { withPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
+import { createArcApprovalHandlers } from "../sessions/arc-approval-rpc.js";
 import { createSharesHandlers } from "../sharing/rpc.js";
 import { createTeamsHandlers } from "../teams/rpc.js";
 import { uiCardsHandlers } from "../ui-cards/index.js";
@@ -206,6 +207,8 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createJournalHandlers(),
   // Pins on a session, for the operator's own surfaces: list, add, remove (agents/pins/pins-service.ts).
   ...createPinsHandlers(),
+  // The operator's go-ahead for an arc (sessions/arc-approval.ts): given only from their own connection.
+  ...createArcApprovalHandlers(),
   ...chatHistoryPageHandlers,
   ...inboxHandlers,
   ...chatMutationHandlers,

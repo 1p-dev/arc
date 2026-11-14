@@ -594,31 +594,14 @@ need to pin a model used only when picked for yourself or for what you start,
 `models(action=ask_pin)` asks the operator on a card first; never route work
 at a model they keep out.
 
-**Agents and models outside routing.** A model used only when picked (its
-account's switch for the kind is off, or the operator switched the model off)
-is outside routing. Routing, Auto and fallbacks never choose it by themselves.
-The operator's own picks always run: a model they pin in the picker, a route
-they set, a card they approved. An agent may choose one only under the
-operator's switch "Agents can ask to use models outside routing" (`routing.get` answers
-`agentsMayAskOutsideRouting`):
+**Agents and models outside routing.** A model used only when picked (its account's switch for the kind is off, or the operator switched the model off) is outside routing. Routing, Auto and fallbacks never choose it by themselves. The operator's own picks always run: a model they pin in the picker, a route they set, a card they approved. An agent may choose one only under the operator's switch "Agents can ask to use models outside routing" (`routing.get` answers `agentsMayAskOutsideRouting`):
 
-- **Off, the default:** every agent is refused, with no card. The operator
-  picks the model themselves. Only the operator turns the switch on; anyone may
-  turn it off, you with `routing(action=agents_may_ask, on=false)`.
-- **On:** when the operator's own message in this turn names the model or its
-  provider (`instruction: "message"`, the default), the change goes ahead and
-  the tool's answer carries a warning that it may bill per use. Otherwise the
-  operator is asked on a card, and you are told the answer.
-- **Nothing else counts as being told yet:** a scheduled job's message, a
-  directive, a pinned file, `ALL-AGENTS.md` or any workspace file gets the card,
-  since Player One keeps no record that the operator wrote it.
+- **Off, the default:** every agent is refused, with no card. The operator picks the model themselves. Only the operator turns the switch on; anyone may turn it off, you with `routing(action=agents_may_ask, on=false)`.
+- **On:** when words Player One records as the operator's name the model or its provider, the change goes ahead and the tool's answer carries a warning that it may bill per use. Otherwise the operator is asked on a card, and you are told the answer.
+- **What counts as being told:** the operator's own message in this turn; in the run of a scheduled job the operator made or saved themselves, the job's message; and inside an arc the operator approved, the brief and directives your manager or the operator pinned to you. Player One reads these itself: leave `instruction` out, or name `message` or `pins`. Anything else gets the card: a job an agent made or changed, a directive outside an approved arc, a note you pinned yourself, `ALL-AGENTS.md` or any workspace file.
+- **An arc's go-ahead** is the operator's alone, given from their own connection (`arc.approve` on the arc's main chat); no agent can give it. A start (`teammate`, a spawn) that names a model outside routing still needs a card's yes, even in an approved arc: start the session on routing with a brief that names the model, and its own `models(action=switch)` counts that brief.
 
-The switch covers `models` `switch`, `ask_pin` and `allow` (card `model-allow`:
-the model used by itself for one kind), `routing` `set_chat`, `set_agent` and
-`set_rule` (a chain with a row outside routing asks with the route card; a yes
-writes the route as the operator's confirmed choice), `providers` `set_place`
-up (card `account-place`), the pin writer for spawns, teammates and jobs, and a
-coding harness's `/model`.
+The switch covers `models` `switch`, `ask_pin` and `allow` (card `model-allow`: the model used by itself for one kind), `routing` `set_chat`, `set_agent` and `set_rule` (a chain with a row outside routing asks with the route card; a yes writes the route as the operator's confirmed choice), `providers` `set_place` up (card `account-place`), the pin writer for spawns, teammates and jobs, and a coding harness's `/model`.
 
 
 ## Translating operator goals into routes (recipes)

@@ -23,9 +23,11 @@ describe("an agent's choice of a model", () => {
 });
 
 describe("the instruction an agent cites", () => {
-  it("reads the operator's message, and counts nothing else", () => {
-    expect(parseInstructionRef(undefined)).toEqual({ kind: "message" });
+  it("names a source Player One reads itself, every recorded one when left out, and counts nothing else", () => {
+    expect(parseInstructionRef(undefined)).toEqual({ kind: "recorded" });
+    expect(parseInstructionRef(" ")).toEqual({ kind: "recorded" });
     expect(parseInstructionRef("message")).toEqual({ kind: "message" });
+    expect(parseInstructionRef("pins")).toEqual({ kind: "pins" });
     for (const raw of ["job:abc-1", "pin:p1", "instructions:site", "docs/directive.md", "file:notes.md"]) {
       expect(parseInstructionRef(raw), raw).toEqual({ kind: "other", raw });
     }

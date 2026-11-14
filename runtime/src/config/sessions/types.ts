@@ -497,6 +497,15 @@ export type SessionEntry = {
    */
   arcTeamsLed?: string[];
   /**
+   * The operator's go-ahead for the arc this session heads, when (Frank,
+   * 2026-11-14). Only on an arc's top session, written only by `arc.approve`
+   * from an operator connection (`sessions/arc-approval.ts`): the sessions
+   * working inside the arc may then count the brief and directives pinned to
+   * them as the operator's instruction when they choose a model outside
+   * routing. Written mid-run, so the live row owns it, and kept across a reset.
+   */
+  arcApprovedAt?: number;
+  /**
    * The team this session works in: a team's id in the teams store
    * (`teams/`), core and not Arc's (`arcTeam` is an arc's own). Written by
    * `teammate` start when it names the team, places the work within it, or
