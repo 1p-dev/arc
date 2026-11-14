@@ -3,6 +3,13 @@
  * the model sent them, and the inputs after one that failed not sent.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  SIDEKICK_INPUT_BATCHED_CAP,
+  SIDEKICK_INPUT_PATH_CAP,
+  SIDEKICK_INPUT_REPLACE_CAP,
+  SIDEKICK_INPUT_STRICT_CAP,
+  SIDEKICK_WINDOWS_OWNER_CAP,
+} from "../../infra/sidekick-contract.js";
 
 const gatewayMocks = vi.hoisted(() => ({
   callGatewayTool: vi.fn(),
@@ -45,13 +52,25 @@ const CONTROL_COMMANDS = [
   "input.drag",
 ];
 
+/** What Sidekick 1.1.0 on Windows advertises it takes beyond its verbs. */
+const FEATURE_CAPS = [
+  SIDEKICK_INPUT_PATH_CAP,
+  SIDEKICK_INPUT_REPLACE_CAP,
+  SIDEKICK_INPUT_BATCHED_CAP,
+  SIDEKICK_INPUT_STRICT_CAP,
+  SIDEKICK_WINDOWS_OWNER_CAP,
+];
+
 const PC = {
   nodeId: "pc-1",
   displayName: "Frank's PC",
   connected: true,
   commands: CONTROL_COMMANDS,
-  caps: ["sidekick.mode:control"],
+  caps: ["sidekick.mode:control", ...FEATURE_CAPS],
 };
+
+/** The same computer on a Sidekick from before 1.1.0, which advertises none of them. */
+const OLDER_PC = { ...PC, caps: ["sidekick.mode:control"] };
 
 const FORM = { id: 331_942, title: "Customer - CRM", process: "Crm.exe", pid: 7 };
 
@@ -153,15 +172,13 @@ describe("input_steps through the nodes tool", () => {
     expect((result.details as { ok?: boolean }).ok).toBe(true);
   });
 
-  // A list with a replace step asks the computer once whether it takes replace (`nodes-sidekick-older.ts`); an
-  // older one would type the text after the field's old value instead, so the list answers "update Sidekick" and
-  // sends no step.
-  it("runs a replace step once the computer says it takes one, and sends nothing to an older Sidekick", async () => {
-    const refusal = (message: string) => ({ ok: false, error: { code: "SIDEKICK_INVALID_PARAMS", message } });
-    const run = async (connectedAtMs: number, probe: unknown) => {
-      nodeUtilsMocks.listNodes.mockResolvedValue([{ ...PC, connectedAtMs }]);
+  // The connection's caps say whether its Sidekick takes replace (`nodes-sidekick-older.ts`): an older one would
+  // type the text after the field's old value instead, so the list answers "update Sidekick" and sends no step.
+  it("runs a replace step, batched, on a computer that advertises both, and sends nothing to an older Sidekick", async () => {
+    const run = async (computer: typeof PC) => {
+      nodeUtilsMocks.listNodes.mockResolvedValue([computer]);
       invoked = [];
-      answer((call) => (call.command === "input.type" && call.params.element === undefined ? probe : quiet(call)));
+      answer(quiet);
       return await ordered().execute("call-1", {
         action: "input_steps",
         window: "331942",
@@ -172,22 +189,40 @@ describe("input_steps through the nodes tool", () => {
       });
     };
 
-    const newer = await run(1, refusal("input.type params: replace sets the value of one field, so it needs element"));
+    const newer = await run(PC);
     expect(invoked.map((call) => [call.command, call.params])).toEqual([
       ["windows.list", {}],
-      ["input.type", { window: 331_942, text: "", replace: true }],
       ["input.type", { window: 331_942, text: "Grace", replace: true, element: "s4:2", batched: true }],
       ["windows.list", {}],
       ["input.key", { window: 331_942, keys: "tab" }],
     ]);
     expect((newer.details as { ok?: boolean }).ok).toBe(true);
 
-    const older = await run(2, refusal("input.type params: text is required. every input verb accepts: window"));
-    expect(invoked.map((call) => call.command)).toEqual(["windows.list", "input.type"]);
+    const older = await run(OLDER_PC);
+    expect(invoked).toEqual([]);
     expect(text(older)).toBe(
-      "update Sidekick: the Sidekick on this computer is older than replace (replacing a field's value), so nothing was sent for it. Ask the user to update Sidekick on this computer; until then, select the old text with a foreground ctrl+a (cmd+a on a Mac) and type over it.",
+      "update Sidekick (1.1.0 or later) to set a field's value: the Sidekick on this computer does not take replace (it does not advertise sidekick.input:replace), so nothing was sent. Ask the user to update Sidekick on this computer; until then, select the old text with a foreground ctrl+a (cmd+a on a Mac) and type over it.",
     );
-    expect(older.details).toMatchObject({ status: "unsupported", param: "replace" });
+    expect(older.details).toMatchObject({ status: "unsupported", step: 1, param: "replace" });
+  });
+
+  it("runs a list on an older Sidekick as before, without batched", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([OLDER_PC]);
+    answer(quiet);
+    const result = await ordered().execute("call-1", {
+      action: "input_steps",
+      window: "331942",
+      steps: [
+        { kind: "type", element: "s4:2", text: "Ada" },
+        { kind: "key", keys: "tab" },
+      ],
+    });
+
+    expect(invoked.filter((call) => call.command.startsWith("input.")).map((call) => call.params)).toEqual([
+      { window: 331_942, text: "Ada", element: "s4:2" },
+      { window: 331_942, keys: "tab" },
+    ]);
+    expect((result.details as { ok?: boolean }).ok).toBe(true);
   });
 
   it("sends nothing for a list with one malformed step", async () => {

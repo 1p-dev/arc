@@ -36,7 +36,6 @@ import {
   describeUiSnapshot,
   findElementMatches,
   INPUT_DRAG_COMMAND,
-  INPUT_TYPE_COMMAND,
   isSidekickStaleElementRefusal,
   isWindowId,
   parseSidekickActionPayload,
@@ -124,18 +123,9 @@ import {
   WINDOWS_LIST_COMMAND,
   writeScreenCapturePayloadToFile,
   sidekickCodeInMessage,
-  sidekickDetailInMessage,
   sidekickRefusalCode,
 } from "./nodes-screen-capture.js";
-import {
-  olderSidekickRefusal,
-  olderSidekickText,
-  readReplaceProbe,
-  replaceProbeAnswer,
-  replaceProbeParams,
-  SIDEKICK_INVALID_PARAMS,
-  SidekickReplaceAnswers,
-} from "./nodes-sidekick-older.js";
+import { olderSidekickFor, readSidekickFeatures, type SidekickFeatures } from "./nodes-sidekick-older.js";
 import { runInputSteps, type StepRefusal } from "./nodes-steps.js";
 import { DESKTOP_LOCATE_JOB, askDesktopCommit, SidekickSnapshotMemory } from "./nodes-steps.locate.js";
 import { runNodesDeviceAction } from "./nodes-tool.devices.js";
@@ -262,6 +252,8 @@ type SidekickComputer = {
   roots: string;
   /** The platform it declared: a Linux node is refused in Linux words. */
   platform?: string;
+  /** What its Sidekick advertised it takes beyond its verbs (`nodes-sidekick-older.ts`). */
+  features: SidekickFeatures;
 };
 
 async function resolveSidekickComputer(
@@ -291,6 +283,7 @@ async function resolveSidekickComputer(
     // on a connection page that offers no list to add it to.
     roots: sidekickFileReachFromCaps(resolved.caps),
     ...(resolved.platform === undefined ? {} : { platform: resolved.platform }),
+    features: readSidekickFeatures(resolved.caps),
   };
 }
 
@@ -340,94 +333,18 @@ class SidekickPayloadRefusal extends Error {
   }
 }
 
-/**
- * Each computer's answer to whether it takes `replace`, kept for its connection (`nodes-sidekick-older.ts`). One
- * question a connection is enough, so it outlives a run; a reconnect, which an update makes, is asked again.
- */
-const SIDEKICK_REPLACE_ANSWERS = new SidekickReplaceAnswers();
-
-/**
- * Before a replace, unless this connection has answered already: the question that tells a computer that takes
- * `replace` from an older one, which would not refuse it but type the text after the field's old value
- * (`nodes-sidekick-older.ts`). Throws the update answer for an older one. A question that was not answered as a
- * parameter refusal leaves the replace to meet whatever the computer says to it.
- */
-async function ensureSidekickTakesReplace(params: {
-  gatewayOpts: GatewayCallOptions;
-  computer: SidekickComputer;
-  window: unknown;
-}): Promise<void> {
-  const { node } = params.computer;
-  let takes = SIDEKICK_REPLACE_ANSWERS.get(node);
-  if (takes === undefined) {
-    let outcome: { payload: unknown } | { error: unknown };
-    try {
-      outcome = {
-        payload: await invokeNodeCommandPayload({
-          gatewayOpts: params.gatewayOpts,
-          nodeId: node.nodeId,
-          command: INPUT_TYPE_COMMAND,
-          commandParams: replaceProbeParams(params.window as string | number),
-        }),
-      };
-    } catch (error) {
-      outcome = { error };
-    }
-    takes = readReplaceProbe(replaceProbeAnswer(outcome));
-    if (takes !== undefined) {
-      SIDEKICK_REPLACE_ANSWERS.set(node, takes);
-    }
-  }
-  if (takes === false) {
-    throw new SidekickPayloadRefusal(olderSidekickText("replace"), SIDEKICK_INVALID_PARAMS);
-  }
-}
-
 async function invokeSidekickCommand(params: {
   gatewayOpts: GatewayCallOptions;
   computer: SidekickComputer;
   command: string;
   commandParams?: Record<string, unknown>;
 }): Promise<unknown> {
-  const replaces = params.command === INPUT_TYPE_COMMAND && params.commandParams?.replace === true;
-  if (replaces) {
-    await ensureSidekickTakesReplace({
-      gatewayOpts: params.gatewayOpts,
-      computer: params.computer,
-      window: params.commandParams?.window,
-    });
-  }
-  // A computer that has said it takes replace refuses one for a reason of its own, which keeps its own words.
-  const newerAnswered = replaces && SIDEKICK_REPLACE_ANSWERS.get(params.computer.node) === true;
-  let payload: unknown;
-  try {
-    payload = await invokeNodeCommandPayload({
-      gatewayOpts: params.gatewayOpts,
-      nodeId: params.computer.node.nodeId,
-      command: params.command,
-      commandParams: params.commandParams,
-    });
-  } catch (err) {
-    // An older Sidekick refusing a newer param reads "update Sidekick", whichever way the refusal came.
-    const message = refusalText(err);
-    const code = sidekickCodeInMessage(message);
-    const older =
-      code && !newerAnswered
-        ? olderSidekickRefusal(code[0], sidekickDetailInMessage(message, code), params.commandParams)
-        : null;
-    if (older) {
-      throw new SidekickPayloadRefusal(older, SIDEKICK_INVALID_PARAMS);
-    }
-    throw err;
-  }
-  const refused = asRecord(asRecord(payload).error);
-  const older =
-    asRecord(payload).ok === true || newerAnswered
-      ? null
-      : olderSidekickRefusal(asString(refused.code), asString(refused.message), params.commandParams);
-  if (older) {
-    throw new SidekickPayloadRefusal(older, SIDEKICK_INVALID_PARAMS);
-  }
+  const payload = await invokeNodeCommandPayload({
+    gatewayOpts: params.gatewayOpts,
+    nodeId: params.computer.node.nodeId,
+    command: params.command,
+    commandParams: params.commandParams,
+  });
   const { computer } = params;
   // An input verb asked for the foreground as `background: false`, and a
   // refusal worded for the background must not offer it a second time. A drag
@@ -834,6 +751,17 @@ async function sidekickInputResult(params: {
     return unsupported;
   }
   const { gatewayOpts, computer } = params;
+  // A param this computer's Sidekick is too old for is answered before anything is sent, the window listing too.
+  const older = olderSidekickFor(computer.features, params.command, params.verbParams);
+  if (older) {
+    return textResult(older.text, {
+      status: "unsupported",
+      nodeId: computer.node.nodeId,
+      command: params.command,
+      param: older.param,
+      cap: older.cap,
+    });
+  }
   const window = await resolveControlWindow({ gatewayOpts, computer, window: params.window });
   const timings: SidekickLegTiming[] = [];
   let found: SidekickElement | undefined;
@@ -1839,14 +1767,7 @@ export function createNodesTool(options?: {
                     call: sidekickLegCall(gatewayOpts, computer),
                     undeclared: (verb) => sidekickUndeclaredMessage(computer.node, verb),
                     refusal: (err, foreground) => sidekickStepRefusal(err, computer, foreground),
-                    olderThanReplace: async (window) => {
-                      try {
-                        await ensureSidekickTakesReplace({ gatewayOpts, computer, window });
-                        return null;
-                      } catch (err) {
-                        return refusalText(err);
-                      }
-                    },
+                    features: computer.features,
                     locate: async (wanted, candidates, page) => {
                       const { locateAmong } = await import("../../browser/locate/locate.runtime.js");
                       return await locateAmong(locate, { steps: wanted, candidates, page }, DESKTOP_LOCATE_JOB);

@@ -1,4 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  SIDEKICK_INPUT_BATCHED_CAP,
+  SIDEKICK_INPUT_COMMON_PARAMS,
+  SIDEKICK_INPUT_PARAMS_BY_VERB,
+  SIDEKICK_INPUT_PATH_CAP,
+  SIDEKICK_INPUT_REPLACE_CAP,
+  SIDEKICK_INPUT_STRICT_CAP,
+  SIDEKICK_WINDOWS_OWNER_CAP,
+} from "../../infra/sidekick-contract.js";
 
 const gatewayMocks = vi.hoisted(() => ({
   callGatewayTool: vi.fn(),
@@ -47,13 +56,23 @@ const CONTROL_COMMANDS = [
   "input.drag",
 ];
 
-function sidekickPc(mode = "control") {
+/** What Sidekick 1.1.0 on Windows advertises it takes beyond its verbs. */
+const FEATURE_CAPS = [
+  SIDEKICK_INPUT_PATH_CAP,
+  SIDEKICK_INPUT_REPLACE_CAP,
+  SIDEKICK_INPUT_BATCHED_CAP,
+  SIDEKICK_INPUT_STRICT_CAP,
+  SIDEKICK_WINDOWS_OWNER_CAP,
+];
+
+/** A computer on Sidekick 1.1.0; `features: []` is one from before it, which advertises none. */
+function sidekickPc(mode = "control", features: readonly string[] = FEATURE_CAPS) {
   return {
     nodeId: "pc-1",
     displayName: "Frank's PC",
     connected: true,
     commands: CONTROL_COMMANDS,
-    caps: [`sidekick.mode:${mode}`],
+    caps: [`sidekick.mode:${mode}`, ...features],
   };
 }
 
@@ -169,6 +188,14 @@ const CONFIRMED_TYPE = {
   evidence: "value_readback",
   pointerMoved: false,
 };
+
+/** Every input verb delivered, for the tests about what was sent rather than what came back. */
+const DELIVERED_EVERY_VERB = Object.fromEntries(
+  ["input.click", "input.type", "input.key", "input.scroll", "input.drag"].map((action) => [
+    action,
+    { ...SAVE_CLICK, action, target: { kind: "window", id: 331_942, title: "Report - Word" } },
+  ]),
+);
 
 /**
  * A clock the gateway mock moves, so how long a leg took is a test input.
@@ -493,27 +520,28 @@ describe("createNodesTool Sidekick control actions", () => {
     expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
   });
 
-  // Sidekick from before 2026-11-14 answers a path with `from is required`, its list of what it accepts, and
-  // "path is not delivered". The answer says to update it, names the param, and leaves out that list.
-  it("tells the agent to update Sidekick when an older one refuses a path, whichever way the refusal comes", async () => {
-    const older =
-      "input.drag params: from is required; from must be {x, y} in window pixels or {element} (a token from ui.snapshot). every input verb accepts: window (an id from windows.list), background (default true; false is a takeover) and takeover (true asks the user on the tray). input.drag: from and to, button, durationMs; a drag is always foreground, so background is left out and path is not delivered (one straight stroke per call)";
+  // A Sidekick from before 1.1.0 refuses a path for want of `from`. It advertises no `sidekick.input:path`, so the
+  // path is answered "update Sidekick" before anything is sent, the window listing too.
+  it("tells the agent to update Sidekick for a path, and sends nothing, when the computer does not advertise it", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc("control", [])]);
+    answerWith({ "windows.list": { windows: [{ id: 331_942, title: "Untitled - Paint" }] } });
     const path = [
       { x: 1, y: 2 },
       { x: 3, y: 4 },
     ];
-    const expected =
-      "update Sidekick: the Sidekick on this computer is older than dragPath (a drag along a path), so nothing was sent for it (it answered: input.drag params: from is required; from must be {x, y} in window pixels or {element} (a token from ui.snapshot)). Ask the user to update Sidekick on this computer; until then, draw the stroke as straight drags, point to point.";
 
-    answerWith({ "input.drag": { ok: false, error: { code: "SIDEKICK_INVALID_PARAMS", message: older } } });
-    await expect(
-      createNodesTool().execute("call-1", { action: "input_drag", window: "331942", dragPath: path }),
-    ).rejects.toThrow(expected);
+    const result = await createNodesTool().execute("call-1", { action: "input_drag", window: "Paint", dragPath: path });
 
-    gatewayMocks.callGatewayTool.mockRejectedValue(new Error(`node.invoke failed: SIDEKICK_INVALID_PARAMS: ${older}`));
-    await expect(
-      createNodesTool().execute("call-2", { action: "input_drag", window: "331942", dragPath: path }),
-    ).rejects.toThrow(expected);
+    expect(invokedCommands()).toEqual([]);
+    expect(resultText(result)).toBe(
+      "update Sidekick (1.1.0 or later) to drag along a path: the Sidekick on this computer does not take dragPath (it does not advertise sidekick.input:path), so nothing was sent. Ask the user to update Sidekick on this computer; until then, draw the stroke as straight drags, point to point.",
+    );
+    expect(result?.details).toMatchObject({
+      status: "unsupported",
+      command: "input.drag",
+      param: "dragPath",
+      cap: "sidekick.input:path",
+    });
   });
 
   it("keeps a parameter refusal on a straight drag as the computer worded it", async () => {
@@ -531,30 +559,10 @@ describe("createNodesTool Sidekick control actions", () => {
   });
 
   describe("replace", () => {
-    /** The newer companion's refusal of the question: replace needs an element, and its accepted fields name it. */
-    const NEWER_ANSWER = {
-      ok: false,
-      error: {
-        code: "SIDEKICK_INVALID_PARAMS",
-        message:
-          "input.type params: replace sets the value of one field, so it needs element (a token from ui.snapshot). every input verb accepts: ... input.type: text, element (preferred), replace (true sets the field to text instead of typing into it, and needs element; text may then be empty, which clears the field).",
-      },
-    };
-    /** An older companion's: it refuses the empty text, and names no replace anywhere. */
-    const OLDER_MESSAGE =
-      "input.type params: text is required. every input verb accepts: window (an id from windows.list), background (default true; false is a takeover) and takeover (true asks the user on the tray). input.type: text, element (preferred).";
-    const OLDER_ANSWER = { ok: false, error: { code: "SIDEKICK_INVALID_PARAMS", message: OLDER_MESSAGE } };
     const SET = { ...CONFIRMED_TYPE, effect: "unverifiable", evidence: undefined };
 
-    /** Each test its own connection, as a reconnect is: the answer to the question is kept per connection. */
-    let connection = 1_000;
-    beforeEach(() => {
-      connection += 1;
-      nodeUtilsMocks.listNodes.mockResolvedValue([{ ...sidekickPc(), connectedAtMs: connection }]);
-    });
-
-    it("asks once a connection, then sets the field's value and passes an unverifiable answer through", async () => {
-      answerWith({ "input.type": [NEWER_ANSWER, SET] });
+    it("sets the field's value on a computer that advertises replace, and passes an unverifiable answer through", async () => {
+      answerWith({ "input.type": SET });
       const tool = createNodesTool();
 
       const result = await tool.execute("call-1", {
@@ -565,17 +573,16 @@ describe("createNodesTool Sidekick control actions", () => {
         replace: true,
       });
 
+      // One call: nothing is asked of the computer first.
       expect(everyInvokeOf("input.type").map((call) => call.params)).toEqual([
-        { window: 331_942, text: "", replace: true },
         { window: 331_942, text: "150", replace: true, element: "e1" },
       ]);
       expect(resultText(result)).toContain("input.type delivered via accessibility (unverifiable)");
       expect(resultText(result)).toContain("verify with ui_verify or ui_snapshot before relying on it");
 
-      // The same connection is not asked again, and an empty text clears the field.
+      // An empty text clears the field.
       await tool.execute("call-2", { action: "input_type", window: "331942", element: "e1", text: "", replace: true });
-      expect(everyInvokeOf("input.type").map((call) => call.params)).toHaveLength(3);
-      expect(everyInvokeOf("input.type")[2]?.params).toEqual({
+      expect(everyInvokeOf("input.type")[1]?.params).toEqual({
         window: 331_942,
         text: "",
         replace: true,
@@ -583,76 +590,35 @@ describe("createNodesTool Sidekick control actions", () => {
       });
     });
 
-    // An older Sidekick takes `replace` without refusing it and types the text after the field's old value, so
-    // the question is what keeps it from being sent there at all.
-    it("tells the agent to update Sidekick, and sends no replace, when the computer is older than it", async () => {
-      answerWith({ "input.type": [OLDER_ANSWER, SET] });
+    // A Sidekick from before 1.1.0 takes `replace` without refusing it and types the text after the field's old
+    // value. It advertises no `sidekick.input:replace`, so the replace is never sent to it.
+    it("tells the agent to update Sidekick, and sends nothing, when the computer does not advertise replace", async () => {
+      nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc("control", [])]);
+      answerWith({ "windows.list": { windows: [WORD_WINDOW] }, "input.type": SET });
 
-      await expect(
-        createNodesTool().execute("call-1", {
-          action: "input_type",
-          window: "331942",
-          element: "e1",
-          text: "150",
-          replace: true,
-        }),
-      ).rejects.toThrow(
-        "update Sidekick: the Sidekick on this computer is older than replace (replacing a field's value), so nothing was sent for it. Ask the user to update Sidekick on this computer; until then, select the old text with a foreground ctrl+a (cmd+a on a Mac) and type over it.",
+      const result = await createNodesTool().execute("call-1", {
+        action: "input_type",
+        window: "Report",
+        element: "e1",
+        text: "150",
+        replace: true,
+      });
+
+      expect(invokedCommands()).toEqual([]);
+      expect(resultText(result)).toBe(
+        "update Sidekick (1.1.0 or later) to set a field's value: the Sidekick on this computer does not take replace (it does not advertise sidekick.input:replace), so nothing was sent. Ask the user to update Sidekick on this computer; until then, select the old text with a foreground ctrl+a (cmd+a on a Mac) and type over it.",
       );
-      expect(everyInvokeOf("input.type")).toHaveLength(1);
-
-      // The answer stands for the connection, and the question is asked again once the computer reconnects,
-      // which an update makes.
-      const replace = { action: "input_type", window: "331942", element: "e1", text: "1", replace: true };
-      await expect(createNodesTool().execute("call-2", replace)).rejects.toThrow("update Sidekick");
-      expect(everyInvokeOf("input.type")).toHaveLength(1);
-      nodeUtilsMocks.listNodes.mockResolvedValue([{ ...sidekickPc(), connectedAtMs: connection + 500_000 }]);
-      answerWith({ "input.type": [NEWER_ANSWER, SET] });
-      await createNodesTool().execute("call-3", replace);
-      expect(everyInvokeOf("input.type").map((call) => call.params)).toEqual([
-        { window: 331_942, text: "", replace: true },
-        { window: 331_942, text: "", replace: true },
-        { window: 331_942, text: "1", replace: true, element: "e1" },
-      ]);
+      expect(result?.details).toMatchObject({
+        status: "unsupported",
+        command: "input.type",
+        param: "replace",
+        cap: "sidekick.input:replace",
+      });
     });
 
-    it("reads the older answer out of a thrown gateway error as well", async () => {
-      gatewayMocks.callGatewayTool.mockRejectedValue(
-        new Error(`node.invoke failed: SIDEKICK_INVALID_PARAMS: ${OLDER_MESSAGE}`),
-      );
-      await expect(
-        createNodesTool().execute("call-1", {
-          action: "input_type",
-          window: "331942",
-          element: "e1",
-          text: "150",
-          replace: true,
-        }),
-      ).rejects.toThrow("older than replace");
-      expect(everyInvokeOf("input.type")).toHaveLength(1);
-    });
-
-    it("leaves a question answered some other way to the replace itself", async () => {
-      // The mode refuses both: the replace then meets the refusal and says it in the usual words.
-      answerWith({ "input.type": { ok: false, error: { code: "SIDEKICK_MODE_REFUSED" } } });
-      await expect(
-        createNodesTool().execute("call-1", {
-          action: "input_type",
-          window: "331942",
-          element: "e1",
-          text: "150",
-          replace: true,
-        }),
-      ).rejects.toThrow("this needs Change things or higher");
-      expect(everyInvokeOf("input.type")).toHaveLength(2);
-    });
-
-    it("keeps a parameter refusal of its own from a computer that has said it takes replace", async () => {
+    it("keeps a parameter refusal from a computer that takes replace in its own words", async () => {
       answerWith({
-        "input.type": [
-          NEWER_ANSWER,
-          { ok: false, error: { code: "SIDEKICK_INVALID_PARAMS", message: "window 0 is not one" } },
-        ],
+        "input.type": { ok: false, error: { code: "SIDEKICK_INVALID_PARAMS", message: "window 0 is not one" } },
       });
       const refused = createNodesTool().execute("call-1", {
         action: "input_type",
@@ -685,6 +651,97 @@ describe("createNodesTool Sidekick control actions", () => {
       ).rejects.toThrow("replace is only for typing (input_type, or a type step), not input_click");
       expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
     });
+  });
+
+  it("drives an older Sidekick as before for everything but replace and path", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([sidekickPc("control", [])]);
+    answerWith(DELIVERED_EVERY_VERB);
+    const tool = createNodesTool();
+
+    await tool.execute("call-1", { action: "input_click", window: "331942", element: "e2" });
+    await tool.execute("call-2", { action: "input_type", window: "331942", element: "e1", text: "150" });
+    await tool.execute("call-3", { action: "input_key", window: "331942", keys: "ctrl+s", foreground: true });
+    await tool.execute("call-4", { action: "input_scroll", window: "331942", dy: 3 });
+    await tool.execute("call-5", { action: "input_drag", window: "331942", from: { x: 1, y: 2 }, to: { x: 3, y: 4 } });
+
+    expect(gatewayMocks.callGatewayTool.mock.calls.map((args) => args[2])).toEqual([
+      expect.objectContaining({ command: "input.click", params: { window: 331_942, element: "e2" } }),
+      expect.objectContaining({ command: "input.type", params: { window: 331_942, text: "150", element: "e1" } }),
+      expect.objectContaining({
+        command: "input.key",
+        params: { window: 331_942, keys: "ctrl+s", background: false, takeover: true },
+      }),
+      expect.objectContaining({ command: "input.scroll", params: { window: 331_942, dy: 3 } }),
+      expect.objectContaining({
+        command: "input.drag",
+        params: { window: 331_942, from: { x: 1, y: 2 }, to: { x: 3, y: 4 }, background: false, takeover: true },
+      }),
+    ]);
+  });
+
+  // A companion advertising `sidekick.input:strict` refuses any input param outside its verb's set
+  // (`SIDEKICK_INPUT_PARAMS_BY_VERB`, pinned to Sidekick's list in `gateway/sidekick-contract.test.ts`). Every way
+  // the tool builds an input call is driven here: nothing it sent may fall outside that set, and every param in it
+  // must be exercised, so a param added on either side fails here until the other side has it too.
+  it("sends each input verb only the params a strict Sidekick accepts for it", async () => {
+    answerWith({ ...DELIVERED_EVERY_VERB, "ui.snapshot": SAVE_LOOKUP, "windows.list": { windows: [WORD_WINDOW] } });
+    const tool = createNodesTool();
+    const window = "331942";
+    const calls: Array<Record<string, unknown>> = [
+      { action: "input_click", element: "e2", button: "right" },
+      { action: "input_click", x: 10, y: 20, foreground: true },
+      { action: "input_click", find: { role: "Button", label: "Save" } },
+      { action: "input_type", element: "e1", text: "150" },
+      { action: "input_type", element: "e1", text: "", replace: true },
+      { action: "input_type", text: "hi", foreground: true },
+      { action: "input_type", find: { role: "Button", label: "Save" }, text: "x", replace: true },
+      { action: "input_key", keys: "tab" },
+      { action: "input_key", keys: "ctrl+s", foreground: true },
+      { action: "input_scroll", dx: 2 },
+      { action: "input_scroll", dy: -3, foreground: true },
+      { action: "input_drag", from: { x: 1, y: 2 }, to: { x: 3, y: 4 }, durationMs: 400 },
+      { action: "input_drag", fromElement: "e1", toElement: "e2", button: "right" },
+      {
+        action: "input_drag",
+        dragPath: [
+          { x: 1, y: 2 },
+          { x: 3, y: 4 },
+        ],
+      },
+      {
+        action: "input_steps",
+        steps: [
+          { kind: "type", element: "e1", text: "150", replace: true },
+          { kind: "key", keys: "tab" },
+          { kind: "scroll", dy: 2 },
+          { kind: "drag", from: { x: 1, y: 2 }, to: { x: 3, y: 4 } },
+          { kind: "click", element: "e2" },
+        ],
+      },
+    ];
+    for (const [index, call] of calls.entries()) {
+      await tool.execute(`call-${index}`, { window, ...call });
+    }
+
+    const sent = new Map<string, Set<string>>();
+    for (const [, , args] of gatewayMocks.callGatewayTool.mock.calls) {
+      const { command, params } = args as { command: string; params: Record<string, unknown> };
+      if (command.startsWith("input.")) {
+        const keys = sent.get(command) ?? new Set<string>();
+        Object.keys(params).forEach((key) => keys.add(key));
+        sent.set(command, keys);
+      }
+    }
+    for (const [verb, own] of Object.entries<readonly string[]>(SIDEKICK_INPUT_PARAMS_BY_VERB)) {
+      const accepted = new Set<string>([...own, ...SIDEKICK_INPUT_COMMON_PARAMS]);
+      const keys = [...(sent.get(verb) ?? [])];
+      expect(keys.filter((key) => !accepted.has(key)), `${verb} sent a param outside its set`).toEqual([]);
+      expect(own.filter((key) => !keys.includes(key)), `${verb}'s own params, each exercised here`).toEqual([]);
+    }
+    // The params every verb takes, each sent by some verb here. A click is sent `batched` only before another step,
+    // which needs the commit question's model, so its batched is the one not exercised directly.
+    const everySent = new Set([...sent.values()].flatMap((keys) => [...keys]));
+    expect(SIDEKICK_INPUT_COMMON_PARAMS.filter((key) => !everySent.has(key))).toEqual([]);
   });
 
   it("refuses a drag with one end missing before it costs a listing", async () => {

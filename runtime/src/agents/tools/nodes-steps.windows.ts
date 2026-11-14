@@ -7,9 +7,9 @@
  * an email address into the wrong field (the bench on the operator's PC, 2026-11-14). And a window of that app that
  * was not there when the list began, which is how a "Session expiring" prompt arrives in the middle of a form.
  *
- * Since Sidekick's Cua upgrade (2026-11-14) a Windows companion lists each window's `enabled` state and its
- * `owner`, which say exactly when a window is under a dialog. macOS leaves both out, and so does an older
- * companion; there the rule falls back to any window of the same app in front.
+ * A Windows companion that advertises `sidekick.windows:owner` (Sidekick 1.1.0) lists each window's `enabled`
+ * state and its `owner`, which say exactly when a window is under a dialog. macOS leaves both out, and an older
+ * companion does not advertise them; there the rule falls back to any window of the same app in front.
  */
 
 import { asBoolean, asNumber, asRecord, asString } from "../../cli/nodes-media-utils.js";
@@ -98,26 +98,30 @@ function owns(windows: readonly SidekickWindowRow[], target: SidekickWindowRow, 
 /**
  * What stops a list acting on the target now, or null: the one test of whether a list may act on this window.
  *
- * When the listing carries the target's `enabled` state (Windows, since Sidekick's Cua upgrade), only the exact
- * signal stops it: the target taking no input, which is how Windows marks a window under a modal, or a window it
- * owns in front of it. Another window of the same app in front, a second document of a one-process editor, no
- * longer does.
+ * When the computer advertises the owner fields (`owners`, Windows on Sidekick 1.1.0) and the listing carries the
+ * target's `enabled` state, only the exact signal stops it: the target taking no input, which is how Windows marks
+ * a window under a modal, or a window it owns in front of it. Another window of the same app in front, a second
+ * document of a one-process editor, no longer does.
  *
- * Without those fields (macOS, an older companion) the rule is conservative on purpose: nothing then tells a modal
- * from an ordinary second window, and every element of the window behind a dialog still reads enabled (the bench,
- * 2026-11-14). So any window of that app in front counts, and an ordinary tool window open in front stops a list
- * until it is closed or the list is sent to it.
+ * Without them (macOS, an older companion, or fields a computer sends without advertising them) the rule is
+ * conservative on purpose: nothing then tells a modal from an ordinary second window, and every element of the
+ * window behind a dialog still reads enabled (the bench, 2026-11-14). So any window of that app in front counts,
+ * and an ordinary tool window open in front stops a list until it is closed or the list is sent to it.
  *
  * A target the list does not show cannot be judged, and is left to the computer's own answer.
  */
-export function windowInFront(windows: readonly SidekickWindowRow[], targetId: string): WindowStop | null {
+export function windowInFront(
+  windows: readonly SidekickWindowRow[],
+  targetId: string,
+  read: { owners: boolean },
+): WindowStop | null {
   const at = windows.findIndex((window) => window.id === targetId);
   if (at < 0) {
     return null;
   }
   const target = windows[at];
   const inFront = windows.slice(0, at);
-  if (target.enabled !== undefined) {
+  if (read.owners && target.enabled !== undefined) {
     const owned = inFront.find((window) => owns(windows, target, window));
     if (target.enabled === false) {
       // A modal the target does not own (a dialog shown with no owner) is named the way the companion names it:

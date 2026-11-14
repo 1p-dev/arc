@@ -284,6 +284,41 @@ export const SIDEKICK_FILES_ALL_CAP_PREFIX = "sidekick.files.all:";
 export const SIDEKICK_FILE_ACCESS = ["r", "rw"] as const;
 export type SidekickFileAccess = (typeof SIDEKICK_FILE_ACCESS)[number];
 
+/**
+ * What a companion's build takes beyond the verbs it lists, advertised on connect since Sidekick 1.1.0
+ * (`sidekick_mode::feature_caps` in `core/crates/mode/src/lib.rs`). They describe the build, not the mode, so they
+ * go out in every mode. A companion from before 1.1.0 sends none of them and ignores an input param it does not
+ * know: sent `replace` it types the text after the field's old value. So the `nodes` tool sends `path`, `replace`
+ * and `batched` only to a computer that advertises them.
+ *
+ * - `sidekick.input:path`: `input.drag` takes `path`, the whole stroke in place of `from` and `to`.
+ * - `sidekick.input:replace`: `input.type` takes `replace`, which sets the field's value.
+ * - `sidekick.input:batched`: the input verbs take `batched`, pacing for a step another follows at once.
+ * - `sidekick.input:strict`: the input verbs refuse any param outside `SIDEKICK_INPUT_PARAMS_BY_VERB` with
+ *   `SIDEKICK_INVALID_PARAMS`, naming it.
+ * - `sidekick.windows:owner`: `windows.list` rows carry `enabled` and `owner`. Windows only.
+ */
+export const SIDEKICK_INPUT_PATH_CAP = "sidekick.input:path";
+export const SIDEKICK_INPUT_REPLACE_CAP = "sidekick.input:replace";
+export const SIDEKICK_INPUT_BATCHED_CAP = "sidekick.input:batched";
+export const SIDEKICK_INPUT_STRICT_CAP = "sidekick.input:strict";
+export const SIDEKICK_WINDOWS_OWNER_CAP = "sidekick.windows:owner";
+
+/** The params every input verb takes (`INPUT_COMMON_FIELDS` in Sidekick's `core/crates/dispatch/src/control.rs`). */
+export const SIDEKICK_INPUT_COMMON_PARAMS = ["window", "background", "takeover", "batched"] as const;
+
+/**
+ * Each input verb's own params (`INPUT_VERB_FIELDS` there), which with `SIDEKICK_INPUT_COMMON_PARAMS` are all a
+ * companion advertising `sidekick.input:strict` accepts. Player One never sends a verb anything else.
+ */
+export const SIDEKICK_INPUT_PARAMS_BY_VERB = {
+  "input.click": ["element", "x", "y", "button"],
+  "input.type": ["text", "element", "replace"],
+  "input.key": ["keys"],
+  "input.scroll": ["dx", "dy"],
+  "input.drag": ["from", "to", "path", "button", "durationMs"],
+} as const satisfies Record<(typeof SIDEKICK_VERBS_BY_TOOL.act)[number], readonly string[]>;
+
 /** What a companion declares itself to be. It cannot ask to be anything else. */
 export const SIDEKICK_CLIENT = {
   id: "node-host",

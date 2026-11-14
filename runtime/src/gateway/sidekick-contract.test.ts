@@ -32,6 +32,12 @@ import {
   SIDEKICK_FILES_ALL_CAP_PREFIX,
   SIDEKICK_FILES_CAP_PREFIX,
   SIDEKICK_GATEWAY_METHODS,
+  SIDEKICK_INPUT_BATCHED_CAP,
+  SIDEKICK_INPUT_COMMON_PARAMS,
+  SIDEKICK_INPUT_PARAMS_BY_VERB,
+  SIDEKICK_INPUT_PATH_CAP,
+  SIDEKICK_INPUT_REPLACE_CAP,
+  SIDEKICK_INPUT_STRICT_CAP,
   SIDEKICK_LEGACY_MODE_ALIASES,
   SIDEKICK_MODE_CAP_PREFIX,
   SIDEKICK_MODES,
@@ -48,6 +54,7 @@ import {
   SIDEKICK_VAULT_SUBSTITUTE_CAP,
   SIDEKICK_VERBS,
   SIDEKICK_VERBS_BY_TOOL,
+  SIDEKICK_WINDOWS_OWNER_CAP,
   sidekickLowestModeForVerb,
 } from "../infra/sidekick-contract.js";
 import {
@@ -290,6 +297,31 @@ describe("the Sidekick contract", () => {
         expect(prefix.startsWith(other), `${prefix} reads as ${other}`).toBe(false);
       }
     }
+  });
+
+  it("names the feature caps a companion's build advertises, as Sidekick 1.1.0 spells them", () => {
+    // The core's copy is `CAP_INPUT_*` and `CAP_WINDOWS_OWNER` in `core/crates/mode/src/lib.rs`, pinned by
+    // `core/crates/core/tests/contract.rs`.
+    expect(SIDEKICK_INPUT_PATH_CAP).toBe("sidekick.input:path");
+    expect(SIDEKICK_INPUT_REPLACE_CAP).toBe("sidekick.input:replace");
+    expect(SIDEKICK_INPUT_BATCHED_CAP).toBe("sidekick.input:batched");
+    expect(SIDEKICK_INPUT_STRICT_CAP).toBe("sidekick.input:strict");
+    expect(SIDEKICK_WINDOWS_OWNER_CAP).toBe("sidekick.windows:owner");
+  });
+
+  it("names exactly the input params a strict companion accepts, verb by verb", () => {
+    // Sidekick's `INPUT_COMMON_FIELDS` and `INPUT_VERB_FIELDS` (`core/crates/dispatch/src/control.rs`), as 1.1.0
+    // ships them. A companion advertising `sidekick.input:strict` refuses anything else, so a param Player One
+    // starts sending is added on both sides together; `nodes-tool.control.test.ts` holds the tool's calls to it.
+    expect([...SIDEKICK_INPUT_COMMON_PARAMS]).toEqual(["window", "background", "takeover", "batched"]);
+    expect(SIDEKICK_INPUT_PARAMS_BY_VERB).toEqual({
+      "input.click": ["element", "x", "y", "button"],
+      "input.type": ["text", "element", "replace"],
+      "input.key": ["keys"],
+      "input.scroll": ["dx", "dy"],
+      "input.drag": ["from", "to", "path", "button", "durationMs"],
+    });
+    expect(Object.keys(SIDEKICK_INPUT_PARAMS_BY_VERB)).toEqual([...SIDEKICK_VERBS_BY_TOOL.act]);
   });
 
   it("is the source the node command constants read from", () => {

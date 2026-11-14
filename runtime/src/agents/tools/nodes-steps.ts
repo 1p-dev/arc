@@ -15,9 +15,12 @@
  *   app, where the computer does not say which window owns which), or after a step that opened a new one, which
  *   comes back with its snapshot (`nodes-steps.windows.ts`).
  *
- * Every step but the last is sent `batched`, which tells the computer another action follows at once: on a Mac
- * the action's answer then waits less for a window it opened, which the next listing sees anyway. Pacing only;
- * an older companion ignores it.
+ * Every step but the last is sent `batched` to a computer that advertises it, which tells it another action
+ * follows at once: on a Mac the action's answer then waits less for a window it opened, which the next listing
+ * sees anyway. Pacing only, so a computer that does not advertise it is simply not sent it.
+ *
+ * A step needing a param this computer's Sidekick is too old for (`replace`, `dragPath`) refuses the whole list
+ * before anything is sent (`nodes-sidekick-older.ts`).
  *
  * The node calls go through `deps`, so the order and every stop are tested without a computer.
  */
@@ -37,6 +40,7 @@ import {
 import { runSidekickFollowUps, type SidekickFollowUpAsk, type SidekickLegCall } from "./nodes-followups.js";
 import type { InputStep } from "./nodes-input.read.js";
 import { resolveWindowId, WINDOWS_LIST_COMMAND } from "./nodes-screen-capture.js";
+import { olderSidekickFor, type SidekickFeatures } from "./nodes-sidekick-older.js";
 import { createStepFinder, type PreparedStep, type StepFinderDeps, type StepLeg } from "./nodes-steps.find.js";
 import { describeInputSteps, type InputStepOutcome, newWindowReason, windowInFrontReason } from "./nodes-steps.text.js";
 import { newWindowOfApp, readWindowRows, type SidekickWindowRow, windowInFront } from "./nodes-steps.windows.js";
@@ -49,8 +53,8 @@ export type InputStepsDeps = StepFinderDeps & {
   /** The sentence for a verb this computer never advertised, or null. */
   undeclared: (command: string) => string | null;
   refusal: (err: unknown, foreground: boolean) => StepRefusal;
-  /** The "update Sidekick" answer when this computer is older than `replace`, or null (`nodes-sidekick-older.ts`). */
-  olderThanReplace: (window: string | number) => Promise<string | null>;
+  /** What this computer's Sidekick advertised it takes beyond its verbs (`nodes-sidekick-older.ts`). */
+  features: SidekickFeatures;
 };
 
 export type InputStepsInput = SidekickFollowUpAsk & {
@@ -87,6 +91,18 @@ export async function runInputSteps(deps: InputStepsDeps, input: InputStepsInput
       return { text: missing, details: { status: "unsupported", nodeId: deps.nodeId, command } };
     }
   }
+  // A list with a step this computer's Sidekick is too old for is answered before anything is sent: an older one
+  // would type a replace step's text after the field's old value.
+  for (const step of steps) {
+    const older = olderSidekickFor(deps.features, step.command, step.verbParams);
+    if (older) {
+      const { param, cap } = older;
+      return {
+        text: older.text,
+        details: { status: "unsupported", nodeId: deps.nodeId, step: step.index + 1, param, cap },
+      };
+    }
+  }
 
   const timings: Array<SidekickLegTiming & { step?: number }> = [];
   const notes: string[] = [];
@@ -110,14 +126,6 @@ export async function runInputSteps(deps: InputStepsDeps, input: InputStepsInput
   const targetId = isWindowId(input.window) ? input.window.trim() : resolveWindowId(rows, input.window);
   const window = windowParam(targetId);
   const target = rows.find((row) => row.id === targetId);
-  // A computer older than replace would type a replace step's text after the field's old value, so the list asks
-  // before step 1 and sends nothing at all to one.
-  if (steps.some((step) => step.verbParams.replace === true)) {
-    const older = await deps.olderThanReplace(window);
-    if (older) {
-      return { text: older, details: { status: "unsupported", nodeId: deps.nodeId, param: "replace" } };
-    }
-  }
   const openAtStart = new Set(rows.map((row) => row.id));
   const outcomes: InputStepOutcome[] = steps.map(() => ({ kind: "not-run" }));
   let dialog: SidekickWindowRow | undefined;
@@ -152,7 +160,7 @@ export async function runInputSteps(deps: InputStepsDeps, input: InputStepsInput
       }
       const element = prepared.handle ? { element: prepared.handle } : {};
       try {
-        const batched = step.index < steps.length - 1 ? { batched: true } : {};
+        const batched = deps.features.batched && step.index < steps.length - 1 ? { batched: true } : {};
         const acted = await leg(step.command, { window, ...step.verbParams, ...element, ...batched }, "action", step);
         note(slowLegSentence(acted.timing, { action: step.command }));
         const action = parseSidekickActionPayload(acted.payload);
@@ -211,7 +219,7 @@ export async function runInputSteps(deps: InputStepsDeps, input: InputStepsInput
         break;
       }
     }
-    const stop = windowInFront(rows, targetId);
+    const stop = windowInFront(rows, targetId, { owners: deps.features.windowOwners });
     if (stop) {
       dialog = stop.window;
       outcomes[step.index] = { kind: "not-sent", reason: windowInFrontReason(stop) };

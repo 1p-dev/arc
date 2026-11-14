@@ -7,7 +7,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { LocateCandidate } from "../../browser/locate/candidates.js";
 import type { LocateOutcome } from "../../browser/locate/locate.runtime.js";
 import type { LocatePage, LocateStep } from "../../browser/locate/questions.js";
+import { SIDEKICK_INPUT_PATH_CAP, SIDEKICK_INPUT_REPLACE_CAP } from "../../infra/sidekick-contract.js";
 import { readInputSteps } from "./nodes-input.read.js";
+import { olderSidekickText, type SidekickFeatures } from "./nodes-sidekick-older.js";
 import { type InputStepsDeps, runInputSteps } from "./nodes-steps.js";
 import { type CommitAnswer, SidekickSnapshotMemory } from "./nodes-steps.locate.js";
 import { windowInFront } from "./nodes-steps.windows.js";
@@ -17,6 +19,20 @@ const DIALOG = { id: 200, title: "Session expiring", process: "Crm.exe", pid: 7 
 const OTHER_APP = { id: 300, title: "Inbox - Mail", process: "Mail.exe", pid: 9 };
 
 const listing = (...rows: object[]) => ({ windows: rows });
+
+/** A Sidekick 1.1.0 on Windows advertises every feature; one from before 1.1.0 advertises none. */
+const EVERY_FEATURE: SidekickFeatures = { path: true, replace: true, batched: true, windowOwners: true };
+const NO_FEATURE: SidekickFeatures = { path: false, replace: false, batched: false, windowOwners: false };
+
+/** A drag along a path, which a Sidekick from before 1.1.0 does not take. */
+const TWO_POINTS = [
+  { x: 1, y: 2 },
+  { x: 3, y: 4 },
+];
+
+/** How `windowInFront` reads a listing: with the owner fields, or by the same-app rule alone. */
+const OWNERS = { owners: true };
+const SAME_APP = { owners: false };
 
 const FORM_SNAPSHOT = {
   window: { id: 100, title: "Customer - CRM", process: "Crm.exe" },
@@ -82,7 +98,7 @@ function computer(respond: Respond) {
       return { payload, timing: { leg, gatewayMs: 4 } };
     },
     undeclared: () => null,
-    olderThanReplace: vi.fn(async (): Promise<string | null> => null),
+    features: EVERY_FEATURE,
     refusal: (err) => {
       const code = (err as { code?: string }).code;
       return { text: err instanceof Error ? err.message : String(err), ...(code ? { code } : {}) };
@@ -198,21 +214,72 @@ describe("input_steps", () => {
     expect(result.details.ok).toBe(true);
   });
 
-  it("asks before step 1 whether the computer takes replace, and sends nothing to one that is older", async () => {
-    const { deps, calls } = computer(quietForm);
-    deps.olderThanReplace = vi.fn(async () => "update Sidekick: the Sidekick on this computer is older than replace");
-    const result = await runInputSteps(deps, {
-      window: "100",
-      steps: steps([
-        { kind: "click", element: "s1:4" },
-        { kind: "type", element: "s1:2", text: "Ada", replace: true },
-      ]),
-    });
+  // A Sidekick from before 1.1.0 advertises no feature caps, and would type a replace's text after the field's old
+  // value: a list with a replace or a path step is answered before anything at all is sent to it.
+  it("sends nothing at all for a list with a step the computer's Sidekick is too old for", async () => {
+    for (const [older, param, cap] of [
+      [{ kind: "type", element: "s1:2", text: "Ada", replace: true }, "replace", SIDEKICK_INPUT_REPLACE_CAP],
+      [{ kind: "drag", dragPath: TWO_POINTS }, "dragPath", SIDEKICK_INPUT_PATH_CAP],
+    ] as const) {
+      const { deps, calls } = computer(quietForm);
+      deps.features = NO_FEATURE;
+      const result = await runInputSteps(deps, {
+        window: "100",
+        steps: steps([{ kind: "click", element: "s1:4" }, older]),
+      });
 
-    expect(deps.olderThanReplace).toHaveBeenCalledWith(100);
-    expect(calls.map((call) => call.command)).toEqual(["windows.list"]);
-    expect(result.text).toBe("update Sidekick: the Sidekick on this computer is older than replace");
-    expect(result.details).toMatchObject({ status: "unsupported", param: "replace" });
+      expect(calls).toEqual([]);
+      expect(result.text).toBe(olderSidekickText(param));
+      expect(result.text).toMatch(/^update Sidekick \(1\.1\.0 or later\)/);
+      expect(result.text).toContain(cap);
+      expect(result.details).toMatchObject({ status: "unsupported", step: 2, param, cap });
+    }
+  });
+
+  it("reads each feature on its own: a computer with replace and not path is sent the one and refused the other", async () => {
+    const { deps, calls } = computer(quietForm);
+    deps.features = { ...NO_FEATURE, replace: true };
+    const replaced = await runInputSteps(deps, {
+      window: "100",
+      steps: steps([{ kind: "type", element: "s1:2", text: "Ada", replace: true }]),
+    });
+    expect(calls.filter((call) => call.leg === "action").map((call) => call.params)).toEqual([
+      { window: 100, text: "Ada", replace: true, element: "s1:2" },
+    ]);
+    expect(replaced.details.ok).toBe(true);
+
+    calls.length = 0;
+    const drawn = await runInputSteps(deps, {
+      window: "100",
+      steps: steps([{ kind: "drag", dragPath: TWO_POINTS }]),
+    });
+    expect(calls).toEqual([]);
+    expect(drawn.text).toBe(olderSidekickText("dragPath"));
+  });
+
+  it("runs everything else on a Sidekick older than 1.1.0, unbatched, by the same-app rule", async () => {
+    const { deps, calls } = computer(quietForm);
+    deps.features = NO_FEATURE;
+    const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE) });
+
+    expect(result.details.ok).toBe(true);
+    for (const call of calls.filter((leg) => leg.leg === "action")) {
+      expect(call.params).not.toHaveProperty("batched");
+    }
+
+    // Owner fields from a computer that does not advertise them are not read: a window of the app in front stops
+    // the list as it would on a Mac, where the advertised fields would have let it run.
+    const fields = (command: string, params: Record<string, unknown>, served: number) =>
+      command === "windows.list"
+        ? listing({ ...DIALOG, enabled: true }, { ...FORM, enabled: true })
+        : quietForm(command, params, served);
+    const older = computer(fields);
+    older.deps.features = NO_FEATURE;
+    const stopped = await runInputSteps(older.deps, { window: "100", steps: steps(FILL_AND_SAVE) });
+    expect(older.calls.filter((call) => call.leg === "action")).toEqual([]);
+    expect(stopped.text).toContain('1. type s1:2: not sent, another window of this app, "Session expiring" (window 200)');
+    const newer = computer(fields);
+    expect((await runInputSteps(newer.deps, { window: "100", steps: steps(FILL_AND_SAVE) })).details.ok).toBe(true);
   });
 
   it("names a replace as one in its line", async () => {
@@ -438,10 +505,12 @@ describe("input_steps", () => {
         { id: "100", pid: 7 },
         { id: "300", pid: 9 },
       ];
-      expect(windowInFront(rows, "100")).toEqual({ kind: "same-app", window: { id: "200", pid: 7 } });
-      expect(windowInFront(rows, "200")).toBeNull();
-      expect(windowInFront(rows, "300")).toBeNull();
-      expect(windowInFront(rows, "999")).toBeNull();
+      expect(windowInFront(rows, "100", SAME_APP)).toEqual({ kind: "same-app", window: { id: "200", pid: 7 } });
+      expect(windowInFront(rows, "200", SAME_APP)).toBeNull();
+      expect(windowInFront(rows, "300", SAME_APP)).toBeNull();
+      expect(windowInFront(rows, "999", SAME_APP)).toBeNull();
+      // A listing without the owner fields reads the same however the computer advertised.
+      expect(windowInFront(rows, "100", OWNERS)).toEqual({ kind: "same-app", window: { id: "200", pid: 7 } });
       // Without process ids, the program's name says which app a window is.
       expect(
         windowInFront(
@@ -450,36 +519,44 @@ describe("input_steps", () => {
             { id: "1", process: "Crm.exe" },
           ],
           "1",
+          SAME_APP,
         ),
       ).toEqual({ kind: "same-app", window: { id: "2", process: "crm.exe" } });
     });
 
-    // Windows since Sidekick's Cua upgrade: each window's enabled state and owner, which say exactly when a window
-    // is under a dialog. Only that stops a list there; macOS and an older companion keep the same-app rule above.
+    // Windows on Sidekick 1.1.0, which advertises `sidekick.windows:owner`: each window's enabled state and owner,
+    // which say exactly when a window is under a dialog. Only that stops a list there; macOS and an older companion
+    // keep the same-app rule above.
     describe("with each window's owner and enabled state", () => {
       it("stops for a dialog the target owns, through a chain of owners, and for an owned window in front", () => {
         const dialog = { id: "200", pid: 7, enabled: true, owner: "100" };
-        expect(windowInFront([dialog, { id: "100", pid: 7, enabled: false }], "100")).toEqual({
+        expect(windowInFront([dialog, { id: "100", pid: 7, enabled: false }], "100", OWNERS)).toEqual({
           kind: "dialog",
           window: dialog,
         });
         // A prompt opened by the dialog the form opened is still the form's.
         const prompt = { id: "250", pid: 7, enabled: true, owner: "200" };
         expect(
-          windowInFront([prompt, { ...dialog, enabled: false }, { id: "100", pid: 7, enabled: false }], "100"),
+          windowInFront(
+            [prompt, { ...dialog, enabled: false }, { id: "100", pid: 7, enabled: false }],
+            "100",
+            OWNERS,
+          ),
         ).toEqual({ kind: "dialog", window: prompt });
         const palette = { id: "300", pid: 7, enabled: true, owner: "100" };
-        expect(windowInFront([palette, { id: "100", pid: 7, enabled: true }], "100")).toEqual({
+        expect(windowInFront([palette, { id: "100", pid: 7, enabled: true }], "100", OWNERS)).toEqual({
           kind: "owned",
           window: palette,
         });
       });
 
       it("stops for a target that takes no input even when its dialog is not listed", () => {
-        expect(windowInFront([{ id: "100", pid: 7, enabled: false }], "100")).toEqual({ kind: "disabled" });
+        expect(windowInFront([{ id: "100", pid: 7, enabled: false }], "100", OWNERS)).toEqual({ kind: "disabled" });
+        // Not advertised, the same row is judged by the same-app rule, which finds nothing in front.
+        expect(windowInFront([{ id: "100", pid: 7, enabled: false }], "100", SAME_APP)).toBeNull();
         // A modal shown with no owner is named as the companion names it: an enabled window of the app in front.
         const unowned = { id: "200", pid: 7, enabled: true };
-        expect(windowInFront([unowned, { id: "100", pid: 7, enabled: false }], "100")).toEqual({
+        expect(windowInFront([unowned, { id: "100", pid: 7, enabled: false }], "100", OWNERS)).toEqual({
           kind: "dialog",
           window: unowned,
         });
@@ -487,7 +564,11 @@ describe("input_steps", () => {
 
       it("is not stopped by another window of the same app that the target does not own", () => {
         const secondDocument = { id: "200", pid: 7, enabled: true };
-        expect(windowInFront([secondDocument, { id: "100", pid: 7, enabled: true }], "100")).toBeNull();
+        expect(windowInFront([secondDocument, { id: "100", pid: 7, enabled: true }], "100", OWNERS)).toBeNull();
+        expect(windowInFront([secondDocument, { id: "100", pid: 7, enabled: true }], "100", SAME_APP)).toEqual({
+          kind: "same-app",
+          window: secondDocument,
+        });
         // An owner chain that loops is read once round, not for ever.
         expect(
           windowInFront(
@@ -497,6 +578,7 @@ describe("input_steps", () => {
               { id: "100", pid: 7, enabled: true },
             ],
             "100",
+            OWNERS,
           ),
         ).toBeNull();
       });
