@@ -27,7 +27,12 @@ import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import { isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { DecidingLevel } from "../../canon/model-routability.js";
-import { CHAT_ROUTE_SETTING, describeChatRouteTarget } from "../../canon/permission-requests.js";
+import {
+  CHAT_ROUTE_SETTING,
+  describeChatRouteTarget,
+  PROVIDER_ORDER_SETTING,
+} from "../../canon/permission-requests.js";
+import { compareServingProviders, normaliseProviderForOrder } from "../../canon/provider-preference.js";
 import { isModelNeed, type RankedModelNeed } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
 import { AUTO_NOTE_MAX_CHARS } from "../../config/types.model-routing.js";
@@ -38,6 +43,7 @@ import { modelKey } from "../model-key.js";
 import { resolveAgentNotRoutableRefRefusal, spendAgentNotRoutableRefGrant } from "../model-pin-approval.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { parseModelRef } from "../model-selection.js";
+import { providerDisplayName } from "../providers/provider-issue.js";
 import { listRefModels } from "../routing/list-ref.js";
 import type { DefaultRule } from "../routing/needs.js";
 import { askForAccess } from "./permission-request-tool.js";
@@ -331,7 +337,11 @@ async function billingPutAhead(
 
 /** The rows a card names, in one short line: "GPT-5", "GPT-5 and Grok 4", "GPT-5, Grok 4 and 2 more". */
 function aheadLabel(rows: readonly BillingRow[]): string {
-  const names = rows.map((row) => row.name?.trim() || row.id);
+  return namesLabel(rows.map((row) => row.name?.trim() || row.id));
+}
+
+/** Names in one short line for a card: "xAI", "xAI and Groq", "xAI, Groq and 2 more". */
+function namesLabel(names: readonly string[]): string {
   const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names;
   const label = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}` : (shown[0] ?? "");
   return label.length > 120 ? `${label.slice(0, 117)}...` : label;
@@ -407,9 +417,170 @@ async function askBeforeBillingAhead(params: {
   });
 }
 
+/**
+ * The providers that serve chat by themselves, ranked by a provider order as the canon ranks them
+ * (`compareServingProviders`): the order's providers first, then, among those it does not separate, a provider in a
+ * plan before one that bills per use.
+ */
+function providersRanked(bills: ReadonlyMap<string, boolean>, order: readonly string[]): string[] {
+  return [...bills.keys()].toSorted((a, b) =>
+    compareServingProviders(
+      { provider: a, subscription: bills.get(a) === false },
+      { provider: b, subscription: bills.get(b) === false },
+      order,
+    ),
+  );
+}
+
+/**
+ * A provider order that puts a provider billing per use ahead of the providers in the operator's plan changes what
+ * bills first: the provider order leads the implicit default, which provider serves a model several offer, and the
+ * row each of Auto's choices pins. So it is asked on the `model-default` card, as a chat route is, and approving
+ * writes the order. Undefined when the order puts no such provider ahead: a plan provider first, a clear, or an
+ * instance with no plan. Each provider is judged by the runtime's own answer for its chat rows used automatically
+ * (`models.list`: its billing phrase through the canon's `phraseCanBill`).
+ */
+async function askBeforeProviderOrder(params: {
+  order: string[];
+  sessionKey: string;
+  reason: string;
+  operatorDeviceTurn?: OperatorDeviceTurn;
+}): Promise<ReturnType<typeof ok> | ReturnType<typeof err> | undefined> {
+  const { current, listed } = await withLoopbackGateway(async (client) => {
+    const [state, list] = await Promise.all([
+      client.request<{ table?: RoutingTable }>("routing.get", {}),
+      client.request<{ models?: BillingRow[] }>("models.list", {}),
+    ]);
+    return {
+      current: state?.table?.providerOrder ?? [],
+      listed: Array.isArray(list?.models) ? list.models : [],
+    };
+  });
+  const bills = new Map<string, boolean>();
+  const nameOf = new Map<string, string>();
+  for (const row of listed) {
+    if (row?.connected !== true || !runsByItself(row.decidedBy) || !isBillingPhrase(row.billing)) {
+      continue;
+    }
+    const id = normaliseProviderForOrder(row.provider);
+    bills.set(id, (bills.get(id) ?? false) || phraseCanBill(row.billing));
+    nameOf.set(id, row.provider);
+  }
+  const ahead = billingRowsPutAhead({
+    before: providersRanked(bills, current),
+    after: providersRanked(bills, params.order),
+    canBill: (id) => bills.get(id),
+  });
+  const first = ahead[0];
+  if (!first) {
+    return undefined;
+  }
+  const label = namesLabel(ahead.map((id) => providerDisplayName(nameOf.get(id) ?? id)));
+  const what = `This puts ${label}, which bills per use, ahead of the providers in the operator's plan in the provider order. That changes what bills first, so the operator approves it on a card`;
+  if (!params.reason) {
+    return err("reason_required", `${what}. Pass reason: one sentence they read on it. Nothing was written or asked.`);
+  }
+  const { defaultAgentId, sessionAgentId } = resolveSessionAgentIds({
+    config: loadConfig(),
+    sessionKey: params.sessionKey,
+  });
+  const requesterId = sessionAgentId || defaultAgentId;
+  const provider = nameOf.get(first) ?? first;
+  const accountKind = accountKindServed(provider);
+  const asked = await askForAccess({
+    requesterId,
+    change: {
+      kind: "model-default",
+      setting: PROVIDER_ORDER_SETTING,
+      provider,
+      model: provider,
+      label,
+      ...(accountKind ? { accountKind } : {}),
+      order: params.order,
+    },
+    reason: params.reason,
+    sessionKey: params.sessionKey,
+    operatorDeviceTurn: params.operatorDeviceTurn ?? { sessionKey: params.sessionKey, agentId: requesterId },
+  });
+  if (!asked.ok) {
+    return err("operator_only", `${what}. ${asked.message}`);
+  }
+  return ok({
+    applied: false,
+    pending: true,
+    providerOrder: params.order,
+    aheadOfPlan: ahead.map((id) => nameOf.get(id) ?? id),
+    requestId: asked.requestId,
+    question: asked.question,
+    ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
+    note: `${asked.message} Approving writes this provider order.`,
+  });
+}
+
 /** What a set_* result says about an Auto pick. */
 function autoRouteNote(models: readonly string[] | undefined): string {
-  return `This route is an Auto pick: a chat it serves with no pinned model asks the decision model once, from its first message, for its model and effort, ${models && models.length > 0 ? "among the listed models, which serve it until then" : "among every eligible model, while the routing below it serves it until then"}, and pins the answer as Auto's choice. It needs a decision model connected; without one the chat runs on routing's own answer.`;
+  return `This route is an Auto pick: a chat it serves with no pinned model asks the decision model once, from its first message, for its model and effort, ${models && models.length > 0 ? "among the listed models, which serve it until then" : "among every model used automatically for chat, while the routing below it serves it until then"}, and pins the answer as Auto's choice. Auto chooses only among models used automatically for chat. It needs a decision model connected and such a model; without them it does not start, and the chat runs on routing's own answer.`;
+}
+
+/** A level at which the rule lets a row run by itself, as `models.list` names it. */
+function runsByItself(level: DecidingLevel | undefined): boolean {
+  return level === "nothing" || level === "allowed";
+}
+
+/**
+ * An Auto pick's listed models as Auto may hold them: only what the rule lets run by itself (Frank, 2026-11-14:
+ * Auto "ONLY works with routable stuff"). A listed model the runtime keeps out (its account kept out of chat, blocked
+ * by the operator, or switched off) is skipped, never asked about on a card; one `models.list` does not know is kept
+ * as written, for the router's own diagnostics.
+ */
+async function routableAutoTarget(
+  target: RouteTarget,
+): Promise<{ target: RouteTarget; skipped: string[] } | { error: string }> {
+  if (!("auto" in target) || !target.models || target.models.length === 0) {
+    return { target, skipped: [] };
+  }
+  const listed = await withLoopbackGateway(async (client) => {
+    const list = await client.request<{ models?: BillingRow[] }>("models.list", {});
+    return Array.isArray(list?.models) ? list.models : [];
+  });
+  const levels = new Map<string, DecidingLevel | undefined>();
+  for (const row of listed) {
+    if (typeof row?.provider === "string" && typeof row.id === "string") {
+      levels.set(modelKey(row.provider, row.id).toLowerCase(), row.decidedBy);
+    }
+  }
+  const cfg = loadConfig();
+  const keyOf = (entry: string): string => {
+    const bare = splitTrailingAuthProfile(splitTrailingThinkingLevel(entry).ref).model;
+    const ref = parseModelRef(bare, undefined, cfg);
+    return (ref ? modelKey(ref.provider, ref.model) : bare).toLowerCase();
+  };
+  const kept: string[] = [];
+  const skipped: string[] = [];
+  for (const entry of target.models) {
+    const key = keyOf(entry);
+    if (!levels.has(key) || runsByItself(levels.get(key))) {
+      kept.push(entry);
+    } else {
+      skipped.push(entry);
+    }
+  }
+  if (kept.length === 0) {
+    return {
+      error: `Auto chooses only among models used automatically for chat, and none of ${target.models.join(", ")} is (its account is kept out of chat, or the operator blocked or switched it off). Nothing was written. List models used automatically, or give auto with no models to let Auto choose among every one that is.`,
+    };
+  }
+  return { target: { auto: true, models: kept }, skipped };
+}
+
+/** What a set_* result adds about the listed models an Auto pick skipped. */
+function autoSkippedNote(skipped: readonly string[]): Record<string, unknown> {
+  return skipped.length > 0
+    ? {
+        skipped,
+        skippedNote: `Left out of the Auto pick, since Auto chooses only among models used automatically for chat: ${skipped.join(", ")}.`,
+      }
+    : {};
 }
 
 /** What a set_* result says about a need route. */
@@ -523,7 +694,7 @@ export function createRoutingTool(registrationCtx?: {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). It answers each model of the chain with how it bills and the level that decided its place, and what the router passed over and why, naming the level that kept a row out (off, its account kept out of chat, or the operator blocked it). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). action=set_auto_note: the operator's own guidance for Auto, in their words (note, e.g. 'Prefer Claude'; empty clears it), which the decision model reads above everything else with every Auto choice and models(action=recommend); set it only when the operator asks. To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order, each optionally carrying its own thinking level in brackets ('<provider>/<model-id>[high]'): the level belongs to that entry and follows it when the fallback answers; no brackets means the instance defaults; 'off' is a level. A chat that sets its own level wins over every entry. Read a model's levels with the models tool (action=levels) before writing one. BILLING ORDER: a chain for set_default, set_agent or set_rule that puts a model that bills per use (an API key: Pay per use, or Plan, can cost extra) ahead of the models in the operator's plan changes what bills first, so it is not written: the operator is asked on an approval card in this chat (pass `reason`, one sentence they read on it), and approving writes that chain; you are told the answer. This holds for the main agent too. A chain that puts a plan model first is free, as is one on an instance with no plan. A new rule cannot be asked for in one go: write it with a plan model leading, then set_rule again with the per-use model ahead. Instead of models, set_default, set_agent, set_rule and set_chat take need ('fast' or 'cheap'): the route then gets the catalogue's pick for that need on the job's own account (the operator's modelPicks first, which may name another), each at the effort a pick runs it at; a pick never moves a job to another account on its own. simulate takes need too, to see what a job asking for it gets; models(action=pick) explains the same answer.",
+      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). It answers each model of the chain with how it bills and the level that decided its place, and what the router passed over and why, naming the level that kept a row out (off, its account kept out of chat, or the operator blocked it). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default, which provider serves a model several offer, and the account each Auto choice pins; empty list clears to unordered, where a plan comes before a key). An order that puts a provider that bills per use ahead of the providers in the operator's plan asks the operator on an approval card first, like a chain (pass `reason`); a plan provider first is free. action=set_chat: route THIS chat through models (empty list clears it). action=set_auto_note: the operator's own guidance for Auto, in their words (note, e.g. 'Prefer Claude'; empty clears it), which the decision model reads above everything else with every Auto choice and models(action=recommend); set it only when the operator asks. To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order, each optionally carrying its own thinking level in brackets ('<provider>/<model-id>[high]'): the level belongs to that entry and follows it when the fallback answers; no brackets means the instance defaults; 'off' is a level. A chat that sets its own level wins over every entry. Read a model's levels with the models tool (action=levels) before writing one. BILLING ORDER: a chain for set_default, set_agent or set_rule that puts a model that bills per use (an API key: Pay per use, or Plan, can cost extra) ahead of the models in the operator's plan changes what bills first, so it is not written: the operator is asked on an approval card in this chat (pass `reason`, one sentence they read on it), and approving writes that chain; you are told the answer. This holds for the main agent too. A chain that puts a plan model first is free, as is one on an instance with no plan. A new rule cannot be asked for in one go: write it with a plan model leading, then set_rule again with the per-use model ahead. Instead of models, set_default, set_agent, set_rule and set_chat take need ('fast' or 'cheap'): the route then gets the catalogue's pick for that need on the job's own account (the operator's modelPicks first, which may name another), each at the effort a pick runs it at; a pick never moves a job to another account on its own. simulate takes need too, to see what a job asking for it gets; models(action=pick) explains the same answer.",
     parameters: {
       type: "object",
       properties: {
@@ -551,7 +722,7 @@ export function createRoutingTool(registrationCtx?: {
         auto: {
           type: "boolean",
           description:
-            "set_default / set_agent / set_rule: make the route an Auto pick (only when the operator asks for it): a chat it serves with no pinned model asks the decision model once, from its first message, for its model and effort, and pins the answer. models, when given, narrow the choice and serve until then. Needs a decision model connected.",
+            "set_default / set_agent / set_rule: make the route an Auto pick (only when the operator asks for it): a chat it serves with no pinned model asks the decision model once, from its first message, for its model and effort, and pins the answer. models, when given, narrow the choice and serve until then; Auto chooses only among models used automatically for chat, so a listed model whose account is kept out of chat, or that the operator blocked or switched off, is left out (the answer names it), and a list of none of those is refused. Needs a decision model connected and a chat model used automatically.",
         },
         need: {
           type: "string",
@@ -577,7 +748,7 @@ export function createRoutingTool(registrationCtx?: {
         reason: {
           type: "string",
           description:
-            "set_default / set_agent / set_rule: why, in one sentence the operator reads on the approval card, when the chain puts a model that bills per use ahead of the models in their plan.",
+            "set_default / set_agent / set_rule / set_provider_order: why, in one sentence the operator reads on the approval card, when the chain puts a model that bills per use ahead of the models in their plan, or the order a provider that bills per use ahead of the providers in it.",
         },
         note: {
           type: "string",
@@ -730,10 +901,15 @@ export function createRoutingTool(registrationCtx?: {
             });
           }
           case "set_default": {
-            const target = parseRouteTarget(params, "set_default");
-            if ("error" in target) {
-              return err("invalid_params", target.error);
+            const parsed = parseRouteTarget(params, "set_default");
+            if ("error" in parsed) {
+              return err("invalid_params", parsed.error);
             }
+            const auto = await routableAutoTarget(parsed);
+            if ("error" in auto) {
+              return err("model_not_routable", auto.error);
+            }
+            const target = auto.target;
             if ("need" in target) {
               const diagnostics = await withTableLock(async () =>
                 setTable(withRouteAt(await getTable(), "default", { need: target.need })),
@@ -755,6 +931,7 @@ export function createRoutingTool(registrationCtx?: {
                 models: target.models ?? [],
                 diagnostics,
                 note: autoRouteNote(target.models),
+                ...autoSkippedNote(auto.skipped),
               });
             }
             const models = target.models;
@@ -773,10 +950,15 @@ export function createRoutingTool(registrationCtx?: {
           }
           case "set_agent": {
             const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
-            const target = parseRouteTarget(params, "set_agent");
-            if (!agentId || "error" in target) {
-              return err("invalid_params", "error" in target ? target.error : "set_agent needs agentId.");
+            const parsed = parseRouteTarget(params, "set_agent");
+            if (!agentId || "error" in parsed) {
+              return err("invalid_params", "error" in parsed ? parsed.error : "set_agent needs agentId.");
             }
+            const auto = await routableAutoTarget(parsed);
+            if ("error" in auto) {
+              return err("model_not_routable", auto.error);
+            }
+            const target = auto.target;
             const models = "models" in target ? (target.models ?? []) : [];
             const use: ListRef = "auto" in target ? target : "need" in target ? { need: target.need } : { models };
             if ("models" in use && !("auto" in use)) {
@@ -792,7 +974,14 @@ export function createRoutingTool(registrationCtx?: {
               return ok({ agentId, need: target.need, diagnostics, note: needRouteNote(target.need) });
             }
             if ("auto" in target) {
-              return ok({ agentId, auto: true, models, diagnostics, note: autoRouteNote(target.models) });
+              return ok({
+                agentId,
+                auto: true,
+                models,
+                diagnostics,
+                note: autoRouteNote(target.models),
+                ...autoSkippedNote(auto.skipped),
+              });
             }
             return ok({
               agentId,
@@ -803,10 +992,15 @@ export function createRoutingTool(registrationCtx?: {
           }
           case "set_rule": {
             const ruleId = typeof params.ruleId === "string" ? params.ruleId.trim() : "";
-            const target = parseRouteTarget(params, "set_rule");
-            if ("error" in target) {
-              return err("invalid_params", target.error);
+            const parsed = parseRouteTarget(params, "set_rule");
+            if ("error" in parsed) {
+              return err("invalid_params", parsed.error);
             }
+            const auto = await routableAutoTarget(parsed);
+            if ("error" in auto) {
+              return err("model_not_routable", auto.error);
+            }
+            const target = auto.target;
             const models = "models" in target ? (target.models ?? []) : [];
             const when = Array.isArray(params.when)
               ? (params.when as RoutingRule["when"]).filter(
@@ -855,7 +1049,7 @@ export function createRoutingTool(registrationCtx?: {
               ...("need" in target
                 ? { need: target.need }
                 : "auto" in target
-                  ? { auto: true }
+                  ? { auto: true, ...autoSkippedNote(auto.skipped) }
                   : { warning: await chainWarnings(models) }),
               note:
                 ("need" in target
@@ -910,6 +1104,10 @@ export function createRoutingTool(registrationCtx?: {
               );
             }
             const order = params.providers.map((p) => String(p ?? "").trim()).filter(Boolean);
+            const asked = await askBeforeProviderOrder({ ...askContext, order });
+            if (asked) {
+              return asked;
+            }
             const diagnostics = await withTableLock(async () => {
               const table = await getTable();
               if (order.length === 0) {

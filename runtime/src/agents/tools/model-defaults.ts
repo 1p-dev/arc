@@ -19,6 +19,7 @@ import {
   CHAT_ROUTE_SETTING,
   MODEL_DEFAULT_SETTINGS,
   MODEL_DEFAULT_SETTING_PHRASES,
+  PROVIDER_ORDER_SETTING,
   isModelDefaultSetting,
   type ModelDefaultSetting,
   type PermissionRequestChange,
@@ -48,6 +49,7 @@ export type ModelDefaultRequest = Extract<PermissionRequestChange, { kind: "mode
 /** One of the instance's model defaults, as `models set` asks it. */
 export type ModelDefaultChange = Extract<ModelDefaultRequest, { setting: ModelDefaultSetting }>;
 type ChatRouteChange = Extract<ModelDefaultRequest, { setting: typeof CHAT_ROUTE_SETTING }>;
+type ProviderOrderChange = Extract<ModelDefaultRequest, { setting: typeof PROVIDER_ORDER_SETTING }>;
 
 /** A change resolved against the live lists, with what writing it needs. */
 export type ResolvedModelDefault = {
@@ -454,12 +456,26 @@ async function applyChatRouteChange(change: ChatRouteChange): Promise<void> {
   });
 }
 
+/**
+ * The approved provider order's card: the order it carries written as the routing tool's set_provider_order would
+ * have written it, through `routing.set`. It needs no check first: an order may name any provider.
+ */
+async function applyProviderOrderChange(change: ProviderOrderChange): Promise<void> {
+  await withLoopbackGateway(async (client) => {
+    const table = (await client.request<{ table?: RoutingTable }>("routing.get", {}))?.table ?? {};
+    await client.request("routing.set", { table: { ...table, providerOrder: change.order } });
+  });
+}
+
 /** The same change, resolved again now: a request can wait half an hour, and a provider can go meanwhile. */
 export async function resolveModelDefaultChange(
   change: ModelDefaultRequest,
 ): Promise<ResolveResult | { ok: true } | { ok: false; reason: string }> {
   if (change.setting === CHAT_ROUTE_SETTING) {
     return await checkChatRoute(change);
+  }
+  if (change.setting === PROVIDER_ORDER_SETTING) {
+    return { ok: true };
   }
   return await resolveDefaultAgain(change);
 }
@@ -556,6 +572,10 @@ async function applyFirstRow(resolved: ResolvedModelDefault & { change: { settin
 export async function applyModelDefaultChange(change: ModelDefaultRequest): Promise<void> {
   if (change.setting === CHAT_ROUTE_SETTING) {
     await applyChatRouteChange(change);
+    return;
+  }
+  if (change.setting === PROVIDER_ORDER_SETTING) {
+    await applyProviderOrderChange(change);
     return;
   }
   const again = await resolveDefaultAgain(change);

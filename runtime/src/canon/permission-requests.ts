@@ -31,7 +31,10 @@
  *   use comes ahead of the rows in the operator's plan (setting `chat-route`,
  *   the routing experience): the default chat route, one agent's or one
  *   rule's. It is an order, not an allow, so approving writes the chain the
- *   card carries (`route`), as the routing tool would have.
+ *   card carries (`route`), as the routing tool would have. And for a
+ *   PROVIDER ORDER that puts a provider billing per use ahead of the
+ *   providers in the operator's plan (setting `provider-order`): approving
+ *   writes the order the card carries (`order`).
  * - `model-pin`: an agent pinning itself, or what it starts, to a model the
  *   operator keeps out of automatic use (routable model lists plan, phase 3).
  *   Instance-wide like a model default, and raised only by the `models` tool's
@@ -137,6 +140,16 @@ export function isModelDefaultSetting(value: unknown): value is ModelDefaultSett
  */
 export const CHAT_ROUTE_SETTING = "chat-route";
 
+/**
+ * The `model-default` card's provider order: the operator's provider order (the routing store's `providerOrder`,
+ * canon/provider-preference.ts), written so that a provider billing per use comes ahead of the providers in the
+ * operator's plan. Only the routing tool's `set_provider_order` asks it.
+ */
+export const PROVIDER_ORDER_SETTING = "provider-order";
+
+/** The most providers a provider order carries on a card. */
+const PROVIDER_ORDER_MAX_ENTRIES = 50;
+
 /** Where a chat route is written, as the card carries it. */
 const CHAT_ROUTE_TARGET = /^(default|agent:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|rule:[A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/u;
 
@@ -193,6 +206,19 @@ export type PermissionRequestChange =
       accountKind?: AccountKind;
       /** The route and the whole chain approving writes, entries as the routing tool writes them. */
       route: { target: string; models: string[] };
+    }
+  | {
+      kind: "model-default";
+      setting: typeof PROVIDER_ORDER_SETTING;
+      /** The first provider the order puts ahead of the plan's providers: its id, again as `model`, and its name. */
+      provider: string;
+      model: string;
+      /** The name of the provider, or of the providers, put ahead (one short line). */
+      label: string;
+      /** The kind of account that provider runs on, so an API key is never approved unseen. */
+      accountKind?: AccountKind;
+      /** The whole provider order approving writes, provider ids as the routing tool writes them. */
+      order: string[];
     }
   | {
       kind: "model-pin";
@@ -300,6 +326,43 @@ function normalizeChatRouteChange(
   };
 }
 
+/** A `model-default` card for a provider order, as the routing tool raises it, or the reason it is refused. */
+function normalizeProviderOrderChange(
+  raw: Record<string, unknown>,
+): { ok: true; change: PermissionRequestChange } | { ok: false; reason: string } {
+  const provider = typeof raw.provider === "string" ? raw.provider.trim() : "";
+  if (!NAME.test(provider) || raw.model !== raw.provider) {
+    return { ok: false, reason: "provider is a provider id, and model names it again" };
+  }
+  const label = typeof raw.label === "string" ? raw.label.trim() : "";
+  if (!label || label.length > 120 || /[\r\n]/u.test(label)) {
+    return { ok: false, reason: "label is the provider's name, one short line" };
+  }
+  const order = Array.isArray(raw.order) ? raw.order : [];
+  if (
+    order.length === 0 ||
+    order.length > PROVIDER_ORDER_MAX_ENTRIES ||
+    !order.every((entry) => typeof entry === "string" && NAME.test(entry))
+  ) {
+    return { ok: false, reason: `a provider order is 1 to ${PROVIDER_ORDER_MAX_ENTRIES} provider ids` };
+  }
+  const accountKind = (ACCOUNT_KINDS as readonly unknown[]).includes(raw.accountKind)
+    ? (raw.accountKind as AccountKind)
+    : undefined;
+  return {
+    ok: true,
+    change: {
+      kind: "model-default",
+      setting: PROVIDER_ORDER_SETTING,
+      provider,
+      model: provider,
+      label,
+      ...(accountKind ? { accountKind } : {}),
+      order: order as string[],
+    },
+  };
+}
+
 /**
  * A change as the tool and the RPC accept it, or the reason it is refused.
  * A change that asks for nothing is refused: there would be nothing to approve.
@@ -356,6 +419,9 @@ export function normalizePermissionRequestChange(
     case "model-default": {
       if (raw.setting === CHAT_ROUTE_SETTING) {
         return normalizeChatRouteChange(raw);
+      }
+      if (raw.setting === PROVIDER_ORDER_SETTING) {
+        return normalizeProviderOrderChange(raw);
       }
       if (!isModelDefaultSetting(raw.setting)) {
         return { ok: false, reason: `setting must be one of ${MODEL_DEFAULT_SETTINGS.join(", ")}` };
@@ -455,6 +521,9 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       if (change.setting === CHAT_ROUTE_SETTING) {
         return `put ${change.label}, which bills per use, ahead of the models in your plan in ${describeChatRouteTarget(change.route.target)}, so that it reads ${change.route.models.join(", ")}`;
       }
+      if (change.setting === PROVIDER_ORDER_SETTING) {
+        return `put ${change.label}, which bills per use, ahead of the providers in your plan in the provider order, so that it reads ${change.order.join(", ")}`;
+      }
       // A new first embedding model rebuilds an index that is built on another model; the operator reads that before approving,
       // and approving is the confirmation (routable model lists plan, phase 7).
       return `make ${modelDefaultSubject(change)} ${MODEL_DEFAULT_SETTING_PHRASES[change.setting]}${
@@ -474,6 +543,24 @@ function modelDefaultSubject(
   change: Extract<PermissionRequestChange, { kind: "model-default"; setting: ModelDefaultSetting }>,
 ): string {
   return change.effort ? `${change.label} at ${change.effort}` : change.label;
+}
+
+/** What the asking agent is told once a provider order's card is settled. */
+function describeProviderOrderOutcome(
+  change: Extract<PermissionRequestChange, { setting: typeof PROVIDER_ORDER_SETTING }>,
+  status: Exclude<PermissionRequestStatus, "pending">,
+): string {
+  switch (status) {
+    case "approved":
+      return `The operator approved your request: the provider order now puts ${change.label} before the providers in your plan. Continue the task.`;
+    case "denied":
+      return `The operator said no to putting ${change.label} ahead of the providers in your plan in the provider order. Nothing changed. Continue the task without it.`;
+    case "expired":
+      return (
+        `Nobody answered the request to put ${change.label} ahead of the providers in your plan in the provider order in time, so nothing changed. ` +
+        "Continue the task without it, and ask again only if you still need it."
+      );
+  }
 }
 
 /** What the asking agent is told once a chat route's card is settled. */
@@ -532,6 +619,9 @@ export function describePermissionRequestOutcome(
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {
       return describeChatRouteOutcome(change, status);
+    }
+    if (change.setting === PROVIDER_ORDER_SETTING) {
+      return describeProviderOrderOutcome(change, status);
     }
     // About the instance, not an agent: "X is now the default speech model", never "you can now make".
     const subject = modelDefaultSubject(change);

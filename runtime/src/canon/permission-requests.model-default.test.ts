@@ -135,6 +135,30 @@ describe("a model-default request", () => {
     expect(describePermissionRequestOutcome(nova, route, "denied")).toContain("Nothing changed");
   });
 
+  it("asks for a provider order that puts a provider billing per use ahead of the plan's, carrying the order it writes", () => {
+    const order: PermissionRequestChange = {
+      kind: "model-default",
+      setting: "provider-order",
+      provider: "player-one-fixture-key",
+      model: "player-one-fixture-key",
+      label: "Fixture Key",
+      accountKind: "api",
+      order: ["player-one-fixture-key", "fixture-plan"],
+    };
+    expect(normalizePermissionRequestChange(order)).toEqual({ ok: true, change: order });
+    expect(describePermissionRequest(nova, order)).toBe(
+      "Nova asks to put Fixture Key, which bills per use, ahead of the providers in your plan in the provider order, so that it reads player-one-fixture-key, fixture-plan",
+    );
+    expect(describePermissionRequestOutcome(nova, order, "approved")).toBe(
+      "The operator approved your request: the provider order now puts Fixture Key before the providers in your plan. Continue the task.",
+    );
+    expect(describePermissionRequestOutcome(nova, order, "denied")).toContain("Nothing changed");
+    for (const bad of [[], ["a b"], Array.from({ length: 51 }, (_, index) => `p${index}`)]) {
+      expect(normalizePermissionRequestChange({ ...order, order: bad }).ok, JSON.stringify(bad)).toBe(false);
+    }
+    expect(normalizePermissionRequestChange({ ...order, model: "fixture-pro" }).ok).toBe(false);
+  });
+
   it("refuses a chat route with no route, a target it does not know, or a chain it cannot write", () => {
     const base = {
       kind: "model-default",

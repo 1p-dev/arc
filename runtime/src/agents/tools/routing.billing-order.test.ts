@@ -190,6 +190,56 @@ describe("routing: a model that bills per use ahead of the plan asks the operato
     expect(listPermissionRequests()).toEqual([]);
   });
 
+  it("keeps out of an Auto pick a listed model that does not run by itself, asking nothing, and refuses a list of only those", async () => {
+    const BLOCKED = "fx-key/key-mini";
+    state.models = [
+      ...PLAN_AND_KEY,
+      { provider: "fx-key", id: "key-mini", name: "Key Mini", billing: "pay_per_use", connected: true, decidedBy: "blocked" },
+    ];
+    const written = await run({ action: "set_agent", agentId: "helper", auto: true, models: [BLOCKED, PLAN] });
+    expect(written).toMatchObject({ status: "ok", models: [PLAN], skipped: [BLOCKED] });
+    expect(state.table.rules).toEqual([
+      { id: "agent-helper", when: [{ provider: "agent", value: "helper" }], use: { auto: true, models: [PLAN] } },
+    ]);
+    expect(listPermissionRequests()).toEqual([]);
+
+    const writes = state.writes.length;
+    const refused = await run({ action: "set_default", auto: true, models: [BLOCKED] });
+    expect(refused).toMatchObject({ status: "error", error: "model_not_routable" });
+    expect(state.writes).toHaveLength(writes);
+    expect(listPermissionRequests()).toEqual([]);
+  });
+
+  it("asks for a provider order that puts a provider billing per use ahead of the plan's, and writes it on approval", async () => {
+    expect(await run({ action: "set_provider_order", providers: ["fx-key"] })).toMatchObject({
+      status: "error",
+      error: "reason_required",
+    });
+    const asked = await run({ action: "set_provider_order", providers: ["fx-key"], reason: "the operator wants the key first" });
+    expect(asked).toMatchObject({ status: "ok", applied: false, pending: true, aheadOfPlan: ["fx-key"] });
+    expect(String(asked.question)).toContain("ahead of the providers in your plan in the provider order");
+    expect(listPermissionRequests()[0]).toMatchObject({
+      change: { kind: "model-default", setting: "provider-order", provider: "fx-key", order: ["fx-key"] },
+    });
+    expect(state.writes).toEqual([]);
+    await approveTheCard();
+    expect(state.table).toMatchObject({ providerOrder: ["fx-key"] });
+  });
+
+  it("writes at once a provider order that puts the plan first, a clear, and any order on an instance with no plan", async () => {
+    state.table = { default: { models: [PLAN] }, providerOrder: ["fx-key"] };
+    expect(await run({ action: "set_provider_order", providers: ["fx-plan", "fx-key"] })).toMatchObject({ status: "ok" });
+    expect(state.table.providerOrder).toEqual(["fx-plan", "fx-key"]);
+    expect(await run({ action: "set_provider_order", providers: [] })).toMatchObject({ status: "ok" });
+    expect(state.table).not.toHaveProperty("providerOrder");
+    state.models = PLAN_AND_KEY.filter((row) => row.billing === "pay_per_use");
+    expect(await run({ action: "set_provider_order", providers: ["fx-key"] })).toMatchObject({ status: "ok" });
+    // A provider kept out of chat serves nothing by itself, so putting it first moves no bill.
+    state.models = [...PLAN_AND_KEY.filter((row) => row.billing === "in_your_plan"), { ...PLAN_AND_KEY[1], decidedBy: "account" }];
+    expect(await run({ action: "set_provider_order", providers: ["fx-key", "fx-plan"] })).toMatchObject({ status: "ok" });
+    expect(listPermissionRequests()).toEqual([]);
+  });
+
   it("writes at once a chain that puts the plan first, and any chain on an instance with no plan", async () => {
     expect(await run({ action: "set_default", models: [PLAN, KEY] })).toMatchObject({ status: "ok" });
     expect(state.table).toEqual({ default: { models: [PLAN, KEY] } });

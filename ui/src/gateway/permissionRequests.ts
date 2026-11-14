@@ -73,6 +73,8 @@ export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
   fast: "Fast model for background jobs",
   // Not a model default: a chat route that puts a model billing per use ahead of the plan (the routing tool's).
   "chat-route": "Chat route",
+  // Not a model default: a provider order that puts a provider billing per use ahead of the plan's (the routing tool's).
+  "provider-order": "Provider order",
 };
 
 export type PermissionRequestSummary = {
