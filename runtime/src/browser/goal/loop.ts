@@ -110,6 +110,8 @@ export type GoalOutcome = {
   partial: boolean;
   /** Times the browser cut it off and it read the page again. */
   recoveries: number;
+  /** How long each request to the decision model took, in order. */
+  askMs: number[];
 };
 
 type Stop = { stop: GoalStop; detail?: string };
@@ -123,7 +125,16 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
   const started = deps.now();
   const keys = Object.keys(request.inputs);
   const history: string[] = [];
-  const out = { steps: [] as string[], rounds: 0, calls: 0, actions: 0, pageChanges: 0, recoveries: 0, partial: false };
+  const out = {
+    steps: [] as string[],
+    rounds: 0,
+    calls: 0,
+    actions: 0,
+    pageChanges: 0,
+    recoveries: 0,
+    partial: false,
+    askMs: [] as number[],
+  };
   const typedKeys = new Map<string, Set<string>>();
   /**
    * What the loop typed on this page, by ref, with the line each ref was when it
@@ -145,6 +156,25 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
   const note = (line: string): void => {
     history.push(`${history.length + 1}. ${line}`);
     out.steps.push(line);
+  };
+  /**
+   * A request to the decision model, timed, and tried once more when it fails: a timeout is usually one slow
+   * call (a live run lost a whole act to one TypeSafe timeout, 2026-11-14), and a second failure is a stop
+   * with the page's snapshot, not a crash.
+   */
+  const ask: GoalDeps["ask"] = async (request) => {
+    for (let attempt = 0; ; attempt += 1) {
+      const began = deps.now();
+      try {
+        return await deps.ask(request);
+      } catch (error) {
+        if (attempt > 0) {
+          throw error;
+        }
+      } finally {
+        out.askMs.push(deps.now() - began);
+      }
+    }
   };
   const finish = (stop: Stop): GoalOutcome => {
     out.steps.push(`stopped: ${stop.stop}${stop.detail ? ` (${stop.detail})` : ""}`);
@@ -222,7 +252,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     let committing: number | null;
     try {
       out.calls += 1;
-      const asked = await deps.ask(buildCommitRequest(page, control));
+      const asked = await ask(buildCommitRequest(page, control));
       if (asked.chat) {
         return { stop: "refused", detail: "a chat model answered, and its probabilities are not calibrated" };
       }
@@ -287,7 +317,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     let result: Awaited<ReturnType<GoalDeps["ask"]>>;
     try {
       out.calls += 1;
-      result = await deps.ask(round.request);
+      result = await ask(round.request);
     } catch (error) {
       return finish({ stop: "decision-failed", detail: message(error) });
     }
@@ -429,7 +459,7 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
         try {
           for (const instructions of DISMISS_QUESTIONS) {
             out.calls += 1;
-            const asked = await deps.ask(withDismissInstructions(overlay, instructions));
+            const asked = await ask(withDismissInstructions(overlay, instructions));
             if (!asked.chat && (readInjected(asked) ?? 0) >= GOAL_THRESHOLDS.injected) {
               return finish({ stop: "injected", detail: "an overlay has text aimed at automated readers" });
             }

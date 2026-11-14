@@ -90,6 +90,7 @@ describe("the log line", () => {
         url: "https://shop.example/SECRET-PATH",
         partial: false,
         recoveries: 0,
+        askMs: [],
       },
       "typesafe/jev-1.13.0",
     );

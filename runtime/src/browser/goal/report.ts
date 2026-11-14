@@ -4,6 +4,7 @@
  * by the caller, as the `snapshot` action returns it.
  */
 
+import { timingLine } from "../locate/timing.js";
 import { GOAL_CAPS } from "./limits.js";
 import type { GoalOutcome, GoalStop } from "./loop.js";
 
@@ -61,6 +62,7 @@ export function goalReportLines(outcome: GoalOutcome): string[] {
   if (outcome.url) {
     lines.push(`The page is at ${outcome.url}.`);
   }
+  lines.push(timingLine({ totalMs: outcome.ms, what: "the decision model answered in", modelMs: outcome.askMs }));
   if (outcome.partial) {
     lines.push("The decision model read only part of a large page at some point.");
   }

@@ -64,6 +64,7 @@ const OUTCOME: GoalOutcome = {
   url: "https://shop.example/pay",
   partial: false,
   recoveries: 0,
+  askMs: [210, 195],
 };
 
 function fakes(over: { outcome?: GoalOutcome; judge?: unknown; snapshot?: () => Promise<unknown> } = {}) {

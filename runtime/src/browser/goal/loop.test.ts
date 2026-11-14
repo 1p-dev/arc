@@ -325,6 +325,48 @@ describe("a secret field filled by something other than the loop", () => {
   });
 });
 
+describe("a decision model that times out", () => {
+  it("is asked once more, and the loop goes on when the second answer comes", async () => {
+    const h = harness({ start: loginPage(), rounds: [{ done: 0.9 }] });
+    const ask = h.deps.ask;
+    let failed = false;
+    h.deps.ask = vi.fn(async (request) => {
+      if (!failed) {
+        failed = true;
+        throw new Error("could not reach TypeSafe: The operation was aborted due to timeout.");
+      }
+      return ask(request);
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("done");
+    expect(out.askMs).toHaveLength(2);
+  });
+
+  it("stops with a plain reason, not a crash, when it times out twice", async () => {
+    const h = harness({ start: loginPage(), rounds: [{ done: 0.9 }] });
+    h.deps.ask = vi.fn(async () => {
+      throw new Error("could not reach TypeSafe: The operation was aborted due to timeout.");
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("decision-failed");
+    expect(out.detail).toContain("aborted due to timeout");
+    expect(h.deps.ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("is timed, request by request", async () => {
+    let t = 0;
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      onClick: () => accountPage,
+      clock: () => (t += 50),
+    });
+    const out = await h.run();
+    expect(out.askMs.length).toBe(3);
+    expect(out.askMs.every((ms) => ms === 50)).toBe(true);
+  });
+});
+
 describe("the other reasons it stops", () => {
   it.each([
     ["done", { done: 0.7 }],

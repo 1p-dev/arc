@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const doubles = vi.hoisted(() => ({
   jobs: [] as unknown[],
   choice: null as null | Record<string, unknown>,
+  /** What the chooser says when asked for a chat model (judgement: false) while a judgement model is the choice. */
+  chatChoice: undefined as undefined | null | Record<string, unknown>,
   judge: vi.fn(),
   chat: vi.fn(),
   logged: [] as Array<Record<string, unknown>>,
@@ -16,7 +18,8 @@ const doubles = vi.hoisted(() => ({
 vi.mock("../../agents/routing/helper-model.runtime.js", () => ({
   createHelperModelChooser: (_ctx: unknown, job: unknown) => {
     doubles.jobs.push(job);
-    return { choose: () => doubles.choice, noModelReason: () => undefined };
+    const asksForChat = (job as { judgement?: boolean }).judgement === false && doubles.chatChoice !== undefined;
+    return { choose: () => (asksForChat ? doubles.chatChoice : doubles.choice), noModelReason: () => undefined };
   },
 }));
 vi.mock("../../judge/service.js", () => ({ judge: doubles.judge }));
@@ -48,6 +51,7 @@ beforeEach(() => {
   doubles.jobs.length = 0;
   doubles.logged.length = 0;
   doubles.choice = null;
+  doubles.chatChoice = undefined;
   doubles.judge.mockReset();
   doubles.chat.mockReset();
 });
@@ -98,6 +102,57 @@ describe("locateSteps", () => {
     const decision = outcome.decisions[0];
     expect(decision?.kind).toBe("unsure");
     expect(decision?.kind !== "act" && decision?.options[0]?.candidate.ref).toBe("e24");
+  });
+
+  describe("when the decision model times out or fails", () => {
+    const timeout = new Error("could not reach TypeSafe: The operation was aborted due to timeout.");
+    const judgementChoice = { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" };
+
+    it("falls back to the chat route, which acts, and says so", async () => {
+      doubles.choice = judgementChoice;
+      doubles.chatChoice = { kind: "chat", provider: "anthropic", model: "claude-haiku-5-5", step: "fast" };
+      doubles.judge.mockRejectedValue(timeout);
+      doubles.chat.mockResolvedValue({
+        ok: true,
+        value: [{ ref: "e23", p: 0.95, ranked: [] }],
+        provider: "anthropic",
+        model: "claude-haiku-5-5",
+        latencyMs: 2000,
+      });
+      const outcome = await locateSteps(CTX, PARAMS);
+      expect(outcome).toMatchObject({ route: "chat", model: "anthropic/claude-haiku-5-5" });
+      expect(outcome.reason).toBeUndefined();
+      expect(outcome.note).toContain("aborted due to timeout");
+      expect(outcome.decisions[0]).toMatchObject({ kind: "act", candidate: { ref: "e23" } });
+      expect(doubles.logged[0]).toMatchObject({ evt: "browser-locate", route: "chat", fellback: true });
+    });
+
+    it("answers unsure for the step when there is no chat model either, and never throws", async () => {
+      doubles.choice = judgementChoice;
+      doubles.chatChoice = null;
+      doubles.judge.mockRejectedValue(timeout);
+      const outcome = await locateSteps(CTX, PARAMS);
+      expect(outcome.reason).toContain("aborted due to timeout");
+      expect(outcome.decisions[0]?.kind).toBe("unsure");
+    });
+
+    it("answers unsure, with both reasons, when the chat route fails too", async () => {
+      doubles.choice = judgementChoice;
+      doubles.chatChoice = { kind: "chat", provider: "anthropic", model: "claude-haiku-5-5", step: "fast" };
+      doubles.judge.mockRejectedValue(timeout);
+      doubles.chat.mockResolvedValue({ ok: false, reason: "the chat model answered 529", attempts: [] });
+      const outcome = await locateSteps(CTX, PARAMS);
+      expect(outcome.reason).toMatch(/aborted due to timeout.*chat route failed: the chat model answered 529/);
+      expect(outcome.decisions[0]?.kind).toBe("unsure");
+    });
+
+    it("does not send a sandboxed agent's page to a chat model on a failure either way", async () => {
+      doubles.choice = { kind: "chat", provider: "anthropic", model: "claude-haiku-5-5", step: "fast" };
+      doubles.chat.mockResolvedValue({ ok: false, reason: "down", attempts: [] });
+      const outcome = await locateSteps({ ...CTX, jailed: true }, PARAMS);
+      expect(outcome.reason).toBe("down");
+      expect(doubles.jobs).toHaveLength(1);
+    });
   });
 
   it("asks no model for a step whose label matches exactly", async () => {

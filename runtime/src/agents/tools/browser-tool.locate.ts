@@ -21,6 +21,8 @@ import { browserSnapshot } from "../../browser/client.js";
 import type { LocateKind } from "../../browser/locate/candidates.js";
 import { actedLine, describeTarget, type LocateDecision, stoppedLine } from "../../browser/locate/decide.js";
 import { EXPECT_MAX_CHARS, expectLine } from "../../browser/locate/expect.js";
+import { pageStructureFingerprint } from "../../browser/locate/page-change.js";
+import { timingLine } from "../../browser/locate/timing.js";
 import type { ExpectOutcome, ExpectParams } from "../../browser/locate/expect.runtime.js";
 import type { LocateContext, LocateOutcome, LocateParams } from "../../browser/locate/locate.runtime.js";
 import type { LocateStep } from "../../browser/locate/questions.js";
@@ -92,6 +94,7 @@ const deps = {
   locateSteps: runLocator,
   checkExpectation: runCheck,
   pause,
+  now: Date.now,
 };
 
 export const __testing = {
@@ -101,6 +104,7 @@ export const __testing = {
     deps.locateSteps = overrides?.locateSteps ?? runLocator;
     deps.checkExpectation = overrides?.checkExpectation ?? runCheck;
     deps.pause = overrides?.pause ?? pause;
+    deps.now = overrides?.now ?? Date.now;
   },
 };
 
@@ -359,6 +363,10 @@ type LocateActParams = {
   isUnknownCommand?: (error: unknown) => boolean;
 };
 
+/** Whether acting on this step can change the page under the steps after it. */
+const changesPage = (step: ActStep): boolean =>
+  step.kind === "click" || step.kind === "select" || (step.kind === "type" && step.submit === true);
+
 const hasRef = (step: ActStep): step is ActStep & { ref: string } => typeof step.ref === "string";
 
 /**
@@ -448,11 +456,14 @@ async function runRefBatch(
 /** Locate the steps and act on them in order; the agent reads one line a step. */
 export async function executeLocateAct(params: LocateActParams): Promise<AgentToolResult<unknown>> {
   const { request, baseUrl, profile, proxyRequest } = params;
+  const started = deps.now();
   const steps = readLocateSteps(request);
   const expect = readExpectation(request);
   let targetId = typeof request.targetId === "string" && request.targetId.trim() ? request.targetId.trim() : undefined;
 
   const lines: string[] = [];
+  /** How long each call to the locator took, in the order they were made. */
+  const locateMs: number[] = [];
   let reports: StepReport[] = steps.map((step) => ({
     ...(step.find ? { find: step.find } : { ref: step.ref }),
     kind: step.kind,
@@ -472,24 +483,41 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
       targetId = taken.targetId;
       return { snapshot: taken.snapshot, url: taken.url };
     };
-    /** Locate the steps that name their element in words, from `from` on; a step with a ref needs no locating. */
-    const locate = async (from: number): Promise<{ outcome: LocateOutcome | null; offset: number }> => {
+    /** The structure of the snapshot the steps were last located against: a step that changes it makes the rest stale. */
+    let locatedAgainst = "";
+    /**
+     * Locate the steps that name their element in words, from `from` on; a step with a ref needs no locating.
+     * `fresh` is a snapshot already taken, so a look made to see whether the page changed is not made twice.
+     */
+    const locate = async (
+      from: number,
+      fresh?: { snapshot: string; url: string },
+    ): Promise<{ outcome: LocateOutcome | null; offset: number }> => {
       const findSteps = steps.slice(from).filter((step): step is ActStep & { find: string } => step.find !== undefined);
       if (findSteps.length === 0) {
         return { outcome: null, offset: from };
       }
-      const run = async () => {
-        const page = await look();
-        return deps.locateSteps(params.locate, {
-          steps: findSteps.map((step) => ({ kind: step.kind, find: step.find })),
-          snapshot: page.snapshot,
-          page: { url: page.url },
-        });
+      const run = async (known?: { snapshot: string; url: string }) => {
+        const page = known ?? (await look());
+        locatedAgainst = pageStructureFingerprint(page.url, page.snapshot);
+        const began = deps.now();
+        try {
+          return await deps.locateSteps(params.locate, {
+            steps: findSteps.map((step) => ({ kind: step.kind, find: step.find })),
+            snapshot: page.snapshot,
+            page: { url: page.url },
+          });
+        } finally {
+          locateMs.push(deps.now() - began);
+        }
       };
-      let outcome = await run();
+      let outcome = await run(fresh);
       if (outcome.candidateCount === 0) {
         await deps.pause(LOCATE_EMPTY_PAGE_WAIT_MS);
         outcome = await run();
+      }
+      if (outcome.note) {
+        lines.push(outcome.note);
       }
       return { outcome, offset: from };
     };
@@ -566,8 +594,13 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
         ref: decision.candidate.ref,
         ...(decision.p !== undefined ? { p: decision.p } : {}),
       };
-      if (step.kind === "click" && index < steps.length - 1 && steps.slice(index + 1).some((next) => next.find)) {
-        current = await locate(index + 1);
+      // A step that can change the page (a click, a choice, a submit) makes the rest stale: look once, and
+      // locate them again only if what the page is made of changed. Typing alone does not change it.
+      if (changesPage(step) && steps.slice(index + 1).some((next) => next.find)) {
+        const page = await look();
+        if (pageStructureFingerprint(page.url, page.snapshot) !== locatedAgainst) {
+          current = await locate(index + 1, page);
+        }
       }
     }
   }
@@ -584,6 +617,8 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
   } else if (expect) {
     lines.push(`Did not check "${expect}", because not every step ran.`);
   }
+  const ms = deps.now() - started;
+  lines.push(timingLine({ totalMs: ms, what: "the locator answered in", modelMs: locateMs }));
   return {
     // Element names come from the page, so the report is marked as page content.
     content: [
@@ -595,6 +630,8 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
       route,
       ...(model ? { model } : {}),
       ...(batched ? { batch: true } : {}),
+      ms,
+      locateMs,
       steps: reports,
       ...(expected ? { expect: expected } : {}),
     },

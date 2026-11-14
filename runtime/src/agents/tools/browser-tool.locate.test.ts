@@ -111,15 +111,17 @@ describe("an act that names its element with find", () => {
 });
 
 describe("an act with steps", () => {
-  function scriptLocator(answers: string[][]) {
+  /** `snapshots`: what each look at the page shows, in turn (the last one stays). `extra` rides on every outcome. */
+  function scriptLocator(answers: string[][], snapshots: string[] = [SNAPSHOT], extra: Partial<LocateOutcome> = {}) {
     const calls: Array<{ steps: number }> = [];
+    let looks = 0;
     __testing.setDepsForTest({
       browserSnapshot: vi.fn(async () => ({
         ok: true as const,
         format: "ai" as const,
         targetId: "tab-1",
         url: "https://shop.example/",
-        snapshot: SNAPSHOT,
+        snapshot: snapshots[Math.min(looks++, snapshots.length - 1)],
       })) as never,
       executeActAction: vi.fn(async ({ request }: { request: unknown }) => {
         acts.push(request);
@@ -143,10 +145,11 @@ describe("an act with steps", () => {
           model: "typesafe/jev-1.13.0",
           candidateCount: 9,
           calls: 1,
+          ...extra,
         };
       }),
     });
-    return calls;
+    return Object.assign(calls, { looks: () => looks });
   }
 
   it("locates a login in one call and runs it in order", async () => {
@@ -167,8 +170,8 @@ describe("an act with steps", () => {
     ).toHaveLength(3);
   });
 
-  it("locates the rest again after a click that is not the last step, because a click can change the page", async () => {
-    const calls = scriptLocator([["e22", "e99"], ["e23"]]);
+  it("locates the rest again after a click that changed the page", async () => {
+    const calls = scriptLocator([["e22", "e99"], ["e23"]], [SNAPSHOT, `${SNAPSHOT}\n  - button "Pay later" [ref=e40]`]);
     await run({
       steps: [
         { kind: "click", find: "billing same" },
@@ -177,6 +180,101 @@ describe("an act with steps", () => {
     });
     expect(calls).toEqual([{ steps: 2 }, { steps: 1 }]);
     expect(acts.map((act) => (act as { ref: string }).ref)).toEqual(["e22", "e23"]);
+  });
+
+  const TODOS = ['- textbox "What needs to be done?" [ref=e14]', "- list [ref=e30]:"].join("\n");
+  const TODOS_AFTER = `${TODOS}\n  - checkbox "Toggle Walk the dog" [ref=e41]`;
+
+  it("locates the rest again after a type with submit that added an element, and finds it", async () => {
+    // The live TodoMVC run: the checkbox for the to-do the first step added did not exist when the steps were located.
+    const calls = scriptLocator([["e14", "?"], ["e41"]], [TODOS, TODOS_AFTER]);
+    const result = await run({
+      steps: [
+        { kind: "type", find: "new to-do", text: "Walk the dog", submit: true },
+        { kind: "click", find: "the checkbox for Walk the dog" },
+      ],
+    });
+    expect(calls).toEqual([{ steps: 2 }, { steps: 1 }]);
+    expect(acts.map((act) => (act as { ref: string }).ref)).toEqual(["e14", "e41"]);
+    expect(result.details).toMatchObject({ ok: true });
+  });
+
+  it("keeps the cheap path when the page did not change: one locate, however many steps", async () => {
+    const calls = scriptLocator([["e22", "e23", "e24"]], [SNAPSHOT]);
+    await run({
+      steps: [
+        { kind: "click", find: "a" },
+        { kind: "click", find: "b" },
+        { kind: "click", find: "c" },
+      ],
+    });
+    expect(calls).toEqual([{ steps: 3 }]);
+  });
+
+  it("does not look at the page after typing alone, which cannot change it", async () => {
+    const calls = scriptLocator([["e14", "e20", "e23"]]);
+    await run({
+      steps: [
+        { kind: "type", find: "full name", text: "Ada" },
+        { kind: "type", find: "postcode", text: "N1" },
+        { kind: "click", find: "continue" },
+      ],
+    });
+    expect(calls.looks()).toBe(1);
+  });
+
+  it("looks after a select, too, and locates again when it changed the page", async () => {
+    const calls = scriptLocator([["e14", "?"], ["e41"]], [TODOS, TODOS_AFTER]);
+    await run({
+      steps: [
+        { kind: "select", find: "the sort order", values: ["newest"] },
+        { kind: "click", find: "the first checkbox" },
+      ],
+    });
+    expect(calls).toEqual([{ steps: 2 }, { steps: 1 }]);
+  });
+
+  it("says how long the call took and how long each locate took", async () => {
+    let clock = 0;
+    __testing.setDepsForTest({
+      now: () => (clock += 100),
+      browserSnapshot: vi.fn(async () => ({
+        ok: true as const,
+        format: "ai" as const,
+        targetId: "tab-1",
+        url: "u",
+        snapshot: clock > 300 ? `${SNAPSHOT}\n  - button "Pay later" [ref=e40]` : SNAPSHOT,
+      })) as never,
+      executeActAction: vi.fn(async () => ({ content: [], details: { ok: true } })) as never,
+      locateSteps: vi.fn(async (_ctx: unknown, params: LocateParams): Promise<LocateOutcome> => ({
+        decisions: params.steps.map(() => ({
+          kind: "act" as const,
+          candidate: candidate("e22", "x"),
+          p: 0.9,
+          via: "judgement" as const,
+        })),
+        route: "judgement",
+        model: "typesafe/jev-1.13.0",
+        candidateCount: 9,
+        calls: 1,
+      })),
+    });
+    const result = await run({
+      steps: [
+        { kind: "click", find: "billing same" },
+        { kind: "click", find: "continue" },
+      ],
+    });
+    expect(textOf(result)).toMatch(/Took [\d.]+ (ms|s) in all; the locator answered in: \d+ ms/);
+    const details = result.details as { ms: number; locateMs: number[] };
+    expect(details.ms).toBeGreaterThan(0);
+    expect(details.locateMs.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("tells the agent when a chat model chose because the decision model did not answer", async () => {
+    scriptLocator([["e14"]], [SNAPSHOT], { note: "The decision model did not answer (timeout), so a chat model chose instead." });
+    const result = await run({ steps: [{ kind: "type", find: "full name", text: "Ada" }] });
+    expect(textOf(result)).toContain("so a chat model chose instead");
   });
 
   it("stops at the first step it is not sure of and says the later ones did not run", async () => {

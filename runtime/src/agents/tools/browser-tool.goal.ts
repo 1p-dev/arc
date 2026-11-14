@@ -218,6 +218,7 @@ export async function executeGoalAct(
       actions: outcome.actions,
       pageChanges: outcome.pageChanges,
       ms: outcome.ms,
+      askMs: outcome.askMs,
       snapshot: snapshot.taken,
     },
   };

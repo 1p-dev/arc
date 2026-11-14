@@ -48,6 +48,8 @@ export type LocateOutcome = {
   model?: string;
   /** Why no model answered when one was needed. */
   reason?: string;
+  /** What the agent should know about how the answer came: the decision model failed and a chat model chose instead. */
+  note?: string;
   candidateCount: number;
   calls: number;
 };
@@ -107,6 +109,38 @@ export async function locateSteps(ctx: LocateContext | null, params: LocateParam
   let calls = 0;
   let step: string | undefined;
   const answers: Array<LocateAnswer | null> = steps.map(() => null);
+  let note: string | undefined;
+  /** One call to a chat model for every open step; sets the answers, the model, the call count or the reason. */
+  const viaChat = async (choice: HelperChoice): Promise<void> => {
+    if (!ctx) {
+      return;
+    }
+    const openSteps = open.map((index) => steps[index]);
+    // One list for every step: the step's own kinds when there is one step.
+    const offered = shortlist(
+      open.length === 1 ? fitting[open[0]] : candidates,
+      openSteps.map((entry) => entry.find).join(" "),
+    );
+    const offeredRefs = new Set(offered.map((candidate) => candidate.ref));
+    const run = await runHelperChatChain(ctx, choice, {
+      message: buildLocateChatPrompt(openSteps, offered, page),
+      read: (text) => parseLocateChatAnswer(text, openSteps.length, offeredRefs),
+      deadlineMs: LOCATE_CHAT_DEADLINE_MS,
+      nextEntryReserveMs: LOCATE_CHAT_NEXT_ENTRY_RESERVE_MS,
+      maxTokens: (level) => chatBudgetForLevel(LOCATE_CHAT_MAX_TOKENS, level),
+      noun: "the locator",
+      logLabel: "browser locate",
+    });
+    calls += 1 + (run.attempts?.length ?? 0);
+    if (run.ok) {
+      model = `${run.provider}/${run.model}`;
+      open.forEach((index, position) => {
+        answers[index] = run.value[position] ?? null;
+      });
+    } else {
+      reason = run.reason;
+    }
+  };
   if (open.length > 0) {
     const chooser = ctx
       ? createHelperModelChooser(ctx, {
@@ -133,31 +167,31 @@ export async function locateSteps(ctx: LocateContext | null, params: LocateParam
       } catch (error) {
         reason = reasonOf(error, "the locator failed");
       }
-    } else if (ctx) {
-      // One list for every step: the step's own kinds when there is one step.
-      const offered = shortlist(
-        open.length === 1 ? fitting[open[0]] : candidates,
-        openSteps.map((entry) => entry.find).join(" "),
-      );
-      const offeredRefs = new Set(offered.map((candidate) => candidate.ref));
-      const run = await runHelperChatChain(ctx, choice, {
-        message: buildLocateChatPrompt(openSteps, offered, page),
-        read: (text) => parseLocateChatAnswer(text, openSteps.length, offeredRefs),
-        deadlineMs: LOCATE_CHAT_DEADLINE_MS,
-        nextEntryReserveMs: LOCATE_CHAT_NEXT_ENTRY_RESERVE_MS,
-        maxTokens: (level) => chatBudgetForLevel(LOCATE_CHAT_MAX_TOKENS, level),
-        noun: "the locator",
-        logLabel: "browser locate",
-      });
-      calls = 1 + (run.attempts?.length ?? 0);
-      if (run.ok) {
-        model = `${run.provider}/${run.model}`;
-        open.forEach((index, position) => {
-          answers[index] = run.value[position] ?? null;
-        });
-      } else {
-        reason = run.reason;
+      // The decision model failed or timed out: the plan's next route is the chat route, and where there is
+      // none the steps answer unsure. Never a failed act (a live TodoMVC run, 2026-11-14, lost a whole call to
+      // one TypeSafe timeout).
+      if (reason && !ctx.jailed) {
+        const fallback = createHelperModelChooser(ctx, {
+          scope: BROWSER_LOCATE_ROUTING_SCOPE,
+          label: "browser locate",
+          judgement: false,
+        }).choose();
+        if (fallback && fallback.kind === "chat") {
+          const judgementFailure = reason;
+          reason = undefined;
+          model = undefined;
+          route = "chat";
+          step = fallback.step;
+          await viaChat(fallback);
+          if (reason) {
+            reason = `${judgementFailure}; then the chat route failed: ${reason}`;
+          } else {
+            note = `The decision model did not answer (${judgementFailure}), so a chat model chose instead.`;
+          }
+        }
       }
+    } else if (ctx) {
+      await viaChat(choice);
     }
   }
 
@@ -184,12 +218,14 @@ export async function locateSteps(ctx: LocateContext | null, params: LocateParam
     none: decisions.filter((decision) => decision.kind === "none").length,
     ms: now() - started,
     ...(reason ? { failed: true } : {}),
+    ...(note ? { fellback: true } : {}),
   });
   return {
     decisions,
     route,
     ...(model ? { model } : {}),
     ...(reason ? { reason } : {}),
+    ...(note ? { note } : {}),
     candidateCount: candidates.length,
     calls,
   };
