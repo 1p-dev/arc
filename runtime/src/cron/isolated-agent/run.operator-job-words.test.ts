@@ -70,6 +70,15 @@ describe("a scheduled job's run and the operator's words", () => {
     expect(readRunOperatorText(seen.runId)).toBeUndefined();
   });
 
+  it("holds nothing for a job bound to a chat, whose session id another job on that chat shares", async () => {
+    const seen = await wordsHeldDuringRun({
+      ...(makeJob("operator") as object),
+      sessionTarget: "session:agent:main:dashboard:chat-1",
+    } as never);
+    expect(seen.runId).toBeTruthy();
+    expect(seen.during).toBeUndefined();
+  });
+
   it("holds nothing for a job an agent made or changed: it carries no stamp", async () => {
     const seen = await wordsHeldDuringRun(makeJob());
     expect(seen.runId).toBeTruthy();

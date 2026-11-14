@@ -15,8 +15,8 @@
  * stamps `operator` on a job an agent made in the operator's own chat
  * (2026-11-13 ruling, a job acts as whoever created it), beside the same
  * `createdBy` a job the operator made carries. Nor is it inferred for a job made
- * before this stamp existed: such a job counts once the operator saves its
- * message again.
+ * before this stamp existed, or kept by a backup restore: such a job counts
+ * once the operator saves its message again.
  */
 
 import type { CronJob, CronJobPatch } from "./types.js";
@@ -47,9 +47,19 @@ export function writtenByAfterEdit(params: {
     : "keep";
 }
 
-/** Pure. The job's own words when the operator wrote them, for its run: an `agentTurn` job's message. */
-export function operatorWordsOfJob(job: Pick<CronJob, "writtenBy" | "payload">): string | undefined {
-  if (job.writtenBy !== CRON_JOB_WRITTEN_BY_OPERATOR || job.payload.kind !== "agentTurn") {
+/**
+ * Pure. The job's own words when the operator wrote them, for its run: an
+ * `agentTurn` job's message. Only for a job that runs in a session of its own
+ * (`isolated`): a job bound to a chat (`session:<key>`) runs under that chat's
+ * session id, which another job bound to the same chat shares, so its words
+ * held for the run could be read by the other's.
+ */
+export function operatorWordsOfJob(job: Pick<CronJob, "writtenBy" | "payload" | "sessionTarget">): string | undefined {
+  if (
+    job.writtenBy !== CRON_JOB_WRITTEN_BY_OPERATOR ||
+    job.payload.kind !== "agentTurn" ||
+    job.sessionTarget !== "isolated"
+  ) {
     return undefined;
   }
   const text = job.payload.message.trim();

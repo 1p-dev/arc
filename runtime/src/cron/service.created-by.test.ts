@@ -122,4 +122,21 @@ describe("cron createdBy", () => {
     });
     expect(patched[0]?.createdBy).toBeUndefined();
   });
+
+  it("keeps who wrote a job's words on disk, and a backup restore leaves it behind (cron/written-by.ts)", async () => {
+    const { storePath } = await makeStorePath();
+    const portable = await withService(
+      storePath,
+      async (cron) => await cron.add({ ...addInput("operator's"), writtenBy: "operator" }),
+    );
+    expect((await readStoredJobs(storePath))[0]?.writtenBy).toBe("operator");
+
+    const { storePath: restoredPath } = await makeStorePath();
+    const restored = await withService(restoredPath, async (cron) => {
+      await cron.restorePortable(portable, { overwrite: false });
+      return await cron.list({ includeDisabled: true });
+    });
+    expect(restored[0]?.id).toBe(portable.id);
+    expect(restored[0]?.writtenBy).toBeUndefined();
+  });
 });
