@@ -126,7 +126,7 @@ export function ConnectionNameField({
         autoFocus
         placeholder={defaultName}
         aria-label="Connection name"
-        className={cn(INPUT_BASE, typeClassName, "[@media(pointer:coarse)]:min-h-11")}
+        className={cn(INPUT_BASE, typeClassName, "[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:leading-[2.75rem]")}
       />
       {row ? (
         <>
