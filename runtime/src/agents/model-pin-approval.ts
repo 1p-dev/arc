@@ -4,6 +4,12 @@
  * Frank's decision 3: "an agent asks before pinning itself, or what it starts,
  * to a not-routable model; a one-off call naming a model is allowed").
  *
+ * "Kept out" is the one rule's answer for chat (canon/model-routability.ts,
+ * asked through routing/chat-row-routability.ts): the model is blocked, or its
+ * account is kept out of chat and the model was not allowed one by one (the
+ * routing experience, lane 2). So an agent's pin on a model of a kept-out key
+ * asks first, as a pin on a blocked model does.
+ *
  * A not-routable model is the one an operator would not have Player One pick by
  * itself, usually because it bills per token. A pin outlasts one call, so an
  * agent's pin to one is the operator's to allow, on the approval card
@@ -17,10 +23,12 @@
  */
 
 import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
+import type { NotRoutableLevel } from "../canon/model-routability.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { modelKey } from "./model-key.js";
 import { buildModelAliasIndex, resolveModelRefFromString } from "./model-selection.js";
-import { hasModelPinGrant, readNotRoutableModelKeys, redeemModelPinGrant } from "./routing/store.js";
+import { readChatRowJudge } from "./routing/chat-row-routability.js";
+import { hasModelPinGrant, redeemModelPinGrant } from "./routing/store.js";
 
 /** How long the operator's yes to one pin stays good. */
 export const MODEL_PIN_GRANT_TTL_MS = 30 * 60 * 1000;
@@ -32,10 +40,14 @@ export type AgentNotRoutablePinRefusal = {
   message: string;
 };
 
-/** The one sentence every surface says, naming the way on. */
-export function formatNotRoutablePinRefusal(candidate: string): string {
+/** The one sentence every surface says, naming the way on. `level` is the rule's: the model's switch, or its account's place. */
+export function formatNotRoutablePinRefusal(candidate: string, level: NotRoutableLevel = "model"): string {
+  const why =
+    level === "account"
+      ? "its account is kept out of automatic use for chat on Providers"
+      : "it is in the Not routable list on Agent Models";
   return (
-    `Model "${candidate}" is kept out of automatic use (it is in the Not routable list on Agent Models), so an agent may pin ` +
+    `Model "${candidate}" is kept out of automatic use (${why}), so an agent may pin ` +
     `it, or start something on it, only with the operator's yes. Ask with models(action=ask_pin, model="${candidate}", ` +
     `reason="<one sentence the operator reads on the card>"), and try again once they approve. Nothing was changed. ` +
     `A single call that names a model, such as one image, is not a pin and needs no approval.`
@@ -56,13 +68,14 @@ export function resolveAgentNotRoutablePinRefusal(params: {
 }): AgentNotRoutablePinRefusal | null {
   const candidate = modelKey(params.provider, params.model);
   try {
-    if (!readNotRoutableModelKeys().has(candidate) || hasModelPinGrant(candidate)) {
+    const verdict = readChatRowJudge()(params);
+    if (verdict.routable || hasModelPinGrant(candidate)) {
       return null;
     }
+    return { kind: "MODEL_NOT_ROUTABLE", candidate, message: formatNotRoutablePinRefusal(candidate, verdict.level) };
   } catch {
     return null;
   }
-  return { kind: "MODEL_NOT_ROUTABLE", candidate, message: formatNotRoutablePinRefusal(candidate) };
 }
 
 /**
@@ -73,7 +86,7 @@ export function resolveAgentNotRoutablePinRefusal(params: {
 export function spendAgentNotRoutablePinGrant(params: { provider: string; model: string }): boolean {
   const candidate = modelKey(params.provider, params.model);
   try {
-    return !readNotRoutableModelKeys().has(candidate) || redeemModelPinGrant(candidate);
+    return readChatRowJudge()(params).routable || redeemModelPinGrant(candidate);
   } catch {
     return true;
   }

@@ -151,10 +151,11 @@ const sameRef = (a: NeedModelRef, b: NeedModelRef) =>
  *
  * `usable` drops what cannot serve here (a flagged model, an unconnected
  * provider); the caller knows which. `routable` drops, from the catalogue's
- * ranking only, a model the operator keeps out of automatic use (the Not
- * routable list, canon/model-routability.ts): a need is a choice Player One
- * makes by itself, and the operator's own `modelPicks` row is not. Never
- * another account's row.
+ * ranking only, a row the one rule keeps out of automatic use on the job's
+ * account (canon/model-routability.ts, asked by the router's need tier): a
+ * need is a choice Player One makes by itself, and the operator's own
+ * `modelPicks` row and the session's own model are not. Never another
+ * account's row.
  */
 export function pickFor(
   need: RankedModelNeed,

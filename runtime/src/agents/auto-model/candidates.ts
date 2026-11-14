@@ -41,26 +41,19 @@ export interface AutoModelChoice {
 export interface AutoCandidateParams {
   /**
    * The connected providers in routing's own order (the router's
-   * connectedProvidersInRoutingOrder): a choice's rows keep this order, so
-   * the row a win pins is the one routing would try first.
+   * autoProvidersInRoutingOrder): a choice's rows keep this order, so the row
+   * a win pins is the one routing would try first.
    */
   providers: readonly string[];
   /** Model keys the operator ignored; automatic choice never takes one. */
   ignored: ReadonlySet<string>;
   /**
-   * Model keys the operator keeps out of automatic use (the Not routable list,
-   * canon/model-routability.ts). Auto chooses by itself, so it never offers
-   * one. Absent: none.
+   * Whether the one rule lets this row run by itself for chat
+   * (canon/model-routability.ts, as the router asks it): Auto chooses by
+   * itself, so it offers only those. A kept-out provider then offers only the
+   * models the operator allowed one by one. Absent: every row.
    */
-  notRoutable?: ReadonlySet<string>;
-  /**
-   * Connected providers whose every account is kept out of automatic use for
-   * chat, and the models the operator allowed one by one. A model of a kept-out
-   * provider is offered only when it is allowed (canon/model-routability.ts);
-   * the rest of a provider's rows follow their account and stay out.
-   */
-  keptOutProviders?: ReadonlySet<string>;
-  allowed?: ReadonlySet<string>;
+  routable?: (row: { provider: string; model: string }) => boolean;
   /** An Auto pick's listed model keys: only these rows are offered. Absent or empty: every eligible row. */
   only?: ReadonlySet<string>;
   kindOf: (provider: string) => AccountKind | undefined;
@@ -71,18 +64,14 @@ export interface AutoCandidateParams {
 /** The models Auto may choose, in the providers' order. Empty when nothing is eligible. */
 export function autoModelChoices(params: AutoCandidateParams): AutoModelChoice[] {
   const rowsOf = params.rowsOf ?? curatedAutoModelRows;
-  const providers = [
-    ...new Set([...params.providers, ...(params.allowed?.size ? (params.keptOutProviders ?? []) : [])]),
-  ];
   const byKey = new Map<string, AutoModelRow[]>();
-  for (const provider of providers) {
+  for (const provider of new Set(params.providers)) {
     for (const row of rowsOf(provider)) {
       const key = modelKey(row.provider, row.id);
       if (
         params.ignored.has(key) ||
-        params.notRoutable?.has(key) ||
-        (params.keptOutProviders?.has(provider) && !params.allowed?.has(key)) ||
-        (params.only && params.only.size > 0 && !params.only.has(key))
+        (params.only && params.only.size > 0 && !params.only.has(key)) ||
+        (params.routable && !params.routable({ provider: row.provider, model: row.id }))
       ) {
         continue;
       }

@@ -8,6 +8,7 @@ import { FailoverError } from "./failover-error.js";
 import { formatKeyThatCouldServeSentence, presentTerminalModelFailure } from "./model-fallback-failure.js";
 import { passOverNotRoutableFallbacks, resolveKeysThatCouldServe } from "./model-fallback-routable.js";
 import { runWithModelFallback } from "./model-fallback.js";
+import { chatAccountReasonFromStore, chatRowJudge } from "./routing/chat-row-routability.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
 
 // Routable model lists, phase 1, the fallback walk: a subscription at its limit
@@ -15,6 +16,11 @@ import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/
 // calls it; once the key is made routable, the same failure is served by it.
 
 const HOUR = 60 * 60 * 1000;
+
+/** The one rule over a store, as the walk reads it. */
+function judgeOf(store: AuthProfileStore | null) {
+  return chatRowJudge({ accountReason: chatAccountReasonFromStore(store) });
+}
 const SUB = "anthropic:max";
 const KEY = "anthropic:work";
 
@@ -130,7 +136,7 @@ describe("the walk's failover targets", () => {
         { provider: "openai", model: "gpt-6-sol" },
         { provider: "openai-codex", model: "gpt-6-sol" },
       ],
-      store: accounts,
+      judge: judgeOf(accounts),
     });
     expect(candidates.map((c) => `${c.provider}/${c.model}`)).toEqual([
       "anthropic/claude-opus-5",
@@ -146,7 +152,7 @@ describe("the walk's failover targets", () => {
         { provider: "openai", model: "gpt-6-sol" },
         { provider: "anthropic", model: "claude-opus-5" },
       ],
-      store: accounts,
+      judge: judgeOf(accounts),
     });
     expect(candidates).toHaveLength(2);
   });
@@ -156,7 +162,7 @@ describe("the walk's failover targets", () => {
       { provider: "anthropic", model: "claude-opus-5" },
       { provider: "openai", model: "gpt-6-sol" },
     ];
-    expect(passOverNotRoutableFallbacks({ candidates, store: null }).candidates).toEqual(candidates);
+    expect(passOverNotRoutableFallbacks({ candidates, judge: judgeOf(null) }).candidates).toEqual(candidates);
   });
 });
 

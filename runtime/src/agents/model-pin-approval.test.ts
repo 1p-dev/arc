@@ -1,4 +1,8 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { saveAuthProfileStore } from "./auth-profiles.js";
 import {
   formatNotRoutablePinRefusal,
   resolveAgentNotRoutablePinRefusal,
@@ -6,7 +10,13 @@ import {
   spendAgentNotRoutablePinGrant,
   spendAgentNotRoutableRefGrant,
 } from "./model-pin-approval.js";
-import { closeRoutingStore, grantModelPin, setModelNotRoutable, setRoutingDbPathForTests } from "./routing/store.js";
+import {
+  closeRoutingStore,
+  grantModelPin,
+  setModelNotRoutable,
+  setModelSwitch,
+  setRoutingDbPathForTests,
+} from "./routing/store.js";
 
 // An agent's pin to a model the operator keeps out of automatic use is the
 // operator's to allow: refused with the way to ask until a grant is held, then
@@ -68,5 +78,62 @@ describe("an agent's pin to a model kept out of automatic use", () => {
     expect(resolveAgentNotRoutableRefRefusal("openai/gpt-6")).toBeNull();
     spendAgentNotRoutableRefGrant("openai/gpt-6");
     expect(resolveAgentNotRoutableRefRefusal("openai/gpt-6")).not.toBeNull();
+  });
+});
+
+// The routing experience, lane 2: the gate asks the one rule, so a model on an
+// account kept out of chat is kept out too, unless the operator allowed it.
+describe("an agent's pin to a model of an account kept out of chat", () => {
+  let restoreEnv: (() => void) | undefined;
+
+  beforeEach(() => {
+    setRoutingDbPathForTests(":memory:");
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "pin-approval-account-"));
+    const previous = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    restoreEnv = () => {
+      if (previous === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = previous;
+      }
+    };
+    saveAuthProfileStore({
+      version: 1,
+      profiles: {
+        "openai:key": { type: "api_key", provider: "openai", key: "sk-o" }, // secret-scan-ok
+        "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
+      },
+      accountPlace: { "openai:key": "not_routable" },
+    });
+  });
+  afterEach(() => {
+    restoreEnv?.();
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+  });
+
+  it("asks first, naming the account as the reason", () => {
+    const refusal = resolveAgentNotRoutablePinRefusal({ provider: "openai", model: "gpt-6" });
+    expect(refusal).toMatchObject({ kind: "MODEL_NOT_ROUTABLE", candidate: "openai/gpt-6" });
+    expect(refusal?.message).toBe(formatNotRoutablePinRefusal("openai/gpt-6", "account"));
+    expect(refusal?.message).toContain("its account is kept out of automatic use for chat");
+    expect(refusal?.message).toContain("ask_pin");
+    // A model of an account the rule lets serve meets no card.
+    expect(resolveAgentNotRoutablePinRefusal({ provider: "anthropic", model: "opus" })).toBeNull();
+  });
+
+  it("admits a model the operator allowed one by one, with no grant to spend", () => {
+    setModelSwitch("chat", "openai/gpt-6", "always");
+    expect(resolveAgentNotRoutablePinRefusal({ provider: "openai", model: "gpt-6" })).toBeNull();
+    expect(spendAgentNotRoutablePinGrant({ provider: "openai", model: "gpt-6" })).toBe(true);
+  });
+
+  it("admits the pin once the operator approves it, and spends the yes once", () => {
+    grantModelPin("openai/gpt-6", Date.now() + 60_000);
+    const pin = { provider: "openai", model: "gpt-6" };
+    expect(resolveAgentNotRoutablePinRefusal(pin)).toBeNull();
+    expect(spendAgentNotRoutablePinGrant(pin)).toBe(true);
+    expect(spendAgentNotRoutablePinGrant(pin)).toBe(false);
   });
 });

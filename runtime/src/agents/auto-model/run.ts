@@ -12,12 +12,7 @@ import { judge } from "../../judge/service.js";
 import { accountKindServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
 import { autoProvidersInRoutingOrder, type ResolvedRoute } from "../routing/router.js";
-import {
-  readAllowedModelKeys,
-  readNotRoutableModelKeys,
-  readOperatorIgnoredModelKeys,
-  readRoutingTable,
-} from "../routing/store.js";
+import { readOperatorIgnoredModelKeys, readRoutingTable } from "../routing/store.js";
 import { accountsText, modelNamer, routingText } from "./blocks.js";
 import { type AutoModelChoice, autoModelChoices } from "./candidates.js";
 import { type AutoChooseParams, type AutoModelOutcome, type AutoWorkChoice, chooseAutoModel } from "./choose.js";
@@ -43,10 +38,8 @@ export function autoModelInputs(params: {
   const auto = autoProvidersInRoutingOrder(params.cfg);
   const choices = autoModelChoices({
     providers: auto.providers,
-    keptOutProviders: auto.keptOut,
-    allowed: readAllowedModelKeys("chat"),
+    routable: auto.routable,
     ignored,
-    notRoutable: readNotRoutableModelKeys(),
     ...(params.narrowTo && params.narrowTo.length > 0 ? { only: new Set(params.narrowTo) } : {}),
     kindOf: accountKindServed,
   });
@@ -86,27 +79,16 @@ export function autoWorkChoices(params: {
     return [];
   }
   const ignored = readOperatorIgnoredModelKeys();
-  const notRoutable = readNotRoutableModelKeys();
-  const { providers, keptOut: keptOutProviders } = autoProvidersInRoutingOrder(params.cfg);
-  const allowed = readAllowedModelKeys("chat");
-  const every = autoModelChoices({
-    providers,
-    keptOutProviders,
-    allowed,
-    ignored,
-    notRoutable,
-    kindOf: accountKindServed,
-  });
+  const { providers, routable } = autoProvidersInRoutingOrder(params.cfg);
+  const every = autoModelChoices({ providers, routable, ignored, kindOf: accountKindServed });
   return routes.flatMap(({ scope, ruleId, route }): AutoWorkChoice[] => {
     if (route.autoPick) {
       const among =
         route.autoPick.models.length > 0
           ? autoModelChoices({
               providers,
-              keptOutProviders,
-              allowed,
+              routable,
               ignored,
-              notRoutable,
               kindOf: accountKindServed,
               only: new Set(route.autoPick.models),
             })

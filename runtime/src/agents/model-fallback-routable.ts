@@ -1,13 +1,15 @@
 /**
- * What the fallback walk does with accounts that are kept out of automatic use
- * (routable model lists plan, phase 1; the rule is canon/account-routability.ts).
+ * What the fallback walk does with rows that are kept out of automatic use
+ * (routable model lists plan, phase 1; the rule is canon/model-routability.ts,
+ * asked through routing/chat-row-routability.ts).
  *
- * Two jobs, both pure over an auth profile store already in hand:
+ * Two jobs, both pure over facts already in hand:
  *
  *   - `passOverNotRoutableFallbacks`: a failover target is an automatic choice,
- *     so a candidate after the first whose provider has no routable account, or
- *     whose model is in the Not routable list, leaves the walk. The first
- *     candidate is the requested model, a choice on purpose, and always stays.
+ *     so a candidate the rule keeps out (its account kept out of chat and the
+ *     model not allowed, or the model blocked) leaves the walk. The model asked
+ *     for is a choice on purpose and always stays, wherever the subscription
+ *     step put it.
  *   - `resolveKeysThatCouldServe`: when the walk ends with a limit, the keys it
  *     was not allowed to use that could answer now, so the card can name them
  *     and offer the two ways on.
@@ -16,52 +18,39 @@
 import { authProfileDisplayName } from "../canon/account-name.js";
 import { isOperatorDisableActive } from "../canon/availability.js";
 import type { TraceStep } from "../canon/displacement.js";
-import { resolveRowRoutability } from "../canon/model-routability.js";
 import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { curatedBareModelCandidates } from "../catalog/curated-models.js";
-import { providerRoutability, resolveProviderAccountRoutability } from "./auth-profiles/routability.js";
+import { resolveProviderAccountRoutability } from "./auth-profiles/routability.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import { modelKey } from "./model-key.js";
 import { normalizeProviderId } from "./provider-id.js";
+import type { ChatRowJudge } from "./routing/chat-row-routability.js";
 
 export function passOverNotRoutableFallbacks(params: {
   candidates: readonly ModelCandidate[];
-  store: AuthProfileStore | null;
-  /** The operator's Not routable models (canon/model-routability.ts); absent: none. */
-  notRoutableModels?: ReadonlySet<string>;
-  /** The operator's allowed chat models: automatic although their account is kept out. */
-  allowedModels?: ReadonlySet<string>;
-  now?: number;
+  /** The one rule for a chat row, read once for this walk. */
+  judge: ChatRowJudge;
+  /**
+   * The model asked for, a choice on purpose: it stays wherever it sits. Absent:
+   * the first candidate, which is the model asked for unless the subscription
+   * step put a subscription ahead of it.
+   */
+  requested?: ModelCandidate;
 }): { candidates: ModelCandidate[]; passedOver: TraceStep[]; passedOverCandidates: ModelCandidate[] } {
-  const { store } = params;
-  const notRoutableModels = params.notRoutableModels ?? new Set<string>();
-  if ((!store && notRoutableModels.size === 0) || params.candidates.length < 2) {
-    return { candidates: [...params.candidates], passedOver: [], passedOverCandidates: [] };
-  }
+  const first = params.requested ?? params.candidates[0];
+  const requestedKey = first ? modelKey(first.provider, first.model) : undefined;
   const candidates: ModelCandidate[] = [];
   const passedOver: TraceStep[] = [];
   const passedOverCandidates: ModelCandidate[] = [];
-  for (const [index, candidate] of params.candidates.entries()) {
-    if (index > 0) {
-      const account = store
-        ? providerRoutability({ store, provider: candidate.provider, kind: "chat", now: params.now })
-        : { routable: true as const };
-      // The one rule for a row, the router's too: account before model.
-      const verdict = resolveRowRoutability({
-        kind: "chat",
-        modelKey: modelKey(candidate.provider, candidate.model),
-        ...(account.routable ? {} : { accountReason: account.reason }),
-        allowedModels: params.allowedModels,
-        blockedModels: notRoutableModels,
-      });
+  for (const candidate of params.candidates) {
+    const key = modelKey(candidate.provider, candidate.model);
+    if (key !== requestedKey) {
+      // The one rule for a row, the router's too: allowed, then the account, then blocked.
+      const verdict = params.judge(candidate);
       if (!verdict.routable) {
-        passedOver.push({
-          ref: `${candidate.provider}/${candidate.model}`,
-          outcome: "skipped",
-          reason: verdict.drop,
-        });
+        passedOver.push({ ref: `${candidate.provider}/${candidate.model}`, outcome: "skipped", reason: verdict.drop });
         passedOverCandidates.push(candidate);
         continue;
       }

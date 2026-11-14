@@ -4,8 +4,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { saveAuthProfileStore } from "../auth-profiles.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { autoModelChoices } from "../auto-model/candidates.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
-import { _routerInternals, connectedProvidersInRoutingOrder, flushRouterCaches, resolveRoute } from "./router.js";
+import { _routerInternals, autoProvidersInRoutingOrder, flushRouterCaches, resolveRoute } from "./router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
 
 // Routable model lists, phase 1: what the router picks by itself leaves out a
@@ -182,10 +183,30 @@ describe("the router reads which accounts may be picked by themselves", () => {
   });
 
   it("offers Auto the same providers the implicit default would, and none when none is routable", () => {
+    // Auto's rows, as the router hands it the providers and the rule: one row per provider.
+    const offered = (): string[] => {
+      const auto = autoProvidersInRoutingOrder({});
+      return autoModelChoices({
+        providers: auto.providers,
+        routable: auto.routable,
+        ignored: new Set(),
+        kindOf: () => undefined,
+        rowsOf: (provider) => [
+          {
+            provider,
+            id: `flag-${provider[0]}`,
+            name: provider,
+            vision: false,
+            effort: { levels: ["medium"], native: "medium", default: "medium" },
+            grades: { global: null, provider: null },
+          },
+        ],
+      }).flatMap((choice) => choice.rows.map((row) => row.provider));
+    };
     arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "not_routable" } }));
-    expect(connectedProvidersInRoutingOrder({})).toEqual(["anthropic"]);
+    expect(offered()).toEqual(["anthropic"]);
     arrange(store({ accountPlace: { "openai:key": "routable", "google:key": "not_routable" } }));
-    expect(connectedProvidersInRoutingOrder({})).toEqual(["anthropic", "openai"]);
+    expect(offered()).toEqual(["anthropic", "openai"]);
     arrange(
       store({
         accountPlace: {
@@ -196,6 +217,6 @@ describe("the router reads which accounts may be picked by themselves", () => {
         },
       }),
     );
-    expect(connectedProvidersInRoutingOrder({})).toEqual([]);
+    expect(offered()).toEqual([]);
   });
 });

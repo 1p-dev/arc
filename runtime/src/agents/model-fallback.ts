@@ -1,4 +1,5 @@
 import type { ThinkLevel } from "../auto-reply/thinking.js";
+import type { RoutableKind } from "../canon/account-routability.js";
 import {
   type DisplacementError,
   explainDisplacement,
@@ -88,7 +89,7 @@ import {
   markRouteModelUnavailable,
   resolveRoute,
 } from "./routing/router.js";
-import { readAllowedModelKeys, readNotRoutableModelKeys } from "./routing/store.js";
+import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 
 const log = createSubsystemLogger("model-fallback");
 
@@ -751,12 +752,26 @@ function resolveImageFallbackCandidates(params: {
   return candidates;
 }
 
+/**
+ * The model the walk was asked for, as its first candidate is normalised
+ * (`resolveFallbackCandidates`), or undefined when it names none: the
+ * subscription step can put a subscription ahead of it, and it stays a choice
+ * on purpose there.
+ */
+function requestedCandidate(provider: string, model: string): ModelCandidate | undefined {
+  const providerRaw = (provider ?? "").trim();
+  const modelRaw = (model ?? "").trim();
+  return providerRaw && modelRaw ? normalizeModelRef(providerRaw, modelRaw) : undefined;
+}
+
 function resolveFallbackCandidates(params: {
   cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
   /** Optional explicit fallbacks list; when provided (even empty), replaces agents.defaults.model.fallbacks. */
   fallbacksOverride?: string[];
+  /** The one rule for a chat row, for the subscription step. */
+  judge?: ChatRowJudge;
 }): ModelCandidate[] {
   // The router's default fills a half the caller left empty. With no route
   // either (no provider connected) there is no model to try, and the walk
@@ -831,13 +846,15 @@ function resolveFallbackCandidates(params: {
 
   // No per-token key is tried before a subscription that serves the same model
   // and that the operator's provider order puts first; the key stays in the
-  // walk after it (canon/provider-preference.ts).
+  // walk after it (canon/provider-preference.ts). The router took the same step
+  // for the route's chain, so this changes only a pin, which no chain carried.
   return orderSubscriptionsFirst(candidates, {
     key: (candidate) => modelKey(candidate.provider, candidate.model),
     subscriptionFor: (candidate) => {
       const alternative = subscriptionAlternativeFor(
         { provider: candidate.provider, model: candidate.model },
         params.cfg,
+        params.judge ? { judge: params.judge } : {},
       );
       return alternative ? { provider: alternative.provider, model: alternative.model } : undefined;
     },
@@ -1127,24 +1144,6 @@ function resolveCooldownDecision(params: {
  */
 type SwitchQueued = WeakSet<ModelCandidate>;
 
-/** The Not routable list, or none when the routing store cannot be read: a read error never strips a walk of its fallbacks. */
-function readNotRoutableModelKeysSafely(): ReadonlySet<string> {
-  try {
-    return readNotRoutableModelKeys();
-  } catch {
-    return new Set();
-  }
-}
-
-/** The models the operator allowed one by one for chat, or none when the routing store cannot be read. */
-function readAllowedModelKeysSafely(): ReadonlySet<string> {
-  try {
-    return readAllowedModelKeys("chat");
-  } catch {
-    return new Set();
-  }
-}
-
 export async function runWithModelFallback<T>(params: {
   cfg: PlayerOneConfig | undefined;
   provider: string;
@@ -1214,9 +1213,14 @@ export async function runWithModelFallback<T>(params: {
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
   const authStore = params.cfg ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }) : null;
-  // A failover target is an automatic choice: a candidate after the requested
-  // model whose provider has no account Player One may pick by itself leaves
-  // the walk, and the trace says so. The requested model is a choice on purpose.
+  // The one rule for a chat row, over this agent's accounts and the operator's
+  // switches (a store that cannot be read keeps nothing out). The subscription
+  // step asks it too, so a subscription switched off for chat is never put
+  // ahead of the model asked for.
+  const judge = readChatRowJudge({ store: authStore });
+  // A failover target is an automatic choice: a candidate the rule keeps out
+  // leaves the walk, and the trace says so. The requested model is a choice on
+  // purpose, wherever the subscription step put it.
   const {
     candidates,
     passedOver: notRoutablePassedOver,
@@ -1227,10 +1231,10 @@ export async function runWithModelFallback<T>(params: {
       provider: params.provider,
       model: params.model,
       fallbacksOverride: params.fallbacksOverride,
+      judge,
     }),
-    store: authStore,
-    notRoutableModels: readNotRoutableModelKeysSafely(),
-    allowedModels: readAllowedModelKeysSafely(),
+    judge,
+    requested: requestedCandidate(params.provider, params.model),
   });
   const priorTrace: ReadonlyArray<TraceStep> = [...(params.priorTrace ?? []), ...notRoutablePassedOver];
   const attempts: FallbackAttempt[] = [];
@@ -2059,11 +2063,19 @@ function describeUnavailableMediaProvider(params: {
  * call, and the next chat turn, know.
  *
  * `agentDir` names the account store; without it the walk behaves as before.
+ *
+ * The account order names the kind it chooses for (`kind`: describing images,
+ * or reading PDFs; canon/account-routability.ts), so where a provider has an
+ * account the kind may use by itself, a key kept out of the kind beside it is
+ * neither counted nor reported against. The call's own key pick names the
+ * same kind, so both read the same account.
  */
 export async function runWithImageModelFallback<T>(params: {
   cfg: PlayerOneConfig | undefined;
   modelOverride?: string;
   agentDir?: string;
+  /** The kind the media call chooses an account for. Absent: describing images. */
+  kind?: Extract<RoutableKind, "image-description" | "pdf-reading">;
   run: (provider: string, model: string) => Promise<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
@@ -2084,7 +2096,12 @@ export async function runWithImageModelFallback<T>(params: {
   for (let i = 0; i < candidates.length; i += 1) {
     const candidate = candidates[i];
     const profileIds = authStore
-      ? resolveAuthProfileOrder({ cfg: params.cfg, store: authStore, provider: candidate.provider })
+      ? resolveAuthProfileOrder({
+          cfg: params.cfg,
+          store: authStore,
+          provider: candidate.provider,
+          routableFor: params.kind ?? "image-description",
+        })
       : [];
     const availableProfileIds = authStore ? profileIds.filter((id) => !isProfileInCooldown(authStore, id)) : [];
     if (authStore && profileIds.length > 0 && availableProfileIds.length === 0 && i < candidates.length - 1) {

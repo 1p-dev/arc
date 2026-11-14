@@ -8,11 +8,17 @@
  * stood, and fallback never offered the subscription. The chats spent the API
  * account's credit in a day.
  *
- * ONE rule, read by three sites: the chat-pin reconciliation
- * (`sessions/subscription-preferred-pin.ts`), the fallback walk's candidate
- * order (`agents/model-fallback.ts`), and the model pickers' group order
- * (`ui/src/lib/providerPreference.ts`, read by `ui/src/components/modelProviders.ts`, pinned to this file by
- * `provider-preference.ui-parity.test.ts`).
+ * ONE rule, taken as one step (`subscriptionAlternativeFor`,
+ * agents/model-selection.ts) by the router for every chain it answers (so
+ * Simulate shows it), by the fallback walk for a pin no chain carried
+ * (`agents/model-fallback.ts`) and by the chat-pin reconciliation
+ * (`sessions/subscription-preferred-pin.ts`); and read for display by the model
+ * pickers' group order (`ui/src/lib/providerPreference.ts`, read by
+ * `ui/src/components/modelProviders.ts`, pinned to this file by
+ * `provider-preference.ui-parity.test.ts`). The step puts a subscription ahead
+ * only when the one rule lets it serve chat by itself
+ * (canon/model-routability.ts): a subscription switched off for chat is never
+ * put ahead of the model asked for.
  *
  *   1. The operator's provider order (the routing store's `providerOrder`)
  *      ranks first. A provider it does not list ranks after every provider it

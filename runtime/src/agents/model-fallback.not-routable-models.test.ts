@@ -7,6 +7,7 @@ import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { FailoverError } from "./failover-error.js";
 import { passOverNotRoutableFallbacks } from "./model-fallback-routable.js";
 import { runWithModelFallback } from "./model-fallback.js";
+import { chatAccountReasonFromStore, chatRowJudge } from "./routing/chat-row-routability.js";
 import { setModelNotRoutable } from "./routing/store.js";
 import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
 
@@ -15,6 +16,11 @@ import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/
 // chosen on purpose. It composes with the account rule in the same function.
 
 const HOUR = 60 * 60 * 1000;
+
+/** The one rule over a store and the blocked models, as the walk reads it. */
+function judgeOf(store: AuthProfileStore | null, blocked: string[] = []) {
+  return chatRowJudge({ accountReason: chatAccountReasonFromStore(store), blocked: new Set(blocked) });
+}
 
 const accounts: AuthProfileStore = {
   version: 1,
@@ -39,8 +45,7 @@ describe("which candidates of the walk leave it as not routable", () => {
       passedOverCandidates,
     } = passOverNotRoutableFallbacks({
       candidates,
-      store: null,
-      notRoutableModels: new Set(["openai/gpt-6-sol"]),
+      judge: judgeOf(null, ["openai/gpt-6-sol"]),
     });
     expect(kept.map((c) => c.model)).toEqual(["claude-opus-5", "gemini-4"]);
     expect(passedOver).toEqual([{ ref: "openai/gpt-6-sol", outcome: "skipped", reason: "model_not_routable" }]);
@@ -50,8 +55,7 @@ describe("which candidates of the walk leave it as not routable", () => {
   it("keeps the requested model when it is the one kept out: it was chosen on purpose", () => {
     const { candidates: kept, passedOver } = passOverNotRoutableFallbacks({
       candidates,
-      store: null,
-      notRoutableModels: new Set(["anthropic/claude-opus-5"]),
+      judge: judgeOf(null, ["anthropic/claude-opus-5"]),
     });
     expect(kept).toHaveLength(3);
     expect(passedOver).toEqual([]);
@@ -60,14 +64,13 @@ describe("which candidates of the walk leave it as not routable", () => {
   it("reports the account's level when the account and the model are both kept out", () => {
     const { passedOver } = passOverNotRoutableFallbacks({
       candidates,
-      store: { ...accounts, accountPlace: { "openai:key": "not_routable" } },
-      notRoutableModels: new Set(["openai/gpt-6-sol"]),
+      judge: judgeOf({ ...accounts, accountPlace: { "openai:key": "not_routable" } }, ["openai/gpt-6-sol"]),
     });
     expect(passedOver).toEqual([{ ref: "openai/gpt-6-sol", outcome: "skipped", reason: "account_not_routable" }]);
   });
 
   it("walks as it did when the list is empty", () => {
-    expect(passOverNotRoutableFallbacks({ candidates, store: null }).candidates).toEqual(candidates);
+    expect(passOverNotRoutableFallbacks({ candidates, judge: judgeOf(null) }).candidates).toEqual(candidates);
   });
 });
 

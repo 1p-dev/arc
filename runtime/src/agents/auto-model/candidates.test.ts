@@ -54,10 +54,12 @@ const catalogue: Record<string, AutoModelRow[]> = {
 const kinds: Record<string, AccountKind> = { anthropic: "subscription", gateway: "api", local: "api" };
 
 function choose(params: { providers: string[]; ignored?: string[]; notRoutable?: string[] }) {
+  const notRoutable = new Set(params.notRoutable ?? []);
   return autoModelChoices({
     providers: params.providers,
     ignored: new Set(params.ignored ?? []),
-    ...(params.notRoutable ? { notRoutable: new Set(params.notRoutable) } : {}),
+    // The rule's answer, as the router hands it in: here, a row the test names is kept out.
+    routable: (row) => !notRoutable.has(`${row.provider}/${row.model}`),
     kindOf: (provider) => kinds[provider],
     rowsOf: (provider) => catalogue[provider] ?? [],
   });

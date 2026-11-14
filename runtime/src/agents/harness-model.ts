@@ -11,8 +11,8 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveCanonicalCliHarness } from "./claude-cli-provision.js";
 import { modelKey, type ThinkLevel } from "./model-selection.js";
+import { readChatRowJudge } from "./routing/chat-row-routability.js";
 import { resolveRoute } from "./routing/router.js";
-import { readNotRoutableModelKeys } from "./routing/store.js";
 
 const log = createSubsystemLogger("agents/harness-model");
 
@@ -114,11 +114,11 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneCon
       });
       return undefined;
     }
-    // A silent default is an automatic choice: never a model the operator keeps out of automatic use.
-    const keptOut = readNotRoutableModelKeys();
-    const recommended = curatedModelsForRole("coding").find(
-      (ref) => ref.startsWith(`${provider}/`) && !keptOut.has(ref),
-    );
+    // A silent default is an automatic choice: only a row the one rule lets
+    // run by itself for chat (its account not kept out, or the model allowed;
+    // the model not blocked).
+    const routable = routableHarnessRef();
+    const recommended = curatedModelsForRole("coding").find((ref) => ref.startsWith(`${provider}/`) && routable(ref));
     if (recommended) {
       log.info("harness model: catalogue-recommended default", { harness, model: recommended });
       return { model: recommended, source: "catalogue" };
@@ -131,6 +131,18 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneCon
     });
     return undefined;
   }
+}
+
+/**
+ * Whether the one rule lets a `<provider>/<id>` catalogue ref run by itself
+ * for chat (routing/chat-row-routability.ts), read once for one decision.
+ */
+function routableHarnessRef(): (ref: string) => boolean {
+  const judge = readChatRowJudge();
+  return (ref) => {
+    const slash = ref.indexOf("/");
+    return slash > 0 && judge({ provider: ref.slice(0, slash), model: ref.slice(slash + 1) }).routable;
+  };
 }
 
 // ── Picking from what the agent advertises ───────────────────────────────────
@@ -253,7 +265,9 @@ function updateAdvice(params: { ref: string; agentSource?: AcpAgentSource; behin
  * - A pin the agent lacks: nothing is sent, so the agent keeps its own default.
  *   An operator's explicit choice is never swapped for another catalogue row.
  * - A catalogue default the agent lacks: the newest catalogue coding row on the
- *   same provider that the agent offers, else the agent's own default.
+ *   same provider that the agent offers and that the one rule lets run by
+ *   itself (`routable`; it is an automatic choice too), else the agent's own
+ *   default.
  *
  * Every outcome but the first two carries a one-line notice naming what was
  * asked for and what was used, worded by how the agent is launched
@@ -268,6 +282,8 @@ export function chooseHarnessModel(params: {
   agentDefault?: string;
   /** How the backend launches the agent, for the notice's wording; absent when it cannot say. */
   agentSource?: AcpAgentSource;
+  /** Whether a `<provider>/<id>` row may run by itself for chat. Absent: read from the stores when needed. */
+  routable?: (ref: string) => boolean;
 }): HarnessModelChoice {
   const requested = harnessModelIdFor(params.harness, params.request.ref);
   const advertised = (params.advertised ?? []).map((id) => id.trim()).filter(Boolean);
@@ -289,8 +305,10 @@ export function chooseHarnessModel(params: {
   const hint = updateAdvice({ ref: params.request.ref, agentSource: params.agentSource, behind });
   if (params.request.source === "catalogue") {
     const provider = curatedProviderOf(params.request.ref);
+    const routable = params.routable ?? (provider ? routableHarnessRef() : () => false);
     const newest = provider
       ? codingRowsNewestFirst(provider)
+          .filter((row) => routable(row.ref))
           .map((row) => harnessModelIdFor(params.harness, row.ref))
           .find((id) => id !== requested && offered.has(id))
       : undefined;

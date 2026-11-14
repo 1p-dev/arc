@@ -150,13 +150,13 @@ describe("the router reads which accounts may be picked by themselves", () => {
 
   it("offers Auto the allowed model of a kept-out provider, and only that model", () => {
     arrange(store({ accountPlace: { "openai:key": "not_routable", "google:key": "not_routable" } }));
-    const none = autoProvidersInRoutingOrder({});
-    expect(none.providers).toEqual(["anthropic"]);
-    expect([...none.keptOut].toSorted()).toEqual(["google", "openai"]);
+    setModelSwitch("chat", "openai/flag-o", "always");
+    flushRouterCaches();
+    prime();
+    const auto = autoProvidersInRoutingOrder({});
     const choices = autoModelChoices({
-      providers: none.providers,
-      keptOutProviders: none.keptOut,
-      allowed: new Set(["openai/flag-o"]),
+      providers: auto.providers,
+      routable: auto.routable,
       ignored: new Set(),
       kindOf: () => undefined,
       rowsOf: (provider) => [autoRow(provider, "flag-o"), autoRow(provider, "other")],
