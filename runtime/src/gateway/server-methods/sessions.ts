@@ -1756,9 +1756,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       // that turn and waits for the answer, so waiting for the entry here waits
       // for the turn that waits for us: the call timed out at 30 s and the agent
       // met its refusal only as a later system entry (mai roll 44). With the
-      // lane busy the entry stays queued in lane order (it still lands before
-      // the next turn starts) and the answer, which carries the same refusal,
-      // goes out at once; an idle lane keeps the write-before-answer order.
+      // lane busy the entry stays queued in lane order (behind any turn already
+      // queued) and the answer, which carries the same refusal, goes out at
+      // once; an idle lane keeps the write-before-answer order.
       if (laneBusy) {
         const failed = (error: string) =>
           sessionGroupLog.warn(`evt=model_refusal_entry_failed key=${target.canonicalKey ?? key} error=${error}`);
