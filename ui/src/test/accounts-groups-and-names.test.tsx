@@ -215,7 +215,10 @@ describe("groups of accounts", () => {
     expect(headers()).toHaveLength(1);
     expect(headers()[0].textContent).toContain("Claude");
     expect(headers()[0].querySelector("[data-account-kind]")?.textContent).toBe("Subscription");
-    for (const row of rows()) expect(row.querySelector("[data-account-kind]")).toBeNull();
+    for (const row of rows()) {
+      const own = [...row.querySelectorAll("[data-account-kind]")].filter((tag) => !tag.closest("[data-group-header]"));
+      expect(own).toHaveLength(0);
+    }
     // The header is the first row's band, and the dotted link is under it, between the rows.
     expect(rowOf("anthropic:a").contains(headers()[0])).toBe(true);
     expect(rowOf("anthropic:a").querySelector("[data-group-link]")).toBeNull();

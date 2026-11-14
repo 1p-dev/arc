@@ -394,7 +394,7 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
               label: "Accounts",
               value: providerAttentionCount ?? "–",
               href: "/admin/accounts",
-              ariaLabel: "Open providers needing attention",
+              ariaLabel: "Open accounts needing attention",
             },
           ]}
         />
