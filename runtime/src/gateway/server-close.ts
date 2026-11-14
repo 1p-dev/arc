@@ -10,7 +10,6 @@ import type { SentryRunner } from "../infra/sentry-runner.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
 import type { BootJobs } from "./boot-jobs.js";
-import type { DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import {
   boundedCloseStep,
   CLOSE_BROWSER_STEP_BUDGET_MS,
@@ -19,6 +18,7 @@ import {
   CLOSE_WS_GRACE_MS,
   type CloseTiming,
 } from "./close-steps.js";
+import type { DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 
 const logClose = createSubsystemLogger("gateway");
