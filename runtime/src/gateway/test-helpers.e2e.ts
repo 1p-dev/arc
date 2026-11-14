@@ -228,6 +228,8 @@ export async function startGatewayWithClient(params: {
   configPath: string;
   token: string;
   clientDisplayName?: string;
+  /** How long the first handshake may take; a cold worker compiles the connect path on its first call. */
+  connectTimeoutMs?: number;
 }) {
   await writeFile(params.configPath, `${JSON.stringify(params.cfg, null, 2)}\n`);
   process.env.PLAYER_ONE_CONFIG_PATH = params.configPath;
@@ -245,6 +247,7 @@ export async function startGatewayWithClient(params: {
     url: `ws://127.0.0.1:${port}`,
     token: params.token,
     clientDisplayName: params.clientDisplayName,
+    timeoutMs: params.connectTimeoutMs,
   });
 
   return { port, server, client };

@@ -160,6 +160,15 @@ const LOCK_HOLD_MS = 3_000;
 
 /** A cold full boot in a cold worker measured 98s on the dev box (2026-09-06). */
 const BOOT_BUDGET_MS = scaleTestTimeout(600_000);
+
+/**
+ * The first handshake. The default is 10 s, which a warm worker meets in
+ * milliseconds. A cold one (a fresh runner, no transform cache) compiles the
+ * connect path on that first call, after a full boot that has just spent its
+ * time on the same cores: it failed `gateway connect timeout` on the v4.0.25
+ * release battery and on a cold runner at the same sha, then passed warm, twice.
+ */
+const CONNECT_BUDGET_MS = scaleTestTimeout(60_000);
 const CASE_BUDGET_MS = scaleTestTimeout(300_000);
 
 // ── The readiness prober ────────────────────────────────────────────────────
@@ -657,6 +666,7 @@ describe("gateway under a concurrent-turn burst", () => {
       configPath,
       token,
       clientDisplayName: "vitest-concurrency",
+      connectTimeoutMs: CONNECT_BUDGET_MS,
     });
     client = started.client;
     gatewayPort = started.port;
