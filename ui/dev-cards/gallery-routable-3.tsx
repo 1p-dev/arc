@@ -23,7 +23,9 @@ document.documentElement.classList.toggle("dark", theme === "dark");
 
 const gateway = {
   status: "connected",
+  features: new Set<string>(),
   on: () => () => {},
+  onStatus: () => () => {},
   request: async () => ({ ok: true, payload: {} }),
 };
 
