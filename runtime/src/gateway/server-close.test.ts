@@ -369,6 +369,27 @@ describe("createGatewayCloseHandler", () => {
       expect(httpServer.listening).toBe(false);
     });
 
+    it("waits for the browser stop on a restart, whose next boot reads the state that stop clears", async () => {
+      channelPlugins = [];
+      let browserStopped = false;
+      const browserStop = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            setTimeout(() => {
+              browserStopped = true;
+              resolve();
+            }, 300);
+          }),
+      );
+      const close = createGatewayCloseHandler(
+        createCloseParams({ browserControl: { stop: browserStop }, timing: quick }),
+      );
+
+      await close({ reason: "gateway restarting", restartExpectedMs: 1500 });
+
+      expect(browserStopped).toBe(true);
+    });
+
     it("carries on past a config watcher and a browser stop that never return, naming the step", async () => {
       channelPlugins = [];
       const browserStop = vi.fn(() => new Promise<void>(() => undefined));

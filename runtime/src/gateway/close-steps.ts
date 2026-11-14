@@ -40,6 +40,7 @@ export function describeOpenCloseStep(now = Date.now()): string | null {
 /**
  * Run one close step for at most `budgetMs`. A step that overruns is named in
  * a warning and left behind; one that throws is a warning too. Never rejects.
+ * An infinite budget waits as before.
  */
 export async function boundedCloseStep(name: string, budgetMs: number, run: () => Promise<unknown>): Promise<void> {
   const startedAt = Date.now();
@@ -47,7 +48,7 @@ export async function boundedCloseStep(name: string, budgetMs: number, run: () =
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const outcome = await Promise.race([
-      run().then(
+      Promise.resolve().then(run).then(
         () => "done" as const,
         (err: unknown) => {
           logClose.warn(`close: ${name} failed; continuing teardown: ${String(err)}`);
@@ -55,7 +56,9 @@ export async function boundedCloseStep(name: string, budgetMs: number, run: () =
         },
       ),
       new Promise<"timeout">((resolve) => {
-        timer = setTimeout(() => resolve("timeout"), budgetMs);
+        if (Number.isFinite(budgetMs)) {
+          timer = setTimeout(() => resolve("timeout"), budgetMs);
+        }
       }),
     ]);
     if (outcome === "timeout") {

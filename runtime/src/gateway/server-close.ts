@@ -349,10 +349,15 @@ export function createGatewayCloseHandler(params: {
       }
       params.clients.clear();
       await boundedCloseStep("config watcher stop", timing.stepBudgetMs, () => params.configReloader.stop());
-      await boundedCloseStep("browser login stop", timing.browserStepBudgetMs, () => stopAllBrowserLoginSessions());
+      // The browser stops keep module state that the next boot of an
+      // in-process restart reads, and a stop left behind would clear it under
+      // the new server. A restart has its own long budget, so only a stop
+      // gives up on them.
+      const browserBudgetMs = restartExpectedMs === null ? timing.browserStepBudgetMs : Number.POSITIVE_INFINITY;
+      await boundedCloseStep("browser login stop", browserBudgetMs, () => stopAllBrowserLoginSessions());
       const browserControl = params.browserControl;
       if (browserControl) {
-        await boundedCloseStep("browser control stop", timing.browserStepBudgetMs, () => browserControl.stop());
+        await boundedCloseStep("browser control stop", browserBudgetMs, () => browserControl.stop());
       }
     } finally {
       // Listener teardown must run no matter what failed above: the socket
