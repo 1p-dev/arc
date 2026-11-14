@@ -68,6 +68,9 @@ async function inRow(page: Page, id: string, fraction: number): Promise<number> 
   return box!.y + box!.height * fraction;
 }
 
+// The whole list on screen: a press below the viewport's edge reaches nothing.
+test.use({ viewport: { width: 1280, height: 1100 } });
+
 test.describe("dragging over a group", () => {
   test("a lone row held over the upper half of the group shows its line above the group, and lands there", async ({ page }) => {
     await open(page);
