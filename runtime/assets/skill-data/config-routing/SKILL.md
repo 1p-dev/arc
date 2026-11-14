@@ -1,6 +1,6 @@
 ---
 name: config-routing
-description: "The Model Router: which models serve which work, at what effort, and in what fallback order. Covers routing rules, model chains, per-agent, per-surface, per-task and per-chat routes, model roles, capability warnings, the power, cost and speed grades and picking a model by need (cheap, fast), and global and per-model effort defaults. Read before designing or changing a route plan, auditing old model references, choosing between connected providers, or tuning model effort or Fold passthrough."
+description: "The Model Router: which models serve which work, at what effort, and in what fallback order. Covers routing rules, model chains, per-agent, per-surface, per-task and per-chat routes, model roles, capability warnings, the power, cost and speed grades and picking a model by need (cheap, fast), global and per-model effort defaults, which rows are used automatically or only when picked, and the subscription step. Read before designing or changing a route plan, auditing old model references, choosing between connected providers, or tuning model effort or Fold passthrough."
 parent: config-safety
 metadata:
   player-one:
@@ -32,8 +32,8 @@ selection; the next non-voice turn returns to that model.
 4. Routing rules -- checked top to bottom, first match wins. A rule's
    conditions AND together (e.g. agent is `support` AND task is `job`).
 4b. The **need tier**: a background job that asks for a need (`cheap` or
-   `fast`) and matched no rule gets the connected providers' best graded
-   models for it (see "Grades and needs" below). No model ids are written.
+   `fast`) and matched no rule gets the best graded models for it on its own
+   account (see "Grades and needs" below). No model ids are written.
 5. Built-in **capability fallback**: if no rule matched and the run's `scope`
    names a known capability role (e.g. `routingScope: "coding"` / `"reasoning"`
    declared by coding/research workers), the platform routes to that role's
@@ -53,6 +53,25 @@ selection; the next non-voice turn returns to that model.
 Steps 2, 3, 4 and 6 can also hold a route **by need** (`{ need: "cheap" }`)
 instead of models: it resolves on every call to the need tier's answer, so
 it follows the catalogue and the connected accounts without naming a model.
+
+**Every automatic tier asks the one rule** (below, "used automatically, or
+only when picked"). A chat's own route, an activation, a rule, the default
+chain, the capability fallback, the need tier, Auto's candidates and every
+fallback are judged by it: a row whose account is kept out of chat, or a
+model the operator blocked, is passed over unless the operator allowed that
+model. The first model a rule or a chat's route names is chosen on purpose
+and stays when only the model is blocked, but a first row on an account kept
+out of chat is dropped. A pin is on purpose and is not judged.
+
+**The subscription step.** When a chain names a model on an API key and a
+connected subscription serves the same model, routing puts the
+subscription's row ahead of the key's, for every source but a need. The step
+is taken in the router, so `simulate` shows it in `rows`, where the run will
+try it. A subscription goes ahead only when the rule lets it serve chat by
+itself: one kept out of chat, or a model blocked on it, is never put ahead.
+The row put ahead runs at the level written on the row it serves, unless its
+own carries one. A pin on an API row moves to the subscription the same way,
+unless that subscription is kept out of chat.
 
 A rule or the default can be an **Auto pick** (`{ auto: true }`, set with the `routing` tool's `auto: true` only when the operator asks for it): a chat it serves with no pinned model asks the decision model once, from its first message, for its model and effort, and pins the answer as Auto's choice. Listed `models` narrow the choice and serve until it picks; with none, the routing below the pick serves meanwhile. It needs a decision model connected, applies to chats and the workers a job starts, never to a pick by need or a per-chat route, and the first rule a context matches decides whether it applies. One chat can start on Auto without any routing change: the new-chat model picker's Auto, `teammate(action: "start", auto: true)` for a helper, and `task_spawn_worker(auto: true)` for a job worker. Each needs a decision model connected and is refused beside a named model or effort.
 
@@ -277,8 +296,12 @@ never moves a job to another provider or account on its own (the operator's
 ruling: "we pick that default based on whatever account the session is
 using, so we dont start using other accounts without them knowing"). So a
 per-token chat's titles and summaries bill per token, and a plan-served
-chat's stay on the plan. When the account has nothing for the need, a job
-inside a chat runs on the chat's own model at its own level. A job no person
+chat's stay on the plan. The need tier asks the rule about the job's
+account as well: a job of a chat pinned to a model on a key kept out of chat
+runs on the chat's own model, never a cheap or fast pick on that key, since
+the pin chose that one model and not the key's others. When the account has
+nothing for the need, a job inside a chat runs on the chat's own model at its
+own level. A job no person
 watches, on an account whose terms rule out unattended work (a coding plan, a
 trial), gets no model and fails saying so: add a routing rule for it to
 choose one. Only the operator crosses accounts: a routing rule, or
@@ -352,7 +375,7 @@ An entry's level is the way to give one lane its own effort without touching the
 When the operator asks to set up, review, optimise, or repair routing, ALWAYS take one complete live inventory before proposing or making a write:
 
 1. Use `routing` with `action: "get"` to read the current default chain, provider order, lists, agent lanes, and every rule. Existing defaults are part of the operator's intent, not disposable setup debris.
-2. Use `models` with an unfiltered `action: "list"` and `format: "full"` to inventory the whole current catalogue, including `connected`, `subscription`, `recommended`, the power, cost and speed `grades`, capability grades, supported `effort.levels`, catalogue effort defaults, and resolved `configuredEffort`. Full results are paged; raise `pageSize` (up to 200) or follow the paging note until every model has been read. Then use `action: "effort_defaults"` to read the raw global and per-model settings. Do not inspect only the current provider or the model family named in the request.
+2. Use `models` with an unfiltered `action: "list"` and `format: "full"` to inventory the whole current catalogue, including `connected`, how each row bills (`billing`), its `place` and `decidedBy`, `subscription`, `recommended`, the power, cost and speed `grades`, capability grades, supported `effort.levels`, catalogue effort defaults, and resolved `configuredEffort`. Full results are paged; raise `pageSize` (up to 200) or follow the paging note until every model has been read. Then use `action: "effort_defaults"` to read the raw global and per-model settings. Do not inspect only the current provider or the model family named in the request.
 3. Use `providers_info` to identify the accounts and plans behind the connected providers. When the `providers` tool is available, use `action: "list"` as well and account for active provider/account issues. `connected: true` means a credential exists; it does not by itself prove a provider is healthy.
 4. Reconcile every `provider/model-id` in the routing table against the live catalogue. A reference absent from the catalogue is stale and must be replaced or removed. Also flag an older family member that remains pinned while its provider now has a newer `recommended` model; preserve it only when the route is deliberately specialised or the operator chooses it.
 
@@ -364,7 +387,7 @@ Build the proposal from all working providers and the current defaults. Apply th
 
 Present the complete proposal before the first write. Summarise every common lane, its effective model or chain, effort where relevant, whether it will change, and why; state any single-provider failover limitation once. Ask the operator to approve that complete set of route and effort changes. Approval of the default is not approval for later coding, reasoning, Fold, title, or harness rules. If validation reveals another required write, stop and obtain approval for the amended proposal before applying it.
 
-If two or more provider families are working and plausible for the route, and the operator has not already stated a preference, ask which one they prefer as primary before writing. Use the human names they recognise, such as Claude (Anthropic), Kimi, and ChatGPT, include every other viable connected provider, and label each option as plan-backed or per-token API. The common plan-backed provider ids are `anthropic` (only when its live row says `subscription: true`), `kimi`, and `openai-codex`. Do not infer preference from provider order, the current session, or whichever model answered this turn.
+If two or more provider families are working and plausible for the route, and the operator has not already stated a preference, ask which one they prefer as primary before writing. Use the human names they recognise, such as Claude (Anthropic), Kimi, and ChatGPT, include every other viable connected provider, and label each option as plan-backed or per-token API. The common plan-backed provider ids are `anthropic` (only when its live row bills In your plan, `bill:plan`), `kimi`, and `openai-codex`. Do not infer preference from provider order, the current session, or whichever model answered this turn.
 
 ### Protect Fold passthrough
 
@@ -399,6 +422,13 @@ So, for every change, simulate the genuine contexts:
   isn't the rule you just wrote, it didn't win -- fix ordering (`position`)
   or the predicate and simulate again. Only confirm once the simulation
   matches the intent.
+- Read `rows` too: each model of the chain in the order the run tries it,
+  with how it bills (`billing`) and the level that decided its place
+  (`decidedBy`, said in words in `decided`). A subscription the subscription
+  step put ahead is there. `passedOver` names what the router left out and
+  why; a row the rule kept out carries `decidedBy`: `off` (switched off or
+  ignored), `account` (its account is kept out of chat) or `blocked` (the
+  operator blocked the model).
 
 ## How to change routing
 
@@ -489,7 +519,7 @@ narrow actions preserve everything you didn't touch.
 
 ## Subscription first -- the billing rule
 
-The `models` tool marks every row `subscription: true|false`. A subscription row uses the operator's subsidised plan quota (ChatGPT, Claude, Kimi, X Premium, or Ollama Cloud) rather than adding a per-token API bill. It is still finite paid capacity with rate limits and fair-use ceilings. A non-subscription row uses an API credential and costs real money per token, including Anthropic or xAI when connected by API key rather than OAuth.
+The `models` tool says how every row bills, in one of five phrases: compact rows carry `bill:plan` (In your plan), `bill:included` (Included, provided with Player One), `bill:free` (Free, a keyless or local provider), `bill:per-use` (Pay per use, an API key) or `bill:plan+extra` (Plan, can cost extra), and `format: "full"` rows carry `billing` in words. Only Pay per use and Plan, can cost extra add to a bill. A row In your plan uses the operator's subsidised plan quota (ChatGPT, Claude, Kimi, X Premium, or Ollama Cloud) rather than adding a per-token API bill. It is still finite paid capacity with rate limits and fair-use ceilings. A non-subscription row uses an API credential and costs real money per token, including Anthropic or xAI when connected by API key rather than OAuth.
 
 The cost grade (`C` in the `models` list) is the list price on one scale across providers, each point about double the one below. It is not what this instance pays for a plan-billed row, which costs nothing per token but spends plan quota: among plan rows, a lower cost grade usually spends the quota more slowly. On an API provider even a low cost grade is still per-token spend. Use live pricing material when the operator needs a monetary comparison.
 
@@ -505,44 +535,71 @@ and explicitly confirmed the per-token cost.** The routing tool attaches a
 BILLING WARNING to any write that breaks subscription coverage -- relay it
 verbatim and treat it as a stop unless confirmation already happened.
 
-**What the runtime does about it (routable accounts, chat).** An account is
-routable or not, decided ONCE when it is added and never re-evaluated: an API key
-added where a subscription already serves chat goes in not routable, one added
-where nothing else serves goes in routable, and only the operator moves it
-afterwards. Player One picks only routable accounts by itself, and fails over
-only to routable ones. So a subscription at its limit ends the turn with a card
-that names the key that could answer; it never spends the key on its own. A
-not-routable key still serves when chosen on purpose (a
-`/model provider/model@profile` pin). With nothing routable left, the chat reads
-"Select a model" and a job or channel turn fails with a card naming the fix;
-routing never falls back to a not-routable account. An instance with only API
-keys is unchanged. `models` marks such a provider's models `not-routable`;
-`routing` simulate lists what it passed over in `passedOver`, with the reason;
-the `providers` tool shows each account's `routable` verdict and `place`, and
-`set_place` moves one down. Making a key routable spends per token whenever a
-subscription is at its limit, so it is the operator's: the "Make them routable"
-notice, or Settings → Providers. Never try to do it for them.
+**What the runtime does about it: used automatically, or only when picked.**
+Every row, a model on its provider for one kind, is decided by one rule. The
+first line that answers wins:
 
-**Models kept out of automatic use (the Not routable list).** The operator can
-also keep single MODELS out, in the lower list on Settings → Agent Models. Such
-a model is never chosen by the default, a role, a need, Auto or a fallback, and
-`routing` simulate lists it in `passedOver` with the reason `model_not_routable`.
-It still serves when chosen on purpose: a chat pinned to it, the first model of
-a rule, one call that names it. A routing write is refused when it puts one in
-the default chain, in an Auto pick's list or as a rule's fallback
-(`model_not_routable_in_chain`): leave it out, or tell the operator to make it
-routable. Placing a model in or out of the list is the operator's. If you need
-to pin one for yourself or for what you start, `models(action=ask_pin)` asks the
-operator on a card first; never route work at a model they keep out.
+1. Its provider or account is switched off, or the model is ignored: off, it
+   serves nothing (`decidedBy: off`).
+2. The operator allowed this model: used automatically, even where its
+   account is kept out of the kind (`allowed`).
+3. Its account is kept out of the kind: only when picked (`account`).
+4. The operator blocked this model: only when picked (`blocked`).
+5. Nothing above: used automatically, following its account (`nothing`).
+
+An account has a place for each kind it serves (chat, decisions, web search,
+making images, describing images, describing video, reading PDFs,
+transcription, spoken replies, live calls, memory search), decided ONCE when
+it is added and never re-evaluated. A use that can bill, such as an API key's,
+starts only when picked where a subscription or included account already
+covers the kind, and a new account's uses that can bill stay off until the
+operator confirms the last step of adding it. Only the operator moves an
+account up, kind by kind, in its Used for panel on the Providers page, which
+asks once. Player One never picks a row used only when picked by itself and
+never fails over to it: a subscription at its limit ends the turn with a card
+that names the key that could answer, and never spends the key on its own. A
+row used only when picked still serves when chosen on purpose (a
+`/model provider/model@profile` pin, the first model of a rule, one call that
+names it). With nothing used automatically for chat, the chat reads "Select a
+model" and a job or channel turn fails with a card naming the fix; routing
+never falls back to a kept-out account. An instance with only API keys is
+unchanged.
+
+Where to read it: `models` rows carry `not-routable:account`,
+`not-routable:blocked` or `allowed` on a compact row, `place` and `decidedBy`
+on a full one; `routing` simulate names the level of each row it passed over;
+`providers(action=used_for)` gives an account's row for each kind, and
+`providers(action=set_place, kind=...)` moves one down. Moving one up is the
+operator's; the one exception is chat, with the grant the upgrade's notice
+about keys kept out of chat puts in the chat its button opens. Never try to
+do it for them.
+
+**Single models: their own switch.** On Agent Models the default order is
+chat's list, and under it **Also used automatically** lists every other
+connected chat model by account, each with one switch. Switching one off
+blocks it for chat: it is never chosen by the default, a role, a need, Auto or
+a fallback, and simulate lists it in `passedOver` with `decidedBy: blocked`.
+Switching on a model of an account kept out of chat allows that one model.
+Each other kind's page has one list with a line across it: the rows above are
+used automatically, in order, and the rows below only when picked. A routing
+write is refused when it puts a blocked model in the default chain, in an Auto
+pick's list or as a rule's fallback (`model_not_routable_in_chain`): leave it
+out, or tell the operator. You may block a model for a kind
+(`models(action=block, model, kind)`, the main agent's, since it changes the
+whole instance). Allowing a model or lifting a block makes it used
+automatically and can bill, so it is the operator's alone, on the page. If you
+need to pin a model used only when picked for yourself or for what you start,
+`models(action=ask_pin)` asks the operator on a card first; never route work
+at a model they keep out.
 
 ## Translating operator goals into routes (recipes)
 
 Operators state goals, not predicates. Work from FIRST PRINCIPLES each time:
 `models` list gives the explicit grades (`agentic`, the model's own overall,
 reasoning, coding and agent grades, power, cost, speed and relative cost on the
-provider, `recommended`, `subscription`, role tags) -- pick models BY THOSE GRADES,
-never by name recognition, prefer `subscription: true` rows (see the billing
-rule above), then `simulate` to prove the result. Worked translations:
+provider, `recommended`, how it bills (`bill:`), role tags) -- pick models BY THOSE GRADES,
+never by name recognition, prefer rows that add nothing to a bill
+(`bill:plan`, `bill:included`, `bill:free`; see the billing rule above), then `simulate` to prove the result. Worked translations:
 
 - **"Use fewer tokens for the coordinator"** -- do not downgrade its model or effort. A coordinator's planning and routing mistakes fan out across every worker, so give it the strongest suitable native-agentic model at a high-end supported effort. Find savings in bounded utility lanes or tighter work scope, not in the coordinator driver.
 - **"Use as few tokens as possible"** -- keep every autonomous driver on an `agentic: "native"` model that is eligible for automatic routing, with effort suited to the work. Among those eligible models, prefer the lowest suitable cost grade (a plan-billed row costs nothing per token); bounded tool-less lanes such as Fold and chat titles already run on the `cheap` need. A weak driver or starved reasoning budget is false economy because mistakes, retries, and rework increase total tokens and elapsed time.

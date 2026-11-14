@@ -1,6 +1,6 @@
 ---
 name: models-providers
-description: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model, plan and account you are on, switch this session's model or thinking effort, check connected providers and when an account's rate or weekly limit resets, connect an OpenAI-compatible or Ollama provider with an API key (OpenRouter, Groq, xAI), set instance defaults (image, embedding, speech, voice, web search, cheap and fast picks), ignore a model for routing, and call this instance's models from an external app through the OpenAI or Anthropic proxy. Applies to which-models, switch-to-Opus, add-a-provider or when-do-our-limits-reset questions. Spend analysis is model-usage; a broken provider is heal-models-providers."
+description: "Models and providers at runtime: list or search the catalogue with power, cost and speed grades, see which model, plan and account you are on, what an account is used for and how each use bills, switch this session's model or thinking effort, check connected providers and when an account's rate or weekly limit resets, connect an OpenAI-compatible or Ollama provider with an API key (OpenRouter, Groq, xAI), set instance defaults (image, embedding, speech, voice, web search, cheap and fast picks), ignore or block a model for routing, and call this instance's models from an external app through the OpenAI or Anthropic proxy. Applies to which-models, switch-to-Opus, add-a-provider, what-is-my-key-used-for or when-do-our-limits-reset questions. Spend analysis is model-usage; a broken provider is heal-models-providers."
 tier: core
 tags: [models, providers, routing, map, catalogue, switch, model, account, plan, search, transcription, judgement, unignore, gpt, grok]
 metadata:
@@ -48,6 +48,20 @@ single tool loads in the same turn.
     providers without credentials. `current` shows what THIS session is on,
     with its effort level and where that level came from (`thinkingLevelSource`:
     the session's own choice, the routing chain entry, or a default).
+    Every row says how it bills and whether Player One may use it by itself,
+    exactly as the pages list it, so answer from those and never from your own
+    reading of the account. Compact rows carry `bill:plan` (In your plan),
+    `bill:included` (Included), `bill:free` (Free), `bill:per-use` (Pay per
+    use) or `bill:plan+extra` (Plan, can cost extra); only the last two add
+    to a bill. A row used only when picked carries `not-routable:account`
+    (its account is kept out of the kind) or `not-routable:blocked` (the
+    operator blocked the model), and `allowed` marks a model the operator
+    allowed one by one where its account is kept out. A row with none of them
+    and no `off:` flag follows its account and is used automatically.
+    `format: "full"` rows carry the same as `billing` in words, `place`
+    (`routable`, used automatically, or `not_routable`, only when picked) and
+    `decidedBy` (`off`, `allowed`, `account`, `blocked` or `nothing`), with
+    `decided` in words.
   - `action: "list", kind: ...`: the models for another job instead of chat,
     as the admin model pages list them: `image-generation`,
     `image-description`, `audio-description`, `transcription`,
@@ -56,7 +70,10 @@ single tool loads in the same turn.
     the catalogue's default, what this instance uses now, and where that is
     set. Each row has its price, and chat-model rows their grades. Voice rows
     list their voices with the gender and accent the provider states, and
-    `gender` and `accent` filter on them.
+    `gender` and `accent` filter on them. A kind with a list on its page also
+    gives that list: `routable` (used automatically, in order) and
+    `notRoutable` (only when picked), each row with how it bills and the level
+    that decided its place.
   - `action: "pick", need: "cheap" | "fast" | "default"`: what a background job
     asking for that need gets on this instance, the router's own answer. Each
     model comes with its effort and a line saying why it is there. `cheap` is
@@ -73,15 +90,20 @@ single tool loads in the same turn.
     nothing: say what you recommend and why, and switch only when asked.
   - `action: "set", setting: ..., model: "provider/model-id"`: changes one of
     the instance's model defaults, the settings the admin model pages write.
-    The settings are image-generation, image-description, web-search (a
-    provider), embedding, speech, narration, realtime-transcription,
-    realtime-voice, judgement (`agents.defaults.judgementModel`), and cheap or
-    fast (`agents.defaults.modelPicks`, with an optional `effort`). The model is resolved through the catalogue first (a
-    replaced id becomes its successor) and refused where this installation
-    cannot use it. As the main agent it applies at once; an embedding change
-    needs `confirm: true`, since it rebuilds the memory index. Any other
-    agent's set needs a `reason`, raises an approval card for the operator in
-    its chat, and changes nothing until they approve; you are told the answer.
+    For image-generation, image-description, video-description,
+    transcription, web-search (a provider), judgement and embedding it puts
+    the model first in that kind's list on its page; speech, narration,
+    realtime-transcription and realtime-voice are the voice models; cheap and
+    fast are `agents.defaults.modelPicks`, with an optional `effort`. The
+    model is resolved through the catalogue first (a replaced id becomes its
+    successor) and refused where this installation cannot use it, or where it
+    is used only when picked for that kind: moving a row up is the operator's.
+    As the main agent it applies at once, except two writes that ask the
+    operator on a card even for main: a model that bills per use put first
+    ahead of the kind's rows in the operator's plan, and an embedding model
+    (it rebuilds the memory index). Any other agent's set needs a `reason`,
+    raises an approval card for the operator in its chat, and changes nothing
+    until they approve; you are told the answer.
     Your own voice stays with `voice_setup`, and your own model with `switch`.
   - `action: "switch", model: "provider/model-id"` (or a bare id from the list,
     or `"default"` to clear the override): switches THIS session — the same
@@ -97,11 +119,14 @@ single tool loads in the same turn.
   - `action: "ignore", model: "provider/model-id"`: makes automatic routing skip that model instance-wide. `action: "unignore"` clears either a manual ignore or an automatic availability quarantine. Both leave the model available for explicit manual selection. Catalogue rows expose this as `route:ignored` / `route:quarantined` in compact format and `automaticRouting` in full format.
   - `action: "effort_defaults"` reads the instance-wide effort defaults; `action: "set_effort_default"` writes one, global or per model.
 
-  - `action: "ask_pin", model: "provider/model-id", reason: "..."`: a model flagged `not-routable` is one the operator keeps out of automatic use (the Not routable list, Settings → Agent Models). It still serves when chosen on purpose, but an agent that pins it for itself, or for what it starts (a switch, a spawn, a teammate, a job's model), asks first: this puts a card in the chat and you are told the answer. A yes covers one pin within 30 minutes; try the switch or the spawn again then. A single call that names a model, such as one image, needs no card. Never move a model in or out of the list yourself.
+  - `action: "ask_pin", model: "provider/model-id", reason: "..."`: a model flagged `not-routable:blocked` (the operator switched it off for chat, under Also used automatically on Agent Models) or `not-routable:account` (its account is kept out of chat, on the Providers page) is used only when picked. It still serves when chosen on purpose, but an agent that pins it for itself, or for what it starts (a switch, a spawn, a teammate, a job's model), asks first: this puts a card in the chat and you are told the answer. A yes covers one pin within 30 minutes; try the switch or the spawn again then. A single call that names a model, such as one image, needs no card.
+  - `action: "block", model: "provider/model-id", kind: "..."` (chat when left out): switches one model off for a kind, so it is used only when picked from then on. Moving down never bills, so no card is needed, but it changes the whole instance and is the main agent's alone. No action allows a model or lifts a block: that makes it used automatically and can bill, so it is the operator's alone, on the kind's page (Agent Models for chat), which asks once. Tell the operator, or `ask_pin` for a lasting choice of your own.
 
-Every active agent has this tool, and `list`, `pick`, `levels`, `effort_defaults` and `switch` are open to all of them. `ignore`, `unignore` and `set_effort_default` change the whole instance, so they are the main agent's alone — any other agent is refused by name and told to ask the operator or main. `set` changes the instance too: the main agent's applies, and any other agent's becomes the operator's approval card.
+Every active agent has this tool, and `list`, `pick`, `levels`, `effort_defaults` and `switch` are open to all of them. `ignore`, `unignore`, `block` and `set_effort_default` change the whole instance, so they are the main agent's alone — any other agent is refused by name and told to ask the operator or main. `set` changes the instance too: the main agent's applies, and any other agent's becomes the operator's approval card.
 - **`whoami`** — current identity in full: live model + provider, context-window
-  fullness, and the signed-in subscription account behind it (email, plan, org).
+  fullness, the signed-in subscription account behind it (email, plan, org), and
+  how that account bills (`billing`, left out when the account is a guess among
+  several).
 - **`providers_info`** — every configured provider and the account behind each
   OAuth subscription (the same data the settings page shows, including whether
   the operator has switched an account off and until when).
@@ -115,6 +140,37 @@ The `providers` tool's `action: "list"` includes `unavailableModels`, and `actio
 The natural order when the operator asks "what can we run?": `providers_info`
 (or `models` list) for the provider picture, then `models` with `provider`/
 `search` to drill into one provider's models.
+
+## What an account is used for
+
+Each account serves some kinds (Chat, Decisions, Web search, Making images,
+Describing images, Describing video, Reading PDFs, Transcription, Spoken
+replies, Live calls, Memory search) and has a place for each: used
+automatically (Player One picks it by itself for that kind and fails over to
+it) or only when picked (it serves only a choice made on purpose, such as a
+pin or a call that names the model). The Providers page shows this as the
+account's **Used for** panel, one row per kind with how that use bills and a
+switch.
+
+- `providers(action=list)` carries each account's `usedFor` rows, and
+  `providers(action=used_for, profileId=...)` (or `provider=...` for every
+  account of it) gives them alone. Answer "what is my OpenAI key used for?"
+  from those rows, never from your own reading: `label` names the kind,
+  `billing` says how it bills, `routable` whether it is used automatically,
+  `canBill` whether it can add to a bill, and while `stepOpen` a `held` use is
+  off until the operator confirms the last step of adding the account.
+- `providers(action=set_place, profileId, place, kind)` sets one account's
+  place for one kind (chat when `kind` is left out). Moving it DOWN
+  (`not_routable`) is yours to do for any kind; when it was the provider's
+  last account on for that kind, the models allowed one by one from it are
+  switched off too, and the answer names them. Moving it UP can bill, so it
+  is refused with a link to the Providers page: the operator switches it on
+  there, in the account's Used for panel, which asks once. The one exception
+  is chat with the grant the upgrade's notice about kept-out keys puts in the
+  chat its button opens.
+- A subscription, an included account and a free provider are used
+  automatically for every kind they serve. An API key starts only when picked
+  for a kind a plan already covers.
 
 ## Connecting a provider for the operator
 
@@ -190,7 +246,12 @@ The recipe:
 3. `action: "connect"` with `name`, `baseUrl`, `credentialRef` (+ `apiType`): saves the
    connection, stores the key in the encrypted vault, grants `provider:<id>` use-only
    access and leaves only a native vault reference in auth-profiles. A `status: ok`
-   **is** success: the provider is connected.
+   **is** success: the provider is connected. A new account you connect starts with
+   every use that can bill off (held) until the operator confirms the last step of
+   adding it, on the account's row on the Providers page: the answer lists what is
+   used automatically now and what is held. Tell the operator and link the page. No
+   call of yours turns on a use that can bill. Linking a key to an existing label
+   keeps the places that account had.
 4. Verify with the model catalogue or `providers action: "list"`. The same native reference can be used for discovery and connect; neither action exposes or consumes it. These trusted server-side actions do not open an agent broker session.
 
 Verify with the `models` catalogue or the `providers` `action: "list"` (the store) —
@@ -220,7 +281,7 @@ service — see the `image-generation` skill.
   — and say what you changed. It is the operator's picker you are driving.
 - You can only switch your own session. Other sessions belong to their owners.
 - The switch pins your session exactly as an operator pinning it from the dashboard would, and it is strict: any model in this instance's catalogue can be named, and one that is not in it is refused BY NAME rather than substituted. An unavailable model still falls back down the usual chain.
-- **Switching is not the normal course.** Leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief or `AGENTS.md` you are following names one for this work. Never switch because the task feels hard or a dearer model might do better; cost is the second reason to hold off, and a dearer model is the operator's call. `models(action=list)` shows each model's power, cost and speed and which are subscription-billed.
+- **Switching is not the normal course.** Leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief or `AGENTS.md` you are following names one for this work. Never switch because the task feels hard or a dearer model might do better; cost is the second reason to hold off, and a dearer model is the operator's call. `models(action=list)` shows each model's power, cost and speed and how each bills.
 - Check `current.contextPct` (or `whoami`) before moving to a model with a
   smaller context window; the tool warns if the live prompt won't fit, and a
   forced compaction on the very next run is rarely what the operator wanted.
