@@ -36,7 +36,7 @@ import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { planReorder, type OrderWrite } from "@/lib/providerAccountLists";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { AccountUsedForPanel } from "@/components/settings/used-for/AccountUsedForPanel";
-import { groupUsedFor, usedForOpensByItself, usedForSummary } from "@/components/settings/used-for/usedForWords";
+import { groupUsedFor, usedForSummary } from "@/components/settings/used-for/usedForWords";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
 import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
 import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
@@ -1655,16 +1655,12 @@ export function ProvidersSection({
               type="button"
               aria-expanded={groupPanelOpen[group.id] === true}
               onClick={() => setGroupPanelOpen((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
-              className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+              className="-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
             >
-              <span className="min-w-0 flex-1">
-                {groupPanelOpen[group.id] === true
-                  ? "Used for: each account's own switches are under it."
-                  : usedForSummary(groupSharedLine)}
-              </span>
+              {groupPanelOpen[group.id] === true ? "Used for: each account's own switches are under it." : usedForSummary(groupSharedLine)}
               <ChevronDown
                 aria-hidden="true"
-                className={cn("size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none", groupPanelOpen[group.id] === true && "rotate-180")}
+                className={cn("ml-1 inline-block size-4 align-[-0.2em] transition-transform duration-200 motion-reduce:transition-none", groupPanelOpen[group.id] === true && "rotate-180")}
               />
             </button>
           </div>
@@ -2069,7 +2065,7 @@ export function ProvidersSection({
             open={
               group
                 ? (panelOpen[p.id] ?? groupPanelOpen[group.id] ?? false)
-                : (panelOpen[p.id] ?? usedForOpensByItself(answer))
+                : (panelOpen[p.id] ?? false)
             }
             onOpenChange={(open) => setPanelOpen((prev) => ({ ...prev, [p.id]: open }))}
             onSwitch={(kind, place, confirmed) => switchUse(p, kind, place, confirmed)}

@@ -70,12 +70,6 @@ export function usedForNote(
   return inStep ? USED_FOR_WORDS.off : `Off: ${USED_FOR_WORDS.off.charAt(0).toLowerCase()}${USED_FOR_WORDS.off.slice(1)}`;
 }
 
-/** The panel opens by itself when a use can bill or a kind is switched off; otherwise it is one line. */
-export function usedForOpensByItself(answer: UsedForAnswer | undefined): boolean {
-  if (!answer) return false;
-  return usesThatBill(answer.rows).length > 0 || answer.rows.some((row) => !row.routable);
-}
-
 /** The closed panel's one line: "Used for Chat, Describing images and Reading PDFs. All in your plan." */
 export function usedForSummary(rows: readonly UsedForRow[]): string {
   const on = rows.filter((row) => row.routable).map((row) => ROUTING_KIND_LABELS[row.kind]);

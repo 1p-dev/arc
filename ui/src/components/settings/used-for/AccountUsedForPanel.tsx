@@ -85,19 +85,21 @@ export function AccountUsedForPanel({
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => onOpenChange(!open)}
-        className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+        className="-mx-2 block w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
       >
+        {/* The chevron is part of the line, right after its last word, and the same click target: when the text wraps
+            it follows the last word. */}
         {open ? (
-          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-            <span className="font-medium text-foreground">Used for</span>
+          <>
+            <span className="font-medium text-foreground">Used for</span>{" "}
             <span className="tabular-nums">{usedForCounts(rows)}</span>
-          </span>
+          </>
         ) : (
-          <span className="min-w-0 flex-1">{closedSummary ?? usedForSummary(rows)}</span>
+          closedSummary ?? usedForSummary(rows)
         )}
         <ChevronDown
           aria-hidden="true"
-          className={cn("size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}
+          className={cn("ml-1 inline-block size-4 align-[-0.2em] transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}
         />
       </button>
       {open ? (

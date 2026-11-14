@@ -3,6 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { useReorderDrag, type ReorderDrop } from "@/hooks/useReorderDrag";
 import { moveRoutingRow, normaliseRows, rowsIn } from "@/lib/routableListMove";
+import { snapDropIndex, stepIndex } from "@/lib/routingGroups";
 import { cn } from "@/lib/utils";
 import { moveAnnouncement, ROUTING_COPY } from "./copy";
 import { RoutingRowView } from "./RoutingRowView";
@@ -75,7 +76,11 @@ export function RoutingList(props: RoutingListProps) {
     () => undefined,
     (fromSlot: number, drop: ReorderDrop) => {
       const row = bySlot[fromSlot];
-      if (row) commit(row, { place: drop.zone as RoutingPlace, index: drop.index }, "drag");
+      if (!row) return;
+      const zone = drop.zone as RoutingPlace;
+      // A group is a block: a row from outside it lands above or below it, never between its rows.
+      const items = zone === "routable" ? upper : lower;
+      commit(row, { place: zone, index: snapDropIndex(items, items.indexOf(row), drop.index) }, "drag");
     },
     // A press on a grip that never passed the drag threshold opens that row's menu.
     (slot: number) => {
@@ -116,8 +121,9 @@ export function RoutingList(props: RoutingListProps) {
     const up = event.key === "ArrowUp";
     if (!up && event.key !== "ArrowDown") return;
     event.preventDefault();
-    if (up && index > 0) commit(row, { place: row.place, index: index - 1 }, "keyboard");
-    else if (!up && index < count - 1) commit(row, { place: row.place, index: index + 1 }, "keyboard");
+    const items = row.place === "routable" ? upper : lower;
+    if (up && index > 0) commit(row, { place: row.place, index: stepIndex(items, index, -1) }, "keyboard");
+    else if (!up && index < count - 1) commit(row, { place: row.place, index: stepIndex(items, index, 1) }, "keyboard");
     else if (line && up && row.place === "notRoutable") commit(row, { place: "routable", index: Number.MAX_SAFE_INTEGER }, "keyboard");
     else if (line && !up && row.place === "routable") commit(row, { place: "notRoutable", index: 0 }, "keyboard");
   };
@@ -128,6 +134,11 @@ export function RoutingList(props: RoutingListProps) {
     // The dragged row is not counted in the drop's index, so the line is found by walking the rest.
     const rest = items.filter((_, index) => reorder.activeIndex !== slotOf(place, index));
     let seen = 0;
+    // Where the dragged row would land here: snapped past any group it does not belong to, so the line is drawn at the
+    // group's edge and never between its rows.
+    const dragged = reorder.activeIndex !== null ? bySlot[reorder.activeIndex] : undefined;
+    const dropIndex =
+      target && reorder.drop ? snapDropIndex(items, dragged ? items.indexOf(dragged) : -1, reorder.drop.index) : undefined;
     return (
       <section key={place} aria-labelledby={heading ? id : undefined} data-list={place} className="space-y-2">
         {heading || hint || action ? (
@@ -167,8 +178,8 @@ export function RoutingList(props: RoutingListProps) {
                 const dragging = reorder.activeIndex === slot;
                 let dropLine: "before" | "after" | undefined;
                 if (!dragging) {
-                  if (target && reorder.drop?.index === seen) dropLine = "before";
-                  else if (target && row === rest[rest.length - 1] && reorder.drop?.index === rest.length) dropLine = "after";
+                  if (target && dropIndex === seen) dropLine = "before";
+                  else if (target && row === rest[rest.length - 1] && dropIndex === rest.length) dropLine = "after";
                   seen += 1;
                 }
                 const context = { place, index, count: items.length };
@@ -189,8 +200,8 @@ export function RoutingList(props: RoutingListProps) {
                     controls={props.renderControls?.(row, context)}
                     footer={props.renderFooter?.(row, context)}
                     onGripKeyDown={(e) => onGripKeyDown(e, row, index, items.length)}
-                    onEarlier={() => commit(row, { place, index: index - 1 }, "menu")}
-                    onLater={() => commit(row, { place, index: index + 1 }, "menu")}
+                    onEarlier={() => commit(row, { place, index: stepIndex(items, index, -1) }, "menu")}
+                    onLater={() => commit(row, { place, index: stepIndex(items, index, 1) }, "menu")}
                     onAcross={() => across(row, "button")}
                     onAcrossFromMenu={() => across(row, "menu")}
                     menuOpen={menuRowId === row.id}

@@ -125,10 +125,17 @@ function answer(rows: Row[]) {
 const calls = (method: string) =>
   state.request.mock.calls.filter(([name]) => name === method).map(([, params]) => params) as Array<Record<string, unknown>>;
 
-async function renderPage(rows: Row[] = [CLAUDE, CHATGPT, KEY]) {
+/**
+ * Every Used for panel starts collapsed. Most of these tests are about what is inside one, so by default the page
+ * is rendered and each panel opened by hand, the way a person would; `open: false` leaves them as they start.
+ */
+async function renderPage(rows: Row[] = [CLAUDE, CHATGPT, KEY], { open = true }: { open?: boolean } = {}) {
   answer(rows);
   render(<ProvidersSection />);
   await waitFor(() => expect(document.querySelectorAll("[data-used-for]").length).toBe(rows.length));
+  if (open) {
+    for (const button of document.querySelectorAll<HTMLElement>('[data-used-for] button[aria-expanded="false"]')) fireEvent.click(button);
+  }
 }
 
 const panel = (profileId: string) => document.querySelector(`[data-used-for="${profileId}"]`) as HTMLElement;
@@ -145,9 +152,32 @@ beforeEach(() => {
 });
 
 describe("the Used for panel", () => {
+  it("starts every panel collapsed, even one with uses that can bill and kinds switched off", async () => {
+    await renderPage(undefined, { open: false });
+    for (const id of ["anthropic:max", "openai-codex:plus", "openai:default"]) {
+      expect(within(panel(id)).getByRole("button", { expanded: false })).toBeInTheDocument();
+      expect(panel(id).querySelector("[data-used-for-kind]")).toBeNull();
+    }
+    // The chevron is inline, after the summary text, in the same button.
+    const summary = within(panel("openai:default")).getByRole("button", { expanded: false });
+    expect(summary.querySelector("svg")).not.toBeNull();
+    expect(summary.lastElementChild?.tagName.toLowerCase()).toBe("svg");
+  });
+
+  it("still opens the panel a ?account= link names, and only that one", async () => {
+    window.history.replaceState({}, "", "/admin/accounts?account=openai:default");
+    try {
+      await renderPage(undefined, { open: false });
+      await waitFor(() => expect(kindsIn("openai:default").length).toBe(5));
+      expect(panel("anthropic:max").querySelector("[data-used-for-kind]")).toBeNull();
+      expect(panel("openai-codex:plus").querySelector("[data-used-for-kind]")).toBeNull();
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
   it("draws the runtime's rows for each account, in its order, and no kind the runtime did not send", async () => {
     await renderPage();
-    // The key's panel opens by itself: it has uses that can bill and kinds switched off.
     expect(kindsIn("openai:default")).toEqual(["chat", "image-generation", "transcription", "spoken-replies", "embedding"]);
     const key = within(panel("openai:default"));
     expect(key.getByRole("switch", { name: /^Spoken replies:/ })).toHaveAttribute("aria-checked", "true");
@@ -157,7 +187,7 @@ describe("the Used for panel", () => {
   });
 
   it("is one line on an account with nothing that can bill and nothing off, and opens on request", async () => {
-    await renderPage();
+    await renderPage(undefined, { open: false });
     const claude = panel("anthropic:max");
     expect(within(claude).getByText("Used for Chat, Describing images and Reading PDFs. All in your plan.")).toBeInTheDocument();
     expect(claude.querySelector("[data-used-for-kind]")).toBeNull();
@@ -325,13 +355,12 @@ describe("the top line", () => {
   });
 
   it("opens on a click to name each use that can add to a bill with its account, and Show opens that account", async () => {
-    await renderPage();
+    await renderPage(undefined, { open: false });
     fireEvent.click(toggle());
     const line = document.querySelector('[data-bill-line="bills"]') as HTMLElement;
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
     expect(line.textContent).toContain("Spoken replies and Memory search, on OpenAI.");
-    // Closed by hand, the key's panel opens again from the line.
-    fireEvent.click(within(panel("openai:default")).getByRole("button", { expanded: true }));
+    // The key's panel is collapsed until Show opens it.
     expect(kindsIn("openai:default")).toEqual([]);
     fireEvent.click(within(line).getByRole("button", { name: "Show OpenAI" }));
     await waitFor(() => expect(kindsIn("openai:default").length).toBe(5));
