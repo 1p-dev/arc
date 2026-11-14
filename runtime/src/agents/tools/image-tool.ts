@@ -140,9 +140,7 @@ async function runImagePrompt(params: {
     kind: "image-description",
     // The model the call named, and one the operator allowed, are chosen on purpose; the list's other rows never run
     // on a key kept out of describing images.
-    onPurpose: allowedRowsOf(
-      mediaKindOrder("image-description", { cfg: params.cfg ?? {}, agentDir: params.agentDir }),
-    ),
+    onPurpose: allowedRowsOf(mediaKindOrder("image-description", { cfg: params.cfg ?? {}, agentDir: params.agentDir })),
     run: async (provider, modelId, attempt) => {
       const chosenOnPurpose = attempt.onPurpose;
       const imageProvider = imageToolProviderDeps.getMediaUnderstandingProvider(

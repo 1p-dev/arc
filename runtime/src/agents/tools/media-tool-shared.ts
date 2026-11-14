@@ -317,9 +317,7 @@ export function resolveModelFromRegistry(params: {
  * (`decidedBy: "allowed"`): chosen on purpose, so an account kept out of the kind serves them. Every other row of the
  * list the tool chose by itself.
  */
-export function allowedRowsOf(
-  order: Pick<KindOrder, "routable">,
-): (provider: string, model: string) => boolean {
+export function allowedRowsOf(order: Pick<KindOrder, "routable">): (provider: string, model: string) => boolean {
   const allowed = new Set(
     order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key.toLowerCase()),
   );
