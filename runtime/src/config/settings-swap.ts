@@ -108,7 +108,7 @@ export function findSwappedSettings(configPath: string, deps: FindSwappedSetting
     const base = path.basename(configPath);
     const kept = fs
       .readdirSync(dir)
-      .filter((name) => readBrokenStamp(name, base) !== null)
+      .filter((name) => readBrokenStamp(name, base)?.at != null)
       .toSorted()
       .toReversed()[0];
     if (!kept) {

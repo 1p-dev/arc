@@ -98,6 +98,18 @@ describe("the settings-swap notice", () => {
     });
   });
 
+  it("ignores a kept file whose name is not a recovery stamp", async () => {
+    await withTempHome(async (home) => {
+      const configPath = await writePlayerOneConfig(home, ORIGINAL);
+      swapConfig(configPath, ORIGINAL, SAG_REASON);
+      fs.writeFileSync(`${configPath}.broken.old`, "{ not json", "utf-8");
+
+      await runSettingsSwapCheck();
+
+      expect(pending()).toHaveLength(1);
+    });
+  });
+
   it("raises it from the kept file alone when the recovery log is gone", async () => {
     await withTempHome(async (home) => {
       const configPath = await writePlayerOneConfig(home, ORIGINAL);

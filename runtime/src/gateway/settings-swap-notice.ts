@@ -2,9 +2,11 @@ import nodeFs from "node:fs";
 import path from "node:path";
 import { playerOneStatePath } from "../canon/paths.js";
 import {
+  cancelOperatorRequestByDedupeKey,
   claimOperatorRequestAction,
   finaliseOperatorRequestAction,
   getOperatorRequest,
+  markOperatorNoticesRead,
   type NotifyRestoreSettingsParams,
   notifyRestoreSettings,
   releaseOperatorRequestAction,
@@ -12,7 +14,6 @@ import {
 import { mutateConfigFile } from "../config/mutate.js";
 import { resolveConfigPath } from "../config/paths.js";
 import { findSwappedSettings, type SwappedSettings } from "../config/settings-swap.js";
-import { formatErrorMessage } from "../infra/errors.js";
 import { readJsonFile, writeJsonAtomic } from "../infra/json-files.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { captureRetiredProviderSettings } from "./provider-readd-record.js";
@@ -49,6 +50,12 @@ export const SETTINGS_SWAP_NOTICE_TITLE = "Your settings were replaced by an old
 export const SETTINGS_SWAP_CHECK_DELAY_MS = 25_000;
 
 const log = createSubsystemLogger("gateway/settings-swap");
+
+/** An error named for the log by its type and code, never its message: a writer's validation message can echo a value. */
+function describeError(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  return `${err instanceof Error ? err.name : "error"}${typeof code === "string" ? ` ${code}` : ""}`;
+}
 
 /** What the check remembers between boots: which swap it has spoken about, and whether it was undone. */
 export type SettingsSwapRecord = {
@@ -89,7 +96,11 @@ function productionDeps(): SettingsSwapDeps {
     find: (configPath) => findSwappedSettings(configPath),
     readRecord: async () => parseSettingsSwapRecord(await readJsonFile<unknown>(file)),
     writeRecord: (record) => writeJsonAtomic(file, record, { trailingNewline: true }),
-    notify: (params) => notifyRestoreSettings(params),
+    // One pending copy: a copy of an earlier swap's notice, still unread, gives way to this one.
+    notify: async (params) => {
+      await cancelOperatorRequestByDedupeKey({ dedupeKey: SETTINGS_SWAP_DEDUPE_KEY, reason: "superseded" });
+      return notifyRestoreSettings(params);
+    },
     fs: nodeFs,
   };
 }
@@ -137,17 +148,22 @@ export async function runSettingsSwapCheck(deps: Partial<SettingsSwapDeps> = {})
       buttonLabel: "Restore my settings",
       dedupeKey: SETTINGS_SWAP_DEDUPE_KEY,
     });
-    await d.writeRecord({
-      version: 1,
-      brokenName: swap.brokenName,
-      requestId,
-      raisedAt: new Date().toISOString(),
-    });
+    try {
+      await d.writeRecord({
+        version: 1,
+        brokenName: swap.brokenName,
+        requestId,
+        raisedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      // The notice is in the bell and works without its record; only a later boot repeats it.
+      log.warn(`evt=settings_swap_record_failed error=${describeError(err)}`);
+    }
     log.info(
       `evt=settings_swap_announced kept=${swap.brokenName} keptBytes=${swap.brokenBytes} liveBytes=${swap.currentBytes} legacy=${swap.legacyPaths.length}`,
     );
   } catch (err) {
-    log.warn(`evt=settings_swap_check_failed error=${formatErrorMessage(err)}`);
+    log.warn(`evt=settings_swap_check_failed error=${describeError(err)}`);
   }
 }
 
@@ -159,6 +175,7 @@ export type SettingsSwapRefusal =
   | "not_actionable"
   | "action_already_claimed"
   | "stale_notice"
+  | "already_restored"
   | "nothing_to_restore"
   | "backup_failed"
   | "restore_failed";
@@ -167,6 +184,7 @@ const REFUSALS: Record<SettingsSwapRefusal, string> = {
   not_actionable: "That notice is no longer open, so nothing was restored.",
   action_already_claimed: "A restore is already running from this notice.",
   stale_notice: "That notice is for an earlier swap, so nothing was restored.",
+  already_restored: "These settings were already restored, so nothing was changed.",
   nothing_to_restore:
     "The saved copy of your settings is no longer there, or no longer loads cleanly. Nothing was changed.",
   backup_failed: "Your current settings could not be backed up, so nothing was restored.",
@@ -234,21 +252,21 @@ export async function restoreSwappedSettings(
       return refuse("nothing_to_restore");
     }
     const record = await d.readRecord();
-    if (record.requestId !== params.requestId || record.brokenName !== swap.brokenName) {
+    // A record that is missing (it failed to save) does not stop the open notice's own click.
+    if (record.brokenName !== undefined && record.brokenName !== swap.brokenName) {
       return refuse("stale_notice");
+    }
+    if (record.brokenName === swap.brokenName && record.restoredAt) {
+      return refuse("already_restored");
     }
 
     let backup: string;
     try {
       backup = backUpLiveConfig(configPath, settingsSwapBackupName(configPath, swap), d.fs);
     } catch (err) {
-      log.warn(`evt=settings_swap_backup_failed error=${formatErrorMessage(err)}`);
+      log.warn(`evt=settings_swap_backup_failed error=${describeError(err)}`);
       return refuse("backup_failed");
     }
-
-    // Names only, before the write: the retired settings the original carried
-    // feed the re-add check at the next boot, as a boot's own migration does.
-    await captureRetiredProviderSettings(swap.parsed);
 
     try {
       await mutateConfigFile(
@@ -261,23 +279,45 @@ export async function restoreSwappedSettings(
             delete config[key];
           }
           Object.assign(config, structuredClone(swap.migrated));
+          const restoredAgents = config.agents as Record<string, unknown> | undefined;
           if (currentList !== undefined) {
-            config.agents = { ...(config.agents as Record<string, unknown> | undefined), list: currentList };
+            config.agents = { ...restoredAgents, list: currentList };
+          } else if (restoredAgents) {
+            // None now: the original's list is of agents that may have been removed since.
+            delete restoredAgents.list;
           }
         },
         { label: SETTINGS_SWAP_WRITER_LABEL },
       );
     } catch (err) {
-      log.warn(`evt=settings_swap_restore_failed error=${formatErrorMessage(err)}`);
+      log.warn(`evt=settings_swap_restore_failed error=${describeError(err)}`);
       return refuse("restore_failed");
     }
 
-    await finaliseOperatorRequestAction({ requestId: params.requestId, claimToken }).catch(() => undefined);
+    // Written. From here the swap counts as restored whatever else fails, so a
+    // second click is refused: it would replace what was changed since.
     finished = true;
     try {
-      await d.writeRecord({ ...record, restoredAt: new Date().toISOString() });
-    } catch {
-      // The notice is consumed; a lost record only matters to a later boot, which finds the swap restored.
+      await d.writeRecord({
+        ...record,
+        brokenName: swap.brokenName,
+        requestId: params.requestId,
+        restoredAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      log.warn(`evt=settings_swap_record_failed error=${describeError(err)}`);
+    }
+    // Names only: the retired settings the original carried feed the re-add
+    // check at the next boot, as a boot's own migration does.
+    await captureRetiredProviderSettings(swap.parsed);
+    const finalised = await finaliseOperatorRequestAction({ requestId: params.requestId, claimToken }).catch(
+      () => ({ ok: false as const }),
+    );
+    if (finalised.ok) {
+      // The finished row would otherwise sit in the bell as an unread notice offering the restore.
+      markOperatorNoticesRead([params.requestId]);
+    } else {
+      log.warn("evt=settings_swap_finalise_failed");
     }
     log.info(`evt=settings_swap_restored kept=${swap.brokenName} backup=${backup}`);
     return {
