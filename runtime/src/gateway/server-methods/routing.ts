@@ -1,5 +1,5 @@
 import { modelKey } from "../../agents/model-key.js";
-import { jobAccount, modelRefFor, parseModelRef } from "../../agents/model-selection.js";
+import { jobAccount, modelRefFor, parseModelRef, resolveDefaultModelForAgent } from "../../agents/model-selection.js";
 import { diagnoseRoutingTable, newRoutingDiagnosticErrors } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { describeDefaultRules } from "../../agents/routing/needs.js";
@@ -104,8 +104,9 @@ export type ChatModelRow = {
  * (`resolveModelForJob`): on the chat's account and model, read from its session row as `jobAccount` reads them
  * (unless the simulation names the account itself), attended, and without the chat's own route, which is the
  * chat's and not its jobs'. So a cheap or fast job in a chat pinned to a kept-out key shows the chat's own model
- * (`needSource: session-model`), as the run gets it. The chat's pin comes first, as a run reads it: a pinned chat
- * that has not run yet simulates on its pin, not on the default route's account. Any other simulation is unchanged.
+ * (`needSource: session-model`), as the run gets it. The chat's pin comes first, as a run reads it (without the
+ * run's allowlist and reconcile steps): a pinned chat that has not run yet simulates on its pin, not on the default
+ * route's account. Any other simulation is unchanged.
  */
 export function jobSimulationContext(params: {
   cfg: PlayerOneConfig;
@@ -122,7 +123,14 @@ export function jobSimulationContext(params: {
     return job;
   }
   const row = params.readChat(sessionId);
-  const pin = row?.modelOverride?.trim() ? modelRefFor(row.providerOverride, row.modelOverride, params.cfg) : null;
+  // A pin without a provider takes the agent's default one, as the turn reads it.
+  const pin = row?.modelOverride?.trim()
+    ? modelRefFor(
+        row.providerOverride?.trim() || resolveDefaultModelForAgent({ cfg: params.cfg, agentId: job.agentId })?.provider,
+        row.modelOverride,
+        params.cfg,
+      )
+    : null;
   const profileId = row?.authProfileOverride?.trim() || undefined;
   const chat = jobAccount({
     cfg: params.cfg,
