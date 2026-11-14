@@ -4,6 +4,7 @@ import { extractModelDirective } from "../../auto-reply/model.js";
 import { loadConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { isPublicChat } from "../../sessions/public-chat.js";
+import { originOfSessionRow } from "../../sessions/session-origin.js";
 import { callGateway } from "../call.js";
 import { harnessOwnsChat } from "../harness-chat-ownership.js";
 import { loadSessionEntry } from "../session-utils.js";
@@ -33,7 +34,8 @@ import { appendSystemEntryInSessionLane } from "../system-entry.js";
  * the model it named does not exist rather than left with a pin every run
  * after it would set aside.
  *
- * ONE VISIBLE LINE answers it, a `harness-model` system entry drawn in the chat, and the
+ * ONE VISIBLE LINE answers it, in a chat the harness owns (a refusal about a
+ * chat it does not own is told to the harness alone), a `harness-model` system entry drawn in the chat, and the
  * harness reads the same sentence in the tool's answer. The command is never
  * delivered to the agent, and no word the harness typed is echoed into the
  * line: a model is named only by the catalogue's own spelling, so the line is
@@ -82,7 +84,10 @@ const REFUSAL_TEXT: Record<Exclude<HarnessModelRefusal, "provider_not_connected"
 export type HarnessModelChat = {
   keyId: string;
   sessionKey: string;
-  entry: Pick<SessionEntry, "startedBy" | "messageOrigin" | "providerOverride" | "modelOverride">;
+  entry: Pick<
+    SessionEntry,
+    "startedBy" | "messageOrigin" | "operatorDeviceDenial" | "providerOverride" | "modelOverride"
+  >;
   isPublic: boolean;
 };
 
@@ -101,9 +106,14 @@ export function refuseHarnessModelCommand(params: {
   if (chat.isPublic) {
     return "public_chat";
   }
-  // A chat a stranger's turn started is theirs (`sessions/message-origin.ts`):
-  // an unstamped chat is the operator's or a harness's own, never a stranger's.
-  if (chat.entry.messageOrigin !== undefined && chat.entry.messageOrigin !== "operator") {
+  // A chat a stranger's turn started is theirs (`sessions/message-origin.ts`,
+  // read as every other reader reads a row, an older build's denial included).
+  // An unstamped chat is the operator's or a harness's own. Today the row
+  // stamps only helper chats, so whose chat it is (below) is the gate that
+  // does the work, and this one holds if a stamp ever lands on a chat a
+  // harness owns.
+  const origin = originOfSessionRow(chat.sessionKey, chat.entry);
+  if (origin !== undefined && origin !== "operator") {
     return "stranger_chat";
   }
   if (!harnessOwnsChat({ keyId: chat.keyId, sessionKey: chat.sessionKey, startedBy: chat.entry.startedBy })) {
@@ -130,6 +140,12 @@ export type HarnessModelOutcome = {
   changed: boolean;
   /** `sessions.patch` already drew its own line for this refusal, so none is added. */
   lineDrawn: boolean;
+  /**
+   * The line may be drawn in the chat: the harness owns it. A refusal about a
+   * chat that is not the harness's goes to the harness in the tool's answer
+   * only, so a key never writes a runtime-styled line into a chat it does not own.
+   */
+  inChat: boolean;
 };
 
 export type HarnessModelDeps = {
@@ -185,14 +201,20 @@ export async function runHarnessModelCommand(params: {
   deps: HarnessModelDeps;
 }): Promise<HarnessModelOutcome> {
   const { command, chat, deps } = params;
-  const refused = (notice: string, lineDrawn = false): HarnessModelOutcome => ({ notice, changed: false, lineDrawn });
+  const inChat = harnessOwnsChat({ keyId: chat.keyId, sessionKey: chat.sessionKey, startedBy: chat.entry.startedBy });
+  const refused = (notice: string, lineDrawn = false): HarnessModelOutcome => ({
+    notice,
+    changed: false,
+    lineDrawn,
+    inChat,
+  });
 
   const refusal = refuseHarnessModelCommand({ hasScope: params.hasScope, chat });
   if (refusal) {
     return refused(REFUSAL_TEXT[refusal as Exclude<HarnessModelRefusal, "provider_not_connected">]);
   }
   if (command.kind === "read") {
-    return { notice: currentModelNotice(chat.entry), changed: false, lineDrawn: false };
+    return { notice: currentModelNotice(chat.entry), changed: false, lineDrawn: false, inChat };
   }
   try {
     const found = findCatalogModel(await deps.loadModelCatalog(), command.ref);
@@ -208,7 +230,7 @@ export async function runHarnessModelCommand(params: {
       // `sessions.patch` wrote its own `model-refused` line for this.
       return refused(patched.modelRefused.message ?? REFUSAL_TEXT.not_applied, true);
     }
-    return { notice: `Model set to ${ref} for this chat.`, changed: true, lineDrawn: false };
+    return { notice: `Model set to ${ref} for this chat.`, changed: true, lineDrawn: false, inChat };
   } catch {
     return refused(REFUSAL_TEXT.not_applied);
   }
@@ -227,7 +249,7 @@ export async function drawHarnessModelNotice(params: {
   chatBusy: boolean;
   log?: { warn: (message: string) => void };
 }): Promise<void> {
-  if (params.outcome.lineDrawn) {
+  if (params.outcome.lineDrawn || !params.outcome.inChat) {
     return;
   }
   const writing = appendSystemEntryInSessionLane({

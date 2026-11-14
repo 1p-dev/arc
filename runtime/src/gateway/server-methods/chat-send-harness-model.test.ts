@@ -104,6 +104,15 @@ describe("who may run it, on which chat", () => {
     expect(refuseHarnessModelCommand({ hasScope: true, chat: chat({ isPublic: true }) })).toBe("public_chat");
   });
 
+  it("never honours a chat an older build stamped with a stranger's device denial", () => {
+    expect(
+      refuseHarnessModelCommand({
+        hasScope: true,
+        chat: chat({ entry: { startedBy: `mcp:${KEY}`, operatorDeviceDenial: "contact" } }),
+      }),
+    ).toBe("stranger_chat");
+  });
+
   it("never honours a chat a stranger's or another instance's turn started, even one the key started", () => {
     for (const messageOrigin of ["contact", "remote", "api", "hook", "cron"] as const) {
       expect(refuseHarnessModelCommand({ hasScope: true, chat: chat({ entry: { startedBy: `mcp:${KEY}`, messageOrigin } }) }), messageOrigin).toBe(
@@ -130,7 +139,27 @@ describe("what running it does and says", () => {
       notice: "Model set to anthropic/claude-sonnet-5-5 for this chat.",
       changed: true,
       lineDrawn: false,
+      inChat: true,
     });
+  });
+
+  it("draws a refusal in the chat only when the harness owns that chat", async () => {
+    const own = await runHarnessModelCommand({
+      command: { kind: "set", ref: "anthropic/claude-sonnet-5-5" },
+      hasScope: false,
+      chat: chat(),
+      deps: deps(),
+    });
+    expect(own).toMatchObject({ changed: false, inChat: true });
+    for (const target of [chat({ entry: {} }), chat({ entry: {}, isPublic: true })]) {
+      const other = await runHarnessModelCommand({
+        command: { kind: "set", ref: "anthropic/claude-sonnet-5-5" },
+        hasScope: false,
+        chat: target,
+        deps: deps(),
+      });
+      expect(other).toMatchObject({ changed: false, inChat: false });
+    }
   });
 
   it("pins nothing and says why for each refusal, and never echoes what the harness typed", async () => {
@@ -187,7 +216,12 @@ describe("what running it does and says", () => {
       chat: chat(),
       deps: d,
     });
-    expect(outcome).toEqual({ notice: "That model is too small for this chat.", changed: false, lineDrawn: true });
+    expect(outcome).toEqual({
+      notice: "That model is too small for this chat.",
+      changed: false,
+      lineDrawn: true,
+      inChat: true,
+    });
   });
 
   it("answers, and changes nothing, when the gateway throws", async () => {

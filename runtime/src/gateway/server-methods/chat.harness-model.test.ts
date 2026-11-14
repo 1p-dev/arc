@@ -262,6 +262,8 @@ describe("a chat that is not the harness's", () => {
     const answer = await send(`/model ${MODEL}`, { chat: THEIRS });
     await settle();
     expect(String(answer.payload?.notice)).toMatch(/only of a chat it started or was given/);
+    // Told to the harness alone: a key writes no line into a chat that is not its own.
+    expect(chatText(THEIRS)).not.toContain("Model not changed");
     expect(pinOf(THEIRS)).toBeUndefined();
     expect(doubles.callGateway).not.toHaveBeenCalled();
     expect(runs).toHaveLength(0);
