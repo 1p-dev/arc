@@ -115,6 +115,7 @@ type ImageSandboxConfig = {
 async function runImagePrompt(params: {
   cfg?: PlayerOneConfig;
   agentDir: string;
+  /** The list's models, or none when the call names its model: a named model has nothing behind it. */
   imageModelConfig: ImageModelConfig;
   modelOverride?: string;
   prompt: string;
@@ -234,11 +235,8 @@ export function createImageTool(options?: {
     }
     return null;
   }
-  const imageModelConfig = resolveImageModelConfigForTool({
-    cfg: options?.config,
-    agentDir,
-  });
-  if (!imageModelConfig) {
+  // Offered only where a model can describe an image now; the list is asked again at each call.
+  if (!resolveImageModelConfigForTool({ cfg: options?.config, agentDir })) {
     return null;
   }
 
@@ -449,6 +447,13 @@ export function createImageTool(options?: {
       }
 
       // MARK: - Run image prompt with all loaded images
+      // A model the call names is the only one tried. Otherwise the Images list, as it is now.
+      const imageModelConfig = modelOverride ? {} : resolveImageModelConfigForTool({ cfg: options?.config, agentDir });
+      if (!imageModelConfig) {
+        throw new Error(
+          "No model can describe an image now: no row of the Images list (Image Models, Vision) can serve. Connect a provider on the Providers page, or name a model.",
+        );
+      }
       const result = await runImagePrompt({
         cfg: options?.config,
         agentDir,

@@ -87,6 +87,11 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
         cause: `${name} is connected by a sign-in, and embeddings need an API key`,
         fix: `Add an API key to ${name} on the Providers page.`,
       };
+    case "kept-out":
+      return {
+        cause: `${name}'s account is kept out of memory search`,
+        fix: "Choose another embedding model, or move the account up for memory search on the Providers page.",
+      };
   }
 }
 

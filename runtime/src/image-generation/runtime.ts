@@ -46,6 +46,8 @@ async function resolveAdapterConnection(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
   authStore?: AuthProfileStore;
+  /** The call named the model, or the operator allowed it: an account kept out of making images may serve it. */
+  onPurpose: boolean;
 }): Promise<{ ok: true; connection?: ImageGenerationConnection } | { ok: false; error: string }> {
   if ((params.provider.auth ?? "connection") !== "connection") {
     // An adapter on a sign-in or on no credential takes no key from the seam, but the provider's switch holds for it,
@@ -54,8 +56,16 @@ async function resolveAdapterConnection(params: {
       ? { ok: false, error: describeConnectionUnavailable(params.provider.id, "switched-off") }
       : { ok: true };
   }
+  // The account is chosen for making images: a key kept out of the kind never serves a row the list chose by itself.
   const access = await resolveProviderAccess(
-    { provider: params.provider.id, cfg: params.cfg, agentDir: params.agentDir },
+    {
+      provider: params.provider.id,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      kind: "image-generation",
+      onPurpose: params.onPurpose,
+      automatic: !params.onPurpose,
+    },
     accessDeps(params.authStore),
   );
   if (!access.ok) {
@@ -444,6 +454,16 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
     ...params.kind,
   });
   const chosen = chosenImageModelKeys(params, order);
+  // The models the call named or the operator allowed: chosen on purpose, so an account kept out of the kind serves them.
+  const onPurpose = new Set(
+    [
+      params.modelOverride,
+      ...order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key),
+    ].flatMap((raw) => {
+      const parsed = parseModelRef(raw);
+      return parsed ? [imageModelKey(parsed)] : [];
+    }),
+  );
   // An ignored model is off, chosen on purpose or not.
   const ignored = (params.kind?.sources ?? productionKindSources("image-generation")).ignored();
 
@@ -473,6 +493,7 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
       cfg: params.cfg,
       agentDir: params.agentDir,
       authStore: params.authStore,
+      onPurpose: onPurpose.has(imageModelKey(candidate)),
     });
     if (!resolved.ok) {
       attempts.push({ provider: candidate.provider, model: candidate.model, error: resolved.error });
@@ -528,13 +549,16 @@ export async function generateImage(params: GenerateImageParams): Promise<Genera
       });
       log.debug(`image-generation candidate failed: ${candidate.provider}/${candidate.model}`);
       // A model that declined the prompt is not a broken provider: the same key may draw it on the provider's next
-      // image row. Only for our own suggestion. A pinned model or one the operator chose is never swapped for
+      // image row the list would pick by itself, tried next. Only for our own suggestion. A pinned model or one the operator chose is never swapped for
       // another of the same provider; its refusal reaches the agent, or the operator's own fallbacks.
       if (!plan.pinned && isImageGenerationRefusal(err) && !chosen.has(imageModelKey(candidate))) {
-        const next = nextImageRowAfterRefusal({ provider, candidate, request, candidates, order });
+        const next = nextImageRowAfterRefusal({ provider, candidate, request, candidates, index, order });
         if (next) {
           log.debug(`image-generation retrying a refused prompt on ${next.provider}/${next.model}`);
-          candidates.splice(index + 1, 0, next);
+          if (next.queuedAt !== undefined) {
+            candidates.splice(next.queuedAt, 1);
+          }
+          candidates.splice(index + 1, 0, { provider: next.provider, model: next.model });
         }
       }
     }
@@ -559,36 +583,36 @@ function chosenImageModelKeys(params: GenerateImageParams, order: KindOrder): Se
 }
 
 /**
- * After `candidate` refused a prompt: the provider's next catalogue image row, in catalogue order, that can serve the
- * request and is not already queued. Undefined when there is none.
+ * After `candidate` refused a prompt: the provider's next catalogue image row, in catalogue order, that the routable
+ * list would pick by itself (above the line, able to serve) and that can serve the request. A row it holds later in
+ * the walk is moved up to be tried next; one already tried is not tried again. Undefined when there is none: a row
+ * below the line (offered only, blocked, or on an account kept out of making images) is never the retry's.
  */
 function nextImageRowAfterRefusal(params: {
   provider: NonNullable<ReturnType<typeof getImageGenerationProvider>>;
   candidate: { provider: string; model: string };
   request?: ImageGenerationRequestShape;
   candidates: ReadonlyArray<{ provider: string; model: string }>;
-  /** The lists: a row the operator ignored, or placed in the lower list, is never the retry's. */
+  /** Where the walk is: rows at or before it were tried. */
+  index: number;
   order: KindOrder;
-}): { provider: string; model: string } | undefined {
+}): { provider: string; model: string; queuedAt?: number } | undefined {
   const rows = curatedImageModelIdsForProvider(params.provider.id);
-  const queued = new Set(params.candidates.map(imageModelKey));
+  const upper = new Set(params.order.candidates.map((row) => row.key));
+  const queuedAt = new Map(params.candidates.map((entry, at) => [imageModelKey(entry), at] as const));
   for (const model of rows.slice(rows.indexOf(params.candidate.model) + 1)) {
     const next = { provider: params.candidate.provider, model };
-    if (queued.has(imageModelKey(next))) {
+    if (!upper.has(modelKey(params.provider.id, model))) {
       continue;
     }
-    // Offered rows sit in the lower list by default, and the retry may take them (the same provider and account);
-    // one the operator ignored, or put there themselves, it never does.
-    const state = [...params.order.routable, ...params.order.notRoutable].find(
-      (entry) => entry.row.key === modelKey(params.candidate.provider, model),
-    );
-    if (state?.kept?.drop === "model_ignored" || (state?.placed && state.kept)) {
+    const at = queuedAt.get(imageModelKey(next));
+    if (at !== undefined && at <= params.index) {
       continue;
     }
     if (params.request && findImageGenerationCapabilityIssue(params.provider, params.request, model)) {
       continue;
     }
-    return next;
+    return { ...next, ...(at !== undefined ? { queuedAt: at } : {}) };
   }
   return undefined;
 }

@@ -1,9 +1,5 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { PlayerOneConfig } from "../../config/config.js";
-import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import { extractAssistantText } from "../pi-embedded-utils.js";
-
-export type PdfModelConfig = { primary?: string; fallbacks?: string[] };
 
 /**
  * Providers known to support native PDF document input.
@@ -70,19 +66,6 @@ export function coercePdfAssistantText(params: { message: AssistantMessage; prov
     return trimmed;
   }
   throw new Error(`PDF model returned no text (${label}).`);
-}
-
-export function coercePdfModelConfig(cfg?: PlayerOneConfig): PdfModelConfig {
-  const primary = resolveAgentModelPrimaryValue(cfg?.agents?.defaults?.pdfModel);
-  const fallbacks = resolveAgentModelFallbackValues(cfg?.agents?.defaults?.pdfModel);
-  const modelConfig: PdfModelConfig = {};
-  if (primary?.trim()) {
-    modelConfig.primary = primary.trim();
-  }
-  if (fallbacks.length > 0) {
-    modelConfig.fallbacks = fallbacks;
-  }
-  return modelConfig;
 }
 
 export function resolvePdfToolMaxTokens(modelMaxTokens: number | undefined, requestedMaxTokens = 4096) {

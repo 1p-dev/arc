@@ -1,6 +1,5 @@
 import type { Context } from "@earendil-works/pi-ai";
 import { Type } from "@sinclair/typebox";
-import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { extractPdfContent, type PdfExtractedContent } from "../../media/pdf-extract.js";
 import { loadWebMediaRaw } from "../../media/web-media.js";
@@ -9,11 +8,7 @@ import { resolveUserPath } from "../../utils.js";
 import { complete } from "../pi-api-registry.js";
 import { BEDROCK_CONVERSE_API } from "../pi-embedded-runner/bedrock-request-shape.js";
 import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
-import {
-  coerceImageModelConfig,
-  type ImageModelConfig,
-  resolveProviderVisionModelFromConfig,
-} from "./image-tool.helpers.js";
+import type { ImageModelConfig } from "./image-tool.helpers.js";
 import {
   applyImageModelConfigDefaults,
   buildLocalMediaPathErrorResult,
@@ -25,11 +20,10 @@ import {
   resolveModelRuntimeApiKey,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
-import { buildToolModelConfigFromCandidates, resolveDefaultModelRef } from "./model-config.helpers.js";
+import { pdfReadingKindOrder } from "./pdf-kind.js";
 import { anthropicAnalyzePdf, geminiAnalyzePdf } from "./pdf-native-providers.js";
 import {
   coercePdfAssistantText,
-  coercePdfModelConfig,
   parsePageRange,
   providerSupportsNativePdf,
   resolvePdfToolMaxTokens,
@@ -72,45 +66,19 @@ const PDF_MAX_PIXELS = 4_000_000;
 // ---------------------------------------------------------------------------
 
 /**
- * Resolve the effective PDF model config.
- * Falls back to the image model config, then to provider-specific defaults.
+ * The models a PDF is read with: the Reading PDFs list's candidates, in its
+ * order (pdf-kind.ts), the one order for the kind. Null when no row can read
+ * one now. Asked when the tool is built, so it is offered only where a PDF can
+ * be read, and again at every call, so a change on the page applies at once.
  */
 export function resolvePdfModelConfigForTool(params: {
   cfg?: PlayerOneConfig;
   agentDir: string;
 }): ImageModelConfig | null {
-  // Check for explicit PDF model config first
-  const explicitPdf = coercePdfModelConfig(params.cfg);
-  if (explicitPdf.primary?.trim() || (explicitPdf.fallbacks?.length ?? 0) > 0) {
-    return explicitPdf;
-  }
-
-  // Fall back to the image model config
-  const explicitImage = coerceImageModelConfig(params.cfg, params.agentDir);
-  if (explicitImage.primary?.trim() || (explicitImage.fallbacks?.length ?? 0) > 0) {
-    return explicitImage;
-  }
-
-  // Auto-detect: candidates come from the curated catalogue (capability-routed,
-  // never pinned — see curatedMediaFallbackChain in
-  // catalog/curated-models.ts). An operator-configured provider vision model
-  // leads, then one document-capable flagship per provider in catalogue group
-  // order — Anthropic first deliberately: its native PDF path beats the
-  // extraction fallback. buildToolModelConfigFromCandidates dedupes and drops
-  // providers without credentials.
-  const primary = resolveDefaultModelRef(params.cfg);
-  const providerVision = primary
-    ? resolveProviderVisionModelFromConfig({
-        cfg: params.cfg,
-        provider: primary.provider,
-      })
-    : undefined;
-
-  return buildToolModelConfigFromCandidates({
-    explicit: {},
-    agentDir: params.agentDir,
-    candidates: [...(providerVision ? [providerVision] : []), ...curatedMediaFallbackChain("document")],
-  });
+  const [primary, ...fallbacks] = pdfReadingKindOrder({ cfg: params.cfg ?? {}, agentDir: params.agentDir }).candidates.map(
+    (row) => row.key,
+  );
+  return primary ? { primary, ...(fallbacks.length > 0 ? { fallbacks } : {}) } : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -152,6 +120,7 @@ type PdfSandboxConfig = {
 async function runPdfPrompt(params: {
   cfg?: PlayerOneConfig;
   agentDir: string;
+  /** The list's models, or none when the call names its model: a named model has nothing behind it. */
   pdfModelConfig: ImageModelConfig;
   modelOverride?: string;
   prompt: string;
@@ -197,6 +166,7 @@ async function runPdfPrompt(params: {
         cfg: effectiveCfg,
         agentDir: params.agentDir,
         authStorage,
+        kind: "pdf-reading",
       });
 
       if (providerSupportsNativePdf(provider)) {
@@ -297,15 +267,10 @@ export function createPdfTool(options?: {
 }): AnyAgentTool | null {
   const agentDir = options?.agentDir?.trim();
   if (!agentDir) {
-    const explicit = coercePdfModelConfig(options?.config);
-    if (explicit.primary?.trim() || (explicit.fallbacks?.length ?? 0) > 0) {
-      throw new Error("createPdfTool requires agentDir when enabled");
-    }
     return null;
   }
-
-  const pdfModelConfig = resolvePdfModelConfigForTool({ cfg: options?.config, agentDir });
-  if (!pdfModelConfig) {
+  // Offered only where a row of the Reading PDFs list can serve now; the list is asked again at each call.
+  if (!resolvePdfModelConfigForTool({ cfg: options?.config, agentDir })) {
     return null;
   }
 
@@ -536,6 +501,13 @@ export function createPdfTool(options?: {
         return extractedAll;
       };
 
+      // A model the call names is the only one tried. Otherwise the list, as it is now.
+      const pdfModelConfig = modelOverride ? {} : resolvePdfModelConfigForTool({ cfg: options?.config, agentDir });
+      if (!pdfModelConfig) {
+        throw new Error(
+          "No model can read a PDF now: no row of the Reading PDFs list (Image Models, Vision) can serve. Connect a provider on the Providers page, or name a model.",
+        );
+      }
       const result = await runPdfPrompt({
         cfg: options?.config,
         agentDir,

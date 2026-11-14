@@ -10,13 +10,13 @@
  * Reading PDFs is not here: it is the one kind the upgrade changes on purpose.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createEmptyPluginRegistry } from "../../plugins/registry.js";
-import { setActivePluginRegistry } from "../../plugins/runtime.js";
-import type { SpeechProviderPlugin } from "../../plugins/types.js";
 import { imageGenerationKindOrder } from "../../image-generation/image-kind.js";
 import { type MediaListKind, mediaKindOrder } from "../../media-understanding/media-kind.js";
 import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";
 import { placesAtUpgrade, type UpgradeAccount } from "../../migrations/2026-11-14-account-places-per-kind.js";
+import { createEmptyPluginRegistry } from "../../plugins/registry.js";
+import { setActivePluginRegistry } from "../../plugins/runtime.js";
+import type { SpeechProviderPlugin } from "../../plugins/types.js";
 import { speechKindOrder } from "../../tts/speech-kind.js";
 import { resolveTtsConfig } from "../../tts/tts.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
@@ -108,8 +108,18 @@ const sources: KindSources = {
 };
 
 const speaker = (id: string, connection?: string): SpeechProviderPlugin =>
-  ({ id, label: id, synthesize: async () => ({}), ...(connection ? { connection } : {}) }) as unknown as SpeechProviderPlugin;
-const SPEAKERS = [speaker("openai", "openai"), speaker("xai", "xai"), speaker("google", "google"), speaker("microsoft")];
+  ({
+    id,
+    label: id,
+    synthesize: async () => ({}),
+    ...(connection ? { connection } : {}),
+  }) as unknown as SpeechProviderPlugin;
+const SPEAKERS = [
+  speaker("openai", "openai"),
+  speaker("xai", "xai"),
+  speaker("google", "google"),
+  speaker("microsoft"),
+];
 
 /** The provider of the first row: the account that bills is the answer, and a catalogue update may rename the model. */
 const first = (order: KindOrder) => order.candidates[0]?.provider ?? "-";
@@ -157,9 +167,7 @@ function firstRows(mix: Mix, store: AuthProfileStore): string {
         authStore: store,
         sources,
         accessOf: (adapter) =>
-          adapter.auth === "none" || account(adapter.id)
-            ? { ok: true }
-            : { ok: false, reason: "not-connected" },
+          adapter.auth === "none" || account(adapter.id) ? { ok: true } : { ok: false, reason: "not-connected" },
       }),
     ),
     media("image-description"),
@@ -185,16 +193,16 @@ describe("each kind's first row, for every mix of accounts, on the places the up
 
 /** The provider of the first row of making images | describing images | describing video | transcription | speech, as the build before chose it (printed from `988f6ab1ed`). */
 const FIRST_ROWS: Record<string, string> = {
-  "none": "- | - | - | - | microsoft",
+  none: "- | - | - | - | microsoft",
   "openai-codex": "openai-codex | - | - | - | microsoft",
-  "anthropic": "- | anthropic | - | - | microsoft",
+  anthropic: "- | anthropic | - | - | microsoft",
   "openai-codex+anthropic": "openai-codex | anthropic | - | - | microsoft",
-  "openai": "openai | openai | - | openai | openai",
+  openai: "openai | openai | - | openai | openai",
   "openai+openai-out": "openai | - | - | openai | openai",
   "openai-codex+openai": "openai-codex | - | - | openai | openai",
   "anthropic+openai": "openai | anthropic | - | openai | openai",
   "openai-codex+anthropic+openai": "openai-codex | anthropic | - | openai | openai",
-  "google": "google | google | google | - | google",
+  google: "google | google | google | - | google",
   "openai-codex+google": "openai-codex | - | google | - | google",
   "anthropic+google": "google | anthropic | google | - | google",
   "openai-codex+anthropic+google": "openai-codex | anthropic | google | - | google",
@@ -203,7 +211,7 @@ const FIRST_ROWS: Record<string, string> = {
   "openai-codex+openai+google": "openai-codex | - | google | openai | openai",
   "anthropic+openai+google": "openai | anthropic | google | openai | openai",
   "openai-codex+anthropic+openai+google": "openai-codex | anthropic | google | openai | openai",
-  "xai": "xai | - | - | xai | xai",
+  xai: "xai | - | - | xai | xai",
   "openai-codex+xai": "openai-codex | - | - | xai | xai",
   "anthropic+xai": "xai | anthropic | - | xai | xai",
   "openai-codex+anthropic+xai": "openai-codex | anthropic | - | xai | xai",
@@ -221,7 +229,7 @@ const FIRST_ROWS: Record<string, string> = {
   "openai-codex+openai+google+xai": "openai-codex | - | google | openai | openai",
   "anthropic+openai+google+xai": "openai | anthropic | google | openai | openai",
   "openai-codex+anthropic+openai+google+xai": "openai-codex | anthropic | google | openai | openai",
-  "groq": "- | - | - | groq | microsoft",
+  groq: "- | - | - | groq | microsoft",
   "openai-codex+groq": "openai-codex | - | - | groq | microsoft",
   "anthropic+groq": "- | anthropic | - | groq | microsoft",
   "openai-codex+anthropic+groq": "openai-codex | anthropic | - | groq | microsoft",
@@ -257,7 +265,7 @@ const FIRST_ROWS: Record<string, string> = {
   "openai-codex+openai+google+xai+groq": "openai-codex | - | google | openai | openai",
   "anthropic+openai+google+xai+groq": "openai | anthropic | google | openai | openai",
   "openai-codex+anthropic+openai+google+xai+groq": "openai-codex | anthropic | google | openai | openai",
-  "fal": "fal | - | - | - | microsoft",
+  fal: "fal | - | - | - | microsoft",
   "openai-codex+fal": "openai-codex | - | - | - | microsoft",
   "anthropic+fal": "fal | anthropic | - | - | microsoft",
   "openai-codex+anthropic+fal": "openai-codex | anthropic | - | - | microsoft",

@@ -36,7 +36,9 @@ const HOUR = 60 * 60 * 1000;
 // The build before's rule for the two kinds that derived an account's verdict on every call, frozen here: the live
 // copies went with the kind files that used them (routing experience, lane 3), as the upgrade keeps its own.
 function keyKeptOutOfKind(facts: { paidPerUse: boolean; planServesKind: boolean; placedByOperator: boolean }) {
-  return facts.paidPerUse && facts.planServesKind && !facts.placedByOperator ? ("placed_not_routable" as const) : undefined;
+  return facts.paidPerUse && facts.planServesKind && !facts.placedByOperator
+    ? ("placed_not_routable" as const)
+    : undefined;
 }
 function servingKinds(store: AuthProfileStore, provider: string) {
   return profileIdsOfProvider(store, provider).flatMap((profileId) => {

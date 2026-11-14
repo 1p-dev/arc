@@ -31,8 +31,9 @@ import type { ReaddFeature, RetiredSetting } from "./provider-readd-check.js";
  * (`agents.defaults.imageModel` and the provider entries of
  * `tools.media.image.models`), video description models
  * (`tools.media.video.models`), transcribers (`tools.media.audio.models`) or a speech
- * provider (`messages.tts.provider`, and the preferences file `/tts provider` wrote)
- * keeps each pick as the first rows of the kind's routable list, in the order
+ * provider (`messages.tts.provider`, and the preferences file `/tts provider` wrote),
+ * or a PDF model (`agents.defaults.pdfModel`, and the image models the PDF tool
+ * fell back to) keeps each pick as the first rows of the kind's routable list, in the order
  * the old setting held them, ahead of anything already placed; the rows nobody
  * placed stay in their default order behind it. The seed runs at every boot
  * and carries a value once per setting: the routing store remembers which value
@@ -180,6 +181,22 @@ const PICKS: readonly PickSource[] = [
           : undefinedUnlessDefault(provider, defaultImageModelFor),
       ),
   },
+  // Reading PDFs (4.0.29): the tool read a PDF with `agents.defaults.pdfModel`, and with the image models the operator
+  // chose when it named none, so the image setting goes in first and the PDF setting ends up ahead of it.
+  {
+    kind: "pdf-reading",
+    setting: "agents.defaults.imageModel",
+    feature: "image-description",
+    marker: "pdf-reading:agents.defaults.imageModel",
+    read: (cfg) => modelList(cfg.agents?.defaults?.imageModel, curatedDispatchModelId, normalizeProviderId),
+  },
+  {
+    kind: "pdf-reading",
+    setting: "agents.defaults.pdfModel",
+    feature: "image-description",
+    marker: "pdf-reading:agents.defaults.pdfModel",
+    read: (cfg) => modelList(cfg.agents?.defaults?.pdfModel, curatedDispatchModelId, normalizeProviderId),
+  },
   {
     kind: "video-description",
     setting: "tools.media.video.models",
@@ -297,7 +314,7 @@ export async function seedKindListsFromConfig(cfg: PlayerOneConfig): Promise<Ret
       });
       // A pick the operator named is theirs for that model: for the two kinds a plan account also serves it is an
       // allowed model, so it stays automatic although its key is kept out (a row is exempt by its switch, not its order).
-      if (source.kind === "image-generation" || source.kind === "image-description") {
+      if (source.kind === "image-generation" || source.kind === "image-description" || source.kind === "pdf-reading") {
         for (const key of keys) {
           setModelSwitch(source.kind, key, "always");
         }

@@ -32,13 +32,19 @@ function transcriber(id: string): MediaUnderstandingProvider {
   return { id, transcribeAudio: async () => ({ text: "" }) } as unknown as MediaUnderstandingProvider;
 }
 
-function deps(overrides: Partial<RecordingTranscriberDeps> = {}): RecordingTranscriberDeps {
+/** The transcriber's readers; `connectedProviders` names the providers whose connection can serve, the rest are not connected. */
+function deps(
+  overrides: Partial<RecordingTranscriberDeps> & { connectedProviders?: () => string[] } = {},
+): RecordingTranscriberDeps {
+  const { connectedProviders = () => [FIRST, SECOND], ...rest } = overrides;
   return {
     mediaProviders: () => [transcriber(FIRST), transcriber(SECOND)],
     managedProviders: () => [],
-    connectedProviders: () => [FIRST, SECOND],
+    blockOf: (provider) => (connectedProviders().includes(provider) ? undefined : "not-connected"),
     providerOrder: () => [],
-    ...overrides,
+    // No credential store: no account is kept out.
+    authStore: { version: 1, profiles: {} },
+    ...rest,
   };
 }
 

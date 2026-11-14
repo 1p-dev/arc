@@ -1,8 +1,10 @@
+import { type RoutableKind, resolveAccountRoutability } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listProfilesForProvider } from "../auth-profiles/profiles.js";
+import { readAccountPlace } from "../auth-profiles/routability.js";
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
@@ -30,12 +32,22 @@ import { getProvider, type ProviderRecord } from "./store.js";
  * `resolveApiKeyForProvider`, which never reaches its environment, inline or
  * synthetic steps.
  *
+ * THE CALL NAMES ITS KIND (routing experience, lane 3). With `kind`, the
+ * account is chosen as an automatic choice for that kind is (the selector's
+ * `routableFor`): an account the operator kept out of the kind is passed over
+ * while another of the provider's accounts may serve it, so a key that is on
+ * for chat and off for images never makes an image beside one that is on. When
+ * every account is kept out, a call `onPurpose` (it names the provider or the
+ * model, or the operator allowed the model) still takes one, and an
+ * `automatic` call is refused as `kept-out`. Without `kind` every account is
+ * read, as before; the guard (phase 8) holds the callers that still pass none.
+ *
  * The judge's service takes its connection check, account, key and endpoint
  * from here (judge/service.ts), so there is one copy of each.
  */
 
 /** Why a provider cannot be used for a part: a closed set, read as a value, never as a sentence. */
-export const PROVIDER_ACCESS_REASONS = ["not-connected", "switched-off", "unavailable", "needs-api-key"] as const;
+export const PROVIDER_ACCESS_REASONS = ["not-connected", "switched-off", "unavailable", "needs-api-key", "kept-out"] as const;
 export type ProviderAccessReason = (typeof PROVIDER_ACCESS_REASONS)[number];
 
 export type ProviderAccess =
@@ -52,6 +64,16 @@ export type ProviderAccess =
 export type ProviderAccount =
   | { usable: true; profileId?: string }
   | { usable: false; reason: "accounts-off" | "accounts-unavailable" };
+
+/** What a call asks the seam for, beside the provider: the kind it serves and whether it chose by itself. */
+export type ProviderAccessUse = {
+  /** The kind of use the account serves: an account kept out of it is passed over while another can serve. */
+  kind?: RoutableKind;
+  /** The call names the provider or the model, or the operator allowed the model: a kept-out account may serve. */
+  onPurpose?: boolean;
+  /** Player One chose the provider by itself: with every account kept out of `kind`, the call is refused (`kept-out`). */
+  automatic?: boolean;
+};
 
 /** What the answer reads; tests replace these. */
 export type ProviderAccessDeps = {
@@ -133,13 +155,16 @@ export function providerEndpoint(
 function accountFromStore(
   store: AuthProfileStore,
   provider: string,
-  params: { exclude?: ReadonlySet<string>; preferredProfile?: string; now: number },
+  params: { exclude?: ReadonlySet<string>; preferredProfile?: string; now: number } & ProviderAccessUse,
 ): ProviderAccount {
   const selection = selectAuthProfile({
     store,
     provider,
     exclude: params.exclude,
     preferredProfile: params.preferredProfile,
+    // A preference a call names on purpose is the user's own pick: it stays whatever its place for the kind.
+    ...(params.onPurpose && params.preferredProfile ? { preferredSource: "user" as const } : {}),
+    ...(params.kind ? { routableFor: params.kind } : {}),
     now: params.now,
   });
   if (selection.order.length === 0) {
@@ -169,7 +194,7 @@ export type ProviderAccessStatus =
  * else the account the rule chooses, as chat dispatch treats a preference.
  */
 export function providerAccessStatus(
-  params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string },
+  params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): ProviderAccessStatus {
   const provider = params.provider.trim().toLowerCase();
@@ -196,6 +221,8 @@ export function providerAccessStatus(
     exclude: signIns,
     preferredProfile: params.preferredProfile?.trim() || undefined,
     now: deps.now(),
+    kind: params.kind,
+    onPurpose: params.onPurpose,
   });
   if (!account.usable) {
     return refuse(account.reason === "accounts-off" ? "switched-off" : "unavailable");
@@ -208,6 +235,17 @@ export function providerAccessStatus(
     log.debug(`evt=provider_access_no_candidate provider=${provider} accounts=${accounts.length}`);
     return refuse("unavailable");
   }
+  if (params.kind && params.automatic && !params.onPurpose) {
+    // The selector takes a kept-out account only when no account of the provider may serve the kind by itself.
+    const verdict = resolveAccountRoutability({
+      kind: params.kind,
+      place: readAccountPlace(store, account.profileId, params.kind),
+    });
+    if (!verdict.routable) {
+      log.debug(`evt=provider_access_kept_out provider=${provider} kind=${params.kind}`);
+      return refuse("kept-out");
+    }
+  }
   return { ok: true, provider, profileId: account.profileId };
 }
 
@@ -216,7 +254,7 @@ export function providerAccessStatus(
  * or the reason it gives none. Never throws for an expected refusal.
  */
 export async function resolveProviderAccess(
-  params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string },
+  params: { provider: string; cfg?: PlayerOneConfig; agentDir?: string; preferredProfile?: string } & ProviderAccessUse,
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): Promise<ProviderAccess> {
   const status = providerAccessStatus(params, deps);

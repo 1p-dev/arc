@@ -64,7 +64,9 @@ function keyAccounts(
         ids.map(([provider, id]) => [id, { type: "api_key", provider, key: "fixture-key" }]), // secret-scan-ok: inert fixture
       ),
     },
-    accountPlace: Object.fromEntries(ids.flatMap(([provider, id]) => (keys[provider].chat ? [[id, keys[provider].chat]] : []))),
+    accountPlace: Object.fromEntries(
+      ids.flatMap(([provider, id]) => (keys[provider].chat ? [[id, keys[provider].chat]] : [])),
+    ),
     accountKindPlaces: Object.fromEntries(
       ids.map(([provider, id]) => [
         id,
@@ -196,7 +198,8 @@ describe("image generation's lists", () => {
         openrouter: { images: "not_routable" },
       }),
     });
-    expect(keys(answer.routable)).toEqual([pick, leading("openai-codex")]);
+    // A provider with no account at all (fal here) has no place to keep it out: its row stays above the line, off.
+    expect(keys(answer.routable).slice(0, 2)).toEqual([pick, leading("openai-codex")]);
     expect(answer.candidates.map((row) => row.key)).toEqual([pick, leading("openai-codex")]);
     const lower = keys(answer.notRoutable);
     for (const provider of ["google", "openai", "openrouter"]) {
@@ -243,7 +246,10 @@ describe("image generation's lists", () => {
       },
     } as unknown as AuthProfileStore["profiles"];
     const store = keyAccounts({ google: {} }, signIn);
-    store.accountKindPlaces = { ...store.accountKindPlaces, "openai-codex:me": { places: { "image-generation": "not_routable" } } };
+    store.accountKindPlaces = {
+      ...store.accountKindPlaces,
+      "openai-codex:me": { places: { "image-generation": "not_routable" } },
+    };
     const answer = order({ connected: { "openai-codex": true, google: true }, authStore: store });
     expect(answer.candidates.map((row) => row.provider)).toEqual(["google"]);
   });

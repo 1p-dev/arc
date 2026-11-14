@@ -315,4 +315,61 @@ describe("the provider access seam", () => {
       reason: "not-connected",
     });
   });
+
+  describe("a call that names its kind", () => {
+    const SECOND_KEY = "fixture-second-key"; // secret-scan-ok: inert fixture
+    // Two OpenAI keys: the first on for chat and off for making images, the second on for both.
+    const twoKeys = (secondOut = false) =>
+      writeAuthStore({
+        profiles: {
+          "openai:chat-only": apiKey("openai", CONNECTION_KEY),
+          "openai:images": apiKey("openai", SECOND_KEY),
+        },
+        accountKindPlaces: {
+          "openai:chat-only": { places: { "image-generation": "not_routable" } },
+          ...(secondOut ? { "openai:images": { places: { "image-generation": "not_routable" } } } : {}),
+        },
+      });
+
+    it("passes over an account kept out of the kind while another may serve it", async () => {
+      twoKeys();
+      await expect(
+        resolveProviderAccess({ provider: "openai", agentDir, kind: "image-generation", automatic: true }, deps),
+      ).resolves.toMatchObject({ ok: true, profileId: "openai:images", apiKey: SECOND_KEY }); // secret-scan-ok: inert fixture
+      // Chat's place is a different stored value: for chat the first key serves.
+      await expect(resolveProviderAccess({ provider: "openai", agentDir, kind: "chat" }, deps)).resolves.toMatchObject({
+        ok: true,
+        profileId: "openai:chat-only",
+      });
+    });
+
+    it("refuses a call it chose by itself when every account is kept out, and serves one chosen on purpose", async () => {
+      twoKeys(true);
+      await expect(
+        resolveProviderAccess({ provider: "openai", agentDir, kind: "image-generation", automatic: true }, deps),
+      ).resolves.toEqual({ ok: false, provider: "openai", reason: "kept-out" });
+      await expect(
+        resolveProviderAccess({ provider: "openai", agentDir, kind: "image-generation", onPurpose: true }, deps),
+      ).resolves.toMatchObject({ ok: true });
+      // The account a call names is taken, kept out or not.
+      await expect(
+        resolveProviderAccess(
+          {
+            provider: "openai",
+            agentDir,
+            kind: "image-generation",
+            onPurpose: true,
+            preferredProfile: "openai:images",
+          },
+          deps,
+        ),
+      ).resolves.toMatchObject({ ok: true, profileId: "openai:images" });
+    });
+
+    it("reads every account, as before, when the call names no kind", async () => {
+      twoKeys(true);
+      await expect(resolveProviderAccess({ provider: "openai", agentDir }, deps)).resolves.toMatchObject({ ok: true });
+    });
+  });
+
 });

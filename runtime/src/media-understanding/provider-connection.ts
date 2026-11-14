@@ -27,6 +27,8 @@ export async function resolveMediaConnection(params: {
   cfg: PlayerOneConfig;
   entry: MediaUnderstandingModelConfig;
   agentDir?: string;
+  /** The kind the call serves: an account kept out of it is passed over while another of the provider's may serve. */
+  kind: "transcription" | "video-description";
 }): Promise<MediaConnection> {
   const pinned = params.entry.profile?.trim() || undefined;
   const access = await resolveProviderAccess({
@@ -36,6 +38,9 @@ export async function resolveMediaConnection(params: {
     // The account the entry names: `profile` pins it, `preferredProfile` prefers it. The seam chooses it
     // only when it is one of the provider's API-key accounts and can serve now (not switched off, not cooling down).
     preferredProfile: pinned ?? params.entry.preferredProfile,
+    kind: params.kind,
+    // An account the entry pins is the operator's on purpose, whatever its place for the kind.
+    ...(pinned ? { onPurpose: true } : {}),
   });
   if (access.ok && pinned && access.profileId !== pinned) {
     // A pinned account that cannot serve is the entry's failure, never a sibling account billed in its place.

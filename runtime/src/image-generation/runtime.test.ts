@@ -790,11 +790,24 @@ describe("image-generation runtime helpers", () => {
       return calls;
     }
 
-    it("tries the provider's next image row when its lead was our own suggestion", async () => {
+    /** The Images list with `allowed` switched on (used automatically), and nothing else placed. */
+    const allowing = (allowed: string[]) => ({
+      sources: {
+        stored: () => ({ routable: [], notRoutable: [], allowed }),
+        providerOrder: () => [],
+        ignored: () => new Set<string>(),
+      },
+    });
+
+    it("tries the provider's next row above the line when its lead was our own suggestion", async () => {
       const [lead, next] = curatedImageModelIdsForProvider("google");
       const calls = googleRefusing(new Set([lead]));
 
-      const result = await generateImage({ cfg: {} as PlayerOneConfig, prompt: "a small plain red circle" });
+      const result = await generateImage({
+        cfg: {} as PlayerOneConfig,
+        prompt: "a small plain red circle",
+        kind: allowing([`google/${next}`]),
+      });
 
       expect(calls).toEqual([lead, next]);
       expect(result).toMatchObject({ provider: "google", model: next });
@@ -804,11 +817,27 @@ describe("image-generation runtime helpers", () => {
       ]);
     });
 
-    it("tries each next row at most once, and reports the refusal when every row declines", async () => {
+    it("never retries on a row below the line: the provider's other rows are offered, not picked by themselves", async () => {
+      const [lead] = curatedImageModelIdsForProvider("google");
+      const calls = googleRefusing(new Set([lead]));
+
+      await expect(
+        generateImage({ cfg: {} as PlayerOneConfig, prompt: "a red circle", kind: allowing([]) }),
+      ).rejects.toThrow(/declined/);
+      expect(calls).toEqual([lead]);
+    });
+
+    it("tries each next row above the line at most once, and reports the refusal when every row declines", async () => {
       const rows = curatedImageModelIdsForProvider("google");
       const calls = googleRefusing(new Set(rows));
 
-      await expect(generateImage({ cfg: {} as PlayerOneConfig, prompt: "a red circle" })).rejects.toThrow(/declined/);
+      await expect(
+        generateImage({
+          cfg: {} as PlayerOneConfig,
+          prompt: "a red circle",
+          kind: allowing(rows.map((row) => `google/${row}`)),
+        }),
+      ).rejects.toThrow(/declined/);
       expect(calls).toEqual(rows);
     });
 

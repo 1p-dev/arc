@@ -79,7 +79,9 @@ export function kindAccountReason(params: {
   return (row) => {
     if (!verdicts.has(row.provider)) {
       const accounts = readStore();
-      const answer = accounts ? providerRoutability({ store: accounts, provider: row.provider, kind: params.kind }) : undefined;
+      const answer = accounts
+        ? providerRoutability({ store: accounts, provider: row.provider, kind: params.kind })
+        : undefined;
       verdicts.set(row.provider, answer && !answer.routable ? answer.reason : undefined);
     }
     return verdicts.get(row.provider);

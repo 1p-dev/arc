@@ -1,0 +1,86 @@
+/**
+ * Reading PDFs is a kind of its own (routing experience, lane 3): the `pdf`
+ * tool's chain became the Reading PDFs list, judged as every kind's rows are.
+ * The real catalogue, with the connections and the account store handed in.
+ */
+import { describe, expect, it } from "vitest";
+import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { resolveApiKeyForProvider } from "../model-auth.js";
+import type { KindStoredLists } from "../routing/kind-resolver.js";
+import { pdfReadingKindOrder } from "./pdf-kind.js";
+
+const NONE: KindStoredLists = { routable: [], notRoutable: [] };
+const HOUR = 60 * 60 * 1000;
+
+function order(params: { connected: string[]; authStore: AuthProfileStore; stored?: KindStoredLists }) {
+  return pdfReadingKindOrder({
+    cfg: {},
+    agentDir: "/tmp/agent",
+    authStore: params.authStore,
+    sources: { stored: () => params.stored ?? NONE, providerOrder: () => [], ignored: () => new Set() },
+    blockOf: (provider) => (params.connected.includes(provider) ? undefined : "not-connected"),
+  });
+}
+
+const chainRow = (provider: string) =>
+  curatedMediaFallbackChain("document").find((ref) => ref.startsWith(`${provider}/`)) as string;
+
+const store = (profiles: Record<string, unknown>, extra: Partial<AuthProfileStore> = {}): AuthProfileStore =>
+  ({ version: 1, profiles, ...extra }) as unknown as AuthProfileStore;
+
+const key = (provider: string) => ({ type: "api_key", provider, key: `${provider}-fixture` }); // secret-scan-ok: inert fixture
+const plan = (provider: string) => ({ type: "token", provider, token: "plan-fixture", expires: Date.now() + HOUR }); // secret-scan-ok: inert fixture
+
+describe("the Reading PDFs list", () => {
+  it("is the chain the tool read by: each provider's leading reader, a native reader first, the others offered", () => {
+    const answer = order({ connected: ["anthropic", "openai"], authStore: store({}) });
+    expect(answer.candidates[0]?.key).toBe(chainRow("anthropic"));
+    expect(answer.candidates.map((row) => row.key)).toEqual(
+      expect.arrayContaining([chainRow("anthropic"), chainRow("openai")]),
+    );
+    // A provider's other readers wait in the lower list until the operator moves one up.
+    expect(answer.notRoutable.some((state) => state.row.provider === "anthropic")).toBe(true);
+    expect(answer.customised).toBe(false);
+  });
+
+  it("puts what the operator placed first: the PDF setting the upgrade carried", () => {
+    const answer = order({
+      connected: ["anthropic", "openai"],
+      authStore: store({}),
+      stored: { routable: [chainRow("openai")], notRoutable: [] },
+    });
+    expect(answer.candidates[0]?.key).toBe(chainRow("openai"));
+  });
+
+  it("reads a PDF on the plan when a key kept out of reading PDFs sits beside it", () => {
+    const accounts = store(
+      { "anthropic:max": plan("anthropic"), "openai:key": key("openai") },
+      { accountKindPlaces: { "openai:key": { places: { "pdf-reading": "not_routable" } } } },
+    );
+    const answer = order({ connected: ["anthropic", "openai"], authStore: accounts });
+    expect(answer.candidates.map((row) => row.provider)).toEqual(["anthropic"]);
+    expect(answer.notRoutable.find((state) => state.row.key === chainRow("openai"))).toMatchObject({
+      kept: { drop: "account_not_routable" },
+      decidedBy: "account",
+    });
+    // An allowed model is read on its key all the same.
+    const allowed = order({
+      connected: ["anthropic", "openai"],
+      authStore: accounts,
+      stored: { routable: [], notRoutable: [], allowed: [chainRow("openai")] },
+    });
+    expect(allowed.candidates.map((row) => row.provider)).toEqual(expect.arrayContaining(["anthropic", "openai"]));
+  });
+
+  it("takes the plan's account, never the key kept out beside it on the same provider", async () => {
+    const accounts = store(
+      { "anthropic:key": key("anthropic"), "anthropic:max": plan("anthropic") },
+      { accountKindPlaces: { "anthropic:key": { places: { "pdf-reading": "not_routable" } } } },
+    );
+    const answer = order({ connected: ["anthropic"], authStore: accounts });
+    expect(answer.candidates[0]?.key).toBe(chainRow("anthropic"));
+    const auth = await resolveApiKeyForProvider({ provider: "anthropic", store: accounts, routableFor: "pdf-reading" });
+    expect(auth.profileId).toBe("anthropic:max");
+  });
+});

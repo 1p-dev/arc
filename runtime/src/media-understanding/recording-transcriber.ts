@@ -1,4 +1,5 @@
 import { loadAuthProfileStore } from "../agents/auth-profiles.js";
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
 import { resolveFailoverReasonFromError } from "../agents/failover-error.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
@@ -67,12 +68,15 @@ export type RecordingTranscriberDeps = {
   mediaProviders: () => MediaUnderstandingProvider[];
   /** Providers holding a managed infrastructure credential. */
   managedProviders: () => string[];
-  connectedProviders: (cfg: PlayerOneConfig) => string[];
+  /** Why a provider cannot transcribe now, as the provider access seam's reason; undefined when it can. */
+  blockOf: (provider: string, cfg: PlayerOneConfig) => string | undefined;
   providerOrder: () => string[];
   /** What the operator placed in the Transcription lists. Absent: read from the routing store. */
   stored?: () => KindStoredLists;
   /** The models the operator ignored. Absent: read from the routing store. */
   ignored?: () => ReadonlySet<string>;
+  /** The credential store an account's place is read from. Absent: the agent's own. */
+  authStore?: AuthProfileStore;
 };
 
 /** The providers holding a key the platform supplies (Player One Provider, when present). */
@@ -87,17 +91,18 @@ export function listManagedInfrastructureProviders(): string[] {
   }
 }
 
-const productionDeps: RecordingTranscriberDeps = {
+/** The production readers: the bundled transcribers, the platform's key, the seam and the routing store. */
+export const productionRecordingTranscriberDeps: RecordingTranscriberDeps = {
   mediaProviders: () => [...buildMediaUnderstandingRegistry().values()],
   managedProviders: listManagedInfrastructureProviders,
   // Connected for transcription is the provider access seam's answer, since a
   // transcription call takes its key from the connection and nothing else
   // (provider-connection.ts): a provider with only an environment key, an
   // inline config key or a sign-in is not one. Each transcriber is asked.
-  connectedProviders: (cfg) =>
-    [...buildMediaUnderstandingRegistry().values()]
-      .map((provider) => provider.id)
-      .filter((provider) => providerAccessStatus({ provider, cfg }).ok),
+  blockOf: (provider, cfg) => {
+    const status = providerAccessStatus({ provider, cfg });
+    return status.ok ? undefined : status.reason;
+  },
   providerOrder: () => {
     try {
       return readRoutingTable().providerOrder ?? [];
@@ -108,15 +113,18 @@ const productionDeps: RecordingTranscriberDeps = {
   },
 };
 
-/** The Transcription lists as the resolver reads them (media-kind.ts), for the chain, the runner and the page. */
+/**
+ * The Transcription lists as the resolver reads them (media-kind.ts): THE ONE
+ * BUILDER of transcription's rows, for the chain, the runner and the Voice
+ * Models page (`models.purposes`), so what the page shows is what a call tries.
+ */
 export function transcriptionKindOrder(
   cfg: PlayerOneConfig,
-  deps: RecordingTranscriberDeps = productionDeps,
+  deps: RecordingTranscriberDeps = productionRecordingTranscriberDeps,
 ): KindOrder {
   const media = deps.mediaProviders();
   const registry = new Map(media.map((provider) => [normalizeMediaProviderId(provider.id), provider] as const));
   const production = productionKindSources("transcription");
-  const connected = new Set(deps.connectedProviders(cfg).map((id) => normalizeMediaProviderId(id)));
   const managed = deps.managedProviders().map((id) => normalizeMediaProviderId(id));
   return mediaKindOrder("transcription", {
     cfg,
@@ -128,14 +136,15 @@ export function transcriptionKindOrder(
       ignored: deps.ignored ?? production.ignored,
     },
     // A key the connection serves, or the platform's own: the row's provider holds one.
-    blockOf: (provider) => (managed.includes(provider) || connected.has(provider) ? undefined : "not-connected"),
+    blockOf: (provider) => (managed.includes(provider) ? undefined : deps.blockOf(provider, cfg)),
+    ...(deps.authStore ? { authStore: deps.authStore } : {}),
   });
 }
 
 /** The providers that may transcribe a recording, in the order they are tried (see above). */
 export function resolveRecordingTranscribers(
   cfg: PlayerOneConfig,
-  deps: RecordingTranscriberDeps = productionDeps,
+  deps: RecordingTranscriberDeps = productionRecordingTranscriberDeps,
 ): RecordingTranscriber[] {
   const order = transcriptionKindOrder(cfg, deps);
   const placed = new Set(order.routable.filter((state) => state.placed).map((state) => state.row.key));
@@ -153,7 +162,7 @@ export function resolveRecordingTranscribers(
 /** The first provider a recording goes to, or undefined when nobody can transcribe. */
 export function resolveRecordingTranscriber(
   cfg: PlayerOneConfig,
-  deps: RecordingTranscriberDeps = productionDeps,
+  deps: RecordingTranscriberDeps = productionRecordingTranscriberDeps,
 ): RecordingTranscriber | undefined {
   return resolveRecordingTranscribers(cfg, deps)[0];
 }

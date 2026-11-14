@@ -37,6 +37,9 @@ export const LISTED_KINDS = [
   "image-generation",
   "image-description",
   "video-description",
+  // Reading PDFs (routing experience, lane 3): a chat model that takes a document or an image, as the `pdf` tool reads
+  // one (agents/tools/pdf-kind.ts). The tool chose by a chain of its own before 4.0.29.
+  "pdf-reading",
   "transcription",
   // Spoken replies, narration and `audio_say` (phase 6): a row is a speech provider, by its id. Named for the use, not
   // `speech`, which is the voice model each provider speaks with (`models` tool, `agents.defaults.voiceModels.speech`).

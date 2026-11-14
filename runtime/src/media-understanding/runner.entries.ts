@@ -428,6 +428,7 @@ export async function runProviderEntry(params: {
       cfg,
       entry,
       agentDir: params.agentDir,
+      kind: "transcription",
     });
     const providerQuery = resolveProviderQuery({
       providerId,
@@ -480,7 +481,13 @@ export async function runProviderEntry(params: {
       `Video attachment ${params.attachmentIndex + 1} base64 payload ${estimatedBase64Bytes} exceeds ${maxBase64Bytes}`,
     );
   }
-  const { apiKey, baseUrl } = await resolveMediaConnection({ providerId, cfg, entry, agentDir: params.agentDir });
+  const { apiKey, baseUrl } = await resolveMediaConnection({
+    providerId,
+    cfg,
+    entry,
+    agentDir: params.agentDir,
+    kind: "video-description",
+  });
   const requestedVideoModel = entry.model?.trim();
   const videoModel = requestedVideoModel ? curatedDispatchModelId(providerId, requestedVideoModel) : entry.model;
   const result = await describeVideo({

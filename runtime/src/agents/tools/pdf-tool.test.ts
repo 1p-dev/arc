@@ -16,7 +16,6 @@ import { placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
 import { saveAuthProfileStore } from "../auth-profiles.js";
 import {
   coercePdfAssistantText,
-  coercePdfModelConfig,
   parsePageRange,
   providerSupportsNativePdf,
   resolvePdfToolMaxTokens,
@@ -170,8 +169,11 @@ async function stubPdfToolInfra(
     input?: string[];
     modelFound?: boolean;
     model?: Record<string, unknown>;
+    /** The providers connected, so the Reading PDFs list leads with their row. Absent: the stubbed provider. */
+    connect?: string[];
   },
 ) {
+  connectWithApiKeys(agentDir, params?.connect ?? [params?.provider ?? "anthropic"]);
   const webMedia = await import("../../media/web-media.js");
   const loadSpy = vi.spyOn(webMedia, "loadWebMediaRaw").mockResolvedValue(FAKE_PDF_MEDIA as never);
 
@@ -304,23 +306,23 @@ describe("resolvePdfModelConfigForTool", () => {
     });
   });
 
-  it("prefers explicit pdfModel config", async () => {
+  it("reads agents.defaults.pdfModel first, as the upgrade seed put it at the head of the Reading PDFs list", async () => {
     await withTempAgentDir(async (agentDir) => {
+      connectWithApiKeys(agentDir, ["anthropic", "openai"]);
       const cfg: PlayerOneConfig = {
         agents: {
           defaults: {
             model: { primary: "openai/gpt-5.4" },
-            pdfModel: { primary: "anthropic/claude-opus-4-6" },
+            pdfModel: { primary: OPENAI_PDF_MODEL },
           },
         },
       } as PlayerOneConfig;
-      expect(resolvePdfModelConfigForTool({ cfg, agentDir })).toEqual({
-        primary: "anthropic/claude-opus-4-6",
-      });
+      await placeKindRowsFromConfig(cfg);
+      expect(resolvePdfModelConfigForTool({ cfg, agentDir })?.primary).toBe(OPENAI_PDF_MODEL);
     });
   });
 
-  it("falls back to the models the operator placed in the Images list (imageModel was read into it) when no pdfModel set", async () => {
+  it("reads the image models the tool fell back to when no pdfModel was set, as the upgrade seed carried them", async () => {
     await withTempAgentDir(async (agentDir) => {
       connectWithApiKeys(agentDir, ["openai"]);
       const cfg: PlayerOneConfig = {
@@ -400,9 +402,9 @@ describe("createPdfTool", () => {
     });
   });
 
-  it("throws when agentDir missing but explicit config present", () => {
+  it("is not offered without an agent directory, whatever the config names", () => {
     const cfg = withPdfModel(ANTHROPIC_PDF_MODEL);
-    expect(() => createPdfTool({ config: cfg })).toThrow("requires agentDir");
+    expect(createPdfTool({ config: cfg })).toBeNull();
   });
 
   it("creates tool when auth is available", async () => {
@@ -638,6 +640,7 @@ describe("createPdfTool", () => {
       const bedrockRow = "global.anthropic.claude-opus-5-5";
       await stubPdfToolInfra(agentDir, {
         provider: "amazon-bedrock",
+        connect: ["anthropic"],
         input: ["text", "image"],
         model: {
           id: bedrockRow,
@@ -657,8 +660,13 @@ describe("createPdfTool", () => {
         content: [{ type: "text", text: "bedrock summary" }],
       } as never);
 
-      const tool = requirePdfTool(createPdfTool({ config: withPdfModel(`amazon-bedrock/${bedrockRow}`), agentDir }));
-      const result = await tool.execute("t1", { prompt: "summarize", pdf: "/tmp/doc.pdf" });
+      // The call names the model: it is the only one tried.
+      const tool = requirePdfTool(createPdfTool({ config: withDefaultModel(ANTHROPIC_PDF_MODEL), agentDir }));
+      const result = await tool.execute("t1", {
+        prompt: "summarize",
+        pdf: "/tmp/doc.pdf",
+        model: `amazon-bedrock/${bedrockRow}`,
+      });
 
       expect(result).toMatchObject({ content: [{ type: "text", text: "bedrock summary" }] });
       const [model, , options] = completeMock.mock.calls[0] ?? [];
@@ -980,23 +988,6 @@ describe("pdf-tool.helpers", () => {
     expect(resolvePdfToolMaxTokens(2048, 4096)).toBe(2048);
     expect(resolvePdfToolMaxTokens(8192, 4096)).toBe(4096);
     expect(resolvePdfToolMaxTokens(undefined, 4096)).toBe(4096);
-  });
-
-  it("coercePdfModelConfig reads primary and fallbacks", () => {
-    const cfg: PlayerOneConfig = {
-      agents: {
-        defaults: {
-          pdfModel: {
-            primary: "anthropic/claude-opus-4-6",
-            fallbacks: ["google/gemini-2.5-pro"],
-          },
-        },
-      },
-    };
-    expect(coercePdfModelConfig(cfg)).toEqual({
-      primary: "anthropic/claude-opus-4-6",
-      fallbacks: ["google/gemini-2.5-pro"],
-    });
   });
 
   it("coercePdfAssistantText returns trimmed text", () => {

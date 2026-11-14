@@ -46,12 +46,14 @@ async function resolveImageRuntime(params: {
   if (!model.input?.includes("image")) {
     throw new Error(`Model does not support images: ${params.provider}/${params.model}`);
   }
+  // The account is chosen for describing images: one kept out of the kind is passed over while another may serve.
   const apiKeyInfo = await getApiKeyForModel({
     model,
     cfg: params.cfg,
     agentDir: params.agentDir,
     profileId: params.profile,
     preferredProfile: params.preferredProfile,
+    routableFor: "image-description",
   });
   // Amazon Bedrock on the host's own AWS credentials sends no key: pi-ai signs
   // the request itself.

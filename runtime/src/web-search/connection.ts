@@ -25,6 +25,7 @@ const UNAVAILABLE_CODES: Record<ProviderAccessReason, string> = {
   "switched-off": "provider_switched_off",
   unavailable: "provider_unavailable",
   "needs-api-key": "provider_needs_api_key",
+  "kept-out": "provider_kept_out",
 };
 
 /** A web tool's answer when its provider's connection cannot serve: the reason as a value, and the sentence. */

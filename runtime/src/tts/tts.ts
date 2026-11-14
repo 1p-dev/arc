@@ -607,11 +607,20 @@ function buildTtsFailureResult(errors: string[]): { success: false; error: strin
 async function resolveSpeechConnection(
   connection: string | undefined,
   cfg?: PlayerOneConfig,
+  /** The call or the agent's own voice named the provider, or the operator allowed it: a kept-out account may speak. */
+  onPurpose = true,
 ): Promise<{ ok: true; connection?: SpeechConnection } | { ok: false; error: string }> {
   if (!connection) {
     return { ok: true };
   }
-  const access = await resolveProviderAccess({ provider: connection, cfg });
+  // The account is chosen for spoken replies: one kept out of the kind never speaks a row the list chose by itself.
+  const access = await resolveProviderAccess({
+    provider: connection,
+    cfg,
+    kind: "spoken-replies",
+    onPurpose,
+    automatic: !onPurpose,
+  });
   if (!access.ok) {
     return { ok: false, error: describeConnectionUnavailable(access.provider, access.reason) };
   }
@@ -632,6 +641,8 @@ async function resolveReadySpeechProvider(params: {
   config: ResolvedTtsConfig;
   errors: string[];
   requireTelephony?: boolean;
+  /** The provider was chosen on purpose (named, the agent's own voice, an allowed row), not by the list by itself. */
+  onPurpose: boolean;
 }): Promise<ReadySpeechProvider | { unavailable: true } | null> {
   const resolvedProvider = getSpeechProvider(params.provider, params.cfg);
   if (!resolvedProvider) {
@@ -647,7 +658,7 @@ async function resolveReadySpeechProvider(params: {
     params.errors.push(`${params.provider}: not configured`);
     return null;
   }
-  const connection = await resolveSpeechConnection(resolvedProvider.connection, params.cfg);
+  const connection = await resolveSpeechConnection(resolvedProvider.connection, params.cfg, params.onPurpose);
   if (!connection.ok) {
     params.errors.push(`${params.provider}: ${connection.error}`);
     return { unavailable: true };
@@ -695,6 +706,11 @@ function planSpeech(params: {
   }
   const list = readSpeechOrder(params.cfg);
   return { config, providers: params.disableFallback ? list.candidates.slice(0, 1) : list.candidates, list };
+}
+
+/** The operator allowed this row of the Spoken replies list: it speaks by itself whatever its account's place. */
+function speechRowAllowed(list: ReturnType<typeof readSpeechOrder> | undefined, provider: TtsProvider): boolean {
+  return list?.order.routable.some((state) => state.row.key === provider && state.decidedBy === "allowed") ?? false;
 }
 
 /** Why the list has no provider that can serve, one entry for each row. */
@@ -793,6 +809,7 @@ export async function synthesizeSpeech(params: {
         cfg: params.cfg,
         config,
         errors,
+        onPurpose: bound !== undefined || speechRowAllowed(list, provider),
       });
       if (!ready || "unavailable" in ready) {
         failed.push({ provider, why: "it cannot serve now", detail: errors.at(-1)?.slice(provider.length + 2) });
@@ -864,6 +881,7 @@ export async function textToSpeechTelephony(params: {
         config,
         errors,
         requireTelephony: true,
+        onPurpose: speechRowAllowed(list, provider),
       });
       if (!ready || "unavailable" in ready || !ready.provider.synthesizeTelephony) {
         failed.push({ provider, why: "it cannot serve now" });

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
+import type { RoutableKind } from "../../canon/account-routability.js";
 import { curatedDispatchModelId } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
@@ -316,11 +317,14 @@ export async function resolveModelRuntimeApiKey(params: {
   authStorage: {
     setRuntimeApiKey: (provider: string, apiKey: string) => void;
   };
+  /** The kind the tool serves: an account kept out of it is passed over while another of the provider's may serve. */
+  kind: RoutableKind;
 }): Promise<string | undefined> {
   const apiKeyInfo = await getApiKeyForModel({
     model: params.model,
     cfg: params.cfg,
     agentDir: params.agentDir,
+    routableFor: params.kind,
   });
   // Undefined only where the host's AWS credentials sign the call (Amazon
   // Bedrock in aws-sdk mode), which pi-ai does itself.

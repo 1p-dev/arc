@@ -27,5 +27,7 @@ export function describeConnectionUnavailable(provider: string, reason: Provider
       return `${name} has no account that can serve right now. Check its accounts on the Providers page (Settings, Providers).`;
     case "needs-api-key":
       return `${name} is connected by a sign-in, and this needs an API key. Add an API key to ${name} on the Providers page (Settings, Providers).`;
+    case "kept-out":
+      return `${name} is kept out of this use, so it serves it only when chosen on purpose. Its account's uses are on the Providers page (Settings, Providers).`;
   }
 }

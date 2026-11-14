@@ -46,7 +46,11 @@ import {
   buildMediaUnderstandingRegistry,
   normalizeMediaProviderId,
 } from "../../media-understanding/provider-registry.js";
-import { listManagedInfrastructureProviders } from "../../media-understanding/recording-transcriber.js";
+import {
+  listManagedInfrastructureProviders,
+  productionRecordingTranscriberDeps,
+  transcriptionKindOrder,
+} from "../../media-understanding/recording-transcriber.js";
 import { resolveConfiguredEntries } from "../../media-understanding/resolve.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import { embeddingCatalogueProvider, MEMORY_REMOTE_EMBEDDING_PROVIDERS } from "../../memory/embedding-catalogue.js";
@@ -133,7 +137,9 @@ export type PurposeUnusableReason =
   /** Connected, but none of its accounts can serve right now (cooling down or failed). */
   | "unavailable"
   /** Connected only by a sign-in, and this use needs an API key on the same provider (the provider access seam's answer). */
-  | "needs-api-key";
+  | "needs-api-key"
+  /** Every account is kept out of the use, and the call chose by itself (the seam's answer to a call that names its kind). */
+  | "kept-out";
 
 /**
  * The instance's saved choice for a purpose on one provider, as the runtime
@@ -555,17 +561,25 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
 
   // Transcription of files, by a transcription row or (Google) a chat row marked for audio, in the Voice Models
   // Transcription list. The first row the operator placed is what the old one-pick setting was.
+  // The one builder of transcription's rows, the call's (recording-transcriber.ts), so the page shows what a call tries.
+  const transcriptionSources = deps.kindSources?.("transcription");
   const transcriptionOrder =
     deps.transcriptionOrder?.(cfg, mediaRegistryNormalised) ??
-    mediaKindOrder("transcription", {
-      cfg,
-      ...(deps.kindSources ? { sources: deps.kindSources("transcription") } : {}),
-      registry: mediaRegistryNormalised,
+    transcriptionKindOrder(cfg, {
+      ...productionRecordingTranscriberDeps,
+      mediaProviders: () => [...mediaRegistryNormalised.values()],
       managedProviders: deps.platformProviders,
       blockOf: (provider) => {
         const answer = deps.connectionAccess(provider);
         return answer.usable ? undefined : answer.reason;
       },
+      ...(transcriptionSources
+        ? {
+            stored: transcriptionSources.stored,
+            ignored: transcriptionSources.ignored,
+            providerOrder: () => [...transcriptionSources.providerOrder()],
+          }
+        : {}),
     });
   const transcriptionChoice = splitRef(transcriptionOrder.placedFirst?.key);
   // Player One Provider (canon/player-one-voice.ts), the provider holding the key the

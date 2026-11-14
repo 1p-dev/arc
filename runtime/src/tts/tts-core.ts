@@ -518,10 +518,12 @@ export async function summarizeText(params: {
     cfg,
     ...(selection.thinking ? { thinking: selection.thinking } : {}),
   });
+  // The summary runs on a chat model: the chat's own account when it has one, else an account chosen as chat chooses
+  // one by itself, so a key kept out of chat never summarises a spoken reply.
   const auth = await getApiKeyForModel({
     model: completionModel,
     cfg,
-    ...(selection.profileId ? { profileId: selection.profileId } : {}),
+    ...(selection.profileId ? { profileId: selection.profileId } : { routableFor: "chat" as const }),
   });
   // Undefined only where the host's AWS credentials sign the call (Amazon Bedrock).
   const apiKey = requireApiKeyUnlessAwsSdk(auth, ref.provider); // secret-scan-ok: resolved credential

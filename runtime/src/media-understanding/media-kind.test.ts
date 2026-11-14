@@ -133,9 +133,9 @@ describe("image description's list, a key beside a plan account", () => {
       version: 1,
       profiles: { "openai:default": profile("openai", "api_key"), "anthropic:max": profile("anthropic", "oauth") },
     } as unknown as AuthProfileStore;
-    expect(providers(order("image-description", { connected: ["openai", "anthropic"], authStore: store }).candidates)).toEqual(
-      expect.arrayContaining(["openai", "anthropic"]),
-    );
+    expect(
+      providers(order("image-description", { connected: ["openai", "anthropic"], authStore: store }).candidates),
+    ).toEqual(expect.arrayContaining(["openai", "anthropic"]));
   });
 
   it("reads no other kind's place: a key kept out of chat still describes images", () => {
@@ -169,9 +169,9 @@ describe("a key placed out of transcription or video description", () => {
     } as unknown as AuthProfileStore;
     const transcription = order("transcription", { connected: ["openai", "groq"], authStore: store });
     expect(providers(transcription.candidates)).toEqual(["groq"]);
-    expect(transcription.notRoutable.some((state) => state.row.provider === "openai" && state.decidedBy === "account")).toBe(
-      true,
-    );
+    expect(
+      transcription.notRoutable.some((state) => state.row.provider === "openai" && state.decidedBy === "account"),
+    ).toBe(true);
     expect(providers(order("image-description", { connected: ["openai"], authStore: store }).candidates)).toEqual([
       "openai",
     ]);

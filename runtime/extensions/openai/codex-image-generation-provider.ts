@@ -185,11 +185,14 @@ export function buildOpenAICodexImageGenerationProvider(): ImageGenerationProvid
       },
     },
     async generateImage(req): Promise<ImageGenerationResult> {
+      // The sign-in is chosen for making images: one the operator kept out of the kind is passed over while another
+      // ChatGPT sign-in may serve it.
       const auth = await resolveApiKeyForProvider({
         provider: "openai-codex",
         cfg: req.cfg,
         agentDir: req.agentDir,
         store: req.authStore,
+        routableFor: "image-generation",
       });
       if (!auth.apiKey) {
         throw new Error("ChatGPT (Codex) OAuth credential missing -- connect a ChatGPT account.");
