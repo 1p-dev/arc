@@ -26,6 +26,7 @@ import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { describeTraceReason } from "../../canon/displacement.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { ModelRoutingSchema, SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
   ErrorCodes,
   errorShape,
@@ -43,7 +44,6 @@ import {
   validateRoutingSetParams,
   validateRoutingTestParams,
 } from "../protocol/index.js";
-import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
