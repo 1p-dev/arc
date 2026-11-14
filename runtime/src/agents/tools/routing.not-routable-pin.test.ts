@@ -27,8 +27,13 @@ vi.mock("../../gateway/loopback/client.js", () => ({
 }));
 
 const { createRoutingTool } = await import("./routing.js");
-const { closeRoutingStore, grantModelPin, setModelNotRoutable, setRoutingDbPathForTests } =
-  await import("../routing/store.js");
+const {
+  closeRoutingStore,
+  grantModelPin,
+  setAgentsMayAskOutsideRouting,
+  setModelNotRoutable,
+  setRoutingDbPathForTests,
+} = await import("../routing/store.js");
 
 type ToolResult = Record<string, unknown>;
 
@@ -46,6 +51,8 @@ const KEPT = "openai/gpt-6";
 beforeEach(() => {
   setRoutingDbPathForTests(":memory:");
   setModelNotRoutable(KEPT, true);
+  // The operator lets agents ask for models outside routing (canon/agent-model-choice.ts).
+  setAgentsMayAskOutsideRouting(true);
   writes.length = 0;
 });
 afterEach(() => {

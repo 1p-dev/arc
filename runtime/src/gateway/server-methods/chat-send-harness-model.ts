@@ -1,11 +1,20 @@
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { modelKey } from "../../agents/model-key.js";
 import { readChatRowJudge } from "../../agents/routing/chat-row-routability.js";
+import {
+  hasModelPinGrant,
+  readAgentsMayAskOutsideRouting,
+  redeemModelPinGrant,
+} from "../../agents/routing/store.js";
 import { resolveAgentProviderConnectedRefusal } from "../../agents/session-model-authority.js";
 import { extractModelDirective } from "../../auto-reply/model.js";
 import { loadConfig } from "../../config/config.js";
+import { raisePermissionRequest } from "../../permission-requests/registry.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { isPublicChat } from "../../sessions/public-chat.js";
 import { originOfSessionRow } from "../../sessions/session-origin.js";
+import { resolveLiveApiKeyById } from "../api-keys-store.js";
 import { callGateway } from "../call.js";
 import { harnessOwnsChat } from "../harness-chat-ownership.js";
 import { loadSessionEntry } from "../session-utils.js";
@@ -27,15 +36,20 @@ import { appendSystemEntryInSessionLane } from "../system-entry.js";
  *   3. the chat is not a public chat, and was not started by a stranger
  *      (`messageOrigin` is the operator's or unstamped).
  *
- * The pin is `sessions.patch` as the operator's picker makes it. A harness is
- * not the operator, so three checks the picker has not are made here first: a
- * model the catalogue carries, a provider with an account, and a model the one
- * rule lets run without asking (allowed, or automatic for chat:
- * routing/chat-row-routability.ts). A model blocked, or one on an account kept
- * out of chat, is the operator's to pin, from the model picker; the harness is
- * told so rather than left to spend on it. The first two tell a harness the
- * model it named does not exist rather than leave it a pin every run after it
- * would set aside.
+ * The pin is `sessions.patch` as the operator's picker makes it. Two checks the
+ * picker has not are made here first: a model the catalogue carries, and a
+ * provider with an account, so a harness is told the model it named does not
+ * exist rather than left with a pin every run after it would set aside.
+ *
+ * A model outside routing (blocked, or on an account kept out of chat:
+ * routing/chat-row-routability.ts) follows canon/agent-model-choice.ts. A key
+ * with `mcp.owner` speaks with the operator's authority, so its `/model` is the
+ * operator's pick and runs. Any other harness counts as an agent: while the
+ * switch "Agents can ask to use models outside routing" is off it cannot pin
+ * one, and the operator can pick it in the model picker; while it is on, the
+ * operator is asked on the `model-pin` card in this chat, and the harness
+ * sends `/model` again once they approve (their yes is one pin). A harness's
+ * own words are never the operator's instruction, so it is never "told".
  *
  * ONE VISIBLE LINE answers it, in a chat the harness owns (a refusal about a
  * chat it does not own is told to the harness alone), a `harness-model` system entry drawn in the chat, and the
@@ -159,6 +173,20 @@ export type HarnessModelDeps = {
   providerConnected: (provider: string, model: string) => boolean;
   /** The one rule lets this model run without asking: allowed, or automatic for chat. */
   routable: (provider: string, model: string) => boolean;
+  /** The key carries `mcp.owner` right now: its `/model` is the operator's pick. */
+  actsForOperator: (keyId: string) => boolean;
+  /** The switch "Agents can ask to use models outside routing". */
+  agentsMayAsk: () => boolean;
+  /** The operator's yes to one pin of this model is waiting, and spending it. */
+  hasGrant: (provider: string, model: string) => boolean;
+  spendGrant: (provider: string, model: string) => boolean;
+  /** Ask the operator on the `model-pin` card in this chat. */
+  askOperator: (request: {
+    sessionKey: string;
+    provider: string;
+    model: string;
+    label: string;
+  }) => Promise<{ ok: true } | { ok: false; reason: string }>;
 };
 
 /** The real deps: the operator's own pin path, and the instance's accounts. */
@@ -179,6 +207,20 @@ export function createHarnessModelDeps(loadModelCatalog: HarnessModelDeps["loadM
         model,
       }) === null,
     routable: (provider, model) => readChatRowJudge()({ provider, model }).routable,
+    actsForOperator: (keyId) =>
+      (resolveLiveApiKeyById(keyId)?.scopes as readonly string[] | undefined)?.includes("mcp.owner") === true,
+    agentsMayAsk: () => readAgentsMayAskOutsideRouting(),
+    hasGrant: (provider, model) => hasModelPinGrant(modelKey(provider, model)),
+    spendGrant: (provider, model) => redeemModelPinGrant(modelKey(provider, model)),
+    askOperator: async (request) => {
+      const raised = await raisePermissionRequest({
+        requesterId: resolveAgentIdFromSessionKey(request.sessionKey),
+        change: { kind: "model-pin", provider: request.provider, model: request.model, label: request.label },
+        reason: "The coding harness in this chat asked, with /model, to run it on this model.",
+        sessionKey: request.sessionKey,
+      });
+      return raised.ok ? { ok: true } : { ok: false, reason: raised.reason };
+    },
   };
 }
 
@@ -232,15 +274,42 @@ export async function runHarnessModelCommand(params: {
     if (!deps.providerConnected(found.provider, found.id)) {
       return refused(`Model not changed: ${ref} belongs to a provider with no account connected on this instance.`);
     }
-    if (!deps.routable(found.provider, found.id)) {
-      return refused(
-        `Model not changed: ${ref} is used only when the operator picks it, so only the operator can pin it, from the model picker.`,
-      );
+    // A model outside routing: the operator's pick when the key speaks for them, else an agent's choice.
+    const outsideRouting = !deps.actsForOperator(chat.keyId) && !deps.routable(found.provider, found.id);
+    if (outsideRouting) {
+      if (!deps.agentsMayAsk()) {
+        return refused(
+          `Model not changed: ${ref} is outside the routing list and may bill per token, and the operator has not allowed agents to use models outside routing, so only the operator can pin it, from the model picker.`,
+        );
+      }
+      if (!deps.hasGrant(found.provider, found.id)) {
+        const asked = await deps.askOperator({
+          sessionKey: chat.sessionKey,
+          provider: found.provider,
+          model: found.id,
+          label: found.id,
+        });
+        return refused(
+          asked.ok
+            ? `Model not changed yet: ${ref} is outside the routing list and may bill per token, so the operator was asked on a card in this chat. Send /model ${ref} again once they approve.`
+            : `Model not changed: ${ref} is outside the routing list and may bill per token, and the operator could not be asked (${asked.reason}).`,
+        );
+      }
     }
     const patched = await deps.patchModel(chat.sessionKey, ref);
     if (patched?.modelRefused) {
       // `sessions.patch` wrote its own `model-refused` line for this.
       return refused(patched.modelRefused.message ?? REFUSAL_TEXT.not_applied, true);
+    }
+    if (outsideRouting) {
+      // The operator's yes was for one pin: this one.
+      deps.spendGrant(found.provider, found.id);
+      return {
+        notice: `Model set to ${ref} for this chat, as the operator approved. It is outside the routing list and may bill per token.`,
+        changed: true,
+        lineDrawn: false,
+        inChat,
+      };
     }
     return { notice: `Model set to ${ref} for this chat.`, changed: true, lineDrawn: false, inChat };
   } catch {

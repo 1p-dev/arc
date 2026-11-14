@@ -38,6 +38,11 @@ function deps(overrides: Partial<HarnessModelDeps> = {}): HarnessModelDeps & {
     patchModel: vi.fn(async () => ({})),
     providerConnected: () => true,
     routable: () => true,
+    actsForOperator: () => false,
+    agentsMayAsk: () => false,
+    hasGrant: () => false,
+    spendGrant: vi.fn(() => true),
+    askOperator: vi.fn(async () => ({ ok: true as const })),
     ...overrides,
   } as HarnessModelDeps & { patchModel: ReturnType<typeof vi.fn> };
 }
@@ -214,7 +219,7 @@ describe("what running it does and says", () => {
     expect(d.patchModel).not.toHaveBeenCalled();
   });
 
-  it("refuses a model the rule keeps out (blocked, or on a kept-out account): only the operator pins it", async () => {
+  it("refuses a model outside routing while agents may not ask: only the operator pins it, and no card", async () => {
     const asked: string[] = [];
     const d = deps({
       routable: (provider, model) => {
@@ -231,12 +236,52 @@ describe("what running it does and says", () => {
     expect(asked).toEqual(["anthropic/claude-sonnet-5-5"]);
     expect(outcome).toEqual({
       notice:
-        "Model not changed: anthropic/claude-sonnet-5-5 is used only when the operator picks it, so only the operator can pin it, from the model picker.",
+        "Model not changed: anthropic/claude-sonnet-5-5 is outside the routing list and may bill per token, and the operator has not allowed agents to use models outside routing, so only the operator can pin it, from the model picker.",
       changed: false,
       lineDrawn: false,
       inChat: true,
     });
     expect(d.patchModel).not.toHaveBeenCalled();
+    expect(d.askOperator).not.toHaveBeenCalled();
+  });
+
+  it("asks the operator on a card while agents may ask, and pins once they approved, spending the yes", async () => {
+    let granted = false;
+    const d = deps({ routable: () => false, agentsMayAsk: () => true, hasGrant: () => granted });
+    const run = () =>
+      runHarnessModelCommand({
+        command: { kind: "set", ref: "anthropic/claude-sonnet-5-5" },
+        hasScope: true,
+        chat: chat(),
+        deps: d,
+      });
+    const first = await run();
+    expect(first.changed).toBe(false);
+    expect(first.notice).toContain("the operator was asked on a card in this chat");
+    expect(d.askOperator).toHaveBeenCalledWith({
+      sessionKey: OWN_CHAT,
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      label: "claude-sonnet-5-5",
+    });
+    expect(d.patchModel).not.toHaveBeenCalled();
+    granted = true;
+    const second = await run();
+    expect(second.changed).toBe(true);
+    expect(second.notice).toContain("may bill per token");
+    expect(d.spendGrant).toHaveBeenCalledWith("anthropic", "claude-sonnet-5-5");
+  });
+
+  it("pins a model outside routing for a key with mcp.owner: it is the operator's pick", async () => {
+    const d = deps({ routable: () => false, actsForOperator: (keyId) => keyId === KEY });
+    const outcome = await runHarnessModelCommand({
+      command: { kind: "set", ref: "anthropic/claude-sonnet-5-5" },
+      hasScope: true,
+      chat: chat(),
+      deps: d,
+    });
+    expect(outcome.changed).toBe(true);
+    expect(d.askOperator).not.toHaveBeenCalled();
   });
 
   it("pins a model the rule lets run without asking, allowed or automatic", async () => {

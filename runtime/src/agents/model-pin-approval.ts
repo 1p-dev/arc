@@ -20,6 +20,12 @@
  * (`gateway/sessions-patch.ts`, which every spawn, teammate start,
  * `models(action=switch)` and `session_status` goes through) and by the cron
  * tool for a job's model. An operator's own pin never meets it.
+ *
+ * The instance switch "Agents can ask to use models outside routing"
+ * (canon/agent-model-choice.ts) comes first: while it is off, no agent pins
+ * such a model at all, and no card asks. While it is on, a grant lets one pin
+ * through: the operator's yes on the card, or the `models` tool's own when an
+ * instruction the operator wrote names the model (agents/agent-model-choice.ts).
  */
 
 import { splitTrailingThinkingLevel } from "../canon/chain-entry.js";
@@ -28,7 +34,8 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { modelKey } from "./model-key.js";
 import { buildModelAliasIndex, resolveModelRefFromString } from "./model-selection.js";
 import { readChatRowJudge } from "./routing/chat-row-routability.js";
-import { hasModelPinGrant, redeemModelPinGrant } from "./routing/store.js";
+import { hasModelPinGrant, readAgentsMayAskOutsideRouting, redeemModelPinGrant } from "./routing/store.js";
+import { outsideRoutingSwitchOffRefusal } from "./tools/routing-row-words.js";
 
 /** How long the operator's yes to one pin stays good. */
 export const MODEL_PIN_GRANT_TTL_MS = 30 * 60 * 1000;
@@ -40,8 +47,18 @@ export type AgentNotRoutablePinRefusal = {
   message: string;
 };
 
-/** The one sentence every surface says, naming the way on. `level` is the rule's: the model's switch, or its account's place. */
-export function formatNotRoutablePinRefusal(candidate: string, level: NotRoutableLevel = "model"): string {
+/**
+ * The one sentence every surface says, naming the way on. `level` is the rule's: the model's switch, or its
+ * account's place. With the switch off (`agentsMayAsk` false) there is no way on for an agent: the operator picks it.
+ */
+export function formatNotRoutablePinRefusal(
+  candidate: string,
+  level: NotRoutableLevel = "model",
+  agentsMayAsk = true,
+): string {
+  if (!agentsMayAsk) {
+    return outsideRoutingSwitchOffRefusal(`Model "${candidate}"`);
+  }
   const why =
     level === "account"
       ? "its account's Chat switch is off in its Used for panel on Accounts"
@@ -49,8 +66,9 @@ export function formatNotRoutablePinRefusal(candidate: string, level: NotRoutabl
   return (
     `Model "${candidate}" is used only when picked (${why}), so an agent may pin ` +
     `it, or start something on it, only with the operator's yes. Ask with models(action=ask_pin, model="${candidate}", ` +
-    `reason="<one sentence the operator reads on the card>"), and try again once they approve. Nothing was changed. ` +
-    `A single call that names a model, such as one image, is not a pin and needs no approval.`
+    `reason="<one sentence the operator reads on the card>"), and add instruction="message" or "job:<id>" when the ` +
+    `operator's own message in this turn, or a job they scheduled, names it: then no card is needed. Try again once ` +
+    `they approve. Nothing was changed. A single call that names a model, such as one image, is not a pin and needs no approval.`
   );
 }
 
@@ -69,10 +87,19 @@ export function resolveAgentNotRoutablePinRefusal(params: {
   const candidate = modelKey(params.provider, params.model);
   try {
     const verdict = readChatRowJudge()(params);
-    if (verdict.routable || hasModelPinGrant(candidate)) {
+    if (verdict.routable) {
       return null;
     }
-    return { kind: "MODEL_NOT_ROUTABLE", candidate, message: formatNotRoutablePinRefusal(candidate, verdict.level) };
+    // The switch first: off, no grant lets an agent's pin through (one granted before it was turned off included).
+    const agentsMayAsk = readAgentsMayAskOutsideRouting();
+    if (agentsMayAsk && hasModelPinGrant(candidate)) {
+      return null;
+    }
+    return {
+      kind: "MODEL_NOT_ROUTABLE",
+      candidate,
+      message: formatNotRoutablePinRefusal(candidate, verdict.level, agentsMayAsk),
+    };
   } catch {
     return null;
   }

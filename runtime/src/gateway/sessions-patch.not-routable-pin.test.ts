@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   closeRoutingStore,
   grantModelPin,
+  setAgentsMayAskOutsideRouting,
   setModelNotRoutable,
   setRoutingDbPathForTests,
 } from "../agents/routing/store.js";
@@ -37,6 +38,8 @@ describe("a pin on a model kept out of automatic use", () => {
   beforeEach(() => {
     setRoutingDbPathForTests(":memory:");
     setModelNotRoutable("openai/gpt-6", true);
+    // The operator lets agents ask for models outside routing (canon/agent-model-choice.ts).
+    setAgentsMayAskOutsideRouting(true);
   });
   afterEach(() => {
     closeRoutingStore();

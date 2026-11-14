@@ -21,13 +21,14 @@ import { agentNameFrom } from "../agents/agent-name.js";
 import { modelKey } from "../agents/model-key.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
 import { readChatRowJudge } from "../agents/routing/chat-row-routability.js";
-import { grantModelPin } from "../agents/routing/store.js";
+import { grantModelPin, readAgentsMayAskOutsideRouting } from "../agents/routing/store.js";
 import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
 import { getAgentOwner } from "../agents/sandbox/ownership.js";
 import { isActiveSandboxMode } from "../agents/sandbox/sandboxed-agents.js";
 import { applyWorkspaceShares } from "../agents/sandbox/workspace-shares.js";
 import { applyModelDefaultChange, resolveModelDefaultChange } from "../agents/tools/model-defaults.js";
 import { readToolGroup } from "../agents/tools/policy/agent-groups.js";
+import { AGENTS_MAY_ASK_SWITCH_NAME } from "../agents/tools/routing-row-words.js";
 import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agents/tools/rpc.js";
 import type { PermissionRequestChange } from "../canon/permission-requests.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
@@ -90,10 +91,15 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
   if (change.kind === "model-pin") {
     // Asked again of the pin gate's own rule (the model's switch and its account's place for chat), so the card
     // never offers a pin nobody needs, and never turns one away that the gate would refuse: a model on an account
-    // kept out of chat needs the card as much as a blocked one does.
-    return readChatRowJudge()({ provider: change.provider, model: change.model }).routable
-      ? `${modelKey(change.provider, change.model)} is used automatically for chat, so it needs no approval to pin`
-      : null;
+    // kept out of chat needs the card as much as a blocked one does. And no card asks while the operator has not
+    // allowed agents to ask for models outside routing (canon/agent-model-choice.ts): the switch is theirs, and a
+    // card is no way round it.
+    if (readChatRowJudge()({ provider: change.provider, model: change.model }).routable) {
+      return `${modelKey(change.provider, change.model)} is used automatically for chat, so it needs no approval to pin`;
+    }
+    return readAgentsMayAskOutsideRouting()
+      ? null
+      : `the operator has not allowed agents to ask to use models outside routing (${AGENTS_MAY_ASK_SWITCH_NAME} is off)`;
   }
   return null;
 }

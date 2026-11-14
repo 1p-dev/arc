@@ -37,8 +37,15 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 useFixtureCatalogue();
 
 const { createModelsTool } = await import("./models.js");
-const { grantModelPin, redeemModelPinGrant, setModelNotRoutable, setRoutingDbPathForTests, closeRoutingStore } =
-  await import("../routing/store.js");
+const { holdRunOperatorText } = await import("../run-operator-text.js");
+const {
+  grantModelPin,
+  redeemModelPinGrant,
+  setAgentsMayAskOutsideRouting,
+  setModelNotRoutable,
+  setRoutingDbPathForTests,
+  closeRoutingStore,
+} = await import("../routing/store.js");
 const {
   configurePermissionRequests,
   listPermissionRequests,
@@ -51,18 +58,29 @@ const FLAGSHIP = "player-one-fixture-pin/pin-flagship";
 
 type ToolResult = Record<string, unknown>;
 
+const RUN = "run-ask-pin";
+
 function ask(params: Record<string, unknown>): Promise<ToolResult> {
   return (
     createModelsTool({
       sessionKey: HELPER,
-      operatorDeviceTurn: { sessionKey: HELPER, agentId: "helper", origin: { origin: "operator", passedOn: false } },
+      operatorDeviceTurn: {
+        sessionKey: HELPER,
+        agentId: "helper",
+        runId: RUN,
+        origin: { origin: "operator", passedOn: false },
+      },
     }).execute as (id: string, params: Record<string, unknown>) => Promise<ToolResult>
   )("call", { action: "ask_pin", ...params });
 }
 
+let releaseText: () => void = () => {};
+
 beforeEach(() => {
   setRoutingDbPathForTests(":memory:");
   setModelNotRoutable(FLAGSHIP, true);
+  // The operator lets agents ask for models outside routing; the switch's off state has its own cases below.
+  setAgentsMayAskOutsideRouting(true);
   resetPermissionRequestsForTests();
   configurePermissionRequests({
     describeAgent: async (id) => ({ id, name: id === "main" ? "Nova" : "Helper", sandboxed: false }),
@@ -77,6 +95,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  releaseText();
+  releaseText = () => {};
   resetPermissionRequestsForTests();
   closeRoutingStore();
   setRoutingDbPathForTests(null);
@@ -93,6 +113,11 @@ describe("models ask_pin", () => {
       question:
         "Helper asks to use Fixture Pin Flagship, which is used only when picked, for itself or for what it starts",
     });
+    // The answer warns that it bills per token and is not to be done unasked, and names the switch's state.
+    expect(String(result.warning)).toContain(`${FLAGSHIP} is outside the routing list`);
+    expect(String(result.warning)).toContain("bill per token");
+    expect(String(result.warning)).toContain("Do not choose a model like this unless the operator asked for it.");
+    expect(String(result.warning)).toContain("has allowed agents to ask");
     const [request] = listPermissionRequests();
     expect(request).toMatchObject({ requesterId: "helper", change: { kind: "model-pin", model: "pin-flagship" } });
     expect(redeemModelPinGrant(FLAGSHIP)).toBe(false);
@@ -122,5 +147,37 @@ describe("models ask_pin", () => {
     await ask({ model: FLAGSHIP, reason: "x" });
     expect(await ask({ model: FLAGSHIP, reason: "x" })).toMatchObject({ pending: true, alreadyAsked: true });
     expect(listPermissionRequests()).toHaveLength(1);
+  });
+});
+
+describe("models ask_pin when the operator named the model, and the switch", () => {
+  it("goes ahead with no card when the operator's message in this turn names it, and still warns", async () => {
+    releaseText = holdRunOperatorText(RUN, "Use Fixture Pin Flagship for the review, please.");
+    const result = await ask({ model: FLAGSHIP, reason: "The operator asked for it" });
+    expect(result).toMatchObject({ status: "ok", asked: false, model: FLAGSHIP });
+    expect(String(result.warning)).toContain("bill per token");
+    expect(String(result.warning)).toContain("You chose it because the operator's message in this turn names it.");
+    expect(listPermissionRequests()).toEqual([]);
+    // One pin is open now, for the pin writer to spend.
+    expect(redeemModelPinGrant(FLAGSHIP)).toBe(true);
+  });
+
+  it("asks on the card when the operator's message does not name it, and says the instruction did not count", async () => {
+    releaseText = holdRunOperatorText(RUN, "Run the review.");
+    const result = await ask({ model: FLAGSHIP, reason: "x", instruction: "message" });
+    expect(result).toMatchObject({ status: "ok", asked: true, pending: true });
+    expect(String(result.note)).toContain("The instruction did not count");
+    expect(listPermissionRequests()).toHaveLength(1);
+  });
+
+  it("refuses with the switch off, even when the operator named it, and asks nothing", async () => {
+    setAgentsMayAskOutsideRouting(false);
+    releaseText = holdRunOperatorText(RUN, "Use Fixture Pin Flagship.");
+    const result = await ask({ model: FLAGSHIP, reason: "x" });
+    expect(result).toMatchObject({ status: "error", error: "outside_routing_off" });
+    expect(String(result.message)).toContain("has not allowed agents to use models outside routing");
+    expect(String(result.message)).toContain("The operator can pick it in the model picker.");
+    expect(listPermissionRequests()).toEqual([]);
+    expect(redeemModelPinGrant(FLAGSHIP)).toBe(false);
   });
 });

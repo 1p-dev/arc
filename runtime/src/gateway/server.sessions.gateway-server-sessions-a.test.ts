@@ -1031,7 +1031,8 @@ describe("gateway server sessions", () => {
     expect(respond).toHaveBeenCalledWith(true, expect.any(Object), undefined);
     const patched = respond.mock.calls[0]?.[1] as { modelRefused?: { candidate?: string; message?: string } };
     expect(patched.modelRefused?.candidate).toBe("openai/gpt-small");
-    expect(patched.modelRefused?.message).toContain("ask_pin");
+    // Agents may not ask for models outside routing until the operator says so: the operator picks it.
+    expect(patched.modelRefused?.message).toContain("model picker");
 
     // No lock is left held for the transcript: the turn's own writer can take it.
     const lock = await acquireSessionWriteLock({ sessionFile: transcriptPath, timeoutMs: 1_000 });

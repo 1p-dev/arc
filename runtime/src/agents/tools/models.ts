@@ -74,9 +74,13 @@ import { resolveAgentDir, resolveSessionAgentIds } from "../agent-scope.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from "../model-billing.js";
 import { configuredModelPick } from "../model-picks.js";
-import { resolveAgentNotRoutablePinRefusal } from "../model-pin-approval.js";
+import { resolveAgentModelChoice } from "../agent-model-choice.js";
+import { modelKey } from "../model-key.js";
+import { MODEL_PIN_GRANT_TTL_MS } from "../model-pin-approval.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { offerRunModelSwitch } from "../pi-embedded-runner/run/model-switch-seam.js";
+import { readChatRowJudge } from "../routing/chat-row-routability.js";
+import { grantModelPin } from "../routing/store.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
 import { applyResolvedModelDefault, resolveModelDefault } from "./model-defaults.js";
@@ -108,6 +112,10 @@ import {
   billingWords,
   DECIDING_LEVEL_WORDS,
   decidingLevelFlag,
+  instructionNotCountedNote,
+  OUTSIDE_ROUTING_TOOL_RULE,
+  outsideRoutingSwitchOffRefusal,
+  outsideRoutingWarning,
   ROW_DECISION_LEGEND,
 } from "./routing-row-words.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
@@ -539,7 +547,8 @@ export function createModelsTool(registrationCtx?: {
     name: "models",
     label: "Models (list / switch / routing availability / effort defaults)",
     description:
-      "The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · P C S · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, automatic-routing status, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Each row says how it bills (compact `bill:` flags; format='full' `billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra) and its place with the level that decided it (format='full' `place` routable = used automatically or not_routable = only when picked, and `decidedBy`: off, allowed, account, blocked or nothing), exactly as the pages list it: answer from those, never your own reading. Routing rules: STRONGLY prefer rows that cost nothing more (bill:plan, bill:included, bill:free) -- bill:per-use and bill:plan+extra rows can add to a bill and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/grade filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel, within the running turn: you carry on on the new model or effort; use model='default' or thinkingLevel='default' to clear a session override. A row flagged `not-routable:blocked` is a model the operator switched off for the kind, and `not-routable:account` one whose account's switch for the kind is off in its Used for panel on Accounts: either is used only when picked, and serves when chosen on purpose. Pinning one for yourself or for what you start (switch, a spawn, a teammate, a job) is a choice that lasts and can bill, so it may need the operator's yes: a pin that needs it is refused and says so, and action=ask_pin model=<provider/model> reason=<one sentence for the card> asks on a card in this chat (or answers that the pin needs no approval) and you are told the answer; the yes covers one pin in the next 30 minutes, and a single call that names a model, such as one image, needs no card. action=block model=<model> kind=<kind> (chat when left out) blocks one model for a kind: only when picked from then on. Moving down never bills, so no card is needed, but it changes the whole instance and is the MAIN agent's alone. Allowing a model, or lifting a block, makes it used automatically and can bill, so it is the operator's alone, on the kind's page (Agent Models for chat), which asks once: no action of yours does it: models(action=set) refuses to make a row used only when picked the one for a kind, and asks the operator on a card before such a row becomes the cheap or fast pick, even for the main agent. Tell the operator, or ask_pin for a lasting choice of your own. action=ignore makes automatic routing skip one model INSTANCE-WIDE; action=unignore makes it eligible again. Both require model, leave explicit manual selection available, and are the MAIN agent's alone -- every other agent is refused and told to ask. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default and is likewise the MAIN agent's alone: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. action=levels answers the thinking levels one or more models accept (`model`, or `models` for several) with each model's catalogue default and the instance's configured default, without listing the catalogue: the read to make before writing a level on a routing chain entry (`provider/model[level]`) or switching a session's level. Precedence of a turn's level: the chat/session's own level, then the level on the routing chain entry that names the model, then the per-agent default, the per-model default, the global default, the catalogue default; the model's own list clamps last. Every active agent has this tool and may run list, levels, effort_defaults, ask_pin and switch; switch only ever changes YOUR OWN session, exactly as an operator pinning it from the dashboard would, and a model this instance's catalogue does not carry is refused by name rather than substituted. Switching is NOT the normal course: leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief, AGENTS.md or team page you are following names one for this work. Do not switch because the task feels hard or a dearer model might do better; a dearer model is the operator's call. kind: list defaults to chat models; kind=image-generation, image-description, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search or judgement lists the models for that job instead, per provider: usable or why not, the catalogue default, what this instance uses now and where that is set, the price, and for voices the gender and accent the provider states (filters gender, accent); a kind with lists also gives its order (`routable`, used automatically) and what is used only when picked (`notRoutable`), each row with how it bills and the level that decided it. Grades: each curated chat model carries two groups, 0 to 10 on ONE scale: the model itself across every provider (overall, reasoning, coding, agent, reference speed, each marked independent or maker-reported) and the model on this provider (power, cost, speed, relative cost against the provider's other models); compact rows show them as `P C S rc` and `ov re cd ag sp`, format='full' as a grades field. minPower, maxCost, minSpeed, maxRelativeCost, minOverall, minReasoning, minCoding and minAgent filter on them, and sortBy orders by one, best first. To choose a model for a kind of work yourself, read the model's own grades (coding for code, agent for tool-using work) beside its grades on the provider. action=recommend work='<the work>' recommends a model and an effort for a piece of work when the operator asks you to find one: the decision model's choice with the top options' probabilities, or, with none connected, a chat model's answer to the same question, asked separately. It never switches anything; say what you recommend and why, and switch only when the operator asks. action=pick need=cheap|fast|default answers what a job with that need gets on this instance, on the account provider names (else the default route's; a pick stays on its job's account), each model with its effort and why it was chosen: it is the router's own answer, so use it rather than ranking rows yourself. action=set changes one of the instance's model defaults, the settings the admin model pages write (setting + model; cheap and fast also take effort): the model is resolved through the catalogue and refused where this installation cannot use it. The main agent's set is applied at once, except a model that bills per use made the first of a kind ahead of the rows in the operator's plan (it changes what bills first), and an embedding model, which can rebuild a memory index (every file embedded again, the provider billed, search blind until it finishes): both ask the operator on a card like any other agent's set; any other agent's set asks the operator on a card in this chat (give reason) and you are told the answer. Your own voice stays with voice_setup and your own model with action=switch. Each provider, each pick entry and `current` say what kind of account is behind the provider in `account`: API (an API key, billed per token by the provider), Subscription (a plan or sign-in, not a pay-per-token key) or Included (provided with Player One, at no cost to you). Use providers_info for account/plan detail and whoami for current identity.",
+      "The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · P C S · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, automatic-routing status, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Each row says how it bills (compact `bill:` flags; format='full' `billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra) and its place with the level that decided it (format='full' `place` routable = used automatically or not_routable = only when picked, and `decidedBy`: off, allowed, account, blocked or nothing), exactly as the pages list it: answer from those, never your own reading. Routing rules: STRONGLY prefer rows that cost nothing more (bill:plan, bill:included, bill:free) -- bill:per-use and bill:plan+extra rows can add to a bill and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/grade filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel, within the running turn: you carry on on the new model or effort; use model='default' or thinkingLevel='default' to clear a session override. A row flagged `not-routable:blocked` is a model the operator switched off for the kind, and `not-routable:account` one whose account's switch for the kind is off in its Used for panel on Accounts: either is used only when picked, and serves when chosen on purpose. Pinning one for yourself or for what you start (switch, a spawn, a teammate, a job) is a choice that lasts and can bill, so it may need the operator's yes: a pin that needs it is refused and says so, and action=ask_pin model=<provider/model> reason=<one sentence for the card> asks on a card in this chat (or answers that the pin needs no approval) and you are told the answer; the yes covers one pin in the next 30 minutes, and a single call that names a model, such as one image, needs no card. action=block model=<model> kind=<kind> (chat when left out) blocks one model for a kind: only when picked from then on. Moving down never bills, so no card is needed, but it changes the whole instance and is the MAIN agent's alone. Allowing a model, or lifting a block, makes it used automatically and can bill, so it is the operator's alone, on the kind's page (Agent Models for chat), which asks once: no action of yours does it: models(action=set) refuses to make a row used only when picked the one for a kind, and asks the operator on a card before such a row becomes the cheap or fast pick, even for the main agent. Tell the operator, or ask_pin for a lasting choice of your own. action=ignore makes automatic routing skip one model INSTANCE-WIDE; action=unignore makes it eligible again. Both require model, leave explicit manual selection available, and are the MAIN agent's alone -- every other agent is refused and told to ask. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default and is likewise the MAIN agent's alone: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. action=levels answers the thinking levels one or more models accept (`model`, or `models` for several) with each model's catalogue default and the instance's configured default, without listing the catalogue: the read to make before writing a level on a routing chain entry (`provider/model[level]`) or switching a session's level. Precedence of a turn's level: the chat/session's own level, then the level on the routing chain entry that names the model, then the per-agent default, the per-model default, the global default, the catalogue default; the model's own list clamps last. Every active agent has this tool and may run list, levels, effort_defaults, ask_pin and switch; switch only ever changes YOUR OWN session, exactly as an operator pinning it from the dashboard would, and a model this instance's catalogue does not carry is refused by name rather than substituted. Switching is NOT the normal course: leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief, AGENTS.md or team page you are following names one for this work. Do not switch because the task feels hard or a dearer model might do better; a dearer model is the operator's call. kind: list defaults to chat models; kind=image-generation, image-description, audio-description, transcription, realtime-transcription, speech, narration, realtime-voice, embedding, web-search or judgement lists the models for that job instead, per provider: usable or why not, the catalogue default, what this instance uses now and where that is set, the price, and for voices the gender and accent the provider states (filters gender, accent); a kind with lists also gives its order (`routable`, used automatically) and what is used only when picked (`notRoutable`), each row with how it bills and the level that decided it. Grades: each curated chat model carries two groups, 0 to 10 on ONE scale: the model itself across every provider (overall, reasoning, coding, agent, reference speed, each marked independent or maker-reported) and the model on this provider (power, cost, speed, relative cost against the provider's other models); compact rows show them as `P C S rc` and `ov re cd ag sp`, format='full' as a grades field. minPower, maxCost, minSpeed, maxRelativeCost, minOverall, minReasoning, minCoding and minAgent filter on them, and sortBy orders by one, best first. To choose a model for a kind of work yourself, read the model's own grades (coding for code, agent for tool-using work) beside its grades on the provider. action=recommend work='<the work>' recommends a model and an effort for a piece of work when the operator asks you to find one: the decision model's choice with the top options' probabilities, or, with none connected, a chat model's answer to the same question, asked separately. It never switches anything; say what you recommend and why, and switch only when the operator asks. action=pick need=cheap|fast|default answers what a job with that need gets on this instance, on the account provider names (else the default route's; a pick stays on its job's account), each model with its effort and why it was chosen: it is the router's own answer, so use it rather than ranking rows yourself. action=set changes one of the instance's model defaults, the settings the admin model pages write (setting + model; cheap and fast also take effort): the model is resolved through the catalogue and refused where this installation cannot use it. The main agent's set is applied at once, except a model that bills per use made the first of a kind ahead of the rows in the operator's plan (it changes what bills first), and an embedding model, which can rebuild a memory index (every file embedded again, the provider billed, search blind until it finishes): both ask the operator on a card like any other agent's set; any other agent's set asks the operator on a card in this chat (give reason) and you are told the answer. Your own voice stays with voice_setup and your own model with action=switch. Each provider, each pick entry and `current` say what kind of account is behind the provider in `account`: API (an API key, billed per token by the provider), Subscription (a plan or sign-in, not a pay-per-token key) or Included (provided with Player One, at no cost to you). Use providers_info for account/plan detail and whoami for current identity. " +
+      OUTSIDE_ROUTING_TOOL_RULE,
     parameters: {
       type: "object",
       properties: {
@@ -683,6 +692,11 @@ export function createModelsTool(registrationCtx?: {
           description:
             "ask_pin: the not-routable model to pin, as provider/model-id. block: the model to block, as provider/model-id for chat (a unique bare id works) or the row's key as models(action=list, kind=<kind>) lists it. levels: one model as provider/model-id (or a unique bare id). switch: target model as provider/model-id, a bare model id, or 'default' to clear the session override. ignore/unignore: model to change; a unique bare id works, while a full provider/model reference can also clear a stale unavailable row that has left the catalogue. set_effort_default: omit this for the global default, or pass provider/model-id (a unique bare id also works) for a per-model default. set: provider/model-id, as models(action=list, kind=<setting>) lists it (web-search also takes a provider on its own).",
         },
+        instruction: {
+          type: "string",
+          description:
+            "switch, ask_pin and allow, for a model outside routing: the instruction the operator wrote that names it. 'message' (their own message in this turn; the default) or 'job:<id>' (a job they scheduled themselves). Checked against what Player One records, never taken on trust; anything else asks the operator on a card.",
+        },
         thinkingLevel: {
           type: "string",
           // No `enum` here, on purpose. The runner validates arguments against
@@ -709,7 +723,7 @@ export function createModelsTool(registrationCtx?: {
           }
         }
         if (action === "switch") {
-          return await executeSwitch(sessionKey, params);
+          return await executeSwitch(sessionKey, params, registrationCtx?.operatorDeviceTurn);
         }
         if (action === "ask_pin") {
           return await executeAskPin(sessionKey, params, registrationCtx?.operatorDeviceTurn);
@@ -811,6 +825,82 @@ function resolveUnavailableModel(
   return { ref: matches[0].modelKey };
 }
 
+/** How long the pin the operator's own instruction allows stays open: the switch makes it at once. */
+const TOLD_PIN_GRANT_TTL_MS = 2 * 60 * 1000;
+
+/**
+ * An agent's pin of a model outside routing, through the one gate (agents/agent-model-choice.ts, canon
+ * agent-model-choice.ts): `free` when the rule lets it run by itself; with the switch off, refused, and no card;
+ * with it on, `told` when the operator's recorded instruction names it (one grant, so the pin writer lets this pin
+ * through), else the `model-pin` card. Every answer that lands on such a model carries the billing warning.
+ */
+async function gatePinOutsideRouting(params: {
+  sessionKey: string;
+  model: CatalogModel;
+  ref: string;
+  instruction?: string;
+  reason: string;
+  /** How long a `told` grant stays open: at once for a switch, the card's window for ask_pin. */
+  toldGrantMs: number;
+  operatorDeviceTurn?: OperatorDeviceTurn;
+}): Promise<{ go: true; warning?: string } | { answer: Record<string, unknown> }> {
+  const row = { provider: params.model.provider, model: params.model.id };
+  if (readChatRowJudge()(row).routable) {
+    return { go: true };
+  }
+  const choice = await resolveAgentModelChoice({
+    ...row,
+    names: params.model.name ? [params.model.name] : [],
+    routable: false,
+    caller: { runId: params.operatorDeviceTurn?.runId ?? undefined, sessionKey: params.sessionKey },
+    instruction: params.instruction,
+  });
+  if (choice.outcome === "refused") {
+    return { answer: err("outside_routing_off", outsideRoutingSwitchOffRefusal(`Model "${params.ref}"`)) };
+  }
+  const warning = outsideRoutingWarning({
+    subject: params.ref,
+    agentsMayAsk: choice.agentsMayAsk,
+    ...(choice.toldBy ? { toldBy: choice.toldBy } : {}),
+  });
+  if (choice.outcome !== "ask") {
+    if (choice.outcome === "told") {
+      grantModelPin(modelKey(row.provider, row.model), Date.now() + params.toldGrantMs);
+    }
+    return { go: true, warning };
+  }
+  const caller = callerOf(params.sessionKey);
+  const asked = await askForAccess({
+    requesterId: caller.agentId,
+    change: {
+      kind: "model-pin",
+      provider: params.model.provider,
+      model: params.model.id,
+      label: params.model.name ?? params.model.id,
+      ...(accountKindServed(params.model.provider) ? { accountKind: accountKindServed(params.model.provider) } : {}),
+    },
+    reason: params.reason,
+    sessionKey: params.sessionKey,
+    operatorDeviceTurn: params.operatorDeviceTurn ?? { sessionKey: params.sessionKey, agentId: caller.agentId },
+  });
+  if (!asked.ok) {
+    return { answer: { ...err("ask_pin_refused", asked.message), warning } };
+  }
+  const notCounted = instructionNotCountedNote(params.instruction ? choice.notTold : undefined);
+  return {
+    answer: ok({
+      asked: true,
+      pending: true,
+      model: params.ref,
+      requestId: asked.requestId,
+      question: asked.question,
+      ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
+      warning,
+      note: [asked.message, notCounted].filter(Boolean).join(" "),
+    }),
+  };
+}
+
 /**
  * `ask_pin`: ask the operator, on a card, to let an agent pin a model the
  * operator keeps out of automatic use (the Not routable list on Agent Models),
@@ -840,42 +930,31 @@ async function executeAskPin(
   if ("error" in resolved) {
     return resolved.error;
   }
-  // The pin writer's own gate answers whether this pin needs the operator's yes (agents/model-pin-approval.ts), so
-  // the card is asked exactly when a pin would be refused, and never restated here.
-  if (!resolveAgentNotRoutablePinRefusal({ provider: resolved.model.provider, model: resolved.model.id })) {
+  const gated = await gatePinOutsideRouting({
+    sessionKey,
+    model: resolved.model,
+    ref: resolved.ref,
+    instruction: typeof params.instruction === "string" ? params.instruction : undefined,
+    reason,
+    toldGrantMs: MODEL_PIN_GRANT_TTL_MS,
+    operatorDeviceTurn,
+  });
+  if ("answer" in gated) {
+    return gated.answer;
+  }
+  if (gated.warning) {
+    // The operator's own instruction names it: no card, and one pin is open now.
     return ok({
       asked: false,
       model: resolved.ref,
-      note: `A pin of ${resolved.ref} needs no approval now: use models(action=switch) or name it where you start the work.`,
+      warning: gated.warning,
+      note: `Pin ${resolved.ref} now, with models(action=switch) or the call that starts the work on it: the operator's instruction allows one pin in the next ${MODEL_PIN_GRANT_TTL_MS / 60_000} minutes.`,
     });
   }
-  const caller = callerOf(sessionKey);
-  const asked = await askForAccess({
-    requesterId: caller.agentId,
-    change: {
-      kind: "model-pin",
-      provider: resolved.model.provider,
-      model: resolved.model.id,
-      label: resolved.model.name ?? resolved.model.id,
-      ...(accountKindServed(resolved.model.provider)
-        ? { accountKind: accountKindServed(resolved.model.provider) }
-        : {}),
-    },
-    reason,
-    sessionKey,
-    operatorDeviceTurn: operatorDeviceTurn ?? { sessionKey, agentId: caller.agentId },
-  });
-  if (!asked.ok) {
-    return err("ask_pin_refused", asked.message);
-  }
   return ok({
-    asked: true,
-    pending: true,
+    asked: false,
     model: resolved.ref,
-    requestId: asked.requestId,
-    question: asked.question,
-    ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
-    note: asked.message,
+    note: `A pin of ${resolved.ref} needs no approval now: use models(action=switch) or name it where you start the work.`,
   });
 }
 
@@ -1720,7 +1799,49 @@ function effortRefusalFromPatchError(rawThinking: string): { candidate: string; 
   };
 }
 
-async function executeSwitch(sessionKey: string, params: Record<string, unknown>) {
+/**
+ * `switch`, through the gate an agent's pin of a model outside routing takes (gatePinOutsideRouting): such a model is
+ * switched to only when the operator's recorded instruction names it, or asked for on a card, never while the switch
+ * is off. The answer carries the billing warning whenever it lands on one.
+ */
+async function executeSwitch(
+  sessionKey: string,
+  params: Record<string, unknown>,
+  operatorDeviceTurn?: OperatorDeviceTurn,
+) {
+  const rawModel = typeof params.model === "string" ? params.model.trim() : "";
+  if (!sessionKey || !rawModel || rawModel.toLowerCase() === "default") {
+    return await executeSwitchChecked(sessionKey, params);
+  }
+  const catalog = await withLoopbackGateway(async (client) => {
+    const list = await client.request<{ models?: CatalogModel[] }>("models.list", {});
+    return Array.isArray(list?.models) ? list.models : [];
+  });
+  const resolved = resolveCatalogModel(catalog, splitTrailingThinkingLevel(rawModel).ref);
+  if ("error" in resolved) {
+    // The runtime's own refusal of a model it cannot resolve, word for word, below.
+    return await executeSwitchChecked(sessionKey, params);
+  }
+  const gated = await gatePinOutsideRouting({
+    sessionKey,
+    model: resolved.model,
+    ref: resolved.ref,
+    instruction: typeof params.instruction === "string" ? params.instruction : undefined,
+    reason:
+      typeof params.reason === "string" && params.reason.trim()
+        ? params.reason.trim()
+        : `switch this chat to ${resolved.model.name ?? resolved.ref}`,
+    toldGrantMs: TOLD_PIN_GRANT_TTL_MS,
+    operatorDeviceTurn,
+  });
+  if ("answer" in gated) {
+    return { ...gated.answer, switched: null };
+  }
+  const result = await executeSwitchChecked(sessionKey, params);
+  return gated.warning ? { ...result, warning: gated.warning } : result;
+}
+
+async function executeSwitchChecked(sessionKey: string, params: Record<string, unknown>) {
   if (!sessionKey) {
     return err("no_session", "No session key for this tool call, so there is nothing to switch.");
   }

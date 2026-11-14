@@ -13,6 +13,7 @@ import {
 import {
   closeRoutingStore,
   grantModelPin,
+  setAgentsMayAskOutsideRouting,
   setModelNotRoutable,
   setModelSwitch,
   setRoutingDbPathForTests,
@@ -25,6 +26,8 @@ import {
 describe("an agent's pin to a model kept out of automatic use", () => {
   beforeEach(() => {
     setRoutingDbPathForTests(":memory:");
+    // The operator lets agents ask; the switch's off state is its own case.
+    setAgentsMayAskOutsideRouting(true);
   });
   afterEach(() => {
     closeRoutingStore();
@@ -59,6 +62,16 @@ describe("an agent's pin to a model kept out of automatic use", () => {
     expect(spendAgentNotRoutablePinGrant({ provider: "anthropic", model: "opus" })).toBe(true);
   });
 
+  it("refuses with the switch off, a grant made before included, and names no card", () => {
+    setModelNotRoutable("openai/gpt-6", true);
+    grantModelPin("openai/gpt-6", Date.now() + 60_000);
+    setAgentsMayAskOutsideRouting(false);
+    const refusal = resolveAgentNotRoutablePinRefusal({ provider: "openai", model: "gpt-6" });
+    expect(refusal?.message).toBe(formatNotRoutablePinRefusal("openai/gpt-6", "model", false));
+    expect(refusal?.message).toContain("has not allowed agents to use models outside routing");
+    expect(refusal?.message).not.toContain("ask_pin");
+  });
+
   it("refuses an approval that has lapsed", () => {
     setModelNotRoutable("openai/gpt-6", true);
     grantModelPin("openai/gpt-6", Date.now() - 1);
@@ -88,6 +101,7 @@ describe("an agent's pin to a model of an account kept out of chat", () => {
 
   beforeEach(() => {
     setRoutingDbPathForTests(":memory:");
+    setAgentsMayAskOutsideRouting(true);
     const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "pin-approval-account-"));
     const previous = process.env.PLAYER_ONE_STATE_DIR;
     process.env.PLAYER_ONE_STATE_DIR = stateDir;
