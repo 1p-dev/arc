@@ -6,6 +6,7 @@ import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
 import { compactionSettingsParameter, normalizeCompactionArgument } from "./compaction-settings-param.js";
+import { startOutsideRouting } from "./teammate-outside-routing.js";
 
 const TeammateToolSchema = Type.Object({
   action: Type.Union([Type.Literal("start"), Type.Literal("send"), Type.Literal("wait")]),
@@ -243,12 +244,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
           });
         }
       }
-      const result = await executeAction(
-        {
-          ...input,
-          __deliveryIdempotencyKey: `teammate:${toolCallId}`,
-        },
-        onUpdate,
+      const { result, warning } = await startOutsideRouting(input, options, () =>
+        executeAction({ ...input, __deliveryIdempotencyKey: `teammate:${toolCallId}` }, onUpdate),
       );
       const details =
         result.details && typeof result.details === "object" ? (result.details as Record<string, unknown>) : {};
@@ -283,6 +280,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         ...(details.replaced !== undefined ? { replaced: details.replaced } : {}),
         // action=start: the 64 KB warning on what it pinned, and a toolset's tools left out.
         ...(details.pins !== undefined ? { pins: details.pins } : {}),
+        // action=start on a model outside routing the manager's brief names: it may bill per use.
+        ...(warning && details.status === "accepted" ? { warning } : {}),
       };
       const teamChatMessages = Array.isArray(details.teamChatMessages) ? details.teamChatMessages : [];
       return textResult(JSON.stringify(payload, null, 2), {

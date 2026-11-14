@@ -142,7 +142,11 @@ export function spendAgentNotRoutableRefGrant(rawModel: unknown, cfg?: PlayerOne
   }
 }
 
-function resolveRefFromTool(rawModel: unknown, cfg?: PlayerOneConfig): { provider: string; model: string } | null {
+/** A model as a tool was handed it, as the router reads a chain entry: its provider and id, or null when it names none. */
+export function resolveRefFromTool(
+  rawModel: unknown,
+  cfg?: PlayerOneConfig,
+): { provider: string; model: string } | null {
   if (typeof rawModel !== "string" || !rawModel.trim()) {
     return null;
   }
