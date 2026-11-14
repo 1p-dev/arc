@@ -152,6 +152,19 @@ describe("what keeps a row from being picked", () => {
     ]);
   });
 
+  it("puts a row whose account is not routable in the lower list when its model is ignored too", () => {
+    const order = resolveKindOrder({
+      rows,
+      stored: none,
+      facts: facts({
+        ignored: (candidate) => candidate.key === "a/1",
+        accountReason: (candidate) => (candidate.provider === "a" ? "placed_not_routable" : undefined),
+      }),
+    });
+    expect(keys(order.routable)).toEqual(["b/1", "c/1"]);
+    expect(order.notRoutable.map((state) => [state.row.key, state.kept?.drop])).toEqual([["a/1", "model_ignored"]]);
+  });
+
   it("answers no candidate when nothing can serve, and still lists every row", () => {
     const order = resolveKindOrder({ rows, stored: none, facts: facts({ providerBlock: () => "not-connected" }) });
     expect(order.candidates).toEqual([]);

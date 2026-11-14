@@ -67,10 +67,19 @@ function servingProfileIds(store: AuthProfileStore, provider: string, now: numbe
   });
 }
 
-/** Whether a provider's accounts that could serve are all API keys: it has at least one, and none is a subscription or an included account. */
+/**
+ * Whether a provider's accounts that could serve are all API keys: it has at
+ * least one, and none is a subscription or an included account the operator has
+ * left on. A plan account switched off serves nothing, so it does not make the
+ * provider's keys anything but keys.
+ */
 export function providerHoldsOnlyApiKeys(params: { store: AuthProfileStore; provider: string; now?: number }): boolean {
-  const ids = servingProfileIds(params.store, params.provider, params.now ?? Date.now());
-  return ids.length > 0 && ids.every((profileId) => accountKindOfStoredProfile(params.store, profileId) === "api");
+  const now = params.now ?? Date.now();
+  const kinds = servingProfileIds(params.store, params.provider, now).flatMap((profileId) => {
+    const kind = accountKindOfStoredProfile(params.store, profileId);
+    return kind !== "api" && isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now) ? [] : [kind];
+  });
+  return kinds.length > 0 && kinds.every((kind) => kind === "api");
 }
 
 /** Whether a provider has a subscription or an included account that could serve now and is not switched off. */

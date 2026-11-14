@@ -127,6 +127,15 @@ describe("image description's list, a key beside a plan account", () => {
     ).toBe(key);
   });
 
+  it("still keeps out a key the operator placed not routable for chat when no plan account serves it", () => {
+    const store = {
+      version: 1,
+      profiles: { "openai:default": profile("openai", "api_key") },
+      accountPlace: { "openai:default": "not_routable" },
+    } as unknown as AuthProfileStore;
+    expect(providers(order("image-description", { connected: ["openai"], authStore: store }).candidates)).toEqual([]);
+  });
+
   it("leaves a key routable when no plan account serves it", () => {
     const store = {
       version: 1,

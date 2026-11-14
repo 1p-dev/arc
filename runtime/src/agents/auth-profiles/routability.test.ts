@@ -10,6 +10,8 @@ import {
   newAccountPlace,
   otherPlanAccountServesChat,
   partitionRoutableProfiles,
+  providerHasPlanAccount,
+  providerHoldsOnlyApiKeys,
   providerRoutability,
 } from "./routability.js";
 import { selectAuthProfile } from "./select.js";
@@ -298,5 +300,31 @@ describe("an account's place, kept with its credentials and decided once at the 
       "utf8",
     );
     expect(ensureAuthProfileStore(agentDir).accountPlace).toEqual({ [SUB]: "not_routable" });
+  });
+});
+
+describe("what a provider's accounts are, for a kind a plan account may serve", () => {
+  const anthropic = "anthropic";
+
+  it("holds only keys when no plan account is left on, and has a plan account when one is", () => {
+    expect(providerHoldsOnlyApiKeys({ store: claudeStore(), provider: anthropic })).toBe(false);
+    expect(providerHasPlanAccount({ store: claudeStore(), provider: anthropic })).toBe(true);
+    const keyOnly = claudeStore({ profiles: { [KEY]: claudeStore().profiles[KEY] } });
+    expect(providerHoldsOnlyApiKeys({ store: keyOnly, provider: anthropic })).toBe(true);
+    expect(providerHasPlanAccount({ store: keyOnly, provider: anthropic })).toBe(false);
+    expect(providerHoldsOnlyApiKeys({ store: keyOnly, provider: "openai" })).toBe(false);
+  });
+
+  it("does not count a plan account the operator switched off, and still counts a key that is switched off as a key", () => {
+    const off = claudeStore({ operatorDisabled: { [SUB]: { setAt: 1 } } });
+    expect(providerHasPlanAccount({ store: off, provider: anthropic })).toBe(false);
+    expect(providerHoldsOnlyApiKeys({ store: off, provider: anthropic })).toBe(true);
+    const keyOff = claudeStore({ operatorDisabled: { [KEY]: { setAt: 1 } } });
+    expect(providerHoldsOnlyApiKeys({ store: keyOff, provider: anthropic })).toBe(false);
+    const onlyKeyOff = claudeStore({
+      profiles: { [KEY]: claudeStore().profiles[KEY] },
+      operatorDisabled: { [KEY]: { setAt: 1 } },
+    });
+    expect(providerHoldsOnlyApiKeys({ store: onlyKeyOff, provider: anthropic })).toBe(true);
   });
 });

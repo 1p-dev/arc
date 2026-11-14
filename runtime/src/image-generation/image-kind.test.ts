@@ -136,11 +136,10 @@ describe("image generation's lists", () => {
 
   it("on an install with a ChatGPT sign-in beside a Google key and a switched-off OpenRouter key: the old xAI pick first, the sign-in's row routable, the keys in Not routable", () => {
     const pick = leading("xai");
-    // No account of either key holds a place: the upgrade skipped the switched-off OpenRouter key and never saw Google as an image provider.
+    // No account of either key holds a place: the upgrade skipped the switched-off OpenRouter key, so the place chat decided cannot be the answer.
     const answer = order({
       connected: { xai: true, "openai-codex": true, openai: true, google: true, openrouter: "switched-off" },
       stored: { routable: [pick], notRoutable: [] },
-      authStore: { version: 1, profiles: {} } as unknown as AuthProfileStore,
     });
     expect(keys(answer.routable)).toEqual([pick, leading("openai-codex")]);
     expect(answer.candidates.map((row) => row.key)).toEqual([pick, leading("openai-codex")]);
