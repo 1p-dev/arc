@@ -14,7 +14,7 @@ const NAME_MAX = 64;
  */
 const INPUT_BASE =
   "min-w-[6ch] max-w-full rounded-none border-0 border-b border-border bg-transparent p-0 text-foreground " +
-  "placeholder:text-muted-foreground/60 focus:outline-none focus-visible:border-ring focus-visible:shadow-[0_1px_0_0_hsl(var(--ring))]";
+  "placeholder:text-muted-foreground/60 focus:outline-none focus-visible:border-ring";
 
 /**
  * A small quiet round icon button at the row's control size: 32px, 44px on a touch screen. The negative margin keeps the
