@@ -18,7 +18,6 @@
 import { isInstanceBoundConfigPath } from "../canon/instance-bound-config.js";
 import { stripRetiredMediaKeys } from "../config/retired-media-keys.js";
 import { stripRetiredMemorySearchKeys } from "../config/retired-memory-search-keys.js";
-import { stripRetiredOnePickKeys } from "../config/retired-one-pick-keys.js";
 import { stripRetiredProviderKeys } from "../config/retired-provider-keys.js";
 import { stripRetiredVoiceKeys } from "../config/retired-voice-keys.js";
 import { stripRetiredWebSearchKeys } from "../config/retired-web-search-keys.js";
@@ -121,10 +120,10 @@ export function mergeStagedConfigKeys(
       // merge with: they are dropped (one-provider-connection, no migration).
       if (isRecord(merged.defaults)) {
         stripRetiredMemorySearchKeys(merged.defaults.memorySearch);
-        // Likewise the one-pick model settings (routable model lists, phase 8): the choice is the kind's list now.
-        merged.defaults = { ...merged.defaults };
-        stripRetiredOnePickKeys(merged.defaults);
       }
+      // The one-pick model settings an archive from before 4.0.29 holds (`judgementModel`, `pdfModel`) are kept: they
+      // are a choice, not a key. This build accepts them on load, and the boot that follows the restore carries each
+      // into its kind's list and then removes it, as it does for an upgraded instance (config/retired-one-pick-keys.ts).
       value = merged;
     }
     if (key === "tools" || key === "plugins") {

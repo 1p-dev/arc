@@ -13,9 +13,11 @@
  * (gateway/kind-lists-seed.ts) reads it from the config as stored, before the
  * legacy migration runs, and puts it first in its kind's list once. Then the
  * boot's legacy migration removes the key from `1p.json` (legacy.rules.ts,
- * legacy.migrations.part-3.ts), and a restored archive's defaults lose it
- * before the merge (backup/restore-config-merge.ts), since the strict schema
- * refuses it. Agent files carry neither key. No value is logged.
+ * legacy.migrations.part-3.ts). A restored archive from before 4.0.29 keeps
+ * the keys through the merge (backup/restore-config-merge.ts): the config
+ * accepts them on load, and the boot that finishes the restore carries and
+ * removes them in the same way. Agent files carry neither key. No value is
+ * logged.
  *
  * The other one-pick settings stay for now, each still read or written by a
  * path the guard test names: `agents.defaults.imageModel` (the image and PDF
