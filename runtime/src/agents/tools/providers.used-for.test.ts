@@ -108,7 +108,7 @@ describe("providers tool: what an account is used for", () => {
     expect(await run({ action: "used_for" })).toMatchObject({ status: "error", error: "invalid_params" });
     // A runtime that cannot answer is said as such, never as an account that does not exist.
     const broken = await run({ action: "used_for", profileId: "broken:default" });
-    expect(broken).toMatchObject({ status: "error", error: "used_for_failed" });
+    expect(broken).toMatchObject({ status: "error", error: "providers_failed" });
     expect(String(broken.message)).toContain("the auth store could not be read");
   });
 

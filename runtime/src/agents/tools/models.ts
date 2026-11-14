@@ -912,7 +912,7 @@ async function executeBlock(params: Record<string, unknown>) {
     } else {
       const lists = kindListsOf(await client.request<ModelPurposesPayload>("models.purposes", {}), kind);
       if (!lists) {
-        return { error: err("kind_has_no_list", `${kindWords} has no list of models to block yet.`) };
+        return { error: err("invalid_kind", `${kindWords} has no list of models to block yet.`) };
       }
       const wanted = requested.toLowerCase();
       const rows = [...lists.routable, ...lists.notRoutable];
@@ -938,7 +938,7 @@ async function executeBlock(params: Record<string, unknown>) {
       // The runtime's own words. A block of the first embedding model moves the index, which only the operator confirms.
       return {
         error: err(
-          "block_refused",
+          kind === "embedding" ? "operator_only" : "models_failed",
           `${error instanceof Error ? error.message : String(error)} Nothing was changed.${
             kind === "embedding"
               ? " Moving the first embedding model is the operator's to confirm, on the Embedding Models page."

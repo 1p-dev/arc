@@ -223,7 +223,7 @@ describe("models tool: block, and no way up", () => {
       error: "unknown_model",
     });
     expect(await run(MAIN, { action: "block", kind: "pdf-reading", model: "img/up" })).toMatchObject({
-      error: "kind_has_no_list",
+      error: "invalid_kind",
     });
     expect(await run(MAIN, { action: "block", kind: "dreams", model: "alpha" })).toMatchObject({
       error: "invalid_kind",
@@ -235,7 +235,7 @@ describe("models tool: block, and no way up", () => {
     state.purposes.embedding = { providers: [], lists: listsWith("embedding") };
     state.refuseSwitch = "Changing the first embedding model rebuilds the memory index on it.";
     const result = await run(MAIN, { action: "block", kind: "embedding", model: "embedding/up" });
-    expect(result).toMatchObject({ status: "error", error: "block_refused" });
+    expect(result).toMatchObject({ status: "error", error: "operator_only" });
     expect(String(result.message)).toContain("rebuilds the memory index");
   });
 

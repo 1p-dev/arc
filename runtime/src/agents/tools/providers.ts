@@ -814,7 +814,7 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
             const read = answers.filter((answer): answer is AccountUsedFor => !("failed" in answer));
             if (read.length === 0) {
               return failed.length > 0 && !failed.every((reason) => reason.includes("unknown provider account"))
-                ? err("used_for_failed", `The runtime could not say what it is used for: ${failed.join("; ")}`)
+                ? err("providers_failed", `The runtime could not say what it is used for: ${failed.join("; ")}`)
                 : err(
                     "not_found",
                     profileId
