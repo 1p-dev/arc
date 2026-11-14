@@ -21,11 +21,11 @@ import { grantModelPin, hasModelPinGrant, redeemModelPinGrant } from "../routing
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { outsideRoutingWarning } from "./routing-row-words.js";
 
-/** How long a told start's grant stays good; the start closes it when it ends, spent or not. */
-const TOLD_START_GRANT_MS = 5 * 60 * 1000;
+/** How long a told start's grant stays good, as the `models` switch's; the start closes it when it ends. */
+const TOLD_START_GRANT_MS = 2 * 60 * 1000;
 
-/** Starts on a model outside routing, one at a time: a grant is one pin, which two starts at once would race for. */
-let outsideRoutingStarts: Promise<unknown> = Promise.resolve();
+/** Told starts on one model, one at a time: a grant is one pin, which two starts at once would race for. */
+const toldStarts = new Map<string, Promise<unknown>>();
 
 /** The pin writer's rule; a store that cannot be read leaves the start to it, which fails open. */
 function isRoutable(ref: { provider: string; model: string }): boolean {
@@ -60,26 +60,36 @@ export async function startOutsideRouting<T>(
   if (!ref || isRoutable(ref)) {
     return { result: await start() };
   }
-  const run = outsideRoutingStarts.then(async () => {
-    const key = modelKey(ref.provider, ref.model);
-    const choice = await resolveAgentModelChoice({
-      ...ref,
-      names: await catalogueNames(ref, cfg),
-      routable: false,
-      caller: { sessionKey, cfg },
-      instruction: "pins",
-    }).catch(() => undefined);
-    if (choice?.outcome !== "told" || hasModelPinGrant(key)) {
-      return { result: await start() };
+  const choice = await resolveAgentModelChoice({
+    ...ref,
+    names: await catalogueNames(ref, cfg),
+    routable: false,
+    caller: { sessionKey, cfg },
+    instruction: "pins",
+  }).catch(() => undefined);
+  if (choice?.outcome !== "told") {
+    return { result: await start() };
+  }
+  const key = modelKey(ref.provider, ref.model);
+  const warning = outsideRoutingWarning({ subject: key, agentsMayAsk: true, toldBy: choice.toldBy });
+  const run = (toldStarts.get(key) ?? Promise.resolve()).then(async () => {
+    // The operator's yes on a card already waits for this pin: the pin writer spends it.
+    if (hasModelPinGrant(key)) {
+      return { result: await start(), warning };
     }
     grantModelPin(key, Date.now() + TOLD_START_GRANT_MS);
     try {
-      const warning = outsideRoutingWarning({ subject: key, agentsMayAsk: true, toldBy: choice.toldBy });
       return { result: await start(), warning };
     } finally {
       redeemModelPinGrant(key);
     }
   });
-  outsideRoutingStarts = run.catch(() => undefined);
+  const settled = run.catch(() => undefined);
+  toldStarts.set(key, settled);
+  void settled.then(() => {
+    if (toldStarts.get(key) === settled) {
+      toldStarts.delete(key);
+    }
+  });
   return await run;
 }

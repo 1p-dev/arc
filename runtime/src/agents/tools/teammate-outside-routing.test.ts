@@ -48,8 +48,7 @@ vi.mock("../model-catalog.js", async (importOriginal) => ({
 // (gateway/sessions-patch.ts): refused unless a grant lets it through, and the grant spent.
 const starts = vi.hoisted(() => ({ fail: false, calls: 0 }));
 vi.mock("../team-chat/runtime.js", async () => {
-  const { resolveAgentNotRoutablePinRefusal, spendAgentNotRoutablePinGrant } =
-    await import("../model-pin-approval.js");
+  const { resolveAgentNotRoutablePinRefusal, spendAgentNotRoutablePinGrant } = await import("../model-pin-approval.js");
   return {
     createAgentChatRuntime: () => async (input: { model?: string }) => {
       starts.calls += 1;
