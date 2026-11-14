@@ -334,7 +334,7 @@ async function resolveAutoEntries(params: {
 export async function resolveAutoImageModel(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
-  /** The sticker cache still names the chat model (extensions/telegram/src/sticker-cache.ts); the list alone decides. */
+  /** The Telegram sticker cache still names the chat model; the list alone decides (4.0.30 moves the cache). */
   activeModel?: ActiveMediaModel;
 }): Promise<ActiveMediaModel | null> {
   const providerRegistry = buildProviderRegistry(undefined, params.cfg);
