@@ -46,9 +46,9 @@ export type PurposeRow = {
   /** Speech: it takes speaking instructions. */
   instructions?: true;
   /**
-   * Spoken replies: false when a live call cannot speak with it (its
-   * provider's live-call socket does not serve it), so calls speak with the
-   * provider's default instead.
+   * Spoken replies: false when a live call cannot speak with it (no socket the
+   * connected voice-bot speaks for its provider serves it), so calls speak with
+   * the provider's default instead.
    */
   liveCalls?: false;
   /** Embedding: what it embeds. */

@@ -532,9 +532,11 @@ export const voiceHandlers: GatewayRequestHandlers = {
                 defaultVoiceModel(resolvedSttProvider, "stt"),
             ),
       );
-      // A live call streams its replies, so it speaks with a row the
-      // provider's live-call socket serves (liveCallSpeechModel), the same
-      // way it listens only with a model that streams.
+      // A live call streams its replies, so it speaks with a row one of the
+      // provider's live-call sockets serves, of those the connected voice-bot
+      // announced it speaks (liveCallSpeechModel), the same way it listens
+      // only with a model that streams. A voice-bot without Text to Dialogue
+      // gets Eleven v4 replaced, as it always did.
       const liveSpeech = liveCallSpeechModel(
         loadConfig(),
         resolvedTtsProvider,
@@ -544,11 +546,12 @@ export const voiceHandlers: GatewayRequestHandlers = {
               readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
               ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined,
             ),
+        (capability) => Boolean(getVoiceTunnelClient()?.supportsCapability?.(capability)),
       );
       const ttsModel = liveSpeech.model;
       if (liveSpeech.unfit) {
         logVoice.warn(
-          `voice.session.start: ${resolvedTtsProvider} model ${liveSpeech.unfit} is not served on the live-call socket; ` +
+          `voice.session.start: ${resolvedTtsProvider} model ${liveSpeech.unfit} is not served on a socket the voice-bot speaks; ` +
             (ttsModel ? `speaking with ${ttsModel}` : "no speech model of the provider is"),
         );
       }
@@ -670,6 +673,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
           }
           return ttsProviderMatchesStored ? (agentVoice?.ttsSpeed ?? undefined) : undefined;
         })(),
+        ...(liveSpeech.socket ? { ttsSocket: liveSpeech.socket } : {}),
         ttsCredentialId: tts?.profileId,
         realtimeModel,
         ...(realtime

@@ -10,6 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { beginVoiceRoutingSession, endVoiceRoutingSession } from "../agents/routing/voice-session.js";
+import { SPEECH_SOCKETS, type SpeechSocket } from "../catalog/catalogue-format.js";
 import { sessionIndexOnStart } from "../chat-catalog/session-index.js";
 import { appendSystemEntryInSessionLane } from "../gateway/system-entry.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -65,6 +66,12 @@ export type VoiceSessionRecord = {
   ttsVoiceId?: string;
   ttsInstructions?: string;
   ttsSpeed?: number;
+  /**
+   * The socket the call streams its replies over (`liveCallSpeechModel`),
+   * which the voice-bot opens for them: "text-to-dialogue" for a model
+   * ElevenLabs serves only there, sent only to a voice-bot that announced it.
+   */
+  ttsSocket?: SpeechSocket;
   ttsCredentialId?: string;
   /**
    * Fast voice: the call runs wholly on OpenAI Realtime. Decided by the
@@ -101,6 +108,7 @@ export type VoiceSessionStartInput = {
   ttsVoiceId?: string;
   ttsInstructions?: string;
   ttsSpeed?: number;
+  ttsSocket?: SpeechSocket;
   ttsCredentialId?: string;
   realtimeMode?: boolean;
   realtimeProvider?: string;
@@ -376,6 +384,9 @@ function buildRecord(
     ttsVoiceId: cleanString(input.ttsVoiceId) ?? existing?.ttsVoiceId,
     ttsInstructions: cleanString(input.ttsInstructions) ?? existing?.ttsInstructions,
     ttsSpeed: input.ttsSpeed ?? existing?.ttsSpeed,
+    // The voice-bot's own start (control.start) echoes the call's socket, or
+    // names none, so the one the call started with survives it.
+    ttsSocket: SPEECH_SOCKETS.find((socket) => socket === input.ttsSocket) ?? existing?.ttsSocket,
     ttsCredentialId: cleanString(input.ttsCredentialId) ?? existing?.ttsCredentialId,
     // The voice-bot's own start (a reconnect over the tunnel) carries none of
     // these, so the mode the gateway decided survives it.

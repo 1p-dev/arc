@@ -81,7 +81,7 @@ describe("set_voice", () => {
     const result = await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc", ttsModel: offSocket?.id });
     expect(stored().patch.ttsModel).toBe(offSocket?.id);
     expect(result.liveCalls).toBe(
-      `${offSocket?.id} is not served on the socket live calls stream over, so this agent's live calls speak with ${replyDefault}. audio_say and channel replies use ${offSocket?.id}.`,
+      `${offSocket?.id} is not served on a socket the voice-bot streams live calls over, so this agent's live calls speak with ${replyDefault}. audio_say and channel replies use ${offSocket?.id}.`,
     );
     // A model live calls can stream, or one the catalogue does not know, gets no note.
     expect(

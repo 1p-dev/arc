@@ -6,7 +6,7 @@ export function voiceModelInUse(provider: PurposeProvider): PurposeRow | undefin
   return provider.rows.find((row) => row.id === id) ?? provider.rows[0];
 }
 
-/** Whether a live call can speak with a spoken-reply row: the runtime marks one its call's socket does not serve. */
+/** Whether a live call can speak with a spoken-reply row: the runtime marks one no socket the connected voice-bot speaks serves. */
 export function speaksOnLiveCalls(row: PurposeRow): boolean {
   return row.liveCalls !== false;
 }
@@ -16,9 +16,10 @@ export function speaksOnLiveCalls(row: PurposeRow): boolean {
  * chooses it at the call's start (`liveCallSpeechModel`, voice/voice-models.ts):
  * the voice model in use when a call can speak with it, else the provider's
  * default, else its first row a call can speak with. `replaced` is the voice
- * model in use when a call cannot speak with it, such as ElevenLabs' Eleven v4,
- * which is served only on a socket the voice-bot does not stream over. `row`
- * is undefined when no row of the provider can speak on a call.
+ * model in use when a call cannot speak with it, such as ElevenLabs' Eleven v4
+ * on a voice-bot that does not speak the Text to Dialogue socket, the only one
+ * ElevenLabs serves it on. `row` is undefined when no row of the provider can
+ * speak on a call.
  */
 export function liveCallSpeech(provider: PurposeProvider): { row?: PurposeRow; replaced?: PurposeRow } {
   const inUse = voiceModelInUse(provider);

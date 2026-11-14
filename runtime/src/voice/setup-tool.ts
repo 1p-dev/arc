@@ -17,6 +17,7 @@ import {
 } from "./connection.js";
 import { readElevenLabsAccount, readElevenLabsVoice } from "./elevenlabs-api.js";
 import { listProviderVoices } from "./provider-voices.js";
+import { voiceBotSupports } from "./tunnel-slot.js";
 import { liveCallSpeechModel } from "./voice-models.js";
 
 type VoiceProviderDefaults = {
@@ -227,8 +228,9 @@ export function createVoiceSetupTool() {
                 : setAgentVoiceConfig(agentId, patch);
             // A model a live call cannot speak with is stored all the same
             // (audio_say and channel replies use it); the result says what
-            // live calls speak with instead.
-            const live = ttsModel && provider ? liveCallSpeechModel(loadConfig(), provider, ttsModel) : undefined;
+            // live calls speak with instead, for the voice-bot connected now.
+            const live =
+              ttsModel && provider ? liveCallSpeechModel(loadConfig(), provider, ttsModel, voiceBotSupports) : undefined;
             return ok({
               agentId,
               config,
@@ -236,8 +238,8 @@ export function createVoiceSetupTool() {
               ...(live?.unfit
                 ? {
                     liveCalls: live.model
-                      ? `${live.unfit} is not served on the socket live calls stream over, so this agent's live calls speak with ${live.model}. audio_say and channel replies use ${live.unfit}.`
-                      : `${live.unfit} is not served on the socket live calls stream over, and no other ${provider} speech model is, so this agent cannot take live calls on ${provider}.`,
+                      ? `${live.unfit} is not served on a socket the voice-bot streams live calls over, so this agent's live calls speak with ${live.model}. audio_say and channel replies use ${live.unfit}.`
+                      : `${live.unfit} is not served on a socket the voice-bot streams live calls over, and no other ${provider} speech model is, so this agent cannot take live calls on ${provider}.`,
                   }
                 : {}),
             });

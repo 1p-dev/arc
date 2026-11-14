@@ -191,6 +191,23 @@ describe("voice session registration", () => {
     }
   });
 
+  it("keeps the socket the call's replies stream over through the voice-bot's own start, and takes only a known one", () => {
+    const callId = uniqueCallId("socket");
+    const sessionKey = `agent:main:voice:${callId}`;
+    startVoiceSession({ sessionKey, callId, ttsProvider: "elevenlabs", ttsSocket: "text-to-dialogue" });
+    try {
+      // control.start names the model and no socket; the voice-bot then opens Text to Dialogue all the same.
+      const again = startVoiceSession({ sessionKey, callId, ttsProvider: "elevenlabs", ttsModel: "speech-model" });
+      expect(again.ttsSocket).toBe("text-to-dialogue");
+      expect(browserVoiceSession(again).ttsSocket).toBe("text-to-dialogue");
+      const unknown = startVoiceSession({ sessionKey, callId, ttsSocket: "carrier-pigeon" as never });
+      expect(unknown.ttsSocket).toBe("text-to-dialogue");
+      expect(startVoiceSession({ sessionKey, callId, ttsSocket: "text-to-speech" }).ttsSocket).toBe("text-to-speech");
+    } finally {
+      endVoiceSession({ sessionKey });
+    }
+  });
+
   it("refuses a start that carries a different call id or attempt token", () => {
     const callId = uniqueCallId("replace");
     const sessionKey = `agent:main:chat:${callId}`;

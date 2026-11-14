@@ -15,12 +15,17 @@ import {
 } from "../../../test/helpers/models.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { type KindFacts, type ListedKind, resolveKindOrder } from "../../agents/routing/kind-resolver.js";
-import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import {
+  speaksOnLiveCalls,
+  VOICE_CALL_PROVIDERS,
+  VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
+} from "../../canon/voice-speech-models.js";
 import { curatedJudgementOptInRefs } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
+import { voiceTunnelSlot } from "../../voice/tunnel-slot.js";
 import { kindPicksFromConfig } from "../kind-lists-seed.js";
 import { READ_SCOPE, resolveRequiredOperatorScopeForMethod } from "../method-scopes.js";
 import { listGatewayMethods } from "../server-methods-list.js";
@@ -929,6 +934,22 @@ describe("models.purposes on the real catalogue", () => {
     const elevenlabs = provider(payload, "speech", "elevenlabs");
     expect(elevenlabs.rows.some((row) => row.liveCalls === false)).toBe(true);
     expect(elevenlabs.rows.find((row) => row.id === elevenlabs.default)).not.toHaveProperty("liveCalls");
+  });
+
+  it("marks no ElevenLabs row while the connected voice-bot speaks Text to Dialogue, so Eleven v4 is no longer replies only", () => {
+    const slot = voiceTunnelSlot();
+    const previous = slot.client;
+    slot.client = {
+      supportsCapability: (capability: string) => capability === VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
+    } as never;
+    try {
+      const payload = modelPurposesPayload({ ...deps({ connected: [] }), voiceProviders: () => VOICE_CALL_PROVIDERS });
+      const elevenlabs = provider(payload, "speech", "elevenlabs");
+      expect(elevenlabs.rows.length).toBeGreaterThan(0);
+      expect(elevenlabs.rows.some((row) => "liveCalls" in row)).toBe(false);
+    } finally {
+      slot.client = previous;
+    }
   });
 });
 

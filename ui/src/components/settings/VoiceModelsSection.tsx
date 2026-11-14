@@ -22,7 +22,8 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 //   speaks with the provider's one voice model, the same pick as on Speech,
 //   when it can stream it; Speaks with shows the model a call really speaks
 //   with, offers only those, and both tabs say when the voice model is for
-//   spoken replies only (ElevenLabs' Eleven v4).
+//   spoken replies only (ElevenLabs' Eleven v4, until the connected voice-bot
+//   speaks Text to Dialogue: the runtime's mark follows the voice-bot).
 // Rows, places and order are the runtime's (`models.purposes`); a drag writes the
 // order and a move across the line one switch (`KindLists`). A model on a row is
 // one pick per provider, `agents.defaults.voiceModels.{speech, narration,

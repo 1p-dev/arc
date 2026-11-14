@@ -64,6 +64,7 @@ import { listSpeechProviders } from "../../tts/provider-registry.js";
 import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
 import { resolveTtsConfig } from "../../tts/tts.js";
 import { liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
+import { voiceBotSupports } from "../../voice/tunnel-slot.js";
 import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
 import { purposeLists, type PurposeLists } from "./model-purpose-lists.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -118,9 +119,9 @@ export type PurposeRow = {
   /** Speech: it takes speaking instructions. */
   instructions?: true;
   /**
-   * Spoken replies: false when a live call cannot speak with it (its
-   * provider's live-call socket does not serve it), so calls speak with the
-   * provider's default instead. Absent: calls can, or it is not known.
+   * Spoken replies: false when a live call cannot speak with it (no socket the
+   * connected voice-bot speaks for its provider serves it), so calls speak
+   * with the provider's default instead. Absent: calls can, or it is not known.
    */
   liveCalls?: false;
   /** Embedding: what it embeds. */
@@ -375,10 +376,12 @@ function rowsFor(purpose: ModelPurpose, provider: string): PurposeRow[] {
     // A live call streams, so only a streaming row can listen on one.
     const usable =
       purpose === "realtime-transcription" ? rows.filter((row) => "realtime" in row && row.realtime) : rows;
-    // Spoken replies are a live call's too: a row the call's socket does not
-    // serve is still offered (audio_say and channel replies use it) and marked.
+    // Spoken replies are a live call's too: a row no socket the connected
+    // voice-bot speaks serves is still offered (audio_say and channel replies
+    // use it) and marked. A voice-bot that speaks Text to Dialogue takes
+    // Eleven v4, so the mark follows the voice-bot.
     return usable.map((row) =>
-      purpose === "speech" && kind === "speech" && !speaksOnLiveCalls(provider, row as SpeechRow)
+      purpose === "speech" && kind === "speech" && !speaksOnLiveCalls(provider, row as SpeechRow, voiceBotSupports)
         ? { ...kindRow(kind, row), liveCalls: false as const }
         : kindRow(kind, row),
     );

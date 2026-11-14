@@ -7,11 +7,13 @@
  *
  * The speaking model chosen on Voice Models reaches the voice-bot's start
  * request, which the voice-bot sends to the provider as the call's model, when
- * the call's socket serves it; one it does not (ElevenLabs' Eleven v4, served
- * only on the Text to Dialogue socket) speaks with the provider's default.
+ * a socket the voice-bot speaks serves it, with that socket named; one none
+ * does (ElevenLabs' Eleven v4, served only on the Text to Dialogue socket, to a
+ * voice-bot that did not announce it) speaks with the provider's default.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue } from "../../../test/helpers/models.js";
+import { VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE } from "../../canon/voice-speech-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { installFixtureVoiceProviderAs } from "../../voice/voice-models.test-support.js";
 
@@ -22,6 +24,7 @@ const {
   resolveVoiceCallConnections,
   startVoiceSession,
   state,
+  capabilities,
 } = vi.hoisted(() => ({
   getAgentVoiceConfig: vi.fn(),
   connectedVoiceProviders: vi.fn(),
@@ -29,6 +32,8 @@ const {
   resolveVoiceCallConnections: vi.fn(),
   startVoiceSession: vi.fn(),
   state: { cfg: {} as Record<string, unknown> },
+  // What the connected voice-bot announced on the tunnel.
+  capabilities: new Set<string>(),
 }));
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
@@ -70,7 +75,7 @@ vi.mock("../../voice/tunnel-runtime.js", () => ({
   getVoiceTunnelClient: () => ({
     getGatewayId: () => "gateway-test",
     signStart: () => "signed-start",
-    supportsCapability: () => false,
+    supportsCapability: (capability: string) => capabilities.has(capability),
     isConnected: () => true,
     status: () => ({ configured: true, connected: true }),
     ping: async () => 3,
@@ -105,6 +110,7 @@ let restore: (() => void) | undefined;
 beforeEach(() => {
   restore = installFixtureCatalogue();
   state.cfg = {};
+  capabilities.clear();
   getAgentVoiceConfig.mockReset().mockReturnValue(undefined);
   getVoiceSession.mockReset().mockReturnValue(undefined);
   connectedVoiceProviders.mockReset().mockReturnValue([]);
@@ -234,5 +240,28 @@ describe("the speaking model chosen on Voice Models reaches the call's provider 
     getAgentVoiceConfig.mockReturnValue({ ttsProvider: LIVE, ttsModel: "l21-speech-dialogue" });
     withVoiceModels({ speech: { [LIVE]: "l21-speech-unstated" } });
     expect(await voiceBotStart()).toMatchObject({ ttsModel: "l21-speech-unstated" });
+  });
+
+  it("sends a Text to Dialogue model, and names the socket, to a voice-bot that announced it speaks it", async () => {
+    capabilities.add(VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE);
+    withVoiceModels({ speech: { [LIVE]: "l21-speech-dialogue" } });
+    expect(await voiceBotStart()).toMatchObject({
+      ttsProvider: LIVE,
+      ttsModel: "l21-speech-dialogue",
+      ttsSocket: "text-to-dialogue",
+    });
+    // An agent's own pin of it too.
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: LIVE, ttsModel: "l21-speech-dialogue-fast" });
+    expect(await voiceBotStart()).toMatchObject({ ttsModel: "l21-speech-dialogue-fast", ttsSocket: "text-to-dialogue" });
+  });
+
+  it("swaps a Text to Dialogue model for the default on a voice-bot without the capability, such as an older one", async () => {
+    capabilities.add("preparation-ack-v1");
+    withVoiceModels({ speech: { [LIVE]: "l21-speech-dialogue" } });
+    expect(await voiceBotStart()).toMatchObject({
+      ttsProvider: LIVE,
+      ttsModel: "l21-speech-socket",
+      ttsSocket: "text-to-speech",
+    });
   });
 });

@@ -17,3 +17,13 @@ export function voiceTunnelSlot(): VoiceTunnelState {
     client: null,
   }));
 }
+
+/**
+ * Whether the connected voice-bot announced `capability` on the tunnel: false
+ * when voice is not configured or the voice-bot is not connected. For readers
+ * that decide what a call can do, such as the speech models a call can speak
+ * (canon/voice-speech-models.ts), without the tunnel's graph.
+ */
+export function voiceBotSupports(capability: string): boolean {
+  return Boolean(voiceTunnelSlot().client?.supportsCapability(capability));
+}

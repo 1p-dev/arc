@@ -20,11 +20,13 @@ import {
   HOUSE_SPEECH_VOICES,
   isNarrationModelAlias,
   LIVE_CALL_SPEECH_SOCKET,
+  liveCallSocketFor,
   NARRATION_MODEL_ALIAS,
   realtimeVoiceDetailsFor,
   realtimeVoicesFor,
   speaksOnLiveCalls,
   speechVoiceSettingsToSend,
+  VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
 } from "./voice-speech-models.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -75,11 +77,17 @@ describe("the speech defaults", () => {
 
 describe("the socket a live call speaks over", () => {
   const elevenlabs = () => realCatalogue.kindRows("speech", "elevenlabs");
+  const dialogue = (capability: string) => capability === VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE;
 
-  it("takes a row its provider's live socket serves, or one that does not say, or any where no socket bounds the call", () => {
-    const socket = LIVE_CALL_SPEECH_SOCKET.elevenlabs;
-    expect(socket).toBe("text-to-speech");
-    expect(speaksOnLiveCalls("elevenlabs", { sockets: [socket] })).toBe(true);
+  it("names ElevenLabs' two sockets, Text to Dialogue only for a voice-bot that announced it", () => {
+    expect(LIVE_CALL_SPEECH_SOCKET.elevenlabs).toEqual([
+      { socket: "text-to-speech" },
+      { socket: "text-to-dialogue", capability: VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE },
+    ]);
+  });
+
+  it("takes a row a socket the voice-bot speaks serves, or one that does not say, or any where no socket bounds the call", () => {
+    expect(speaksOnLiveCalls("elevenlabs", { sockets: ["text-to-speech"] })).toBe(true);
     expect(speaksOnLiveCalls(" ElevenLabs ", { sockets: ["text-to-dialogue"] })).toBe(false);
     expect(speaksOnLiveCalls("elevenlabs", { sockets: [] })).toBe(false);
     // Unknown is sent as before.
@@ -87,28 +95,65 @@ describe("the socket a live call speaks over", () => {
     // OpenAI's live replies go to its HTTP speech endpoint: no socket bounds them.
     expect(speaksOnLiveCalls("openai", { sockets: [] })).toBe(true);
     expect(speaksOnLiveCalls("constructor", { sockets: [] })).toBe(true);
+    // Another capability opens nothing.
+    expect(speaksOnLiveCalls("elevenlabs", { sockets: ["text-to-dialogue"] }, () => false)).toBe(false);
+    expect(speaksOnLiveCalls("elevenlabs", { sockets: ["text-to-dialogue"] }, (c) => c === "preparation-ack-v1")).toBe(
+      false,
+    );
   });
 
-  it("knows every ElevenLabs speech row's sockets, and offers live calls at least the reply default", () => {
+  it("streams a row over the first socket the voice-bot speaks that serves it", () => {
+    expect(liveCallSocketFor("elevenlabs", { sockets: ["text-to-speech"] }, dialogue)).toBe("text-to-speech");
+    expect(liveCallSocketFor("elevenlabs", { sockets: ["text-to-dialogue"] }, dialogue)).toBe("text-to-dialogue");
+    expect(liveCallSocketFor("elevenlabs", { sockets: ["text-to-dialogue", "text-to-speech"] }, dialogue)).toBe(
+      "text-to-speech",
+    );
+    expect(liveCallSocketFor("elevenlabs", {}, dialogue)).toBe("text-to-speech");
+    expect(liveCallSocketFor("elevenlabs", { sockets: ["text-to-dialogue"] })).toBeNull();
+    expect(liveCallSocketFor("elevenlabs", { sockets: [] }, dialogue)).toBeNull();
+    expect(liveCallSocketFor("openai", { sockets: [] }, dialogue)).toBeUndefined();
+  });
+
+  it("knows every ElevenLabs speech row's sockets; Eleven v4 and v4 Turbo reach calls only on a voice-bot that speaks Text to Dialogue", () => {
     expect(
       elevenlabs().every((row) => Array.isArray(row.row.sockets)),
       "every row states its sockets",
     ).toBe(true);
     const live = elevenlabs().filter((row) => speaksOnLiveCalls("elevenlabs", row.row));
     expect(live.map((row) => row.id)).toContain(reply("elevenlabs").id);
-    // The rows served only on the Text to Dialogue socket are off live calls.
-    expect(elevenlabs().some((row) => !speaksOnLiveCalls("elevenlabs", row.row))).toBe(true);
+    const dialogueOnly = elevenlabs().filter((row) => !speaksOnLiveCalls("elevenlabs", row.row));
+    expect(dialogueOnly.length).toBeGreaterThan(0);
+    for (const row of dialogueOnly) {
+      expect(liveCallSocketFor("elevenlabs", row.row, dialogue), row.id).toBe("text-to-dialogue");
+    }
+    expect(elevenlabs().every((row) => speaksOnLiveCalls("elevenlabs", row.row, dialogue))).toBe(true);
   });
 
-  it("is the socket the voice-bot's ElevenLabs speech service opens", () => {
+  it("is the sockets the voice-bot's ElevenLabs speech services open, and the capability its tunnel announces", () => {
     // pipecat's ElevenLabsTTSService opens /v1/text-to-speech/{voice}/multi-stream-input,
-    // the Text to Speech socket; its Text to Dialogue socket would need another
-    // service. When the voice-bot moves, LIVE_CALL_SPEECH_SOCKET moves with it.
-    const source = read("services", "voice-bot", "src", "voice_bot", "providers.py");
+    // the Text to Speech socket, and the voice-bot's own dialogue service the
+    // Text to Dialogue one, for a session the runtime names it in. When the
+    // voice-bot moves, LIVE_CALL_SPEECH_SOCKET moves with it.
+    const voiceBot = (...file: string[]) => read("services", "voice-bot", "src", "voice_bot", ...file);
+    const source = voiceBot("providers.py");
     expect(source).toContain("class GuardedElevenLabsTTSService(ElevenLabsTTSService):");
     const build = source.slice(source.indexOf("def build_tts_service("));
-    expect(build.slice(0, build.indexOf('if provider == "openai"'))).toContain("return GuardedElevenLabsTTSService(");
-    expect(source).not.toMatch(/text-to-dialogue|ElevenLabsHttpTTSService/);
+    const elevenlabsBuild = build.slice(0, build.indexOf('if provider == "openai"'));
+    expect(elevenlabsBuild).toContain(
+      "if session.tts_socket == TEXT_TO_DIALOGUE_SOCKET:\n            return _build_dialogue_tts_service(session, config)",
+    );
+    expect(elevenlabsBuild).toContain("return GuardedElevenLabsTTSService(");
+    expect(source).not.toMatch(/ElevenLabsHttpTTSService/);
+    expect(voiceBot("elevenlabs_dialogue.py")).toContain(
+      "class GuardedElevenLabsDialogueTTSService(GuardedElevenLabsTTSService):",
+    );
+    expect(voiceBot("elevenlabs_dialogue.py")).toContain("/v1/text-to-dialogue/multi-stream-input?");
+    // The session's socket and the tunnel's capability, spelled as the runtime spells them.
+    const wire = voiceBot("wire.py");
+    expect(wire).toContain(`TEXT_TO_DIALOGUE_SOCKET = "${LIVE_CALL_SPEECH_SOCKET.elevenlabs[1]?.socket}"`);
+    expect(wire).toContain(`CAPABILITY_TEXT_TO_DIALOGUE = "${VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE}"`);
+    expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_TEXT_TO_DIALOGUE[^)]*\)$/m);
+    expect(voiceBot("tunnel", "endpoint.py")).toContain('"capabilities": list(TUNNEL_CAPABILITIES),');
   });
 });
 
