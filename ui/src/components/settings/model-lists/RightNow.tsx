@@ -5,7 +5,7 @@ import { rowBilling } from "./kind-rows";
 import { listRowProviderTitle } from "./purposes";
 
 /** "gpt-image-2 on ChatGPT", or the name alone when the row is a provider. */
-export function rowLabel(row: PurposeListRow): string {
+function rowLabel(row: PurposeListRow): string {
   const title = listRowProviderTitle(row);
   return title === row.name ? row.name : `${row.name} on ${title}`;
 }

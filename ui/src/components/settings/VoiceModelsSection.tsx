@@ -2,13 +2,8 @@ import type { ModelPurposes } from "@/gateway/modelPurposesApi";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { VoiceModelButton } from "@/components/settings/model-lists/VoiceModelButton";
 import type { VoiceSubTab } from "@/components/settings/voice-tabs";
-import {
-  PerProviderPicks,
-  providerFor,
-  SavedPickNotes,
-  useVoiceModels,
-  type VoicePurpose,
-} from "@/components/settings/voice-model-picks";
+import { PerProviderPicks, SavedPickNotes } from "@/components/settings/voice-model-picks";
+import { providerFor, useVoiceModels, type VoicePurpose } from "@/components/settings/voice-model-state";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { Notice, NoticeText } from "@/components/ui/notice";

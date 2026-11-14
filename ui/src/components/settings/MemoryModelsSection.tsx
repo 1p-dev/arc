@@ -9,14 +9,8 @@ import { testEmbeddingModel } from "@/components/settings/model-lists/embedding-
 import { ModelTestLine, type ModelTestState } from "@/components/settings/model-lists/ModelTestLine";
 import { listRowProviderTitle, unusableText } from "@/components/settings/model-lists/purposes";
 import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
-import {
-  agentNames,
-  builtOn,
-  IndexNotices,
-  RebuildDialog,
-  useEmbeddingState,
-  type IndexState,
-} from "@/components/settings/embedding-indexes";
+import { IndexNotices, RebuildDialog } from "@/components/settings/embedding-indexes";
+import { agentNames, builtOn, useEmbeddingState, type IndexState } from "@/components/settings/embedding-index-state";
 import { cn } from "@/lib/utils";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { defineAssist } from "@/site-assist/schema";

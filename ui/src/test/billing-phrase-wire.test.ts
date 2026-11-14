@@ -21,7 +21,7 @@ const CANON = Object.values(
 
 describe("billing phrases as the runtime sends them", () => {
   it("map every canon phrase, and only those, to the UI's, with the same words and the same answer to whether it can bill", () => {
-    expect(Object.keys(BILLING_PHRASE_FROM_WIRE).toSorted()).toEqual([...CANON.BILLING_PHRASES].toSorted());
+    expect(Object.keys(BILLING_PHRASE_FROM_WIRE).sort()).toEqual([...CANON.BILLING_PHRASES].sort());
     for (const phrase of CANON.BILLING_PHRASES) {
       const ui = billingPhraseFromWire(phrase);
       expect(ui, phrase).toBeDefined();

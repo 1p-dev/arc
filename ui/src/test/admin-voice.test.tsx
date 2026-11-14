@@ -237,7 +237,7 @@ describe("Admin > Voice Models > Speech", () => {
     await waitFor(() =>
       expect(calls("routing.model.setSwitch")).toEqual([{ kind: "spoken-replies", modelKey: "fixture-voice", switch: "never" }]),
     );
-    await waitFor(() => expect(keysIn(lowerList())).toEqual(["fixture-voice"]));
+    expect(calls("routing.kind.order.set")).toEqual([]);
   });
 
   it("keeps a signed-out provider's row with its fix, and draws none for a provider never connected", async () => {
