@@ -358,4 +358,15 @@ describe("arc skill routes", () => {
     expect(stopping).toContain("- [ ] The stop sent only to the sessions directly below you still on a task, read from `oc_subagents({ action: \"list\", below: 8 })`: a session whose row says `running`, or that has a `running` row anywhere under it.");
     expect(stopping).toContain("One in any other state, `done` or `idle` included, with nothing running under it, gets nothing, since a message only wakes it; with nothing below you running at all, say so to whoever asked and stop there.");
   });
+
+  // 2026-11-12, the operator: workers work together like an office, so a
+  // manager keeps its staff told who else is on what, harnesses included.
+  it("has a manager keep its staff told who else is on what, harnesses included, and as the work moves", () => {
+    expect(read("skill-data/arc-manager")).toContain("**Keep your staff told who else is on what,**");
+    const handDown = read("skill-data/arc-hand-down");
+    expect(handDown).toContain("Who is working on what nearby, harnesses included, each by label");
+    expect(handDown).toContain("**Keep them told as the work moves.**");
+    expect(read("skill-data/arc-worker")).toContain("`oc_subagents({ action: \"list\", beside: true })` shows who is beside you now");
+    expect(read("skill-data/arc-common")).toContain("A harness is messaged the same way, by its label, and its answer comes back to you.");
+  });
 });

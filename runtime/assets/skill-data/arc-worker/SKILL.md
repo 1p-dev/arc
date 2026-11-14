@@ -1,6 +1,6 @@
 ---
 name: arc-worker
-description: "The skill every worker in an arc keeps for its life, specialists such as the planner included, beside arc-common: what is different about being a worker here, each point with its reason (you know only what you were given, letting your manager see you, the operator's deep dive), the rule a worker keeps, and checklists for starting, finishing and being told to stop. Handed to every worker and specialist in an arc when it starts."
+description: "The skill every worker in an arc keeps for its life, specialists such as the planner included, beside arc-common: what is different about being a worker here, each point with its reason (you know only what you were given, your colleagues and who is on what, letting your manager see you, the operator's deep dive), the rule a worker keeps, and checklists for starting, finishing and being told to stop. Handed to every worker and specialist in an arc when it starts."
 tier: deferred
 tags: [arc, worker, specialist, task, directive, journal, report, status, stop]
 metadata: { "player-one": { "emoji": "🧰" } }
@@ -16,6 +16,7 @@ Your task and its brief are your directive: the task says what to do and when it
 ## What is different here
 
 - **You know only what you were given.** Your brief opens with its Context: what is going on around the task, who to talk to, what is yours to decide. Ask your manager early when something is missing, and say so when the task itself is wrong: it changes through your manager. *Why: a question costs your manager a line; a wrong guess costs a round of rework.*
+- **You have colleagues.** Your brief, your team's file and your manager's lines say who else is on what, harnesses included: settle what touches you both with them directly (`arc-common`), and `oc_subagents({ action: "list", beside: true })` shows who is beside you now. About to touch work nobody told you of? Ask its owner or your manager first. *Why: two workers who know of each other settle a clash in a message; two who don't find it in each other's files.*
 - **Your manager cannot see you,** so let it. Your status line says what you are doing now, and is set again after any stop, halt or quiet spell. The journal takes the detail, at the pace your brief or `workers.md` sets, by default every five minutes or so while you work. Your result goes up as a message when the task is done, sent with `teammate_send` (or `teammate`, if that is the one you hold), which you load with `tools_load` if it is not among your tools. When something is refused or missing, handle it or tell your manager at once, with what you tried. *Why: nothing else tells your manager where you are, and the detail in the journal keeps your messages short.*
 - **After a deep dive** (`arc-common`), your result to your manager says what the operator changed. *Why: your manager stayed out of it, and your report is where it learns the outcome.*
 
