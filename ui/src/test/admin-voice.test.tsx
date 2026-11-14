@@ -470,10 +470,13 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     };
     renderAgents();
     const table = await screen.findByRole("table", { name: "Agents' voices" });
-    await waitFor(() => expect(within(table).getByText(pinned.id)).toBeTruthy());
+    // The installation's voice model, which a call can stream, stands in for the agent's own. The note needs both the
+    // agent's voice and models.purposes, which load apart.
+    const note = `Live calls speak with ${rowName(speech, speech.current!.row!)}`;
+    await waitFor(() => expect(within(table).getByText(note)).toBeTruthy());
     const [, first, second] = within(table).getAllByRole("row");
-    // The installation's voice model, which a call can stream, stands in for the agent's own.
-    expect(within(first).getByText(`Live calls speak with ${rowName(speech, speech.current!.row!)}`)).toBeTruthy();
+    expect(within(first).getByText(pinned.id)).toBeTruthy();
+    expect(within(first).getByText(note)).toBeTruthy();
     expect(within(second).queryByText(/^Live calls speak with/)).toBeNull();
   });
 
