@@ -36,6 +36,11 @@ export const LISTED_KINDS = [
   // Spoken replies, narration and `audio_say` (phase 6): a row is a speech provider, by its id. Named for the use, not
   // `speech`, which is the voice model each provider speaks with (`models` tool, `agents.defaults.voiceModels.speech`).
   "spoken-replies",
+  // The bound kinds (phase 7). Embeddings: the order chooses the model a NEW index is built on, and never moves an
+  // index that exists (memory/embedding-binding.ts). Live voice: the order chooses the provider of a call for an agent
+  // with no voice of its own, fixed when the call starts.
+  "embedding",
+  "live-voice",
 ] as const;
 export type ListedKind = (typeof LISTED_KINDS)[number];
 

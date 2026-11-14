@@ -619,7 +619,8 @@ export const MemorySearchSchema = z
       })
       .strict()
       .optional(),
-    fallback: z.string().min(1).optional(),
+    // `fallback` was retired in phase 7 of the routable model lists plan (an index never changes model by itself); a
+    // stored config that still holds it loses it on load (legacy.rules.ts, legacy.migrations.part-3.ts, agent-files.ts).
     model: z.string().optional(),
     outputDimensionality: z.number().int().positive().optional(),
     local: z

@@ -18,7 +18,12 @@ import {
 import { DEFAULT_GATEWAY_PORT } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
 import { RETIRED_MEDIA_KEYS_NOTE, stripRetiredMediaKeys } from "./retired-media-keys.js";
-import { RETIRED_MEMORY_SEARCH_KEYS_NOTE, stripRetiredMemorySearchKeys } from "./retired-memory-search-keys.js";
+import {
+  RETIRED_MEMORY_SEARCH_FALLBACK_NOTE,
+  RETIRED_MEMORY_SEARCH_KEYS_NOTE,
+  stripRetiredMemorySearchFallback,
+  stripRetiredMemorySearchKeys,
+} from "./retired-memory-search-keys.js";
 import { RETIRED_PROVIDER_KEYS_NOTE, stripRetiredProviderKeys } from "./retired-provider-keys.js";
 import { RETIRED_VOICE_KEYS_NOTE, stripRetiredVoiceKeys } from "./retired-voice-keys.js";
 import { RETIRED_WEB_SEARCH_KEYS_NOTE, stripRetiredWebSearchKeys } from "./retired-web-search-keys.js";
@@ -539,6 +544,26 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
         const agent = getRecord(entry);
         for (const key of stripRetiredMemorySearchKeys(agent?.memorySearch)) {
           changes.push(`Removed retired agents.list.${index}.memorySearch.${key}: ${RETIRED_MEMORY_SEARCH_KEYS_NOTE}.`);
+        }
+      });
+    },
+  },
+  {
+    id: "remove-memory-search-fallback",
+    describe: "Remove memory search's fallback provider, retired for the bound embeddings kind",
+    // Routable model lists plan, phase 7: a fallback provider rebuilt the whole index on its own model when indexing
+    // failed, which is the failover that plan rules out. The setting is removed by path; its value is never read or logged.
+    apply: (raw, changes) => {
+      const agents = getRecord(raw.agents);
+      if (stripRetiredMemorySearchFallback(getRecord(agents?.defaults)?.memorySearch)) {
+        changes.push(`Removed retired agents.defaults.memorySearch.fallback: ${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}.`);
+      }
+      const list = Array.isArray(agents?.list) ? agents.list : [];
+      list.forEach((entry, index) => {
+        if (stripRetiredMemorySearchFallback(getRecord(entry)?.memorySearch)) {
+          changes.push(
+            `Removed retired agents.list.${index}.memorySearch.fallback: ${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}.`,
+          );
         }
       });
     },

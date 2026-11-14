@@ -324,6 +324,8 @@ export const RoutingKindSetParamsSchema = Type.Object(
     kind: NonEmptyString,
     routable: Type.Array(NonEmptyString, { maxItems: 500 }),
     notRoutable: Type.Array(NonEmptyString, { maxItems: 500 }),
+    /** Embeddings only: the operator confirmed rebuilding the memory index on the new first model. */
+    confirmRebuild: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -331,6 +333,8 @@ export const RoutingKindSetParamsSchema = Type.Object(
 export const RoutingKindResetParamsSchema = Type.Object(
   {
     kind: NonEmptyString,
+    /** Embeddings only: as `routing.kind.set`. */
+    confirmRebuild: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );

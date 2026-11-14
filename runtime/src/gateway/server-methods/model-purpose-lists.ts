@@ -47,15 +47,15 @@ function rowOf(
   providers: readonly PurposeProvider[],
 ): PurposeListRow | undefined {
   const { row } = state;
-  // Web search and spoken replies list providers, not models: the row's key is the provider's id.
-  const byProvider = kind === "web-search" || kind === "spoken-replies";
+  // Web search, spoken replies and live voice list providers, not models: the row's key is the provider's id.
+  const byProvider = kind === "web-search" || kind === "spoken-replies" || kind === "live-voice";
   const entry = byProvider
     ? providers.find((candidate) => (candidate.settingId ?? candidate.provider) === row.key)
     : providers.find((candidate) => candidate.provider === row.provider);
   if (!entry) {
     return undefined;
   }
-  // Every kind but web search and spoken replies lists models: `provider/model`.
+  // Every other kind lists models: `provider/model`.
   const id = byProvider ? undefined : row.key.slice(row.key.indexOf("/") + 1);
   const modelName = id !== undefined ? entry.rows.find((candidate) => candidate.id === id)?.name : entry.rows[0]?.name;
   const blocked = state.kept?.drop === "provider_unavailable";

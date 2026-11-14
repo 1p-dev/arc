@@ -86,7 +86,7 @@ const UNUSABLE: Readonly<Record<PurposeUnusableReason, string>> = {
 };
 
 const EMBEDDING_WARNING =
-  "Changing the embedding model means anything already embedded is embedded again with the new model: embeddings made with one model cannot be compared with another's.";
+  "Making this the first embedding model rebuilds the memory index on it when one is built on another model: every file is embedded again, which bills the provider, and memory search is blind until it finishes. An index never moves model by itself, so approving this is the confirmation.";
 
 /**
  * The model as the card and the answer name it: the catalogue's name for the
@@ -122,13 +122,19 @@ function listHint(setting: ModelDefaultSetting): string {
     : `models(action=list, kind=${setting}) shows them`;
 }
 
-/** The row's key in its kind's lists: `provider/model` for every kind that runs a model, the search provider's id for web search. */
+/**
+ * The row's key in its kind's lists: `provider/model` for every kind that runs a model, the search provider's id for
+ * web search, and memory's own name for the provider (`gemini`, not `google`) for an embedding model.
+ */
 function listKey(
   setting: ModelDefaultSetting,
   resolved: { provider: string; model: string },
   settingId: string,
 ): string {
-  return setting === "web-search" ? settingId : `${resolved.provider}/${resolved.model}`;
+  if (setting === "web-search") {
+    return settingId;
+  }
+  return setting === "embedding" ? `${settingId}/${resolved.model}` : `${resolved.provider}/${resolved.model}`;
 }
 
 /**
@@ -354,13 +360,10 @@ export async function resolveModelDefaultChange(change: ModelDefaultChange): Pro
   return await resolveModelDefault({ setting: change.setting, model, effort: change.effort });
 }
 
-type ConfigSnapshot = {
-  hash?: string;
-  config?: { agents?: { defaults?: { memorySearch?: { outputDimensionality?: number } } } };
-};
+type ConfigSnapshot = { hash?: string };
 
 /** The config patch that makes the change, written as the setting's admin page writes it. */
-export function modelDefaultPatch(resolved: ResolvedModelDefault, snapshot: ConfigSnapshot): Record<string, unknown> {
+export function modelDefaultPatch(resolved: ResolvedModelDefault, _snapshot: ConfigSnapshot): Record<string, unknown> {
   const { change, settingId } = resolved;
   const ref = `${change.provider}/${change.model}`;
   switch (change.setting) {
@@ -370,24 +373,9 @@ export function modelDefaultPatch(resolved: ResolvedModelDefault, snapshot: Conf
     case "transcription":
     case "web-search":
     case "judgement":
+    case "embedding":
       // Written as the first row of the kind's lists, never into the config (`applyResolvedModelDefault`).
       throw new Error(`${change.setting} is set in the routing store, not by a config patch`);
-    case "embedding": {
-      // A length the new model cannot be asked for goes; one it offers stays.
-      const length = snapshot.config?.agents?.defaults?.memorySearch?.outputDimensionality;
-      const dropLength = length !== undefined && !(resolved.dimensionOptions ?? []).includes(length);
-      return {
-        agents: {
-          defaults: {
-            memorySearch: {
-              provider: settingId,
-              model: change.model,
-              ...(dropLength ? { outputDimensionality: null } : {}),
-            },
-          },
-        },
-      };
-    }
     case "speech":
     case "narration":
     case "realtime-transcription":
@@ -442,6 +430,8 @@ async function applyFirstRow(resolved: ResolvedModelDefault & { change: { settin
       kind: change.setting,
       routable: [key, ...placed(lists?.routable).filter((other) => other !== key)],
       notRoutable: placed(lists?.notRoutable),
+      // The operator approved this request, whose card says that an index on another model is rebuilt.
+      ...(change.setting === "embedding" ? { confirmRebuild: true } : {}),
     });
   });
 }

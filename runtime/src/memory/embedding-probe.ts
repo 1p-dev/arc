@@ -12,9 +12,8 @@ import { createEmbeddingProvider } from "./embeddings.js";
  * (`createEmbeddingProvider`: the provider access seam for the key and the
  * endpoint, the catalogue for the id to send), with nothing else added.
  *
- * The provider and the model are pinned and there is no fallback
- * (`fallback: "none"`): a test of one model that quietly embedded on another
- * would prove nothing. It makes one attempt (the provider's own `embedQuery`,
+ * The provider and the model are pinned and there is no fallback: a test of
+ * one model that quietly embedded on another would prove nothing. It makes one attempt (the provider's own `embedQuery`,
  * not the index's retrying `embedBatchWithRetry`) with the text "ping", the
  * input `doctor.memory.status` probes with, and a short deadline, so an
  * interactive button says "timed out" in seconds.
@@ -118,7 +117,6 @@ export async function probeEmbeddingModel(
       agentDir: params.agentDir,
       provider: adapter.id,
       model: params.model,
-      fallback: "none",
     });
     if (!created.provider) {
       const unavailable = created.unavailable;

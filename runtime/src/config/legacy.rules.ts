@@ -1,6 +1,10 @@
 import type { LegacyConfigRule } from "./legacy.shared.js";
 import { RETIRED_MEDIA_KEYS_NOTE, retiredMediaBlockKeys, retiredProviderImageKeys } from "./retired-media-keys.js";
-import { retiredMemorySearchKeysIn } from "./retired-memory-search-keys.js";
+import {
+  hasRetiredMemorySearchFallback,
+  RETIRED_MEMORY_SEARCH_FALLBACK_NOTE,
+  retiredMemorySearchKeysIn,
+} from "./retired-memory-search-keys.js";
 import { RETIRED_PROVIDER_KEYS_NOTE, retiredProviderKeyPathsUnder } from "./retired-provider-keys.js";
 import { RETIRED_VOICE_KEYS_NOTE, retiredVoiceKeyPathsUnder } from "./retired-voice-keys.js";
 import { RETIRED_WEB_SEARCH_KEY_PATHS, RETIRED_WEB_SEARCH_KEYS_NOTE } from "./retired-web-search-keys.js";
@@ -75,6 +79,23 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     message:
       "agents.defaults.memorySearch.remote.apiKey, baseUrl and headers were retired (a remote provider embeds on its connection, and Ollama on models.providers.ollama) and are removed automatically on load.",
     match: (value) => retiredMemorySearchKeysIn(value).length > 0,
+  },
+  {
+    path: ["agents", "defaults", "memorySearch"],
+    message: `agents.defaults.memorySearch.fallback was retired (${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}) and is removed automatically on load.`,
+    match: hasRetiredMemorySearchFallback,
+  },
+  {
+    path: ["agents", "list"],
+    message: `agents.list[].memorySearch.fallback was retired (${RETIRED_MEMORY_SEARCH_FALLBACK_NOTE}) and is removed automatically on load.`,
+    match: (value) =>
+      Array.isArray(value) &&
+      value.some(
+        (entry) =>
+          Boolean(entry) &&
+          typeof entry === "object" &&
+          hasRetiredMemorySearchFallback((entry as { memorySearch?: unknown }).memorySearch),
+      ),
   },
   {
     path: ["agents", "list"],

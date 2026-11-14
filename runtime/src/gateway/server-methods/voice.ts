@@ -57,6 +57,7 @@ import {
   resolveVoiceConnection,
   voiceConnectionStatuses,
 } from "../../voice/connection.js";
+import { chooseLiveVoiceProvider, liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
 import { getSpeakBackMode, setSpeakBackMode, SPEAK_BACK_MODE } from "../../voice/conversation-modes.js";
 import { listProviderVoices } from "../../voice/provider-voices.js";
 import { resolveRealtimeVoiceSession } from "../../voice/realtime-mode.js";
@@ -204,8 +205,9 @@ function inferConfiguredVoiceProvider(
     return byVoice[0];
   }
 
-  // The one voice provider whose connection can serve voice.
-  return connected.length === 1 ? connected[0] : undefined;
+  // An agent with no voice of its own calls on the first provider of the Live voice list that can serve (the order
+  // is read here, before the call starts, so a call's providers are fixed when it starts).
+  return chooseLiveVoiceProvider(liveVoiceKindOrder({ connected }));
 }
 
 /**

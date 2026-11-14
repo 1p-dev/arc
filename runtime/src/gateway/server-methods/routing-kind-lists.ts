@@ -1,6 +1,9 @@
 import { emitRouteEvent } from "../../agents/routing/events.js";
-import { isListedKind } from "../../agents/routing/kind-resolver.js";
+import { isListedKind, type KindStoredLists } from "../../agents/routing/kind-resolver.js";
+import { productionKindSources } from "../../agents/routing/kind-sources.js";
 import { resetKindLists, writeKindLists } from "../../agents/routing/store.js";
+import { loadConfig } from "../../config/config.js";
+import { indexesMovedBy, startEmbeddingRebuild } from "../../memory/embedding-rebuild.js";
 import {
   ErrorCodes,
   errorShape,
@@ -9,6 +12,55 @@ import {
   validateRoutingKindSetParams,
 } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+type Respond = Parameters<GatewayRequestHandlers[string]>[0]["respond"];
+
+/**
+ * Embeddings is a bound kind (routable model lists plan, phase 7): its order chooses the model a NEW index is built
+ * on, and moving another row to the top of it would leave an index that exists on another model, which only a
+ * rebuild moves. The write is refused, naming the agents, until the operator confirms the rebuild
+ * (`confirmRebuild`); a confirmed write starts the rebuild of those indexes, in the background. `lists` are the
+ * lists after the write (null for a reset, which is the default order).
+ */
+function embeddingsWriteGate(
+  lists: KindStoredLists | null,
+  confirmRebuild: boolean | undefined,
+  respond: Respond,
+): { proceed: boolean; rebuild: boolean } {
+  const moved = indexesMovedBy(loadConfig(), {
+    sources: { ...productionKindSources("embedding"), stored: () => lists ?? { routable: [], notRoutable: [] } },
+  });
+  if (moved.length === 0) {
+    return { proceed: true, rebuild: false };
+  }
+  if (confirmRebuild !== true) {
+    respond(
+      false,
+      undefined,
+      errorShape(
+        ErrorCodes.INVALID_REQUEST,
+        "Changing the first embedding model rebuilds the memory index on it, and search is blind until it finishes. Confirm the rebuild to change it.",
+        {
+          details: {
+            reason: "embedding_rebuild_needs_confirmation",
+            indexes: moved.map((entry) => ({ agentId: entry.agentId, built: entry.built, wants: entry.wants })),
+          },
+        },
+      ),
+    );
+    return { proceed: false, rebuild: false };
+  }
+  return { proceed: true, rebuild: true };
+}
+
+/** After a confirmed write: the rebuild of each index the new order leaves on another model. Never throws. */
+async function startConfirmedRebuild(): Promise<void> {
+  try {
+    await startEmbeddingRebuild({ cfg: loadConfig(), confirmed: true });
+  } catch {
+    // The write stands; the page shows the index as differing, and the operator can start the rebuild again.
+  }
+}
 
 /**
  * `routing.kind.set` and `routing.kind.reset`: the two lists of a kind that is
@@ -29,14 +81,24 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { kind, routable, notRoutable } = params;
+    const { kind, routable, notRoutable, confirmRebuild } = params;
     if (!isListedKind(kind)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `${kind} has no routable lists`));
       return;
     }
     try {
+      const gate =
+        kind === "embedding"
+          ? embeddingsWriteGate({ routable, notRoutable }, confirmRebuild, respond)
+          : { proceed: true, rebuild: false };
+      if (!gate.proceed) {
+        return;
+      }
       await writeKindLists(kind, { routable, notRoutable });
       emitRouteEvent({ type: "route.table_updated" });
+      if (gate.rebuild) {
+        await startConfirmedRebuild();
+      }
       respond(true, { ok: true, kind }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -55,14 +117,24 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { kind } = params;
+    const { kind, confirmRebuild } = params;
     if (!isListedKind(kind)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `${kind} has no routable lists`));
       return;
     }
     try {
+      const gate =
+        kind === "embedding"
+          ? embeddingsWriteGate(null, confirmRebuild, respond)
+          : { proceed: true, rebuild: false };
+      if (!gate.proceed) {
+        return;
+      }
       await resetKindLists(kind);
       emitRouteEvent({ type: "route.table_updated" });
+      if (gate.rebuild) {
+        await startConfirmedRebuild();
+      }
       respond(true, { ok: true, kind }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));

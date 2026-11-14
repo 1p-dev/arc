@@ -23,6 +23,16 @@ import { isValidAgentId } from "../routing/session-key.js";
 export const RETIRED_MEMORY_SEARCH_KEYS_NOTE =
   "a remote provider embeds on its connection (Providers page), and Ollama on models.providers.ollama";
 
+/**
+ * `memorySearch.fallback`, retired with the bound embeddings kind (routable
+ * model lists plan, phase 7): a second provider that rebuilt the whole index
+ * on its own model when indexing failed is the failover that plan rules out,
+ * since a model that changes under an index blinds its search. A stored config
+ * that still holds it loses it on load, and no value is read or logged.
+ */
+export const RETIRED_MEMORY_SEARCH_FALLBACK_NOTE =
+  "an index never changes model by itself, and the embedding model is chosen on Admin > Embedding Models";
+
 /** The retired keys under `memorySearch.remote`. */
 export const RETIRED_MEMORY_SEARCH_REMOTE_KEYS = ["apiKey", "baseUrl", "headers"] as const;
 
@@ -37,6 +47,20 @@ export function retiredMemorySearchKeysIn(memorySearch: unknown): string[] {
     return [];
   }
   return RETIRED_MEMORY_SEARCH_REMOTE_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(remote, key));
+}
+
+/** Whether a `memorySearch` block still holds the retired `fallback`. */
+export function hasRetiredMemorySearchFallback(memorySearch: unknown): boolean {
+  return isRecord(memorySearch) && Object.prototype.hasOwnProperty.call(memorySearch, "fallback");
+}
+
+/** Remove the retired `fallback` from a `memorySearch` block in place. Returns whether there was one. */
+export function stripRetiredMemorySearchFallback(memorySearch: unknown): boolean {
+  if (!hasRetiredMemorySearchFallback(memorySearch)) {
+    return false;
+  }
+  delete (memorySearch as Record<string, unknown>).fallback;
+  return true;
 }
 
 /**
@@ -93,10 +117,14 @@ export function retiredMemorySearchSettingsInConfig(raw: unknown): string[] {
  * returned when there was something to drop, the same object otherwise.
  */
 export function withoutRetiredAgentEntryKeys<T>(entry: T): T {
-  if (!isRecord(entry) || retiredMemorySearchKeysIn(entry.memorySearch).length === 0) {
+  if (
+    !isRecord(entry) ||
+    (retiredMemorySearchKeysIn(entry.memorySearch).length === 0 && !hasRetiredMemorySearchFallback(entry.memorySearch))
+  ) {
     return entry;
   }
   const copy = structuredClone(entry) as Record<string, unknown>;
   stripRetiredMemorySearchKeys(copy.memorySearch);
+  stripRetiredMemorySearchFallback(copy.memorySearch);
   return copy as T;
 }

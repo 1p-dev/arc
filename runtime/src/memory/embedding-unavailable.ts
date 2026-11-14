@@ -15,7 +15,16 @@ export type EmbeddingUnavailable =
   | { reason: "no-provider" }
   /** The setting names a built-in provider with no embedding models (a chat-only provider, Player One Provider). */
   | { reason: "does-not-embed"; provider: string }
-  | { reason: ProviderAccessReason; provider: string };
+  | { reason: ProviderAccessReason; provider: string }
+  /**
+   * The index is built on `model` and that model cannot serve now (`cause`, in the
+   * words of the other reasons): memory search matches by text, and the index is
+   * never rebuilt on another model by itself. Only the operator's confirmed rebuild moves it.
+   */
+  | { reason: "index-bound"; provider: string; model: string; cause: BoundCause };
+
+/** Why the model an index is bound to cannot serve: a reason a provider gives, or that the catalogue now serves the model under another id. */
+export type BoundCause = ProviderAccessReason | "does-not-embed" | "model-changed";
 
 /** The provider's name on the Providers page, else its id. */
 function providerName(provider: string): string {
@@ -34,6 +43,21 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
     return {
       cause: "No embedding provider is connected",
       fix: `Connect a provider that embeds (${embeddingProviderNames()}) on the Providers page.`,
+    };
+  }
+  if (unavailable.reason === "index-bound") {
+    const name = providerName(unavailable.provider);
+    const why: Record<BoundCause, string> = {
+      "not-connected": `${name} is not connected`,
+      "switched-off": `${name} is switched off on the Providers page`,
+      unavailable: `${name} has no account that can serve right now`,
+      "needs-api-key": `${name} is connected by a sign-in, and embeddings need an API key`,
+      "does-not-embed": `${name} offers no embedding models`,
+      "model-changed": `${name} now serves it under another id`,
+    };
+    return {
+      cause: `The memory index is built on ${unavailable.model}, and ${why[unavailable.cause]}`,
+      fix: "Fix that on the Providers page. The index is never rebuilt on another model by itself: rebuilding it is the operator's choice, on Admin > Embedding Models.",
     };
   }
   const name = providerName(unavailable.provider);

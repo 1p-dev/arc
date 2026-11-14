@@ -2,6 +2,7 @@ import { accountKindForCredential } from "../../agents/account-plan-predicate.js
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { accountKindServed } from "../../agents/model-billing.js";
+import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { providerAccessStatus } from "../../agents/providers/provider-access.js";
 import { getProvider } from "../../agents/providers/store.js";
 import type { KindOrder, ListedKind } from "../../agents/routing/kind-resolver.js";
@@ -49,9 +50,11 @@ import { listManagedInfrastructureProviders } from "../../media-understanding/re
 import { resolveConfiguredEntries } from "../../media-understanding/resolve.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import { embeddingCatalogueProvider, MEMORY_REMOTE_EMBEDDING_PROVIDERS } from "../../memory/embedding-catalogue.js";
+import { autoLocalModel, embeddingKindOrder } from "../../memory/embedding-kind.js";
 import type { SpeechProviderPlugin } from "../../plugins/types.js";
 import { sortWebSearchProvidersForAutoDetect } from "../../plugins/web-search-providers.shared.js";
 import { listSpeechProviders } from "../../tts/provider-registry.js";
+import { liveVoiceKindOrder } from "../../voice/live-voice-kind.js";
 import { speechKindOrder, speechProviderName, speechRowKey, speechRowProvider } from "../../tts/speech-kind.js";
 import { resolveTtsConfig } from "../../tts/tts.js";
 import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
@@ -183,6 +186,11 @@ export type PurposeAnswer = {
 export type ModelPurposesPayload = {
   revision: number;
   purposes: Record<ModelPurpose, PurposeAnswer>;
+  /**
+   * Live voice's lists (voice/live-voice-kind.ts): the providers a call for an agent with no voice of its own can
+   * start on, in order. Not a purpose of its own: the provider's models are chosen on the purposes above.
+   */
+  liveVoice: { lists: PurposeLists };
 };
 
 /** What the answer reads besides the catalogue; tests replace these. */
@@ -224,6 +232,10 @@ export type ModelPurposesDeps = {
   speechOrder?: (cfg: PlayerOneConfig, providers: readonly SpeechProviderPlugin[]) => KindOrder;
   /** The registered speech providers, the rows of the Spoken replies list. Absent: the registry's. */
   speechProviders?: () => readonly SpeechProviderPlugin[];
+  /** The Embedding Models list's order (kind resolver). Absent: read from the stores. */
+  embeddingOrder?: (cfg: PlayerOneConfig) => KindOrder;
+  /** The Voice Models Live voice list's order (kind resolver). Absent: read from the stores. */
+  liveVoiceOrder?: (cfg: PlayerOneConfig) => KindOrder;
   /** The Voice Models Transcription list's order (kind resolver). Absent: read from the stores. */
   transcriptionOrder?: (cfg: PlayerOneConfig, registry: Map<string, MediaUnderstandingProvider>) => KindOrder;
 };
@@ -711,32 +723,64 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       }),
   });
 
-  // Embedding: the installation's embedding model (Admin > Embedding Models). The setting keeps an older
-  // name, agents.defaults.memorySearch, and its providers are memory's adapter table (embedding-catalogue.ts),
-  // named as that setting names them. Each embeds on its provider's connection, so connected is usable.
-  const memorySearch = cfg.agents?.defaults?.memorySearch;
-  const memoryProvider = memorySearch?.provider;
-  const isEmbeddingAdapter = (id: string) =>
-    deps.memoryEmbeddingProviders().some((memoryId) => memoryId === id || embeddingCatalogueProvider(memoryId) === id);
-  const memoryModel = memorySearch?.model?.trim();
-  const embedding: PurposeAnswer = {
-    providers: deps
-      .memoryEmbeddingProviders()
-      .map((memoryId) => {
-        const provider = embeddingCatalogueProvider(memoryId);
-        const base = entry("embedding", provider, deps.connectionAccess(provider), {
-          ...(memoryId === provider ? {} : { settingId: memoryId }),
-          ...accountsKind(provider),
-        });
-        const saved = memoryProvider === memoryId ? memoryModel || base.default : undefined;
-        return withCurrent("embedding", base, saved);
-      })
-      .filter((provider) => provider.rows.length > 0),
-    // A local model, Ollama or a custom provider connection: set by hand, with no catalogue rows to show.
-    ...(memoryProvider && memoryProvider !== "auto" && !isEmbeddingAdapter(memoryProvider)
-      ? { custom: true as const }
-      : {}),
-  };
+  // Embedding: the Embedding Models lists (kind resolver). A row is a model on one of memory's adapters, named as
+  // `memorySearch.provider` names them (`gemini`). The first row the operator placed is the saved choice; the first
+  // candidate is the model a new index is built on. An index that exists stays on its model whatever the list says
+  // (memory/embedding-binding.ts); the page asks `memory.embedding.indexes` what each one is built on.
+  const embeddingOrder =
+    deps.embeddingOrder?.(cfg) ??
+    embeddingKindOrder({
+      cfg,
+      localModel: autoLocalModel(cfg.agents?.defaults?.memorySearch?.local),
+      ...(deps.kindSources ? { sources: deps.kindSources("embedding") } : {}),
+      blockOf: (provider) => {
+        const access = deps.connectionAccess(provider);
+        return access.usable ? undefined : access.reason;
+      },
+    });
+  const embeddingChoice = splitRef(embeddingOrder.placedFirst?.key);
+  const embeddingProviders = deps.memoryEmbeddingProviders().flatMap((memoryId) => {
+    const provider = embeddingCatalogueProvider(memoryId);
+    const base = entry("embedding", provider, deps.connectionAccess(provider), {
+      ...(memoryId === provider ? {} : { settingId: memoryId }),
+      ...accountsKind(provider),
+    });
+    return base.rows.length > 0
+      ? [withCurrent("embedding", base, embeddingChoice?.provider === memoryId ? embeddingChoice.id : undefined)]
+      : [];
+  });
+  // A model the operator wrote by hand (a local file, Ollama, a custom connection) has no catalogue rows: it is a
+  // provider with the one row it was placed as.
+  const handWritten = [...embeddingOrder.routable, ...embeddingOrder.notRoutable]
+    .map((state) => state.row)
+    .filter((row) => !embeddingProviders.some((entry) => entry.provider === row.provider))
+    .map((row): PurposeProvider => {
+      const model = row.key.slice(row.key.indexOf("/") + 1);
+      return { provider: row.provider, label: row.provider, rows: [{ id: model, name: model }], usable: true };
+    });
+  const embedding: PurposeAnswer = { providers: [...embeddingProviders, ...handWritten] };
+  embedding.lists = purposeLists("embedding", embeddingOrder, embedding.providers);
+
+  // Live voice: the providers a call for an agent with no voice of its own can start on (voice/live-voice-kind.ts).
+  const liveVoiceOrder =
+    deps.liveVoiceOrder?.(cfg) ??
+    liveVoiceKindOrder({
+      ...(deps.kindSources ? { sources: deps.kindSources("live-voice") } : {}),
+      connected: deps.voiceProviders().filter((provider) => deps.connectionAccess(provider).usable),
+    });
+  const liveVoiceProviders = deps.voiceProviders().map(
+    (provider): PurposeProvider => {
+      const access = deps.connectionAccess(provider);
+      return {
+        provider,
+        label: getKnownProvider(provider)?.displayName ?? provider,
+        rows: [],
+        usable: access.usable,
+        ...(access.usable ? {} : { reason: access.reason }),
+        ...apiKeyKind(provider),
+      };
+    },
+  );
 
   // Web search: every search provider, each on its provider's connection (plan
   // one-provider-connection, phase 4), so it is usable exactly when the provider
@@ -828,6 +872,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       embedding,
       judgement,
     },
+    liveVoice: { lists: purposeLists("live-voice", liveVoiceOrder, liveVoiceProviders) },
   };
 }
 

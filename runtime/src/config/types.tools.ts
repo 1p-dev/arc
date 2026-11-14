@@ -390,8 +390,6 @@ export type MemorySearchConfig = {
       timeoutMinutes?: number;
     };
   };
-  /** Fallback behavior when embeddings fail. */
-  fallback?: string;
   /** Embedding model id (remote) or alias (local). */
   model?: string;
   /**

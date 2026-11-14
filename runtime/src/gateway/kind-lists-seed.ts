@@ -12,6 +12,8 @@ import { defaultAudioModelFor, defaultImageModelFor, defaultVideoModelFor } from
 import { normalizeMediaProviderId } from "../media-understanding/provider-id.js";
 import { buildMediaUnderstandingRegistry } from "../media-understanding/provider-registry.js";
 import { resolveModelEntries } from "../media-understanding/resolve.js";
+import { defaultEmbeddingModelFor, embeddingModelToSend, memoryEmbeddingAdapter } from "../memory/embedding-catalogue.js";
+import { DEFAULT_LOCAL_MODEL } from "../memory/embeddings.js";
 import { normalizeSpeechProviderId } from "../tts/provider-registry.js";
 import { readTtsPrefsProvider, resolveTtsConfig, resolveTtsPrefsPath } from "../tts/tts.js";
 import type { ReaddFeature, RetiredSetting } from "./provider-readd-check.js";
@@ -215,6 +217,35 @@ const PICKS: readonly PickSource[] = [
     read: (cfg) => {
       const provider = readTtsPrefsProvider(resolveTtsPrefsPath(resolveTtsConfig(cfg)));
       return provider ? { value: provider, keys: [provider] } : undefined;
+    },
+  },
+  // Embeddings (phase 7): the model `agents.defaults.memorySearch.provider` and `.model` named, as a row of memory's
+  // own adapter (`gemini`, not `google`), a local file, Ollama or a custom connection. The vector length stays its own
+  // setting, which the row's model reads. An index that is built is bound to its model whatever the first row is, so
+  // carrying the pick changes no index: it only names the model a new one is built on.
+  {
+    kind: "embedding",
+    setting: "agents.defaults.memorySearch.provider and agents.defaults.memorySearch.model",
+    feature: "embedding",
+    read: (cfg) => {
+      const memorySearch = cfg.agents?.defaults?.memorySearch;
+      const provider = memorySearch?.provider?.trim();
+      if (!provider || provider === "auto") {
+        return undefined;
+      }
+      const model = memorySearch?.model?.trim() ?? "";
+      const adapter = memoryEmbeddingAdapter(provider);
+      if (adapter) {
+        const named = model.replace(new RegExp(`^(?:${adapter.id}|${adapter.provider}|models)/`, "i"), "");
+        const id = named || defaultEmbeddingModelFor(adapter.id);
+        return id ? { value: `${adapter.id}/${model}`, keys: [`${adapter.id}/${embeddingModelToSend(adapter.id, id)}`] } : undefined;
+      }
+      if (provider === "local") {
+        const path = memorySearch?.local?.modelPath?.trim() || DEFAULT_LOCAL_MODEL;
+        return { value: `local/${path}`, keys: [`local/${path}`] };
+      }
+      // Ollama and a custom connection have no catalogue default: the model was always required.
+      return model ? { value: `${provider}/${model}`, keys: [`${provider}/${model}`] } : undefined;
     },
   },
 ];

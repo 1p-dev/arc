@@ -100,7 +100,7 @@ export const KIND_SETTING: Readonly<Record<OtherKind, string>> = {
   speech: "agents.defaults.voiceModels.speech.<provider>",
   narration: "agents.defaults.voiceModels.narration.<provider>",
   "realtime-voice": "agents.defaults.voiceModels.realtimeVoice.<provider>",
-  embedding: "agents.defaults.memorySearch",
+  embedding: "the Embedding Models lists (routing store)",
   judgement: "the Decision Models lists (routing store)",
 };
 
@@ -415,6 +415,11 @@ export async function executeListKind(params: KindListParams) {
   if (kind === "speech") {
     notes.push(
       "The models here are each provider's pick. The order providers speak in, for spoken replies, narration and audio_say, is the routable list below (the Voice Models Spoken replies lists, routing store): a provider's id is a row, and the free Microsoft voice is one.",
+    );
+  }
+  if (kind === "embedding") {
+    notes.push(
+      "The first routable row is the model a new memory index is built on. An index that exists stays on its model and never moves by itself: making another row the first is a request the operator approves, and approving it rebuilds the index on that model, which bills the provider and leaves memory search blind until it finishes.",
     );
   }
   if (providers.length === 0) {
