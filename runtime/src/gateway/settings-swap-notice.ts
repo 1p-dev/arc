@@ -312,9 +312,9 @@ export async function restoreSwappedSettings(
     // Names only: the retired settings the original carried feed the re-add
     // check at the next boot, as a boot's own migration does.
     await captureRetiredProviderSettings(swap.parsed);
-    const finalised = await finaliseOperatorRequestAction({ requestId: params.requestId, claimToken }).catch(
-      () => ({ ok: false as const }),
-    );
+    const finalised = await finaliseOperatorRequestAction({ requestId: params.requestId, claimToken }).catch(() => ({
+      ok: false as const,
+    }));
     if (finalised.ok) {
       // The finished row would otherwise sit in the bell as an unread notice offering the restore.
       markOperatorNoticesRead([params.requestId]);
