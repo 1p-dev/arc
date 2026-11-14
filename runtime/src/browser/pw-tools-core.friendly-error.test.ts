@@ -16,9 +16,14 @@ const BUTTON = { x: 200, y: 300, width: 120, height: 40 };
 
 describe("the box read where an action failed", () => {
   it("says covered for a real button in view", async () => {
-    const error = await friendlyError(INTERCEPTED, "e1", { boundingBox: async () => BUTTON }, {
-      viewportSize: () => ({ width: 1280, height: 720 }),
-    });
+    const error = await friendlyError(
+      INTERCEPTED,
+      "e1",
+      { boundingBox: async () => BUTTON },
+      {
+        viewportSize: () => ({ width: 1280, height: 720 }),
+      },
+    );
     expect(error.message).toContain("[covered]");
   });
 
@@ -38,7 +43,12 @@ describe("the box read where an action failed", () => {
 
   it("does not read a box for a failure that is not about something in front or off screen", async () => {
     const boundingBox = vi.fn(async () => BUTTON);
-    await friendlyError(new Error("locator.click: Timeout 8000ms exceeded.\n  - element is not visible"), "e1", { boundingBox }, {});
+    await friendlyError(
+      new Error("locator.click: Timeout 8000ms exceeded.\n  - element is not visible"),
+      "e1",
+      { boundingBox },
+      {},
+    );
     expect(boundingBox).not.toHaveBeenCalled();
   });
 
