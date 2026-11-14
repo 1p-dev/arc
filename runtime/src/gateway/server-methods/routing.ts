@@ -1,5 +1,5 @@
 import { modelKey } from "../../agents/model-key.js";
-import { jobAccount, parseModelRef } from "../../agents/model-selection.js";
+import { jobAccount, modelRefFor, parseModelRef } from "../../agents/model-selection.js";
 import { diagnoseRoutingTable, newRoutingDiagnosticErrors } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { describeDefaultRules } from "../../agents/routing/needs.js";
@@ -90,14 +90,22 @@ export function sanitizeContext(raw: Record<string, unknown> | undefined): Routi
 }
 
 /** The chat's model, as its session row carries it: what `jobAccount` reads for a job of that chat. */
-type ChatModelRow = { modelProvider?: string; model?: string; authProfileOverride?: string };
+export type ChatModelRow = {
+  modelProvider?: string;
+  model?: string;
+  authProfileOverride?: string;
+  /** The chat's pin, which the next turn runs on before anything the chat last ran. */
+  providerOverride?: string;
+  modelOverride?: string;
+};
 
 /**
  * A job by need simulated for one chat (`need` with `sessionId`) resolves as that job does
  * (`resolveModelForJob`): on the chat's account and model, read from its session row as `jobAccount` reads them
  * (unless the simulation names the account itself), attended, and without the chat's own route, which is the
  * chat's and not its jobs'. So a cheap or fast job in a chat pinned to a kept-out key shows the chat's own model
- * (`needSource: session-model`), as the run gets it. Any other simulation is unchanged.
+ * (`needSource: session-model`), as the run gets it. The chat's pin comes first, as a run reads it: a pinned chat
+ * that has not run yet simulates on its pin, not on the default route's account. Any other simulation is unchanged.
  */
 export function jobSimulationContext(params: {
   cfg: PlayerOneConfig;
@@ -114,7 +122,14 @@ export function jobSimulationContext(params: {
     return job;
   }
   const row = params.readChat(sessionId);
-  const chat = jobAccount({ cfg: params.cfg, agentId: job.agentId, ...(row ? { session: row } : {}) });
+  const pin = row?.modelOverride?.trim() ? modelRefFor(row.providerOverride, row.modelOverride, params.cfg) : null;
+  const profileId = row?.authProfileOverride?.trim() || undefined;
+  const chat = jobAccount({
+    cfg: params.cfg,
+    agentId: job.agentId,
+    ...(pin ? { turn: { provider: pin.provider, model: pin.model, ...(profileId ? { profileId } : {}) } } : {}),
+    ...(row ? { session: row } : {}),
+  });
   return chat ? { ...job, account: chat.account, attended: job.attended ?? chat.attended } : job;
 }
 

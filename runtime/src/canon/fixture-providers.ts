@@ -11,6 +11,9 @@
  * is (`providerRoutability` asks {@link isFixtureProvider}). It still serves what is chosen on purpose: a pin, a chat's
  * own route, the first model of a rule written for a fake agent (the fixture's own rules), and any model the operator
  * allows one by one, which is how an operator turns one on.
+ *
+ * Neither bills anything, so a row of either reads as Free (`billing-phrase.ts`), never the Pay per use that an
+ * account of no known kind is read as (`collectChatRowDecisions` asks {@link isFixtureProvider}).
  */
 
 export const DEV_FAKE_PROVIDER_ID = "player-one-dev-fake";

@@ -65,7 +65,7 @@ export function WebSearchSection() {
         what="the web search providers"
         use="Web search"
         label="Web search providers"
-        rightNowEmpty="Nothing searches right now. Connect a search provider on the Accounts page, or move one up."
+        rightNowEmpty="Nothing searches. Connect a search provider on the Accounts page, or move one up."
       />
     </section>
   );

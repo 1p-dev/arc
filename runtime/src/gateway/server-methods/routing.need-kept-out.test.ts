@@ -11,7 +11,7 @@ import { setProvidersDbPathForTests, upsertProvider } from "../../agents/provide
 import { _routerInternals, flushRouterCaches, resolveRoute } from "../../agents/routing/router.js";
 import { setRoutingDbPathForTests, setSessionRoute } from "../../agents/routing/store.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
-import { jobSimulationContext, sanitizeContext } from "./routing.js";
+import { type ChatModelRow, jobSimulationContext, sanitizeContext } from "./routing.js";
 
 /**
  * Roll 47a, checklist item 34: Simulate (`routing.test`) answered a cheap or fast job on a kept-out key with an
@@ -60,7 +60,7 @@ function arrange(extra: Partial<AuthProfileStore> = {}): void {
 }
 
 /** What `routing.test` hands the router for this context. */
-function simulate(raw: Record<string, unknown>, row: typeof PINNED_ROW | undefined = PINNED_ROW) {
+function simulate(raw: Record<string, unknown>, row: ChatModelRow | undefined = PINNED_ROW) {
   return resolveRoute({
     cfg: {},
     context: jobSimulationContext({ cfg: {}, context: sanitizeContext(raw), readChat: () => row }),
@@ -136,6 +136,20 @@ describe("a cheap or fast job in a chat pinned to a kept-out key", () => {
     arrange();
     const ran = runJob("fast");
     expect(ran && "fellBack" in ran ? ran.fellBack : "").toContain("is used automatically on this account");
+  });
+
+  it("reads the chat's pin first, so a pinned chat that has not run yet simulates on its pin", () => {
+    arrange();
+    const unrun = { providerOverride: API, modelOverride: "l7-flagship", authProfileOverride: `${API}:work` };
+    const simulated = simulate({ need: "fast", sessionId: CHAT }, unrun);
+    expect(simulated.source).toBe("need");
+    expect(simulated.primary).toEqual({ provider: API, model: "l7-flagship" });
+    expect(simulated.needPick?.source).toBe("session-model");
+    // The pin wins over what the chat last ran, as the next turn runs on the pin.
+    const moved = simulate({ need: "fast", sessionId: CHAT }, { ...unrun, modelProvider: PLAN, model: "plan-strong" });
+    expect(moved.primary).toEqual({ provider: API, model: "l7-flagship" });
+    // A chat with no pin and no run is the default route's, as before.
+    expect(simulate({ need: "fast", sessionId: CHAT }, {}).needPick?.source).not.toBe("session-model");
   });
 
   it("is resolved without the chat's own route, which is the chat's and not its jobs', as the run resolves it", async () => {

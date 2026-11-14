@@ -16,6 +16,7 @@
 
 import type { NotRoutableReason } from "../canon/account-routability.js";
 import { type BillingPhrase, billingPhraseOfRow } from "../canon/billing-phrase.js";
+import { isFixtureProvider } from "../canon/fixture-providers.js";
 import { type DecidingLevel, type ModelNotRoutableReason, resolveRowRoutability } from "../canon/model-routability.js";
 import { providerRoutability } from "./auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
@@ -108,7 +109,12 @@ export function collectChatRowDecisions(params?: {
     const key = normalizeProviderIdForAuth(provider);
     let phrase = billing.get(key);
     if (!phrase) {
-      phrase = billingPhraseOfRow({ accountKind: accountKindServingKind(provider, "chat"), keyless: false });
+      // A fixture provider (the development fake, the test harness) has no account and bills nothing: free, not the
+      // pay per use an account of no known kind is read as.
+      phrase = billingPhraseOfRow({
+        accountKind: accountKindServingKind(provider, "chat"),
+        keyless: isFixtureProvider(provider),
+      });
       billing.set(key, phrase);
     }
     return phrase;

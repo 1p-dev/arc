@@ -37,7 +37,7 @@ function fixOf(row: PurposeListRow): RoutingRow["fix"] {
     reason: unusableText(row.reason),
     action: (
       <Link to={PROVIDERS_PATH} className="underline underline-offset-2 hover:text-foreground">
-        Open Providers
+        Open Accounts
       </Link>
     ),
   };

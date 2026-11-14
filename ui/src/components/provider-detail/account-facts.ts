@@ -79,6 +79,8 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
     return typeof v === "boolean" ? v : undefined;
   };
   const drop = (...keys: string[]) => keys.forEach((k) => consumed.add(k));
+  // The account id shows once, under Identifiers; the runtime's copy in the details must not come back under "Other".
+  drop("accountId");
 
   const text = (label: string, value: string | undefined, mono = false): Fact | null =>
     value ? { label, value, mono } : null;
@@ -119,7 +121,7 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
       text("Billing type", prettify(str("billingType"))),
       text("Application", str("application")),
     ]);
-    group("Identifiers", [text("Account ID", account.accountId, true)]);
+    group("Identifiers", [text("Account ID", account.accountId ?? str("accountId"), true)]);
   } else if (isChatGPT(account.provider)) {
     drop("accountUserId");
     const verified = bool("emailVerified");
@@ -140,8 +142,8 @@ export function buildAccountFacts(account: ProviderAccount): AccountFacts {
       text("Email", account.email),
       text("Plan", account.planLabel),
       text("Sign-in", signIn),
-      text("Account ID", account.accountId, true),
     ]);
+    group("Identifiers", [text("Account ID", account.accountId ?? str("accountId"), true)]);
   }
 
   // Anything in details not placed above, surfaced verbatim so the modal

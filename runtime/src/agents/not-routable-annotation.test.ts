@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
+import { FIXTURE_PROVIDER_IDS } from "../canon/fixture-providers.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { collectChatRowDecisions, collectNotRoutableAnnotations } from "./not-routable-annotation.js";
@@ -121,6 +122,23 @@ describe("a model allowed one by one, and every row's phrase and deciding level 
         expect(decide("openai", "gpt-6")).toEqual({ decidedBy: "account", billing: "pay_per_use" });
         // Off is the availability family's, and wins over every other level.
         expect(decide("openai", "gpt-6", { off: true })).toEqual({ decidedBy: "off", billing: "pay_per_use" });
+      } finally {
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+      }
+    });
+  });
+
+  it("reads a fixture provider's rows as free: they bill nothing, so no pay per use phrase", async () => {
+    await withStateDirEnv("not-routable-annotation-fixture-", async () => {
+      saveAuthProfileStore(withSubscription);
+      setRoutingDbPathForTests(":memory:");
+      try {
+        const decide = collectChatRowDecisions();
+        for (const provider of FIXTURE_PROVIDER_IDS) {
+          expect(decide(provider, "any-model").billing).toBe("free");
+        }
+        expect(decide("openai", "gpt-6").billing).toBe("pay_per_use");
       } finally {
         closeRoutingStore();
         setRoutingDbPathForTests(null);

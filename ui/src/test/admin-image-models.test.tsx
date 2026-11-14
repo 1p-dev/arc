@@ -250,7 +250,7 @@ describe("Image Models: image generation, on the Generation tab", () => {
     expect(keysIn(routableIn("image-generation"))).toEqual([CODEX.key, OPENAI.key]);
     const row = rowIn("image-generation", OPENAI.key);
     expect(within(row).getByText(/^Its accounts can't be used right now\./)).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/admin/accounts");
+    expect(within(row).getByRole("link", { name: "Open Accounts" }).getAttribute("href")).toBe("/admin/accounts");
     expect(within(sectionOf("image-generation")).getByRole("link", { name: "Add an account" })).toBeTruthy();
   });
 
@@ -363,7 +363,7 @@ describe("Image Models: images, video and PDFs, on the Vision tab", () => {
     await waitFor(() => routableIn("video-description"));
     expect(within(rowIn("video-description", VIDEO_A.key)).getByText(/^Connected by a sign-in\./)).toBeTruthy();
     expect(within(rowIn("video-description", VIDEO_B.key)).getByText(/^Ignored/)).toBeTruthy();
-    expect(within(rowIn("video-description", VIDEO_B.key)).queryByRole("link", { name: "Open Providers" })).toBeNull();
+    expect(within(rowIn("video-description", VIDEO_B.key)).queryByRole("link", { name: "Open Accounts" })).toBeNull();
   });
 
   it("says when the config lists command-line describers that run first", async () => {

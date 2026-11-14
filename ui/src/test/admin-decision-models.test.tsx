@@ -111,11 +111,11 @@ describe("Admin > Decision Models", () => {
     expect(within(now).getByText(/If it cannot serve: Judge D/)).toBeTruthy();
   });
 
-  it("says nothing answers right now when no row used automatically can serve", async () => {
+  it("says nothing answers when no row used automatically can serve", async () => {
     setLists(kindLists([listRow({ ...LEAD, usable: false, reason: "unavailable" })], [LIMITED]));
     renderPage();
     const now = await waitFor(() => rightNow());
-    expect(within(now).getByText(/Nothing answers right now/)).toBeTruthy();
+    expect(within(now).getByText(/^Nothing answers\b/)).toBeTruthy();
   });
 
   it("writes the order and no switch when a row is dragged up", async () => {
@@ -222,7 +222,7 @@ describe("Admin > Decision Models", () => {
     await waitFor(() => routable());
     const row = rowOf(LEAD.key);
     expect(within(row).getByText(/Its accounts can't be used right now\./)).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/admin/accounts");
+    expect(within(row).getByRole("link", { name: "Open Accounts" }).getAttribute("href")).toBe("/admin/accounts");
     expect(row.className).toContain("text-muted-foreground");
     expect((within(row).getByRole("button", { name: "Only when I pick it: Judge A" }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(rowOf(SECOND.key)).queryByText(/can't be used/)).toBeNull();
@@ -247,7 +247,7 @@ describe("Admin > Decision Models", () => {
     await waitFor(() => routable());
     const row = rowOf(LEAD.key);
     expect(within(row).getByText(/^Ignored/)).toBeTruthy();
-    expect(within(row).queryByRole("link", { name: "Open Providers" })).toBeNull();
+    expect(within(row).queryByRole("link", { name: "Open Accounts" })).toBeNull();
   });
 
   describe("Test button", () => {

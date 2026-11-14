@@ -180,7 +180,7 @@ export function MemoryModelsSection() {
           automaticHint="The first that can serve is the one a new search index is built on."
           pickedHint="Never the model of a new index by itself. Moving one up to the first place asks before it rebuilds the index."
           automaticEmpty={<>No provider that embeds is connected yet. Connect one under Admin &gt; Accounts.</>}
-          rightNowEmpty="Nothing can build a new index right now. Connect a provider that embeds, or move a model up."
+          rightNowEmpty="Nothing can build a new index. Connect a provider that embeds, or move a model up."
           confirmWrite={(need) => ask(need.indexes)}
           renderControls={(row) => {
             const agents = builtOn(indexes, row);

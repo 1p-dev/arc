@@ -47,7 +47,7 @@ export function RightNow({ serving, empty }: { serving: PurposeListRow[]; empty?
           </>
         ) : (
           <p className="text-muted-foreground">
-            {empty ?? "Nothing answers right now: no row used automatically can serve. Move one up, or add an account."}
+            {empty ?? "Nothing answers: no row used automatically can serve. Move one up, or add an account."}
           </p>
         )}
       </div>

@@ -99,7 +99,7 @@ describe("Agent Models: Web Search", () => {
     await waitFor(() => routable());
     const row = rowOf("brave");
     expect(within(row).getByText(text)).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe("/admin/accounts");
+    expect(within(row).getByRole("link", { name: "Open Accounts" }).getAttribute("href")).toBe("/admin/accounts");
   });
 
   it("draws no row for a search provider that was never connected", async () => {
