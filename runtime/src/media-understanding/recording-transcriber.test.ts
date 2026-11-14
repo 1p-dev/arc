@@ -64,12 +64,17 @@ describe("resolveRecordingTranscriber", () => {
       tools: { media: { audio: { models: [{ provider: SECOND, model: "transcribe-file" }] } } },
     } as PlayerOneConfig;
     await placeKindRowsFromConfig(cfg);
-    // SECOND's file default, placed: the adapter reads the default when the clip is transcribed.
-    expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: SECOND });
+    // SECOND's file default, placed: the adapter reads the default when the clip is transcribed. A placed row is
+    // allowed too (test-utils/kind-lists.ts), so it is chosen on purpose.
+    expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: SECOND, onPurpose: true });
     await placeKindRowsFromConfig({
       tools: { media: { audio: { models: [{ provider: SECOND, model: "transcribe-live" }] } } },
     } as PlayerOneConfig);
-    expect(resolveRecordingTranscriber({}, deps())).toEqual({ provider: SECOND, model: "transcribe-live" });
+    expect(resolveRecordingTranscriber({}, deps())).toEqual({
+      provider: SECOND,
+      model: "transcribe-live",
+      onPurpose: true,
+    });
   });
 
   it("reads a CLI entry as nothing and takes the first provider entry, with its catalogue default when it names no model", async () => {
@@ -77,7 +82,7 @@ describe("resolveRecordingTranscriber", () => {
       tools: { media: { audio: { models: [{ type: "cli", command: "transcribe" }, { provider: FIRST }] } } },
     } as PlayerOneConfig;
     await placeKindRowsFromConfig(cfg);
-    expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: FIRST });
+    expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: FIRST, onPurpose: true });
   });
 
   it("marks a row the operator allowed as chosen on purpose, so a kept-out key may transcribe it, and no other row", () => {
@@ -127,7 +132,11 @@ describe("resolveRecordingTranscriber", () => {
     const cfg = { tools: { media: { audio: { models: [{ provider: SECOND, model: "fast" }] } } } } as PlayerOneConfig;
     await placeKindRowsFromConfig(cfg);
     const platformChosen = deps({ managedProviders: () => [SECOND], connectedProviders: () => [] });
-    expect(resolveRecordingTranscriber(cfg, platformChosen)).toEqual({ provider: SECOND, model: "fast" });
+    expect(resolveRecordingTranscriber(cfg, platformChosen)).toEqual({
+      provider: SECOND,
+      model: "fast",
+      onPurpose: true,
+    });
   });
 
   it("keeps the managed provider when the operator also connected one that transcribes, until the operator picks", async () => {
@@ -139,7 +148,7 @@ describe("resolveRecordingTranscriber", () => {
     expect(resolveRecordingTranscriber({}, alsoConnected)).toEqual({ provider: SECOND });
     const picked = { tools: { media: { audio: { models: [{ provider: FIRST }] } } } } as PlayerOneConfig;
     await placeKindRowsFromConfig(picked);
-    expect(resolveRecordingTranscriber(picked, alsoConnected)).toEqual({ provider: FIRST });
+    expect(resolveRecordingTranscriber(picked, alsoConnected)).toEqual({ provider: FIRST, onPurpose: true });
   });
 
   it("takes the only connected provider that transcribes", () => {
@@ -195,7 +204,7 @@ describe("resolveRecordingTranscribers: the order a recording is tried in", () =
       picked,
       deps({ ...platform, connectedProviders: () => [FIRST, SECOND] }),
     );
-    expect(chain).toEqual([{ provider: FIRST }, { provider: SECOND }]);
+    expect(chain).toEqual([{ provider: FIRST, onPurpose: true }, { provider: SECOND }]);
   });
 
   it("without the platform's key the operator's providers follow their provider order", () => {

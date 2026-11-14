@@ -2070,9 +2070,10 @@ describe("runWithImageModelFallback", () => {
     });
 
     expect(result.result).toBe("ok");
+    // Each call is told whether its model was chosen on purpose: these are the config's own, chosen by itself.
     expect(run.mock.calls).toEqual([
-      ["openai", "gpt-image-1"],
-      ["google", "gemini-2.5-flash-image-preview"],
+      ["openai", "gpt-image-1", { onPurpose: false }],
+      ["google", "gemini-2.5-flash-image-preview", { onPurpose: false }],
     ]);
   });
 });

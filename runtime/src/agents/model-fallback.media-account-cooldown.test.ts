@@ -187,7 +187,7 @@ describe("runWithImageModelFallback and the account store", () => {
 
     const result = await runWithImageModelFallback({ cfg: mediaCfg([]), agentDir: "/agent", kind: KIND, run });
 
-    expect(run).toHaveBeenCalledWith("anthropic", "claude-opus-5-5");
+    expect(run).toHaveBeenCalledWith("anthropic", "claude-opus-5-5", { onPurpose: false });
     expect(result.result).toBe("recovered");
   });
 
