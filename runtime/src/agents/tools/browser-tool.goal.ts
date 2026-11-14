@@ -189,6 +189,7 @@ export async function executeGoalAct(
     click: browser.click,
     probe: browser.probe,
     settle: browser.settle,
+    cover: browser.cover,
     ask: judge.ask,
     fits: judge.fits,
     now: deps.now,

@@ -90,7 +90,7 @@ describe("a page the decision model cannot take whole", () => {
   });
 });
 
-describe("dialog scoping, a switch that is off", () => {
+describe("dialog scoping, after the loop got past a marked dialog", () => {
   const withBanner = [
     '- dialog "Cookies" [ref=e20]:',
     '  - button "Alles akzeptieren" [ref=e21]',
@@ -115,9 +115,9 @@ describe("dialog scoping, a switch that is off", () => {
     expect(offered(undefined).next).toEqual(expect.arrayContaining(["e21", "e5"]));
   });
 
-  it("with the switch on, offers only the dialog's own controls and says dismissing counts", () => {
+  it("when the loop asks for it, offers only the dialog's own controls, and still gives no hint (the cover check drives)", () => {
     const on = offered(true);
-    expect(on.hint).toBe(true);
+    expect(on.hint).toBe(false);
     expect(on.next).toEqual(["e21", "none"]);
     expect(on.fields).toBeNull();
   });

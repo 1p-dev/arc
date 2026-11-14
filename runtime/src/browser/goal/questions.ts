@@ -16,7 +16,6 @@ import { buildLocateCandidates, fitsKind, type LocateCandidate, optionLine } fro
 import { EXPECT_INJECTED_QUESTION, pageTextForCheck } from "../locate/expect.js";
 import { NONE_OPTION } from "../locate/questions.js";
 import { LOCATE_MAX_OPTIONS, shortlist } from "../locate/shortlist.js";
-import { GOAL_DIALOG_SCOPING } from "./limits.js";
 
 export type GoalPageInfo = { title?: string; url?: string };
 export type GoalValueKey = { describe?: string };
@@ -28,9 +27,6 @@ export const isField = (candidate: LocateCandidate): boolean =>
   fitsKind(candidate, "type") && FIELD_ROLES.has(candidate.role);
 export const isClickable = (candidate: LocateCandidate): boolean => !NOT_CLICKABLE.has(candidate.role);
 
-const DISMISS_HINT =
-  "If a cookie banner, pop-up or dialog is open in front of the page, dismissing it counts as moving the task forward. ";
-
 function optionsFor(candidates: readonly LocateCandidate[], none: string): Record<string, string> {
   const criteria: Record<string, string> = {};
   for (const candidate of candidates) {
@@ -40,10 +36,10 @@ function optionsFor(candidates: readonly LocateCandidate[], none: string): Recor
   return criteria;
 }
 
-function nextQuestion(goal: string, clicks: readonly LocateCandidate[], hint: boolean): JudgementQuestions[string] {
+function nextQuestion(goal: string, clicks: readonly LocateCandidate[]): JudgementQuestions[string] {
   return {
     type: "choice",
-    instructions: `${hint ? DISMISS_HINT : ""}The task is: "${goal}". Given the steps already taken (see history), which listed element should be clicked next to move the task forward? Choose none if no listed element should be clicked yet, for example because the task is done or a field must be filled first.`,
+    instructions: `The task is: "${goal}". Given the steps already taken (see history), which listed element should be clicked next to move the task forward? Choose none if no listed element should be clicked yet, for example because the task is done or a field must be filled first.`,
     criteria: optionsFor(clicks, "None of the listed elements fits"),
   };
 }
@@ -111,7 +107,7 @@ export type GoalRoundInput = {
   view: string;
   /** Whether a request fits the decision model's budget. */
   fits: (request: { state: unknown; questions: JudgementQuestions }) => boolean;
-  /** The dialog switch, as a parameter so a test can turn it on. */
+  /** Offer only an open dialog's own controls: set by the loop after it got past a marked dialog, if the switch is on. */
   dialogScoping?: boolean;
 };
 
@@ -135,7 +131,7 @@ export function buildRound(input: GoalRoundInput): GoalRound {
   const all = buildLocateCandidates(view);
   let clicks = all.filter(isClickable);
   let fields = all.filter(isField);
-  const scoped = (input.dialogScoping ?? GOAL_DIALOG_SCOPING) && clicks.some((c) => c.section.startsWith("dialog"));
+  const scoped = input.dialogScoping === true && clicks.some((c) => c.section.startsWith("dialog"));
   if (scoped) {
     clicks = clicks.filter((c) => c.section.startsWith("dialog"));
     fields = fields.filter((c) => c.section.startsWith("dialog"));
@@ -143,7 +139,7 @@ export function buildRound(input: GoalRoundInput): GoalRound {
   const keyNames = Object.keys(keys);
   const pageState = { title: page.title ?? "", url: page.url ?? "" };
   const assemble = (shown: readonly LocateCandidate[], text: string) => {
-    const questions: JudgementQuestions = { next: nextQuestion(goal, shown, scoped) };
+    const questions: JudgementQuestions = { next: nextQuestion(goal, shown) };
     if (fields.length > 0) {
       for (const key of keyNames) {
         questions[`v_${key}`] = valueQuestion(key, keys[key].describe, fields);

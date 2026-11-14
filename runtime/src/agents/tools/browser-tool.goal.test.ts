@@ -208,6 +208,10 @@ describe("the loop's hands", () => {
           asked.push(opts);
           return { ok: true, targetId: "tab-1", isSecret: { e5: true } };
         }) as never,
+        browserCover: (async (_base: unknown, opts: unknown) => {
+          asked.push(opts);
+          return { ok: true, targetId: "tab-1", covered: true, dialog: true, snapshot: '- button "OK" [ref=e9]' };
+        }) as never,
         pause: async () => {},
         ...over,
       },
@@ -259,6 +263,30 @@ describe("the loop's hands", () => {
     // The extension masks its own snapshot: it answers null, and nothing is sent.
     sent.length = 0;
     expect(await proxied(true).probe(["e5"])).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("asks what covers a control: the managed browser and a node host answer, the person's own browser is not asked", async () => {
+    const managed = browser(false);
+    expect(await managed.goalBrowser.cover?.("e4")).toEqual({ covered: true, dialog: true, snapshot: '- button "OK" [ref=e9]' });
+    expect(managed.asked).toEqual([{ ref: "e4", targetId: undefined, profile: "player-one" }]);
+    const sent: unknown[] = [];
+    const proxied = (masked: boolean) =>
+      createGoalBrowser(
+        {
+          profile: "player-one",
+          proxyRequest: async (request) => {
+            sent.push(request);
+            return { ok: true, covered: false };
+          },
+          maskedByExtension: () => masked,
+        },
+        { takeSnapshot: (async () => snapshotOf("")) as never, executeActAction: (async () => ({})) as never, browserSecretFields: (async () => ({})) as never, browserCover: (async () => ({})) as never, pause: async () => {} },
+      );
+    expect(await proxied(false).cover?.("e4")).toEqual({ covered: false });
+    expect(sent).toEqual([{ method: "POST", path: "/cover", profile: "player-one", body: { ref: "e4", targetId: undefined } }]);
+    sent.length = 0;
+    expect(await proxied(true).cover?.("e4")).toBeNull();
     expect(sent).toEqual([]);
   });
 

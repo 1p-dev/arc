@@ -14,6 +14,7 @@ import {
   EXPECT_LOOK_WAITS_MS,
   executeExpectedAct,
   executeLocateAct,
+  forgetNodesWithoutBatch,
   isLocateRequest,
   LOCATE_MAX_STEPS,
   readExpectation,
@@ -64,6 +65,7 @@ beforeEach(() => {
 
 afterEach(() => {
   __testing.setDepsForTest(null);
+  forgetNodesWithoutBatch();
 });
 
 const run = (request: Record<string, unknown>) =>
@@ -306,6 +308,8 @@ describe("what an act with find or steps must say", () => {
 
   it.each([
     [{ kind: "click", find: "x", ref: "e1" }, "not both"],
+    [{ steps: [{ kind: "click", find: "x", ref: "e1" }] }, "not both"],
+    [{ steps: [{ kind: "click" }] }, "find, in your own words, or ref"],
     [{ kind: "press", find: "x" }, "click, type or select"],
     [{ kind: "click", find: "   " }, "in your own words"],
     [{ kind: "click", find: "x".repeat(301) }, "at most 300"],
@@ -443,5 +447,148 @@ describe("an act that says what it expects", () => {
 
   it("reads no expectation from an act without one", () => {
     expect(readExpectation({ kind: "click", ref: "e1" })).toBeUndefined();
+  });
+});
+
+describe("steps that name a ref", () => {
+  const batchOf = (...outcomes: Array<{ ok: boolean; error?: string }>) =>
+    vi.fn(async ({ request }: { request: unknown }) => {
+      acts.push(request);
+      return { content: [], details: { ok: true, results: outcomes } };
+    });
+  const steps = [
+    { kind: "type", ref: "e14", text: "Ada" },
+    { kind: "type", ref: "e20", text: "SW1A 1AA" },
+    { kind: "click", ref: "e23" },
+  ];
+
+  it("takes a ref in place of find in a step, beside a step that finds its element", async () => {
+    const result = await run({ steps: [{ kind: "type", find: "postcode", text: "SW1A 1AA" }, { kind: "click", ref: "e23" }] });
+    expect(acts).toEqual([
+      { kind: "type", ref: "e20", text: "SW1A 1AA", targetId: "tab-1" },
+      { kind: "click", ref: "e23", targetId: "tab-1" },
+    ]);
+    expect(textOf(result)).toContain("clicked e23 (by ref)");
+    expect(result.details).toMatchObject({ ok: true, steps: [{ outcome: "acted" }, { outcome: "acted", ref: "e23" }] });
+  });
+
+  it("sends steps that all have a ref as one batch that stops at the first failure, and takes no snapshot", async () => {
+    __testing.setDepsForTest({ executeActAction: batchOf({ ok: true }, { ok: true }, { ok: true }) as never });
+    const result = await run({ steps });
+    expect(acts).toEqual([
+      {
+        kind: "batch",
+        stopOnError: true,
+        actions: [
+          { kind: "type", ref: "e14", text: "Ada" },
+          { kind: "type", ref: "e20", text: "SW1A 1AA" },
+          { kind: "click", ref: "e23" },
+        ],
+      },
+    ]);
+    expect(snapshots).toEqual([]);
+    expect(textOf(result)).toContain("typed into e14 (by ref)");
+    expect(result.details).toMatchObject({ ok: true, batch: true, steps: [{ outcome: "acted" }, { outcome: "acted" }, { outcome: "acted" }] });
+  });
+
+  it("maps the batch's results onto the steps, and says which did not run", async () => {
+    __testing.setDepsForTest({ executeActAction: batchOf({ ok: true }, { ok: false, error: "element is covered" }) as never });
+    const result = await run({ steps });
+    const text = textOf(result);
+    expect(text).toContain("typed into e14 (by ref)");
+    expect(text).toContain("type on e20 failed: element is covered");
+    expect(text).toContain("1 later step did not run.");
+    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "acted" }, { outcome: "failed" }, { outcome: "not-run" }] });
+  });
+
+  it("does not act again when the browser ran a batch and did not say what happened", async () => {
+    const act = vi.fn(async () => ({ content: [], details: { ok: true } }));
+    __testing.setDepsForTest({ executeActAction: act as never });
+    const result = await run({ steps });
+    expect(act).toHaveBeenCalledTimes(1);
+    expect(textOf(result)).toContain("did not say which steps ran");
+    expect(result.details).toMatchObject({ ok: false });
+  });
+
+  it("goes one act at a time when any step finds its element in words", async () => {
+    await run({ steps: [{ kind: "type", ref: "e14", text: "Ada" }, { kind: "click", find: "continue to payment" }] });
+    expect(acts.map((act) => (act as { kind: string }).kind)).toEqual(["type", "click"]);
+  });
+
+  it("holds the relay off for a batch toward a person's browser, which an update to the tool would otherwise attach to", async () => {
+    const held: unknown[] = [];
+    __testing.setDepsForTest({
+      executeActAction: vi.fn(async (params: { holdToProxy?: boolean }) => {
+        held.push(params.holdToProxy);
+        return { content: [], details: { results: [{ ok: true }, { ok: true }, { ok: true }] } };
+      }) as never,
+    });
+    const proxy = async () => ({});
+    await executeLocateAct({ request: { steps }, proxyRequest: proxy, locate: null, nodeId: "node-1" });
+    await executeLocateAct({ request: { steps }, baseUrl: "http://browser", proxyRequest: null, locate: null });
+    expect(held).toEqual([true, undefined]);
+  });
+
+  describe("toward a browser whose extension serves no batch", () => {
+    const unknown = Object.assign(new Error("SIDEKICK_UNKNOWN_COMMAND"), { code: "SIDEKICK_UNKNOWN_COMMAND" });
+    const isUnknownCommand = (error: unknown) => error === unknown;
+    const run = (nodeId: string) =>
+      executeLocateAct({ request: { steps }, proxyRequest: async () => ({}), locate: null, nodeId, isUnknownCommand });
+    function script() {
+      const kinds: string[] = [];
+      __testing.setDepsForTest({
+        executeActAction: vi.fn(async ({ request }: { request: { kind: string } }) => {
+          kinds.push(request.kind);
+          if (request.kind === "batch") {
+            throw unknown;
+          }
+          return { content: [], details: { ok: true } };
+        }) as never,
+      });
+      return kinds;
+    }
+
+    it("falls back to one act per step, because nothing ran", async () => {
+      const kinds = script();
+      const result = await run("node-1");
+      expect(kinds).toEqual(["batch", "type", "type", "click"]);
+      expect(result.details).toMatchObject({ ok: true });
+    });
+
+    it("remembers that for the node, and tries the batch only once", async () => {
+      const kinds = script();
+      await run("node-1");
+      kinds.length = 0;
+      await run("node-1");
+      expect(kinds).toEqual(["type", "type", "click"]);
+      kinds.length = 0;
+      await run("node-2");
+      expect(kinds[0]).toBe("batch");
+    });
+
+    it("lets any other failure through, and remembers nothing", async () => {
+      const kinds: string[] = [];
+      __testing.setDepsForTest({
+        executeActAction: vi.fn(async ({ request }: { request: { kind: string } }) => {
+          kinds.push(request.kind);
+          throw new Error("the computer is asleep");
+        }) as never,
+      });
+      await expect(run("node-1")).rejects.toThrow("asleep");
+      kinds.length = 0;
+      await expect(run("node-1")).rejects.toThrow("asleep");
+      expect(kinds).toEqual(["batch"]);
+    });
+  });
+
+  it("does not look for a new element when a ref went stale: the ref is the agent's to renew", async () => {
+    __testing.setDepsForTest({
+      executeActAction: vi.fn(async () => {
+        throw new Error("SIDEKICK_STALE_ELEMENT: snapshot again");
+      }) as never,
+    });
+    const result = await run({ steps: [{ kind: "click", ref: "e23" }, { kind: "click", find: "continue to payment" }] });
+    expect(snapshots).toEqual([]);
+    expect(textOf(result)).toContain("click on e23 element \"\" for \"e23\" failed");
   });
 });

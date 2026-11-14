@@ -80,4 +80,29 @@ describe("batchViaPlaywright", () => {
       targetId: "tab-1",
     });
   });
+
+  it("reports a nested batch that failed inside as a failed action, and stops the outer one", async () => {
+    resizeViewportViaPlaywright.mockRejectedValueOnce(new Error("viewport refused"));
+    const result = await batchViaPlaywright({
+      cdpUrl: "http://127.0.0.1:9222",
+      targetId: "tab-1",
+      actions: [
+        { kind: "batch", actions: [{ kind: "resize", width: 800, height: 600 }] },
+        { kind: "close" },
+      ],
+    });
+
+    expect(result).toEqual({ results: [{ ok: false, error: "nested batch failed: viewport refused" }] });
+    expect(closePageViaPlaywright).not.toHaveBeenCalled();
+  });
+
+  it("reports a nested batch that went through as ok", async () => {
+    const result = await batchViaPlaywright({
+      cdpUrl: "http://127.0.0.1:9222",
+      targetId: "tab-1",
+      actions: [{ kind: "batch", actions: [{ kind: "resize", width: 800, height: 600 }] }],
+    });
+
+    expect(result).toEqual({ results: [{ ok: true }] });
+  });
 });

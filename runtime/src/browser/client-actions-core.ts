@@ -194,6 +194,24 @@ export async function browserSecretFields(
   });
 }
 
+export type BrowserCover =
+  | { ok: true; targetId: string; covered: false }
+  | { ok: true; targetId: string; covered: true; dialog: boolean; snapshot: string };
+
+/** Whether something covers the control a snapshot ref names, and the covering element's snapshot (cover.ts). */
+export async function browserCover(
+  baseUrl: string | undefined,
+  opts: { ref: string; targetId?: string; profile?: string },
+): Promise<BrowserCover> {
+  const q = buildProfileQuery(opts.profile);
+  return await fetchBrowserJson<BrowserCover>(withBaseUrl(baseUrl, `/cover${q}`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ref: opts.ref, targetId: opts.targetId }),
+    timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
+  });
+}
+
 export async function browserArmFileChooser(
   baseUrl: string | undefined,
   opts: {

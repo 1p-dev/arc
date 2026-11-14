@@ -840,8 +840,8 @@ async function executeSingleAction(
         targetId: effectiveTargetId,
       });
       break;
-    case "batch":
-      await batchViaPlaywright({
+    case "batch": {
+      const nested = await batchViaPlaywright({
         cdpUrl,
         targetId: effectiveTargetId,
         actions: action.actions,
@@ -849,7 +849,13 @@ async function executeSingleAction(
         evaluateEnabled,
         depth: depth + 1,
       });
+      // A nested batch that failed inside is a failed action here, not an ok one.
+      const failed = nested.results.find((result) => !result.ok);
+      if (failed) {
+        throw new Error(`nested batch failed: ${failed.error ?? "an action failed"}`);
+      }
       break;
+    }
     default:
       throw new Error(`Unsupported batch action kind: ${(action as { kind: string }).kind}`);
   }

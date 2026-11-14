@@ -21,6 +21,7 @@ export {
   armFileUploadViaPlaywright,
   batchViaPlaywright,
   clickViaPlaywright,
+  coverViaPlaywright,
   closePageViaPlaywright,
   cookiesClearViaPlaywright,
   cookiesGetViaPlaywright,

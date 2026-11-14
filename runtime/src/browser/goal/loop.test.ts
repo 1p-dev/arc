@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
  */
 import type { JudgementResult } from "../../canon/judgement-contract.js";
 import { GOAL_CAPS } from "./limits.js";
+import type { GoalCover } from "./cover.js";
 import { type GoalDeps, type GoalRequest, runGoalLoop } from "./loop.js";
 import { GoalBrowserError } from "./refusal.js";
 
@@ -96,6 +97,13 @@ function harness(opts: {
   failClick?: (ref: string) => void;
   /** A chat model answers the commit question. */
   chatOnCommit?: boolean;
+  /** What covers the chosen control, by ref (null: the browser cannot say; a throw: the hit test failed). */
+  cover?: (ref: string) => GoalCover | null;
+  /** The probabilities each dismissal question is answered with, in turn. */
+  dismiss?: Array<Record<string, number>>;
+  /** The commit probability by the control it is asked about. */
+  commitFor?: (control: string) => number;
+  dialogScoping?: boolean;
   failLook?: () => void;
   clock?: () => number;
 }) {
@@ -109,6 +117,7 @@ function harness(opts: {
     probe: [] as string[][],
   };
   const script = [...opts.rounds];
+  const dismissScript = [...(opts.dismiss ?? [])];
   const deps: GoalDeps = {
     look: vi.fn(async () => {
       calls.look += 1;
@@ -141,8 +150,14 @@ function harness(opts: {
         : opts.probe,
     ask: vi.fn(async (request) => {
       calls.ask.push(request);
+      if ("dismiss" in request.questions) {
+        const probabilities = dismissScript.shift() ?? { none: 1 };
+        const choice = Object.entries(probabilities).toSorted((a, b) => b[1] - a[1])[0][0];
+        return { answers: { dismiss: { type: "choice", choice, probabilities, confidence: 0.8 } } };
+      }
       if ("commit" in request.questions) {
-        const p = opts.commit === undefined ? 0.02 : opts.commit;
+        const control = String((request.state as { control?: string }).control ?? "");
+        const p = opts.commitFor ? opts.commitFor(control) : opts.commit === undefined ? 0.02 : opts.commit;
         const answers: Answers = p === null ? {} : { commit: { type: "noul", noul: p } };
         return { answers, ...(opts.chatOnCommit ? { chat: true as const } : {}) };
       }
@@ -155,6 +170,15 @@ function harness(opts: {
     fits: () => true,
     settle: async () => {},
     now: opts.clock ?? (() => 0),
+    ...(opts.cover
+      ? {
+          cover: async (ref: string) => {
+            calls.cover.push(ref);
+            return opts.cover?.(ref) ?? null;
+          },
+        }
+      : {}),
+    ...(opts.dialogScoping === undefined ? {} : { dialogScoping: opts.dialogScoping }),
   };
   const run = () => runGoalLoop({ ...REQUEST, ...opts.request }, deps);
   return { run, calls, world, deps };
@@ -741,5 +765,181 @@ describe("recovering from the first look", () => {
     // After the cut-off both keys are typed again, in one request.
     expect(h.calls.fill.at(-1)).toHaveLength(2);
     expect(out.stop).toBe("unsure");
+  });
+});
+
+describe("an overlay on top of the control it chose", () => {
+  const BANNER = (dialog = false): GoalCover => ({
+    covered: true,
+    dialog,
+    snapshot: [
+      '- dialog "Datenschutz" [ref=e20]:',
+      '  - button "Alle akzeptieren" [ref=e22]',
+      '  - button "Nur notwendige" [ref=e23]',
+      '  - button "Ablehnen" [ref=e24]',
+    ].join("\n"),
+  });
+  /** A banner that stays up until the control with this ref is pressed. */
+  function withBanner(over: Partial<Parameters<typeof harness>[0]> & { closes?: string[]; dialog?: boolean } = {}) {
+    let up = true;
+    const { closes = ["e23", "e24", "e22"], dialog = false, ...rest } = over;
+    return harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      dismiss: [{ e23: 0.7, e24: 0.1, none: 0.2 }],
+      cover: () => (up ? BANNER(dialog) : { covered: false }),
+      onClick: (ref) => {
+        if (closes.includes(ref)) {
+          up = false;
+          return undefined;
+        }
+        return ref === "e4" ? accountPage : undefined;
+      },
+      ...rest,
+    });
+  }
+
+  it("presses the overlay's control first, reports it, and then the control it chose", async () => {
+    const h = withBanner();
+    const out = await h.run();
+    expect(h.calls.click).toEqual(["e23", "e4"]);
+    expect(out.steps).toContain('button "Anmelden" was covered by an overlay; pressed button "Nur notwendige" to get past it');
+    expect(out.stop).toBe("done");
+  });
+
+  it("holds the overlay's control to the commit question too, and presses nothing when it commits", async () => {
+    const h = withBanner({ commitFor: (control) => (control.includes("Nur notwendige") ? 0.9 : 0.02) });
+    const out = await h.run();
+    expect(out.stop).toBe("commit");
+    expect(h.calls.click).toEqual([]);
+  });
+
+  it("holds it to the secret-field stop as well", async () => {
+    const prefilled: Page = {
+      url: "https://shop.example/login",
+      snapshot: ["- main [ref=e1]:", '  - textbox "Passwort" [ref=e6]: 0000', '  - button "Anmelden" [ref=e4]'].join("\n"),
+    };
+    const h = withBanner({ start: prefilled, probe: async (refs) => Object.fromEntries(refs.map((ref) => [ref, true])) });
+    expect((await h.run()).stop).toBe("secret");
+    expect(h.calls.click).toEqual([]);
+  });
+
+  it("offers the next preference when the control it pressed did not get past the overlay", async () => {
+    // Pressing "Nur notwendige" does nothing, so the next dismissal must not offer it, and rejecting does.
+    const h = withBanner({
+      closes: ["e24"],
+      dismiss: [{ e23: 0.7, none: 0.3 }, { e24: 0.7, none: 0.3 }],
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+    });
+    const out = await h.run();
+    expect(h.calls.click).toEqual(["e23", "e24", "e4"]);
+    const second = h.calls.ask.filter((request) => "dismiss" in (request as { questions: object }).questions)[1] as {
+      questions: { dismiss: { criteria: Record<string, string> } };
+    };
+    expect(Object.keys(second.questions.dismiss.criteria)).toEqual(["e22", "e24", "none"]);
+    expect(out.stop).toBe("done");
+  });
+
+  it("gets past at most three overlays in one call, then presses the control as before", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: Array.from({ length: 6 }, () => ({ next: { ref: "e4", p: 0.9 } })),
+      dismiss: [{ e22: 0.8, none: 0.2 }, { e23: 0.8, none: 0.2 }, { e24: 0.8, none: 0.2 }],
+      cover: () => BANNER(),
+      onClick: () => undefined,
+    });
+    await h.run();
+    expect(h.calls.click.slice(0, 3)).toEqual(["e22", "e23", "e24"]);
+    expect(h.calls.click[3]).toBe("e4");
+  });
+
+  it("presses the control as before when no overlay control is sure enough", async () => {
+    const h = withBanner({ dismiss: [{ e22: 0.2, e23: 0.2, none: 0.6 }] });
+    await h.run();
+    expect(h.calls.click[0]).toBe("e4");
+  });
+
+  it("never touches a page that nothing covers, and asks nothing about overlays", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      cover: () => ({ covered: false }),
+      onClick: () => accountPage,
+    });
+    await h.run();
+    expect(h.calls.click).toEqual(["e4"]);
+    expect(h.calls.ask.some((request) => "dismiss" in (request as { questions: object }).questions)).toBe(false);
+  });
+
+  it("presses as before where the browser cannot say what covers a control", async () => {
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      cover: () => null,
+      onClick: () => accountPage,
+    });
+    expect((await h.run()).stop).toBe("done");
+    expect(h.calls.click).toEqual(["e4"]);
+  });
+
+  it("reads the page again when the hit test is cut off, and does not mistake a failed hit test for an overlay", async () => {
+    let n = 0;
+    const h = harness({
+      start: loginPage(),
+      rounds: [{ next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+      cover: () => {
+        n += 1;
+        if (n === 1) {
+          throw new GoalBrowserError("cut-off", "cut");
+        }
+        if (n === 2) {
+          throw new Error("the page navigated");
+        }
+        return { covered: false };
+      },
+      onClick: () => accountPage,
+    });
+    const out = await h.run();
+    expect(out.recoveries).toBe(1);
+    expect(out.stop).toBe("done");
+  });
+
+  describe("dialog scoping, after a marked dialog was got past, if the switch is on", () => {
+    const withDialogOpen: Page = {
+      url: "https://shop.example/login",
+      snapshot: [
+        '- dialog "Datenschutz" [ref=e20]:',
+        '  - button "Schließen" [ref=e22]',
+        "- main [ref=e1]:",
+        '  - button "Anmelden" [ref=e4]',
+      ].join("\n"),
+    };
+    const offered = (h: ReturnType<typeof harness>) =>
+      Object.keys(
+        (h.calls.ask.filter((request) => "next" in (request as { questions: object }).questions)[1] as {
+          questions: { next: { criteria: object } };
+        }).questions.next.criteria,
+      );
+    const run = async (scoping: boolean | undefined, dialog: boolean) => {
+      const h = harness({
+        start: withDialogOpen,
+        rounds: [{ next: { ref: "e4", p: 0.9 } }, { done: 0.9 }],
+        dismiss: [{ e22: 0.9, none: 0.1 }],
+        cover: () => ({ covered: true, dialog, snapshot: '- button "Schließen" [ref=e22]' }),
+        onClick: () => undefined,
+        dialogScoping: scoping,
+      });
+      await h.run();
+      return offered(h);
+    };
+
+    it("offers only the dialog's controls in the next round", async () => {
+      expect(await run(true, true)).toEqual(["e22", "none"]);
+    });
+
+    it("offers the whole page when the switch is off, or when the overlay was not a marked dialog", async () => {
+      expect(await run(false, true)).toEqual(expect.arrayContaining(["e22", "e4"]));
+      expect(await run(true, false)).toEqual(expect.arrayContaining(["e22", "e4"]));
+    });
   });
 });

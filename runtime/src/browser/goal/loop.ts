@@ -11,8 +11,10 @@
  */
 
 import type { JudgementQuestions, JudgementResult, JudgementState } from "../../canon/judgement-contract.js";
+import type { LocateCandidate } from "../locate/candidates.js";
+import { buildDismissRound, type GoalCover, GOAL_MAX_DISMISSALS, readDismissal } from "./cover.js";
 import { commitStops, decideRound } from "./decide.js";
-import { GOAL_CAPS } from "./limits.js";
+import { GOAL_CAPS, GOAL_DIALOG_SCOPING } from "./limits.js";
 import {
   buildCommitRequest,
   buildRound,
@@ -47,6 +49,14 @@ export type GoalDeps = {
     questions: JudgementQuestions;
   }) => Promise<Pick<JudgementResult, "answers" | "chat">>;
   fits: (request: { state: unknown; questions: JudgementQuestions }) => boolean;
+  /**
+   * Whether something covers the control a ref names, and the covering element's
+   * own snapshot; null where the browser cannot say (the person's own browser,
+   * until its extension can), in which case the loop presses as before.
+   */
+  cover?: (ref: string) => Promise<GoalCover | null>;
+  /** Dialog scoping after an overlay was got past (limits.ts); a test sets it. */
+  dialogScoping?: boolean;
   /** Wait for the page to settle after an action. */
   settle: () => Promise<void>;
   now: () => number;
@@ -118,6 +128,11 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
   let page: GoalPage | undefined;
   let staleInARow = 0;
   let handBacks = 0;
+  /** Controls pressed to get past an overlay, by label: pressed again, they would do nothing. */
+  const pressedOverlay = new Set<string>();
+  let dismissals = 0;
+  /** The last overlay got past was a marked dialog: the next round may offer only a dialog's controls. */
+  let scopeToDialog = false;
 
   const note = (line: string): void => {
     history.push(`${history.length + 1}. ${line}`);
@@ -181,6 +196,42 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
     return null;
   }
 
+  /** Before any press: no secret field holding what the loop did not type, and a control that does not commit. */
+  async function gates(control: LocateCandidate): Promise<Stop | null> {
+    if (!page) {
+      return { stop: "browser-failed" };
+    }
+    const typed = typedNow(page.snapshot);
+    const held = await secretFieldsHeld({ snapshot: page.snapshot, typedRefs: typed, probe: deps.probe });
+    if (held.fields.length > 0) {
+      return {
+        stop: "secret",
+        detail: held.unchecked
+          ? `could not check whether ${held.fields.join(", ")} hold a secret, so nothing was pressed`
+          : `${held.fields.join(", ")} hold a value the loop did not type, so nothing was pressed`,
+      };
+    }
+    let committing: number | null;
+    try {
+      out.calls += 1;
+      const asked = await deps.ask(buildCommitRequest(page, control));
+      if (asked.chat) {
+        return { stop: "refused", detail: "a chat model answered, and its probabilities are not calibrated" };
+      }
+      committing = readCommit(asked);
+    } catch (error) {
+      return { stop: "decision-failed", detail: message(error) };
+    }
+    return commitStops(committing)
+      ? {
+          stop: "commit",
+          detail: `${labelOf(control)} would commit (pay, order, send, delete or publish), so it was not pressed`,
+        }
+      : null;
+  }
+
+
+
   try {
     page = await deps.look();
   } catch (error) {
@@ -220,7 +271,9 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       history,
       view,
       fits: deps.fits,
+      dialogScoping: (deps.dialogScoping ?? GOAL_DIALOG_SCOPING) && scopeToDialog,
     });
+    scopeToDialog = false;
     if (round.tooLarge) {
       return finish({ stop: "too-large", detail: "the page is too large for the decision model to read" });
     }
@@ -345,33 +398,78 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       return finish({ stop: "unsure", detail: "the chosen element is not on the page" });
     }
 
-    // Layer one: a secret field holding something the loop did not type.
-    const held = await secretFieldsHeld({ snapshot: page.snapshot, typedRefs: typed, probe: deps.probe });
-    if (held.fields.length > 0) {
-      return finish({
-        stop: "secret",
-        detail: held.unchecked
-          ? `could not check whether ${held.fields.join(", ")} hold a secret, so nothing was pressed`
-          : `${held.fields.join(", ")} hold a value the loop did not type, so nothing was pressed`,
-      });
-    }
-    // Layer two: would pressing this control pay, order, send, delete or publish?
-    let committing: number | null;
-    try {
-      out.calls += 1;
-      const asked = await deps.ask(buildCommitRequest(page, control));
-      if (asked.chat) {
-        return finish({ stop: "refused", detail: "a chat model answered, and its probabilities are not calibrated" });
+    // Something on top of the control: get past it first, with the same gates as any press.
+    if (deps.cover && dismissals < GOAL_MAX_DISMISSALS) {
+      let cover: GoalCover | null = null;
+      try {
+        cover = await deps.cover(ref);
+      } catch (error) {
+        if (kindOf(error) !== null) {
+          const stopped = await recover(error, "looking");
+          if (stopped) {
+            return finish(stopped);
+          }
+          continue;
+        }
+        // A failed hit test is no reason to stop: press the control as before.
       }
-      committing = readCommit(asked);
-    } catch (error) {
-      return finish({ stop: "decision-failed", detail: message(error) });
+      const overlay = cover?.covered ? buildDismissRound(page, cover, pressedOverlay) : null;
+      if (cover?.covered && overlay) {
+        let dismissal: ReturnType<typeof readDismissal>;
+        try {
+          out.calls += 1;
+          const asked = await deps.ask(overlay.request);
+          dismissal = asked.chat ? null : readDismissal(asked);
+        } catch (error) {
+          return finish({ stop: "decision-failed", detail: message(error) });
+        }
+        const chosen = overlay.options.find((option) => option.ref === dismissal?.ref);
+        if (chosen) {
+          const stopped = await gates(chosen);
+          if (stopped) {
+            return finish(stopped);
+          }
+          out.actions += 1;
+          let pressed = false;
+          try {
+            await deps.click(chosen.ref);
+            pressed = true;
+          } catch (error) {
+            if (kindOf(error) !== null) {
+              const recovered = await recover(error, `step ${out.steps.length + 1}`);
+              if (recovered) {
+                return finish(recovered);
+              }
+              continue;
+            }
+            // The control under it is pressed as before, and fails the way it would have.
+            note(`could not press ${labelOf(chosen)} to get past an overlay`);
+          }
+          if (pressed) {
+            dismissals += 1;
+            pressedOverlay.add(chosen.label);
+            scopeToDialog = cover.dialog;
+            note(`${labelFor(ref)} was covered by an overlay; pressed ${labelOf(chosen)} to get past it`);
+            try {
+              await deps.settle();
+              page = await deps.look();
+            } catch (error) {
+              const recovered = await recover(error, "looking");
+              if (recovered) {
+                return finish(recovered);
+              }
+            }
+            continue;
+          }
+        } else {
+          note(`${labelFor(ref)} is covered by an overlay, and none of its controls was chosen`);
+        }
+      }
     }
-    if (commitStops(committing)) {
-      return finish({
-        stop: "commit",
-        detail: `${labelFor(ref)} would commit (pay, order, send, delete or publish), so it was not pressed`,
-      });
+
+    const gated = await gates(control);
+    if (gated) {
+      return finish(gated);
     }
 
     // Counted when sent: a click that was cut off may have landed.

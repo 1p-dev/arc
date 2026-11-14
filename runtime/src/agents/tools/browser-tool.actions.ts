@@ -46,6 +46,8 @@ type BrowserProxyRequest = (opts: {
   body?: unknown;
   timeoutMs?: number;
   profile?: string;
+  /** Do not escalate an unserved route to the whole protocol: the caller falls back itself. */
+  holdToProxy?: boolean;
 }) => Promise<unknown>;
 
 function wrapBrowserExternalJson(params: {
@@ -351,6 +353,8 @@ export async function executeActAction(params: {
   baseUrl?: string;
   profile?: string;
   proxyRequest: BrowserProxyRequest | null;
+  /** Toward a person's browser: hold the relay off for this act, as `relay: false` does for a call. */
+  holdToProxy?: boolean;
 }): Promise<AgentToolResult<unknown>> {
   const { request, baseUrl, profile, proxyRequest } = params;
   try {
@@ -361,6 +365,7 @@ export async function executeActAction(params: {
           profile,
           body: request,
           timeoutMs: resolveBrowserActionTransportTimeoutMs(request),
+          ...(params.holdToProxy ? { holdToProxy: true } : {}),
         })
       : await browserToolActionDeps.browserAct(baseUrl, request, {
           profile,

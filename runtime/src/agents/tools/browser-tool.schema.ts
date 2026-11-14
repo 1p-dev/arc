@@ -64,7 +64,13 @@ const FIND_DESCRIPTION =
 // One step of a sequence: what to act on in words, and the action's own fields.
 const BrowserLocateStepSchema = Type.Object({
   kind: stringEnum(BROWSER_LOCATE_KINDS),
-  find: Type.String({ description: FIND_DESCRIPTION }),
+  find: Type.Optional(Type.String({ description: FIND_DESCRIPTION })),
+  ref: Type.Optional(
+    Type.String({
+      description:
+        "Instead of find: an actionable ref you already hold from a snapshot. When every step has a ref they run as one batch.",
+    }),
+  ),
   text: Type.Optional(Type.String({ description: "What a type step types." })),
   submit: Type.Optional(
     Type.Boolean({
@@ -79,7 +85,7 @@ const BrowserLocateStepSchema = Type.Object({
 });
 
 const STEPS_DESCRIPTION =
-  "Up to 8 steps run in order in one call, each naming its element with find: a login or a form. Every step is located at once; after a click that is not the last step the rest are located again. Stops at the first step it is not sure of and says which steps did not run.";
+  "Up to 8 steps run in order in one call, each naming its element with find (in words) or ref (one you hold): a login or a form. Every find step is located at once; after a click that is not the last step the rest are located again. Steps that all have a ref run as one batch. Stops at the first step it is not sure of, or that fails, and says which steps did not run.";
 
 const EXPECT_DESCRIPTION =
   'What the page should show once this act has worked ("the cart shows 2 items", "a message says you are logged in"). Another model looks at the page after the act and the result says yes, no or not sure, so no snapshot is needed to confirm it. Say what should be there, not what should be gone. With steps, it is checked after the last one.';

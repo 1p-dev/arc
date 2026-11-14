@@ -7,7 +7,8 @@
  */
 
 import type { BrowserActRequest } from "../../browser/client-actions-core.js";
-import { browserSecretFields } from "../../browser/client-actions-core.js";
+import { browserCover, browserSecretFields } from "../../browser/client-actions-core.js";
+import type { GoalCover } from "../../browser/goal/cover.js";
 import type { GoalDeps } from "../../browser/goal/loop.js";
 import { GoalBrowserError, type GoalRefusalKind } from "../../browser/goal/refusal.js";
 import { executeActAction } from "./browser-tool.actions.js";
@@ -82,7 +83,7 @@ type Place = Omit<SnapshotPlace, "targetId"> & {
   maskedByExtension?: () => boolean;
 };
 
-export type GoalBrowser = Pick<GoalDeps, "look" | "fill" | "click" | "probe" | "settle"> & {
+export type GoalBrowser = Pick<GoalDeps, "look" | "fill" | "click" | "probe" | "settle" | "cover"> & {
   targetId: () => string | undefined;
 };
 
@@ -90,6 +91,7 @@ type BrowserEffects = {
   takeSnapshot: typeof takeSnapshot;
   executeActAction: typeof executeActAction;
   browserSecretFields: typeof browserSecretFields;
+  browserCover: typeof browserCover;
   pause: (ms: number) => Promise<void>;
 };
 
@@ -97,6 +99,7 @@ export const goalBrowserDeps: BrowserEffects = {
   takeSnapshot,
   executeActAction,
   browserSecretFields,
+  browserCover,
   pause: (ms) => new Promise((done) => setTimeout(done, ms)),
 };
 
@@ -165,5 +168,24 @@ export function createGoalBrowser(place: Place, effects: BrowserEffects = goalBr
       return answer.isSecret;
     },
     settle: () => effects.pause(GOAL_SETTLE_MS),
+    // What covers a control: the managed browser and a headless node host can say. The person's own browser
+    // cannot yet (the extension has no hit test), so there the loop presses as before.
+    cover: async (ref): Promise<GoalCover | null> => {
+      const { proxyRequest } = place;
+      if (proxyRequest && place.maskedByExtension?.() === true) {
+        return null;
+      }
+      const answer = await guarded(async () =>
+        proxyRequest
+          ? ((await proxyRequest({
+              method: "POST",
+              path: "/cover",
+              profile: place.profile,
+              body: { ref, targetId },
+            })) as Awaited<ReturnType<typeof browserCover>>)
+          : await effects.browserCover(place.baseUrl, { ref, targetId, profile: place.profile }),
+      );
+      return answer.covered ? { covered: true, dialog: answer.dialog, snapshot: answer.snapshot } : { covered: false };
+    },
   };
 }
