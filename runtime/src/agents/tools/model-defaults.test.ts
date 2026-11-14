@@ -186,9 +186,6 @@ describe("writing a model default", () => {
     expect(await patch("speech", `${VOICE}/am-speech-fast`)).toEqual({
       agents: { defaults: { voiceModels: { speech: { [VOICE]: "am-speech-fast" } } } },
     });
-    expect(await patch("web-search", "fixture-search")).toEqual({
-      tools: { web: { search: { provider: "fixture-search" } } },
-    });
     expect(await patch("embedding", "fixture-memory/embed-small")).toEqual({
       agents: { defaults: { memorySearch: { provider: "fixture-memory", model: "embed-small" } } },
     });
@@ -208,10 +205,56 @@ describe("writing a model default", () => {
     expect(await patch("image-generation", IMAGE.ref)).toEqual({
       agents: { defaults: { imageGenerationModel: IMAGE.ref } },
     });
-    expect(await patch("judgement", JUDGE.ref)).toEqual({ agents: { defaults: { judgementModel: JUDGE.ref } } });
     expect(await patch("fast", `${MINI.ref}[high]`)).toEqual({
       agents: { defaults: { modelPicks: { fast: `${MINI.ref}[high]` } } },
     });
+  });
+
+  it("writes decision models and web search as the first row of their lists, never into the config", async () => {
+    const asked = async (setting: string, model: string) => {
+      const result = await resolveModelDefault({ setting, model });
+      if (!result.ok) {
+        throw new Error(result.reason);
+      }
+      loopbackRequest.mockClear();
+      await applyResolvedModelDefault(result.resolved);
+      return loopbackRequest.mock.calls.filter(([method]) => method === "routing.kind.set").map(([, params]) => params);
+    };
+    // The rows the operator placed stay behind the pick, in their order, and the lower list is kept as it is.
+    state.purposes.judgement = {
+      providers: [{ provider: JUDGE.provider, rows: [{ id: JUDGE.id, name: JUDGE.row.name }], usable: true }],
+      lists: {
+        routable: [
+          { key: "other/model-a", placed: true },
+          { key: JUDGE.ref, placed: true },
+          { key: "other/model-b", placed: false },
+        ],
+        notRoutable: [{ key: "kept/model-c", placed: true }, { key: "offered/model-d", placed: false }],
+      },
+    };
+    expect(await asked("judgement", JUDGE.ref)).toEqual([
+      { kind: "judgement", routable: [JUDGE.ref, "other/model-a"], notRoutable: ["kept/model-c"] },
+    ]);
+    expect(patchesWritten()).toEqual([]);
+    expect(await asked("web-search", "fixture-search")).toEqual([
+      { kind: "web-search", routable: ["fixture-search"], notRoutable: [] },
+    ]);
+    expect(patchesWritten()).toEqual([]);
+  });
+
+  it("refuses to make a row in the Not routable list the first: only the operator moves it up", async () => {
+    state.purposes.judgement = {
+      providers: [{ provider: JUDGE.provider, rows: [{ id: JUDGE.id, name: JUDGE.row.name }], usable: true }],
+      lists: { routable: [], notRoutable: [{ key: JUDGE.ref, placed: true }] },
+    };
+    const refused = await resolveModelDefault({ setting: "judgement", model: JUDGE.ref });
+    expect(refused.ok ? "" : refused.reason).toContain("Not routable");
+    state.purposes["web-search"] = {
+      providers: [{ provider: "fixture-search", label: "Fixture Search", rows: [], usable: true }],
+      lists: { routable: [], notRoutable: [{ key: "fixture-search", placed: true }] },
+    };
+    const search = await resolveModelDefault({ setting: "web-search", model: "fixture-search" });
+    expect(search.ok ? "" : search.reason).toContain("Not routable");
   });
 
   it("warns before an embedding change that anything already embedded is embedded again", async () => {

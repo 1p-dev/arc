@@ -233,7 +233,7 @@ describe("the saved choices that lost their provider", () => {
   });
 
   // Phase 4: web search runs on its provider's connection, and its saved choice
-  // is tools.web.search.provider, which may name a provider that runs no model.
+  // is the first search provider the operator placed (carried from tools.web.search.provider), which may name a provider that runs no model.
   it("include the configured search provider when its connection cannot serve, with or without a row", () => {
     const search = (configured: string, entry: PurposeProvider) =>
       savedChoiceFindings(payload({ "web-search": { providers: [entry], configured } }));

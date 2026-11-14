@@ -14,6 +14,7 @@ import {
   realCatalogue,
 } from "../../../test/helpers/models.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
+import { type KindFacts, resolveKindOrder } from "../../agents/routing/kind-resolver.js";
 import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { curatedJudgementOptInRefs } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -57,20 +58,55 @@ function searchPlugin(id: string, pluginId: string, connection?: string): Plugin
   } as unknown as PluginWebSearchProviderEntry;
 }
 
+type StoredLists = { routable: string[]; notRoutable: string[] };
+
 function deps(
-  overrides: Partial<ModelPurposesDeps> & { cfg?: PlayerOneConfig; connected?: string[] } = {},
+  overrides: Partial<ModelPurposesDeps> & {
+    cfg?: PlayerOneConfig;
+    connected?: string[];
+    /** What the operator placed in the Decision Models and Web Search lists. */
+    placed?: { judgement?: StoredLists; "web-search"?: StoredLists };
+    ignored?: string[];
+  } = {},
 ): ModelPurposesDeps {
-  const connected = new Set(overrides.connected ?? [IMAGE, API, KINDS, SEARCH, JUDGE]);
+  const { placed, ignored, connected: connectedList, ...rest } = overrides;
+  const connected = new Set(connectedList ?? [IMAGE, API, KINDS, SEARCH, JUDGE]);
   const isSwitchedOff = overrides.isSwitchedOff ?? (() => false);
+  const access = (provider: string): ReturnType<ModelPurposesDeps["connectionAccess"]> =>
+    !connected.has(provider)
+      ? { usable: false, reason: "not-connected" }
+      : isSwitchedOff(provider)
+        ? { usable: false, reason: "switched-off" }
+        : { usable: true };
+  const facts = (): KindFacts => ({
+    providerOrder: [],
+    providerBlock: (row) => {
+      const answer = access(row.provider);
+      return answer.usable ? undefined : answer.reason;
+    },
+    ignored: (row) => (ignored ?? []).includes(row.key),
+  });
+  const none: StoredLists = { routable: [], notRoutable: [] };
   return {
     // What the provider access seam answers: connected and not switched off is usable.
-    connectionAccess: (provider) =>
-      !connected.has(provider)
-        ? { usable: false, reason: "not-connected" }
-        : isSwitchedOff(provider)
-          ? { usable: false, reason: "switched-off" }
-          : { usable: true },
-    cfg: overrides.cfg ?? {},
+    connectionAccess: access,
+    judgementOrder: () =>
+      resolveKindOrder({
+        rows: [{ key: `${JUDGE}/${fixtureModel("media-judge").id}`, provider: JUDGE }],
+        stored: placed?.judgement ?? none,
+        facts: facts(),
+      }),
+    webSearchOrder: (_cfg, plugins) =>
+      resolveKindOrder({
+        rows: plugins.map((plugin) => ({
+          key: plugin.id,
+          provider: plugin.connection ?? plugin.id,
+          tier: plugin.connection ? 0 : 1,
+        })),
+        stored: placed?.["web-search"] ?? none,
+        facts: facts(),
+      }),
+    cfg: rest.cfg ?? {},
     hasProviderAuth: (provider) => connected.has(provider),
     isSwitchedOff: () => false,
     mediaProviders: () => [
@@ -83,8 +119,7 @@ function deps(
     memoryEmbeddingProviders: () => [KINDS],
     judgementProviders: () => [JUDGE],
     webSearchProviders: () => [searchPlugin("fixture-search", SEARCH, SEARCH), searchPlugin("keyless", "keyless")],
-    activeWebSearchProvider: () => undefined,
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -479,9 +514,9 @@ describe("models.purposes", () => {
       });
     });
 
-    it("reads the configured provider and model, and reports the provider in effect", () => {
-      const cfg = { tools: { web: { search: { provider: "fixture-search" } } } } as PlayerOneConfig;
-      const payload = modelPurposesPayload(deps({ cfg, activeWebSearchProvider: () => "fixture-search" }));
+    it("reads the first provider the operator placed as the choice, and reports the one that answers first", () => {
+      const placed = { "web-search": { routable: ["fixture-search"], notRoutable: [] } };
+      const payload = modelPurposesPayload(deps({ placed }));
       expect(provider(payload, "web-search", SEARCH).current).toEqual({
         saved: "named-small",
         row: "named-small",
@@ -491,12 +526,42 @@ describe("models.purposes", () => {
       expect(payload.purposes["web-search"].configured).toBe("fixture-search");
     });
 
-    it("reports a configured search provider that runs no model, which no row can show", () => {
-      const cfg = { tools: { web: { search: { provider: "keyless" } } } } as PlayerOneConfig;
-      const answer = modelPurposesPayload(deps({ cfg })).purposes["web-search"];
+    it("reports a placed search provider that runs no model, which no row can show", () => {
+      const placed = { "web-search": { routable: ["keyless"], notRoutable: [] } };
+      const answer = modelPurposesPayload(deps({ placed })).purposes["web-search"];
       expect(answer.configured).toBe("keyless");
       expect(answer.providers.every((entry) => entry.current === undefined)).toBe(true);
       expect(modelPurposesPayload(deps()).purposes["web-search"].configured).toBeUndefined();
+    });
+
+    it("reads an old tools.web.search.provider in the config as nothing: only the lists choose", () => {
+      const cfg = { tools: { web: { search: { provider: "keyless" } } } } as PlayerOneConfig;
+      expect(modelPurposesPayload(deps({ cfg })).purposes["web-search"].configured).toBeUndefined();
+    });
+
+    it("draws the two lists: the order a call picks in, the provider that cannot serve marked, and the lower list", () => {
+      const payload = modelPurposesPayload(
+        deps({ connected: [], placed: { "web-search": { routable: ["keyless"], notRoutable: ["fixture-search"] } } }),
+      );
+      const lists = payload.purposes["web-search"].lists;
+      expect(lists?.routable.map((row) => row.key)).toEqual(["keyless"]);
+      expect(lists?.notRoutable.map((row) => row.key)).toEqual(["fixture-search"]);
+      expect(lists?.customised).toBe(true);
+      expect(lists?.routable[0]).toMatchObject({ usable: true, placed: true, name: "Search keyless" });
+      expect(lists?.notRoutable[0]).toMatchObject({
+        usable: false,
+        reason: "not-connected",
+        settingId: "fixture-search",
+        provider: SEARCH,
+      });
+      expect(payload.purposes["web-search"].active).toBe("keyless");
+    });
+
+    it("names the one that answers first, passing over a provider that cannot serve", () => {
+      const payload = modelPurposesPayload(deps({ connected: [IMAGE, API, KINDS, JUDGE] }));
+      expect(payload.purposes["web-search"].active).toBe("keyless");
+      expect(payload.purposes["web-search"].lists?.customised).toBe(false);
+      expect(payload.purposes["web-search"].lists?.routable.map((row) => row.key)).toEqual(["fixture-search", "keyless"]);
     });
   });
 
@@ -526,20 +591,35 @@ describe("models.purposes", () => {
       expect(provider(serving, "judgement", JUDGE)).not.toHaveProperty("reason");
     });
 
-    it("reads the installation's judgement model as the judge does: current, successor, or not offered", () => {
+    it("reads the first row the operator placed as the saved choice: current, successor, or not offered", () => {
       const judge = fixtureModel("media-judge");
-      const read = (judgementModel: string) =>
-        provider(modelPurposesPayload(deps({ cfg: { agents: { defaults: { judgementModel } } } })), "judgement", JUDGE)
+      // The resolver keeps only rows that exist, so a placed key is the row's own id.
+      const read = (key: string) =>
+        provider(modelPurposesPayload(deps({ placed: { judgement: { routable: [key], notRoutable: [] } } })), "judgement", JUDGE)
           .current;
       expect(read(judge.ref)).toEqual({ saved: judge.id, row: judge.id, status: "current" });
-      expect(read(`${JUDGE}/fixture-judge-legacy`)).toEqual({
-        saved: "fixture-judge-legacy",
-        row: judge.id,
-        status: "replaced",
-      });
-      expect(read(`${JUDGE}/media-judge-unlisted`)).toEqual({ saved: "media-judge-unlisted", status: "not-offered" });
-      // A choice on another provider says nothing about this one.
+      // Nothing placed on another provider says nothing about this one.
       expect(read("player-one-fixture-judge-elsewhere/judge-x")).toBeUndefined();
+    });
+
+    it("draws the two lists, with a model the operator ignored marked in place", () => {
+      const judge = fixtureModel("media-judge");
+      const payload = modelPurposesPayload(deps({ ignored: [judge.ref] }));
+      const lists = payload.purposes.judgement.lists;
+      expect(lists?.routable).toEqual([
+        expect.objectContaining({ key: judge.ref, id: judge.id, provider: JUDGE, usable: false, ignored: true, placed: false }),
+      ]);
+      expect(lists?.notRoutable).toEqual([]);
+    });
+
+    it("moves a model to the lower list when the operator placed it there, and keeps the reason of a provider that is off", () => {
+      const judge = fixtureModel("media-judge");
+      const payload = modelPurposesPayload(
+        deps({ placed: { judgement: { routable: [], notRoutable: [judge.ref] } }, isSwitchedOff: (id) => id === JUDGE }),
+      );
+      const lists = payload.purposes.judgement.lists;
+      expect(lists?.routable).toEqual([]);
+      expect(lists?.notRoutable[0]).toMatchObject({ key: judge.ref, usable: false, reason: "switched-off", placed: true });
     });
   });
 });

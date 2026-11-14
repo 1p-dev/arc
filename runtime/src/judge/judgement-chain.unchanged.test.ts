@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JudgementQuestion, JudgementQuestions } from "../canon/judgement-contract.js";
 import { curatedDispatchModelId, curatedTokenizerFamily } from "../catalog/curated-models.js";
-import type { PlayerOneConfig } from "../config/config.js";
 import { estimateTokensFromText } from "../sessions/tokenizer-calibration.js";
 import type { DecisionsEndpoint } from "./decisions-endpoints.js";
 import {
@@ -86,9 +85,8 @@ function tenant(
   };
 }
 
-const refsOf = (deps: JudgeServiceDeps, params: { cfg?: PlayerOneConfig; model?: string } = {}) =>
+const refsOf = (deps: JudgeServiceDeps, params: { model?: string } = {}) =>
   judgementCandidates(params, deps).map((target) => `${target.provider}/${target.model}`);
-const choosing = (judgementModel: string): PlayerOneConfig => ({ agents: { defaults: { judgementModel } } });
 
 describe("the judge's chain and picks, unchanged by decision providers becoming catalogue data", () => {
   it("can call the same five catalogue providers", () => {
@@ -113,7 +111,7 @@ describe("the judge's chain and picks, unchanged by decision providers becoming 
     }
   });
 
-  it("answers an operator's choice of any offered model with that model first, and the rest of the order behind it", () => {
+  it("answers an operator's placing of any offered model first with that model first, and the rest of the order behind it", () => {
     for (const connected of subsets(PROVIDERS)) {
       const usable = FULL_ORDER.filter((ref) => connected.includes(providerOf(ref) as (typeof PROVIDERS)[number]));
       for (const provider of PROVIDERS) {
@@ -121,7 +119,8 @@ describe("the judge's chain and picks, unchanged by decision providers becoming 
           const chosen = `${provider}/${curatedDispatchModelId(provider, id)}`;
           const label = `${connected.join("+") || "none"} choosing ${provider}/${id}`;
           const expected = connected.includes(provider) ? [chosen, ...usable.filter((ref) => ref !== chosen)] : usable;
-          expect(refsOf(tenant(connected), { cfg: choosing(`${provider}/${id}`) }), label).toEqual(expected);
+          const placed = { ...tenant(connected), kindLists: () => ({ routable: [chosen], notRoutable: [] }) };
+          expect(refsOf(placed), label).toEqual(expected);
         }
       }
     }

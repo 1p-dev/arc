@@ -1,6 +1,5 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
-import type { PlayerOneConfig } from "../config/config.js";
 import { judge, judgementCandidates, type JudgeServiceDeps } from "./service.js";
 import { JudgementError, type JudgementAdapter } from "./types.js";
 
@@ -129,11 +128,13 @@ describe("judge falls back along the chain", () => {
     ).rejects.toMatchObject({ message: "gateway key" });
   });
 
-  it("tries the operator's choice first, then the rest of the chain", () => {
-    const cfg = { agents: { defaults: { judgementModel: "openai/gpt-6-luna" } } } as unknown as PlayerOneConfig;
+  it("tries the first placed row first, then the rest of the chain", () => {
     const order = judgementCandidates(
-      { cfg },
-      deps([answering("typesafe"), answering("openai"), answering("vercel-ai-gateway")]),
+      {},
+      {
+        ...deps([answering("typesafe"), answering("openai"), answering("vercel-ai-gateway")]),
+        kindLists: () => ({ routable: ["openai/gpt-6-luna"], notRoutable: [] }),
+      },
     ).map((target) => target.provider);
     expect(order).toEqual(["openai", "typesafe", "vercel-ai-gateway"]);
   });

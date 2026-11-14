@@ -10,7 +10,6 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
-import type { PlayerOneConfig } from "../config/config.js";
 import {
   judge,
   judgementAccountFor,
@@ -134,14 +133,14 @@ describe("the judge with an account switched off", () => {
     };
   }
   const off: JudgementAccount = { usable: false, reason: "accounts-off" };
-  const chosen = (ref: string): PlayerOneConfig => ({ agents: { defaults: { judgementModel: ref } } });
+  const placed = { kindLists: () => ({ routable: [`${LEAD}/judge-a-lead`], notRoutable: [] }) };
 
   it("passes over a provider whose only account is off, and the chain moves on", () => {
     expect(resolveJudgementTarget({}, deps({ [LEAD]: off }))).toEqual({ provider: OTHER, model: "judge-b-lead" });
   });
 
-  it("passes over the installation's choice when its provider's accounts are off", () => {
-    expect(resolveJudgementTarget({ cfg: chosen(`${LEAD}/judge-a-other`) }, deps({ [LEAD]: off }))).toEqual({
+  it("passes over the first placed row when its provider's accounts are off", () => {
+    expect(resolveJudgementTarget({}, deps({ [LEAD]: off }, placed))).toEqual({
       provider: OTHER,
       model: "judge-b-lead",
     });
@@ -151,15 +150,15 @@ describe("the judge with an account switched off", () => {
     expect(resolveJudgementTarget({ model: `${LEAD}/judge-a-pinned` }, deps({ [LEAD]: off }))).toBeNull();
   });
 
-  it("refuses when nothing else can answer, saying why and naming the setting", async () => {
-    const none = deps({ [LEAD]: off, [OTHER]: { usable: false, reason: "accounts-unavailable" } });
-    const refusal = judge({ state, questions, cfg: chosen(`${LEAD}/judge-a-other`) }, none);
+  it("refuses when nothing else can answer, saying why", async () => {
+    const none = deps({ [LEAD]: off, [OTHER]: { usable: false, reason: "accounts-unavailable" } }, placed);
+    const refusal = judge({ state, questions }, none);
     await expect(refusal).rejects.toBeInstanceOf(JudgementError);
     await expect(refusal).rejects.toMatchObject({
       kind: "not_connected",
       message:
         `no decision model provider can be used: ${LEAD} has every account switched off; ` +
-        `${OTHER} has no account that can serve now (agents.defaults.judgementModel names ${LEAD}/judge-a-other)`,
+        `${OTHER} has no account that can serve now`,
     });
   });
 

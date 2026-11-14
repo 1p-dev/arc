@@ -9,8 +9,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { installFixtureCatalogue } from "../../../test/helpers/models.js";
+import { fixtureModel, installFixtureCatalogue } from "../../../test/helpers/models.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
+import { resolveKindOrder } from "../../agents/routing/kind-resolver.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
@@ -76,7 +77,21 @@ function fixturePayload() {
       search("fixture-keyless", "fixture-keyless"),
       search("fixture-keyed", "fixture-keyed", "fixture-keyed"),
     ],
-    activeWebSearchProvider: () => "fixture-keyless",
+    judgementOrder: () =>
+      resolveKindOrder({
+        rows: [{ key: `${JUDGE}/${fixtureModel("media-judge").id}`, provider: JUDGE }],
+        stored: { routable: [], notRoutable: [] },
+        facts: { providerOrder: [] },
+      }),
+    webSearchOrder: (_cfg, plugins) =>
+      resolveKindOrder({
+        rows: plugins.map((plugin) => ({ key: plugin.id, provider: plugin.connection ?? plugin.id, tier: plugin.connection ? 0 : 1 })),
+        stored: { routable: [], notRoutable: [] },
+        facts: {
+          providerOrder: [],
+          providerBlock: (row) => (connected.has(row.provider) || row.provider === "fixture-keyless" ? undefined : "not-connected"),
+        },
+      }),
     // Each provider's kind as its catalogue file gives it to an account that states nothing (no store is read).
     accountKind: (provider) => accountKindForCredential(provider, undefined),
   });

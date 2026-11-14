@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { JudgementQuestions } from "../canon/judgement-contract.js";
 import { curatedJudgementChain, curatedJudgementOptInRefs } from "../catalog/curated-models.js";
-import type { PlayerOneConfig } from "../config/config.js";
 import { judgementChain } from "./judgement-providers.js";
 import { judge, judgementAdapterProviders, resolveJudgementTarget, type JudgeServiceDeps } from "./service.js";
 import type { JudgementAdapter } from "./types.js";
@@ -34,7 +33,7 @@ function deps(overrides: Partial<JudgeServiceDeps> = {}): JudgeServiceDeps {
   };
 }
 
-const choosing = (judgementModel: string): PlayerOneConfig => ({ agents: { defaults: { judgementModel } } });
+const placing = (...routable: string[]): Partial<JudgeServiceDeps> => ({ kindLists: () => ({ routable, notRoutable: [] }) });
 
 describe("`limited` judgement models outside the chain", () => {
   it("are never taken unasked while the chain leaves them out", () => {
@@ -71,16 +70,19 @@ describe("`limited` judgement models outside the chain", () => {
     expect(resolveJudgementTarget({ model: "generalist/chat-2" }, deps({ chain: () => [] }))).toBeNull();
   });
 
-  it("answer when the operator chose them, and fall back to the chain when the choice names no offered model", () => {
-    expect(resolveJudgementTarget({ cfg: choosing("generalist/chat-1") }, deps())).toEqual({
+  it("answer when the operator placed them first, and are not taken from the list when they sit in the Not routable one", () => {
+    expect(resolveJudgementTarget({}, deps(placing("generalist/chat-1")))).toEqual({
       provider: "generalist",
       model: "chat-1",
     });
-    expect(resolveJudgementTarget({ cfg: choosing("generalist/chat-2") }, deps())).toEqual({
+    // A row the provider does not offer is no row: the chain stands.
+    expect(resolveJudgementTarget({}, deps(placing("generalist/chat-2")))).toEqual({
       provider: "specialist",
       model: "judge-1",
     });
-    expect(resolveJudgementTarget({ cfg: choosing("generalist/chat-2") }, deps({ chain: () => [] }))).toBeNull();
+    expect(
+      resolveJudgementTarget({}, deps({ kindLists: () => ({ routable: [], notRoutable: ["generalist/chat-1"] }) })),
+    ).toEqual({ provider: "specialist", model: "judge-1" });
   });
 
   it("follow the same account rules as the chain: not connected, switched off, no usable account", () => {
@@ -96,11 +98,11 @@ describe("`limited` judgement models outside the chain", () => {
         }),
       ),
     ).toBeNull();
-    // A choice on a provider the judge cannot use falls to the chain, as it does for any provider.
+    // A placed row on a provider the judge cannot use is passed over, as it is for any provider.
     expect(
       resolveJudgementTarget(
-        { cfg: choosing("generalist/chat-1") },
-        deps({ isSwitchedOff: (provider) => provider === "generalist" }),
+        {},
+        deps({ ...placing("generalist/chat-1"), isSwitchedOff: (provider) => provider === "generalist" }),
       ),
     ).toEqual({ provider: "specialist", model: "judge-1" });
   });

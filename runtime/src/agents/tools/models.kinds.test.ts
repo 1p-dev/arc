@@ -138,7 +138,18 @@ beforeEach(() => {
         },
       ],
     },
-    "web-search": { providers: [], active: "fixture-search" },
+    "web-search": {
+      providers: [],
+      active: "fixture-search",
+      lists: {
+        routable: [
+          { key: "fixture-search", usable: true, placed: false },
+          { key: "brave", usable: false, placed: true },
+        ],
+        notRoutable: [{ key: "exa", usable: true, placed: true }],
+        customised: true,
+      },
+    },
     embedding: { providers: [], custom: true },
   } satisfies Partial<ModelPurposesPayload["purposes"]> as Record<string, unknown>;
 });
@@ -252,6 +263,14 @@ describe("models list by kind", () => {
     const search = await run({ kind: "web-search" });
     expect(search).toMatchObject({ active: "fixture-search" });
     expect(String(search.note)).toContain("(fixture-search)");
+  });
+
+  it("shows the two lists of a kind that has them: the order a call picks in, what cannot serve marked, and what is kept out", async () => {
+    expect(await run({ kind: "web-search" })).toMatchObject({
+      routable: ["fixture-search", "brave (cannot serve now)"],
+      notRoutable: ["exa"],
+      setting: "the Web Search lists (routing store)",
+    });
   });
 
   it("refuses filters that do not fit the kind, and a kind it does not know", async () => {
