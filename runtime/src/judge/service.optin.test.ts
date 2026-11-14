@@ -145,7 +145,12 @@ describe("`limited` judgement models outside the chain", () => {
       deps({ adapters: [adapter("specialist"), adapter("generalist", judgeSpy)], resolveApiKey }),
     );
     expect(result).toMatchObject({ provider: "generalist", model: "chat-1" });
-    expect(resolveApiKey).toHaveBeenCalledWith("generalist", undefined);
+    // Named by the pin: its account is chosen for decisions on purpose.
+    expect(resolveApiKey).toHaveBeenCalledWith("generalist", undefined, {
+      kind: "judgement",
+      onPurpose: true,
+      automatic: false,
+    });
     expect(judgeSpy).toHaveBeenCalledOnce();
   });
 });
