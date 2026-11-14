@@ -43,7 +43,7 @@ export function providerStatusUrl(providerId: string, links?: ProviderPageLinks)
  * it has only facts, so a key with nothing to meter is not a wide empty frame.
  */
 const DIALOG_FRAME =
-  "flex max-h-[min(46rem,calc(100dvh-6rem))] max-w-none flex-col gap-0 overflow-hidden rounded-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-[20px]";
+  "flex max-h-[min(52rem,calc(100dvh-6rem))] max-w-none flex-col gap-0 overflow-hidden rounded-[20px] border-0 bg-background p-0 shadow-floating sm:rounded-[20px]";
 const DIALOG_WIDE = "w-[min(54rem,calc(100vw-2rem))]";
 const DIALOG_NARROW = "w-[min(34rem,calc(100vw-2rem))]";
 const BODY = "min-h-0 flex-1 overflow-y-auto [container-name:provider-detail] [container-type:inline-size]";
@@ -82,6 +82,7 @@ export function ProviderDetailModal({
   providerId,
   profileId,
   title,
+  defaultName,
   account,
   planTier,
   credential,
@@ -100,8 +101,10 @@ export function ProviderDetailModal({
   /** Auth-profile id (`provider:label`). Optional: pass it to show this
    *  account's live usage. Without it the modal subscribes to no usage. */
   profileId?: string;
-  /** The provider's name, e.g. "Claude" or "Google Gemini": the title when the connection has no name of its own. */
+  /** The provider's name, e.g. "Claude" or "Google Gemini". */
   title: string;
+  /** What the page calls this connection when it has no name of its own (the Providers row's "OpenAI API key"); defaults to `title`. */
+  defaultName?: string;
   /** OAuth account, when the provider has one. */
   account?: ProviderAccount | null;
   /** Plan tier chip override; else derived from the account's planLabel. */
@@ -179,9 +182,9 @@ export function ProviderDetailModal({
           <ProviderLogo providerId={providerId} name={title} className="mt-0.5 h-11 w-11 rounded-xl" />
           <div className="min-w-0 flex-1">
             <ConnectionTitle
-              name={resolvedCustomName ?? title}
+              name={resolvedCustomName ?? defaultName ?? title}
               customName={resolvedCustomName}
-              defaultName={title}
+              defaultName={defaultName ?? title}
               onRename={onRename}
               editing={editingName}
               onEditingChange={setEditingName}
@@ -199,7 +202,7 @@ export function ProviderDetailModal({
                   {badge}
                 </span>
               ) : null}
-              {subtitle.length === 0 && !accountKind && !badge ? <span>Provider details</span> : null}
+              {subtitle.length === 0 && !accountKind && !badge ? <span>{credential?.authType ?? "Provider details"}</span> : null}
             </DialogDescription>
           </div>
           <CloseButton />
@@ -226,7 +229,14 @@ export function ProviderDetailModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // A rename left open when the dialog closes is dropped, not shown again on the next open.
+        if (!next) setEditingName(false);
+        onOpenChange(next);
+      }}
+    >
       {profileId ? <WithAccountUsage profileId={profileId}>{body}</WithAccountUsage> : body(undefined)}
     </Dialog>
   );

@@ -42,7 +42,7 @@ export function ProviderAbout({
             target="_blank"
             rel="noreferrer noopener"
             className={cn(
-              "flex items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors first:rounded-t-xl last:rounded-b-xl",
+              "flex items-center justify-between gap-3 px-4 py-2 text-sm transition-colors first:rounded-t-xl last:rounded-b-xl",
               MODEL_ROW_HOVER_FILL,
               LINK_TOUCH,
             )}

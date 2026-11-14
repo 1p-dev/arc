@@ -2339,6 +2339,7 @@ export function ProvidersSection({
           providerId={detailProvider.provider}
           profileId={detailProvider.id}
           title={providerDisplayName(detailProvider.provider)}
+          defaultName={accountDisplayName({ ...detailProvider, customName: undefined })}
           account={detailProvider.account ?? null}
           customName={detailProvider.customName}
           catalogueAccount={detailProvider.catalogueAccount}

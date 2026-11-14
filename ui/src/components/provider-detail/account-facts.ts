@@ -33,9 +33,11 @@ export function fmtDateTime(ms?: number): string | undefined {
 }
 
 /** Humanise a snake_case / camelCase code, e.g. "stripe_subscription" ->
- *  "Stripe Subscription", "computeResidency" -> "Compute Residency". */
+ *  "Stripe Subscription", "computeResidency" -> "Compute Residency". A
+ *  two-letter code is a region or country ("us" -> "US"). */
 function prettify(s?: string): string | undefined {
   if (!s) return undefined;
+  if (/^[a-z]{2}$/i.test(s)) return s.toUpperCase();
   return s
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/[_-]+/g, " ")

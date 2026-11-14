@@ -59,7 +59,7 @@ export function AccountUsageSection({ snapshot }: { snapshot: ProviderUsageSnaps
           </div>
         ) : null}
         {balance ? (
-          <div className="flex items-baseline justify-between gap-4 px-4 py-2.5">
+          <div className="flex items-baseline justify-between gap-4 px-4 py-2">
             <span className="text-sm text-muted-foreground">{balance.label}</span>
             <span className="text-sm font-semibold tabular-nums text-foreground">{formatProviderUsageBalance(balance)}</span>
           </div>

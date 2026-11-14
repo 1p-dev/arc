@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Loader2, Pencil, X } from "lucide-react";
+import { Loader2, Pencil } from "lucide-react";
 import { DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
-import { ShellTouchReach } from "@/components/shell/corner-segments";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** The runtime's limit on a connection name (`providers.setAccountName`). */
 const NAME_MAX = 64;
 
+/** The field and its buttons reach 44px on a touch screen (ui-responsive). */
+const TOUCH_HEIGHT = "[@media(pointer:coarse)]:h-11";
+
 /**
  * The modal's title: the connection's name, large, and renamed in place where
  * the page can rename it. A press anywhere on the name (a button laid over it,
- * with the pencil inside) opens a field holding the name; Enter saves, Escape
- * or the cross leaves it as it was. An empty name removes the operator's own
+ * with the pencil inside) opens a field holding the name; Enter or Save saves,
+ * Escape or Cancel leaves it as it was. An empty name removes the operator's own
  * and the account goes back to its default name, which the field shows as its
  * placeholder.
  *
@@ -75,12 +77,13 @@ export function ConnectionTitle({
     }
   };
 
+  // On a narrow dialog the buttons wrap under the field rather than squeeze it.
   if (editing && onRename) {
     return (
       <>
         <DialogTitle className="sr-only">{name}</DialogTitle>
         <form
-          className="flex min-w-0 items-center gap-1"
+          className="flex min-w-0 flex-wrap items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault();
             void save();
@@ -96,29 +99,14 @@ export function ConnectionTitle({
             autoFocus
             placeholder={defaultName}
             aria-label="Connection name"
-            className="h-10 min-w-0 flex-1 px-2.5 text-xl font-semibold md:text-xl"
+            className={cn("h-10 min-w-[10rem] max-w-sm flex-1 px-2.5 text-xl font-semibold md:text-xl", TOUCH_HEIGHT)}
           />
-          <button
-            type="submit"
-            disabled={saving}
-            aria-label="Save connection name"
-            title="Save"
-            className={cn(PANEL_BAND_BUTTON, "relative text-foreground")}
-          >
-            {saving ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Check aria-hidden="true" className="h-4 w-4" />}
-            <ShellTouchReach />
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => onEditingChange(false)}
-            aria-label="Cancel renaming"
-            title="Cancel"
-            className={cn(PANEL_BAND_BUTTON, "relative")}
-          >
-            <X aria-hidden="true" className="h-4 w-4" />
-            <ShellTouchReach />
-          </button>
+          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => onEditingChange(false)} className={TOUCH_HEIGHT}>
+            Cancel
+          </Button>
+          <Button type="submit" size="sm" disabled={saving} aria-label="Save connection name" className={cn("min-w-[4.5rem]", TOUCH_HEIGHT)}>
+            {saving ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : "Save"}
+          </Button>
         </form>
       </>
     );
@@ -145,7 +133,7 @@ export function ConnectionTitle({
             aria-label="Rename connection"
             title="Rename"
             data-rename-connection
-            className="absolute inset-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="absolute inset-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:-inset-y-0.5"
           />
         </>
       ) : null}

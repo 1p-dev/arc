@@ -34,7 +34,7 @@ export const DETAIL_CARD = SECTION_LIST_CLASS;
 /** One fact as a row: the label at the left, the value at the right, wrapping rather than overflowing. */
 export function FactRow({ fact }: { fact: Fact }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 px-4 py-2.5">
+    <div className="flex items-baseline justify-between gap-4 px-4 py-2">
       <dt className="shrink-0 text-sm text-muted-foreground">{fact.label}</dt>
       <dd
         className={cn(

@@ -54,6 +54,24 @@ describe("ProviderDetailModal: the connection name is the title", () => {
     expect(input).toHaveAttribute("placeholder", "ChatGPT");
   });
 
+  it("takes the page's own name for a connection with none, as the Providers row shows it", () => {
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="openai"
+        title="OpenAI"
+        defaultName="OpenAI API key"
+        credential={{ authType: "API key", keyPreview: "sk-proj-...f3Qa", source: "Saved profile" }}
+        onRename={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { level: 2, name: "OpenAI API key" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Rename connection" }));
+    expect(screen.getByRole("textbox", { name: "Connection name" })).toHaveAttribute("placeholder", "OpenAI API key");
+  });
+
   it("renames in place: Enter saves the new name", async () => {
     const onRename = vi.fn().mockResolvedValue(undefined);
     renderModal({ customName: "D1", onRename });
