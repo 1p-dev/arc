@@ -201,6 +201,18 @@ describe("the Used for panel", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("draws the runtime's answer after a write it refused, not the switch as it was moved", async () => {
+    await renderPage();
+    const base = state.request.getMockImplementation();
+    state.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) =>
+      method === "providers.setAccountPlace" ? { ok: false, error: { message: "refused" } } : base?.(method, params),
+    );
+    const spoken = () => within(panel("openai:default")).getByRole("switch", { name: /^Spoken replies:/ });
+    fireEvent.click(spoken());
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith(expect.stringContaining("refused")));
+    await waitFor(() => expect(spoken()).toHaveAttribute("aria-checked", "true"));
+  });
+
   it("says how many models allowed one by one went with the provider's last account", async () => {
     await renderPage();
     const base = state.request.getMockImplementation();

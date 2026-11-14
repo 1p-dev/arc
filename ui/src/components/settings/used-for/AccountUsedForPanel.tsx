@@ -38,18 +38,19 @@ export function AccountUsedForPanel({
   onSwitch,
   disabled,
 }: AccountUsedForPanelProps) {
-  const [writing, setWriting] = useState<RoutingKind | null>(null);
+  // The switch the operator just moved, shown where they moved it while it writes; then the runtime's answer.
+  const [pending, setPending] = useState<{ kind: RoutingKind; on: boolean } | null>(null);
   const [asking, setAsking] = useState<UsedForRow | null>(null);
   const rows = answer.rows;
   if (rows.length === 0) return null;
   const bodyId = `used-for-${answer.profileId}`;
 
   const write = async (kind: RoutingKind, place: AccountPlace) => {
-    setWriting(kind);
+    setPending({ kind, on: place === "routable" });
     try {
       await onSwitch(kind, place);
     } finally {
-      setWriting(null);
+      setPending(null);
     }
   };
 
@@ -91,9 +92,9 @@ export function AccountUsedForPanel({
               <UsedForRowLine
                 key={row.kind}
                 row={row}
-                on={row.routable}
+                on={pending?.kind === row.kind ? pending.on : row.routable}
                 accountName={accountName}
-                disabled={disabled || writing !== null}
+                disabled={disabled || pending !== null}
                 onChange={(on) => change(row, on)}
               />
             ))}

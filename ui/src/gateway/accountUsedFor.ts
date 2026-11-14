@@ -82,7 +82,7 @@ function parseRow(value: unknown): UsedForRow | undefined {
   };
 }
 
-/** The rows a wire answer carries; a kind or a phrase this build cannot name is left out rather than shown as an id. */
+/** The rows a wire answer carries that this build can name: a kind or a phrase it cannot is never shown as an id. */
 export function parseUsedForRows(value: unknown): UsedForRow[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry) => {
@@ -91,12 +91,19 @@ export function parseUsedForRows(value: unknown): UsedForRow[] {
   });
 }
 
-/** A `providers.usedFor` or `providers.confirmPlaces` answer, or nothing when it is not one. */
+/**
+ * A `providers.usedFor` or `providers.confirmPlaces` answer, or nothing when it
+ * is not one. An answer with a row this build cannot name is no answer at all:
+ * a dropped row could be a use that bills, and the page must then neither count
+ * the account as answered nor say that nothing can add to a bill.
+ */
 export function parseUsedFor(payload: unknown): UsedForAnswer | undefined {
   if (!payload || typeof payload !== "object") return undefined;
   const answer = payload as Record<string, unknown>;
   if (typeof answer.profileId !== "string" || !Array.isArray(answer.rows)) return undefined;
-  return { profileId: answer.profileId, stepOpen: answer.stepOpen === true, rows: parseUsedForRows(answer.rows) };
+  const rows = parseUsedForRows(answer.rows);
+  if (rows.length !== answer.rows.length) return undefined;
+  return { profileId: answer.profileId, stepOpen: answer.stepOpen === true, rows };
 }
 
 function failure(answer: Answer, fallback: string): Error {

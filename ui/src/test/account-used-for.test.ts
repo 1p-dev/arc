@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parseUsedFor,
+  parseUsedForRows,
   placesFromSwitches,
   placesPickedOnly,
   stepSwitchStartsOn,
@@ -31,17 +32,20 @@ describe("reading the Used for answer", () => {
     });
   });
 
-  it("leaves out a kind or a phrase this build cannot name, and reads a row that does not say as one that can bill", () => {
-    const answer = parseUsedFor({
-      profileId: "x:default",
-      rows: [
-        { kind: "speech", place: "routable", routable: true, phrase: "free", canBill: false },
-        { kind: "chat", place: "routable", routable: true, phrase: "gratis", canBill: false },
-        { kind: "embedding", place: "routable", routable: true, phrase: "included" },
-      ],
-    });
+  it("reads a row that does not say whether it can bill as one that can", () => {
+    const answer = parseUsedFor({ profileId: "x:default", rows: [{ kind: "embedding", place: "routable", routable: true, phrase: "included" }] });
     expect(answer?.stepOpen).toBe(false);
     expect(answer?.rows).toEqual([{ kind: "embedding", place: "routable", routable: true, phrase: "included", canBill: true }]);
+  });
+
+  it("is no answer at all when a row names a kind or a phrase this build cannot: a dropped row could be one that bills", () => {
+    const rows = [
+      { kind: "speech", place: "routable", routable: true, phrase: "free", canBill: false },
+      { kind: "chat", place: "routable", routable: true, phrase: "gratis", canBill: false },
+      { kind: "embedding", place: "routable", routable: true, phrase: "included", canBill: false },
+    ];
+    expect(parseUsedForRows(rows)).toEqual([{ kind: "embedding", place: "routable", routable: true, phrase: "included", canBill: false }]);
+    expect(parseUsedFor({ profileId: "x:default", rows })).toBeUndefined();
   });
 
   it("is nothing when the payload is not an answer", () => {

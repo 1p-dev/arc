@@ -875,16 +875,11 @@ export function ProvidersSection({
     [orderedProviders, writeOrder, loadProviders],
   );
 
-  // One switch of an account's Used for panel. Shown at once; the runtime's
-  // answer replaces it, and a failed write puts back what the runtime holds.
+  // One switch of an account's Used for panel. The panel shows the switch where
+  // it was moved while this writes; the runtime's answer, read back after the
+  // write whether it took or not, is what the page draws next.
   const switchUse = useCallback(
     async (p: ProviderInfo, kind: RoutingKind, place: AccountPlace) => {
-      setUsedFor((prev) => {
-        const answer = prev[p.id];
-        if (!answer) return prev;
-        const rows = answer.rows.map((row) => (row.kind === kind ? { ...row, place, routable: place === "routable" } : row));
-        return { ...prev, [p.id]: { ...answer, rows } };
-      });
       try {
         const { clearedAllowed } = await setUsedForPlace(gw, { profileId: p.id, kind, place });
         if (clearedAllowed.length > 0) {
@@ -897,7 +892,12 @@ export function ProvidersSection({
         toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
       }
       const fresh = await readUsedFor(gw, p.id).catch(() => undefined);
-      if (fresh) setUsedFor((prev) => ({ ...prev, [p.id]: fresh }));
+      setUsedFor((prev) => {
+        if (fresh) return { ...prev, [p.id]: fresh };
+        // No answer: the account's panel goes rather than show a switch the runtime did not confirm.
+        const { [p.id]: _gone, ...rest } = prev;
+        return rest;
+      });
     },
     [gw],
   );
@@ -909,10 +909,17 @@ export function ProvidersSection({
     const answer = usedFor[row.id];
     return answer ? [{ profileId: row.id, name: accountDisplayName(row), rows: answer.rows }] : [];
   });
+  // Every account on the page has the runtime's answer: a legacy key or a
+  // failed read is no evidence that nothing bills, nor that chat has nothing.
+  const usedForComplete = providers.every((row) => row.keyless === true || usedFor[row.id] !== undefined);
   const quietKinds = kindsWithNothingAutomatic({
     purposes: purposes.purposes,
     served: billLineAccounts.flatMap((account) => account.rows.map((row) => row.kind)),
-    chatHasAutomaticAccount: providers.some((row) => row.routable !== false),
+    // Chat's answer is the accounts' own; a keyless endpoint has no account and serves chat by itself.
+    chatHasAutomaticAccount:
+      !usedForComplete ||
+      providers.some((row) => row.keyless === true) ||
+      Object.values(usedFor).some((answer) => answer.rows.some((row) => row.kind === "chat" && row.routable)),
   });
 
   const showAccount = useCallback((profileId: string) => {
@@ -1281,6 +1288,11 @@ export function ProvidersSection({
     if (onProviderAdded) setTimeout(onProviderAdded, 2000);
   }, [onProviderAdded]);
 
+  // The setup screen hands its result over after a short pause, by which time
+  // the operator may have closed the dialog: then there is no step to show, and
+  // the account's row offers it.
+  const showModalRef = useRef(showModal);
+  showModalRef.current = showModal;
   const handleAddSuccess = useCallback(
     (connected?: ProviderConnected) => {
       modelsRef.current = null;
@@ -1294,6 +1306,10 @@ export function ProvidersSection({
       // A new account ends with what it will be used for (routing experience,
       // section 05). A reconnect of the same account keeps the places it has;
       // if its last step is still open, its row offers it.
+      if (!showModalRef.current) {
+        announceAdded();
+        return;
+      }
       if (connected?.profileId && connected.profileId !== modalProfileId) {
         const provider = connected.profileId.split(":")[0] ?? connected.profileId;
         setLastStep({
@@ -2119,7 +2135,7 @@ export function ProvidersSection({
           accounts={billLineAccounts}
           quietKinds={quietKinds}
           onShow={showAccount}
-          complete={providers.every((row) => row.keyless === true || usedFor[row.id] !== undefined)}
+          complete={usedForComplete}
         />
       ) : null}
 

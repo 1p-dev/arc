@@ -85,6 +85,9 @@ export function ProvidersBillLine({ accounts, quietKinds, onShow, complete }: Pr
           </button>
         </NoticeText>
       ))}
+      {complete ? null : (
+        <NoticeText data-bill-line-partial>Some accounts could not be read, so there may be more.</NoticeText>
+      )}
       {quiet}
     </Notice>
   );

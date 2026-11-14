@@ -91,13 +91,16 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
         <DialogDescription asChild>
           <div className="space-y-1.5 text-sm text-muted-foreground">
             <p>Here is what it will be used for.</p>
-            {canBill ? (
+            {canBill && answer?.stepOpen ? (
               <p>
                 Player One only uses by itself what you already pay for.{" "}
                 {perUse
                   ? "This key bills per use, so it is on only where nothing in your plans can do the job."
                   : "Nothing here that can add to a bill is used until you press Done."}
               </p>
+            ) : canBill ? (
+              // An account added before (the same key again): its uses are where they stood, and those on are in use now.
+              <p>Uses switched on here are in use now. Anything that can add to a bill says so.</p>
             ) : null}
           </div>
         </DialogDescription>

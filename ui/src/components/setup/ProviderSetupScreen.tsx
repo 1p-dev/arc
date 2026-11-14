@@ -799,6 +799,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   const handleSaveKey = useCallback(async () => {
     if (projectGuard.disabled || !projectId || !vault || !canSaveKey || !selected?.connect) return;
     setPhase("saving");
+    connectedRef.current = undefined;
     setErrorMsg(null);
 
     let capturedRef: VaultRef | undefined;
@@ -914,6 +915,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   const handleSaveCustomProvider = useCallback(async () => {
     if (projectGuard.disabled || !projectId || !canSaveCustom) return;
     setPhase("saving");
+    connectedRef.current = undefined;
     setErrorMsg(null);
 
     try {
@@ -975,6 +977,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   const handleSaveToken = useCallback(async () => {
     if (projectGuard.disabled || !projectId || !canSaveToken || !selected?.tokenProvider || !selected.connect) return;
     setPhase("saving");
+    connectedRef.current = undefined;
     setErrorMsg(null);
 
     try {
@@ -1018,6 +1021,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   // Start browser OAuth flow (ChatGPT / Claude / xAI).
   const startOAuthFlow = useCallback(async (provider: ProviderDef) => {
     setPhase("saving");
+    connectedRef.current = undefined;
     setErrorMsg(null);
     let res: ResponseFrame;
     try {
@@ -1066,6 +1070,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     const url = (urlOverride ?? callbackUrl).trim();
     if (!oauthSessionId || !url) return;
     setPhase("saving");
+    connectedRef.current = undefined;
     setErrorMsg(null);
     let res: ResponseFrame;
     setFinishing(true);
