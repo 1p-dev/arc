@@ -66,7 +66,7 @@ async function checks(tab, tag, phone) {
     const controls = [...document.querySelectorAll('button, a[href], [role="button"], [role="menuitem"]')].filter(visible);
     const unnamed = controls.filter((el) => !named(el)).map((el) => el.outerHTML.slice(0, 120));
     const small = isPhone
-      ? [...document.querySelectorAll('[data-kind-lists] button, [data-kind-lists] [role="button"], [data-voice-picks] button')]
+      ? [...document.querySelectorAll('[data-kind-lists] button, [data-kind-lists] [role="button"], [data-add-provider] a, [data-voice-picks] button')]
           .filter(visible)
           .filter((el) => {
             const r = el.getBoundingClientRect();

@@ -129,6 +129,7 @@ export function KindLists(props: Props) {
       type="button"
       variant="ghost"
       size="sm"
+      className="[@media(pointer:coarse)]:min-h-11"
       disabled={busy}
       onClick={() => void write((confirmRebuild) => resetKindLists(gateway, kind, confirmRebuild ? { confirmRebuild } : {}))}
     >
@@ -140,7 +141,7 @@ export function KindLists(props: Props) {
     anyHidden || shown.length === 0 ? (
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground" data-add-provider>
         <p>More models come with providers you have not connected.</p>
-        <Button asChild variant="secondary" size="sm">
+        <Button asChild variant="secondary" size="sm" className="[@media(pointer:coarse)]:min-h-11">
           <Link to={PROVIDERS_PATH}>Add a provider</Link>
         </Button>
       </div>

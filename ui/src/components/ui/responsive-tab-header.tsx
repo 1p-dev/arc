@@ -355,14 +355,14 @@ function ResponsiveTabHeader({
       </div>
 
       {/* Off-screen copy of every tab at its natural width. The visible row
-          cannot be measured once tabs start moving into the popover. */}
+          cannot be measured once tabs start moving into the popover. It sits in
+          a clip the strip's size: unclipped, a row wider than a phone made the
+          whole page scroll sideways (Voice Models' four tabs, 13 px at 390). */}
       {canOverflow ? (
-        <div
-          ref={measureRowRef}
-          aria-hidden="true"
-          className="pointer-events-none invisible absolute left-0 top-0 flex items-stretch"
-        >
-          {tabItems}
+        <div className="pointer-events-none invisible absolute inset-0 overflow-hidden">
+          <div ref={measureRowRef} aria-hidden="true" className="absolute left-0 top-0 flex w-max items-stretch">
+            {tabItems}
+          </div>
         </div>
       ) : null}
 
