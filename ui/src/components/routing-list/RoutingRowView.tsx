@@ -88,7 +88,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
         />
       ) : null}
       {props.header ? <div data-row-header>{props.header}</div> : null}
-      {inGroup ? <GroupLink /> : null}
+      {inGroup && !dragging ? <GroupLink /> : null}
       <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3", compact ? "py-2" : "py-2.5")}>
         {/* The grip is the drag source, so the rest of the row stays scrollable on touch. It takes focus for the keyboard.
             A press that is not a drag opens its menu (the list calls `onMenuOpenChange`): the single-pointer way to
@@ -234,8 +234,10 @@ export function RoutingRowView(props: RoutingRowViewProps) {
 /**
  * The link between two rows of a group, drawn at the top of the second: the
  * full-width solid divider is gone there, and in its place a short dotted
- * segment, inset from both sides (from the text column to short of the controls),
- * with a small chain link in its middle. The rows of a group read as chained,
+ * segment, inset the same amount from both sides, with a small chain link at the
+ * horizontal centre of the card. It belongs to the gap between two rows, not to
+ * a row: a lifted row (`dragging`) draws none, so it never travels with the
+ * row's preview, and it is back between the new neighbours after the drop. The rows of a group read as chained,
  * and the solid divider after the group's last row is what ends it. Muted and
  * thin so it reads as a join and not as a control; it is decoration (the
  * group's header names the group), so it is hidden from assistive technology.
@@ -245,7 +247,7 @@ function GroupLink() {
     <div
       aria-hidden="true"
       data-group-link
-      className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-3.5 -translate-y-1/2 items-center pl-[4.5rem] pr-24 text-muted-foreground/60 max-sm:pr-6"
+      className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-3.5 -translate-y-1/2 items-center px-16 text-muted-foreground/60 max-sm:px-12"
     >
       <span className="flex-1 border-t border-dotted border-muted-foreground/40" />
       <Link2 className="mx-2 size-3.5 shrink-0" strokeWidth={1.75} />

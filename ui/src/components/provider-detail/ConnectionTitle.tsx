@@ -218,7 +218,7 @@ export function ConnectionTitle({
   return (
     <div
       className={cn(
-        "relative -mx-2 flex w-fit min-w-0 max-w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2",
+        "relative -mx-2 flex w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-lg px-2",
         onRename && "group transition-colors hover:bg-accent",
       )}
     >
@@ -227,7 +227,7 @@ export function ConnectionTitle({
         <>
           <Pencil
             aria-hidden="true"
-            className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+            className="h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition-[color,opacity] group-focus-within/header:opacity-100 group-hover/header:opacity-100 group-hover:text-foreground [@media(pointer:coarse)]:opacity-100"
           />
           <button
             ref={renameButton}

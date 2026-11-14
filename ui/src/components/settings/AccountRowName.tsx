@@ -67,12 +67,12 @@ export function AccountRowName({
         onEditingChange(true);
       }}
       onKeyDown={(event) => event.stopPropagation()}
-      className="group/name flex max-w-full items-center gap-1.5 rounded text-left text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+      className="-mx-1.5 -my-1.5 flex min-h-8 w-[calc(100%+0.75rem)] max-w-none items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:my-0 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-0"
     >
       <span className="truncate">{name}</span>
       <Pencil
         aria-hidden="true"
-        className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/name:opacity-100 group-focus-visible/name:opacity-100 [@media(pointer:coarse)]:opacity-100"
+        className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
       />
     </button>
   );

@@ -182,7 +182,7 @@ export function ProviderDetailModal({
         }}
         data-provider-detail
       >
-        <div className="flex shrink-0 items-start gap-3.5 px-5 pb-3 pt-5 sm:px-6">
+        <div className="group/header flex shrink-0 items-start gap-3.5 px-5 pb-3 pt-5 sm:px-6">
           <ProviderLogo providerId={providerId} name={title} className="mt-0.5 h-11 w-11 rounded-xl" />
           <div className="min-w-0 flex-1">
             <ConnectionTitle
