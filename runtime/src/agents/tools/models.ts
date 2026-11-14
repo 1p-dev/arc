@@ -695,8 +695,7 @@ export function createModelsTool(registrationCtx?: {
         },
         instruction: {
           type: "string",
-          description:
-            `switch, ask_pin and allow, for a model outside routing: ${OUTSIDE_ROUTING_INSTRUCTION_PARAM}`,
+          description: `switch, ask_pin and allow, for a model outside routing: ${OUTSIDE_ROUTING_INSTRUCTION_PARAM}`,
         },
         thinkingLevel: {
           type: "string",

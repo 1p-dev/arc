@@ -899,8 +899,7 @@ export function createRoutingTool(registrationCtx?: {
         },
         instruction: {
           type: "string",
-          description:
-            `set_chat, set_agent, set_rule, for a model outside routing: ${OUTSIDE_ROUTING_INSTRUCTION_PARAM}`,
+          description: `set_chat, set_agent, set_rule, for a model outside routing: ${OUTSIDE_ROUTING_INSTRUCTION_PARAM}`,
         },
         auto: {
           type: "boolean",

@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../gateway/protocol/client-info.js";
+import {
+  AGENT_TOOL_CLIENT_DISPLAY_NAME,
+  GATEWAY_CLIENT_IDS,
+  GATEWAY_CLIENT_MODES,
+} from "../gateway/protocol/client-info.js";
 
 /**
  * `arc.approve`: only the operator's own connection gives an arc their

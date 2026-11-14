@@ -17,7 +17,8 @@ function deps(params: { approved?: number; arcOf?: Record<string, string | null>
   return {
     arcOf: (sessionKey) => (sessionKey in arcOf ? { sessionKey, arc: arcOf[sessionKey] ?? null } : null),
     readEntry: (sessionKey) => (sessionKey === MAIN && params.approved ? { arcApprovedAt: params.approved } : {}),
-    isBelow: ({ ancestorKey, sessionKey }) => ancestorKey === MAIN && (params.below ?? [MANAGER, WORKER]).includes(sessionKey),
+    isBelow: ({ ancestorKey, sessionKey }) =>
+      ancestorKey === MAIN && (params.below ?? [MANAGER, WORKER]).includes(sessionKey),
   };
 }
 

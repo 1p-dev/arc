@@ -504,8 +504,7 @@ export function createProvidersTool(ctx?: {
         },
         instruction: {
           type: "string",
-          description:
-            `set_place place='routable', for the account's provider: ${OUTSIDE_ROUTING_INSTRUCTION_PARAM}`,
+          description: `set_place place='routable', for the account's provider: ${OUTSIDE_ROUTING_INSTRUCTION_PARAM}`,
         },
         profileId: {
           type: "string",

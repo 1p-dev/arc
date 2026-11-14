@@ -66,7 +66,10 @@ describe("a scheduled job's run and the operator's words", () => {
 
   it("holds the words of a job the operator wrote for its run, and lets them go after", async () => {
     const seen = await wordsHeldDuringRun(makeJob("operator"));
-    expect(seen.during).toEqual({ text: MESSAGE, where: `the operator's scheduled job "Nightly review" this turn runs` });
+    expect(seen.during).toEqual({
+      text: MESSAGE,
+      where: `the operator's scheduled job "Nightly review" this turn runs`,
+    });
     expect(readRunOperatorText(seen.runId)).toBeUndefined();
   });
 

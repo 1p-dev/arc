@@ -65,7 +65,8 @@ const ARC_PINS_WHERE = "the brief and directives pinned to you in an arc the ope
 function readRunWords(caller: AgentModelChoiceCaller): InstructionText {
   return (
     readRunOperatorText(caller.runId) ?? {
-      notOperators: "this turn did not start with the operator's own words (their message, or a scheduled job they wrote)",
+      notOperators:
+        "this turn did not start with the operator's own words (their message, or a scheduled job they wrote)",
     }
   );
 }
@@ -161,7 +162,11 @@ export async function resolveAgentModelChoice(params: {
     if (
       instructionNamesModel({ text: read.text, provider: params.provider, model: params.model, names: params.names })
     ) {
-      return { outcome: decideAgentModelChoice({ routable: false, agentsMayAsk, told: true }), agentsMayAsk, toldBy: read.where };
+      return {
+        outcome: decideAgentModelChoice({ routable: false, agentsMayAsk, told: true }),
+        agentsMayAsk,
+        toldBy: read.where,
+      };
     }
     notTold.push(`${read.where} does not name it`);
   }
