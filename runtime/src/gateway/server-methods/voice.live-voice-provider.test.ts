@@ -166,9 +166,17 @@ describe("an agent with a voice of its own", () => {
   });
 });
 
-describe("an agent whose voice is set but names no provider the catalogue can tell", () => {
-  it("is not moved to the list's first provider: it is unresolved, as it was with two providers connected", async () => {
-    getAgentVoiceConfig.mockReturnValue({ ttsVoiceId: "a-voice-no-catalogue-row-names", ttsInstructions: "warm" });
+describe("an agent whose voice is set but names no provider", () => {
+  it("is not moved to the list's first provider: a stored voice the catalogue can place stays on its provider", async () => {
+    // A voice id no fixed voice list names is an ElevenLabs voice: the agent's own voice, whatever the list puts first.
+    getAgentVoiceConfig.mockReturnValue({ ttsVoiceId: "a-voice-no-fixed-list-names", ttsInstructions: "warm" });
+    await placeKindRows({ "live-voice": ["openai", "elevenlabs"] });
+    expect((await start()).ok).toBe(true);
+    expect(startedOn()).toMatchObject({ ttsProvider: "elevenlabs" });
+  });
+
+  it("is not moved either when nothing tells its provider: it is unresolved, as it was with two providers connected", async () => {
+    getAgentVoiceConfig.mockReturnValue({ sttModel: "a-transcription-model-no-one-lists" });
     const outcome = await start();
     expect(outcome.ok).toBe(false);
     expect(outcome.error?.message).toMatch(/Voice provider setup is incomplete/);
@@ -191,8 +199,10 @@ describe("no failover during a call", () => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
-          if (entry.name !== "node_modules") walk(full);
-        } else if (/\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name) && !entry.name.includes(".test-")) {
+          if (entry.name !== "node_modules") {
+            walk(full);
+          }
+        } else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") && !entry.name.includes(".test-")) {
           if (/live-voice-kind/.test(fs.readFileSync(full, "utf8"))) {
             readers.push(path.relative(src, full).split(path.sep).join("/"));
           }
