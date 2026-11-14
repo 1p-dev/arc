@@ -273,7 +273,7 @@ export type PermissionRequestChange =
       /** The account, and its provider. */
       profileId: string;
       provider: string;
-      /** The account's name, as the Providers page names it. */
+      /** The account's name, as the Accounts page names it. */
       label: string;
       accountKind?: AccountKind;
     }
