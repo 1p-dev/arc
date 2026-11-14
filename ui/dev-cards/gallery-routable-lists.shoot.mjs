@@ -44,7 +44,7 @@ for (const theme of ["light", "dark"]) {
     // A drag in progress: the second row of the kind page, held over the lower list.
     await page.goto(`${base}/dev-cards/gallery-routable-lists.html?theme=${theme}&only=kind`, { waitUntil: "networkidle" });
     await ready(page);
-    const grip = await page.getByLabel("Reorder Gemini image").boundingBox();
+    const grip = await page.getByLabel("Reorder Gemini image, or press for options").boundingBox();
     const lower = await page.getByRole("list", { name: "Only when you pick it", exact: true }).boundingBox();
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
     await page.mouse.down();

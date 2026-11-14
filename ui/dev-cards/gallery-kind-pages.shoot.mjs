@@ -121,8 +121,8 @@ const writes = (tab) => tab.evaluate(() => window.__writes.map((w) => ({ method:
 {
   // A drag: GPT-6 Luna above Jev. It writes the order and no switch.
   const { tab } = await open(context, "decision", "light");
-  const grip = await tab.getByRole("button", { name: "Reorder GPT-6 Luna Decisions" }).boundingBox();
-  const first = await tab.getByRole("button", { name: "Reorder Jev 1.13" }).boundingBox();
+  const grip = await tab.getByRole("button", { name: "Reorder GPT-6 Luna Decisions, or press for options" }).boundingBox();
+  const first = await tab.getByRole("button", { name: "Reorder Jev 1.13, or press for options" }).boundingBox();
   await tab.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await tab.mouse.down();
   await tab.mouse.move(grip.x + 20, grip.y + grip.height / 2 - 6, { steps: 3 });
@@ -138,7 +138,7 @@ const writes = (tab) => tab.evaluate(() => window.__writes.map((w) => ({ method:
   await tab.screenshot({ path: path.join(out, "decision-desktop-after-drag.png") });
 
   // The keyboard: Alt and Down on the first grip moves it, and the status line says where it went.
-  await tab.getByRole("button", { name: "Reorder GPT-6 Luna Decisions" }).focus();
+  await tab.getByRole("button", { name: "Reorder GPT-6 Luna Decisions, or press for options" }).focus();
   await tab.keyboard.press("Alt+ArrowDown");
   await tab.waitForTimeout(400);
   const status = await tab.locator('[data-kind-lists] [role="status"]').first().textContent();
