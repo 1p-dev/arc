@@ -8,6 +8,7 @@ import {
   getActiveSurfaces,
   hasDynamicSurface,
   refreshSurface,
+  READING_SURFACES,
   RPC_ATTACHABLE_SURFACES,
   sanitizeSurfaceEnv,
   SURFACE_ENV_VALUE_MAX,
@@ -122,11 +123,11 @@ export const surfaceHandlers: GatewayRequestHandlers = {
         detachSurface(sessionKey, surface, instanceId);
       }
 
-      // Opening a chat marks it read. Reuse the presence RPC the UI already
+      // Opening a chat marks it read, in the web app or in a Sidekick panel. Reuse the presence RPC the UI already
       // sends, so navigation adds no request. A refresh only does this when it
       // genuinely re-registers presence after a runtime restart or TTL sweep;
       // ordinary 60-second heartbeats perform no database work.
-      if (surface === "webchat" && event !== "detach" && !wasPresent) {
+      if (READING_SURFACES.has(surface) && event !== "detach" && !wasPresent) {
         try {
           const changed = sessionIndexMarkRead(sessionKey);
           if (changed) {

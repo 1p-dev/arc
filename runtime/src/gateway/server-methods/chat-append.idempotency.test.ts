@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   sessionIndexOnStart: vi.fn(),
   sessionIndexOnMessage: vi.fn(),
   emitSessionIndexUpdated: vi.fn(),
-  hasDynamicSurface: vi.fn(() => false),
+  hasReadingSurface: vi.fn(() => false),
 }));
 
 vi.mock("../../sessions/chat-attachment-manifest.js", async (importOriginal) => ({
@@ -41,7 +41,7 @@ vi.mock("../../infra/domain-events/publishers.js", async (importOriginal) => ({
 
 vi.mock("../../sessions/surface-presence.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  hasDynamicSurface: mocks.hasDynamicSurface,
+  hasReadingSurface: mocks.hasReadingSurface,
 }));
 
 import { chatAppendHandlers } from "./chat-append.js";

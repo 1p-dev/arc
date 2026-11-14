@@ -26,6 +26,7 @@ const {
   formatSurfaceEnvLine,
   getActiveSurfaces,
   hasDynamicSurface,
+  hasReadingSurface,
   recordSurfaceChange,
   RPC_ATTACHABLE_SURFACES,
   sanitizeSurfaceEnv,
@@ -651,5 +652,25 @@ describe("the machine line in the attach entry", () => {
     expect(appendSystemEntry.mock.calls[0][0].text).toBe(
       "Surface detached: sidekick-desktop (native chat window on host.example.com). Its formatting rules no longer apply.",
     );
+  });
+});
+
+describe("hasReadingSurface", () => {
+  it("is true for the web app and for either Sidekick panel", () => {
+    for (const surface of ["webchat", "sidekick-desktop", "sidekick-browser"]) {
+      const k = bareKey();
+      expect(hasReadingSurface(k)).toBe(false);
+      attachSurface(k, { surface, instanceId: "viewer-1" });
+      expect(hasReadingSurface(k)).toBe(true);
+      detachSurface(k, surface, "viewer-1");
+      expect(hasReadingSurface(k)).toBe(false);
+    }
+  });
+
+  it("is false for a viewer beside the chat and for a bare baseline", () => {
+    const k = key("agent:main:aa");
+    attachSurface(k, { surface: "forge", instanceId: "viewer-1" });
+    attachSurface(k, { surface: "site-assist", instanceId: "viewer-2" });
+    expect(hasReadingSurface(k)).toBe(false);
   });
 });

@@ -516,6 +516,23 @@ export function getActiveSurfaces(sessionKey: string): SurfaceAttachment[] {
   return Array.from(bySurface.values());
 }
 
+/** The surfaces a person reads a chat in: the web app and the two Sidekick
+ *  panels, which frame the same chat view. A chat open in one of them is being
+ *  read, so opening it clears its unread mark and a reply that lands while it
+ *  is open leaves it read. The others (site-assist, forge) are viewers beside
+ *  a chat, not readers of it. */
+export const READING_SURFACES: ReadonlySet<string> = new Set(["webchat", "sidekick-desktop", SIDEKICK_BROWSER_SURFACE]);
+
+/** Whether a live dynamic viewer of any reading surface is attached. */
+export function hasReadingSurface(sessionKey: string): boolean {
+  for (const surface of READING_SURFACES) {
+    if (hasDynamicSurface(sessionKey, surface)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Whether a live dynamic viewer of this surface is attached. Unlike
  *  getActiveSurfaces, this deliberately excludes the session-key baseline:
  *  a webchat-born session is not necessarily open in a browser now. */
