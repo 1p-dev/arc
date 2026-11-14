@@ -16,8 +16,8 @@ import { codeOf, codeOfFile, RUNTIME_ROOT, sourceFilesIn } from "../../../test/h
  *   primitives (the catalogue's chains and rankings, the subscription step,
  *   the endpoints' and the search plugins' orders, the bare-id provider pick);
  * - picks an account, or a key for one, without naming the kind it picks for
- *   (`routableFor`, a `kind`, `onPurpose` or `automatic`) or the account itself
- *   (`profileId`);
+ *   (`routableFor`, a `kind`, `onPurpose` or `automatic`, or a use handed on
+ *   as `...use`) or the account itself (`profileId`);
  * - computes a verdict of its own, by testing a set of kept-out models or
  *   providers, or by reading the raw switches and kept-out sets that only the
  *   judges hand to the canon.
@@ -55,8 +55,8 @@ const ORDERS =
 const ACCOUNT_PICKS =
   /\b(resolveAuthProfileOrder|selectAuthProfile|resolveApiKeyForProvider|getApiKeyForModel|resolveProviderAccess|resolveVoiceConnection|resolveModelRuntimeApiKey)\s*(?:<[^<>()]*>)?\s*(?:\?\.)?\(/g;
 
-/** What names a pick's kind, or names its account. */
-const NAMES_ITS_KIND = /\b(?:routableFor|kind|onPurpose|automatic|profileId)\b/;
+/** What names a pick's kind (or hands on a use that does, `...use`, `...params.sttUse`), or names its account. */
+const NAMES_ITS_KIND = /\b(?:routableFor|kind|onPurpose|automatic|profileId)\b|\.\.\.[\w.]*\b(?:use|\w+Use)\b/;
 
 /**
  * A verdict computed outside the canon: a test of a set or list of kept-out rows, or a read of the raw sets only the
@@ -128,15 +128,8 @@ const PICKING: Allowed = new Map([
   ["src/gateway/server-methods/voice.ts", "on purpose: the ElevenLabs voice check, on the connection the page names"],
   ["src/voice/provider-voices.ts", "on purpose: a provider's voice list, on the connection that names it"],
   ["src/voice/setup-tool.ts", "on purpose: voice_setup reads the ElevenLabs account the operator connected"],
-  ["src/judge/service.ts", "4.0.30: a decision model's account does not read the stored place yet (lane 3)"],
-  ["src/web-search/connection.ts", "4.0.30: a search provider's account does not read the stored place yet (lane 3)"],
-  ["src/memory/embedding-probe.ts", "4.0.30: an embedding account does not read the stored place yet (lane 3)"],
-  ["src/memory/embeddings-ollama.ts", "4.0.30: an embedding account does not read the stored place yet (lane 3)"],
-  [
-    "src/memory/embeddings-on-connection.ts",
-    "4.0.30: an embedding account does not read the stored place yet (lane 3)",
-  ],
-  ["src/voice/connection.ts", "4.0.30: a live call's account does not read the stored place yet (lane 3)"],
+  ["src/memory/embedding-probe.ts", "resolver: memory search's seam for its tests, which hands on its caller's use"],
+  ["src/memory/embeddings-ollama.ts", "on purpose: Ollama's own key, for the provider memory search already chose"],
   ["extensions/telegram/src/sticker-cache.ts", "4.0.30: sticker descriptions try the chat model's key first (row 71)"],
   ["extensions/voice-call/src/webhook.ts", "4.0.30: telephony's transcription is fixed to OpenAI (row 86)"],
   ["extensions/memory-lancedb/index.ts", "4.0.30: the LanceDB memory plugin is fixed to OpenAI (row 93)"],
@@ -288,6 +281,7 @@ describe("the two resolvers and the one rule", () => {
         "export function resolveProviderAccess(params) { return params; }",
         'const typed = selectAuthProfile<Profile>({ store, provider, label: "a ( kind" });',
         "const optional = deps.getApiKeyForModel?.({ model, cfg });",
+        "const handed = await resolveProviderAccess({ ...params.use, provider, cfg });",
       ].join("\n"),
     );
     // A word or a bracket inside a string names nothing and opens nothing.
