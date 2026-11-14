@@ -111,8 +111,9 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
   describe("a key kept out of decisions", () => {
     // A catalogue provider whose key serves decisions, so its place for them is read; LEAD is a fixture with none.
     const DECIDER =
-      curatedProviderIds().find((provider) => kindsServedByAccount({ provider, signIn: false }).includes("judgement")) ??
-      "";
+      curatedProviderIds().find((provider) =>
+        kindsServedByAccount({ provider, signIn: false }).includes("judgement"),
+      ) ?? "";
     const DECIDER_ROW = `${DECIDER}/decider-lead`;
     const questions: JudgementQuestions = { refund: { type: "noul", instructions: "Refund asked?" } };
     const state = { text: "I want my money back." };

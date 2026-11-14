@@ -371,16 +371,18 @@ describe("a key kept out of memory search", () => {
     vi.stubGlobal("fetch", createFetchMock());
     mockPublicPinnedHostname();
     // The seam as the stored place makes it: OpenAI's key is kept out of memory search, Mistral's is on.
-    vi.mocked(accessModule.resolveProviderAccess).mockImplementation(async ({ provider, kind, automatic, onPurpose }) => {
-      if (provider === "openai" && kind === "embedding" && automatic && !onPurpose) {
-        return { ok: false, provider, reason: "kept-out" };
-      }
-      const keys: Record<string, string> = { openai: "openai-key", mistral: "mistral-key" }; // secret-scan-ok: inert fixture
-      const apiKey = keys[provider]; // secret-scan-ok: inert fixture looked up by provider
-      return apiKey
-        ? { ok: true, provider, apiKey, profileId: `${provider}:default`, baseUrl: ENDPOINTS[provider] }
-        : { ok: false, provider, reason: "not-connected" };
-    });
+    vi.mocked(accessModule.resolveProviderAccess).mockImplementation(
+      async ({ provider, kind, automatic, onPurpose }) => {
+        if (provider === "openai" && kind === "embedding" && automatic && !onPurpose) {
+          return { ok: false, provider, reason: "kept-out" };
+        }
+        const keys: Record<string, string> = { openai: "openai-key", mistral: "mistral-key" }; // secret-scan-ok: inert fixture
+        const apiKey = keys[provider]; // secret-scan-ok: inert fixture looked up by provider
+        return apiKey
+          ? { ok: true, provider, apiKey, profileId: `${provider}:default`, baseUrl: ENDPOINTS[provider] }
+          : { ok: false, provider, reason: "not-connected" };
+      },
+    );
 
     const auto = await createAutoProvider();
     expect(requireProvider(auto).id).toBe("mistral");

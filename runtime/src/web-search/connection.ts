@@ -59,10 +59,7 @@ export async function resolveWebToolConnection(
   params: { tool: string; provider: string; config?: PlayerOneConfig; use?: ProviderAccessUse },
   deps: ProviderAccessDeps = productionProviderAccessDeps,
 ): Promise<WebToolConnection> {
-  const access = await resolveProviderAccess(
-    { ...params.use, provider: params.provider, cfg: params.config },
-    deps,
-  );
+  const access = await resolveProviderAccess({ ...params.use, provider: params.provider, cfg: params.config }, deps);
   if (!access.ok) {
     return {
       ok: false,

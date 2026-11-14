@@ -39,7 +39,12 @@ vi.mock("../agents/providers/provider-access.js", async (importOriginal) => {
         ? { ok: true, provider, profileId: `${provider}:default` }
         : { ok: false, provider, reason: state };
     },
-    resolveProviderAccess: async ({ provider, kind, onPurpose, automatic }: { provider: string } & ProviderAccessUse) => {
+    resolveProviderAccess: async ({
+      provider,
+      kind,
+      onPurpose,
+      automatic,
+    }: { provider: string } & ProviderAccessUse) => {
       access.uses.push({ provider, kind, onPurpose, automatic });
       if (access.keptOut.has(provider) && kind === "web-search" && automatic && !onPurpose) {
         return { ok: false, provider, reason: "kept-out" };
@@ -427,7 +432,11 @@ describe("which search providers the list tries", () => {
       profiles: { "brave:default": { type: "api_key", provider: "brave", key: "fixture-key" } }, // secret-scan-ok: inert fixture
       accountKindPlaces: { "brave:default": { places: { "web-search": "not_routable" } } },
     } as unknown as AuthProfileStore;
-    const { candidates, order } = webSearchCandidates({ providers: providers(), sources: NO_SOURCES, authStore: store });
+    const { candidates, order } = webSearchCandidates({
+      providers: providers(),
+      sources: NO_SOURCES,
+      authStore: store,
+    });
     expect(candidates.map((entry) => entry.id)).toEqual(["gemini", "duckduckgo"]);
     expect(order.notRoutable.find((state) => state.row.key === "brave")).toMatchObject({
       kept: { drop: "account_not_routable" },
