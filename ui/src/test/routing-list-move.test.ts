@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  listsFromRows,
-  moveRoutingRow,
-  normaliseRows,
-  rowsFromLists,
-  rowsIn,
-  type PlacedRow,
-} from "@/lib/routableListMove";
+import { moveRoutingRow, normaliseRows, rowsIn, type PlacedRow } from "@/lib/routableListMove";
 
 const row = (id: string, place: PlacedRow["place"]): PlacedRow => ({ id, place });
 const shape = (rows: readonly PlacedRow[]) => rows.map((r) => `${r.place === "routable" ? "+" : "-"}${r.id}`).join(" ");
@@ -22,14 +15,6 @@ describe("a row is in one place only", () => {
   it("a row given to both places goes to the place that cannot bill by itself", () => {
     expect(shape(normaliseRows([row("a", "routable"), row("b", "routable"), row("a", "notRoutable")]))).toBe("+b -a");
     expect(shape(normaliseRows([row("a", "notRoutable"), row("a", "routable")]))).toBe("-a");
-  });
-
-  it("two lists with a shared row make one set with the row once, only when picked", () => {
-    const set = rowsFromLists([{ id: "a" }, { id: "b" }], [{ id: "b" }, { id: "c" }]);
-    expect(shape(set)).toBe("+a -b -c");
-    const lists = listsFromRows(set);
-    const both = lists.routable.filter((r) => lists.notRoutable.some((n) => n.id === r.id));
-    expect(both).toEqual([]);
   });
 });
 

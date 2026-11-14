@@ -12,11 +12,3 @@ export const MODEL_ROW_PRIMARY_FILL = "bg-[color-mix(in_srgb,hsl(var(--primary))
 export const MODEL_ROW_DRAG_OVER_FILL = "bg-[color-mix(in_srgb,hsl(var(--primary))_12%,hsl(var(--card)))]";
 export const MODEL_ROW_DRAGGING_FILL =
   "opacity-40 bg-[color-mix(in_srgb,hsl(var(--muted))_35%,hsl(var(--card)))]";
-
-// A grid of selectable model tiles (ModelChoiceList): flat tiles with no
-// border, ring or tint on a shared card track; the selected tile lifts a
-// tier (the shadow means selected), hover is a tone step that never looks
-// like the card (ui-surfaces, "A row of large tiles").
-export const MODEL_TILE_HOVER_FILL =
-  "enabled:hover:bg-[color-mix(in_srgb,hsl(var(--muted))_40%,hsl(var(--card)))]";
-export const MODEL_TILE_SELECTED = "shadow-raised";
