@@ -22,12 +22,18 @@ type ContentPart = { type?: string; text?: string };
 // U+203D, U+2047 to U+2049). Greek is usually typed with the semicolon, which
 // is not read as a question: the guard's own patterns are English, so a Greek
 // reply never reaches a correction anyway.
-const QUESTION_MARK = /[?？﹖︖؟;՞፧⸮‽⁇-⁉]/u;
+const QUESTION_MARK = /[?\uFF1F\uFE56\uFE16\u061F\u037E\u055E\u1367\u2E2E\u203D\u2047-\u2049]/u;
 // What may close a question after its mark, one character at a time: space,
 // quotes and brackets (Latin, German, French and CJK), Markdown emphasis, an
-// exclamation mark ("Really?!") and emoji.
-const CLOSING_MARK =
-  /[\s"'’”“»›)\]}*_~`!！」』）】》〉‍️\p{Extended_Pictographic}]/u;
+// exclamation mark ("Really?!") and emoji with their joiner and variation
+// selector. A set, not a character class: a joiner or a selector inside a
+// class reads as part of the character before it.
+const CLOSING_CHARS = new Set(
+  Array.from("\"'\u2019\u201D\u201C\u00BB\u203A)]}*_~`!\uFF01\u300D\u300F\uFF09\u3011\u300B\u3009\u200D\uFE0F"),
+);
+const PICTOGRAPH = /\p{Extended_Pictographic}/u;
+const SPACE = /\s/u;
+const closes = (char: string): boolean => SPACE.test(char) || CLOSING_CHARS.has(char) || PICTOGRAPH.test(char);
 const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s/u;
 // An indented line under a list item: the item's wrapped text.
 const CONTINUATION = /^\s{2}/u;
@@ -44,7 +50,7 @@ function asks(line: string): boolean {
   }
   const chars = Array.from(line);
   // The interrobangs are pictographs too, so a question mark stops the walk.
-  while (chars.length > 0 && !QUESTION_MARK.test(chars.at(-1) ?? "") && CLOSING_MARK.test(chars.at(-1) ?? "")) {
+  while (chars.length > 0 && !QUESTION_MARK.test(chars.at(-1) ?? "") && closes(chars.at(-1) ?? "")) {
     chars.pop();
   }
   return QUESTION_MARK.test(chars.at(-1) ?? "");

@@ -831,7 +831,14 @@ describe("a reply that hands the turn back to the operator (test arc 7)", () => 
 
   const journal = (status: string, result: ToolResult = toolResult({ written: true, id: 51, who: "main" })) => ({
     name: "journal",
-    params: { action: "write", kind: "status", scale: "task", urgency: "routine", status, note: "Staffing to the operator." },
+    params: {
+      action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status,
+      note: "Staffing to the operator.",
+    },
     result,
   });
   const STATUS_LINE: ToolCall = {
@@ -849,7 +856,11 @@ describe("a reply that hands the turn back to the operator (test arc 7)", () => 
   function staffingTurn(calls: ToolCall[], reply = STAFFING_QUESTION) {
     const tree = sessionTree();
     const hooks = installHooks(tree);
-    hooks.write({ role: "user", content: "Run it as an arc, called arc-run-7.", provenance: { kind: "external_user" } });
+    hooks.write({
+      role: "user",
+      content: "Run it as an arc, called arc-run-7.",
+      provenance: { kind: "external_user" },
+    });
     for (const call of [SKELETON, ...calls]) {
       replayToolCall(hooks, call, tree);
     }
