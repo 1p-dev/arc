@@ -3,36 +3,47 @@
  * check an agent's claim that it was told to choose a model
  * (`agents/agent-model-choice.ts`, canon/agent-model-choice.ts).
  *
- * Only words the operator wrote count: an owner's turn (the operator, or a
- * harness with `mcp.owner`) whose message entered from the operator's side. A
- * message from another session (another agent's words, even on an operator
- * turn), the runtime's own entries, a channel stranger and a harness without
- * `mcp.owner` hold nothing.
+ * Only a run Player One RECORDS as started by the operator's own message holds
+ * its words, on a positive test, never a deny-list: an owner's turn
+ * (`senderIsOwner`), started by a message (`trigger` "user", so never a
+ * scheduled job's run, a heartbeat or the boot file), whose message is
+ * either the operator's own in the dashboard (no provenance: typed there) or
+ * a harness's with `mcp.owner` (`remote_peer` on delegated owner authority).
+ * Another agent's words, a system entry, a channel's message (whose prompt can
+ * carry a thread's history or a stranger's words), and a harness without
+ * `mcp.owner` hold nothing, and the choice falls back to the card.
  */
 
+import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 
 const heldTexts = resolveGlobalSingleton(Symbol.for("player-one.runOperatorTexts"), () => ({
   byRunId: new Map<string, string>(),
 })).byRunId;
 
-/** Pure. The run's prompt when the operator wrote it, else undefined. */
+/** Pure. The run's prompt when Player One records the operator as having written it, else undefined. */
 export function operatorTextOfRun(run: {
   prompt?: string;
   senderIsOwner?: boolean;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  trigger?: string;
+  messageChannel?: string;
   inputProvenance?: InputProvenance;
   inputSystemEntry?: unknown;
   inputSystemEntries?: readonly unknown[];
 }): string | undefined {
-  if (run.senderIsOwner !== true) {
-    return undefined;
-  }
-  const kind = run.inputProvenance?.kind;
-  if (kind === "inter_session" || kind === "internal_system") {
+  if (run.senderIsOwner !== true || run.trigger !== "user") {
     return undefined;
   }
   if (run.inputSystemEntry !== undefined || (run.inputSystemEntries?.length ?? 0) > 0) {
+    return undefined;
+  }
+  const kind = run.inputProvenance?.kind;
+  const typedInDashboard = kind === undefined && run.messageChannel === INTERNAL_MESSAGE_CHANNEL;
+  const ownersHarness = kind === "remote_peer" && run.ownerAuthoritySource === "delegated";
+  if (!typedInDashboard && !ownersHarness) {
     return undefined;
   }
   const text = run.prompt?.trim();

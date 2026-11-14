@@ -499,7 +499,7 @@ export function createProvidersTool(ctx?: {
         instruction: {
           type: "string",
           description:
-            "set_place place='routable': the instruction the operator wrote that names the account's provider. 'message' (their own message in this turn; the default) or 'job:<id>' (a job they scheduled themselves). Checked against what Player One records, never taken on trust; anything else asks them on a card.",
+            "set_place place='routable': the instruction the operator wrote that names the account's provider. 'message': their own message in this turn (the default), the one source Player One records as theirs. Checked, never taken on trust; anything else asks them on a card.",
         },
         profileId: {
           type: "string",

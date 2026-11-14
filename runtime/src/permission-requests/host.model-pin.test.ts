@@ -12,6 +12,7 @@ import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
 import {
   closeRoutingStore,
   redeemModelPinGrant,
+  setAgentsMayAskOutsideRouting,
   setModelNotRoutable,
   setRoutingDbPathForTests,
 } from "../agents/routing/store.js";
@@ -60,9 +61,21 @@ describe("the host and a model-pin request", () => {
   });
 
   it("raises the card for a model that is kept out, and says so when it is not", async () => {
+    setAgentsMayAskOutsideRouting(true);
     expect(await host.checkChange?.(helper, change)).toContain("needs no approval");
     setModelNotRoutable(key, true);
     expect(await host.checkChange?.(helper, change)).toBeNull();
+  });
+
+  it("raises no card while the operator has not let agents ask for models outside routing", async () => {
+    setModelNotRoutable(key, true);
+    expect(await host.checkChange?.(helper, change)).toContain("has not allowed agents to ask");
+    for (const outside of [
+      { kind: "model-allow", routingKind: "chat", provider: "openai", rowKey: "openai/gpt-6", label: "GPT-6" },
+      { kind: "account-place", routingKind: "chat", profileId: "openai:key", provider: "openai", label: "openai:key" },
+    ] as PermissionRequestChange[]) {
+      expect(await host.checkChange?.(helper, outside), outside.kind).toContain("has not allowed agents to ask");
+    }
   });
 
   it("stores one grant on approval, spent by the first pin and good for the window", async () => {

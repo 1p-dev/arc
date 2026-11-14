@@ -66,8 +66,8 @@ export function formatNotRoutablePinRefusal(
   return (
     `Model "${candidate}" is used only when picked (${why}), so an agent may pin ` +
     `it, or start something on it, only with the operator's yes. Ask with models(action=ask_pin, model="${candidate}", ` +
-    `reason="<one sentence the operator reads on the card>"), and add instruction="message" or "job:<id>" when the ` +
-    `operator's own message in this turn, or a job they scheduled, names it: then no card is needed. Try again once ` +
+    `reason="<one sentence the operator reads on the card>"); when the operator's own message in this turn names it, ` +
+    `no card is needed. Try again once ` +
     `they approve. Nothing was changed. A single call that names a model, such as one image, is not a pin and needs no approval.`
   );
 }

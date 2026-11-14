@@ -23,11 +23,10 @@ describe("an agent's choice of a model", () => {
 });
 
 describe("the instruction an agent cites", () => {
-  it("reads the operator's message and a scheduled job, and counts nothing else", () => {
+  it("reads the operator's message, and counts nothing else", () => {
     expect(parseInstructionRef(undefined)).toEqual({ kind: "message" });
     expect(parseInstructionRef("message")).toEqual({ kind: "message" });
-    expect(parseInstructionRef("job:abc-1")).toEqual({ kind: "job", id: "abc-1" });
-    for (const raw of ["pin:p1", "instructions:site", "docs/directive.md", "file:notes.md", "job:"]) {
+    for (const raw of ["job:abc-1", "pin:p1", "instructions:site", "docs/directive.md", "file:notes.md"]) {
       expect(parseInstructionRef(raw), raw).toEqual({ kind: "other", raw });
     }
   });
@@ -43,10 +42,17 @@ describe("whether an instruction names the model", () => {
     expect(instructionNamesModel({ ...sol, text: "pin openai/gpt-6-sol" })).toBe(true);
   });
 
-  it("does not find a provider inside another's id, or a model it does not name", () => {
+  it("does not find a provider inside another's id or a path, or a model it does not name", () => {
     expect(instructionNamesModel({ ...sol, text: "use openai-codex" })).toBe(false);
+    expect(instructionNamesModel({ ...sol, text: "see github.com/openai" })).toBe(false);
     expect(instructionNamesModel({ ...sol, text: "use gpt-6-sol-mini" })).toBe(false);
     expect(instructionNamesModel({ ...sol, text: "write the report" })).toBe(false);
     expect(instructionNamesModel({ ...sol, text: undefined })).toBe(false);
+  });
+
+  it("does not read a plain word as a model's id or one-word name", () => {
+    const auto = { provider: "openrouter", model: "auto", names: ["Auto"] };
+    expect(instructionNamesModel({ ...auto, text: "Run it in auto mode." })).toBe(false);
+    expect(instructionNamesModel({ ...auto, text: "Use openrouter/auto." })).toBe(true);
   });
 });

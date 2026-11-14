@@ -21,9 +21,10 @@
  *      With the instance's one switch, "Agents can ask to use models outside
  *      routing", OFF (the default): never; the operator can pick it in the
  *      model picker. ON: when an instruction the operator is RECORDED as
- *      writing names the model or its provider (`instructionNamesModel`), it
- *      goes ahead with a warning that it bills per token; otherwise it asks on
- *      a card, and a yes is saved as the operator's confirmed choice.
+ *      writing (today, their own message in this turn) names the model or its
+ *      provider (`instructionNamesModel`), it goes ahead with a warning that it
+ *      bills per token; otherwise it asks on a card, and a yes is saved as the
+ *      operator's confirmed choice.
  *
  * Only the operator turns the switch on. An agent may turn it off freely, like
  * any move down; turning it on is refused, and no card can do it.
@@ -60,31 +61,26 @@ export function decideAgentModelChoice(facts: {
 
 /**
  * The instruction an agent cites: where the operator's words are. Only a source
- * Player One keeps a RECORDED operator origin for can count: the operator's own
- * message (the turn's recorded owner authority), and a scheduled job stamped
- * as made in the operator's own scheduler. Anything else (a pinned file or
- * text, an instruction file, a directive in a workspace) has no such record
- * today and never counts, whatever it says: the choice asks on the card.
+ * Player One keeps a RECORDED operator origin for can count, and today that is
+ * one: the operator's own message that started this turn (the turn's recorded
+ * owner authority, typed in the dashboard or sent by a harness with
+ * `mcp.owner`). Nothing else has such a record, so nothing else counts,
+ * whatever it says, and the choice asks on the card: a scheduled job (its
+ * creator stamp is the same for a job the operator scheduled and one an
+ * agent's cron tool made in the operator's chat, and an agent can rewrite its
+ * message), a pinned file or text, an instruction file, a directive in a
+ * workspace.
  */
 export type InstructionRef =
   /** The operator's own message that started this turn. */
   | { kind: "message" }
-  /** A scheduled job, by id: stamped as the operator's own, and its payload names the model. */
-  | { kind: "job"; id: string }
   /** Anything else: never the operator's on its say-so. */
   | { kind: "other"; raw: string };
 
-/**
- * Pure. An instruction reference as a tool call carries it: `message` (also
- * when left out) or `job:<id>`. Anything else is `other`, which never counts.
- */
+/** Pure. An instruction reference as a tool call carries it: `message` (also when left out); anything else is `other`. */
 export function parseInstructionRef(raw: string | undefined): InstructionRef {
   const text = raw?.trim() ?? "";
-  if (!text || text === "message") {
-    return { kind: "message" };
-  }
-  const id = text.startsWith("job:") ? text.slice("job:".length).trim() : "";
-  return id ? { kind: "job", id } : { kind: "other", raw: text };
+  return !text || text === "message" ? { kind: "message" } : { kind: "other", raw: text };
 }
 
 /** The text's words as ids are written: split at spaces and sentence marks, `-`, `.`, `/` and `_` kept inside. */
@@ -96,13 +92,19 @@ function idWords(text: string): string[] {
     .filter(Boolean);
 }
 
+/** An id a bare word can name: one with a digit or a hyphen in it, so "auto" or "free" is no model's name in prose. */
+function distinctiveId(id: string): boolean {
+  return /[\d-]/u.test(id);
+}
+
 /**
  * Pure. Whether an instruction's text names the model or its provider: the
- * provider's or the model's id as a whole word (`openai` is not named by
- * `openai-codex`; `openai/gpt-6-sol` names both), or the model's or the
- * provider's name as whole words in a row, any case ("GPT-6 Sol" names a row
- * called that, and "gpt-6-sol-mini" does not). A name, never a meaning: no
- * sentence is read.
+ * provider's id as a whole word, the full `provider/model` reference, the
+ * model's id as a whole word when it is distinctive (it carries a digit or a
+ * hyphen, so "auto" or "free" in a sentence names nothing), or the model's
+ * name as whole words in a row, any case ("GPT-6 Sol" names a row called that,
+ * and "gpt-6-sol-mini" does not; a one-word name without a digit counts for
+ * nothing). A name, never a meaning: no sentence is read.
  */
 export function instructionNamesModel(params: {
   text: string | undefined;
@@ -119,19 +121,16 @@ export function instructionNamesModel(params: {
   const provider = params.provider.trim().toLowerCase();
   const model = params.model?.trim().toLowerCase();
   const bare = model ? model.slice(model.lastIndexOf("/") + 1) : undefined;
-  const ids = [provider, ...(model ? [model] : []), ...(bare && bare !== model ? [bare] : [])].filter(
-    (id) => id.length >= 2,
-  );
+  const fullRef = model ? (model.startsWith(`${provider}/`) ? model : `${provider}/${model}`) : undefined;
+  const modelIds = [model, bare].filter((id): id is string => typeof id === "string" && distinctiveId(id));
   for (const word of textWords) {
-    for (const id of ids) {
-      if (word === id || word.startsWith(`${id}/`) || word.endsWith(`/${id}`)) {
-        return true;
-      }
+    if (word === provider || (fullRef && word === fullRef) || modelIds.includes(word)) {
+      return true;
     }
   }
   for (const name of params.names ?? []) {
     const needle = idWords(name);
-    if (needle.join(" ").length < 2) {
+    if (needle.length === 0 || (needle.length === 1 && !distinctiveId(needle[0] ?? ""))) {
       continue;
     }
     for (let start = 0; start + needle.length <= textWords.length; start += 1) {

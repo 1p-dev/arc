@@ -163,8 +163,20 @@ describe("models ask_pin when the operator named the model, and the switch", () 
     expect(String(result.warning)).toContain("bill per token");
     expect(String(result.warning)).toContain("You chose it because the operator's message in this turn names it.");
     expect(listPermissionRequests()).toEqual([]);
-    // One pin is open now, for the pin writer to spend.
-    expect(redeemModelPinGrant(FLAGSHIP)).toBe(true);
+    // ask_pin pins nothing, so it opens no pin another agent could spend: switch checks the message again and pins.
+    expect(String(result.note)).toContain("Pin it with models(action=switch) in this turn.");
+    expect(redeemModelPinGrant(FLAGSHIP)).toBe(false);
+  });
+
+  it("honours the operator's yes already given: asked again, it says the pin is waiting and raises no second card", async () => {
+    await ask({ model: FLAGSHIP, reason: "x" });
+    const [request] = listPermissionRequests();
+    await resolvePermissionRequest({ id: request?.id ?? "", decision: "approve", resolvedBy: "operator" });
+    const again = await ask({ model: FLAGSHIP, reason: "x" });
+    expect(again).toMatchObject({ status: "ok", asked: false });
+    expect(String(again.note)).toContain("is waiting");
+    expect(String(again.warning)).toContain("bill per token");
+    expect(listPermissionRequests().filter((entry) => entry.status === "pending")).toEqual([]);
   });
 
   it("asks on the card when the operator's message does not name it, and says the instruction did not count", async () => {

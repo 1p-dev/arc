@@ -76,11 +76,10 @@ import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from ".
 import { configuredModelPick } from "../model-picks.js";
 import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { modelKey } from "../model-key.js";
-import { MODEL_PIN_GRANT_TTL_MS } from "../model-pin-approval.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { offerRunModelSwitch } from "../pi-embedded-runner/run/model-switch-seam.js";
 import { readChatRowJudge } from "../routing/chat-row-routability.js";
-import { grantModelPin, setModelSwitch } from "../routing/store.js";
+import { grantModelPin, hasModelPinGrant, redeemModelPinGrant, setModelSwitch } from "../routing/store.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
 import { applyResolvedModelDefault, resolveModelDefault } from "./model-defaults.js";
@@ -696,7 +695,7 @@ export function createModelsTool(registrationCtx?: {
         instruction: {
           type: "string",
           description:
-            "switch, ask_pin and allow, for a model outside routing: the instruction the operator wrote that names it. 'message' (their own message in this turn; the default) or 'job:<id>' (a job they scheduled themselves). Checked against what Player One records, never taken on trust; anything else asks the operator on a card.",
+            "switch, ask_pin and allow, for a model outside routing: the instruction the operator wrote that names it. 'message': their own message in this turn (the default), the one source Player One records as theirs. Checked, never taken on trust; anything else asks the operator on a card.",
         },
         thinkingLevel: {
           type: "string",
@@ -844,10 +843,10 @@ async function gatePinOutsideRouting(params: {
   ref: string;
   instruction?: string;
   reason: string;
-  /** How long a `told` grant stays open: at once for a switch, the card's window for ask_pin. */
+  /** How long a `told` grant stays open, for the pin that follows at once; 0 opens none (ask_pin, which pins nothing). */
   toldGrantMs: number;
   operatorDeviceTurn?: OperatorDeviceTurn;
-}): Promise<{ go: true; warning?: string } | { answer: Record<string, unknown> }> {
+}): Promise<{ go: true; warning?: string; granted?: "card" | "told" } | { answer: Record<string, unknown> }> {
   const row = { provider: params.model.provider, model: params.model.id };
   if (readChatRowJudge()(row).routable) {
     return { go: true };
@@ -867,11 +866,16 @@ async function gatePinOutsideRouting(params: {
     agentsMayAsk: choice.agentsMayAsk,
     ...(choice.toldBy ? { toldBy: choice.toldBy } : {}),
   });
-  if (choice.outcome !== "ask") {
-    if (choice.outcome === "told") {
-      grantModelPin(modelKey(row.provider, row.model), Date.now() + params.toldGrantMs);
+  const key = modelKey(row.provider, row.model);
+  // The operator's yes on a card already waits for this pin: the pin writer spends it.
+  if (hasModelPinGrant(key)) {
+    return { go: true, warning, granted: "card" };
+  }
+  if (choice.outcome === "told") {
+    if (params.toldGrantMs > 0) {
+      grantModelPin(key, Date.now() + params.toldGrantMs);
     }
-    return { go: true, warning };
+    return { go: true, warning, granted: "told" };
   }
   const caller = callerOf(params.sessionKey);
   const asked = await askForAccess({
@@ -940,19 +944,27 @@ async function executeAskPin(
     ref: resolved.ref,
     instruction: typeof params.instruction === "string" ? params.instruction : undefined,
     reason,
-    toldGrantMs: MODEL_PIN_GRANT_TTL_MS,
+    toldGrantMs: 0,
     operatorDeviceTurn,
   });
   if ("answer" in gated) {
     return gated.answer;
   }
-  if (gated.warning) {
-    // The operator's own instruction names it: no card, and one pin is open now.
+  if (gated.granted === "card") {
     return ok({
       asked: false,
       model: resolved.ref,
       warning: gated.warning,
-      note: `Pin ${resolved.ref} now, with models(action=switch) or the call that starts the work on it: the operator's instruction allows one pin in the next ${MODEL_PIN_GRANT_TTL_MS / 60_000} minutes.`,
+      note: `The operator's yes to one pin of ${resolved.ref} is waiting: pin it now, with models(action=switch) or the call that starts the work on it.`,
+    });
+  }
+  if (gated.granted === "told") {
+    // The operator's own message names it: no card. The pin is made by switch, which checks the message again.
+    return ok({
+      asked: false,
+      model: resolved.ref,
+      warning: gated.warning,
+      note: `No card is needed: the operator's message in this turn names ${resolved.ref}. Pin it with models(action=switch) in this turn.`,
     });
   }
   return ok({
@@ -1959,6 +1971,10 @@ async function executeSwitch(
     return { ...gated.answer, switched: null };
   }
   const result = await executeSwitchChecked(sessionKey, params);
+  if (gated.granted === "told" && result.status !== "ok") {
+    // The pin was not written: the one pin the operator's message opened goes with it, so no other pin spends it.
+    redeemModelPinGrant(modelKey(resolved.model.provider, resolved.model.id));
+  }
   return gated.warning ? { ...result, warning: gated.warning } : result;
 }
 

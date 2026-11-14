@@ -16,7 +16,7 @@ vi.mock("../../gateway/loopback/client.js", () => ({
         if (method === "routing.get") {
           return { table: {} };
         }
-        if (method === "routing.set" || method === "routing.session.set") {
+        if (method === "routing.set" || method === "routing.session.set" || method === "routing.agentsMayAsk.set") {
           writes.push({ method, params });
           return { diagnostics: [] };
         }
@@ -138,5 +138,18 @@ describe("an agent routing a chat, an agent or a rule at a model outside routing
   it("leaves a route of models inside routing alone", async () => {
     expect(await run({ action: "set_chat", models: ["anthropic/opus"] })).toMatchObject({ status: "ok" });
     expect(await run({ action: "set_default", models: ["anthropic/opus"] })).toMatchObject({ status: "ok" });
+  });
+});
+
+describe("an agent and the switch", () => {
+  it("turns it off freely, and is refused turning it on, asking nothing", async () => {
+    expect(await run({ action: "agents_may_ask", on: true })).toMatchObject({ status: "error", error: "operator_only" });
+    expect(writes).toEqual([]);
+    expect(listPermissionRequests()).toEqual([]);
+    expect(await run({ action: "agents_may_ask", on: false })).toMatchObject({
+      status: "ok",
+      agentsMayAskOutsideRouting: false,
+    });
+    expect(writes).toEqual([{ method: "routing.agentsMayAsk.set", params: { on: false } }]);
   });
 });
