@@ -24,7 +24,8 @@ import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
 import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
-import { withSwitch, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
+import { providerProfileIds, withSwitch, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
+import { setUsedForPlace } from "@/gateway/accountUsedFor";
 import {
   MODEL_LIST_CONTAINER,
   MODEL_ROW_DIVIDER,
@@ -70,7 +71,7 @@ import {
   type RoutingTestContext,
   type RoutingUnavailableModel,
 } from "@/gateway/routing";
-import { useAgentList, useConnectedModels } from "@/monitors/hooks";
+import { refreshConnectedModels, useAgentList, useConnectedModels } from "@/monitors/hooks";
 import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 import {
   FLOWDOWN_PREVIEW_SCENARIOS,
@@ -1247,6 +1248,27 @@ export function RoutingSection() {
     [routing],
   );
 
+  // Write a provider's accounts' place for chat: each stored account used automatically, or only when picked.
+  // Switching the last one off also takes away the models allowed from it, which the answer names.
+  const setAccountChat = useCallback(
+    async (provider: string, on: boolean): Promise<boolean> => {
+      try {
+        const cleared: string[] = [];
+        for (const profileId of providerProfileIds(provider, connectedProviders)) {
+          const answer = await setUsedForPlace(gw, { profileId, kind: "chat", place: on ? "routable" : "not_routable" });
+          cleared.push(...answer.clearedAllowed);
+        }
+        if (cleared.length > 0) setSwitches((prev) => cleared.reduce((next, key) => withSwitch(next, key, null), prev));
+        refreshConnectedModels(gw);
+        return true;
+      } catch (err) {
+        toast.error(`Couldn't change the account's place for chat: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
+      }
+    },
+    [gw, connectedProviders],
+  );
+
   const updateRule = useCallback((index: number, next: RoutingRule) => {
     setDraft((prev) => {
       const rules = [...(prev.rules ?? [])];
@@ -1455,6 +1477,7 @@ export function RoutingSection() {
             unavailableModels={unavailable}
             switches={switches}
             onSetSwitch={setModelSwitch}
+            onSetAccountChat={setAccountChat}
           />
         </div>
       )}

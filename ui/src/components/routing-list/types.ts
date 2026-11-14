@@ -100,6 +100,13 @@ export interface RoutingListProps {
   compact?: boolean;
   /** Names the lists for assistive technology when the headings are not text. */
   label?: string;
+  /**
+   * A row being dragged, wherever the pointer is, then null when the drag ends: for a page with a place of its own a
+   * row can be dropped on (Agent Models' "Also used automatically").
+   */
+  onDragMove?: (row: RoutingRow, pointer: { x: number; y: number } | null) => void;
+  /** A drag released: return true when the page took the row, and the list moves nothing. */
+  onDragRelease?: (row: RoutingRow, pointer: { x: number; y: number }) => boolean;
 }
 
 export interface RoutingRowContext {

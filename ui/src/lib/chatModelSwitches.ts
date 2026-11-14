@@ -60,6 +60,20 @@ export function providerKeptOut(
   return models.some((m) => m.provider === provider && (m.notRoutable?.level === "account" || m.decidedBy === "account"));
 }
 
+/** A provider's stored accounts, by profile id: what its switch for chat writes. An account from the environment has none. */
+export function providerProfileIds(provider: string, accounts: readonly ProviderMeta[] | undefined): string[] {
+  return (accounts ?? []).filter((row) => row.provider === provider && row.source === "profile" && row.id).map((row) => row.id as string);
+}
+
+/** The accounts as they stand once one provider's place for chat is written: each of its rows used automatically, or not. */
+export function withProviderChat(
+  accounts: readonly ProviderMeta[] | undefined,
+  provider: string,
+  on: boolean,
+): ProviderMeta[] {
+  return (accounts ?? []).map((row) => (row.provider === provider ? ({ ...row, routable: on } as AccountRow) : row));
+}
+
 /** Switched off or ignored: it serves nothing, picked or not, so its switch cannot change it. */
 export function chatModelOff(model: ChatModelRow, ignored?: ReadonlySet<string>): boolean {
   if (model.decidedBy === "off") return true;
@@ -98,12 +112,18 @@ export function switchWrite(level: DecidingLevel, on: boolean, keptOut: boolean)
 }
 
 /**
- * Whether a write asks first: allowing a model whose phrase can add to a bill.
+ * Whether a write asks first: one that lets Player One use a model by itself
+ * (allowing it, or taking its block away) when its phrase can add to a bill.
  * A model whose phrase is missing or unknown to this build asks too, since the
- * answer that can bill is the one never to be wrong the other way.
+ * answer that can bill is the one never to be wrong the other way. Switching
+ * off never asks.
  */
-export function switchAsks(write: ChatModelSwitch | undefined, billing: BillingPhrase | undefined): boolean {
-  return write === "always" && (billing === undefined || billingCanCost(billing));
+export function switchAsks(
+  write: ChatModelSwitch | undefined,
+  billing: BillingPhrase | undefined,
+  turnsOn: boolean = write === "always",
+): boolean {
+  return turnsOn && write !== undefined && write !== "never" && (billing === undefined || billingCanCost(billing));
 }
 
 /** The switches after one write, as the runtime will hold them. */

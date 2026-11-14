@@ -84,6 +84,29 @@ export function RoutingList(props: RoutingListProps) {
     },
   );
 
+  // A page's own place to drop on: it hears where a dragged row is, and a release it takes moves nothing here.
+  const handleFor = (slot: number, row: RoutingRow): ReturnType<typeof reorder.handleProps> => {
+    const handle = reorder.handleProps(slot);
+    if (!props.onDragMove && !props.onDragRelease) return handle;
+    return {
+      ...handle,
+      onPointerMove: (event) => {
+        handle.onPointerMove(event);
+        if (reorder.activeIndex === slot) props.onDragMove?.(row, { x: event.clientX, y: event.clientY });
+      },
+      onPointerUp: (event) => {
+        const dragging = reorder.activeIndex === slot;
+        props.onDragMove?.(row, null);
+        if (dragging && props.onDragRelease?.(row, { x: event.clientX, y: event.clientY })) handle.onPointerCancel(event);
+        else handle.onPointerUp(event);
+      },
+      onPointerCancel: (event) => {
+        props.onDragMove?.(row, null);
+        handle.onPointerCancel(event);
+      },
+    };
+  };
+
   const across = (row: RoutingRow, via: RoutingMove["via"]) =>
     commit(row, { place: row.place === "routable" ? "notRoutable" : "routable", index: row.place === "routable" ? 0 : Number.MAX_SAFE_INTEGER }, via);
 
@@ -160,7 +183,7 @@ export function RoutingList(props: RoutingListProps) {
                     dragging={dragging}
                     dragOffsetY={reorder.dragOffsetY}
                     dropLine={dropLine}
-                    handle={reorder.handleProps(slot)}
+                    handle={handleFor(slot, row)}
                     itemProps={reorder.itemProps(slot)}
                     header={props.renderHeader?.(row, context)}
                     controls={props.renderControls?.(row, context)}

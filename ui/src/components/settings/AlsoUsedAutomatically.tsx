@@ -1,21 +1,24 @@
-import { useId, useMemo, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { forwardRef, useId, useMemo, useState, type ReactNode } from "react";
+import { ChevronRight, GripVertical } from "lucide-react";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { MODEL_ROW_DIVIDER, MODEL_ROW_HOVER_FILL } from "@/components/model-row-surface";
 import { collapseProviderRows, displayModelName, providerRow, resolveProviderFamily } from "@/components/modelProviders";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
+import type { DragIntoOrder } from "@/components/settings/useDragIntoOrder";
+import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
+import { billingCanCost } from "@/lib/billingPhrase";
 import {
   chatModelGroups,
-  switchAsks,
+  providerProfileIds,
   switchWrite,
   type ChatModelEntry,
   type ChatModelGroup,
   type ChatModelRow,
   type ChatModelSwitch,
-  chatModelBilling,
   type ChatSwitches,
 } from "@/lib/chatModelSwitches";
 import { availabilityPresentation } from "@/lib/modelAvailability";
@@ -35,6 +38,13 @@ export interface AlsoUsedAutomaticallyProps {
   ignored?: ReadonlySet<string>;
   /** Write one model's switch; resolves true when written. */
   onSetSwitch: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
+  /** Write a provider's accounts' place for chat: used automatically, or only when picked. Resolves true when written. */
+  onSetAccountChat?: (provider: string, on: boolean) => Promise<boolean>;
+  /** Given, each model has a grip: dragged, it goes into the default order; tapped, its menu adds it at the end. */
+  drag?: DragIntoOrder;
+  onAddToOrder?: (model: ChatModelRow) => void;
+  /** A row of the default order is being dragged over this section: a drop takes it out of the order. */
+  dropTarget?: boolean;
   disabled?: boolean;
 }
 
@@ -59,24 +69,25 @@ function entryNote(entry: ChatModelEntry, keptOut: boolean): string | undefined 
   return undefined;
 }
 
+/** The models a group lists: every one while its account is used automatically, else only those allowed from it. */
+function shownEntries(group: ChatModelGroup): ChatModelEntry[] {
+  return group.keptOut ? group.entries.filter((entry) => entry.on) : group.entries;
+}
+
 /**
  * "Also used automatically" on Agent Models' Default tab (the routing
  * experience, section 05; frame 6 of the mockups): what Auto, a pick by need
  * and a fallback may choose besides the default order. Every chat model,
- * grouped by its provider's accounts, each with its one switch. An account
- * kept out for chat is listed last, with the models allowed from it. It
- * replaces the old Not routable list, so a model is in one place: here, or in
- * the default order above.
+ * grouped by its provider's accounts. A group's header has the account's own
+ * switch for chat; while it is on, each model has its own switch too. An
+ * account used only when picked is one quiet row, listed last. A model is in
+ * one place: here, or in the default order above, and its grip drags it up
+ * there (Frank, 2026-11-14).
  */
-export function AlsoUsedAutomatically({
-  models,
-  accounts,
-  defaultOrderKeys,
-  switches,
-  ignored,
-  onSetSwitch,
-  disabled = false,
-}: AlsoUsedAutomaticallyProps) {
+export const AlsoUsedAutomatically = forwardRef<HTMLElement, AlsoUsedAutomaticallyProps>(function AlsoUsedAutomatically(
+  { models, accounts, defaultOrderKeys, switches, ignored, onSetSwitch, onSetAccountChat, drag, onAddToOrder, dropTarget, disabled = false },
+  ref,
+) {
   const headingId = useId();
   const groups = useMemo(
     () => chatModelGroups(models, { accounts, switches, exclude: defaultOrderKeys, ignored }),
@@ -86,41 +97,57 @@ export function AlsoUsedAutomatically({
   // A group the operator opened or closed; the first one is open until they choose.
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [writing, setWriting] = useState<string | null>(null);
-  const [asking, setAsking] = useState<{ entry: ChatModelEntry; group: ChatModelGroup } | null>(null);
-
-  const total = groups.reduce((sum, group) => sum + group.entries.length, 0);
-  const on = groups.reduce((sum, group) => sum + group.onCount, 0);
-
-  const write = async (key: string, value: ChatModelSwitch) => {
+  const [askingAccount, setAskingAccount] = useState<ChatModelGroup | null>(null);
+  const asking = useSwitchAsking(async (key, value) => {
     setWriting(key);
     try {
-      await onSetSwitch(key, value);
+      return await onSetSwitch(key, value);
+    } finally {
+      setWriting(null);
+    }
+  });
+
+  const shown = groups.flatMap(shownEntries);
+  const on = shown.filter((entry) => entry.on).length;
+
+  const flip = (entry: ChatModelEntry, group: ChatModelGroup, next: boolean) => {
+    const value = switchWrite(entry.level, next, group.keptOut);
+    if (value !== undefined) asking.run(entry.model, value, undefined, next);
+  };
+
+  const writeAccount = async (group: ChatModelGroup, next: boolean) => {
+    if (!onSetAccountChat) return;
+    setWriting(group.provider);
+    try {
+      await onSetAccountChat(group.provider, next);
     } finally {
       setWriting(null);
     }
   };
 
-  const flip = (entry: ChatModelEntry, group: ChatModelGroup, next: boolean) => {
-    const value = switchWrite(entry.level, next, group.keptOut);
-    if (value === undefined) return;
-    if (switchAsks(value, chatModelBilling(entry.model))) {
-      setAsking({ entry, group });
-      return;
-    }
-    void write(entry.key, value);
+  // Using an account for chat by itself asks first when it can bill; keeping it for when it is picked writes at once.
+  const flipAccount = (group: ChatModelGroup, next: boolean) => {
+    if (next && (group.billing === undefined || billingCanCost(group.billing))) setAskingAccount(group);
+    else void writeAccount(group, next);
   };
 
   return (
-    <section aria-labelledby={headingId} data-also-automatic className="space-y-2">
+    <section
+      ref={ref}
+      aria-labelledby={headingId}
+      data-also-automatic
+      data-drop-target={dropTarget || undefined}
+      className={cn("relative space-y-2 rounded-2xl transition-shadow", dropTarget && "ring-2 ring-primary/40 ring-offset-4 ring-offset-background")}
+    >
       <div className="min-w-0">
         <h3 className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold text-foreground">
           <span id={headingId}>Also used automatically</span>
           <span className="text-xs font-normal tabular-nums text-muted-foreground" data-also-count>
-            {on} of {total} {modelsWord(total)}
+            {on} of {shown.length} {modelsWord(shown.length)}
           </span>
         </h3>
         <p className="text-xs text-muted-foreground">
-          Auto and fallbacks may use these. Switch one off to use it only when you pick it.
+          {dropTarget ? "Drop here to take it out of the default order." : "Auto and fallbacks may use these. Switch one off to use it only when you pick it."}
         </p>
       </div>
       {groups.length === 0 ? (
@@ -130,99 +157,143 @@ export function AlsoUsedAutomatically({
       ) : (
         <div role="list" aria-labelledby={headingId} className="rounded-2xl bg-card shadow-surface">
           {groups.map((group, index) => {
-            const open = toggled.get(group.provider) ?? index === 0;
+            const open = toggled.get(group.provider) ?? (index === 0 && !group.keptOut);
             return (
               <GroupView
                 key={group.provider}
                 group={group}
                 open={open}
                 accountKind={accountKindFor(providerRow(providerRows, group.provider))}
+                canSetAccount={Boolean(onSetAccountChat) && providerProfileIds(group.provider, accounts).length > 0}
                 onToggle={() => setToggled((prev) => new Map(prev).set(group.provider, !open))}
+                onFlipAccount={(next) => flipAccount(group, next)}
                 writing={writing}
-                disabled={disabled}
+                disabled={disabled || asking.writing}
                 onFlip={(entry, next) => flip(entry, group, next)}
+                renderGrip={
+                  drag && onAddToOrder
+                    ? (entry) => <OrderGrip entry={entry} drag={drag} onAdd={() => onAddToOrder(entry.model)} disabled={disabled} />
+                    : undefined
+                }
               />
             );
           })}
         </div>
       )}
+      {asking.dialog}
       <BillingConfirmDialog
-        open={asking !== null}
+        open={askingAccount !== null}
         onOpenChange={(open) => {
-          if (!open) setAsking(null);
+          if (!open) setAskingAccount(null);
         }}
-        biller={asking ? resolveProviderFamily(asking.group.provider).label : ""}
-        phrase={chatModelBilling(asking?.entry.model) === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use"}
-        uses={[{ label: asking ? `${displayModelName(asking.entry.model)} for chat, by itself and as a fallback` : "" }]}
+        biller={askingAccount ? resolveProviderFamily(askingAccount.provider).label : ""}
+        phrase={askingAccount?.billing === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use"}
+        uses={[{ label: "models for chat, by themselves and as fallbacks", count: askingAccount?.entries.length ?? 0 }]}
         confirmLabel="Allow for chat"
         onConfirm={() => {
-          const pending = asking;
-          setAsking(null);
-          if (pending) void write(pending.entry.key, "always");
+          const group = askingAccount;
+          setAskingAccount(null);
+          if (group) void writeAccount(group, true);
         }}
       />
     </section>
   );
-}
+});
 
 function GroupView({
   group,
   open,
   accountKind,
+  canSetAccount,
   onToggle,
+  onFlipAccount,
   writing,
   disabled,
   onFlip,
+  renderGrip,
 }: {
   group: ChatModelGroup;
   open: boolean;
   accountKind: ReturnType<typeof accountKindFor>;
+  canSetAccount: boolean;
   onToggle: () => void;
+  onFlipAccount: (next: boolean) => void;
   writing: string | null;
   disabled: boolean;
   onFlip: (entry: ChatModelEntry, next: boolean) => void;
+  renderGrip?: (entry: ChatModelEntry) => ReactNode;
 }) {
   const panelId = useId();
   const label = resolveProviderFamily(group.provider).label;
-  const count = group.entries.length;
-  const allowed = group.entries.filter((entry) => entry.on).map((entry) => displayModelName(entry.model));
+  const entries = shownEntries(group);
+  // An account used only when picked lists nothing unless a model was allowed from it.
+  const expandable = entries.length > 0;
+  const expanded = open && expandable;
+  const allowed = entries.map((entry) => displayModelName(entry.model));
   const summary = group.keptOut
-    ? `${group.onCount} of ${count} ${modelsWord(count)}${allowed.length > 0 ? `, allowed by you: ${namesLine(allowed)}.` : ""}`
-    : `${group.onCount} of ${count} ${modelsWord(count)}`;
-  return (
-    <div role="listitem" data-chat-group={group.provider} className={cn("first:rounded-t-2xl last:rounded-b-2xl", MODEL_ROW_DIVIDER)}>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={onToggle}
-        className={cn(
-          "flex w-full items-center gap-2.5 rounded-2xl px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          MODEL_ROW_HOVER_FILL,
-        )}
-      >
+    ? allowed.length > 0
+      ? `Only when picked, but allowed by you: ${namesLine(allowed)}.`
+      : "Only when picked"
+    : `${group.onCount} of ${group.entries.length} ${modelsWord(group.entries.length)}`;
+  const heading = (
+    <>
+      {expandable ? (
         <ChevronRight
-          className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")}
+          className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none", expanded && "rotate-90")}
           aria-hidden="true"
         />
-        <ProviderLogo providerId={group.provider} name={label} className="size-9 rounded-lg border border-border" />
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-sm font-medium text-foreground">{label}</span>
-            <AccountKindLabel kind={accountKind} />
-          </span>
-          <span className="block text-xs text-muted-foreground" data-group-count>
-            {summary}
-          </span>
-          {group.keptOut ? (
-            <span className="block text-xs text-muted-foreground">Its account is used for chat only when you pick it.</span>
-          ) : null}
+      ) : (
+        <span className="size-4 shrink-0" aria-hidden="true" />
+      )}
+      <ProviderLogo providerId={group.provider} name={label} className="size-9 rounded-lg border border-border" />
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-sm font-medium text-foreground">{label}</span>
+          <AccountKindLabel kind={accountKind} />
         </span>
+        <span className="block text-xs text-muted-foreground" data-group-count>
+          {summary}
+        </span>
+      </span>
+    </>
+  );
+  return (
+    <div
+      role="listitem"
+      data-chat-group={group.provider}
+      data-account-on={!group.keptOut}
+      className={cn("first:rounded-t-2xl last:rounded-b-2xl", MODEL_ROW_DIVIDER)}
+    >
+      <div className="flex items-center gap-2 pr-3">
+        {expandable ? (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={panelId}
+            onClick={onToggle}
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-2.5 rounded-2xl py-2.5 pl-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              MODEL_ROW_HOVER_FILL,
+            )}
+          >
+            {heading}
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 pl-3">{heading}</div>
+        )}
         <BillingChip phrase={group.billing} className="shrink-0" />
-      </button>
-      {open ? (
+        <Switch
+          checked={!group.keptOut}
+          disabled={!canSetAccount || disabled || writing === group.provider}
+          onCheckedChange={onFlipAccount}
+          aria-label={`Use ${label} for chat by itself`}
+          title={canSetAccount ? undefined : `Set ${label} on the Providers page`}
+          className="shrink-0"
+        />
+      </div>
+      {expanded ? (
         <div id={panelId} role="group" aria-label={`${label} models`} className="pb-1.5">
-          {group.entries.map((entry) => (
+          {entries.map((entry) => (
             <EntryRow
               key={entry.key}
               entry={entry}
@@ -230,11 +301,41 @@ function GroupView({
               busy={writing === entry.key}
               disabled={disabled}
               onFlip={(next) => onFlip(entry, next)}
+              grip={renderGrip?.(entry)}
             />
           ))}
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** A model's grip: a drag carries it into the default order; a tap, or Enter, opens its one-item menu. */
+function OrderGrip({ entry, drag, onAdd, disabled }: { entry: ChatModelEntry; drag: DragIntoOrder; onAdd: () => void; disabled: boolean }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const name = displayModelName(entry.model);
+  const dragging = drag.drag?.key === entry.key;
+  return (
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+      <DropdownMenuTrigger asChild disabled={disabled}>
+        <button
+          type="button"
+          {...drag.gripProps(entry.key, name, () => setMenuOpen(true))}
+          aria-label={`Move ${name}`}
+          title="Drag into the default order"
+          data-order-grip={entry.key}
+          className={cn(
+            "flex h-9 w-7 shrink-0 cursor-grab items-center justify-center rounded-lg text-muted-foreground/50 outline-none transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-brand-icon/50 active:cursor-grabbing aria-expanded:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11",
+            dragging && "text-foreground",
+          )}
+        >
+          <GripVertical className="size-4" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuItem onSelect={onAdd}>Add to the default order</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -244,12 +345,14 @@ function EntryRow({
   busy,
   disabled,
   onFlip,
+  grip,
 }: {
   entry: ChatModelEntry;
   note: string | undefined;
   busy: boolean;
   disabled: boolean;
   onFlip: (next: boolean) => void;
+  grip?: ReactNode;
 }) {
   const id = useId();
   const name = displayModelName(entry.model);
@@ -259,8 +362,9 @@ function EntryRow({
   return (
     <div
       data-chat-model={entry.key}
-      className={cn("flex min-h-11 items-center gap-3 py-1 pl-[3.25rem] pr-3 transition-colors", MODEL_ROW_HOVER_FILL)}
+      className={cn("flex min-h-11 items-center gap-3 py-1 pr-3 transition-colors", grip ? "pl-3" : "pl-[3.25rem]", MODEL_ROW_HOVER_FILL)}
     >
+      {grip}
       <label htmlFor={id} className={cn("flex min-w-0 flex-1 cursor-pointer flex-wrap items-baseline gap-x-3", off && "cursor-default")}>
         <span className={cn("truncate text-sm", off ? "text-muted-foreground" : "text-foreground")}>{name}</span>
         {shortNote ? (
@@ -269,12 +373,7 @@ function EntryRow({
           </span>
         ) : null}
       </label>
-      <Switch
-        id={id}
-        checked={entry.on}
-        disabled={off || busy || disabled}
-        onCheckedChange={(next) => onFlip(next)}
-      />
+      <Switch id={id} checked={entry.on} disabled={off || busy || disabled} onCheckedChange={(next) => onFlip(next)} />
     </div>
   );
 }

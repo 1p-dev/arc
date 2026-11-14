@@ -3,21 +3,19 @@ import { Check, Loader2, Plus, RotateCcw, TriangleAlert } from "lucide-react";
 import { NOT_AGENTIC_INFO } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
-import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
 import { EffortButton } from "@/components/routing-list/EffortButton";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingRow } from "@/components/routing-list/types";
 import { collapseProviderRows, displayModelName, providerRow, resolveProviderFamily } from "@/components/modelProviders";
+import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
-import type { BillingPhrase } from "@/lib/billingPhrase";
 import { formatChainEntry, isChainEntryThinkingLevel, splitTrailingThinkingLevel } from "@/lib/chainEntry";
 import {
   chatModelKey,
   chatModelLevel,
   providerKeptOut,
-  switchAsks,
   usedAutomatically,
   type ChatModelRow,
   type ChatModelSwitch,
@@ -79,10 +77,12 @@ interface ModelRoutingEditorProps {
    * first (asking once when it can bill), and a refused fallback offers the same.
    */
   onSetSwitch?: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
+  /** A row being dragged (its chain entry), then null when the drag ends: for a page with a place of its own to drop on. */
+  onRowDragMove?: (entry: string, pointer: { x: number; y: number } | null) => void;
+  /** A drag released: return true when the page took the entry, and the chain is left to the page. */
+  onRowDragRelease?: (entry: string, pointer: { x: number; y: number }) => boolean;
 }
 
-/** A switch waiting for the operator's yes, and the chain it lets through. */
-type PendingAllow = { key: string; name: string; biller: string; billing: BillingPhrase; next: string[] };
 
 /**
  * A chain of models on the routing list (the routing experience, section 05):
@@ -112,11 +112,13 @@ export function ModelRoutingEditor({
   chainKind = "rule",
   switches,
   onSetSwitch,
+  onRowDragMove,
+  onRowDragRelease,
 }: ModelRoutingEditorProps) {
   const [showPicker, setShowPicker] = useState(false);
   // Models a change would have put where this chain refuses them, shown with the way on.
   const [refusal, setRefusal] = useState<{ keys: string[]; next: string[] } | null>(null);
-  const [pendingAllow, setPendingAllow] = useState<PendingAllow | null>(null);
+  const asking = useSwitchAsking(onSetSwitch);
   // A switch is being written: the list waits for it.
   const [writing, setWriting] = useState(false);
   const [infoModelId, setInfoModelId] = useState<string | null>(null);
@@ -181,29 +183,15 @@ export function ModelRoutingEditor({
   };
 
   /** Switch a model on, asking first when it can bill, then let `next` through. */
-  const allowThen = async (raw: string, next: string[]) => {
+  const allowThen = (raw: string, next: string[]) => {
     const model = resolveModel(raw);
     const write = allowWrite(model);
-    if (!model || write === undefined) {
+    const through = () => {
       setRefusal(null);
       onChange(next);
-      return;
-    }
-    const billing = chatModelBilling(model);
-    if (switchAsks(write, billing)) {
-      setPendingAllow({
-        key: chatModelKey(model),
-        name: displayModelName(model),
-        biller: resolveProviderFamily(model.provider).label,
-        // A phrase this build does not know asks as one that bills per use.
-        billing: billing ?? "pay_per_use",
-        next,
-      });
-      return;
-    }
-    if (!(await writeSwitch(chatModelKey(model), write))) return;
-    setRefusal(null);
-    onChange(next);
+    };
+    if (!model || write === undefined) through();
+    else asking.run(model, write, through);
   };
 
   // The one gate for a change to the chain's models: add, reorder.
@@ -227,7 +215,7 @@ export function ModelRoutingEditor({
     const next = [...modelList, modelId];
     // The default order uses every row by itself, so adding a model there is the operator's yes for it.
     if (chainKind === "default" && onSetSwitch && allowWrite(resolveModel(modelId)) !== undefined) {
-      void allowThen(modelId, next);
+      allowThen(modelId, next);
       return;
     }
     commit(next);
@@ -328,8 +316,8 @@ export function ModelRoutingEditor({
                 <button
                   type="button"
                   className="text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
-                  disabled={saving || writing}
-                  onClick={() => void allowThen(raw, modelList)}
+                  disabled={saving || writing || asking.writing}
+                  onClick={() => allowThen(raw, modelList)}
                 >
                   Use it automatically
                 </button>
@@ -400,7 +388,7 @@ export function ModelRoutingEditor({
       {addLabel}
     </Button>
   );
-  const busy = saving || writing;
+  const busy = saving || writing || asking.writing;
   const refusedNames = refusal?.keys.map((key) => {
     const model = resolveModel(key);
     return model ? displayModelName(model) : key;
@@ -419,17 +407,11 @@ export function ModelRoutingEditor({
           label={label || "Models"}
           automaticHeading={header ? undefined : label || undefined}
           automaticHint={header ? undefined : subtitle || undefined}
-          automaticAction={header ? undefined : addButton}
-          automaticEmpty={
-            <span className="flex flex-col items-center gap-2">
-              <span>No models yet.</span>
-              {header || !label ? null : (
-                <button type="button" onClick={() => setShowPicker(true)} className="text-sm font-medium text-foreground underline underline-offset-2">
-                  {addLabel}
-                </button>
-              )}
-            </span>
-          }
+          automaticEmpty="No models yet."
+          // The list's last action, under it at the right (Frank, 2026-11-14), unless the page's header holds it.
+          footer={header ? undefined : <div className="flex justify-end">{addButton}</div>}
+          onDragMove={onRowDragMove ? (row, pointer) => onRowDragMove(rawById.get(row.id) as string, pointer) : undefined}
+          onDragRelease={onRowDragRelease ? (row, pointer) => onRowDragRelease(rawById.get(row.id) as string, pointer) : undefined}
           onChange={(next) => commit(next.map((row) => rawById.get(row.id) as string))}
           renderControls={(row, context) => effortControl(row, context.index)}
           onOpen={(row) => setInfoModelId(rawById.get(row.id) ?? null)}
@@ -513,26 +495,7 @@ export function ModelRoutingEditor({
           onClose={() => setInfoModelId(null)}
         />
       )}
-      <BillingConfirmDialog
-        open={pendingAllow !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingAllow(null);
-        }}
-        biller={pendingAllow?.biller ?? ""}
-        phrase={pendingAllow?.billing === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use"}
-        uses={[{ label: pendingAllow ? `${pendingAllow.name} for chat, by itself and as a fallback` : "" }]}
-        confirmLabel="Allow for chat"
-        onConfirm={() => {
-          const pending = pendingAllow;
-          setPendingAllow(null);
-          if (!pending) return;
-          void writeSwitch(pending.key, "always").then((ok) => {
-            if (!ok) return;
-            setRefusal(null);
-            onChange(pending.next);
-          });
-        }}
-      />
+      {asking.dialog}
     </>
   );
 }
