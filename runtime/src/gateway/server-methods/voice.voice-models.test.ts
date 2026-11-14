@@ -258,7 +258,10 @@ describe("the speaking model chosen on Voice Models reaches the call's provider 
     });
     // An agent's own pin of it too.
     getAgentVoiceConfig.mockReturnValue({ ttsProvider: LIVE, ttsModel: "l21-speech-dialogue-fast" });
-    expect(await voiceBotStart()).toMatchObject({ ttsModel: "l21-speech-dialogue-fast", ttsSocket: "text-to-dialogue" });
+    expect(await voiceBotStart()).toMatchObject({
+      ttsModel: "l21-speech-dialogue-fast",
+      ttsSocket: "text-to-dialogue",
+    });
   });
 
   it("sends the default to a voice-bot that stopped speaking Text to Dialogue after the call was prepared", async () => {

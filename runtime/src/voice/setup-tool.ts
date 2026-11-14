@@ -230,7 +230,9 @@ export function createVoiceSetupTool() {
             // (audio_say and channel replies use it); the result says what
             // live calls speak with instead, for the voice-bot connected now.
             const live =
-              ttsModel && provider ? liveCallSpeechModel(loadConfig(), provider, ttsModel, voiceBotSupports) : undefined;
+              ttsModel && provider
+                ? liveCallSpeechModel(loadConfig(), provider, ttsModel, voiceBotSupports)
+                : undefined;
             return ok({
               agentId,
               config,

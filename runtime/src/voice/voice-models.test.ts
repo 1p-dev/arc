@@ -162,7 +162,9 @@ describe("liveCallSpeechModel", () => {
       model: "l21-speech-dialogue",
       socket: "text-to-dialogue",
     });
-    expect(liveCallSpeechModel(cfg({ speech: { [LIVE]: "l21-speech-dialogue-fast" } }), LIVE, undefined, dialogue)).toEqual({
+    expect(
+      liveCallSpeechModel(cfg({ speech: { [LIVE]: "l21-speech-dialogue-fast" } }), LIVE, undefined, dialogue),
+    ).toEqual({
       model: "l21-speech-dialogue-fast",
       socket: "text-to-dialogue",
     });
@@ -184,13 +186,17 @@ describe("liveCallSpeechModel", () => {
     });
     const ttsCall = { ttsProvider: LIVE, ttsModel: "l21-speech-socket", ttsSocket: TTS } as const;
     expect(liveCallSpeechForVoiceBot({}, ttsCall, () => false)).toBeUndefined();
-    expect(liveCallSpeechForVoiceBot({}, { ttsProvider: "openai", ttsModel: "any-model" }, () => false)).toBeUndefined();
+    expect(
+      liveCallSpeechForVoiceBot({}, { ttsProvider: "openai", ttsModel: "any-model" }, () => false),
+    ).toBeUndefined();
   });
 
   it("leaves a provider whose calls no socket bounds as it was", () => {
     restoreVoice?.();
     restoreVoice = installFixtureVoiceProviderAs("openai", "player-one-fixture-l21");
     expect(liveCallSpeechModel({}, "openai", "l21-speech-dialogue")).toEqual({ model: "l21-speech-dialogue" });
-    expect(liveCallSpeechModel({}, "openai", "l21-speech-dialogue", dialogue)).toEqual({ model: "l21-speech-dialogue" });
+    expect(liveCallSpeechModel({}, "openai", "l21-speech-dialogue", dialogue)).toEqual({
+      model: "l21-speech-dialogue",
+    });
   });
 });

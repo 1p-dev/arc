@@ -127,7 +127,9 @@ export function liveCallSocketFor(
   if (!entries) {
     return undefined;
   }
-  const spoken = entries.filter((entry) => !entry.capability || supports(entry.capability)).map((entry) => entry.socket);
+  const spoken = entries
+    .filter((entry) => !entry.capability || supports(entry.capability))
+    .map((entry) => entry.socket);
   if (row.sockets === undefined) {
     return spoken[0];
   }

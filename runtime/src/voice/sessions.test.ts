@@ -195,7 +195,13 @@ describe("voice session registration", () => {
     const callId = uniqueCallId("socket");
     const sessionKey = `agent:main:voice:${callId}`;
     const model = "dialogue-model";
-    startVoiceSession({ sessionKey, callId, ttsProvider: "elevenlabs", ttsModel: model, ttsSocket: "text-to-dialogue" });
+    startVoiceSession({
+      sessionKey,
+      callId,
+      ttsProvider: "elevenlabs",
+      ttsModel: model,
+      ttsSocket: "text-to-dialogue",
+    });
     try {
       // control.start names the model and no socket; the voice-bot then opens Text to Dialogue all the same.
       const again = startVoiceSession({ sessionKey, callId, ttsProvider: "elevenlabs", ttsModel: model });

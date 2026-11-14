@@ -400,7 +400,10 @@ function buildRecord(
  * start naming another model and no socket drops it, so it never pairs with a
  * model it was not chosen for.
  */
-function ttsSocketFor(input: VoiceSessionStartInput, existing: VoiceSessionRecord | undefined): SpeechSocket | undefined {
+function ttsSocketFor(
+  input: VoiceSessionStartInput,
+  existing: VoiceSessionRecord | undefined,
+): SpeechSocket | undefined {
   const named = SPEECH_SOCKETS.find((socket) => socket === input.ttsSocket);
   if (named) {
     return named;
