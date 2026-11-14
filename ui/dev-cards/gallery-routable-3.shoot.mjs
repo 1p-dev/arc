@@ -39,7 +39,7 @@ for (const theme of ["light", "dark"]) {
     const section = page.locator('[data-section="refusal"]');
     await section.getByRole("button", { name: /add model/i }).first().click();
     await page.getByRole("button", { name: "Use GPT Mini" }).click();
-    await section.getByRole("alert").waitFor();
+    await section.locator("[data-chain-refusal]").waitFor();
     await shoot(page, '[data-section="refusal"]', `chain-refusal-${tag}.png`);
     await context.close();
   }

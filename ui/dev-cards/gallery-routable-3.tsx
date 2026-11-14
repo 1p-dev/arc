@@ -111,7 +111,7 @@ const SECTIONS: { id: string; note: string; body: JSX.Element }[] = [
   {
     id: "refusal",
     note: "Add model, then pick a model kept out: the chain refuses it",
-    body: <Lists chain={[keyOf(SONNET)]} kept={[keyOf(MINI)]} />,
+    body: <Lists chain={[keyOf(SONNET), keyOf(TERRA)]} kept={[keyOf(MINI)]} />,
   },
   { id: "chat-picker", note: "The chat input's model picker: a plain row, then the two marks", body: <Rows /> },
   {
