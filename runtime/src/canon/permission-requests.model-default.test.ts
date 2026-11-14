@@ -153,7 +153,13 @@ describe("a model-default request", () => {
       "The operator approved your request: the provider order now puts Fixture Key before the providers in your plan. Continue the task.",
     );
     expect(describePermissionRequestOutcome(nova, order, "denied")).toContain("Nothing changed");
-    for (const bad of [[], ["a b"], Array.from({ length: 51 }, (_, index) => `p${index}`)]) {
+    // A clear asks too: the implicit default then leads with its own preferred providers, whatever they bill.
+    const clear = { ...order, order: [] };
+    expect(normalizePermissionRequestChange(clear)).toEqual({ ok: true, change: clear });
+    expect(describePermissionRequest(nova, clear)).toBe(
+      "Nova asks to clear the provider order, which puts Fixture Key, which bills per use, ahead of the providers in your plan",
+    );
+    for (const bad of [undefined, ["a b"], Array.from({ length: 51 }, (_, index) => `p${index}`)]) {
       expect(normalizePermissionRequestChange({ ...order, order: bad }).ok, JSON.stringify(bad)).toBe(false);
     }
     expect(normalizePermissionRequestChange({ ...order, model: "fixture-pro" }).ok).toBe(false);

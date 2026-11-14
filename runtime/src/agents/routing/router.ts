@@ -1190,7 +1190,7 @@ function judgeWrittenRoute(params: { chain: CompiledChain; use: RoutingListRef; 
  * rest in discovery order. The need tier ranks in the same order, so a tie
  * between two providers breaks the way the default would.
  */
-function orderConnectedProviders(connectedIds: string[], providerOrder?: string[]): string[] {
+export function orderConnectedProviders(connectedIds: string[], providerOrder?: string[]): string[] {
   const connectedProviders = new Set(connectedIds);
   // The operator's order is explicit intent only for connected providers. A
   // stale order entry or a catalogue-only provider must not become routable.

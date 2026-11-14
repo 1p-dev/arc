@@ -16,6 +16,20 @@ const state = vi.hoisted(() => ({
   table: {} as Record<string, unknown>,
   models: [] as Record<string, unknown>[],
   writes: [] as Record<string, unknown>[],
+  /** The router's connected providers, in its discovery order. */
+  connected: [] as string[],
+  /** Whether Auto has a chat model used automatically (auto-model/available.ts). */
+  autoRoutable: true,
+}));
+
+vi.mock("../routing/router.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../routing/router.js")>()),
+  resolveProviderConnectivity: () => ({ ids: state.connected, disabled: new Set<string>() }),
+}));
+
+vi.mock("../auto-model/available.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auto-model/available.js")>()),
+  autoHasRoutableChoice: () => state.autoRoutable,
 }));
 
 vi.mock("../../gateway/loopback/client.js", () => ({
@@ -86,6 +100,8 @@ beforeEach(() => {
   state.table = { default: { models: [PLAN] } };
   state.models = PLAN_AND_KEY;
   state.writes = [];
+  state.connected = ["fx-plan", "fx-key"];
+  state.autoRoutable = true;
   resetPermissionRequestsForTests();
   configurePermissionRequests({
     describeAgent: async (id) => ({ id, name: id === "main" ? "Nova" : "Helper", sandboxed: false }),
@@ -204,10 +220,32 @@ describe("routing: a model that bills per use ahead of the plan asks the operato
     expect(listPermissionRequests()).toEqual([]);
 
     const writes = state.writes.length;
-    const refused = await run({ action: "set_default", auto: true, models: [BLOCKED] });
+    const refused = await run({ action: "set_default", auto: true, models: [BLOCKED, "fx-gone/unknown"] });
     expect(refused).toMatchObject({ status: "error", error: "model_not_routable" });
+    // An Auto pick of every model, while no chat model is used automatically, is refused too.
+    state.autoRoutable = false;
+    expect(await run({ action: "set_rule", ruleId: "night", when: [{ provider: "surface", value: "voice" }], auto: true })).toMatchObject({
+      status: "error",
+      error: "model_not_routable",
+    });
     expect(state.writes).toHaveLength(writes);
     expect(listPermissionRequests()).toEqual([]);
+  });
+
+  it("asks for a clear of the provider order when the implicit default would then lead with a provider billing per use", async () => {
+    // The router puts its preferred providers (Anthropic first) ahead of the rest once the order no longer ranks them.
+    state.models = [PLAN_AND_KEY[0], { provider: "anthropic", id: "claude-x", name: "Claude X", billing: "pay_per_use", connected: true, decidedBy: "nothing" }];
+    state.connected = ["fx-plan", "anthropic"];
+    state.table = { default: { models: [PLAN] }, providerOrder: ["fx-plan"] };
+    const asked = await run({ action: "set_provider_order", providers: [], reason: "the operator wants no order" });
+    expect(asked).toMatchObject({ pending: true, aheadOfPlan: ["anthropic"] });
+    expect(String(asked.question)).toContain("clear the provider order");
+    await approveTheCard();
+    expect(state.table).not.toHaveProperty("providerOrder");
+    // A provider's alias is the provider: z.ai ahead of the plan is zai ahead of it.
+    state.models = [PLAN_AND_KEY[0], { provider: "zai", id: "glm-x", name: "GLM X", billing: "pay_per_use", connected: true, decidedBy: "nothing" }];
+    state.connected = ["fx-plan", "zai"];
+    expect(await run({ action: "set_provider_order", providers: ["z.ai"], reason: "x" })).toMatchObject({ pending: true });
   });
 
   it("asks for a provider order that puts a provider billing per use ahead of the plan's, and writes it on approval", async () => {

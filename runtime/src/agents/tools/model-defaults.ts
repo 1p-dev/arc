@@ -463,7 +463,10 @@ async function applyChatRouteChange(change: ChatRouteChange): Promise<void> {
 async function applyProviderOrderChange(change: ProviderOrderChange): Promise<void> {
   await withLoopbackGateway(async (client) => {
     const table = (await client.request<{ table?: RoutingTable }>("routing.get", {}))?.table ?? {};
-    await client.request("routing.set", { table: { ...table, providerOrder: change.order } });
+    const { providerOrder: _previous, ...rest } = table;
+    await client.request("routing.set", {
+      table: change.order.length > 0 ? { ...rest, providerOrder: change.order } : rest,
+    });
   });
 }
 

@@ -217,7 +217,7 @@ export type PermissionRequestChange =
       label: string;
       /** The kind of account that provider runs on, so an API key is never approved unseen. */
       accountKind?: AccountKind;
-      /** The whole provider order approving writes, provider ids as the routing tool writes them. */
+      /** The whole provider order approving writes, provider ids as the routing tool writes them. Empty: cleared. */
       order: string[];
     }
   | {
@@ -338,13 +338,13 @@ function normalizeProviderOrderChange(
   if (!label || label.length > 120 || /[\r\n]/u.test(label)) {
     return { ok: false, reason: "label is the provider's name, one short line" };
   }
-  const order = Array.isArray(raw.order) ? raw.order : [];
+  const order = Array.isArray(raw.order) ? raw.order : undefined;
   if (
-    order.length === 0 ||
+    !order ||
     order.length > PROVIDER_ORDER_MAX_ENTRIES ||
     !order.every((entry) => typeof entry === "string" && NAME.test(entry))
   ) {
-    return { ok: false, reason: `a provider order is 1 to ${PROVIDER_ORDER_MAX_ENTRIES} provider ids` };
+    return { ok: false, reason: `a provider order is up to ${PROVIDER_ORDER_MAX_ENTRIES} provider ids (none clears it)` };
   }
   const accountKind = (ACCOUNT_KINDS as readonly unknown[]).includes(raw.accountKind)
     ? (raw.accountKind as AccountKind)
@@ -522,7 +522,9 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
         return `put ${change.label}, which bills per use, ahead of the models in your plan in ${describeChatRouteTarget(change.route.target)}, so that it reads ${change.route.models.join(", ")}`;
       }
       if (change.setting === PROVIDER_ORDER_SETTING) {
-        return `put ${change.label}, which bills per use, ahead of the providers in your plan in the provider order, so that it reads ${change.order.join(", ")}`;
+        return change.order.length > 0
+          ? `put ${change.label}, which bills per use, ahead of the providers in your plan in the provider order, so that it reads ${change.order.join(", ")}`
+          : `clear the provider order, which puts ${change.label}, which bills per use, ahead of the providers in your plan`;
       }
       // A new first embedding model rebuilds an index that is built on another model; the operator reads that before approving,
       // and approving is the confirmation (routable model lists plan, phase 7).

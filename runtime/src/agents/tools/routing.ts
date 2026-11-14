@@ -38,13 +38,16 @@ import { loadConfig } from "../../config/config.js";
 import { AUTO_NOTE_MAX_CHARS } from "../../config/types.model-routing.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
+import { autoHasRoutableChoice } from "../auto-model/available.js";
 import { accountKindServed, isSubscriptionServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
 import { resolveAgentNotRoutableRefRefusal, spendAgentNotRoutableRefGrant } from "../model-pin-approval.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { parseModelRef } from "../model-selection.js";
+import { normalizeProviderId } from "../provider-id.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { listRefModels } from "../routing/list-ref.js";
+import { orderConnectedProviders, resolveProviderConnectivity } from "../routing/router.js";
 import type { DefaultRule } from "../routing/needs.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
@@ -419,8 +422,8 @@ async function askBeforeBillingAhead(params: {
 
 /**
  * The providers that serve chat by themselves, ranked by a provider order as the canon ranks them
- * (`compareServingProviders`): the order's providers first, then, among those it does not separate, a provider in a
- * plan before one that bills per use.
+ * (`compareServingProviders`, which the subscription step reads): the order's providers first, then, among those it
+ * does not separate, a provider in a plan before one that bills per use.
  */
 function providersRanked(bills: ReadonlyMap<string, boolean>, order: readonly string[]): string[] {
   return [...bills.keys()].toSorted((a, b) =>
@@ -432,13 +435,32 @@ function providersRanked(bills: ReadonlyMap<string, boolean>, order: readonly st
   );
 }
 
+/** A provider id as the order's readers match it: its alias resolved (`z.ai` is `zai`), in lower case. */
+function providerOrderKey(id: string): string {
+  return normaliseProviderForOrder(normalizeProviderId(id));
+}
+
+/**
+ * The connected providers in the order the implicit default and Auto's rows read them (the router's own
+ * `orderConnectedProviders`, which puts its preferred providers ahead of the rest, whatever they bill). Read from the
+ * router's connectivity; the providers `models.list` names, in its order, when that cannot be read.
+ */
+function connectedProviderIds(fallback: readonly string[]): string[] {
+  try {
+    return resolveProviderConnectivity(loadConfig()).ids;
+  } catch {
+    return [...fallback];
+  }
+}
+
 /**
  * A provider order that puts a provider billing per use ahead of the providers in the operator's plan changes what
- * bills first: the provider order leads the implicit default, which provider serves a model several offer, and the
- * row each of Auto's choices pins. So it is asked on the `model-default` card, as a chat route is, and approving
- * writes the order. Undefined when the order puts no such provider ahead: a plan provider first, a clear, or an
- * instance with no plan. Each provider is judged by the runtime's own answer for its chat rows used automatically
- * (`models.list`: its billing phrase through the canon's `phraseCanBill`).
+ * bills first: the provider order leads the implicit default and the row each of Auto's choices pins (the router's
+ * ranking), and decides which provider serves a model several offer (the canon's). So it is asked on the
+ * `model-default` card, as a chat route is, and approving writes the order. It is judged on both rankings, so a move
+ * either reader would bill first asks. Undefined when the order puts no such provider ahead: a plan provider first, a
+ * clear that leaves a plan first, or an instance with no plan. Each provider is judged by the runtime's own answer
+ * for its chat rows used automatically (`models.list`: its billing phrase through the canon's `phraseCanBill`).
  */
 async function askBeforeProviderOrder(params: {
   order: string[];
@@ -462,15 +484,24 @@ async function askBeforeProviderOrder(params: {
     if (row?.connected !== true || !runsByItself(row.decidedBy) || !isBillingPhrase(row.billing)) {
       continue;
     }
-    const id = normaliseProviderForOrder(row.provider);
+    const id = providerOrderKey(row.provider);
     bills.set(id, (bills.get(id) ?? false) || phraseCanBill(row.billing));
     nameOf.set(id, row.provider);
   }
-  const ahead = billingRowsPutAhead({
-    before: providersRanked(bills, current),
-    after: providersRanked(bills, params.order),
-    canBill: (id) => bills.get(id),
+  const canBill = (id: string) => bills.get(providerOrderKey(id));
+  const canonAhead = billingRowsPutAhead({
+    before: providersRanked(bills, current.map(providerOrderKey)),
+    after: providersRanked(bills, params.order.map(providerOrderKey)),
+    canBill,
   });
+  // The router matches the order to its connected ids as written, so it is handed the order as the tool writes it.
+  const connected = connectedProviderIds([...nameOf.values()]);
+  const routerAhead = billingRowsPutAhead({
+    before: orderConnectedProviders(connected, current),
+    after: orderConnectedProviders(connected, params.order),
+    canBill,
+  });
+  const ahead = [...new Set([...canonAhead, ...routerAhead.map(providerOrderKey)])];
   const first = ahead[0];
   if (!first) {
     return undefined;
@@ -528,16 +559,25 @@ function runsByItself(level: DecidingLevel | undefined): boolean {
 }
 
 /**
- * An Auto pick's listed models as Auto may hold them: only what the rule lets run by itself (Frank, 2026-11-14:
- * Auto "ONLY works with routable stuff"). A listed model the runtime keeps out (its account kept out of chat, blocked
- * by the operator, or switched off) is skipped, never asked about on a card; one `models.list` does not know is kept
- * as written, for the router's own diagnostics.
+ * An Auto pick as Auto may hold it: only what the rule lets run by itself (Frank, 2026-11-14: Auto "ONLY works with
+ * routable stuff, and it should not even start or be an option if there are no routable accounts or models"). A
+ * listed model that `models.list` does not say runs by itself (its account kept out of chat, blocked by the operator,
+ * switched off, or not a row it knows) is skipped, never asked about on a card; an Auto pick of every model is
+ * refused while there is none.
  */
 async function routableAutoTarget(
   target: RouteTarget,
 ): Promise<{ target: RouteTarget; skipped: string[] } | { error: string }> {
-  if (!("auto" in target) || !target.models || target.models.length === 0) {
+  if (!("auto" in target)) {
     return { target, skipped: [] };
+  }
+  if (!target.models || target.models.length === 0) {
+    return autoHasRoutableChoice(loadConfig())
+      ? { target, skipped: [] }
+      : {
+          error:
+            "Auto chooses only among chat models used automatically, and none is now: every account or model is kept out of automatic use, or nothing is connected. Nothing was written.",
+        };
   }
   const listed = await withLoopbackGateway(async (client) => {
     const list = await client.request<{ models?: BillingRow[] }>("models.list", {});
@@ -559,7 +599,7 @@ async function routableAutoTarget(
   const skipped: string[] = [];
   for (const entry of target.models) {
     const key = keyOf(entry);
-    if (!levels.has(key) || runsByItself(levels.get(key))) {
+    if (runsByItself(levels.get(key))) {
       kept.push(entry);
     } else {
       skipped.push(entry);
@@ -567,7 +607,7 @@ async function routableAutoTarget(
   }
   if (kept.length === 0) {
     return {
-      error: `Auto chooses only among models used automatically for chat, and none of ${target.models.join(", ")} is (its account is kept out of chat, or the operator blocked or switched it off). Nothing was written. List models used automatically, or give auto with no models to let Auto choose among every one that is.`,
+      error: `Auto chooses only among models used automatically for chat, and none of ${target.models.join(", ")} is (its account is kept out of chat, the operator blocked or switched it off, or it is not a model this instance offers). Nothing was written. List models used automatically, or give auto with no models to let Auto choose among every one that is.`,
     };
   }
   return { target: { auto: true, models: kept }, skipped };
@@ -694,7 +734,7 @@ export function createRoutingTool(registrationCtx?: {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). It answers each model of the chain with how it bills and the level that decided its place, and what the router passed over and why, naming the level that kept a row out (off, its account kept out of chat, or the operator blocked it). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default, which provider serves a model several offer, and the account each Auto choice pins; empty list clears to unordered, where a plan comes before a key). An order that puts a provider that bills per use ahead of the providers in the operator's plan asks the operator on an approval card first, like a chain (pass `reason`); a plan provider first is free. action=set_chat: route THIS chat through models (empty list clears it). action=set_auto_note: the operator's own guidance for Auto, in their words (note, e.g. 'Prefer Claude'; empty clears it), which the decision model reads above everything else with every Auto choice and models(action=recommend); set it only when the operator asks. To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order, each optionally carrying its own thinking level in brackets ('<provider>/<model-id>[high]'): the level belongs to that entry and follows it when the fallback answers; no brackets means the instance defaults; 'off' is a level. A chat that sets its own level wins over every entry. Read a model's levels with the models tool (action=levels) before writing one. BILLING ORDER: a chain for set_default, set_agent or set_rule that puts a model that bills per use (an API key: Pay per use, or Plan, can cost extra) ahead of the models in the operator's plan changes what bills first, so it is not written: the operator is asked on an approval card in this chat (pass `reason`, one sentence they read on it), and approving writes that chain; you are told the answer. This holds for the main agent too. A chain that puts a plan model first is free, as is one on an instance with no plan. A new rule cannot be asked for in one go: write it with a plan model leading, then set_rule again with the per-use model ahead. Instead of models, set_default, set_agent, set_rule and set_chat take need ('fast' or 'cheap'): the route then gets the catalogue's pick for that need on the job's own account (the operator's modelPicks first, which may name another), each at the effort a pick runs it at; a pick never moves a job to another account on its own. simulate takes need too, to see what a job asking for it gets; models(action=pick) explains the same answer.",
+      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain is not inherited, so one model means no automatic failover). action=get (default): the full routing table plus semantic diagnostics. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel, or scope (reasoning/coding/etc). It answers each model of the chain with how it bills and the level that decided its place, and what the router passed over and why, naming the level that kept a row out (off, its account kept out of chat, or the operator blocked it). action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default, which provider serves a model several offer, and the account each Auto choice pins; empty list clears it). An order, or a clear, that puts a provider that bills per use ahead of the providers in the operator's plan asks the operator on an approval card first, like a chain (pass `reason`); a plan provider first is free. action=set_chat: route THIS chat through models (empty list clears it). action=set_auto_note: the operator's own guidance for Auto, in their words (note, e.g. 'Prefer Claude'; empty clears it), which the decision model reads above everything else with every Auto choice and models(action=recommend); set it only when the operator asks. To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order, each optionally carrying its own thinking level in brackets ('<provider>/<model-id>[high]'): the level belongs to that entry and follows it when the fallback answers; no brackets means the instance defaults; 'off' is a level. A chat that sets its own level wins over every entry. Read a model's levels with the models tool (action=levels) before writing one. BILLING ORDER: a chain for set_default, set_agent or set_rule that puts a model that bills per use (an API key: Pay per use, or Plan, can cost extra) ahead of the models in the operator's plan changes what bills first, so it is not written: the operator is asked on an approval card in this chat (pass `reason`, one sentence they read on it), and approving writes that chain; you are told the answer. This holds for the main agent too. A chain that puts a plan model first is free, as is one on an instance with no plan. A new rule cannot be asked for in one go: write it with a plan model leading, then set_rule again with the per-use model ahead. Instead of models, set_default, set_agent, set_rule and set_chat take need ('fast' or 'cheap'): the route then gets the catalogue's pick for that need on the job's own account (the operator's modelPicks first, which may name another), each at the effort a pick runs it at; a pick never moves a job to another account on its own. simulate takes need too, to see what a job asking for it gets; models(action=pick) explains the same answer.",
     parameters: {
       type: "object",
       properties: {
