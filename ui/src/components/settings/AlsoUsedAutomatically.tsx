@@ -252,8 +252,12 @@ function GroupView({
           <span className="truncate text-sm font-medium text-foreground">{label}</span>
           <AccountKindLabel kind={accountKind} />
         </span>
-        <span className="block text-xs text-muted-foreground" data-group-count>
-          {summary}
+        {/* How it bills sits with the count, so a phone keeps the account's name whole (frame 6, phone). */}
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="text-xs text-muted-foreground" data-group-count>
+            {summary}
+          </span>
+          <BillingChip phrase={group.billing} className="shrink-0" />
         </span>
       </span>
     </>
@@ -265,7 +269,7 @@ function GroupView({
       data-account-on={!group.keptOut}
       className={cn("first:rounded-t-2xl last:rounded-b-2xl", MODEL_ROW_DIVIDER)}
     >
-      <div className="flex items-center gap-2 pr-1.5">
+      <div className="flex items-center gap-2 pr-3">
         {expandable ? (
           <button
             type="button"
@@ -283,7 +287,6 @@ function GroupView({
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 pl-3">{heading}</div>
         )}
-        <BillingChip phrase={group.billing} className="shrink-0" />
         {/* The switch's 44 px reach is the label round it. */}
         <label htmlFor={switchId} data-account-switch className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center">
           <Switch
