@@ -54,6 +54,9 @@ vi.mock("../../gateway/loopback/client.js", () => ({
               rows: [{ kind: "chat", place: "routable", routable: true, phrase: "in_your_plan", canBill: false }],
             };
           }
+          if (params.profileId === "broken:default") {
+            throw new Error("the auth store could not be read");
+          }
           throw new Error(`unknown provider account: ${String(params.profileId)}`);
         }
         return {};
@@ -103,6 +106,10 @@ describe("providers tool: what an account is used for", () => {
       error: "not_found",
     });
     expect(await run({ action: "used_for" })).toMatchObject({ status: "error", error: "invalid_params" });
+    // A runtime that cannot answer is said as such, never as an account that does not exist.
+    const broken = await run({ action: "used_for", profileId: "broken:default" });
+    expect(broken).toMatchObject({ status: "error", error: "used_for_failed" });
+    expect(String(broken.message)).toContain("the auth store could not be read");
   });
 
   it("lists each stored account with its Used for rows and how it bills, and leaves an env key's row as it came", async () => {

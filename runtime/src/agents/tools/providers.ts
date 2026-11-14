@@ -209,9 +209,12 @@ export type AccountUsedFor = {
  * What an account is used for, kind by kind: the runtime's own rows
  * (`providers.usedFor`, the answer the Providers page draws), each with the
  * page's words for its kind and for how it bills. Nothing is derived here.
- * Undefined when the runtime cannot answer for the account.
+ * `failed` carries the runtime's refusal or error, word for word.
  */
-async function readUsedFor(client: LoopbackGatewayClient, profileId: string): Promise<AccountUsedFor | undefined> {
+async function askUsedFor(
+  client: LoopbackGatewayClient,
+  profileId: string,
+): Promise<AccountUsedFor | { failed: string }> {
   try {
     const answer = await client.request<{ stepOpen?: boolean; rows?: UsedForRow[] }>("providers.usedFor", {
       profileId,
@@ -225,15 +228,21 @@ async function readUsedFor(client: LoopbackGatewayClient, profileId: string): Pr
         billing: isBillingPhrase(row.phrase) ? BILLING_PHRASE_LABELS[row.phrase] : row.phrase,
       })),
     };
-  } catch {
-    return undefined;
+  } catch (error) {
+    return { failed: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** The same, for an answer that reads well without it (a list, a connect): undefined when the runtime could not say. */
+async function readUsedFor(client: LoopbackGatewayClient, profileId: string): Promise<AccountUsedFor | undefined> {
+  const answer = await askUsedFor(client, profileId);
+  return "failed" in answer ? undefined : answer;
 }
 
 /** One line on what a just-connected account does now, from its Used for rows. */
 function connectedUsesNote(usedFor: AccountUsedFor | undefined): string {
   if (!usedFor) {
-    return `Any use of it that can bill stays off until the operator switches it on, in the last step of adding it on the Providers page (${PROVIDERS_PAGE}).`;
+    return `What it is used for could not be read just now: ask providers(action=used_for) before telling the operator. A new account's uses that can bill start off until the operator confirms the last step of adding it, on its row on the Providers page (${PROVIDERS_PAGE}).`;
   }
   const named = (rows: AccountUsedFor["rows"]) => rows.map((row) => `${row.label} (${row.billing})`).join(", ");
   const on = usedFor.rows.filter((row) => row.routable);
@@ -345,7 +354,7 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
     name: "providers",
     label: "Connect AI providers (discover models + link a Vault key)",
     description:
-      "Connect an AI provider by a native credentialRef: any active, permanent API-key item in the Vault, whether captured with a secret field or already there (oc_vault search returns its `ref`); linking reads no value. An existing key goes only to its provider's own endpoints; a custom endpoint takes a key captured for it. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, models currently skipped by automatic routing, and each account's `usedFor`: a row for each kind it serves (`label`: Chat, Decisions, Web search, Making images, Describing images, Describing video, Reading PDFs, Transcription, Spoken replies, Live calls, Memory search), saying how that use bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra) and whether Player One uses the account for it by itself (`routable`, used automatically) or only when it is picked, exactly as the account's Used for panel on the Providers page shows it. action=used_for (profileId, or provider for each of its accounts): those rows alone; answer 'what is this key used for?' from them, never from your own reading of the account. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. DECISION MODELS: a decisions server for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default, the rest its fallbacks in order); `judgementApi` names the wire it speaks (OpenAI's Decisions API, POST {base}/decisions, unless given), and `rank` where it stands among the built-in fallback decision models (left out: ahead of them all). The decide tool then uses it, after any built-in decision model provider's leading model. It never takes chat. action=connect: link a Vault key by its ref. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. An account you connect starts with every use that can bill off (held) until the operator confirms the last step of adding it, on the account's row on the Providers page (/admin/providers); the answer lists its uses and which are held, so tell the operator and link the page. No call of yours turns on a use that can bill. action=set_order changes per-provider account priority. action=set_place sets one account's (profileId) place for one kind (`kind`, chat when left out): routable (used automatically: Player One picks it by itself for the kind and fails over to it, in the account order) or not_routable (only when picked: never picked or failed over to, still used when chosen on purpose, such as a pin or a call that names the model). A place is decided ONCE for each kind, when the account is added (a key beside a plan that covers the kind starts only when picked), and nothing re-evaluates it later. The chat row of `list` also says `routable` and, when it is not, `notRoutableReason`; `place` is what is stored. If nothing used automatically serves, the chat reads Select a model and a job fails with a card naming the fix. Moving an account DOWN for a kind is yours to do; when it was the provider's last account on for the kind, the models allowed one by one from it are switched off too, and the answer names them. Moving one UP can bill, so it is the operator's, kind by kind, in the account's Used for panel on the Providers page, which asks once: you are refused and tell them, linking the page. The one exception is chat, with the `grant` the notice's Make them routable button puts in the chat it opens. Never invent or repeat a grant. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
+      "Connect an AI provider by a native credentialRef: any active, permanent API-key item in the Vault, whether captured with a secret field or already there (oc_vault search returns its `ref`); linking reads no value. An existing key goes only to its provider's own endpoints; a custom endpoint takes a key captured for it. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, models currently skipped by automatic routing, and each account's `usedFor`: a row for each kind it serves (`label`: Chat, Decisions, Web search, Making images, Describing images, Describing video, Reading PDFs, Transcription, Spoken replies, Live calls, Memory search), saying how that use bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra) and whether Player One uses the account for it by itself (`routable`, used automatically) or only when it is picked, exactly as the account's Used for panel on the Providers page shows it. action=used_for (profileId, or provider for each of its accounts): those rows alone; answer 'what is this key used for?' from them, never from your own reading of the account. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. DECISION MODELS: a decisions server for a vendor with no provider here connects as a custom endpoint with apiType='decisions' and `models` (the decision model ids it serves; the first is its default, the rest its fallbacks in order); `judgementApi` names the wire it speaks (OpenAI's Decisions API, POST {base}/decisions, unless given), and `rank` where it stands among the built-in fallback decision models (left out: ahead of them all). The decide tool then uses it, after any built-in decision model provider's leading model. It never takes chat. action=connect: link a Vault key by its ref. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. A NEW account you connect starts with every use that can bill off (held) until the operator confirms the last step of adding it, on the account's row on the Providers page (/admin/providers); linking a key to an existing label keeps the places that account had. The answer lists its uses as they stand and which are held, so tell the operator and link the page. No call of yours turns on a use that can bill. action=set_order changes per-provider account priority. action=set_place sets one account's (profileId) place for one kind (`kind`, chat when left out): routable (used automatically: Player One picks it by itself for the kind and fails over to it, in the account order) or not_routable (only when picked: never picked or failed over to, still used when chosen on purpose, such as a pin or a call that names the model). A place is decided ONCE for each kind, when the account is added (a key beside a plan that covers the kind starts only when picked), and nothing re-evaluates it later. The chat row of `list` also says `routable` and, when it is not, `notRoutableReason`; `place` is what is stored. If nothing used automatically serves, the chat reads Select a model and a job fails with a card naming the fix. Moving an account DOWN for a kind is yours to do; when it was the provider's last account on for the kind, the models allowed one by one from it are switched off too, and the answer names them. Moving one UP can bill, so it is the operator's, kind by kind, in the account's Used for panel on the Providers page, which asks once: you are refused and tell them, linking the page. The one exception is chat, with the `grant` the notice's Make them routable button puts in the chat it opens. Never invent or repeat a grant. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. An account the operator has switched OFF shows `disabled` on its `list` row: this tool can SEE that state but CANNOT change it, and there is no action that does -- switching an account on or off is the operator's, in Settings -> Providers. Say so rather than implying you can do it. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
@@ -504,7 +513,9 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
                 providers: payload?.providers ?? [],
                 accounts: accounts.map((account, index) => {
                   const rows = usedFor[index];
-                  return rows ? { ...account, usedFor: rows.rows, ...(rows.stepOpen ? { stepOpen: true } : {}) } : account;
+                  return rows
+                    ? { ...account, usedFor: rows.rows, ...(rows.stepOpen ? { stepOpen: true } : {}) }
+                    : account;
                 }),
                 accountOrder: onboard?.accountOrder ?? {},
                 issues: health?.issues ?? [],
@@ -797,19 +808,23 @@ export function createProvidersTool(ctx?: { agentId?: unknown }) {
                       typeof account.id === "string" &&
                       String(account.provider).toLowerCase() === provider,
                   );
-              const read = await Promise.all(accounts.map(async (account) => readUsedFor(client, String(account.id))));
-              return read.filter((answer): answer is AccountUsedFor => answer !== undefined);
+              return await Promise.all(accounts.map(async (account) => askUsedFor(client, String(account.id))));
             });
-            if (answers.length === 0) {
-              return err(
-                "not_found",
-                profileId
-                  ? `No account "${profileId}". Use action=list to see the account ids.`
-                  : `No stored account of provider "${provider}". Use action=list to see what is connected.`,
-              );
+            const failed = answers.flatMap((answer) => ("failed" in answer ? [answer.failed] : []));
+            const read = answers.filter((answer): answer is AccountUsedFor => !("failed" in answer));
+            if (read.length === 0) {
+              return failed.length > 0 && !failed.every((reason) => reason.includes("unknown provider account"))
+                ? err("used_for_failed", `The runtime could not say what it is used for: ${failed.join("; ")}`)
+                : err(
+                    "not_found",
+                    profileId
+                      ? `No account "${profileId}". Use action=list to see the account ids.`
+                      : `No stored account of provider "${provider}". Use action=list to see what is connected.`,
+                  );
             }
             return ok({
-              accounts: answers,
+              accounts: read,
+              ...(failed.length > 0 ? { unanswered: failed } : {}),
               note: `Each row is one kind the account serves, exactly as its Used for panel on the Providers page (${PROVIDERS_PAGE}) shows it: \`label\` names the kind, \`billing\` says how that use bills, and \`routable\` says whether Player One uses the account for it by itself ("used automatically") or only when it is picked on purpose (\`place\` not_routable). \`canBill\` marks a use that can add to a bill. While \`stepOpen\`, the last step of adding the account is still open: a \`held\` use can bill and stays off until the operator confirms that step, and \`proposed\` is what the step proposes. Answer from these rows. Where a kind comes in its order, and its single models, are on that kind's own page (models action=list kind=<kind>).`,
             });
           }

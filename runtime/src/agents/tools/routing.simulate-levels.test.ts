@@ -23,6 +23,7 @@ vi.mock("../../gateway/loopback/client.js", () => ({
               { ref: "fx-route/delta", reason: "model_not_routable", why: "blocked" },
               { ref: "fx-route/omega", reason: "operator_ignored", why: "ignored" },
               { ref: "fx-elsewhere/eta", reason: "provider_not_connected", why: "not connected" },
+              { ref: "fx-route/theta", reason: "provider_not_connected", why: "not connected" },
             ],
           };
         }
@@ -35,6 +36,7 @@ vi.mock("../../gateway/loopback/client.js", () => ({
               { provider: "fx-route", id: "delta", billing: "pay_per_use", decidedBy: "blocked" },
               { provider: "fx-route", id: "omega", billing: "pay_per_use", decidedBy: "off" },
               { provider: "fx-elsewhere", id: "eta", billing: "pay_per_use", decidedBy: "nothing" },
+              { provider: "fx-route", id: "theta", billing: "pay_per_use", decidedBy: "account" },
             ],
           };
         }
@@ -77,13 +79,15 @@ describe("routing simulate: the deciding level", () => {
     ]);
   });
 
-  it("names the level that kept each passed-over row out, and leaves a row passed over for its own reason as it was", async () => {
+  it("names the level that kept each passed-over row out, from the router's own reason, and leaves a row passed over for its own reason as it was", async () => {
     const passed = (await simulate()).passedOver as Array<Record<string, unknown>>;
-    expect(passed.map((row) => [row.ref, row.reason, row.decidedBy])).toEqual([
-      ["fx-route/gamma", "account_not_routable", "account"],
-      ["fx-route/delta", "model_not_routable", "blocked"],
-      ["fx-route/omega", "operator_ignored", "off"],
-      ["fx-elsewhere/eta", "provider_not_connected", undefined],
+    expect(passed.map((row) => [row.ref, row.reason, row.decidedBy, row.billing])).toEqual([
+      ["fx-route/gamma", "account_not_routable", "account", "Pay per use"],
+      ["fx-route/delta", "model_not_routable", "blocked", "Pay per use"],
+      ["fx-route/omega", "operator_ignored", "off", "Pay per use"],
+      ["fx-elsewhere/eta", "provider_not_connected", undefined, undefined],
+      // Kept out by its account as well, but passed over for not being connected: the router's reason is the one said.
+      ["fx-route/theta", "provider_not_connected", undefined, undefined],
     ]);
     expect(passed[3]).toEqual({ ref: "fx-elsewhere/eta", reason: "provider_not_connected", why: "not connected" });
   });

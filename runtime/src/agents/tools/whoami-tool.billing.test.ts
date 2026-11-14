@@ -44,6 +44,11 @@ describe("whoami: how the account bills", () => {
       "call",
       {},
     )) as Record<string, unknown>;
-    expect(result).toMatchObject({ status: "ok", provider: "openai", accountId: "openai:default", billing: "Pay per use" });
+    expect(result).toMatchObject({
+      status: "ok",
+      provider: "openai",
+      accountId: "openai:default",
+      billing: "Pay per use",
+    });
   });
 });

@@ -114,7 +114,14 @@ const CHAT_ROWS = [
 function listsWith(prefix: string) {
   return {
     routable: [
-      { key: `${prefix}/up`, provider: prefix, name: "Up", billing: "in_your_plan", decidedBy: "nothing", usable: true },
+      {
+        key: `${prefix}/up`,
+        provider: prefix,
+        name: "Up",
+        billing: "in_your_plan",
+        decidedBy: "nothing",
+        usable: true,
+      },
     ],
     notRoutable: [
       {
@@ -209,7 +216,9 @@ describe("models tool: block, and no way up", () => {
 
   it("refuses a block from any agent but main, a row its kind does not list, and a kind with no list, writing nothing", async () => {
     state.purposes["image-generation"] = { providers: [], lists: listsWith("img") };
-    expect(await run(HELPER, { action: "block", model: "alpha" })).toMatchObject({ error: "main_agent_only" });
+    expect(await run(HELPER, { action: "block", model: "alpha" })).toMatchObject({
+      details: { error: "main_agent_only" },
+    });
     expect(await run(MAIN, { action: "block", kind: "image-generation", model: "img/nope" })).toMatchObject({
       error: "unknown_model",
     });
@@ -249,11 +258,35 @@ describe("models tool: block, and no way up", () => {
         expect(result, `${setting} ${sessionKey}`).toMatchObject({ status: "error", error: "set_refused" });
         expect(String(result.message), setting).toContain("its account is kept out of");
         expect(
-          state.requests.filter((request) => request.method.startsWith("routing.") || request.method === "config.patch"),
+          state.requests.filter(
+            (request) => request.method.startsWith("routing.") || request.method === "config.patch",
+          ),
           setting,
         ).toEqual([]);
       }
     }
+  });
+
+  it("asks the operator before a row used only when picked becomes a background pick, even for the main agent", async () => {
+    for (const decidedBy of ["account", "blocked"]) {
+      for (const setting of ["cheap", "fast"]) {
+        state.requests = [];
+        state.catalog = [{ provider: PROVIDER, id: "pick", name: "Pick", connected: true, decidedBy }];
+        const result = await run(MAIN, { action: "set", setting, model: `${PROVIDER}/pick` });
+        expect(result, `${setting} ${decidedBy}`).toMatchObject({ status: "error", error: "reason_required" });
+        expect(String(result.message)).toContain(
+          decidedBy === "blocked" ? "the operator blocked it" : "its account is kept out of chat",
+        );
+        expect(state.requests.filter((request) => request.method === "config.patch")).toEqual([]);
+      }
+    }
+    state.requests = [];
+    state.catalog = [{ provider: PROVIDER, id: "pick", name: "Pick", connected: true, decidedBy: "nothing" }];
+    expect(await run(MAIN, { action: "set", setting: "cheap", model: `${PROVIDER}/pick` })).toMatchObject({
+      status: "ok",
+      applied: true,
+    });
+    expect(state.requests.filter((request) => request.method === "config.patch")).toHaveLength(1);
   });
 
   it("never asks the runtime to allow a model or lift a block, whatever it is asked", async () => {

@@ -37,7 +37,7 @@ import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { parseModelRef } from "../model-selection.js";
 import { listRefModels } from "../routing/list-ref.js";
 import type { DefaultRule } from "../routing/needs.js";
-import { billingWords, DECIDING_LEVEL_WORDS, KEEPS_OUT } from "./routing-row-words.js";
+import { billingWords, DECIDING_LEVEL_WORDS, DROP_REASON_LEVEL } from "./routing-row-words.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -571,8 +571,13 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               // words: ignored by you, switched off, not connected, or kept out
               // of automatic use, with the level that kept it out.
               passedOver: (Array.isArray(result?.passedOver) ? result.passedOver : []).map((row) => {
-                const decision = rowDecision(decisions, row.ref);
-                return decision.decidedBy && KEEPS_OUT.has(decision.decidedBy) ? { ...row, ...decision } : row;
+                // The level is the router's own, named by its drop reason; how the row bills is models.list's.
+                const level = row.reason ? DROP_REASON_LEVEL.get(row.reason) : undefined;
+                if (!level) {
+                  return row;
+                }
+                const billing = rowDecision(decisions, row.ref).billing;
+                return { ...row, decidedBy: level, decided: DECIDING_LEVEL_WORDS[level], ...(billing ? { billing } : {}) };
               }),
               note: "`rows` are the chain's models in order, each with how it bills (`billing`) and the level that decided its place (`decidedBy`, with `decided` in words). `passedOver` names what the router left out of this chain and why; one left out by the rule names the level that kept it out in `decidedBy`: off (switched off or ignored), account (its account is kept out of chat) or blocked (the operator blocked the model). A row kept out still serves when chosen on purpose. `effort` is the level each entry would run at: its own `[level]` where it carries one, else the defaults. A chat that sets its own level wins over every row.",
             });

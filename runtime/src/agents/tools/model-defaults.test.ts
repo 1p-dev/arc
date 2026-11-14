@@ -263,10 +263,14 @@ describe("writing a model default", () => {
   });
 
   it("says when a background pick's row is used only when picked, as models.list answers it", async () => {
-    state.models = [{ provider: MINI.provider, id: MINI.id, name: MINI.row.name, connected: true, decidedBy: "account" }];
+    state.models = [
+      { provider: MINI.provider, id: MINI.id, name: MINI.row.name, connected: true, decidedBy: "account" },
+    ];
     const kept = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
     expect(kept.ok ? kept.resolved.keptOutBy : "refused").toBe("account");
-    state.models = [{ provider: MINI.provider, id: MINI.id, name: MINI.row.name, connected: true, decidedBy: "nothing" }];
+    state.models = [
+      { provider: MINI.provider, id: MINI.id, name: MINI.row.name, connected: true, decidedBy: "nothing" },
+    ];
     const free = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
     expect(free.ok ? free.resolved.keptOutBy : "refused").toBeUndefined();
   });

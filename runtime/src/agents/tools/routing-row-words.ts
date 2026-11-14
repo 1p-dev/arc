@@ -33,8 +33,8 @@ export const ROW_DECISION_LEGEND =
   "bill:plan / bill:included / bill:free / bill:per-use / bill:plan+extra = how the row bills (In your plan, Included, " +
   "Free, Pay per use, Plan, can cost extra); per-use and plan+extra can add to a bill. not-routable:account = only " +
   "when picked, because its account is kept out of this kind; not-routable:blocked = only when picked, because the " +
-  "operator blocked the model; allowed = used automatically because the operator allowed this model, although its " +
-  "account is kept out. A row with none of these follows its account and is used automatically.";
+  "operator blocked the model; allowed = used automatically because the operator allowed this model, even where its " +
+  "account is kept out. A row with none of these and no off: flag follows its account and is used automatically.";
 
 /** The page's words for a billing phrase the runtime sent, or undefined when it sent none. */
 export function billingWords(phrase: unknown): string | undefined {
@@ -42,12 +42,17 @@ export function billingWords(phrase: unknown): string | undefined {
 }
 
 /**
- * The levels that leave a row out of automatic use: off, its account kept out, or the model blocked. The other two,
- * allowed and nothing above, are the canon's routable verdicts (`RowRoutability`). A passed-over row whose level is
- * one of these was passed over for that level; any other was passed over for a reason of its own (not connected,
- * not in the catalogue), which its own words say.
+ * The level a router's drop reason names (agents/routing/router.ts `RouteDroppedModel`): the rule's verdict carries
+ * both, `account_not_routable` with `account` and `model_not_routable` with `blocked` (canon `RowRoutability`), and an
+ * ignored model or a provider switched off is the level before the rule, off. Any other reason (not connected, not in
+ * the catalogue) is no level of the rule, and its own words say why.
  */
-export const KEEPS_OUT: ReadonlySet<DecidingLevel> = new Set<DecidingLevel>(["off", "account", "blocked"]);
+export const DROP_REASON_LEVEL: ReadonlyMap<string, DecidingLevel> = new Map<string, DecidingLevel>([
+  ["account_not_routable", "account"],
+  ["model_not_routable", "blocked"],
+  ["operator_ignored", "off"],
+  ["provider_disabled", "off"],
+]);
 
 /** A compact row's flag for the level that decided it: none for a row that follows its account, or one that is off. */
 export function decidingLevelFlag(level: DecidingLevel | undefined): string | undefined {

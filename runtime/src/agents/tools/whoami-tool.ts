@@ -191,8 +191,10 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           contextBucket: usage?.bucket ?? null,
           providerType: match?.type ?? match?.source ?? null,
           account,
-          // How this account bills, in the words the pages show, as the runtime answers it.
-          billing: billingWords(match?.billing) ?? null,
+          // How this account bills, in the words the pages show, as the runtime answers it. Not said for an account
+          // that is only a guess among several of the provider's: the guess could bill differently.
+          billing:
+            accountSource === "first-match" && providerAccountCount > 1 ? null : (billingWords(match?.billing) ?? null),
           // The specific account this resolved to, so multi-account providers are
           // unambiguous: the profile id (e.g. "anthropic:default"), its label, and
           // how it was resolved ("session" = this session's account, "last-served"

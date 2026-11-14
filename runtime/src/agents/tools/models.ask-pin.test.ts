@@ -2,13 +2,13 @@
  * `models ask_pin` (routable model lists plan, phase 3, decision 3): an agent
  * that wants to pin itself, or what it starts, to a model the operator keeps out
  * of automatic use asks on a card; nothing is asked for a model that is not kept
- * out, and the operator's yes becomes one grant the pin writer spends. The
- * loopback gateway is faked; the permission-request registry is real.
+ * out, and the operator's yes becomes one grant the pin writer spends. Whether
+ * a pin needs the card is the pin writer's own gate, asked in-process over a
+ * routing store in memory. The loopback gateway is faked; the
+ * permission-request registry is real.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFixtureCatalogue } from "../../../test/helpers/models.js";
-
-const state = vi.hoisted(() => ({ notRoutable: ["player-one-fixture-pin/pin-flagship"] as string[] }));
 
 const catalog = [
   { provider: "player-one-fixture-pin", id: "pin-flagship", name: "Fixture Pin Flagship" },
@@ -21,9 +21,6 @@ vi.mock("../../gateway/loopback/client.js", () => ({
       request: async (method: string) => {
         if (method === "models.list") {
           return { models: catalog };
-        }
-        if (method === "routing.get") {
-          return { notRoutableModels: state.notRoutable };
         }
         return {};
       },
@@ -40,7 +37,7 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 useFixtureCatalogue();
 
 const { createModelsTool } = await import("./models.js");
-const { grantModelPin, redeemModelPinGrant, setRoutingDbPathForTests, closeRoutingStore } =
+const { grantModelPin, redeemModelPinGrant, setModelNotRoutable, setRoutingDbPathForTests, closeRoutingStore } =
   await import("../routing/store.js");
 const {
   configurePermissionRequests,
@@ -65,7 +62,7 @@ function ask(params: Record<string, unknown>): Promise<ToolResult> {
 
 beforeEach(() => {
   setRoutingDbPathForTests(":memory:");
-  state.notRoutable = [FLAGSHIP];
+  setModelNotRoutable(FLAGSHIP, true);
   resetPermissionRequestsForTests();
   configurePermissionRequests({
     describeAgent: async (id) => ({ id, name: id === "main" ? "Nova" : "Helper", sandboxed: false }),

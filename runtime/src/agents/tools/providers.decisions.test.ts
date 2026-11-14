@@ -62,6 +62,8 @@ describe("providers tool: a decisions endpoint", () => {
         meta: { decisionModels: ["decider-1", "decider-2"], judgementApi: "openai-decisions" },
       },
       credentialRef: CREDENTIAL_REF,
+      // Its uses that can bill stay off until the operator confirms the last step of adding it.
+      holdBillingUses: true,
     });
   });
 
