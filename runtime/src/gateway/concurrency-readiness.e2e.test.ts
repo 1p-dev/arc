@@ -84,6 +84,8 @@ const MB = 1024 * 1024;
 const GIB = 1024 ** 3;
 
 const AGENT_ID = "dev";
+/** The model every turn here runs on: the agents' default, which the operator allows (beforeAll). */
+const HARNESS_MODEL = `${TEST_HARNESS_PROVIDER_ID}/chat-128k`;
 const MAIN_SESSION_KEY = `agent:${AGENT_ID}:main`;
 const BURST_SESSION_KEYS = [1, 2, 3, 4, 5, 6].map((n) => `agent:${AGENT_ID}:burst-${n}`);
 /**
@@ -640,7 +642,7 @@ describe("gateway under a concurrent-turn burst", () => {
         list: [{ id: AGENT_ID }],
         defaults: {
           workspace: workspaceDir,
-          model: { primary: `${TEST_HARNESS_PROVIDER_ID}/chat-128k` },
+          model: { primary: HARNESS_MODEL },
         },
       },
       // warn, so the file carries the block warnings and little else.
@@ -676,6 +678,9 @@ describe("gateway under a concurrent-turn burst", () => {
     };
 
     expect(isMinimalTestGateway()).toBe(false);
+    // The harness is never used by itself (canon/fixture-providers.ts), so a default that names it routes nowhere and
+    // no turn here would reach a model. The operator turns its model on, as for any model kept out of automatic use.
+    await client.request("routing.model.setSwitch", { kind: "chat", modelKey: HARNESS_MODEL, switch: "always" });
     gatewayPluginRegistry = getActivePluginRegistry();
     gatewayPluginRegistryKey = getActivePluginRegistryKey();
     expect(gatewayPluginRegistryKey, "the gateway activated its plugin registry").not.toBeNull();

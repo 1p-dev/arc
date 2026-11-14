@@ -22,6 +22,7 @@ import {
   putHarnessScenario,
   readHarnessRequests,
   reserveHarnessProvider,
+  routeDefaultToHarness,
   waitForAssistantText,
   waitForResponsiveInstance,
   type HarnessProvider,
@@ -530,6 +531,8 @@ export async function startPairedConversation(options: {
     // that window queues behind it while the websocket dies of its own ping
     // timeout. Every long-lived client is taken after this.
     await Promise.all([waitForResponsiveInstance(owner), waitForResponsiveInstance(requester)]);
+    // The hosted chat's opening turn runs before a model can be set on it, so it answers from the default route.
+    await Promise.all([routeDefaultToHarness(owner), routeDefaultToHarness(requester)]);
     // The boot each instance just had, in the run's own log: how long a full boot takes between
     // two instances on one machine is a question this fixture is the only one placed to answer.
     for (const instance of [owner, requester]) {
