@@ -70,17 +70,17 @@ import { loadConfig } from "../../config/config.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import type { ModelPurposesPayload } from "../../gateway/server-methods/model-purposes.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
+import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { resolveAgentDir, resolveSessionAgentIds } from "../agent-scope.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from "../model-billing.js";
-import { configuredModelPick } from "../model-picks.js";
-import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { modelKey } from "../model-key.js";
+import { configuredModelPick } from "../model-picks.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { offerRunModelSwitch } from "../pi-embedded-runner/run/model-switch-seam.js";
+import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { readChatRowJudge } from "../routing/chat-row-routability.js";
 import { grantModelPin, hasModelPinGrant, redeemModelPinGrant, setModelSwitch } from "../routing/store.js";
-import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
 import { applyResolvedModelDefault, resolveModelDefault } from "./model-defaults.js";
 import {
@@ -1026,7 +1026,12 @@ async function executeAllow(
     return found.error;
   }
   if (found.routable) {
-    return ok({ allowed: false, kind, model: found.rowKey, note: `${found.rowKey} is already used automatically for ${kindWords}.` });
+    return ok({
+      allowed: false,
+      kind,
+      model: found.rowKey,
+      note: `${found.rowKey} is already used automatically for ${kindWords}.`,
+    });
   }
   const instruction = typeof params.instruction === "string" ? params.instruction : undefined;
   const choice = await resolveAgentModelChoice({
@@ -1087,7 +1092,9 @@ async function executeAllow(
     question: asked.question,
     ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
     warning,
-    note: [asked.message, instructionNotCountedNote(instruction ? choice.notTold : undefined)].filter(Boolean).join(" "),
+    note: [asked.message, instructionNotCountedNote(instruction ? choice.notTold : undefined)]
+      .filter(Boolean)
+      .join(" "),
   });
 }
 

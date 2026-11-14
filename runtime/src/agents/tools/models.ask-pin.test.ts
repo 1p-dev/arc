@@ -204,7 +204,12 @@ describe("models allow", () => {
     return (
       createModelsTool({
         sessionKey: HELPER,
-        operatorDeviceTurn: { sessionKey: HELPER, agentId: "helper", runId: RUN, origin: { origin: "operator", passedOn: false } },
+        operatorDeviceTurn: {
+          sessionKey: HELPER,
+          agentId: "helper",
+          runId: RUN,
+          origin: { origin: "operator", passedOn: false },
+        },
       }).execute as (id: string, params: Record<string, unknown>) => Promise<ToolResult>
     )("call", { action: "allow", ...params });
   }
@@ -226,6 +231,9 @@ describe("models allow", () => {
     expect(readModelSwitches("chat").allowed).toContain(FLAGSHIP);
     setModelNotRoutable(FLAGSHIP, true);
     setAgentsMayAskOutsideRouting(false);
-    expect(await allow({ model: FLAGSHIP, reason: "x" })).toMatchObject({ status: "error", error: "outside_routing_off" });
+    expect(await allow({ model: FLAGSHIP, reason: "x" })).toMatchObject({
+      status: "error",
+      error: "outside_routing_off",
+    });
   });
 });

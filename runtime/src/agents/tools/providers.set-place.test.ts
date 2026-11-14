@@ -51,12 +51,10 @@ vi.mock("../auth-profiles/account-place.js", async (importOriginal) => ({
 
 const { createProvidersTool } = await import("./providers.js");
 const { holdRunOperatorText } = await import("../run-operator-text.js");
-const { closeRoutingStore, setAgentsMayAskOutsideRouting, setRoutingDbPathForTests } = await import(
-  "../routing/store.js"
-);
-const { configurePermissionRequests, listPermissionRequests, resetPermissionRequestsForTests } = await import(
-  "../../permission-requests/registry.js"
-);
+const { closeRoutingStore, setAgentsMayAskOutsideRouting, setRoutingDbPathForTests } =
+  await import("../routing/store.js");
+const { configurePermissionRequests, listPermissionRequests, resetPermissionRequestsForTests } =
+  await import("../../permission-requests/registry.js");
 
 async function setPlace(params: Record<string, unknown>): Promise<Record<string, unknown>> {
   return (await createProvidersTool().execute("call", { action: "set_place", ...params })) as Record<string, unknown>;
@@ -156,7 +154,12 @@ describe("providers tool: set_place up while the operator lets agents ask", () =
     return createProvidersTool({
       agentId: "main",
       sessionKey: CHAT,
-      operatorDeviceTurn: { sessionKey: CHAT, agentId: "main", runId: RUN, origin: { origin: "operator", passedOn: false } },
+      operatorDeviceTurn: {
+        sessionKey: CHAT,
+        agentId: "main",
+        runId: RUN,
+        origin: { origin: "operator", passedOn: false },
+      },
     });
   }
 
@@ -192,7 +195,11 @@ describe("providers tool: set_place up while the operator lets agents ask", () =
     expect(result).toMatchObject({ status: "ok", asked: true, pending: true, kind: "transcription" });
     expect(String(result.warning)).toContain("may bill per token");
     const [request] = listPermissionRequests();
-    expect(request?.change).toMatchObject({ kind: "account-place", routingKind: "transcription", profileId: "openai:default" });
+    expect(request?.change).toMatchObject({
+      kind: "account-place",
+      routingKind: "transcription",
+      profileId: "openai:default",
+    });
     expect(placed).toEqual([]);
   });
 

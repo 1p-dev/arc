@@ -12,9 +12,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const { resolveAgentModelChoice } = await import("./agent-model-choice.js");
 const { holdRunOperatorText, operatorTextOfRun } = await import("./run-operator-text.js");
-const { closeRoutingStore, setAgentsMayAskOutsideRouting, setRoutingDbPathForTests } = await import(
-  "./routing/store.js"
-);
+const { closeRoutingStore, setAgentsMayAskOutsideRouting, setRoutingDbPathForTests } =
+  await import("./routing/store.js");
 
 const RUN = "run-agent-choice";
 const SESSION = "agent:main:chat-choice";
@@ -72,7 +71,13 @@ describe("with the switch on, an instruction the operator wrote that names the m
   it("asks on a job, a directive, a pin, an instruction file or a workspace file: none carries a record that the operator wrote it", async () => {
     // Even with the operator's own message naming the model: the cited source is what is checked.
     release = holdRunOperatorText(RUN, "Use GPT-6 Sol.");
-    for (const instruction of ["job:nightly", "pin:op", "instructions:site", "arc-repos/acme/directives/review.md", "file:notes.md"]) {
+    for (const instruction of [
+      "job:nightly",
+      "pin:op",
+      "instructions:site",
+      "arc-repos/acme/directives/review.md",
+      "file:notes.md",
+    ]) {
       expect(await resolveAgentModelChoice({ ...sol, caller, instruction }), instruction).toMatchObject({
         outcome: "ask",
         notTold: `Player One keeps no record that the operator wrote "${instruction}"; only their own message in this turn counts`,

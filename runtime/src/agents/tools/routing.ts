@@ -37,11 +37,11 @@ import { isModelNeed, type RankedModelNeed } from "../../catalog/curated-models.
 import { loadConfig } from "../../config/config.js";
 import { AUTO_NOTE_MAX_CHARS } from "../../config/types.model-routing.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
 import { autoHasRoutableChoice } from "../auto-model/available.js";
 import { accountKindServed, isSubscriptionServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
-import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { buildModelAliasIndex, parseModelRef, resolveModelRefFromString } from "../model-selection.js";
 import { normalizeProviderId } from "../provider-id.js";
@@ -657,7 +657,9 @@ async function gateRouteOutsideRouting(params: {
   if (!asked.ok) {
     return { answer: err("operator_only", `${asked.message}`, { warning }) };
   }
-  const notCounted = instructionNotCountedNote(instruction ? choices.find((choice) => choice.notTold)?.notTold : undefined);
+  const notCounted = instructionNotCountedNote(
+    instruction ? choices.find((choice) => choice.notTold)?.notTold : undefined,
+  );
   return {
     answer: ok({
       applied: false,
@@ -1160,7 +1162,12 @@ export function createRoutingTool(registrationCtx?: {
             const use: ListRef = "auto" in target ? target : "need" in target ? { need: target.need } : { models };
             if ("models" in use && !("auto" in use)) {
               // A row the operator chose (named, or said yes to) is theirs: the billing card asks only about the rest.
-              const asked = await askBeforeBillingAhead({ ...askContext, target: `agent:${agentId}`, models, exempt: chosenRows });
+              const asked = await askBeforeBillingAhead({
+                ...askContext,
+                target: `agent:${agentId}`,
+                models,
+                exempt: chosenRows,
+              });
               if (asked) {
                 return asked;
               }
@@ -1216,7 +1223,12 @@ export function createRoutingTool(registrationCtx?: {
             }
             if ("models" in target && !("auto" in target)) {
               // A row the operator chose (named, or said yes to) is theirs: the billing card asks only about the rest.
-              const asked = await askBeforeBillingAhead({ ...askContext, target: `rule:${ruleId}`, models, exempt: chosenRows });
+              const asked = await askBeforeBillingAhead({
+                ...askContext,
+                target: `rule:${ruleId}`,
+                models,
+                exempt: chosenRows,
+              });
               if (asked) {
                 return asked;
               }
@@ -1248,19 +1260,19 @@ export function createRoutingTool(registrationCtx?: {
             return withOutsideWarning(
               ok({
                 ruleId,
-              position: finalPosition,
-              diagnostics,
-              ...("need" in target
-                ? { need: target.need }
-                : "auto" in target
-                  ? { auto: true, ...autoSkippedNote(auto.skipped) }
-                  : { warning: await chainWarnings(models) }),
-              note:
-                ("need" in target
-                  ? `${needRouteNote(target.need)} `
+                position: finalPosition,
+                diagnostics,
+                ...("need" in target
+                  ? { need: target.need }
                   : "auto" in target
-                    ? `${autoRouteNote(target.models)} `
-                    : "") + "Rules are first-match-wins; simulate the contexts you care about to confirm.",
+                    ? { auto: true, ...autoSkippedNote(auto.skipped) }
+                    : { warning: await chainWarnings(models) }),
+                note:
+                  ("need" in target
+                    ? `${needRouteNote(target.need)} `
+                    : "auto" in target
+                      ? `${autoRouteNote(target.models)} `
+                      : "") + "Rules are first-match-wins; simulate the contexts you care about to confirm.",
               }),
             );
           }

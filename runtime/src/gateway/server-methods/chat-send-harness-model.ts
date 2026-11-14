@@ -1,17 +1,13 @@
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { modelKey } from "../../agents/model-key.js";
 import { readChatRowJudge } from "../../agents/routing/chat-row-routability.js";
-import {
-  hasModelPinGrant,
-  readAgentsMayAskOutsideRouting,
-  redeemModelPinGrant,
-} from "../../agents/routing/store.js";
+import { hasModelPinGrant, readAgentsMayAskOutsideRouting, redeemModelPinGrant } from "../../agents/routing/store.js";
 import { resolveAgentProviderConnectedRefusal } from "../../agents/session-model-authority.js";
 import { extractModelDirective } from "../../auto-reply/model.js";
 import { loadConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import { raisePermissionRequest } from "../../permission-requests/registry.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import type { SessionEntry } from "../../config/sessions/types.js";
 import { isPublicChat } from "../../sessions/public-chat.js";
 import { originOfSessionRow } from "../../sessions/session-origin.js";
 import { resolveLiveApiKeyById } from "../api-keys-store.js";

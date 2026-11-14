@@ -40,9 +40,9 @@ describe("the cards for a choice outside routing", () => {
       label: "openai:default",
     });
     expect(parsed).toMatchObject({ ok: true, change: { kind: "account-place", profileId: "openai:default" } });
-    expect(normalizePermissionRequestChange({ kind: "account-place", routingKind: "x", provider: "openai" })).toMatchObject(
-      { ok: false },
-    );
+    expect(
+      normalizePermissionRequestChange({ kind: "account-place", routingKind: "x", provider: "openai" }),
+    ).toMatchObject({ ok: false });
   });
 
   it("asks for one chat's own route outside routing, in its own words", () => {

@@ -14,10 +14,10 @@
  * `mcp.owner` hold nothing, and the choice falls back to the card.
  */
 
-import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
+import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 
 const heldTexts = resolveGlobalSingleton(Symbol.for("player-one.runOperatorTexts"), () => ({
   byRunId: new Map<string, string>(),

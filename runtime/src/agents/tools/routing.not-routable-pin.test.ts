@@ -54,7 +54,12 @@ function run(params: Record<string, unknown>): Promise<ToolResult> {
   return (
     createRoutingTool({
       sessionKey: CHAT,
-      operatorDeviceTurn: { sessionKey: CHAT, agentId: "main", runId: RUN, origin: { origin: "operator", passedOn: false } },
+      operatorDeviceTurn: {
+        sessionKey: CHAT,
+        agentId: "main",
+        runId: RUN,
+        origin: { origin: "operator", passedOn: false },
+      },
     }).execute as (id: string, params: Record<string, unknown>) => Promise<ToolResult>
   )("call", params);
 }
@@ -95,7 +100,9 @@ describe("an agent routing a chat, an agent or a rule at a model outside routing
     expect(String(result.warning)).toContain(`${KEPT} is outside the routing list`);
     expect(writes).toEqual([]);
     const [request] = listPermissionRequests();
-    expect(request?.question).toContain("which is outside the routing list and may bill per token, in this chat's own route");
+    expect(request?.question).toContain(
+      "which is outside the routing list and may bill per token, in this chat's own route",
+    );
     await resolvePermissionRequest({ id: request?.id ?? "", decision: "approve", resolvedBy: "operator" });
     expect(getSessionRouteEntry(CHAT)).toEqual({ use: { models: [KEPT, "anthropic/opus"] }, setBy: "confirmed" });
   });
@@ -123,9 +130,9 @@ describe("an agent routing a chat, an agent or a rule at a model outside routing
     expect(result).toMatchObject({ status: "error", error: "outside_routing_off" });
     expect(writes).toEqual([]);
     expect(listPermissionRequests()).toEqual([]);
-    expect(
-      await run({ action: "set_agent", agentId: "helper", models: [KEPT], reason: "x" }),
-    ).toMatchObject({ error: "outside_routing_off" });
+    expect(await run({ action: "set_agent", agentId: "helper", models: [KEPT], reason: "x" })).toMatchObject({
+      error: "outside_routing_off",
+    });
   });
 
   it("is written with a pin's waiting yes, which is spent", async () => {
@@ -143,7 +150,10 @@ describe("an agent routing a chat, an agent or a rule at a model outside routing
 
 describe("an agent and the switch", () => {
   it("turns it off freely, and is refused turning it on, asking nothing", async () => {
-    expect(await run({ action: "agents_may_ask", on: true })).toMatchObject({ status: "error", error: "operator_only" });
+    expect(await run({ action: "agents_may_ask", on: true })).toMatchObject({
+      status: "error",
+      error: "operator_only",
+    });
     expect(writes).toEqual([]);
     expect(listPermissionRequests()).toEqual([]);
     expect(await run({ action: "agents_may_ask", on: false })).toMatchObject({

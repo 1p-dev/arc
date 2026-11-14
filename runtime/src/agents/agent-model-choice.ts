@@ -29,8 +29,8 @@ import {
   parseInstructionRef,
 } from "../canon/agent-model-choice.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { readRunOperatorText } from "./run-operator-text.js";
 import { readAgentsMayAskOutsideRouting } from "./routing/store.js";
+import { readRunOperatorText } from "./run-operator-text.js";
 
 /** Who is choosing, as the tool's run knows it. */
 export type AgentModelChoiceCaller = { runId?: string; sessionKey?: string; cfg?: PlayerOneConfig };
