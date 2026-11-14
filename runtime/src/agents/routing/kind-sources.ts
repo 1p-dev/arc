@@ -1,4 +1,10 @@
-import type { ListedKind, KindStoredLists } from "./kind-resolver.js";
+import type { NotRoutableReason } from "../../canon/account-routability.js";
+import type { RoutingKind } from "../../canon/routing-kinds.js";
+import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
+import { providerRoutability } from "../auth-profiles/routability.js";
+import { ensureAuthProfileStore } from "../auth-profiles/store.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
+import type { KindRow, ListedKind, KindStoredLists } from "./kind-resolver.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "./store.js";
 
 /**
@@ -35,4 +41,47 @@ export function splitKindKey(key: string): { provider: string; model: string } |
   return slash > 0 && slash < key.length - 1
     ? { provider: key.slice(0, slash), model: key.slice(slash + 1) }
     : undefined;
+}
+
+/**
+ * THE account level of every kind's rows (routing experience, lane 3): whether
+ * the row's provider has an account Player One may use by itself for `kind`,
+ * from the place stored for that kind (`providerRoutability`, the one reader).
+ * A kind's file never computes the verdict itself: it hands this to the kind
+ * resolver as `accountReason`, and an allowed model is lifted above it there.
+ *
+ * A provider with no stored account (a keyless endpoint, the platform's own
+ * transcriber, the voice that needs no key) has nothing to keep out. A store
+ * that cannot be read keeps nothing out either, so a read error never strips
+ * an instance of its providers: the provider access seam still refuses the
+ * call. Read once for each provider and call.
+ */
+export function kindAccountReason(params: {
+  kind: RoutingKind;
+  /** The credential store in hand. Absent: the agent's own, read when first asked. */
+  authStore?: AuthProfileStore;
+  agentDir?: string;
+}): (row: Pick<KindRow, "provider">) => NotRoutableReason | undefined {
+  let store: AuthProfileStore | null | undefined = params.authStore;
+  const readStore = (): AuthProfileStore | undefined => {
+    if (store === undefined) {
+      try {
+        store = ensureAuthProfileStore(params.agentDir ?? resolvePlayerOneCodingAgentDir(), {
+          allowKeychainPrompt: false,
+        });
+      } catch {
+        store = null;
+      }
+    }
+    return store ?? undefined;
+  };
+  const verdicts = new Map<string, NotRoutableReason | undefined>();
+  return (row) => {
+    if (!verdicts.has(row.provider)) {
+      const accounts = readStore();
+      const answer = accounts ? providerRoutability({ store: accounts, provider: row.provider, kind: params.kind }) : undefined;
+      verdicts.set(row.provider, answer && !answer.routable ? answer.reason : undefined);
+    }
+    return verdicts.get(row.provider);
+  };
 }

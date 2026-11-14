@@ -1,17 +1,15 @@
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import {
-  providerHasPlanAccount,
-  providerHoldsOnlyApiKeys,
-  providerRoutability,
-} from "../agents/auth-profiles/routability.js";
-import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import { modelKey } from "../agents/model-key.js";
 import { isProviderSwitchedOff, providerAccessStatus } from "../agents/providers/provider-access.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
-import { productionKindSources, splitKindKey, type KindSources } from "../agents/routing/kind-sources.js";
-import { keyKeptOutOfKind } from "../canon/model-routability.js";
+import {
+  kindAccountReason,
+  productionKindSources,
+  splitKindKey,
+  type KindSources,
+} from "../agents/routing/kind-sources.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import {
   curatedDefaultFor,
@@ -43,14 +41,15 @@ import type { MediaUnderstandingProvider } from "./types.js";
  * platform's included provider first, as it always did.
  *
  * Where the three levels meet, per kind:
- * - Image description runs on chat's own dispatch, so a sign-in serves it, the
- *   provider's switch applies, and a key is routable only where no plan account
- *   also serves the kind (canon `keyKeptOutOfKind`); a key the operator placed
- *   not routable for chat stays out, and a row the operator placed is theirs,
- *   for that model alone.
- * - Video description and transcription take a key from the provider's
- *   connection, so the provider access seam decides. No plan account serves
- *   them, so no account is kept out: a key is routable.
+ * - Off: image description runs on chat's own dispatch, so a sign-in serves it
+ *   and the provider's switch applies; video description and transcription
+ *   take a key from the provider's connection, so the provider access seam
+ *   decides.
+ * - The account: the place it holds for the kind (`kindAccountReason`), stored
+ *   once when it was added and by the 4.0.29 upgrade for the accounts already
+ *   connected. A key added beside a plan that describes images is kept out of
+ *   describing them, and its place for chat is no answer here. A model the
+ *   operator allowed is used automatically whatever its account's place.
  */
 
 export type MediaListKind = "image-description" | "video-description" | "transcription";
@@ -142,8 +141,6 @@ export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConf
   const sources = params.sources ?? productionKindSources(kind);
   const stored = sources.stored();
   const ignored = sources.ignored();
-  // Only a row the operator ALLOWED is exempt from the key rule: ordering a row is not a switch.
-  const placedUp = new Set(stored.allowed ?? []);
   // Without the config, so no plugin is loaded to answer: the adapters are the bundled ones and the active registry's.
   const registry = params.registry ?? buildMediaUnderstandingRegistry();
   const managed = new Set((params.managedProviders?.() ?? []).map((id) => normalizeMediaProviderId(id)));
@@ -181,40 +178,6 @@ export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConf
     });
   // The platform's own transcriber holds no operator account and is never "not connected".
   const blockOf = (provider: string): string | undefined => (managed.has(provider) ? undefined : kindBlockOf(provider));
-  let store: AuthProfileStore | undefined;
-  const readStore = () => {
-    try {
-      return (store ??= params.authStore ?? ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }));
-    } catch {
-      // No readable credential store: nothing is kept out, so a read error never strips an instance of its providers.
-      return undefined;
-    }
-  };
-
-  // Image description runs on chat's accounts, so a plan account of any provider that can serve it keeps a key out
-  // (canon `keyKeptOutOfKind`), and a key the operator placed not routable for chat stays out as it is for chat.
-  let planServes: boolean | undefined;
-  const imageDescriptionAccountReason = (row: KindRow) => {
-    const accountStore = readStore();
-    if (!accountStore) {
-      return undefined;
-    }
-    planServes ??= [...new Set(rows.map((other) => other.provider))].some(
-      (provider) => !blockOf(provider) && providerHasPlanAccount({ store: accountStore, provider }),
-    );
-    const placedByOperator = placedUp.has(row.key);
-    const kept = keyKeptOutOfKind({
-      paidPerUse: providerHoldsOnlyApiKeys({ store: accountStore, provider: row.provider }),
-      planServesKind: planServes,
-      placedByOperator,
-    });
-    if (kept || placedByOperator) {
-      return kept;
-    }
-    const answer = providerRoutability({ store: accountStore, provider: row.provider, kind: "chat" });
-    return answer.routable ? undefined : answer.reason;
-  };
-
   return resolveKindOrder({
     kind,
     rows,
@@ -223,7 +186,7 @@ export function mediaKindOrder(kind: MediaListKind, params: { cfg: PlayerOneConf
       providerOrder: sources.providerOrder(),
       providerBlock: (row) => blockOf(row.provider),
       ignored: (row) => ignored.has(row.key),
-      accountReason: kind === "image-description" ? imageDescriptionAccountReason : undefined,
+      accountReason: kindAccountReason({ kind, authStore: params.authStore, agentDir }),
     },
   });
 }

@@ -41,7 +41,7 @@ function order(
     agentDir: "/tmp/agent",
     registry: ADAPTERS,
     managedProviders: () => params.managed ?? [],
-    authStore: params.authStore,
+    authStore: params.authStore ?? ({ version: 1, profiles: {} } as AuthProfileStore),
     sources: {
       stored: () => params.stored ?? NONE,
       providerOrder: () => params.providerOrder ?? [],
@@ -79,11 +79,11 @@ describe("image description's list", () => {
     expect(placed.placedFirst?.key).toBe(other!.row.key);
   });
 
-  it("asks the account's place as chat does: a key placed not routable is kept out, a placed row is not", () => {
+  it("asks the account's place for describing images: a key placed out is kept out, an allowed row is not", () => {
     const store = {
       version: 1,
       profiles: { "openai:default": { type: "api_key", provider: "openai", key: "fixture-key" } }, // secret-scan-ok: inert fixture
-      accountPlace: { "openai:default": "not_routable" },
+      accountKindPlaces: { "openai:default": { places: { "image-description": "not_routable" } } },
     } as unknown as AuthProfileStore;
     const kept = order("image-description", { connected: ["openai", "google"], authStore: store });
     expect(providers(kept.candidates)).not.toContain("openai");
@@ -107,10 +107,11 @@ describe("image description's list, a key beside a plan account", () => {
       ? { type, provider, key: "fixture-key" } // secret-scan-ok: inert fixture
       : { type, provider, access: "fixture-access", refresh: "fixture-refresh", expires: Date.now() + 3_600_000 }; // secret-scan-ok: inert fixture
 
-  it("keeps a key with no place out while a connected plan account serves it, and keeps a placed row in", () => {
+  it("keeps a key placed out when it was added beside the plan, and keeps an allowed row in", () => {
     const store = {
       version: 1,
       profiles: { "openai:default": profile("openai", "api_key"), "anthropic:max": profile("anthropic", "oauth") },
+      accountKindPlaces: { "openai:default": { places: { "image-description": "not_routable" } } },
     } as unknown as AuthProfileStore;
     const kept = order("image-description", { connected: ["openai", "anthropic"], authStore: store });
     expect(providers(kept.candidates)).toEqual(["anthropic"]);
@@ -127,13 +128,25 @@ describe("image description's list, a key beside a plan account", () => {
     ).toBe(key);
   });
 
-  it("still keeps out a key the operator placed not routable for chat when no plan account serves it", () => {
+  it("decides nothing on the call: a key never placed out stays automatic beside a plan", () => {
+    const store = {
+      version: 1,
+      profiles: { "openai:default": profile("openai", "api_key"), "anthropic:max": profile("anthropic", "oauth") },
+    } as unknown as AuthProfileStore;
+    expect(providers(order("image-description", { connected: ["openai", "anthropic"], authStore: store }).candidates)).toEqual(
+      expect.arrayContaining(["openai", "anthropic"]),
+    );
+  });
+
+  it("reads no other kind's place: a key kept out of chat still describes images", () => {
     const store = {
       version: 1,
       profiles: { "openai:default": profile("openai", "api_key") },
       accountPlace: { "openai:default": "not_routable" },
     } as unknown as AuthProfileStore;
-    expect(providers(order("image-description", { connected: ["openai"], authStore: store }).candidates)).toEqual([]);
+    expect(providers(order("image-description", { connected: ["openai"], authStore: store }).candidates)).toEqual([
+      "openai",
+    ]);
   });
 
   it("leaves a key routable when no plan account serves it", () => {
@@ -141,6 +154,24 @@ describe("image description's list, a key beside a plan account", () => {
       version: 1,
       profiles: { "openai:default": profile("openai", "api_key") },
     } as unknown as AuthProfileStore;
+    expect(providers(order("image-description", { connected: ["openai"], authStore: store }).candidates)).toEqual([
+      "openai",
+    ]);
+  });
+});
+
+describe("a key placed out of transcription or video description", () => {
+  it("is in the lower list of that kind, and only that kind", () => {
+    const store = {
+      version: 1,
+      profiles: { "openai:default": { type: "api_key", provider: "openai", key: "fixture-key" } }, // secret-scan-ok: inert fixture
+      accountKindPlaces: { "openai:default": { places: { transcription: "not_routable" } } },
+    } as unknown as AuthProfileStore;
+    const transcription = order("transcription", { connected: ["openai", "groq"], authStore: store });
+    expect(providers(transcription.candidates)).toEqual(["groq"]);
+    expect(transcription.notRoutable.some((state) => state.row.provider === "openai" && state.decidedBy === "account")).toBe(
+      true,
+    );
     expect(providers(order("image-description", { connected: ["openai"], authStore: store }).candidates)).toEqual([
       "openai",
     ]);

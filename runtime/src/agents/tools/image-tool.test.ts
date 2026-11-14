@@ -630,14 +630,22 @@ describe("image tool implicit imageModel config", () => {
 
   it("pairs a text-only minimax-portal primary with the plan's own image row, the API keys beside it kept out", async () => {
     await withTempAgentDir(async (agentDir) => {
-      await connectWithApiKeys(agentDir, ["openai", "anthropic"], {
-        "minimax-portal:default": {
-          type: "oauth",
-          provider: "minimax-portal",
-          access: "oauth-test",
-          refresh: "refresh-test",
-          expires: Date.now() + 60_000,
+      // The keys were added beside the plan, so each was placed out of describing images when it was added.
+      const keptOut = { places: { "image-description": "not_routable" } };
+      await writeAuthProfiles(agentDir, {
+        version: 1,
+        profiles: {
+          "minimax-portal:default": {
+            type: "oauth",
+            provider: "minimax-portal",
+            access: "oauth-test",
+            refresh: "refresh-test",
+            expires: Date.now() + 60_000,
+          },
+          "openai:default": { type: "api_key", provider: "openai", key: "fixture-openai-key" }, // secret-scan-ok: inert fixture
+          "anthropic:default": { type: "api_key", provider: "anthropic", key: "fixture-anthropic-key" }, // secret-scan-ok: inert fixture
         },
+        accountKindPlaces: { "openai:default": keptOut, "anthropic:default": keptOut },
       });
       const text = minimaxTextOnlyRow("minimax-portal");
       const cfg: PlayerOneConfig = {
@@ -651,9 +659,9 @@ describe("image tool implicit imageModel config", () => {
           },
         },
       };
-      // A sign-in serves image description, so an API key is not routable for it (canon `keyKeptOutOfKind`): the
-      // OpenAI and Anthropic keys stay out of the list, and the plan's own row is all there is, with no fallbacks.
-      // The sibling test above has no sign-in, so there the keys pair as fallbacks.
+      // A key added beside a plan that describes images is placed out of the kind, so the OpenAI and Anthropic keys
+      // stay out of the list, and the plan's own row is all there is, with no fallbacks. The sibling test above has
+      // no sign-in, so there the keys pair as fallbacks.
       expect(minimaxImageRef("minimax-portal")).toBeTruthy();
       expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual({
         primary: minimaxImageRef("minimax-portal"),

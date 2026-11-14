@@ -27,7 +27,7 @@ function order(params: {
   return imageGenerationKindOrder({
     cfg: CFG,
     agentDir: "/tmp/agent",
-    authStore: params.authStore,
+    authStore: params.authStore ?? NO_ACCOUNTS,
     sources: {
       stored: () => params.stored ?? NONE,
       providerOrder: () => params.providerOrder ?? [],
@@ -48,13 +48,34 @@ const leading = (provider: string) =>
 
 const keys = (rows: Array<{ row: { key: string } }>) => rows.map((state) => state.row.key);
 
-function keyAccount(provider: string, place?: "not_routable"): AuthProfileStore {
+const NO_ACCOUNTS = { version: 1, profiles: {} } as AuthProfileStore;
+
+/** Keys, each with its place for making images and for chat as stored (none: never placed, so routable). */
+function keyAccounts(
+  keys: Record<string, { images?: "routable" | "not_routable"; chat?: "routable" | "not_routable" }>,
+  extra: AuthProfileStore["profiles"] = {},
+): AuthProfileStore {
+  const ids = Object.keys(keys).map((provider) => [provider, `${provider}:default`] as const);
   return {
     version: 1,
-    profiles: { [`${provider}:default`]: { type: "api_key", provider, key: "fixture-key" } }, // secret-scan-ok: inert fixture
-    ...(place ? { accountPlace: { [`${provider}:default`]: place } } : {}),
+    profiles: {
+      ...extra,
+      ...Object.fromEntries(
+        ids.map(([provider, id]) => [id, { type: "api_key", provider, key: "fixture-key" }]), // secret-scan-ok: inert fixture
+      ),
+    },
+    accountPlace: Object.fromEntries(ids.flatMap(([provider, id]) => (keys[provider].chat ? [[id, keys[provider].chat]] : []))),
+    accountKindPlaces: Object.fromEntries(
+      ids.map(([provider, id]) => [
+        id,
+        { places: keys[provider].images ? { "image-generation": keys[provider].images } : {} },
+      ]),
+    ),
   } as unknown as AuthProfileStore;
 }
+
+/** A key placed out of making images, as the add places one beside the ChatGPT sign-in. */
+const keyAccount = (provider: string) => keyAccounts({ [provider]: { images: "not_routable" } });
 
 describe("image generation's lists", () => {
   beforeEach(() => {
@@ -76,10 +97,30 @@ describe("image generation's lists", () => {
     expect(keys(answer.notRoutable)).not.toContain(leading("openai"));
   });
 
-  it("keeps the keys' leading rows in the lower list while the sign-in can be called", () => {
-    const answer = order({ connected: { "openai-codex": true, openai: true, google: true } });
-    expect(answer.candidates.map((row) => row.key)).toEqual([leading("openai-codex")]);
-    expect(keys(answer.notRoutable)).toEqual(expect.arrayContaining([leading("openai"), leading("google")]));
+  it("keeps the keys placed out of making images in the lower list, and leaves a key never placed out automatic", () => {
+    const connected = { "openai-codex": true, openai: true, google: true };
+    const placed = order({
+      connected,
+      authStore: keyAccounts({ openai: { images: "not_routable" }, google: { images: "not_routable" } }),
+    });
+    expect(placed.candidates.map((row) => row.key)).toEqual([leading("openai-codex")]);
+    expect(keys(placed.notRoutable)).toEqual(expect.arrayContaining([leading("openai"), leading("google")]));
+    // The place is decided once, when the key is added: a key with no place is not kept out because a sign-in is there.
+    const never = order({ connected, authStore: keyAccounts({ openai: {}, google: {} }) });
+    expect(never.candidates[0]?.provider).toBe("openai-codex");
+    expect(never.candidates.map((row) => row.provider)).toEqual(expect.arrayContaining(["openai", "google"]));
+  });
+
+  it("never makes an image by itself on a key that is on for chat and off for images", () => {
+    const answer = order({
+      connected: { openai: true, "openai-codex": "not-connected" },
+      authStore: keyAccounts({ openai: { chat: "routable", images: "not_routable" } }),
+    });
+    expect(answer.candidates).toEqual([]);
+    expect(answer.notRoutable.find((state) => state.row.key === leading("openai"))).toMatchObject({
+      kept: { drop: "account_not_routable" },
+      decidedBy: "account",
+    });
   });
 
   it("follows the operator's provider order inside a tier, and what the operator placed before both", () => {
@@ -121,21 +162,21 @@ describe("image generation's lists", () => {
 
   it("keeps an API key that a plan account also serves out of the routable list, unless the operator placed its row", () => {
     const connected = { "openai-codex": true, openai: true };
-    const kept = order({ connected, authStore: keyAccount("openai", "not_routable") });
+    const kept = order({ connected, authStore: keyAccount("openai") });
     expect(kept.candidates.map((row) => row.provider)).toEqual(["openai-codex"]);
     expect(kept.notRoutable.find((state) => state.row.provider === "openai")?.kept).toEqual({
       drop: "account_not_routable",
     });
     const placed = order({
       connected,
-      authStore: keyAccount("openai", "not_routable"),
+      authStore: keyAccount("openai"),
       stored: { routable: [leading("openai")], notRoutable: [], allowed: [leading("openai")] },
     });
     expect(placed.candidates.map((row) => row.key)).toEqual([leading("openai"), leading("openai-codex")]);
     // Ordering the row is not allowing it: the key stays out.
     const ordered = order({
       connected,
-      authStore: keyAccount("openai", "not_routable"),
+      authStore: keyAccount("openai"),
       stored: { routable: [leading("openai")], notRoutable: [] },
     });
     expect(ordered.candidates.map((row) => row.provider)).toEqual(["openai-codex"]);
@@ -143,10 +184,17 @@ describe("image generation's lists", () => {
 
   it("on an install with a ChatGPT sign-in beside a Google key and a switched-off OpenRouter key: the old xAI pick first, the sign-in's row routable, the keys in Not routable", () => {
     const pick = leading("xai");
-    // No account of either key holds a place: the upgrade skipped the switched-off OpenRouter key, so the place chat decided cannot be the answer.
+    // The upgrade stored every key's place for making images while the sign-in served: out, the OpenRouter key that
+    // was switched off at the phase 1 upgrade included. The xAI pick is an allowed model.
     const answer = order({
       connected: { xai: true, "openai-codex": true, openai: true, google: true, openrouter: "switched-off" },
       stored: { routable: [pick], notRoutable: [], allowed: [pick] },
+      authStore: keyAccounts({
+        xai: { images: "not_routable" },
+        openai: { images: "not_routable" },
+        google: { images: "not_routable" },
+        openrouter: { images: "not_routable" },
+      }),
     });
     expect(keys(answer.routable)).toEqual([pick, leading("openai-codex")]);
     expect(answer.candidates.map((row) => row.key)).toEqual([pick, leading("openai-codex")]);
@@ -176,12 +224,28 @@ describe("image generation's lists", () => {
     expect(siblings).not.toContain(leading("google"));
   });
 
-  it("leaves a key routable when no plan account serves images, whatever its stored place", () => {
+  it("reads the key's place for making images alone: a key kept out of chat still makes images", () => {
     const answer = order({
       connected: { openai: true, "openai-codex": "not-connected" },
-      authStore: keyAccount("openai", "not_routable"),
+      authStore: keyAccounts({ openai: { chat: "not_routable" } }),
     });
     expect(answer.candidates.map((row) => row.provider)).toEqual(["openai"]);
+  });
+
+  it("keeps the ChatGPT sign-in's own row out when the operator moved the sign-in out of making images", () => {
+    const signIn = {
+      "openai-codex:me": {
+        type: "oauth",
+        provider: "openai-codex",
+        access: "a",
+        refresh: "r",
+        expires: Date.now() + 3_600_000,
+      },
+    } as unknown as AuthProfileStore["profiles"];
+    const store = keyAccounts({ google: {} }, signIn);
+    store.accountKindPlaces = { ...store.accountKindPlaces, "openai-codex:me": { places: { "image-generation": "not_routable" } } };
+    const answer = order({ connected: { "openai-codex": true, google: true }, authStore: store });
+    expect(answer.candidates.map((row) => row.provider)).toEqual(["google"]);
   });
 
   it("reads a placed row for a model the catalogue does not list, on a provider that has an adapter, as a row", () => {

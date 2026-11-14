@@ -2,8 +2,12 @@ import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { modelKey } from "../agents/model-key.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { resolveKindOrder, type KindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
-import { productionKindSources, splitKindKey, type KindSources } from "../agents/routing/kind-sources.js";
-import { keyKeptOutOfKind } from "../canon/model-routability.js";
+import {
+  kindAccountReason,
+  productionKindSources,
+  splitKindKey,
+  type KindSources,
+} from "../agents/routing/kind-sources.js";
 import { curatedImageGenerationChain, curatedImageModelIdsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { imageGenerationProviderAccess } from "./access.js";
@@ -25,12 +29,12 @@ import type { ImageGenerationProvider } from "./types.js";
  *
  * The three levels are asked here, once, for every caller: the provider's
  * switch and connection (the seam's reason; a sign-in adapter is asked for its
- * switch as well, which it never was), the model ignore, and the account. An
- * adapter on a provider's connection runs on an API key, and a key is routable
- * only where no plan account also serves the kind (canon `keyKeptOutOfKind`):
- * while a sign-in adapter can be called, every key row is in the lower list,
- * whatever place the key holds for chat. A row the operator placed in the
- * routable list is theirs, for that model alone.
+ * switch as well, which it never was), the model ignore, and the account: the
+ * place its account holds for making images (`kindAccountReason`), stored once
+ * when the account was added and by the 4.0.29 upgrade for the keys already
+ * connected. A key added beside the ChatGPT sign-in is kept out of the kind,
+ * and stays out if the sign-in goes; only the operator moves it. A model the
+ * operator allowed is used automatically whatever its account's place.
  */
 
 export type ImageKindDeps = {
@@ -84,8 +88,6 @@ export function imageGenerationKindOrder(
   const sources = params.sources ?? productionKindSources("image-generation");
   const stored = sources.stored();
   const ignored = sources.ignored();
-  // Only a row the operator ALLOWED is exempt from the key rule: ordering a row is not a switch.
-  const placedUp = new Set(stored.allowed ?? []);
   const built = leadingRows(cfg);
   const registeredById = new Map(built.map(({ provider }) => [provider.id, provider] as const));
   const rows: KindRow[] = built.map(({ provider, model, leading }) => ({
@@ -117,8 +119,6 @@ export function imageGenerationKindOrder(
     params.accessOf ??
     ((provider: ImageGenerationProvider) =>
       imageGenerationProviderAccess({ provider, cfg, agentDir: params.agentDir, authStore: params.authStore }));
-  // A plan account serves this kind when a sign-in adapter can be called now.
-  const planServes = [...adapters.values()].some((adapter) => adapter.auth === "sign-in" && accessOf(adapter).ok);
 
   return resolveKindOrder({
     kind: "image-generation",
@@ -135,13 +135,11 @@ export function imageGenerationKindOrder(
         return access.ok ? undefined : access.reason;
       },
       ignored: (row) => ignored.has(row.key),
-      accountReason: (row) =>
-        keyKeptOutOfKind({
-          // An adapter on the provider's connection runs on an API key, whatever else the provider holds (the seam hands out keys only).
-          paidPerUse: (adapterOf(row.provider)?.auth ?? "connection") === "connection",
-          planServesKind: planServes,
-          placedByOperator: placedUp.has(row.key),
-        }),
+      accountReason: kindAccountReason({
+        kind: "image-generation",
+        authStore: params.authStore,
+        agentDir: params.agentDir,
+      }),
     },
   });
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import type { KindSources } from "../agents/routing/kind-sources.js";
 import type { SpeechProviderPlugin } from "../plugins/types.js";
 import {
@@ -39,6 +40,7 @@ function order(params: {
   stored?: Parameters<typeof sources>[0];
   providers?: SpeechProviderPlugin[];
   microsoftEnabled?: boolean;
+  authStore?: AuthProfileStore;
 }) {
   const cfg = { messages: { tts: { edge: { enabled: params.microsoftEnabled ?? true } } } };
   const providers = params.providers ?? ALL;
@@ -47,6 +49,7 @@ function order(params: {
     config: resolveTtsConfig(cfg),
     providers,
     sources: sources(params.stored),
+    authStore: params.authStore ?? ({ version: 1, profiles: {} } as AuthProfileStore),
     // Every provider's block by its connection, the voice that needs none by the speech settings.
     blockOf: (entry) =>
       entry.connection
@@ -90,6 +93,22 @@ describe("the Spoken replies list's default order", () => {
     expect(result.passedOver).toMatchObject([
       { row: { key: "microsoft" }, drop: "provider_unavailable", detail: "switched-off" },
     ]);
+  });
+});
+
+describe("the account's place for spoken replies", () => {
+  it("keeps a key placed out of spoken replies in the lower list, and the free voice has no account to keep out", () => {
+    const store = {
+      version: 1,
+      profiles: { "openai:default": { type: "api_key", provider: "openai", key: "fixture-key" } }, // secret-scan-ok: inert fixture
+      accountKindPlaces: { "openai:default": { places: { "spoken-replies": "not_routable" } } },
+    } as unknown as AuthProfileStore;
+    const result = order({ authStore: store });
+    expect(speechCandidates(result, ALL).map((entry) => entry.id)).toEqual(["elevenlabs", "microsoft"]);
+    expect(result.notRoutable.find((state) => state.row.key === "openai")).toMatchObject({
+      kept: { drop: "account_not_routable" },
+      decidedBy: "account",
+    });
   });
 });
 

@@ -3,7 +3,6 @@ import {
   DECIDING_LEVELS,
   describeModelNotRoutableReason,
   isModelSwitch,
-  keyKeptOutOfKind,
   MODEL_SWITCHES,
   resolveRowRoutability,
 } from "./model-routability.js";
@@ -87,29 +86,5 @@ describe("the routable-model rule (canon): a row is a model on an account, and t
     expect([...MODEL_SWITCHES]).toEqual(["always", "never"]);
     expect(isModelSwitch("always")).toBe(true);
     expect(isModelSwitch("sometimes")).toBe(false);
-  });
-});
-
-describe("an API key for a kind a plan account also serves (canon)", () => {
-  const key = { paidPerUse: true, planServesKind: true, placedByOperator: false };
-
-  it("is kept out, whatever place the key holds for chat", () => {
-    expect(keyKeptOutOfKind(key)).toBe("placed_not_routable");
-  });
-
-  it("is routable where no plan account serves the kind, or when the account is not a key", () => {
-    expect(keyKeptOutOfKind({ ...key, planServesKind: false })).toBeUndefined();
-    expect(keyKeptOutOfKind({ ...key, paidPerUse: false })).toBeUndefined();
-  });
-
-  it("is routable for a row the operator placed, and the answer joins the account level", () => {
-    expect(keyKeptOutOfKind({ ...key, placedByOperator: true })).toBeUndefined();
-    expect(
-      resolveRowRoutability({
-        kind: "image-generation",
-        modelKey: "google/img",
-        accountReason: keyKeptOutOfKind(key),
-      }),
-    ).toMatchObject({ routable: false, drop: "account_not_routable" });
   });
 });

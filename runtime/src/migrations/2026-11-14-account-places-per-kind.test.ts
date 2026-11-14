@@ -4,12 +4,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { accountKindForCredential } from "../agents/account-plan-predicate.js";
-import {
-  providerHasPlanAccount,
-  providerHoldsOnlyApiKeys,
-  providerRoutability,
-  readAccountPlace,
-} from "../agents/auth-profiles/routability.js";
+import { evaluateStoredCredentialEligibility } from "../agents/auth-profiles/credential-state.js";
+import { profileIdsOfProvider, providerRoutability, readAccountPlace } from "../agents/auth-profiles/routability.js";
 import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { resolveKindOrder, type KindRow } from "../agents/routing/kind-resolver.js";
@@ -21,7 +17,6 @@ import {
   setModelSwitch,
   setRoutingDbPathForTests,
 } from "../agents/routing/store.js";
-import { keyKeptOutOfKind } from "../canon/model-routability.js";
 import { resolveRowRoutability } from "../canon/model-routability.js";
 import type { RoutingKind } from "../canon/routing-kinds.js";
 import {
@@ -37,6 +32,27 @@ import type { PlayerOneMigrationContext } from "./types.js";
 // mai's shape: a ChatGPT sign-in, Google, OpenAI, OpenRouter and xAI keys, and the old picks.
 
 const HOUR = 60 * 60 * 1000;
+
+// The build before's rule for the two kinds that derived an account's verdict on every call, frozen here: the live
+// copies went with the kind files that used them (routing experience, lane 3), as the upgrade keeps its own.
+function keyKeptOutOfKind(facts: { paidPerUse: boolean; planServesKind: boolean; placedByOperator: boolean }) {
+  return facts.paidPerUse && facts.planServesKind && !facts.placedByOperator ? ("placed_not_routable" as const) : undefined;
+}
+function servingKinds(store: AuthProfileStore, provider: string) {
+  return profileIdsOfProvider(store, provider).flatMap((profileId) => {
+    const stored = store.profiles[profileId]; // secret-scan-ok: a typed fixture value, not a literal secret
+    return evaluateStoredCredentialEligibility({ credential: stored, now: Date.now() }).eligible
+      ? [accountKindForCredential(stored.provider, stored)]
+      : [];
+  });
+}
+function providerHoldsOnlyApiKeys(params: { store: AuthProfileStore; provider: string }) {
+  const kinds = servingKinds(params.store, params.provider);
+  return kinds.length > 0 && kinds.every((kind) => kind === "api");
+}
+function providerHasPlanAccount(params: { store: AuthProfileStore; provider: string }) {
+  return servingKinds(params.store, params.provider).some((kind) => kind === "subscription" || kind === "included");
+}
 const CODEX = "openai-codex:me";
 const KEYS = ["google:key", "openai:key", "openrouter:key", "xai:key"];
 const log = { info: () => {}, warn: () => {} };
