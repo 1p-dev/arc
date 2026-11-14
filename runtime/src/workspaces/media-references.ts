@@ -13,13 +13,13 @@ import { resolveManagedPlayerOneTmpDir } from "../infra/managed-temp.js";
 import { buildRandomTempFilePath } from "../plugin-sdk/temp-path.js";
 import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "./access.js";
 import { resolveWorkspaceFileForTransfer } from "./files.js";
-import { type ContainedFile, openContainedFileSync } from "./pinned-fs.js";
 import {
   invalidWorkspaceMediaReference,
   parseWorkspaceMediaReference,
   WorkspaceMediaError,
   type ParsedWorkspaceMediaReference,
 } from "./media-reference-grammar.js";
+import { type ContainedFile, openContainedFileSync } from "./pinned-fs.js";
 
 // The link grammar is pure and has its own module; existing callers still see it here.
 export { parseWorkspaceMediaReference, type ParsedWorkspaceMediaReference } from "./media-reference-grammar.js";

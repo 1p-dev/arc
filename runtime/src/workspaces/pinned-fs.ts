@@ -194,7 +194,10 @@ export function pinContainedDirectorySync(
   // about WHICH folder this is (a protection list was matched against it): a
   // folder swapped for a link to another folder inside the root must refuse too.
   const refuseIfMoved = (real: string): void => {
-    if (!physicalPathIsWithin(rootReal, real) || (expectedReal !== undefined && !isSamePath(expectedReal, real, { realpath: false }))) {
+    if (
+      !physicalPathIsWithin(rootReal, real) ||
+      (expectedReal !== undefined && !isSamePath(expectedReal, real, { realpath: false }))
+    ) {
       throw new Error("invalid_workspace_path");
     }
   };
