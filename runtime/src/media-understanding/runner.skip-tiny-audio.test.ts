@@ -56,16 +56,8 @@ async function withAudioFixture(params: {
   }
 }
 
-const AUDIO_CAPABILITY_CFG = {
-  models: {
-    providers: {
-      openai: {
-        apiKey: "test-key", // pragma: allowlist secret
-        models: [],
-      },
-    },
-  },
-} as unknown as PlayerOneConfig;
+// No config key: a provider connected on the Providers page is all transcription needs.
+const AUDIO_CAPABILITY_CFG = {} as unknown as PlayerOneConfig;
 
 async function runAudioCapabilityWithTranscriber(params: {
   ctx: MsgContext;

@@ -15,6 +15,17 @@ export async function createEmbeddedPiRunnerTestWorkspace(prefix: string): Promi
   const workspaceDir = path.join(tempRoot, "workspace");
   await fs.mkdir(agentDir, { recursive: true });
   await fs.mkdir(workspaceDir, { recursive: true });
+  // The openai provider is connected: a run takes its key from the agent's auth
+  // store and from nowhere else (one-provider-connection, phase 7).
+  await fs.writeFile(
+    path.join(agentDir, "auth-profiles.json"),
+    JSON.stringify({
+      version: 1,
+      profiles: {
+        "openai:default": { type: "api_key", provider: "openai", key: "openai-connection-key" }, // secret-scan-ok: inert fixture
+      },
+    }),
+  );
   return { tempRoot, agentDir, workspaceDir };
 }
 
