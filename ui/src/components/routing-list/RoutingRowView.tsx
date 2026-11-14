@@ -34,6 +34,7 @@ export interface RoutingRowViewProps {
   dropLine?: "before" | "after";
   handle: Handle;
   itemProps: Record<string, unknown>;
+  header?: ReactNode;
   controls?: ReactNode;
   footer?: ReactNode;
   onGripKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
@@ -79,6 +80,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
           className={cn("pointer-events-none absolute inset-x-3 z-20 h-0.5 rounded-full bg-primary", dropLine === "before" ? "-top-px" : "-bottom-px")}
         />
       ) : null}
+      {props.header ? <div data-row-header>{props.header}</div> : null}
       <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3", compact ? "py-2" : "py-2.5")}>
         {/* The grip is the drag source, so the rest of the row stays scrollable on touch. It takes focus for the keyboard. */}
         {row.locked ? (

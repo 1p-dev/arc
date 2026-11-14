@@ -153,6 +153,7 @@ export function RoutingList(props: RoutingListProps) {
                     dropLine={dropLine}
                     handle={reorder.handleProps(slot)}
                     itemProps={reorder.itemProps(slot)}
+                    header={props.renderHeader?.(row, context)}
                     controls={props.renderControls?.(row, context)}
                     footer={props.renderFooter?.(row, context)}
                     onGripKeyDown={(e) => onGripKeyDown(e, row, index, items.length)}

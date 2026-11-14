@@ -1,0 +1,123 @@
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
+import type { AccountPlace, UsedForAnswer, UsedForRow } from "@/gateway/accountUsedFor";
+import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
+import { cn } from "@/lib/utils";
+import { UsedForList, UsedForRowLine } from "./UsedForRows";
+import { usedForCounts, usedForSummary } from "./usedForWords";
+
+/**
+ * An account's Used for panel on the Providers page (routing experience,
+ * section 05, frame 1): a row for each kind the runtime says it serves, with
+ * how the use bills and a switch. Switching a use that can bill on asks once,
+ * with the dialog every page shares; switching anything off writes at once.
+ * The panel writes through the page (`onSwitch`) and draws what the runtime
+ * answers afterwards.
+ */
+
+export interface AccountUsedForPanelProps {
+  answer: UsedForAnswer;
+  /** The account as the page names it ("OpenAI API key"). */
+  accountName: string;
+  /** Who bills for a use that can ("OpenAI"). */
+  biller: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Writes one kind's place; the page reads the runtime's answer back. */
+  onSwitch: (kind: RoutingKind, place: AccountPlace) => Promise<void>;
+  disabled?: boolean;
+}
+
+export function AccountUsedForPanel({
+  answer,
+  accountName,
+  biller,
+  open,
+  onOpenChange,
+  onSwitch,
+  disabled,
+}: AccountUsedForPanelProps) {
+  const [writing, setWriting] = useState<RoutingKind | null>(null);
+  const [asking, setAsking] = useState<UsedForRow | null>(null);
+  const rows = answer.rows;
+  if (rows.length === 0) return null;
+  const bodyId = `used-for-${answer.profileId}`;
+
+  const write = async (kind: RoutingKind, place: AccountPlace) => {
+    setWriting(kind);
+    try {
+      await onSwitch(kind, place);
+    } finally {
+      setWriting(null);
+    }
+  };
+
+  const change = (row: UsedForRow, on: boolean) => {
+    if (on && row.canBill) {
+      setAsking(row);
+      return;
+    }
+    void write(row.kind, on ? "routable" : "not_routable");
+  };
+
+  const askingLabel = asking ? ROUTING_KIND_LABELS[asking.kind] : "";
+  return (
+    <div data-used-for={answer.profileId} className="text-xs">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => onOpenChange(!open)}
+        className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+      >
+        {open ? (
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+            <span className="font-medium text-foreground">Used for</span>
+            <span className="tabular-nums">{usedForCounts(rows)}</span>
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1">{usedForSummary(rows)}</span>
+        )}
+        <ChevronDown
+          aria-hidden="true"
+          className={cn("size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}
+        />
+      </button>
+      {open ? (
+        <div id={bodyId}>
+          <UsedForList label={`What ${accountName} is used for`}>
+            {rows.map((row) => (
+              <UsedForRowLine
+                key={row.kind}
+                row={row}
+                on={row.routable}
+                accountName={accountName}
+                disabled={disabled || writing !== null}
+                onChange={(on) => change(row, on)}
+              />
+            ))}
+          </UsedForList>
+        </div>
+      ) : null}
+      {asking ? (
+        <BillingConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setAsking(null);
+          }}
+          biller={biller}
+          // The runtime said it can bill; a phrase that disagrees still asks, as the one that bills per use.
+          phrase={asking.phrase === "plan_extra" ? "plan_extra" : "per_use"}
+          uses={[{ label: `${askingLabel}, on ${accountName}` }]}
+          confirmLabel={`Use for ${askingLabel.toLowerCase()}`}
+          onConfirm={() => {
+            const row = asking;
+            setAsking(null);
+            void write(row.kind, "routable");
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

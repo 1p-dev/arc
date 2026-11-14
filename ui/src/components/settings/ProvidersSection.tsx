@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Info, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, ChevronLeft, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn, MoreVertical, type LucideIcon } from "lucide-react";
+import { Loader2, Plus, Trash2, Key, Zap, Check, X, RefreshCw, ChevronLeft, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, PowerOff, LogIn, MoreVertical, type LucideIcon } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -15,11 +15,10 @@ import {
 } from "@/gateway/providerUsage";
 import { useProviderCooldowns, useProviderHealth, useProviderUsage } from "@/gateway/jobsApi";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
-import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
+import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
-import { ProviderOffersLine } from "@/components/ProviderOffersLine";
 import {
   Dialog,
   DialogContent,
@@ -31,10 +30,17 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
 import { MigrateConsentDialog } from "@/components/settings/MigrateConsentDialog";
-import { RoutableLists, type RoutableListItem, type RoutableListsChange, type RoutableRowContext } from "@/components/RoutableLists";
-import type { RoutableListsValue } from "@/lib/routableListMove";
-import { accountServes, isAccountRoutable, planMove, type OrderWrite } from "@/lib/providerAccountLists";
-import { Notice, NoticeText } from "@/components/ui/notice";
+import { RoutingList } from "@/components/routing-list/RoutingList";
+import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
+import { planReorder, type OrderWrite } from "@/lib/providerAccountLists";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
+import { AccountUsedForPanel } from "@/components/settings/used-for/AccountUsedForPanel";
+import { usedForOpensByItself } from "@/components/settings/used-for/usedForWords";
+import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
+import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
+import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
+import { readUsedFor, setUsedForPlace, type AccountPlace, type UsedForAnswer } from "@/gateway/accountUsedFor";
+import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import { useRegisterProviderAddTrigger } from "@/components/settings/provider-add-trigger";
 // The choosing surfaces' shared presentation module owns availability copy and
 // tones (ruling 23). This row states an ACCOUNT-scoped sentence the module's
@@ -45,7 +51,6 @@ import {
   availabilityToneClasses,
   formatAvailabilityUntil,
   GROUP_SWITCHED_OFF_ROW_CLASSES,
-  SWITCHED_OFF_LOGO_CLASSES,
 } from "@/lib/modelAvailability";
 import { isDisableStanding } from "@/gateway/providerAccounts";
 import { parseAccountNotes, type ProviderAccountNotes } from "@/lib/providerConnectCards";
@@ -53,7 +58,7 @@ import type { AccountKind } from "@/lib/accountKind";
 import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
 import { configEntryRunsWithoutKey } from "@/lib/keyless-config-provider";
-import { kindsServedByAccount, parseProviderOfferKinds, type ProviderOfferKind } from "@/lib/provider-kinds";
+import { parseProviderOfferKinds, ROUTING_KIND_LABELS, type ProviderOfferKind, type RoutingKind } from "@/lib/provider-kinds";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
@@ -125,14 +130,14 @@ type ProviderInfo = {
   place?: "routable" | "not_routable";
   routable?: boolean;
   notRoutableReason?: string;
+  /** The last step of adding this account was closed before it was confirmed:
+   *  what it can bill for is held off until the operator chooses (onboard.status). */
+  placeStepOpen?: true;
   /** Its last sign-in attempt, when that failed or never finished within the
    *  last day and nothing has signed it in since (onboard.status, from the
    *  runtime's durable sign-in record). `summary` is the runtime's words. */
   lastSignIn?: LastSignIn;
 };
-
-/** One account in the two lists. */
-type AccountItem = RoutableListItem & { info: ProviderInfo };
 
 type LastSignIn = { at: string; status: "failed" | "unfinished"; summary: string };
 
@@ -334,10 +339,6 @@ export function buildOAuthRefreshRequest(provider: string, profileId: string) {
   return { provider, profileId };
 }
 
-function providerColor(provider: string): string {
-  return PROVIDER_DISPLAY[provider]?.color ?? "bg-muted text-muted-foreground";
-}
-
 function credTypeBadge(info: ProviderInfo): string {
   if (info.type === "api_key" || info.source === "env") return "API key";
   if (info.type === "oauth") return "OAuth";
@@ -381,6 +382,21 @@ function maskAccountIdentity(value: string): string {
   }
   if (value.length <= 4) return `${value.slice(0, 1)}**`;
   return `${value.slice(0, 3)}**${value.slice(-3)}`;
+}
+
+/** The account as the list, its Used for panel and the last step name it: the operator's own name, else the provider's, a key named as one. */
+function accountDisplayName(info: Pick<ProviderInfo, "provider" | "customName" | "accountKind">): string {
+  if (info.customName) return info.customName;
+  const name = providerDisplayName(info.provider);
+  return info.accountKind === "api" ? `${name} API key` : name;
+}
+
+/** The row's second line: who is signed in, partly masked, and on which plan. */
+function accountIdentity(info: ProviderInfo): string | undefined {
+  const parts = [info.account?.email ? maskAccountIdentity(info.account.email) : undefined, info.account?.planLabel].filter(
+    (part): part is string => Boolean(part),
+  );
+  return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
 /** Find a model from the given provider to probe for the connectivity test.
@@ -641,30 +657,22 @@ export function ProvidersSection({
   // so reordering accounts here changes which account the engine tries first.
   const [accountOrder, setAccountOrder] = useState<Record<string, string[]>>({});
 
-  // Each provider's default pick (THE RULE: its recommended row, else its
-  // first agentic model) -- shown on the card so the drag order reads as
-  // "what would actually run". Re-fetched on routing events (re-order, edits).
-  const [flagships, setFlagships] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (status !== "connected") return;
-    let cancelled = false;
-    const fetchFlagships = () => {
-      void gw.request("routing.flagships", {}).then((res) => {
-        if (cancelled || !res.ok) return;
-        const payload = res.payload as { flagships?: Record<string, string> };
-        setFlagships(payload.flagships ?? {});
-      });
-    };
-    fetchFlagships();
-    const unsub = gw.on("routing.event", (event: unknown) => {
-      const type = (event as { type?: string } | undefined)?.type;
-      if (type && type !== "route.resolved") fetchFlagships();
-    });
-    return () => {
-      cancelled = true;
-      unsub();
-    };
-  }, [status, gw]);
+  // What each stored account is used for, kind by kind: the runtime's answer
+  // (providers.usedFor), read with the accounts and drawn as it comes.
+  const [usedFor, setUsedFor] = useState<Record<string, UsedForAnswer>>({});
+  // The Used for panels the operator opened or closed; the rest open by themselves when a use can bill.
+  const [panelOpen, setPanelOpen] = useState<Record<string, boolean>>({});
+  // An account a link named (`?account=<id>`) or the top line's Show: its panel opens and it comes into view.
+  const [focusAccount, setFocusAccount] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("account");
+    } catch {
+      return null;
+    }
+  });
+  // The last step of adding an account, in the Add provider dialog.
+  const [lastStep, setLastStep] = useState<{ profileId: string; name: string } | null>(null);
+  const purposes = useModelPurposes();
 
   const fetchProviders = useCallback(async () => {
     try {
@@ -684,8 +692,7 @@ export function ProvidersSection({
         const { catalogueAccount, catalogueLinks, catalogueKinds, lastSignIn: rawLastSignIn, ...rest } = row;
         const notes = parseAccountNotes(catalogueAccount);
         const links = parseProviderLinks(catalogueLinks);
-        // What this account serves of what its provider offers: a sign-in serves chat.
-        const kinds = kindsServedByAccount(parseProviderOfferKinds(catalogueKinds), row.type);
+        const kinds = parseProviderOfferKinds(catalogueKinds);
         const lastSignIn = parseLastSignIn(rawLastSignIn);
         // The card's kind comes from its own credential: two accounts of one
         // provider (an API key and a Claude Max sign-in) say different things.
@@ -739,7 +746,17 @@ export function ProvidersSection({
         (p) => !(p.source === "env" && profileProviders.has(p.canonicalProvider ?? p.provider)),
       );
 
+      // What each stored account is used for. A failed read leaves that
+      // account's panel out rather than drawing a guess.
+      const profileIds = deduped.filter((row) => row.source === "profile").map((row) => row.id);
+      const answers = await Promise.all(profileIds.map((id) => readUsedFor(gw, id).catch(() => undefined)));
+      const nextUsedFor: Record<string, UsedForAnswer> = {};
+      for (const answer of answers) {
+        if (answer) nextUsedFor[answer.profileId] = answer;
+      }
+
       setProviders(deduped);
+      setUsedFor(nextUsedFor);
       setAccountOrder(statusAccountOrder);
       try {
         const table = await routingApi.getTable();
@@ -790,12 +807,6 @@ export function ProvidersSection({
    * provider the accounts read top-to-bottom in the fallback order the engine
    * uses. The sort is stable, so equal-rank cards keep their load order.
    */
-  // Any provider with several linked accounts? Gates the one-off failover
-  // notice under the section description (adjacent same-provider cards render
-  // as one chained group).
-  const hasAccountGroups = providers.length > 1 &&
-    new Set(providers.map((p) => p.provider)).size < providers.length;
-
   const orderedProviders = (() => {
     const providerRank = new Map(providerOrder.map((id, i) => [id, i]));
     const rankProvider = (p: ProviderInfo) =>
@@ -813,18 +824,23 @@ export function ProvidersSection({
     });
   })();
 
-  // The two lists. Every account is in one: the routable list's order is the
-  // automatic order, and the lower list holds the accounts kept from it.
-  const routableRows = orderedProviders.filter(isAccountRoutable);
-  const notRoutableRows = orderedProviders.filter((row) => !isAccountRoutable(row));
-  const toItem = (row: ProviderInfo): AccountItem => ({ id: row.id, info: row, ...accountServes(row) });
-  const routableItems = routableRows.map(toItem);
-  const notRoutableItems = notRoutableRows.map(toItem);
+  // One list of accounts, in the order they are tried. Where each is used, kind
+  // by kind, is its Used for panel; a move here writes an order and nothing else.
+  const providerById = new Map(orderedProviders.map((row) => [row.id, row]));
+  const accountRows: RoutingRow[] = orderedProviders.map((row) => ({
+    id: row.id,
+    place: "routable" as const,
+    name: accountDisplayName(row),
+    provider: row.provider,
+    account: accountIdentity(row),
+    accountKind: row.accountKind,
+    ...(row.migratable ? { note: "Legacy env key" } : {}),
+    ...(row.providerSwitchedOff ? { muted: true } : {}),
+  }));
 
-  // A move writes through the operator's own RPCs: the place
-  // (providers.setAccountPlace, which an agent cannot use to move an account
-  // up), the accounts' order (the credential store) and the providers' order
-  // (the routing store, read-modify-write so rules and lists are preserved).
+  // A move writes through the operator's own RPCs: the accounts' order (the
+  // credential store) or the providers' order (the routing store,
+  // read-modify-write so rules and lists are preserved).
   const [movingAccount, setMovingAccount] = useState(false);
   const writeOrder = useCallback(
     async (order: OrderWrite) => {
@@ -838,69 +854,79 @@ export function ProvidersSection({
     },
     [gw, routingApi],
   );
-  const handleListsChange = useCallback(
-    async (next: RoutableListsValue<AccountItem>, change: RoutableListsChange) => {
-      const flat = orderedProviders;
-      const plan = planMove(
-        flat,
-        { routable: routableRows, notRoutable: notRoutableRows },
-        change.from,
-        change.to,
-      );
-      const moved = (change.from.list === "routable" ? routableRows : notRoutableRows)[change.from.index];
-      if (plan.place && moved && moved.source !== "profile") {
-        toast.error(
-          `${providerDisplayName(moved.provider)} is not stored in Player One yet, so it has no place to move. Migrate it first.`,
-        );
-        return;
-      }
-      // Show the move at once; the runtime's answer replaces it below.
-      if (plan.place) {
-        const { profileId, place } = plan.place;
-        setProviders((prev) =>
-          prev.map((row) =>
-            row.id === profileId
-              ? { ...row, place, routable: place === "routable", ...(place === "routable" ? { notRoutableReason: undefined } : {}) }
-              : row,
-          ),
-        );
-      }
-      if (plan.order?.kind === "accounts") {
-        const { provider, order } = plan.order;
-        setAccountOrder((prev) => ({ ...prev, [provider]: order }));
-      } else if (plan.order?.kind === "providers") {
-        setProviderOrder(plan.order.order);
-      }
+  const handleListMove = useCallback(
+    async (move: RoutingMove) => {
+      const order = planReorder(orderedProviders, orderedProviders, move.from.index, move.to.index);
+      if (!order) return;
+      // Show the move at once; the runtime's answer replaces it on the next read.
+      if (order.kind === "accounts") setAccountOrder((prev) => ({ ...prev, [order.provider]: order.order }));
+      else setProviderOrder(order.order);
       setMovingAccount(true);
       try {
-        if (plan.place) {
-          const res = await gw.request("providers.setAccountPlace", plan.place);
-          if (!res.ok) throw new Error(res.error?.message ?? "request failed");
-        }
-        if (plan.order) await writeOrder(plan.order);
-        if (plan.place) {
-          toast.success(
-            plan.place.place === "routable"
-              ? `${providerDisplayName(moved.provider)} is routable: Player One may pick it by itself${
-                  moved.accountKind === "api" ? " and fall over to it, which bills per token" : ""
-                }.`
-              : `${providerDisplayName(moved.provider)} is not routable: it is used only when chosen on purpose.`,
-          );
-        } else if (plan.order?.kind === "accounts") {
-          toast.success("Account order saved.");
-        } else if (plan.order) {
-          toast.success("Provider order saved.");
-        }
+        await writeOrder(order);
+        toast.success(order.kind === "accounts" ? "Account order saved." : "Provider order saved.");
       } catch (err) {
         toast.error(`Couldn't save that move: ${err instanceof Error ? err.message : String(err)}`);
-        // Put back what the runtime holds.
         void loadProviders();
       } finally {
         setMovingAccount(false);
       }
     },
-    [orderedProviders, routableRows, notRoutableRows, gw, writeOrder, loadProviders],
+    [orderedProviders, writeOrder, loadProviders],
   );
+
+  // One switch of an account's Used for panel. Shown at once; the runtime's
+  // answer replaces it, and a failed write puts back what the runtime holds.
+  const switchUse = useCallback(
+    async (p: ProviderInfo, kind: RoutingKind, place: AccountPlace) => {
+      setUsedFor((prev) => {
+        const answer = prev[p.id];
+        if (!answer) return prev;
+        const rows = answer.rows.map((row) => (row.kind === kind ? { ...row, place, routable: place === "routable" } : row));
+        return { ...prev, [p.id]: { ...answer, rows } };
+      });
+      try {
+        const { clearedAllowed } = await setUsedForPlace(gw, { profileId: p.id, kind, place });
+        if (clearedAllowed.length > 0) {
+          const count = clearedAllowed.length === 1 ? "1 model" : `${clearedAllowed.length} models`;
+          toast.success(
+            `${count} allowed one by one for ${ROUTING_KIND_LABELS[kind].toLowerCase()} on ${providerDisplayName(p.provider)} switched off with it.`,
+          );
+        }
+      } catch (err) {
+        toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      const fresh = await readUsedFor(gw, p.id).catch(() => undefined);
+      if (fresh) setUsedFor((prev) => ({ ...prev, [p.id]: fresh }));
+    },
+    [gw],
+  );
+
+  // The top line reads every account's rows; the kinds nothing is used for
+  // automatically are the runtime's lists (models.purposes), and chat's is the
+  // accounts' own answer for chat.
+  const billLineAccounts = orderedProviders.flatMap((row) => {
+    const answer = usedFor[row.id];
+    return answer ? [{ profileId: row.id, name: accountDisplayName(row), rows: answer.rows }] : [];
+  });
+  const quietKinds = kindsWithNothingAutomatic({
+    purposes: purposes.purposes,
+    served: billLineAccounts.flatMap((account) => account.rows.map((row) => row.kind)),
+    chatHasAutomaticAccount: providers.some((row) => row.routable !== false),
+  });
+
+  const showAccount = useCallback((profileId: string) => {
+    setPanelOpen((prev) => ({ ...prev, [profileId]: true }));
+    setFocusAccount(profileId);
+  }, []);
+  // Bring the named account into view once its row is drawn.
+  useEffect(() => {
+    if (!focusAccount || !providerById.has(focusAccount)) return;
+    setPanelOpen((prev) => (prev[focusAccount] ? prev : { ...prev, [focusAccount]: true }));
+    const row = document.querySelector(`[data-routing-row="${focusAccount.replace(/["\\]/g, "\\$&")}"]`);
+    row?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    setFocusAccount(null);
+  }, [focusAccount, providerById]);
 
   useEffect(() => {
     if (status !== "connected") return;
@@ -1130,6 +1156,7 @@ export function ProvidersSection({
     modalReturnFocusRef.current = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
+    setLastStep(null);
     setModalProviderId(providerId);
     setModalProfileId(profileId);
     setModalNotice(notice);
@@ -1148,8 +1175,22 @@ export function ProvidersSection({
   );
   useRegisterProviderAddTrigger(addProviderTrigger);
 
+  // The row of an account whose last step was closed early offers it again,
+  // in the same dialog.
+  const openStep = useCallback((p: ProviderInfo) => {
+    modalReturnFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    setModalProviderId(undefined);
+    setModalProfileId(undefined);
+    setModalNotice(undefined);
+    setLastStep({ profileId: p.id, name: accountDisplayName(p) });
+    setShowModal(true);
+  }, []);
+
   const closeModal = useCallback(() => {
     setShowModal(false);
+    setLastStep(null);
     setModalProviderId(undefined);
     setModalProfileId(undefined);
     setModalNotice(undefined);
@@ -1231,22 +1272,47 @@ export function ProvidersSection({
     setRefreshMsg((prev) => { const next = { ...prev }; delete next[profileId]; return next; });
   }, []);
 
-  const handleAddSuccess = useCallback(() => {
-    closeModal();
-    modelsRef.current = null;
-    // Provider tests are point-in-time results tied to the old credential.
-    // OAuth reconnect can replace a credential without remounting this page,
-    // so discard those results at the same boundary as the usage/account
-    // snapshots. Otherwise the old structured auth error remains visible even
-    // though the newly issued credential is already working.
-    setTestResults({});
-    setRefreshMsg({});
+  // The first-run gate lets the operator in once a provider is connected; told
+  // only after the last step, it does not take the dialog away mid-step.
+  const announceAdded = useCallback(() => {
     onProviderAdded?.();
-    // ProviderSetupScreen follows onSuccess with recheck(loadProviders), while
-    // config.changed covers external changes. Only the first-run readiness gate
-    // needs a delayed second check for discovery-backed providers.
+    // Only the first-run readiness gate needs a delayed second check, for
+    // discovery-backed providers.
     if (onProviderAdded) setTimeout(onProviderAdded, 2000);
-  }, [closeModal, onProviderAdded]);
+  }, [onProviderAdded]);
+
+  const handleAddSuccess = useCallback(
+    (connected?: ProviderConnected) => {
+      modelsRef.current = null;
+      // Provider tests are point-in-time results tied to the old credential.
+      // OAuth reconnect can replace a credential without remounting this page,
+      // so discard those results at the same boundary as the usage/account
+      // snapshots. Otherwise the old structured auth error remains visible even
+      // though the newly issued credential is already working.
+      setTestResults({});
+      setRefreshMsg({});
+      // A new account ends with what it will be used for (routing experience,
+      // section 05). A reconnect of the same account keeps the places it has;
+      // if its last step is still open, its row offers it.
+      if (connected?.profileId && connected.profileId !== modalProfileId) {
+        const provider = connected.profileId.split(":")[0] ?? connected.profileId;
+        setLastStep({
+          profileId: connected.profileId,
+          name: accountDisplayName({ provider, accountKind: connected.signIn ? "subscription" : "api" }),
+        });
+        return;
+      }
+      closeModal();
+      announceAdded();
+    },
+    [announceAdded, closeModal, modalProfileId],
+  );
+
+  const finishLastStep = useCallback(() => {
+    closeModal();
+    void loadProviders();
+    announceAdded();
+  }, [announceAdded, closeModal, loadProviders]);
 
   const handleRenameAccount = useCallback(
     async (profileId: string, name: string) => {
@@ -1400,12 +1466,13 @@ export function ProvidersSection({
   }, [providers, disableExpiryTick]);
 
   /**
-   * One account's row for the two lists: the provider's own band above it
-   * (header), the row's body (logo, identity, status, actions) and what sits
-   * under the line (refresh, sign-in and test results).
+   * One account's parts in the list: the provider's own band above the first
+   * account of each provider (header), what the row adds beside its name
+   * (status chips, the week's meter, the actions), and what sits under it (the
+   * last step offered again, the Used for panel, then refresh, sign-in and
+   * test results). The row's name, logo and kind are the list's own.
    */
-  const accountRowParts = (p: ProviderInfo, ctx: RoutableRowContext) => {
-    const listRows = ctx.list === "routable" ? routableRows : notRoutableRows;
+  const accountRowParts = (p: ProviderInfo, index: number) => {
     const providerName = providerDisplayName(p.provider);
     const test = testResults[p.id] ?? { status: "idle" as const };
     // Operator intent outranks every failure state for what the row
@@ -1413,35 +1480,15 @@ export function ProvidersSection({
     // account off, "you turned it off" is the honest reason it is not
     // serving, not whatever the failure bookkeeping also noticed.
     const operatorDisabled = standingOperatorDisable(p);
-    // Accounts of one provider move as ONE unit on cross-provider drags
-    // (provider priority); within the group a drag still reorders accounts.
-    // The group head, in each list, carries the provider's own row.
-    const groupedWithPrev = listRows[ctx.index - 1]?.provider === p.provider;
-    // The provider-level switch belongs to the GROUP, and the group has no
-    // element of its own, so it renders as a band above the group's first
-    // account.
-    const isGroupHead = !groupedWithPrev;
-    // Consumed, never derived: my earlier local read matched ids by a
-    // plain lowercase compare and would have shown an ALIASED
-    // switched-off provider as on -- the exact defeat 25743a4e2's
-    // comment warns about. The runtime normalises once instead.
+    // The provider's switch belongs to the GROUP, and the group has no
+    // element of its own, so it is a band above the group's first account.
+    const isGroupHead = orderedProviders[index - 1]?.provider !== p.provider;
+    // Consumed, never derived: the runtime normalises aliased ids once.
     const providerSwitchedOff = p.providerSwitchedOff === true;
-    // A rate limit reaches this row by TWO routes: providers.health
-    // reports it as an account ISSUE (which carries no `until`), and
-    // cooldowns.list carries the real cooldown ROW (which does). When
-    // both arrive the row says the same thing twice -- once with a
-    // time, once without -- so the cooldown tag wins, because it is
-    // the one that can answer "for how long". Suppression is scoped to
-    // the reasons a cooldown actually covers: an auth or billing issue
-    // sitting alongside a cooldown is a DIFFERENT fact and still gets
-    // said. Do not paper over the missing time by copying the
-    // cooldown's `until` onto the issue line -- the issue path genuinely
-    // does not know it, and a surface must not invent what it was not told.
-    // The precedence noted above, applied: operator intent outranks the
-    // failure bookkeeping, so a row the operator switched off says only
-    // that. A limit it hit before being turned off is stale the moment
-    // it stops serving, and reporting both invites the reading that the
-    // switch failed to take.
+    // A rate limit reaches this row by two routes (providers.health as an
+    // account issue with no `until`, cooldowns.list with one); the cooldown
+    // tag wins for the reasons a cooldown covers, and an account the operator
+    // switched off says only that.
     const accountIssue =
       signedOutAccounts[p.id] || operatorDisabled || providerSwitchedOff
         ? undefined
@@ -1450,110 +1497,41 @@ export function ProvidersSection({
       !!cooldowns[p.id] &&
       !operatorDisabled &&
       (accountIssue?.reason === "rate_limit" || accountIssue?.reason === "overloaded");
-    const accountsInGroup = orderedProviders.filter(
-      (entry) => entry.provider === p.provider,
-    ).length;
-    // Most groups are one kind straight through (every Claude account
-    // here is a Subscription), so the badge says it ONCE, at the
-    // header, instead of on every row. It drops back to the row only
-    // where it is actually informative: two accounts of one provider
-    // CAN differ (an API key beside a sign-in), and stating one kind
-    // for the whole group there would just be wrong.
-    // What the provider's accounts serve together: an API key beside a sign-in brings every kind.
-    const groupKinds = parseProviderOfferKinds(
-      orderedProviders
-        .filter((entry) => entry.provider === p.provider)
-        .flatMap((entry) => entry.catalogueKinds ?? []),
-    );
-    const kindVariesInGroup =
-      new Set(
-        orderedProviders.filter((entry) => entry.provider === p.provider).map((entry) => entry.accountKind),
-      ).size > 1;
-    // Short weekly-quota bar, for whichever providers report one
-    // (Anthropic's Max/Pro plans; a plain API key reports none). The
-    // label area it follows is a fixed width precisely so this bar
-    // lands in the same spot on every row, "Claude Pro" or "Claude
-    // Max 20x" alike.
+    // Short weekly-quota bar, for whichever providers report one.
     const weekWindow = providerUsage?.providers
       ?.find((snap) => snap.profileId === p.id)
       ?.windows?.find((w) => w.label === "Week");
-    // Shown when the provider/account distinction is real (more than
-    // one account) OR when it is already off -- the second half is a
-    // RECOVERY guarantee, not a nicety: a provider switched off by RPC
-    // or CLI, or one that drops to a single account while off, must
-    // stay reachable from the UI or the state is unrecoverable here.
-    const showProviderHeader = isGroupHead && (accountsInGroup > 1 || providerSwitchedOff);
-    // A provider whose accounts sit in both lists has one switch, on its
-    // routable group; the lower group carries it only when nothing of the
-    // provider is routable.
+    // The switch shows where the provider/account distinction is real (more
+    // than one account) or when it is already off: the second half is the
+    // recovery guarantee, since a provider switched off by RPC or CLI must stay
+    // reachable here. A lone account's own Turn off is its off switch.
     const showProviderSwitch =
-      showProviderHeader &&
-      (ctx.list === "routable" || !routableRows.some((row) => row.provider === p.provider));
+      providerSwitchedOff || orderedProviders.filter((entry) => entry.provider === p.provider).length > 1;
+    const answer = usedFor[p.id];
+    // The last step of adding it was closed early: what can bill is held off
+    // until the operator chooses, and the row offers the step again.
+    const stepOffered = p.source === "profile" && (p.placeStepOpen === true || answer?.stepOpen === true);
 
-    const header = (
-              showProviderHeader ? (
-                /* The provider's own band, above the group's first account:
-                   the group finally has an element of its own. It sits inside
-                   the account's row, above the line that carries the grip, so
-                   a drag starts only from the grip below it.
-
-                   Title left, switch right: the convention the account rows
-                   below already use, so the eye finds controls in one column.
-
-                   When the group is off this row is where "Off" is said ONCE -- the group fact stated at the group, which is
-                   the operator's decluttering instinct landing at the right
-                   level. Per-account labels stay only where independently
-                   true, so turning the provider back on cannot reveal an
-                   account state that was quietly suppressed. */
-                <div
-                  className={`flex items-center justify-between gap-3 px-3 pb-1 pt-2.5 ${
-                    providerSwitchedOff ? GROUP_SWITCHED_OFF_ROW_CLASSES : ""
-                  }`}
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    {/* The ONE big logo for the group -- every row below gets
-                        the small version instead. Default model: identical
-                        for every account in this group (a provider-level
-                        fact), so it lives here ONCE instead of repeating down
-                        4-6 account rows. The kind badge stays on each row
-                        below -- two accounts of one provider CAN differ (an
-                        API key beside a sign-in), so it is never safe to
-                        state once at the group. A single-account provider has
-                        no repetition problem, so it keeps showing its own
-                        name and default model on its own row instead. */}
-                    {accountsInGroup > 1 && (
-                      <ProviderLogo
-                        providerId={p.provider}
-                        name={providerName}
-                        className={`h-11 w-11 shrink-0 rounded-xl ${
-                          providerSwitchedOff ? SWITCHED_OFF_LOGO_CLASSES : ""
-                        }`}
-                        fallbackClassName={providerColor(p.provider)}
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className={`truncate text-sm font-semibold ${
-                            providerSwitchedOff ? "text-muted-foreground" : "text-foreground"
-                          }`}
-                        >
-                          {providerName}
-                        </span>
-                        {accountsInGroup > 1 && !kindVariesInGroup && <AccountKindLabel kind={p.accountKind} />}
-                      </div>
-                      {accountsInGroup > 1 && flagships[p.provider] && (
-                        <div
-                          className="mt-0.5 truncate text-[11px] text-muted-foreground"
-                          title="Default model: what routing picks from this provider when nothing is specified"
-                        >
-                          Default: <span className="font-mono">{flagships[p.provider]}</span>
-                        </div>
-                      )}
-                      {accountsInGroup > 1 && <ProviderOffersLine kinds={groupKinds} />}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
+    // The band is drawn where it says something the row does not: a provider
+    // with several accounts, or one that is switched off (whose switch must
+    // stay reachable). A lone account's row already names its provider.
+    const header = isGroupHead && showProviderSwitch ? (
+      /* The provider's own band, above the group's first account: its name and
+         its switch, title left and switch right. When the group is off this is
+         where "Off" is said once. */
+      <div
+        className={cn(
+          "flex items-center justify-between gap-3 px-3 pb-0.5 pt-3",
+          providerSwitchedOff && GROUP_SWITCHED_OFF_ROW_CLASSES,
+        )}
+      >
+        <span
+          className={cn("min-w-0 truncate text-sm font-semibold", providerSwitchedOff ? "text-muted-foreground" : "text-foreground")}
+          data-provider-band={p.provider}
+        >
+          {providerName}
+        </span>
+        <div className="flex shrink-0 items-center gap-2">
                     {providerSwitchedOff && (
                       /* Sits immediately LEFT of the switch (operator
                          placement): the state and the control that changes it
@@ -1570,7 +1548,6 @@ export function ProvidersSection({
                         Off
                       </span>
                     )}
-                  {showProviderSwitch && (
                   <Switch
                     checked={!providerSwitchedOff}
                     disabled={switchingProvider === p.provider.toLowerCase()}
@@ -1582,138 +1559,12 @@ export function ProvidersSection({
                         : `Switch ${providerName} off. Its models stay listed but nothing will run on them.`
                     }
                   />
-                  )}
-                  </div>
-                </div>
-              ) : null
-    );
-    const body = (
-              <div
-                className={`flex flex-1 min-w-0 items-center gap-2 sm:gap-3 ${
-                  accountsInGroup > 1 ? "min-h-[2.75rem]" : "min-h-[3.5rem]"
-                }`}
-              >
-                    {/* Logo + identity open the full-detail modal; the action
-                        buttons stay separate so they aren't nested in a button. */}
-                    <button
-                      type="button"
-                      onClick={() => setDetailProvider(p)}
-                      title="View provider details"
-                      className="flex flex-1 min-w-0 items-center gap-3 self-stretch rounded-lg px-1.5 text-left group"
-                    >
-                    {/* No per-row logo once grouped -- the header's one big
-                        logo already says which provider this is. */}
-                    {accountsInGroup === 1 && (
-                      <ProviderLogo
-                        providerId={p.provider}
-                        name={providerName}
-                        className={`h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-xl ${
-                          providerSwitchedOff ? SWITCHED_OFF_LOGO_CLASSES : ""
-                        }`}
-                        fallbackClassName={providerColor(p.provider)}
-                        fallback={p.source === "env" ? (
-                          <Globe className="w-6 h-6 sm:w-7 sm:h-7" />
-                        ) : p.type === "oauth" ? (
-                          <Shield className="w-6 h-6 sm:w-7 sm:h-7" />
-                        ) : (
-                          undefined
-                        )}
-                      />
-                    )}
+        </div>
+      </div>
+    ) : null;
 
-                    <div className="flex-1 min-w-0">
-                      {/* A single-account provider has no repetition problem --
-                          it keeps showing its name, subscription kind and
-                          default model inline. A grouped account skips all
-                          three (the group header above says them once) and
-                          promotes its own identity to the primary line
-                          instead, below. */}
-                      {accountsInGroup === 1 && (
-                        <>
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <span className="text-sm font-medium text-foreground truncate">{providerName}</span>
-                            <AccountKindLabel kind={p.accountKind} />
-                          </div>
-                          {/* The provider's default pick: what routing leads with
-                              when nothing is specified (recommended row, else the
-                              first agentic model). */}
-                          {flagships[p.provider] && (
-                            <div className="text-[11px] text-muted-foreground truncate mt-0.5" title="Default model: what routing picks from this provider when nothing is specified">
-                              Default: <span className="font-mono">{flagships[p.provider]}</span>
-                            </div>
-                          )}
-                        </>
-                      )}
-                      {/* No credential-type line: the kind badge beside the
-                          name already says API, and where the key is kept is
-                          the detail panel's business. */}
-                      {p.migratable && (
-                        <div className="text-[10px] text-[hsl(var(--status-warn))] mt-0.5">
-                          Legacy env key
-                        </div>
-                      )}
-
-                      {/* Signed-in account (OAuth subscriptions: Claude / ChatGPT).
-                          Email + plan badge, with org / rate tier underneath.
-                          Email is optional -- some tokens expose only the plan.
-                          Standalone, this is the secondary line it always was.
-                          Grouped, this line IS the row's identity -- it takes
-                          the primary (text-sm) weight the provider name had
-                          above, always renders (falling back to the provider
-                          name when the account carries no name, email or
-                          plan of its own, e.g. a bare API-key account in a
-                          mixed group), and always carries its own kind badge,
-                          because two accounts of one provider CAN differ (an
-                          API key beside a sign-in) -- stating it once at the
-                          group would be wrong as often as it was right. */}
-                      {accountsInGroup === 1 ? (
-                        (p.customName || p.account?.email || p.account?.planLabel) && (
-                          <div className="mt-1 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                              {p.customName && (
-                                <span className="max-w-full truncate text-[11px] font-medium text-foreground" title={p.customName}>
-                                  {p.customName}
-                                </span>
-                              )}
-                              {!p.customName && p.account?.email && (
-                                <span
-                                  className="truncate text-[11px] text-foreground"
-                                  title={maskAccountIdentity(p.account.email)}
-                                >
-                                  {maskAccountIdentity(p.account.email)}
-                                </span>
-                              )}
-                              {p.account?.planLabel && (
-                                <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,hsl(var(--primary))_10%,hsl(var(--card)))] text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
-                                  {p.account.planLabel}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        )
-                      ) : (
-                        /* The line wraps: on a phone the name keeps the first
-                           line and the kind and plan chips drop under it,
-                           where inline they crushed the name to nothing. */
-                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                          <span
-                            className="max-w-full truncate text-sm font-medium text-foreground"
-                            title={p.customName || (p.account?.email ? maskAccountIdentity(p.account.email) : providerName)}
-                          >
-                            {p.customName || (p.account?.email ? maskAccountIdentity(p.account.email) : providerName)}
-                          </span>
-                          {kindVariesInGroup && <AccountKindLabel kind={p.accountKind} />}
-                          {p.account?.planLabel && (
-                            <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,hsl(var(--primary))_10%,hsl(var(--card)))] text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
-                              {p.account.planLabel}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      {/* What this account serves, and what it is kept from, is the
-                          row's own "Serves ... Kept from ..." line under the row,
-                          from the same kinds; a provider's several accounts
-                          share its offers at the group's band. */}
+    const controls = (
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
                       {accountIssue && !cooldownSaysIt && (
                         /* THIS is the "ChatGPT is busy" line the operator could
                            not see: a 10px red string with no ground, tucked
@@ -1733,10 +1584,6 @@ export function ProvidersSection({
                           <span className="truncate">{accountIssue.title}</span>
                         </div>
                       )}
-                    </div>
-
-                    </button>
-
                     {/* The row keeps only its STATUS chips visible -- Off,
                         Signed out, Cooling -- each stated once, in the
                         operator-intent weight it always had. Every action
@@ -2060,10 +1907,35 @@ export function ProvidersSection({
                         </PopoverContent>
                       </Popover>
                     </div>
-                  </div>
+      </div>
     );
+
     const footer = (
       <>
+        {stepOffered ? (
+          <Notice tone="warning" compact className="my-1" data-step-offered={p.id}>
+            <NoticeText>Not finished: anything it can bill for stays off until you choose what it is used for.</NoticeText>
+            <NoticeEnd>
+              <button
+                type="button"
+                onClick={() => openStep(p)}
+                className="inline-flex h-7 items-center rounded-full bg-card px-3 text-xs font-medium text-foreground shadow-surface transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+              >
+                Choose what it is used for
+              </button>
+            </NoticeEnd>
+          </Notice>
+        ) : null}
+        {answer && answer.rows.length > 0 ? (
+          <AccountUsedForPanel
+            answer={answer}
+            accountName={accountDisplayName(p)}
+            biller={providerName}
+            open={panelOpen[p.id] ?? usedForOpensByItself(answer)}
+            onOpenChange={(open) => setPanelOpen((prev) => ({ ...prev, [p.id]: open }))}
+            onSwitch={(kind, place) => switchUse(p, kind, place)}
+          />
+        ) : null}
                   {/* Refresh message row -- animates into view. A failure
                       stays until dismissed, so its reason can be read. */}
                   {refreshMsg[p.id] && (
@@ -2230,60 +2102,32 @@ export function ProvidersSection({
 
       </>
     );
-    return { header, body, footer };
+    return { header, controls, footer };
   };
+
+  const rowParts = new Map(orderedProviders.map((row, index) => [row.id, accountRowParts(row, index)]));
 
   return (
     // No card wrapper: this section IS the Providers page body, so a card here
     // was a container inside the page container. `embedded` now only marks the
     // in-modal use, which already sits on its own surface.
     <div className="space-y-4">
-      {/* The actions are a fixed ~250px (the nowrap "Watch: adding a provider"
-          pill plus the tip button) and never shrink, so on a narrow row the
-          title column absorbed the whole deficit and wrapped one word per
-          line. `flex-wrap` plus a text basis drops the actions onto a second
-          ROW as soon as both no longer fit.
-
-          This keys off the CONTAINER, not the viewport: a `sm:` breakpoint
-          missed the case that actually bit us, since this card is also narrow
-          on a wide screen (embedded in the gate + provider modals). */}
-      {/* Two notes side by side: how linked accounts fail over, and what the
-          order means. They answer the same question from two angles, so they
-          read better as a pair than stacked. The failover note only appears
-          when some provider actually has several accounts, in which case the
-          guidance takes the full width on its own. */}
-      <div className={`grid gap-3 ${hasAccountGroups ? "lg:grid-cols-2" : "grid-cols-1"}`}>
-        {hasAccountGroups && (
-          <Notice tone="info" accent>
-            <Info aria-hidden="true" />
-            <NoticeText>
-              Linked accounts back each other up, top to bottom. When one hits its limit, the next
-              takes over, so your model keeps working as long as any account has capacity.
-            </NoticeText>
-          </Notice>
-        )}
-        <Notice>
-          <Info aria-hidden="true" />
-          <NoticeText>
-            Providers may expire; use refresh if one gives trouble. Drag to reorder: with no model
-            selected, the routable order decides. Drag an account into the lower list to keep Player One
-            from picking it by itself.
-          </NoticeText>
-        </Notice>
-      </div>
+      {/* The top line: what can add to a bill, and any kind nothing is used
+          for automatically (routing experience, section 05). */}
+      {!loading && providers.length > 0 ? (
+        <ProvidersBillLine
+          accounts={billLineAccounts}
+          quietKinds={quietKinds}
+          onShow={showAccount}
+          complete={providers.every((row) => row.keyless === true || usedFor[row.id] !== undefined)}
+        />
+      ) : null}
 
       {/* Current providers list */}
       {loading ? (
         // The lists' own loader: the space is held and the skeleton joins after
         // 300 ms, so a fast load never flashes one.
-        <RoutableLists<AccountItem>
-          routable={[]}
-          notRoutable={[]}
-          loading
-          onChange={() => {}}
-          getLabel={() => ""}
-          renderRow={() => null}
-        />
+        <RoutingList rows={[]} line={false} loading onChange={() => {}} />
       ) : providers.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-gradient-to-b from-muted/40 to-transparent px-6 py-10 text-center">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/15">
@@ -2315,48 +2159,21 @@ export function ProvidersSection({
         </div>
       ) : (
         <div className="space-y-3">
-          <RoutableLists<AccountItem>
-            routable={routableItems}
-            notRoutable={notRoutableItems}
-            loading={false}
-            onChange={handleListsChange}
-            getLabel={(item) =>
-              [
-                providerDisplayName(item.info.provider),
-                item.info.customName ??
-                  (item.info.account?.email ? maskAccountIdentity(item.info.account.email) : undefined),
-              ]
-                .filter(Boolean)
-                .join(" ")
-            }
+          <RoutingList
+            rows={accountRows}
+            line={false}
+            label="Accounts"
+            automaticHeading="Accounts"
+            automaticHint="Tried in this order when more than one can serve."
+            onChange={(_next, move) => void handleListMove(move)}
             disabled={movingAccount}
-            renderHeader={(item, ctx) => accountRowParts(item.info, ctx).header}
-            renderRow={(item, ctx) => accountRowParts(item.info, ctx).body}
-            renderFooter={(item, ctx) => accountRowParts(item.info, ctx).footer}
-            rowClassName={(item) =>
-              cn(
-                item.info.providerSwitchedOff && GROUP_SWITCHED_OFF_ROW_CLASSES,
-                item.info.migratable && "opacity-70",
-              )
-            }
-            routableHeading="Routable"
-            routableHint="Player One picks from these by itself, first to last, and moves on to the next when one is at its limit. The order here is that order."
-            notRoutableHeading="Not routable"
-            notRoutableHint="Never picked by itself and never a failover. Still works when chosen on purpose, for instance a model you pick in a chat."
-            routableEmpty={
-              <div className="rounded-lg border border-dashed border-border px-4 py-5 text-center">
-                <p className="text-sm text-muted-foreground">
-                  Nothing is routable. Player One has no account to pick by itself, so the chat reads Select a model.
-                </p>
-              </div>
-            }
-            notRoutableEmpty={
-              <div className="rounded-lg border border-dashed border-border px-4 py-5 text-center">
-                <p className="text-sm text-muted-foreground">
-                  Nothing here. Drag an account down to keep it from automatic choices.
-                </p>
-              </div>
-            }
+            renderHeader={(row) => rowParts.get(row.id)?.header}
+            renderControls={(row) => rowParts.get(row.id)?.controls}
+            renderFooter={(row) => rowParts.get(row.id)?.footer}
+            onOpen={(row) => {
+              const info = providerById.get(row.id);
+              if (info) setDetailProvider(info);
+            }}
           />
         </div>
       )}
@@ -2380,9 +2197,12 @@ export function ProvidersSection({
         open={showModal}
         onOpenChange={(open) => {
           if (open || modalBusy) return;
+          const stepShown = lastStep !== null;
           closeModal();
-          // A sign-in that failed in the dialog is now on the card's record.
+          // A sign-in that failed in the dialog is now on the card's record, and
+          // a last step closed early leaves its row offering it again.
           void loadProviders();
+          if (stepShown) announceAdded();
         }}
       >
         <DialogContent
@@ -2398,6 +2218,20 @@ export function ProvidersSection({
             if (modalReturnFocusRef.current?.isConnected) modalReturnFocusRef.current.focus();
           }}
         >
+          {lastStep ? (
+            /* The last step of adding: nothing that can bill is used until its
+               Done, and closing here writes nothing. */
+            <div className="min-h-0 overflow-y-auto p-6 pr-12">
+              <AddProviderLastStep
+                key={lastStep.profileId}
+                gateway={gw}
+                profileId={lastStep.profileId}
+                accountName={lastStep.name}
+                onFinished={finishLastStep}
+              />
+            </div>
+          ) : (
+            <>
           <DialogHeader className="shrink-0 border-b border-border px-6 pb-4 pt-5 pr-12">
             <DialogTitle className="text-base">
               {modalProviderId ? "Re-authenticate" : addingName ? `Add ${addingName}` : "Add a provider"}
@@ -2419,6 +2253,8 @@ export function ProvidersSection({
               onBusyChange={setModalBusy}
             />
           </div>
+            </>
+          )}
         </DialogContent>
       </Dialog>
 

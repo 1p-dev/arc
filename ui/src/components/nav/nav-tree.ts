@@ -144,7 +144,7 @@ export const ADMIN_NAV: NavNode[] = [
     label: "Models",
     icon: Layers,
     children: [
-      { key: "admin-providers", to: "/admin/providers", label: "Providers", description: "Connected AI services, signed-in accounts and provider order", icon: Plug },
+      { key: "admin-providers", to: "/admin/providers", label: "Providers", description: "Connected AI services, what each account is used for and what can add to a bill", icon: Plug },
       { key: "admin-agent-models", to: "/admin/models", label: "Agent Models", description: "Model routing for agents: default chain, effort defaults, rules and simulate", icon: Bot },
       { key: "admin-decision-models", to: "/admin/decision-models", label: "Decision Models", description: "The model the decide tool asks typed questions with, answered with probabilities, when a call names none", icon: Scale },
       { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "Generation, the model that creates new images, and Vision, the model that describes images agents are sent", icon: ImageIcon },

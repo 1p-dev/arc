@@ -345,8 +345,8 @@ interface Props {
   recheck: () => void;
   /** When true, renders without full-screen wrapper and title. */
   embedded?: boolean;
-  /** Called on successful auth in embedded mode. */
-  onSuccess?: () => void;
+  /** Called on successful auth in embedded mode, with the account the runtime wrote when it named one. */
+  onSuccess?: (connected?: ProviderConnected) => void;
   /** Reports the selected provider's display name (or null on the select list)
    *  so an embedding modal can title itself "Add <provider>" -- the embedded
    *  layout renders no title of its own. */
@@ -362,6 +362,22 @@ interface Props {
    *  dialog can refuse to close on a stray click or Escape and lose the
    *  answer. The wait is bounded by the gateway client's own timeout. */
   onBusyChange?: (busy: boolean) => void;
+}
+
+/**
+ * The account a connect or a sign-in wrote, as the runtime named it, so the
+ * embedding dialog can end with what it will be used for (routing experience,
+ * section 05). `signIn` is a subscription's sign-in or token, not a key.
+ */
+export interface ProviderConnected {
+  profileId: string;
+  signIn: boolean;
+}
+
+/** The account a connect's answer names, or nothing. */
+function connectedAccount(payload: unknown, signIn: boolean): ProviderConnected | undefined {
+  const profileId = (payload as { profileId?: unknown } | undefined)?.profileId;
+  return typeof profileId === "string" && profileId.length > 0 ? { profileId, signIn } : undefined;
 }
 
 type Phase =
@@ -724,6 +740,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
 
   // Auto-select provider on mount when initialProviderId is set.
   const autoSelectedRef = useRef(false);
+  // The account the last connect or sign-in wrote, handed to onSuccess.
+  const connectedRef = useRef<ProviderConnected | undefined>(undefined);
 
   const proceedSelect = (provider: ProviderDef) => {
     setSelected(provider);
@@ -804,6 +822,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
         projectId,
         ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
         ...(selectedAccount?.accountPlan ? { accountPlan: onPlan } : {}),
+        // Nothing the key can bill for is used until the last step of adding confirms it.
+        holdBillingUses: true,
       });
       if (!connectRes.ok) {
         // Only a pre-link validation rejection is guaranteed not to have
@@ -814,6 +834,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       }
 
       setApiKey("");
+      connectedRef.current = connectedAccount(connectRes.payload, false);
       await gw.request("models.flushCaches", {}).catch(() => {});
       setPhase("restarting");
     } catch (err) {
@@ -932,10 +953,12 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
             provider,
             credentialRef,
             projectId,
+            holdBillingUses: true,
           });
       if (!saveRes.ok) {
         throw new Error(saveRes.error?.message ?? "Failed to save provider connection");
       }
+      connectedRef.current = connectedAccount(saveRes.payload, false);
 
       // Flush model/provider caches so discovery re-runs for the custom
       // provider -- no runtime restart.
@@ -970,11 +993,13 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
         credentialRef,
         projectId,
         ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
+        holdBillingUses: true,
       });
 
       if (!res.ok) {
         throw new Error(res.error?.message ?? "Failed to save auth token");
       }
+      connectedRef.current = connectedAccount(res.payload, true);
 
       setPhase("restarting");
     } catch (err) {
@@ -1068,6 +1093,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       );
       return;
     }
+    connectedRef.current = connectedAccount(res.payload, true);
     setPhase("restarting");
   }, [callbackUrl, failSignIn, gw, initialProfileId, oauthSessionId]);
 
@@ -1090,7 +1116,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   if (embedded && phase === "restarting" && !restartingRef.current) {
     restartingRef.current = true;
     setTimeout(() => {
-      onSuccess?.();
+      onSuccess?.(connectedRef.current);
       recheck();
       restartingRef.current = false;
     }, 1500);

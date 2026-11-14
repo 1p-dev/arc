@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import {
+  parseUsedFor,
+  placesFromSwitches,
+  placesPickedOnly,
+  stepSwitchStartsOn,
+  usesThatBill,
+  type UsedForRow,
+} from "@/gateway/accountUsedFor";
+
+// The Used for answer is the runtime's: the page reads it off the wire, names
+// what it can name, and says what the person's switches write.
+describe("reading the Used for answer", () => {
+  it("keeps the runtime's rows in its order, with the UI's words for each phrase", () => {
+    const answer = parseUsedFor({
+      ok: true,
+      profileId: "openai:default",
+      stepOpen: true,
+      rows: [
+        { kind: "spoken-replies", place: "not_routable", routable: false, phrase: "pay_per_use", canBill: true, proposed: "routable", held: true },
+        { kind: "chat", place: "routable", routable: true, phrase: "in_your_plan", canBill: false },
+      ],
+    });
+    expect(answer).toEqual({
+      profileId: "openai:default",
+      stepOpen: true,
+      rows: [
+        { kind: "spoken-replies", place: "not_routable", routable: false, phrase: "per_use", canBill: true, proposed: "routable", held: true },
+        { kind: "chat", place: "routable", routable: true, phrase: "in_plan", canBill: false },
+      ],
+    });
+  });
+
+  it("leaves out a kind or a phrase this build cannot name, and reads a row that does not say as one that can bill", () => {
+    const answer = parseUsedFor({
+      profileId: "x:default",
+      rows: [
+        { kind: "speech", place: "routable", routable: true, phrase: "free", canBill: false },
+        { kind: "chat", place: "routable", routable: true, phrase: "gratis", canBill: false },
+        { kind: "embedding", place: "routable", routable: true, phrase: "included" },
+      ],
+    });
+    expect(answer?.stepOpen).toBe(false);
+    expect(answer?.rows).toEqual([{ kind: "embedding", place: "routable", routable: true, phrase: "included", canBill: true }]);
+  });
+
+  it("is nothing when the payload is not an answer", () => {
+    expect(parseUsedFor(undefined)).toBeUndefined();
+    expect(parseUsedFor({ rows: [] })).toBeUndefined();
+    expect(parseUsedFor({ profileId: "a:b" })).toBeUndefined();
+  });
+});
+
+describe("what the switches write", () => {
+  const rows: UsedForRow[] = [
+    { kind: "chat", place: "not_routable", routable: false, phrase: "per_use", canBill: true, proposed: "not_routable" },
+    { kind: "embedding", place: "not_routable", routable: false, phrase: "per_use", canBill: true, proposed: "routable", held: true },
+    { kind: "pdf-reading", place: "routable", routable: true, phrase: "in_plan", canBill: false },
+  ];
+
+  it("start where the default proposes while the step is open, else where the account is", () => {
+    expect(rows.map(stepSwitchStartsOn)).toEqual([false, true, true]);
+  });
+
+  it("Done writes every row where its switch stands", () => {
+    expect(placesFromSwitches(rows, { chat: false, embedding: true, "pdf-reading": true })).toEqual([
+      { kind: "chat", place: "not_routable" },
+      { kind: "embedding", place: "routable" },
+      { kind: "pdf-reading", place: "routable" },
+    ]);
+  });
+
+  it("only when picked writes every use that can bill off and leaves the rest where they stand", () => {
+    expect(placesPickedOnly(rows, { chat: true, embedding: true, "pdf-reading": true })).toEqual([
+      { kind: "chat", place: "not_routable" },
+      { kind: "embedding", place: "not_routable" },
+      { kind: "pdf-reading", place: "routable" },
+    ]);
+  });
+
+  it("counts as billing only a use that is on and can bill", () => {
+    expect(usesThatBill([...rows, { ...rows[0], routable: true, place: "routable" }]).map((row) => row.kind)).toEqual(["chat"]);
+  });
+});

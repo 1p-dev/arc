@@ -1,0 +1,91 @@
+import { Info, TriangleAlert } from "lucide-react";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { usesThatBill, type UsedForRow } from "@/gateway/accountUsedFor";
+import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
+import { listSentence } from "./usedForWords";
+
+/**
+ * The Providers page's top line (routing experience, section 05): what can add
+ * to a bill, use by use with the account it is on, each a way to that
+ * account's panel; and any kind nothing is used for automatically. It counts
+ * the runtime's rows and names the runtime's kinds; it decides none of them.
+ */
+
+export interface BillLineAccount {
+  profileId: string;
+  /** The account as the page names it ("OpenAI API key"). */
+  name: string;
+  rows: readonly UsedForRow[];
+}
+
+export interface ProvidersBillLineProps {
+  accounts: readonly BillLineAccount[];
+  /** The kinds nothing is used for automatically, from the runtime's answers. */
+  quietKinds: readonly RoutingKind[];
+  /** Opens an account's panel and brings it into view. */
+  onShow: (profileId: string) => void;
+  /**
+   * Every account on the page has the runtime's answer. Without it the line
+   * never says that nothing can add to a bill: a legacy key or a failed read
+   * is no evidence of that.
+   */
+  complete: boolean;
+}
+
+const SHOW_CLASS =
+  "inline-flex h-7 items-center rounded-full bg-card px-3 text-xs font-medium text-foreground shadow-surface transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11";
+
+export function ProvidersBillLine({ accounts, quietKinds, onShow, complete }: ProvidersBillLineProps) {
+  const billing = accounts.flatMap((account) => {
+    const uses = usesThatBill(account.rows);
+    return uses.length > 0 ? [{ ...account, uses }] : [];
+  });
+  const total = billing.reduce((sum, account) => sum + account.uses.length, 0);
+  const quiet =
+    quietKinds.length > 0 ? (
+      <NoticeText data-quiet-kinds>
+        Nothing is used automatically for {listSentence(quietKinds.map((kind) => ROUTING_KIND_LABELS[kind]))}: Player One
+        will not pick anything for {quietKinds.length === 1 ? "it" : "them"} by itself.
+      </NoticeText>
+    ) : null;
+
+  if (total === 0) {
+    if (!complete) {
+      return quiet ? (
+        <Notice data-bill-line="quiet">
+          <Info aria-hidden="true" />
+          {quiet}
+        </Notice>
+      ) : null;
+    }
+    return (
+      <Notice data-bill-line="none">
+        <Info aria-hidden="true" />
+        <NoticeText>Nothing Player One uses by itself can add to a bill.</NoticeText>
+        {quiet}
+      </Notice>
+    );
+  }
+  return (
+    <Notice tone="warning" accent data-bill-line="bills">
+      <TriangleAlert aria-hidden="true" />
+      <NoticeTitle>{total === 1 ? "1 use can add to a bill" : `${total} uses can add to a bill`}</NoticeTitle>
+      {billing.map((account) => (
+        <NoticeText key={account.profileId} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span>
+            {listSentence(account.uses.map((use) => ROUTING_KIND_LABELS[use.kind]))}, on {account.name}.
+          </span>
+          <button
+            type="button"
+            onClick={() => onShow(account.profileId)}
+            aria-label={`Show ${account.name}`}
+            className={SHOW_CLASS}
+          >
+            Show
+          </button>
+        </NoticeText>
+      ))}
+      {quiet}
+    </Notice>
+  );
+}

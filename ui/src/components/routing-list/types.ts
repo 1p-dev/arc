@@ -82,6 +82,8 @@ export interface RoutingListProps {
   renderControls?: (row: RoutingRow, context: RoutingRowContext) => ReactNode;
   /** What a page adds under a row (a Test line and its result). */
   renderFooter?: (row: RoutingRow, context: RoutingRowContext) => ReactNode;
+  /** A band across the top of a row, above its grip (Providers: a provider's own switch above its first account). */
+  renderHeader?: (row: RoutingRow, context: RoutingRowContext) => ReactNode;
   /** A click on the row's body (opens the model's information). The grip and buttons never fire it. */
   onOpen?: (row: RoutingRow) => void;
   /** Draws a remove button on each row of the upper list when given. */

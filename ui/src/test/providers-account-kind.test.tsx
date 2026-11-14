@@ -86,67 +86,50 @@ beforeEach(() => {
   });
 });
 
-describe("the Providers page's account cards", () => {
+const rows = () => [...document.querySelectorAll<HTMLElement>("[data-routing-row]")];
+
+describe("the Providers page's account rows", () => {
   it("label each account from its own credential, and keep the kind out of the name", async () => {
     render(<ProvidersSection />);
-    await waitFor(() => expect(screen.getAllByTitle("View provider details")).toHaveLength(5));
-    const cards = screen.getAllByTitle("View provider details");
-    const kinds = cards.map((card) => card.querySelector("[data-account-kind]")?.textContent ?? null);
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    const kinds = rows().map((row) => row.querySelector("[data-account-kind]")?.textContent ?? null);
     expect(kinds).toEqual(["API", "Subscription", "API", null, null]);
-    // The API-key account is "Claude", not "Claude Subscription".
-    expect(cards[0]?.textContent).toContain("Claude");
-    expect(cards[0]?.textContent).not.toContain("Claude Subscription");
+    // The API-key account is "Claude API key", not "Claude Subscription".
+    expect(rows()[0]?.textContent).toContain("Claude API key");
+    expect(rows()[0]?.textContent).not.toContain("Claude Subscription");
   });
 });
 
-describe("what each connected provider offers", () => {
-  it("is listed once for a provider, from its catalogue kinds, and not at all for a provider with none", async () => {
+describe("what each account is used for", () => {
+  it("is never worked out on the page from what its provider offers: with no answer from the runtime, no kind is drawn", async () => {
     state.request.mockImplementation(async (method: string) => {
       if (method === "onboard.status") {
         return {
           ok: true,
           payload: {
             providers: [
-              { id: "anthropic:work", provider: "anthropic", source: "profile", type: "api_key", catalogueKinds: ["chat"] },
               { id: "anthropic:max", provider: "anthropic", source: "profile", type: "oauth", catalogueKinds: ["chat"] },
-              // A kind this build cannot name is left out; the rest keep the page's order.
               {
                 id: "voyage:default",
                 provider: "voyage",
                 source: "profile",
                 type: "api_key",
-                catalogueKinds: ["no-such-kind", "embedding"],
+                catalogueKinds: ["embedding"],
               },
-              // A sign-in serves chat on its plan: the other kinds need an API key on the same provider.
-              {
-                id: "xai:default",
-                provider: "xai",
-                source: "profile",
-                type: "oauth",
-                catalogueKinds: ["chat", "image-generation", "web-search"],
-              },
-              { id: "self-hosted:default", provider: "self-hosted", source: "profile", type: "api_key" },
             ],
-            accountOrder: { anthropic: ["anthropic:work", "anthropic:max"] },
           },
         };
       }
       if (method === "config.get") return { ok: true, payload: { config: {} } };
-      if (method === "routing.flagships") return { ok: true, payload: { flagships: {} } };
+      if (method === "providers.usedFor") return { ok: false, error: { message: "unavailable" } };
       return { ok: true, payload: {} };
     });
     render(<ProvidersSection />);
-    await waitFor(() => expect(screen.getAllByTitle("View provider details")).toHaveLength(5));
-    const lines = [...document.querySelectorAll("[data-provider-offers]")].map((line) => line.textContent);
-    // Anthropic's two accounts share one line, at the provider's header; a single account says
-    // what it serves in the row's own line, which is not repeated as an offer.
-    expect(lines).toEqual(["Offers: Chat"]);
-    expect(screen.getAllByText(/^Serves /).map((line) => line.textContent)).toEqual([
-      "Serves chat.",
-      "Serves chat.",
-      "Serves embeddings.",
-      "Serves chat.",
-      "Serves chat.",
-    ]);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(document.querySelector("[data-used-for]")).toBeNull();
+    expect(document.querySelector("[data-provider-offers]")).toBeNull();
+    expect(screen.queryByText(/^Serves /)).toBeNull();
+    // Nor does the top line claim nothing bills without the runtime's answer.
+    expect(document.querySelector("[data-bill-line]")).toBeNull();
   });
 });

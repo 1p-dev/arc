@@ -22,12 +22,65 @@ export const PROVIDER_OFFER_KINDS = [
 export type ProviderOfferKind = (typeof PROVIDER_OFFER_KINDS)[number];
 
 /**
- * The kinds whose automatic choice reads an account's place (routable or not).
- * A copy of the runtime's ROUTABLE_KINDS (runtime/src/canon/account-routability.ts),
- * pinned by its ui-parity test. A kind joins it with its phase of the routable
- * model lists plan; chat is the first.
+ * The kinds Player One chooses a model, a provider or an account for by itself,
+ * in the canon's order, and what the pages call each (routing experience,
+ * section 05, "The words"). A copy of the runtime's ROUTING_KINDS and
+ * ROUTING_KIND_LABELS (runtime/src/canon/routing-kinds.ts), pinned by its
+ * ui-parity test. An account's Used for panel and the last step of adding it
+ * name each kind with these words; which kinds an account serves is the
+ * runtime's answer (`providers.usedFor`), never worked out here.
  */
-export const ROUTABLE_KINDS = ["chat"] as const;
+export const ROUTING_KINDS = [
+  "chat",
+  "judgement",
+  "web-search",
+  "image-generation",
+  "image-description",
+  "video-description",
+  "pdf-reading",
+  "transcription",
+  "spoken-replies",
+  "live-voice",
+  "embedding",
+] as const;
+export type RoutingKind = (typeof ROUTING_KINDS)[number];
+
+export function isRoutingKind(value: unknown): value is RoutingKind {
+  return typeof value === "string" && (ROUTING_KINDS as readonly string[]).includes(value);
+}
+
+export const ROUTING_KIND_LABELS: Readonly<Record<RoutingKind, string>> = {
+  chat: "Chat",
+  judgement: "Decisions",
+  "web-search": "Web search",
+  "image-generation": "Making images",
+  "image-description": "Describing images",
+  "video-description": "Describing video",
+  "pdf-reading": "Reading PDFs",
+  transcription: "Transcription",
+  "spoken-replies": "Spoken replies",
+  "live-voice": "Live calls",
+  embedding: "Memory search",
+};
+
+/**
+ * Where each kind's order is set: its page (the site map of section 05). The
+ * Providers page links a kind's row there; it edits neither the order nor a
+ * single model itself.
+ */
+export const ROUTING_KIND_PAGES: Readonly<Record<RoutingKind, string>> = {
+  chat: "/admin/models",
+  judgement: "/admin/decision-models",
+  "web-search": "/admin/models/web-search",
+  "image-generation": "/admin/images",
+  "image-description": "/admin/images/vision",
+  "video-description": "/admin/images/vision",
+  "pdf-reading": "/admin/images/vision",
+  transcription: "/admin/voice/transcription",
+  "spoken-replies": "/admin/voice",
+  "live-voice": "/admin/voice/calls",
+  embedding: "/admin/embedding-models",
+};
 
 /** Each kind as the card names it, in the words the admin model pages use. */
 export const PROVIDER_OFFER_KIND_LABELS: Record<ProviderOfferKind, string> = {
@@ -50,19 +103,6 @@ export function parseProviderOfferKinds(value: unknown): ProviderOfferKind[] {
   if (!Array.isArray(value)) return [];
   const named = new Set(value.filter(isProviderOfferKind));
   return PROVIDER_OFFER_KINDS.filter((kind) => named.has(kind));
-}
-
-/**
- * The kinds one account serves: a subscription sign-in (an OAuth or token
- * credential) serves chat on its plan, and every other kind is reached through
- * the provider's API key (the runtime's provider access seam answers
- * `needs-api-key` for a sign-in), so a sign-in lists chat alone.
- */
-export function kindsServedByAccount(
-  kinds: readonly ProviderOfferKind[],
-  credential: string | undefined,
-): ProviderOfferKind[] {
-  return credential === "oauth" || credential === "token" ? kinds.filter((kind) => kind === "chat") : [...kinds];
 }
 
 /** The line a card shows, "Offers: Chat · Embeddings · Web search", or undefined when the provider lists none. */
