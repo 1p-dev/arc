@@ -3,6 +3,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mutateConfigFile } from "../../runtime/src/config/mutate.js";
+import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../runtime/src/config/io.js";
+import { migrateLegacyConfig } from "../../runtime/src/config/legacy-migrate.js";
 import { cleanupLegacyModelKeys } from "../../runtime/src/catalog/cleanup-legacy-model-keys.js";
 import { reconcileDevFakeProvider } from "../../runtime/src/dev-fake/index.js";
 import { checkAndFixModelRouting } from "../../runtime/src/catalog/model-routing-check.js";
@@ -29,9 +31,17 @@ import { realCatalogue } from "../../runtime/test/helpers/models.js";
  * refresh), and it is removed. Only such rows: a row the catalogue does not name
  * is the operator's own and stays. Before the config is written, every removed
  * row is copied, exactly as written, into
- * `<state dir>/player-one.removed-model-rows.<date>.json`. The cloud-ollama key and
- * an inline credential are never touched, and with nothing to remove nothing is
- * written at all.
+ * `<state dir>/player-one.removed-model-rows.<date>.json`. With nothing to remove
+ * nothing is written at all.
+ *
+ * A provider's inline key and a credential-named header on a provider (or one
+ * of its models) were retired on 2026-11-13 (`config/retired-provider-keys.ts`):
+ * the schema refuses them, so a config that still carries one is a LEGACY
+ * config, and the boot's legacy migration (`gateway/server.impl.ts`) removes
+ * them once, before any writer below runs. No boot writer reads or writes a
+ * credential. The last case of that is pinned here by running the same
+ * migration over a legacy fixture: the keys go, a behaviour header stays,
+ * and a second pass over the result writes nothing.
  *
  * The boundary test that lists which plugin files may write config is a
  * statement about SOURCE. This is the statement about BEHAVIOUR: a config
@@ -113,12 +123,13 @@ const OPERATOR_ROW = {
   api: "anthropic-messages",
   contextWindow: 100_000,
 };
-const CLOUD_OLLAMA_KEY = "cloud-ollama-key-fixture-not-a-real-value";
-const INLINE_CREDENTIAL = "acme-key-fixture-not-a-real-value";
+const CLOUD_OLLAMA_KEY = "cloud-ollama-key-fixture-not-a-real-value"; // secret-scan-ok -- fixture, not a real value
+const INLINE_CREDENTIAL = "acme-key-fixture-not-a-real-value"; // secret-scan-ok -- fixture, not a real value
+// A header that is behaviour, not a credential: the migration leaves it alone.
+const BEHAVIOUR_HEADER = { "X-Acme-Region": "eu" };
 
-/** Every shape in one file: an injector row and an operator's own row, the
- *  cloud-ollama key, and an inline provider credential (a top-level one and an
- *  auth header, since the retired `stripCredentialFields` took both). */
+/** The providers block as the boot chain sees it: valid under today's schema,
+ *  with an injector row and an operator's own row, and no retired key. */
 const FIXTURE = {
   models: {
     providers: {
@@ -136,18 +147,30 @@ const FIXTURE = {
       "cloud-ollama": {
         baseUrl: "https://ollama.com",
         api: "ollama",
-        apiKey: CLOUD_OLLAMA_KEY,
         models: [],
       },
       acme: {
         baseUrl: "https://api.acme.test/v1",
         api: "openai-completions",
-        apiKey: INLINE_CREDENTIAL,
-        headers: { Authorization: `Bearer ${INLINE_CREDENTIAL}` },
+        headers: { ...BEHAVIOUR_HEADER },
         models: [],
       },
     },
   },
+};
+
+/** The same file as an install that predates the retirement wrote it: the
+ *  cloud-ollama key, an inline provider credential and an auth header (the
+ *  shapes `stripCredentialFields` took before it was deleted). The schema
+ *  refuses this file, so only the legacy migration can make it valid. */
+const LEGACY_FIXTURE = structuredClone(FIXTURE) as typeof FIXTURE & {
+  models: { providers: Record<string, Record<string, unknown>> };
+};
+LEGACY_FIXTURE.models.providers["cloud-ollama"].apiKey = CLOUD_OLLAMA_KEY; // secret-scan-ok -- fixture
+LEGACY_FIXTURE.models.providers.acme.apiKey = INLINE_CREDENTIAL; // secret-scan-ok -- fixture
+LEGACY_FIXTURE.models.providers.acme.headers = {
+  ...BEHAVIOUR_HEADER,
+  Authorization: `Bearer ${INLINE_CREDENTIAL}`,
 };
 
 /** The same file with nothing left for the boot chain to remove. */
@@ -209,6 +232,23 @@ async function runBootConfigWriters(): Promise<{
   return { errors, results };
 }
 
+/** The boot's first config write, as `gateway/server.impl.ts` makes it: read
+ *  the snapshot, and when it carries legacy entries migrate and write once.
+ *  Returns whether it wrote. A config the migration cannot make valid is left
+ *  alone, as at boot. */
+async function runBootLegacyMigration(): Promise<{ wrote: boolean; changes: string[] }> {
+  const read = await readConfigFileSnapshotForWrite();
+  if (read.snapshot.legacyIssues.length === 0) {
+    return { wrote: false, changes: [] };
+  }
+  const { config, changes } = migrateLegacyConfig(read.snapshot.parsed);
+  if (!config) {
+    return { wrote: false, changes };
+  }
+  await writeConfigFile(config, read.writeOptions);
+  return { wrote: true, changes };
+}
+
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "boot-config-untouched-"));
   stateDir = path.join(tmpDir, "state");
@@ -257,13 +297,49 @@ describe("the boot chain does not rewrite 1p.json", () => {
     // Named, so a future reader knows which keys this file is protecting and
     // not merely that two strings matched.
     expect(written.models.providers.anthropic.models).toEqual([OPERATOR_ROW]);
-    expect(written.models.providers["cloud-ollama"].apiKey).toBe(CLOUD_OLLAMA_KEY);
-    expect(written.models.providers.acme.apiKey).toBe(INLINE_CREDENTIAL);
-    expect(written.models.providers.acme.headers.Authorization).toBe(`Bearer ${INLINE_CREDENTIAL}`);
+    expect(written.models.providers["cloud-ollama"]).toEqual(FIXTURE.models.providers["cloud-ollama"]);
+    expect(written.models.providers.acme).toEqual(FIXTURE.models.providers.acme);
 
     // The removed row, exactly as written, in the day's sidecar under the state dir.
     const sidecar = JSON.parse(fs.readFileSync(removedModelRowsSidecarPath(stateDir), "utf-8"));
     expect(sidecar.rows).toEqual([{ provider: "anthropic", row: CURATED_ROW }]);
+  });
+
+  it("migrates a legacy config's retired credentials once, keeps behaviour headers, and converges", async () => {
+    // The shapes the retired scrubs took are now refused by the schema, so an
+    // install that still has them is migrated at boot, once, by the legacy
+    // migration -- not rewritten by the boot writers below.
+    writeFixture(LEGACY_FIXTURE);
+    const first = await runBootLegacyMigration();
+    expect(first.wrote).toBe(true);
+    // Paths only: a change line never carries a value.
+    expect(first.changes.join("\n")).not.toContain(INLINE_CREDENTIAL);
+    expect(first.changes.join("\n")).not.toContain(CLOUD_OLLAMA_KEY);
+    expect(first.changes.join("\n")).toContain("models.providers.acme.apiKey");
+
+    const migrated = snapshot();
+    expect(migrated.bytes).not.toContain(INLINE_CREDENTIAL);
+    expect(migrated.bytes).not.toContain(CLOUD_OLLAMA_KEY);
+    const written = JSON.parse(migrated.bytes);
+    expect(written.models.providers["cloud-ollama"]).toEqual(FIXTURE.models.providers["cloud-ollama"]);
+    expect(written.models.providers.acme).toEqual(FIXTURE.models.providers.acme);
+    expect(written.models.providers.acme.headers).toEqual(BEHAVIOUR_HEADER);
+
+    // Converged: the next boot finds nothing legacy and writes nothing.
+    fs.utimesSync(configPath, FIXED_MTIME, FIXED_MTIME);
+    const settled = snapshot();
+    const second = await runBootLegacyMigration();
+    expect(second.wrote).toBe(false);
+    const again = snapshot();
+    expect(again.bytes).toBe(settled.bytes);
+    expect(again.mtimeMs).toBe(settled.mtimeMs);
+
+    // And the boot writers then do only their one gated removal.
+    const { errors } = await runBootConfigWriters();
+    expect(Object.keys(errors)).toEqual([]);
+    const final = JSON.parse(snapshot().bytes);
+    expect(final.models.providers.anthropic.models).toEqual([OPERATOR_ROW]);
+    expect(final.models.providers.acme).toEqual(FIXTURE.models.providers.acme);
   });
 
   it("writes nothing at all when there is nothing to remove, and converges after a removal", async () => {
@@ -338,8 +414,8 @@ describe("the boot chain does not rewrite 1p.json", () => {
 
     const config = JSON.parse(before.bytes);
     expect(config.models.providers.anthropic.models).toEqual([CURATED_ROW, OPERATOR_ROW]);
-    expect(config.models.providers["cloud-ollama"].apiKey).toBe(CLOUD_OLLAMA_KEY);
-    expect(config.models.providers.acme.apiKey).toBe(INLINE_CREDENTIAL);
+    expect(config.models.providers["cloud-ollama"]).toEqual(FIXTURE.models.providers["cloud-ollama"]);
+    expect(config.models.providers.acme).toEqual(FIXTURE.models.providers.acme);
   });
 
   it("names its writer on the Config overwrite line", async () => {

@@ -144,6 +144,7 @@ describe("session-index usage hooks", () => {
       agentId: "main",
       playerOneSessionVersion: 1,
       lineage: { leadKey: null, rootKey: "agent:main:aa:versioned", depth: 0, isHelper: false },
+      harnessMode: null,
     });
     expect(mocks.invalidateContextUsageCache).toHaveBeenCalledWith("agent:main:aa:versioned");
   });
