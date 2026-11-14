@@ -30,6 +30,7 @@ const LISTS_OF_KIND: Partial<Record<RoutingKind, (payload: ModelPurposesPayload)
   "spoken-replies": (payload) => payload.purposes.speech?.lists,
   "live-voice": (payload) => payload.liveVoice?.lists,
   embedding: (payload) => payload.purposes.embedding?.lists,
+  "pdf-reading": (payload) => payload.pdfReading?.lists,
 };
 
 const KEEP_MS = 1_000;

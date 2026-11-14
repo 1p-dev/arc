@@ -8,12 +8,12 @@ import { ROUTING_KINDS, type RoutingKind } from "@/lib/provider-kinds";
  * automatically when its upper list has a row, and chat's from the accounts'
  * own answer for chat. Only kinds a connected account serves are named, so the
  * line speaks of what the operator switched off, not of every kind no provider
- * here offers. A kind whose list the runtime does not send yet (reading PDFs)
+ * here offers. A kind whose list the runtime does not send
  * is never named: no answer is not "nothing".
  */
 
 /** Where each kind's list is in the `models.purposes` answer. */
-const LIST_OF_KIND: Partial<Record<RoutingKind, ModelPurpose | "liveVoice">> = {
+const LIST_OF_KIND: Partial<Record<RoutingKind, ModelPurpose | "liveVoice" | "pdfReading">> = {
   judgement: "judgement",
   "web-search": "web-search",
   "image-generation": "image-generation",
@@ -22,13 +22,16 @@ const LIST_OF_KIND: Partial<Record<RoutingKind, ModelPurpose | "liveVoice">> = {
   transcription: "transcription",
   "spoken-replies": "speech",
   "live-voice": "liveVoice",
+  "pdf-reading": "pdfReading",
   embedding: "embedding",
 };
 
 function listOf(purposes: ModelPurposes, kind: RoutingKind): PurposeLists | undefined {
   const where = LIST_OF_KIND[kind];
   if (!where) return undefined;
-  return where === "liveVoice" ? purposes.liveVoice?.lists : purposes.purposes?.[where]?.lists;
+  if (where === "liveVoice") return purposes.liveVoice?.lists;
+  if (where === "pdfReading") return purposes.pdfReading?.lists;
+  return purposes.purposes?.[where]?.lists;
 }
 
 export function kindsWithNothingAutomatic(params: {

@@ -28,6 +28,7 @@ function payload(): ModelPurposesPayload {
       transcription: { providers: [] },
     },
     liveVoice: { lists: lists("xai") },
+    pdfReading: { lists: lists("anthropic", "openai") },
   } as unknown as ModelPurposesPayload;
 }
 
@@ -40,6 +41,7 @@ describe("a provider's place in a kind's order", () => {
     expect(providerPosition(orders, "spoken-replies", "microsoft")).toBe(2);
     expect(providerPosition(orders, "embedding", "openai")).toBe(2);
     expect(providerPosition(orders, "live-voice", "xai")).toBe(1);
+    expect(providerPosition(orders, "pdf-reading", "openai")).toBe(2);
   });
 
   it("is nothing for a provider not in the upper list, a kind with no lists, and chat, whose order is a chain of models", () => {
