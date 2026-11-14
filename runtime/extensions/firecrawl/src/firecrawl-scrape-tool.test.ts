@@ -40,6 +40,8 @@ describe("firecrawl_scrape", () => {
       tool: "firecrawl_scrape",
       provider: "firecrawl",
       config: {},
+      // Named by the agent: a web search account, asked for on purpose.
+      use: { kind: "web-search", onPurpose: true, automatic: false },
     });
     expect(runFirecrawlScrape).toHaveBeenCalledWith({
       connection: CONNECTION,

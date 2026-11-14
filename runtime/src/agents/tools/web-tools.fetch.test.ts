@@ -13,7 +13,7 @@ import { createWebFetchTool } from "./web-tools.js";
 // while it cannot serve. Unset means not connected.
 const firecrawlAccess = vi.hoisted(() => ({
   connection: undefined as WebSearchConnection | undefined,
-  asked: [] as Array<{ tool: string; provider: string }>,
+  asked: [] as Array<{ tool: string; provider: string; use?: unknown }>,
 }));
 
 // The trusted endpoint fetch (Firecrawl's) resolves its host itself: a made-up
@@ -27,8 +27,8 @@ vi.mock("../../web-search/connection.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../web-search/connection.js")>();
   return {
     ...actual,
-    resolveWebToolConnection: async (params: { tool: string; provider: string }) => {
-      firecrawlAccess.asked.push({ tool: params.tool, provider: params.provider });
+    resolveWebToolConnection: async (params: { tool: string; provider: string; use?: unknown }) => {
+      firecrawlAccess.asked.push({ tool: params.tool, provider: params.provider, use: params.use });
       return firecrawlAccess.connection
         ? { ok: true, connection: firecrawlAccess.connection }
         : {
@@ -340,7 +340,14 @@ describe("web_fetch extraction fallbacks", () => {
     const result = await executeFetch(tool, { url: "https://example.com/firecrawl", extractMode: "text" });
 
     expect(result?.details).toMatchObject({ extractor: "firecrawl" });
-    expect(firecrawlAccess.asked).toEqual([{ tool: "web_fetch", provider: "firecrawl" }]);
+    // The agent named web_fetch: its Firecrawl step asks for a web search account on purpose.
+    expect(firecrawlAccess.asked).toEqual([
+      {
+        tool: "web_fetch",
+        provider: "firecrawl",
+        use: { kind: "web-search", onPurpose: true, automatic: false },
+      },
+    ]);
     const firecrawlCall = fetchSpy.mock.calls.find((call) => resolveRequestUrl(call[0]).includes("/v2/scrape"));
     expect(resolveRequestUrl(firecrawlCall?.[0] ?? "")).toBe("https://api.firecrawl.dev/v2/scrape");
     expect(new Headers(firecrawlCall?.[1]?.headers).get("Authorization")).toBe(`Bearer ${FIRECRAWL_CONNECTION_KEY}`);
@@ -399,7 +406,7 @@ describe("web_fetch extraction fallbacks", () => {
     await expect(tool?.execute?.("call", { url: "https://example.com/not-connected" })).rejects.toThrow(
       "Web fetch failed (403)",
     );
-    expect(firecrawlAccess.asked).toEqual([{ tool: "web_fetch", provider: "firecrawl" }]);
+    expect(firecrawlAccess.asked).toEqual([expect.objectContaining({ tool: "web_fetch", provider: "firecrawl" })]);
     expect(fetchSpy.mock.calls.some((call) => resolveRequestUrl(call[0]).includes("firecrawl"))).toBe(false);
   });
 

@@ -68,10 +68,13 @@ export function createTavilyExtractTool(ctx: { config?: PlayerOneConfig }) {
       }
       const includeImages = rawParams.include_images === true;
 
+      // A web search account, asked for on purpose: the agent named this tool, so a key kept out of web search
+      // serves it only when none of the provider's other keys can.
       const resolved = await resolveWebToolConnection({
         tool: "tavily_extract",
         provider: "tavily",
         config: ctx.config,
+        use: { kind: "web-search", onPurpose: true, automatic: false },
       });
       if (!resolved.ok) {
         return jsonResult(resolved.result);

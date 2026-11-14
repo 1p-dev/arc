@@ -38,7 +38,13 @@ describe("tavily_extract", () => {
 
     await tool.execute("id", { urls: ["https://example.com"], query: "pricing", chunks_per_source: 2 });
 
-    expect(resolveWebToolConnection).toHaveBeenCalledWith({ tool: "tavily_extract", provider: "tavily", config: {} });
+    // Named by the agent: a web search account, asked for on purpose.
+    expect(resolveWebToolConnection).toHaveBeenCalledWith({
+      tool: "tavily_extract",
+      provider: "tavily",
+      config: {},
+      use: { kind: "web-search", onPurpose: true, automatic: false },
+    });
     expect(runTavilyExtract).toHaveBeenCalledWith(
       expect.objectContaining({
         connection: CONNECTION,

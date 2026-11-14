@@ -61,10 +61,13 @@ export function createFirecrawlSearchTool(ctx: { config?: PlayerOneConfig }) {
       const categories = readStringArrayParam(rawParams, "categories");
       const scrapeResults = rawParams.scrapeResults === true;
 
+      // A web search account, asked for on purpose: the agent named this tool, so a key kept out of web search
+      // serves it only when none of the provider's other keys can.
       const resolved = await resolveWebToolConnection({
         tool: "firecrawl_search",
         provider: "firecrawl",
         config: ctx.config,
+        use: { kind: "web-search", onPurpose: true, automatic: false },
       });
       if (!resolved.ok) {
         return jsonResult(resolved.result);

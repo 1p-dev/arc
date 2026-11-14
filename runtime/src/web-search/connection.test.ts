@@ -25,6 +25,8 @@ function depsFor(params: {
   profiles?: AuthProfileStore["profiles"];
   rows?: Record<string, ProviderRecord>;
   resolveKey?: ProviderAccessDeps["resolveKey"];
+  /** Accounts the operator kept out of web search. */
+  keptOutOfWebSearch?: string[];
 }) {
   const profiles = params.profiles ?? {};
   const resolveKey = vi.fn<ProviderAccessDeps["resolveKey"]>(
@@ -35,7 +37,16 @@ function depsFor(params: {
       }),
   );
   return {
-    authStore: () => ({ version: 1, profiles }),
+    authStore: () => ({
+      version: 1,
+      profiles,
+      accountKindPlaces: Object.fromEntries(
+        (params.keptOutOfWebSearch ?? []).map((profileId) => [
+          profileId,
+          { places: { "web-search": "not_routable" as const } },
+        ]),
+      ),
+    }),
     providerRow: (provider) => params.rows?.[provider],
     resolveKey,
     now: () => 1_700_000_000_000,
@@ -159,6 +170,59 @@ describe("resolveWebToolConnection", () => {
     );
 
     expect(resolved).toMatchObject({ ok: false, reason: "unavailable", result: { error: "provider_unavailable" } });
+  });
+});
+
+/** What the Tavily and Firecrawl tools and web_fetch's Firecrawl step ask with: the agent named them. */
+const NAMED_TOOL_USE = { kind: "web-search", onPurpose: true, automatic: false } as const;
+
+describe("a named web tool asks for a web search account on purpose", () => {
+  const KEPT_OUT_KEY = "fixture-kept-out-key"; // secret-scan-ok: inert fixture
+  const ROUTABLE_KEY = "fixture-routable-key"; // secret-scan-ok: inert fixture
+
+  it.each([
+    ["tavily_search", "tavily"],
+    ["tavily_extract", "tavily"],
+    ["firecrawl_search", "firecrawl"],
+    ["firecrawl_scrape", "firecrawl"],
+    ["web_fetch", "firecrawl"],
+  ] as const)("%s takes the %s key routable for web search over one kept out of it", async (tool, provider) => {
+    // The kept-out key comes first, so a call that names no kind takes it.
+    const profiles: AuthProfileStore["profiles"] = {
+      [`${provider}:kept-out`]: { type: "api_key", provider, key: KEPT_OUT_KEY },
+      [`${provider}:routable`]: { type: "api_key", provider, key: ROUTABLE_KEY },
+    };
+    const deps = depsFor({ profiles, keptOutOfWebSearch: [`${provider}:kept-out`] });
+    await expect(resolveWebToolConnection({ tool, provider }, deps)).resolves.toMatchObject({
+      ok: true,
+      connection: { apiKey: KEPT_OUT_KEY }, // secret-scan-ok: inert fixture
+    });
+
+    await expect(resolveWebToolConnection({ tool, provider, use: NAMED_TOOL_USE }, deps)).resolves.toMatchObject({
+      ok: true,
+      connection: { apiKey: ROUTABLE_KEY }, // secret-scan-ok: inert fixture
+    });
+  });
+
+  it.each([
+    ["tavily_search", "tavily"],
+    ["tavily_extract", "tavily"],
+    ["firecrawl_search", "firecrawl"],
+    ["firecrawl_scrape", "firecrawl"],
+    ["web_fetch", "firecrawl"],
+  ] as const)("%s still runs on a %s key kept out of web search when it is the only one", async (tool, provider) => {
+    const deps = depsFor({
+      profiles: { [`${provider}:kept-out`]: { type: "api_key", provider, key: KEPT_OUT_KEY } },
+      keptOutOfWebSearch: [`${provider}:kept-out`],
+    });
+    await expect(resolveWebToolConnection({ tool, provider, use: NAMED_TOOL_USE }, deps)).resolves.toMatchObject({
+      ok: true,
+      connection: { apiKey: KEPT_OUT_KEY }, // secret-scan-ok: inert fixture
+    });
+    // Web search choosing the provider by itself would be refused.
+    await expect(
+      resolveWebToolConnection({ tool, provider, use: { kind: "web-search", automatic: true } }, deps),
+    ).resolves.toMatchObject({ ok: false, reason: "kept-out" });
   });
 });
 

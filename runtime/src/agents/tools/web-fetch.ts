@@ -881,10 +881,13 @@ export function createWebFetchTool(options?: {
   const firecrawl = resolveFirecrawlConfig(fetch);
   const firecrawlEnabled = resolveFirecrawlEnabled({ firecrawl, runtimeActive: options?.runtimeFirecrawl?.active });
   const firecrawlConnection = async (): Promise<WebSearchConnection | undefined> => {
+    // A web search account, asked for on purpose: the agent named web_fetch, so a Firecrawl key kept out of web
+    // search serves its Firecrawl step only when no other Firecrawl key can.
     const resolved = await resolveWebToolConnection({
       tool: "web_fetch",
       provider: "firecrawl",
       config: options?.config,
+      use: { kind: "web-search", onPurpose: true, automatic: false },
     });
     return resolved.ok ? resolved.connection : undefined;
   };

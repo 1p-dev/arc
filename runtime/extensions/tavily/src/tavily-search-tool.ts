@@ -74,10 +74,13 @@ export function createTavilySearchTool(ctx: { config?: PlayerOneConfig }) {
         ? (rawParams.exclude_domains as string[]).filter(Boolean)
         : undefined;
 
+      // A web search account, asked for on purpose: the agent named this tool, so a key kept out of web search
+      // serves it only when none of the provider's other keys can.
       const resolved = await resolveWebToolConnection({
         tool: "tavily_search",
         provider: "tavily",
         config: ctx.config,
+        use: { kind: "web-search", onPurpose: true, automatic: false },
       });
       if (!resolved.ok) {
         return jsonResult(resolved.result);

@@ -130,11 +130,6 @@ const PICKING: Allowed = new Map([
   ["src/voice/setup-tool.ts", "on purpose: voice_setup reads the ElevenLabs account the operator connected"],
   ["src/memory/embedding-probe.ts", "resolver: memory search's seam for its tests, which hands on its caller's use"],
   ["src/memory/embeddings-ollama.ts", "on purpose: Ollama's own key, for the provider memory search already chose"],
-  ["src/agents/tools/web-fetch.ts", "4.0.30: web_fetch's Firecrawl step takes any Firecrawl account, with no kind"],
-  ["extensions/tavily/src/tavily-search-tool.ts", "4.0.30: a named Tavily tool takes any Tavily account, no kind"],
-  ["extensions/tavily/src/tavily-extract-tool.ts", "4.0.30: a named Tavily tool takes any Tavily account, no kind"],
-  ["extensions/firecrawl/src/firecrawl-search-tool.ts", "4.0.30: a named Firecrawl tool takes any account, no kind"],
-  ["extensions/firecrawl/src/firecrawl-scrape-tool.ts", "4.0.30: a named Firecrawl tool takes any account, no kind"],
   ["extensions/voice-call/src/webhook.ts", "4.0.30: telephony's transcription is fixed to OpenAI (row 86)"],
   ["extensions/memory-lancedb/index.ts", "4.0.30: the LanceDB memory plugin is fixed to OpenAI (row 93)"],
 ]);

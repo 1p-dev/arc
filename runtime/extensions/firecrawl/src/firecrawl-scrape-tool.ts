@@ -81,10 +81,13 @@ export function createFirecrawlScrapeTool(ctx: { config?: PlayerOneConfig }) {
       const onlyMainContent = typeof rawParams.onlyMainContent === "boolean" ? rawParams.onlyMainContent : undefined;
       const storeInCache = typeof rawParams.storeInCache === "boolean" ? rawParams.storeInCache : undefined;
 
+      // A web search account, asked for on purpose: the agent named this tool, so a key kept out of web search
+      // serves it only when none of the provider's other keys can.
       const resolved = await resolveWebToolConnection({
         tool: "firecrawl_scrape",
         provider: "firecrawl",
         config: ctx.config,
+        use: { kind: "web-search", onPurpose: true, automatic: false },
       });
       if (!resolved.ok) {
         return jsonResult(resolved.result);

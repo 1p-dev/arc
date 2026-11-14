@@ -41,6 +41,8 @@ describe("tavily_search", () => {
       tool: "tavily_search",
       provider: "tavily",
       config: CONFIG,
+      // Named by the agent: a web search account, asked for on purpose.
+      use: { kind: "web-search", onPurpose: true, automatic: false },
     });
     expect(runTavilySearch).toHaveBeenCalledWith({
       connection: CONNECTION,
