@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
 import { EffortButton } from "@/components/routing-list/EffortButton";
-import { TestControl } from "@/components/routing-list/TestControl";
+import { TestButton, TestResult } from "@/components/routing-list/TestControl";
+import { testAnswered } from "@/components/routing-list/test-state";
 import { BILLING_LABELS, BILLING_PHRASES, billingCanCost } from "@/lib/billingPhrase";
 import type { ModelEffortSpec } from "@/monitors/hooks";
 
@@ -62,28 +63,29 @@ describe("the dialog for anything that can bill", () => {
 });
 
 describe("the Test control", () => {
-  it("is one button; it shows testing, a pass with the model and the time, and a failure that wraps", () => {
+  it("is one quiet button that shows busy while it runs, keeps its word, and announces the answer", () => {
     const onTest = vi.fn();
-    const { rerender } = render(<TestControl label="Test Jev, TypeSafe" onTest={onTest} />);
-    fireEvent.click(screen.getByRole("button", { name: "Test Jev, TypeSafe" }));
+    const { rerender } = render(<TestButton label="Test Jev, TypeSafe" onTest={onTest} />);
+    const button = screen.getByRole("button", { name: "Test Jev, TypeSafe" });
+    expect(button).toHaveTextContent("Test");
+    fireEvent.click(button);
     expect(onTest).toHaveBeenCalledTimes(1);
-    rerender(<TestControl label="Test Jev, TypeSafe" state={{ status: "testing" }} onTest={onTest} />);
+    rerender(<TestButton label="Test Jev, TypeSafe" state={{ status: "testing" }} onTest={onTest} />);
     expect(screen.getByRole("button", { name: "Test Jev, TypeSafe" })).toBeDisabled();
-    rerender(<TestControl label="Test Jev, TypeSafe" state={{ status: "ok", model: "jev-1.13", latencyMs: 412 }} onTest={onTest} />);
-    expect(screen.getByText(/jev-1\.13/)).toHaveTextContent("jev-1.13 · 412ms");
-    expect(screen.getByText("Test passed:", { exact: false })).toHaveClass("sr-only");
-    rerender(
-      <TestControl label="Test Jev, TypeSafe" state={{ status: "fail", title: "Key rejected", message: "401 from the provider" }} onTest={onTest} />,
-    );
-    expect(screen.getByText("Key rejected")).toBeInTheDocument();
-    expect(screen.getByText(/401 from the provider/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Test Jev, TypeSafe" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Test Jev, TypeSafe" })).toHaveTextContent("Test");
+    rerender(<TestButton label="Test Jev, TypeSafe" state={{ status: "ok", model: "jev-1.13", latencyMs: 412 }} onTest={onTest} />);
+    expect(screen.getByText("Test passed: jev-1.13, 412 ms")).toHaveClass("sr-only");
   });
 
-  it("says why it cannot test, and does not call", () => {
-    const onTest = vi.fn();
-    render(<TestControl label="Test it" disabledReason="Sign in first" onTest={onTest} />);
-    expect(screen.getByRole("button", { name: "Test it" })).toBeDisabled();
-    expect(screen.getByTitle("Sign in first")).toBeInTheDocument();
+  it("puts a pass and a failure on the status line, and nothing for a test that has not answered", () => {
+    expect(testAnswered(undefined)).toBe(false);
+    expect(testAnswered({ status: "testing" })).toBe(false);
+    const { rerender } = render(<TestResult state={{ status: "ok", model: "jev-1.13", latencyMs: 412 }} />);
+    expect(screen.getByText(/jev-1\.13/)).toHaveTextContent("jev-1.13 · 412ms");
+    rerender(<TestResult state={{ status: "fail", title: "Key rejected", message: "401 from the provider" }} />);
+    expect(screen.getByText("Key rejected")).toBeInTheDocument();
+    expect(screen.getByText(/401 from the provider/)).toBeInTheDocument();
   });
 });
 

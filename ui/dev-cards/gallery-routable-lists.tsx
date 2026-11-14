@@ -19,7 +19,8 @@ import "../src/index.css";
 import { BillingConfirmDialog } from "../src/components/routing-list/BillingConfirmDialog";
 import { EffortButton } from "../src/components/routing-list/EffortButton";
 import { RoutingList } from "../src/components/routing-list/RoutingList";
-import { TestControl } from "../src/components/routing-list/TestControl";
+import { TestButton, TestResult } from "../src/components/routing-list/TestControl";
+import { testAnswered } from "../src/components/routing-list/test-state";
 import type { RoutingRow, TestState } from "../src/components/routing-list/types";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import type { ModelEffortSpec } from "../src/monitors/hooks";
@@ -123,18 +124,27 @@ function Fix() {
     <>
       <RoutingList
         {...state}
-        renderFooter={(row) => (
-          <TestControl
-            label={`Test ${row.name}`}
-            state={tests[row.id]}
-            disabledReason={row.fix ? "Sign in first" : undefined}
-            onTest={() => setTests((t) => ({ ...t, [row.id]: { status: "ok", model: row.name, latencyMs: 640 } }))}
-          />
-        )}
+        // A row that cannot be tested (signed out) shows no Test: its fix already says why.
+        renderControls={(row) =>
+          row.fix ? null : (
+            <TestButton
+              label={`Test ${row.name}`}
+              state={tests[row.id]}
+              onTest={() => setTests((t) => ({ ...t, [row.id]: { status: "ok", model: row.name, latencyMs: 640 } }))}
+            />
+          )
+        }
+        renderStatus={(row) => {
+          const state = tests[row.id];
+          return testAnswered(state) ? <TestResult state={state} /> : null;
+        }}
       />
       <div style={{ marginTop: 20, display: "grid", gap: 10 }} data-test-states>
         {TESTS.map(([name, state]) => (
-          <TestControl key={name} label={`Test ${name}`} state={state} onTest={() => undefined} />
+          <div key={name} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <TestButton label={`Test ${name}`} state={state} onTest={() => undefined} />
+            {testAnswered(state) ? <TestResult state={state} /> : null}
+          </div>
         ))}
       </div>
     </>

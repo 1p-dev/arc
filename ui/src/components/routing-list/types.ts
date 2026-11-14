@@ -92,7 +92,9 @@ export interface RoutingListProps {
   automaticAction?: ReactNode;
   /** What a page adds in the row, between its name and its billing chip (an effort button, a voice model). */
   renderControls?: (row: RoutingRow, context: RoutingRowContext) => ReactNode;
-  /** What a page adds under a row (a Test line and its result). */
+  /** What a page adds on the row's status line, under its name, after its note and fix (a test's result). */
+  renderStatus?: (row: RoutingRow, context: RoutingRowContext) => ReactNode;
+  /** What a page adds under a row, below its status line. */
   renderFooter?: (row: RoutingRow, context: RoutingRowContext) => ReactNode;
   /** A band across the top of a row, above its grip (Providers: a provider's own switch above its first account). */
   renderHeader?: (row: RoutingRow, context: RoutingRowContext) => ReactNode;
@@ -176,13 +178,21 @@ export type TestState =
   | { status: "ok"; model: string; latencyMs: number; answer?: string }
   | { status: "fail"; title: string; message: string; kind?: string };
 
-/** `TestControl`: the Test button and its one result line, on every row that can be tested. The page owns the call. */
-export interface TestControlProps {
+/**
+ * `TestButton`: the quiet Test control in a row's right-hand controls, beside
+ * its neighbours and their size (Frank, 2026-11-14: "move the test button
+ * somewhere sensible"). A row that cannot be tested shows none: its status
+ * line already says why. The page owns the call.
+ */
+export interface TestButtonProps {
   /** Names the button for assistive technology ("Test gpt-image-2, ChatGPT"). */
   label: string;
   state?: TestState;
-  /** Why it cannot be tested right now; shown as a tooltip, and the button is disabled. */
-  disabledReason?: string;
   onTest: () => void;
-  className?: string;
+}
+
+/** `TestResult`: the last test's answer, on the row's status line under its name (`renderStatus`). */
+export interface TestResultProps {
+  /** Only an answered test draws anything (`testAnswered`). */
+  state: Extract<TestState, { status: "ok" | "fail" }>;
 }

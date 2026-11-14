@@ -1,5 +1,8 @@
 import type { GatewayClient } from "@/gateway/client";
-import type { ModelTestState } from "./ModelTestLine";
+import type { TestState } from "@/components/routing-list/types";
+
+/** One Test's state on an admin model page: the routing row's own. */
+export type ModelTestState = TestState;
 
 /**
  * The call behind a Test button on an admin model page. Each page asks its own

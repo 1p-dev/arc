@@ -1,6 +1,5 @@
 import type { GatewayClient } from "@/gateway/client";
-import type { ModelTestState } from "./ModelTestLine";
-import { failedTest, runModelTest } from "./model-test";
+import { failedTest, runModelTest, type ModelTestState } from "./model-test";
 
 /**
  * The Test button on Admin > Decision Models: `judge.probe` sends one real

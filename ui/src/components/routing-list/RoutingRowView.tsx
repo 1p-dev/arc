@@ -36,6 +36,8 @@ export interface RoutingRowViewProps {
   itemProps: Record<string, unknown>;
   header?: ReactNode;
   controls?: ReactNode;
+  /** On the status line under the name, after the note and the fix: a test's result. */
+  status?: ReactNode;
   footer?: ReactNode;
   onGripKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   onEarlier: () => void;
@@ -215,7 +217,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
           ) : null}
         </div>
       </div>
-      {row.note || row.fix ? (
+      {row.note || row.fix || props.status ? (
         <div className="space-y-0.5 pb-2.5 pl-[4.5rem] pr-3 text-xs text-muted-foreground">
           {row.note ? <p>{row.note}</p> : null}
           {row.fix ? (
@@ -224,6 +226,7 @@ export function RoutingRowView(props: RoutingRowViewProps) {
               {row.fix.action}
             </p>
           ) : null}
+          {props.status ? <div data-row-status>{props.status}</div> : null}
         </div>
       ) : null}
       {props.footer ? <div className="pb-2.5 pl-[4.5rem] pr-3">{props.footer}</div> : null}

@@ -254,12 +254,18 @@ describe("Admin > Decision Models", () => {
     function testButtons(): HTMLButtonElement[] {
       return screen.getAllByRole("button", { name: /^Test / }) as HTMLButtonElement[];
     }
+    /** The row's status line, under its name, where a test's answer goes. */
+    const resultOf = (key: string) => rowOf(key).querySelector<HTMLElement>("[data-row-status] [data-model-test-result]");
 
-    it("puts a Test button under each model, in either list", async () => {
+    it("puts a quiet Test in each row's own controls, in either list, and nothing under the row", async () => {
       renderPage();
       await waitFor(() => routable());
       expect(testButtons()).toHaveLength(3);
-      expect(within(rowOf(LIMITED.key)).getByRole("button", { name: /^Test Judge C,/ })).toBeTruthy();
+      const button = within(rowOf(LIMITED.key)).getByRole("button", { name: /^Test Judge C,/ });
+      expect(button).toHaveTextContent("Test");
+      // Beside the row's other controls, before the billing chip: the row stays one line.
+      expect(button.closest(".ml-auto")?.querySelector("[data-billing]")).toBeTruthy();
+      expect(rowOf(LIMITED.key).querySelector("[data-row-status]")).toBeNull();
     });
 
     it("sends one probe for the model and shows its time and its answer, without moving it", async () => {
@@ -270,8 +276,9 @@ describe("Admin > Decision Models", () => {
       renderPage();
       await waitFor(() => routable());
       fireEvent.click(within(rowOf(LEAD.key)).getByRole("button", { name: /^Test / }));
-      await waitFor(() => expect(within(rowOf(LEAD.key)).getByText(/212ms/)).toBeTruthy());
-      expect(within(rowOf(LEAD.key)).getByText(/Said yes \(98%\)/)).toBeTruthy();
+      await waitFor(() => expect(resultOf(LEAD.key)?.textContent).toMatch(/212ms/));
+      expect(resultOf(LEAD.key)?.textContent).toMatch(/Said yes \(98%\)/);
+      expect(resultOf(LEAD.key)?.getAttribute("data-model-test-result")).toBe("ok");
       expect(state.gateway.request).toHaveBeenCalledWith("judge.probe", { provider: LEAD.provider, model: LEAD.id });
       expect(calls("judge.probe")).toHaveLength(1);
       // A test checks a model; it does not change the lists.
@@ -289,9 +296,10 @@ describe("Admin > Decision Models", () => {
       renderPage();
       await waitFor(() => routable());
       fireEvent.click(within(rowOf(LEAD.key)).getByRole("button", { name: /^Test / }));
-      await waitFor(() => expect(within(rowOf(LEAD.key)).getByText("The key was refused")).toBeTruthy());
-      expect(within(rowOf(LEAD.key)).getByText(/Incorrect API key provided\./)).toBeTruthy();
-      expect(within(rowOf(LEAD.key)).queryByText(/Said yes/)).toBeNull();
+      await waitFor(() => expect(resultOf(LEAD.key)?.getAttribute("data-model-test-result")).toBe("fail"));
+      expect(within(resultOf(LEAD.key)!).getByText("The key was refused")).toBeTruthy();
+      expect(resultOf(LEAD.key)?.textContent).toMatch(/Incorrect API key provided\./);
+      expect(resultOf(LEAD.key)?.textContent).not.toMatch(/Said yes/);
     });
 
     it("shows a refused call as a failed test, not as a silent button", async () => {
@@ -299,18 +307,17 @@ describe("Admin > Decision Models", () => {
       renderPage();
       await waitFor(() => routable());
       fireEvent.click(testButtons()[0]);
-      await waitFor(() => expect(screen.getByText("The test could not run")).toBeTruthy());
-      expect(screen.getByText(/missing scope: operator\.write/)).toBeTruthy();
+      await waitFor(() => expect(resultOf(LEAD.key)?.textContent).toMatch(/The test could not run/));
+      expect(resultOf(LEAD.key)?.textContent).toMatch(/missing scope: operator\.write/);
     });
 
-    it("cannot test a row whose account cannot serve, and says why", async () => {
-      setLists(kindLists([listRow({ ...LEAD, usable: false, reason: "unavailable" })], []));
+    it("shows no Test on a row whose account cannot serve, whose status line already says why", async () => {
+      setLists(kindLists([listRow({ ...LEAD, usable: false, reason: "unavailable" }), SECOND], []));
       renderPage();
       await waitFor(() => routable());
-      const button = testButtons()[0];
-      expect(button.disabled).toBe(true);
-      expect((button.parentElement as HTMLElement).title).toMatch(/Its accounts can't be used right now\./);
-      fireEvent.click(button);
+      expect(within(rowOf(LEAD.key)).queryByRole("button", { name: /^Test / })).toBeNull();
+      expect(within(rowOf(LEAD.key)).getByText(/Its accounts can't be used right now\./)).toBeTruthy();
+      expect(testButtons()).toHaveLength(1);
       expect(calls("judge.probe")).toEqual([]);
     });
   });

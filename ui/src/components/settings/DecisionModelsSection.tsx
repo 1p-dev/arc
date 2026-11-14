@@ -3,8 +3,10 @@ import { useGateway } from "@/gateway/hooks";
 import { type PurposeListRow, useModelPurposes } from "@/gateway/modelPurposesApi";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { testDecisionModel } from "@/components/settings/model-lists/decision-model-test";
-import { ModelTestLine, type ModelTestState } from "@/components/settings/model-lists/ModelTestLine";
-import { listRowProviderTitle, unusableText } from "@/components/settings/model-lists/purposes";
+import type { ModelTestState } from "@/components/settings/model-lists/model-test";
+import { listRowProviderTitle } from "@/components/settings/model-lists/purposes";
+import { TestButton, TestResult } from "@/components/routing-list/TestControl";
+import { testAnswered } from "@/components/routing-list/test-state";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -16,9 +18,10 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 // writes the order and a move across the line one model's switch (`KindLists`).
 // A provider that was never connected has no row.
 //
-// Each row carries a Test line: one real yes-or-no question to that model
-// through the judge's own path (`judge.probe`), answered with the reply and the
-// time, or the reason it could not answer. A test writes nothing.
+// Each row that can serve carries a quiet Test in its controls: one real
+// yes-or-no question to that model through the judge's own path (`judge.probe`),
+// answered on the row's status line with the reply and the time, or the reason
+// it could not answer. A test writes nothing.
 
 const DECISION_ASSIST_DEF = defineAssist({
   id: "settings-decision-models",
@@ -86,14 +89,16 @@ export function DecisionModelsSection() {
         use="Decisions"
         label="Decision models"
         rightNowEmpty="Nothing answers. Connect a provider that answers decisions on the Accounts page, or move a model up."
-        renderFooter={(row) => (
-          <ModelTestLine
-            label={`Test ${row.name}, ${listRowProviderTitle(row)}`}
-            state={tests[row.key]}
-            disabledReason={row.usable || row.ignored ? undefined : unusableText(row.reason)}
-            onTest={() => void test(row)}
-          />
-        )}
+        // A row whose account cannot serve has no Test: its status line already says why.
+        renderControls={(row) =>
+          row.usable || row.ignored ? (
+            <TestButton label={`Test ${row.name}, ${listRowProviderTitle(row)}`} state={tests[row.key]} onTest={() => void test(row)} />
+          ) : null
+        }
+        renderStatus={(row) => {
+          const state = tests[row.key];
+          return testAnswered(state) ? <TestResult state={state} /> : null;
+        }}
       />
     </section>
   );

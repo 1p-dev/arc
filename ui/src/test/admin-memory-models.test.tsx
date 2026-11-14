@@ -332,14 +332,16 @@ describe("Embedding Models", () => {
     expect(`${row[0]?.label} ${row[0]?.description}`).not.toMatch(/memory|fold/i);
   });
   describe("Test button", () => {
-    // The footer sits inside the row's list item, under the row.
+    // The row itself: its controls hold Test, and its status line the answer.
     const footerOf = (id: string) => rowOf(key(id));
+    /** The row's status line, under its name, where a test's answer goes. */
+    const resultOf = (id: string) => rowOf(key(id)).querySelector<HTMLElement>("[data-row-status] [data-model-test-result]");
     const probed = () => {
       const { provider } = rows();
       return provider.settingId ?? provider.provider;
     };
 
-    it("puts a Test button on each row, in both lists", async () => {
+    it("puts a quiet Test in each row's own controls, in both lists", async () => {
       const { current, other } = rows();
       renderPage();
       await waitFor(() => routable());
@@ -359,8 +361,9 @@ describe("Embedding Models", () => {
       await waitFor(() => routable());
       const footer = footerOf(other.id);
       fireEvent.click(within(footer).getByRole("button", { name: /^Test / }));
-      await waitFor(() => expect(within(footer).getByText(/187ms/)).toBeTruthy());
-      expect(within(footer).getByText(/1,536 dimensions/)).toBeTruthy();
+      await waitFor(() => expect(resultOf(other.id)?.textContent).toMatch(/187ms/));
+      expect(resultOf(other.id)?.textContent).toMatch(/1,536 dimensions/);
+      expect(within(footer).getByRole("button", { name: /^Test / })).toHaveTextContent("Test");
       expect(calls("embedding.probe")).toEqual([{ provider: probed(), model: other.id }]);
       // A test checks a model; it does not choose it.
       expect(calls("routing.kind.order.set")).toEqual([]);
@@ -387,8 +390,9 @@ describe("Embedding Models", () => {
       await waitFor(() => routable());
       const footer = footerOf(other.id);
       fireEvent.click(within(footer).getByRole("button", { name: /^Test / }));
-      await waitFor(() => expect(within(footer).getByText("Can't embed right now")).toBeTruthy());
-      expect(within(footer).getByText(/embeddings need an API key\. Add an API key to Gemini/)).toBeTruthy();
+      await waitFor(() => expect(resultOf(other.id)?.textContent).toMatch(/Can't embed right now/));
+      expect(resultOf(other.id)?.textContent).toMatch(/embeddings need an API key\. Add an API key to Gemini/);
+      expect(within(footer).getByRole("button", { name: /^Test / })).toBeTruthy();
     });
 
     it("says why a model failed when the provider answered with a refusal", async () => {
@@ -410,8 +414,9 @@ describe("Embedding Models", () => {
       await waitFor(() => routable());
       const footer = footerOf(other.id);
       fireEvent.click(within(footer).getByRole("button", { name: /^Test / }));
-      await waitFor(() => expect(within(footer).getByText("The key was refused")).toBeTruthy());
-      expect(within(footer).getByText(/Incorrect API key provided\./)).toBeTruthy();
+      await waitFor(() => expect(resultOf(other.id)?.textContent).toMatch(/The key was refused/));
+      expect(resultOf(other.id)?.textContent).toMatch(/Incorrect API key provided\./);
+      expect(within(footer).getByRole("button", { name: /^Test / })).toBeTruthy();
     });
 
     it("shows a call the runtime refused as a failed test", async () => {
@@ -419,11 +424,11 @@ describe("Embedding Models", () => {
       renderPage();
       await waitFor(() => routable());
       fireEvent.click(screen.getAllByRole("button", { name: /^Test / })[0]);
-      await waitFor(() => expect(screen.getByText("The test could not run")).toBeTruthy());
-      expect(screen.getByText(/missing scope: operator\.write/)).toBeTruthy();
+      await waitFor(() => expect(document.querySelector("[data-model-test-result]")?.textContent).toMatch(/The test could not run/));
+      expect(document.querySelector("[data-model-test-result]")?.textContent).toMatch(/missing scope: operator\.write/);
     });
 
-    it("cannot test a row whose provider is switched off, and says why in a tooltip on the button's wrapper", async () => {
+    it("shows no Test on a row whose provider is switched off, whose status line already says why", async () => {
       const { current, provider } = rows();
       setLists(
         kindLists(
@@ -433,10 +438,8 @@ describe("Embedding Models", () => {
       );
       renderPage();
       await waitFor(() => routable());
-      const button = screen.getAllByRole("button", { name: /^Test / })[0] as HTMLButtonElement;
-      expect(button.disabled).toBe(true);
-      expect((button.parentElement as HTMLElement).title).toMatch(/Switched off\./);
-      fireEvent.click(button);
+      expect(screen.queryByRole("button", { name: /^Test / })).toBeNull();
+      expect(within(rowOf(key(current.id))).getByText(/Switched off\./)).toBeTruthy();
       expect(calls("embedding.probe")).toEqual([]);
     });
   });

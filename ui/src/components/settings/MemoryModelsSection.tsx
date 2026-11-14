@@ -6,8 +6,10 @@ import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import type { EmbeddingIndexAtStake } from "@/gateway/kindLists";
 import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { testEmbeddingModel } from "@/components/settings/model-lists/embedding-model-test";
-import { ModelTestLine, type ModelTestState } from "@/components/settings/model-lists/ModelTestLine";
-import { listRowProviderTitle, unusableText } from "@/components/settings/model-lists/purposes";
+import type { ModelTestState } from "@/components/settings/model-lists/model-test";
+import { listRowProviderTitle } from "@/components/settings/model-lists/purposes";
+import { TestButton, TestResult } from "@/components/routing-list/TestControl";
+import { testAnswered } from "@/components/routing-list/test-state";
 import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
 import { IndexNotices, RebuildDialog } from "@/components/settings/embedding-indexes";
 import { agentNames, builtOn, useEmbeddingState, type IndexState } from "@/components/settings/embedding-index-state";
@@ -33,9 +35,9 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 // uses. Player One switches the memory_search tools off, and agents search through Fold, which embeds on its own server.
 // So the page claims no more than the index.
 //
-// Each row carries a Test button: one tiny embedding request to that model on its provider's connection
-// (`embedding.probe`), answered with the model, the vector's length and the time, or the reason it could not embed. A test
-// writes nothing.
+// Each row that can serve carries a quiet Test in its controls: one tiny embedding request to that model on its provider's
+// connection (`embedding.probe`), answered on the row's status line with the model, the vector's length and the time, or
+// the reason it could not embed. A test writes nothing.
 //
 // FOLLOW-UP: the health line makes one paid embed call on every page load (`doctor.memory.status` probes the model with
 // "ping"). A check the operator asks for, or a cached answer, would cost less.
@@ -184,25 +186,31 @@ export function MemoryModelsSection() {
           confirmWrite={(need) => ask(need.indexes)}
           renderControls={(row) => {
             const agents = builtOn(indexes, row);
-            return agents.length > 0 ? (
-              <span className={cn(CHIP_BASE, CHIP_NEUTRAL)} title={`The search index of ${agentNames(agents.map((agentId) => ({ agentId })))} is built on it`} data-built-on={row.key}>
-                Built on this
-              </span>
-            ) : null;
-          }}
-          renderFooter={(row) => {
-            // A model written by hand (a local file, Ollama) has no catalogue row to test.
+            // A model written by hand (a local file, Ollama) has no catalogue row to test, and a row whose account
+            // cannot serve has no Test: its status line already says why.
             const entry = answer?.providers.find((candidate) => candidate.provider === row.provider);
-            if (!entry?.default || !row.id) return null;
             const id = row.id;
+            const testable = Boolean(entry?.default && id) && (row.usable || row.ignored);
             return (
-              <ModelTestLine
-                label={`Test ${row.name}, ${listRowProviderTitle(row)}`}
-                state={tests[row.key]}
-                disabledReason={row.usable || row.ignored ? undefined : unusableText(row.reason)}
-                onTest={() => void test(row.key, row.settingId ?? row.provider, id)}
-              />
+              <>
+                {agents.length > 0 ? (
+                  <span className={cn(CHIP_BASE, CHIP_NEUTRAL)} title={`The search index of ${agentNames(agents.map((agentId) => ({ agentId })))} is built on it`} data-built-on={row.key}>
+                    Built on this
+                  </span>
+                ) : null}
+                {testable && id ? (
+                  <TestButton
+                    label={`Test ${row.name}, ${listRowProviderTitle(row)}`}
+                    state={tests[row.key]}
+                    onTest={() => void test(row.key, row.settingId ?? row.provider, id)}
+                  />
+                ) : null}
+              </>
             );
+          }}
+          renderStatus={(row) => {
+            const state = tests[row.key];
+            return testAnswered(state) ? <TestResult state={state} /> : null;
           }}
         />
       )}

@@ -55,8 +55,8 @@ type Props = {
   rightNowEmpty?: ReactNode;
   /** What a page adds in a row, before its billing chip (a voice model, "Built on this"). */
   renderControls?: (row: PurposeListRow) => ReactNode;
-  /** What a page adds under a row (a Test line). */
-  renderFooter?: (row: PurposeListRow) => ReactNode;
+  /** What a page adds on a row's status line, under its name (a test's result). */
+  renderStatus?: (row: PurposeListRow) => ReactNode;
   /** A write the runtime refuses until the operator confirms (embeddings). Answer whether they did. */
   confirmWrite?: (need: KindListsNeedConfirmation) => Promise<boolean>;
 };
@@ -172,7 +172,7 @@ export function KindLists(props: Props) {
         automaticEmpty={props.automaticEmpty}
         automaticAction={resetAction}
         renderControls={withSource(props.renderControls)}
-        renderFooter={withSource(props.renderFooter)}
+        renderStatus={withSource(props.renderStatus)}
         footer={footer}
       />
       {asked && (askedPhrase === "pay_per_use" || askedPhrase === "plan_can_cost_extra") ? (
