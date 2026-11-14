@@ -163,10 +163,7 @@ describe("a turn on an instance whose only provider is a keyless local endpoint"
     const cfg = {
       agents: {
         defaults: { workspace: workspaceDir },
-        list: [
-          { id: "unpinned" },
-          { id: "pinned", model: { primary: `${LOCAL_PROVIDER_ID}/${MODEL_ID}` } },
-        ],
+        list: [{ id: "unpinned" }, { id: "pinned", model: { primary: `${LOCAL_PROVIDER_ID}/${MODEL_ID}` } }],
       },
       models: { providers: { [LOCAL_PROVIDER_ID]: localEntry } },
       logging: { level: "warn" },
