@@ -62,7 +62,11 @@ import type { MediaUnderstandingProvider } from "./types.js";
  * clip is transcribed.
  */
 
-export type RecordingTranscriber = { provider: string; model?: string };
+/**
+ * One provider a recording may go to. `onPurpose`: the operator allowed its row for transcription, so an account kept
+ * out of the kind serves it; without it the list chose it by itself, and a kept-out account never does.
+ */
+export type RecordingTranscriber = { provider: string; model?: string; onPurpose?: true };
 
 export type RecordingTranscriberDeps = {
   mediaProviders: () => MediaUnderstandingProvider[];
@@ -148,14 +152,18 @@ export function resolveRecordingTranscribers(
 ): RecordingTranscriber[] {
   const order = transcriptionKindOrder(cfg, deps);
   const placed = new Set(order.routable.filter((state) => state.placed).map((state) => state.row.key));
+  const allowed = new Set(
+    order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key),
+  );
   return order.candidates.map((row) => {
     const parts = splitKindKey(row.key);
+    const onPurpose = allowed.has(row.key) ? { onPurpose: true as const } : {};
     // A row the operator placed with a model of its own names it. A default row, and a placed row that is the provider's
     // catalogue default (what an old entry that named no model was read as), leave the model to the adapter, which
     // reads the default when the clip is transcribed.
     return parts && placed.has(row.key) && parts.model !== defaultAudioModelFor(parts.provider)
-      ? { provider: parts.provider, model: parts.model }
-      : { provider: row.provider };
+      ? { provider: parts.provider, model: parts.model, ...onPurpose }
+      : { provider: row.provider, ...onPurpose };
   });
 }
 

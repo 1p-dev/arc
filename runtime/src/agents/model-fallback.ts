@@ -40,11 +40,11 @@ import {
   resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
 } from "./auth-profiles.js";
-import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import {
   evaluateStoredCredentialEligibility,
   isManagedInfrastructureCredential,
 } from "./auth-profiles/credential-state.js";
+import { AccountKeptOutError } from "./auth-profiles/routability.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -2080,12 +2080,13 @@ export async function runWithImageModelFallback<T>(params: {
   /** The kind the media call chooses an account for: the kind its own key pick names. */
   kind: Extract<RoutableKind, "image-description" | "pdf-reading">;
   /**
-   * Whether a candidate was chosen on purpose (named by the call, or allowed by the operator), as the call's own key
-   * pick is told. Absent or false: chosen by itself, so a provider with no account used automatically for the kind is
-   * passed over without a call, never run on a kept-out key.
+   * Whether the operator allowed a candidate for the kind. It, and the model the call names (`modelOverride`, the
+   * first candidate), are chosen on purpose; every other candidate (the list's rows, configured fallbacks) is chosen
+   * by itself, so a provider with no account used automatically for the kind is passed over without a call, never run
+   * on a kept-out key. `run` is told which, for the call's own key pick.
    */
   onPurpose?: (provider: string, model: string) => boolean;
-  run: (provider: string, model: string) => Promise<T>;
+  run: (provider: string, model: string, attempt: { onPurpose: boolean }) => Promise<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
   const candidates = resolveImageFallbackCandidates({
@@ -2104,13 +2105,16 @@ export async function runWithImageModelFallback<T>(params: {
 
   for (let i = 0; i < candidates.length; i += 1) {
     const candidate = candidates[i];
+    const onPurpose =
+      (i === 0 && Boolean(params.modelOverride?.trim())) ||
+      params.onPurpose?.(candidate.provider, candidate.model) === true;
     const ordered = authStore
       ? resolveAuthProfileOrderForUse({
           cfg: params.cfg,
           store: authStore,
           provider: candidate.provider,
           routableFor: params.kind,
-          use: params.onPurpose?.(candidate.provider, candidate.model) ? "on-purpose" : "automatic",
+          use: onPurpose ? "on-purpose" : "automatic",
         })
       : { order: [] };
     if (ordered.refused) {
@@ -2134,7 +2138,11 @@ export async function runWithImageModelFallback<T>(params: {
       attempts.push({ provider: candidate.provider, model: candidate.model, ...unavailable });
       continue;
     }
-    const attemptRun = await runFallbackAttempt({ run: params.run, ...candidate, attempts });
+    const attemptRun = await runFallbackAttempt({
+      run: (provider, model) => params.run(provider, model, { onPurpose }),
+      ...candidate,
+      attempts,
+    });
     if ("success" in attemptRun) {
       return attemptRun.success;
     }

@@ -1,4 +1,5 @@
 import type { RoutableKind } from "../../canon/account-routability.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { evaluateStoredCredentialEligibility, type AuthCredentialReasonCode } from "./credential-state.js";
@@ -108,10 +109,37 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
     kind: params.routableFor,
     order,
     named: params.named,
+    outside: usableAccountsOutside(params, full),
     ...(params.use ? { use: params.use } : {}),
     ...(params.apiKeyOnly ? { only: isKey } : {}),
   });
   return { order: partition.routable, ...(partition.refused ? { refused: true as const } : {}) };
+}
+
+/**
+ * The provider's accounts a stored order leaves out that could serve now, as the order would have held them: eligible
+ * by the same check (the credential, the config's provider and mode), never one the operator switched off, and those
+ * not cooling down first. The partition takes the routable ones only when nothing in the order may serve the kind.
+ */
+function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly string[]): string[] {
+  const now = Date.now();
+  const listed = new Set(full);
+  const usable = listProfilesForProvider(params.store, params.provider).filter(
+    (profileId) =>
+      !listed.has(profileId) &&
+      !isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now) &&
+      resolveAuthProfileEligibility({
+        cfg: params.cfg,
+        store: params.store,
+        provider: normalizeProviderIdForAuth(params.provider),
+        profileId,
+        now,
+      }).eligible,
+  );
+  return [
+    ...usable.filter((profileId) => !isProfileInCooldown(params.store, profileId)),
+    ...usable.filter((profileId) => isProfileInCooldown(params.store, profileId)),
+  ];
 }
 
 function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {

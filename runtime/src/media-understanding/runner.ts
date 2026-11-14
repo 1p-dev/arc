@@ -6,7 +6,6 @@ import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "../agents/model-catalog.js";
 import { providerAccessStatus } from "../agents/providers/provider-access.js";
 import { splitKindKey } from "../agents/routing/kind-sources.js";
-import { readAllowedModelKeys } from "../agents/routing/store.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
@@ -293,38 +292,63 @@ async function canServeNow(params: {
  * transcribed on this machine does not leave it. The recording chain is the
  * list's (`resolveRecordingTranscribers`).
  */
+/**
+ * The list's entries, and those of them chosen on purpose: a row the operator allowed for the kind ("always"), which
+ * an account kept out of the kind may serve. Every other entry the list chose by itself, and its account picks refuse
+ * a kept-out account.
+ */
+type AutoEntries = {
+  entries: MediaUnderstandingModelConfig[];
+  onPurpose: ReadonlySet<MediaUnderstandingModelConfig>;
+};
+
 async function resolveAutoEntries(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
   providerRegistry: ProviderRegistry;
   capability: MediaUnderstandingCapability;
-}): Promise<MediaUnderstandingModelConfig[]> {
+}): Promise<AutoEntries> {
   const { cfg, agentDir, providerRegistry, capability } = params;
+  const onPurpose = new Set<MediaUnderstandingModelConfig>();
   if (capability === "audio") {
     const localAudio = await resolveLocalAudioEntry();
     if (localAudio) {
-      return [localAudio];
+      return { entries: [localAudio], onPurpose };
     }
     const { resolveRecordingTranscribers } = await import("./recording-transcriber.js");
-    return resolveRecordingTranscribers(cfg).map((transcriber) => ({
-      type: "provider" as const,
-      provider: transcriber.provider,
-      ...(transcriber.model ? { model: transcriber.model } : {}),
-    }));
+    const entries = resolveRecordingTranscribers(cfg).map((transcriber) => {
+      const entry: MediaUnderstandingModelConfig = {
+        type: "provider" as const,
+        provider: transcriber.provider,
+        ...(transcriber.model ? { model: transcriber.model } : {}),
+      };
+      if (transcriber.onPurpose) {
+        onPurpose.add(entry);
+      }
+      return entry;
+    });
+    return { entries, onPurpose };
   }
   const order = mediaKindOrder(capability === "image" ? "image-description" : "video-description", {
     cfg,
     agentDir,
     registry: providerRegistry,
   });
+  const allowed = new Set(
+    order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key),
+  );
   const entries: MediaUnderstandingModelConfig[] = [];
   for (const row of order.candidates) {
     const parts = splitKindKey(row.key);
     if (parts && (await canServeNow({ providerId: row.provider, capability, cfg, agentDir }))) {
-      entries.push({ type: "provider", provider: parts.provider, model: parts.model });
+      const entry: MediaUnderstandingModelConfig = { type: "provider", provider: parts.provider, model: parts.model };
+      if (allowed.has(row.key)) {
+        onPurpose.add(entry);
+      }
+      entries.push(entry);
     }
   }
-  return entries;
+  return { entries, onPurpose };
 }
 
 /**
@@ -339,29 +363,23 @@ export async function resolveAutoImageModel(params: {
   activeModel?: ActiveMediaModel;
 }): Promise<(ActiveMediaModel & { onPurpose?: true }) | null> {
   const providerRegistry = buildProviderRegistry(undefined, params.cfg);
-  const [first] = await resolveAutoEntries({
+  const auto = await resolveAutoEntries({
     cfg: params.cfg,
     agentDir: params.agentDir,
     providerRegistry,
     capability: "image",
   });
+  const [first] = auto.entries;
   if (first?.type === "cli" || !first?.provider || !first.model) {
     return null;
   }
   // A row the operator allowed is chosen on purpose, so its account serves it whatever its place (the caller passes
   // `onPurpose` on to the description).
-  const allowed = allowedKeysOf("image").has(`${normalizeMediaProviderId(first.provider)}/${first.model}`.toLowerCase());
-  return { provider: first.provider, model: first.model, ...(allowed ? { onPurpose: true as const } : {}) };
-}
-
-/** The models the operator allowed for the capability's kind, as lower-case `provider/model` keys; none when unreadable. */
-function allowedKeysOf(capability: MediaUnderstandingCapability): ReadonlySet<string> {
-  const kind = capability === "image" ? "image-description" : capability === "video" ? "video-description" : "transcription";
-  try {
-    return new Set([...readAllowedModelKeys(kind)].map((key) => key.toLowerCase()));
-  } catch {
-    return new Set();
-  }
+  return {
+    provider: first.provider,
+    model: first.model,
+    ...(auto.onPurpose.has(first) ? { onPurpose: true as const } : {}),
+  };
 }
 
 async function runAttachmentEntries(params: {
@@ -551,17 +569,16 @@ export async function runCapability(params: {
       .filter((entry) => !entry.model?.trim() && !entry.command && entry.type !== "cli")
       .map((entry) => normalizeMediaProviderId(entry.provider ?? "")),
   );
+  const auto = await resolveAutoEntries({
+    cfg,
+    agentDir: params.agentDir,
+    providerRegistry: params.providerRegistry,
+    capability,
+  });
   const resolvedEntries = [
     ...configured,
     // A provider entry with settings is a row of the list as well: it is not tried twice.
-    ...(
-      await resolveAutoEntries({
-        cfg,
-        agentDir: params.agentDir,
-        providerRegistry: params.providerRegistry,
-        capability,
-      })
-    ).filter(
+    ...auto.entries.filter(
       (entry) =>
         !configuredKeys.has(entryKey(entry)) &&
         !configuredProviders.has(normalizeMediaProviderId(entry.provider ?? "")),
@@ -569,11 +586,7 @@ export async function runCapability(params: {
   ];
   // Who chose each entry: one the operator wrote, or a list row they allowed for the kind, is chosen on purpose and
   // may run on an account kept out of the kind; the list's other rows never do (the account picks refuse).
-  const allowed = allowedKeysOf(capability);
-  const onPurposeEntries = new Set<MediaUnderstandingModelConfig>([
-    ...configured,
-    ...resolvedEntries.filter((entry) => allowed.has(entryKey(entry).toLowerCase())),
-  ]);
+  const onPurposeEntries = new Set<MediaUnderstandingModelConfig>([...configured, ...auto.onPurpose]);
   if (resolvedEntries.length === 0) {
     return {
       outputs: [],

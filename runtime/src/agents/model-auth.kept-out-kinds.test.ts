@@ -59,6 +59,12 @@ describe.each(KINDS)("the key pick for $kind", ({ kind, provider }) => {
     await expect(refused).rejects.toMatchObject({ reason: "kept-out", provider, kind });
   });
 
+  it("never brings in an account from outside the order that the operator switched off", async () => {
+    const store = accounts(kind, provider, true);
+    store.operatorDisabled = { [`${provider}:auto`]: { setAt: Date.now() } };
+    await expect(pick(store)).rejects.toBeInstanceOf(AccountKeptOutError);
+  });
+
   it("still serves a call on purpose (a named or allowed model) from the kept-out key", async () => {
     await expect(pick(accounts(kind, provider, false), "on-purpose")).resolves.toMatchObject({
       apiKey: KEPT_OUT_KEY, // secret-scan-ok: inert fixture

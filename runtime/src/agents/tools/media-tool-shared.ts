@@ -313,20 +313,14 @@ export function resolveModelFromRegistry(params: {
 }
 
 /**
- * Whether a media tool's model was chosen on purpose: the call named it (`modelOverride`, the only model it then
- * tries), or the operator allowed it for the kind (its "always" switch). Anything else the tool's list chose by itself.
- * The switches are read once per call; an unreadable store allows nothing, so the safe answer, automatic, holds.
+ * The models the operator allowed for a media tool's kind (its "always" switch): chosen on purpose, so an account
+ * kept out of the kind serves them. The switches are read once per call; an unreadable store allows nothing, so the
+ * safe answer, automatic, holds.
  */
-export function mediaToolOnPurpose(params: {
-  kind: RoutableKind;
-  modelOverride?: string;
-}): (provider: string, model: string) => boolean {
-  if (params.modelOverride?.trim()) {
-    return () => true;
-  }
+export function allowedForKind(kind: RoutableKind): (provider: string, model: string) => boolean {
   let allowed: ReadonlySet<string> = new Set();
   try {
-    allowed = new Set([...readAllowedModelKeys(params.kind)].map((key) => key.toLowerCase()));
+    allowed = new Set([...readAllowedModelKeys(kind)].map((key) => key.toLowerCase()));
   } catch {
     // No switches readable: nothing is allowed, so every row stays automatic.
   }

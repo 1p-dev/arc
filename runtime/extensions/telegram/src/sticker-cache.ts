@@ -166,9 +166,11 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
     // Ignore catalog failures; fall back to auto selection.
   }
 
+  // The cache chooses the chat model by itself, so its provider must have an account used automatically for describing
+  // images: one whose every account is kept out of the kind falls through to the Images list.
   const hasProviderKey = async (provider: string) => {
     try {
-      await resolveApiKeyForProvider({ provider, cfg, agentDir });
+      await resolveApiKeyForProvider({ provider, cfg, agentDir, routableFor: "image-description" });
       return true;
     } catch {
       return false;

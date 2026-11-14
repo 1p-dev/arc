@@ -21,6 +21,7 @@ import {
   resolveRecordingTranscriber,
   resolveRecordingTranscribers,
   transcribeWithRecordingChain,
+  transcriptionKindOrder,
 } from "./recording-transcriber.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
@@ -77,6 +78,17 @@ describe("resolveRecordingTranscriber", () => {
     } as PlayerOneConfig;
     await placeKindRowsFromConfig(cfg);
     expect(resolveRecordingTranscriber(cfg, deps())).toEqual({ provider: FIRST });
+  });
+
+  it("marks a row the operator allowed as chosen on purpose, so a kept-out key may transcribe it, and no other row", () => {
+    expect(resolveRecordingTranscribers({}, deps()).every((row) => row.onPurpose === undefined)).toBe(true);
+    const key = transcriptionKindOrder({}, deps()).candidates.find((row) => row.provider === SECOND)?.key ?? "";
+    const chain = resolveRecordingTranscribers(
+      {},
+      deps({ stored: () => ({ routable: [], notRoutable: [], allowed: [key] }) }),
+    );
+    expect(chain.find((row) => row.provider === SECOND)).toMatchObject({ onPurpose: true });
+    expect(chain.find((row) => row.provider === FIRST)?.onPurpose).toBeUndefined();
   });
 
   it("with nothing configured, takes the connected provider the operator's order puts first", () => {

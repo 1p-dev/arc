@@ -17,7 +17,7 @@ import {
   createProtectedMediaSourceReadFile,
   resolveModelFromRegistry,
   resolveMediaToolLocalRoots,
-  mediaToolOnPurpose,
+  allowedForKind,
   resolveModelRuntimeApiKey,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
@@ -150,17 +150,16 @@ async function runPdfPrompt(params: {
     return extractionCache;
   };
 
-  // A model the call named, or the operator allowed, is chosen on purpose; the list's other rows never run on a key
-  // kept out of reading PDFs.
-  const onPurpose = mediaToolOnPurpose({ kind: "pdf-reading", modelOverride: params.modelOverride });
   const result = await runWithImageModelFallback({
     cfg: effectiveCfg,
     modelOverride: params.modelOverride,
     agentDir: params.agentDir,
     // The kind the key pick below names, so the walk counts and reports against the account it runs on.
     kind: "pdf-reading",
-    onPurpose,
-    run: async (provider, modelId) => {
+    // The model the call named, and one the operator allowed, are chosen on purpose; the list's other rows never run
+    // on a key kept out of reading PDFs.
+    onPurpose: allowedForKind("pdf-reading"),
+    run: async (provider, modelId, attempt) => {
       const resolvedModel = resolveModelFromRegistry({ modelRegistry, provider, modelId });
       // Amazon Bedrock goes through the shaped simple-completion route, as
       // every other one-shot call does: the request is pinned to its key's
@@ -175,7 +174,7 @@ async function runPdfPrompt(params: {
         agentDir: params.agentDir,
         authStorage,
         kind: "pdf-reading",
-        onPurpose: onPurpose(provider, modelId),
+        onPurpose: attempt.onPurpose,
       });
 
       if (providerSupportsNativePdf(provider)) {

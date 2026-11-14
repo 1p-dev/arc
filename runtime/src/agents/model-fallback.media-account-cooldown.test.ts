@@ -217,9 +217,17 @@ describe("runWithImageModelFallback and the account store", () => {
     mockedEnsureAuthProfileStore.mockReturnValue(disk);
 
     const automatic = mediaRun();
-    const result = await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", kind: "pdf-reading", run: automatic });
+    const result = await runWithImageModelFallback({
+      cfg: mediaCfg(),
+      agentDir: "/agent",
+      kind: "pdf-reading",
+      run: automatic,
+    });
     expect(automatic.mock.calls.map(([provider]) => provider)).toEqual(["google"]);
-    expect(result.attempts[0]).toMatchObject({ provider: "anthropic", error: expect.stringContaining("kept out of this use") });
+    expect(result.attempts[0]).toMatchObject({
+      provider: "anthropic",
+      error: expect.stringContaining("kept out of this use"),
+    });
     expect(result.attempts[0]?.dispatched).toBeUndefined();
 
     // Named by the call, or allowed by the operator: the kept-out key serves it.
@@ -232,6 +240,29 @@ describe("runWithImageModelFallback and the account store", () => {
       run: onPurpose,
     });
     expect(onPurpose.mock.calls.map(([provider]) => provider)).toEqual(["anthropic", "google"]);
+  });
+
+  it("treats only the model the call named as chosen on purpose, never the configured fallbacks behind it", async () => {
+    const disk = makeDisk();
+    disk.accountKindPlaces = { [ANTHROPIC_PROFILE]: { places: { "pdf-reading": "not_routable" } } };
+    mockedEnsureAuthProfileStore.mockReturnValue(disk);
+    const seen: Array<{ provider: string; onPurpose: boolean }> = [];
+    const run = vi.fn(async (provider: string, _model: string, attempt: { onPurpose: boolean }) => {
+      seen.push({ provider, onPurpose: attempt.onPurpose });
+      throw new Error("rate limited");
+    });
+
+    // The call names Gemini; the configured fallback behind it is Claude, on the key kept out of reading PDFs.
+    await expect(
+      runWithImageModelFallback({
+        cfg: mediaCfg(["anthropic/claude-opus-5-5"]),
+        modelOverride: "google/gemini-2.5-flash",
+        agentDir: "/agent",
+        kind: "pdf-reading",
+        run,
+      }),
+    ).rejects.toThrow();
+    expect(seen).toEqual([{ provider: "google", onPurpose: true }]);
   });
 
   it("leaves the walk as it was without an account store", async () => {

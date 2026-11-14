@@ -155,8 +155,9 @@ export class AccountKeptOutError extends Error {
  * kept out and why. `named` accounts (the user's own pin for a chat) are chosen
  * on purpose and always stay. When nothing in the order is routable:
  *
- * 1. the provider's routable accounts that serve the kind and that the stored
- *    order leaves out (a stale order) answer, in store order, so a kept-out
+ * 1. the routable accounts among `outside` that serve the kind answer: the
+ *    provider's usable accounts a stale stored order leaves out, as the caller
+ *    found and ordered them (`resolveAuthProfileOrderForUse`), so a kept-out
  *    key never serves while a routable account could;
  * 2. else an `automatic` use gets nothing, and `refused` says it was the
  *    kept-out accounts that stopped it (the caller words it as the provider
@@ -177,6 +178,8 @@ export function partitionRoutableProfiles(params: {
   order: readonly string[];
   named?: readonly string[];
   use?: AccountUse;
+  /** The provider's usable accounts the order leaves out, in the order to try them. Absent: none is considered. */
+  outside?: readonly string[];
   only?: (profileId: string) => boolean;
   now?: number;
 }): {
@@ -205,15 +208,13 @@ export function partitionRoutableProfiles(params: {
     return { routable, keptOut };
   }
   const inOrder = new Set(params.order);
-  const outside = [...verdicts]
-    .filter(
-      ([profileId, verdict]) =>
-        verdict.routable &&
-        !inOrder.has(profileId) &&
-        (params.only?.(profileId) ?? true) &&
-        servedKindsOfStoredProfile(params.store, profileId).includes(params.kind),
-    )
-    .map(([profileId]) => profileId);
+  const outside = (params.outside ?? []).filter(
+    (profileId) =>
+      !inOrder.has(profileId) &&
+      verdicts.get(profileId)?.routable === true &&
+      (params.only?.(profileId) ?? true) &&
+      servedKindsOfStoredProfile(params.store, profileId).includes(params.kind),
+  );
   if (outside.length > 0) {
     return { routable: outside, keptOut };
   }
