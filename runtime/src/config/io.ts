@@ -64,6 +64,7 @@ import {
 } from "./io-recovery.js";
 import { aimPatchAtLegacyKeys } from "./legacy-patch-target.js";
 import { findLegacyConfigIssues } from "./legacy.js";
+import { migrateLegacyConfig } from "./legacy-migrate.js";
 import { applyMergePatch } from "./merge-patch.js";
 import { normalizeExecSafeBinProfilesInConfig } from "./normalize-exec-safe-bin.js";
 import { normalizeConfigPaths } from "./normalize-paths.js";
@@ -1984,8 +1985,10 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     // boot read that follows it recovers anything still invalid. Recovering
     // here would swap the whole file for an older backup and lose what was
     // written since (an Anthropic sign-in's registration, so no model; seen on
-    // a 4.0.25 tenant whose config held the retired `skills.entries.sag`).
-    if (!snapshot.valid && snapshot.exists && snapshot.legacyIssues.length === 0 && isConfigRecoveryEnabled(deps.env)) {
+    // a 4.0.25 tenant whose config held the retired `skills.entries.sag`). A
+    // config the migration cannot make valid is broken as well, and recovers.
+    const migratesCleanly = snapshot.legacyIssues.length > 0 && migrateLegacyConfig(snapshot.parsed).config !== null;
+    if (!snapshot.valid && snapshot.exists && !migratesCleanly && isConfigRecoveryEnabled(deps.env)) {
       try {
         snapshot = await withConfigWriteLease(
           {

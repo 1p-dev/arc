@@ -62,4 +62,22 @@ describe("booting on a config with a retired key and an Anthropic sign-in", () =
       });
     });
   });
+  it("still recovers a config that holds a legacy entry AND is broken beyond what the migration repairs", async () => {
+    clearConfigRecoveryAttempted();
+    await withEnvOverride({ PLAYER_ONE_CONFIG_RECOVERY: "1" }, async () => {
+      await withTempHome(async (home) => {
+        const broken = {
+          ...CURRENT,
+          channels: { whatsapp: { dmPolicy: "not-a-real-policy" } },
+        };
+        const configPath = await writePlayerOneConfig(home, broken);
+        await fs.promises.writeFile(`${configPath}.bak`, JSON.stringify(OLDER_BACKUP), "utf-8");
+
+        await readGatewayBootConfigSnapshot();
+
+        expect(fs.readdirSync(path.dirname(configPath)).some((name) => name.includes(".broken."))).toBe(true);
+        expect(JSON.parse(fs.readFileSync(configPath, "utf-8"))).toMatchObject(OLDER_BACKUP);
+      });
+    });
+  });
 });
