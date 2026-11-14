@@ -45,6 +45,16 @@ for (const [name, width, height, touch] of SIZES) {
   await page.screenshot({ path: path.join(out, `pay-per-use-${name}.png`), fullPage: true });
   console.log(JSON.stringify({ shot: `pay-per-use-${name}`, chips: await page.locator("[data-billing='pay_per_use']").count() }));
 
+  // The chain between the group's rows: where its icon sits against the card's centre, and the dotted segments' insets.
+  const card = await page.locator('[role="list"]').first().boundingBox();
+  const link = await page.locator('[data-routing-row="anthropic:d2"] [data-group-link]').evaluate((el) => {
+    const glyph = el.querySelector("svg").getBoundingClientRect();
+    const [a, b] = [...el.querySelectorAll(":scope > span")].map((span) => span.getBoundingClientRect());
+    return { glyphCentre: glyph.x + glyph.width / 2, insetLeft: a.left, insetRight: b.right };
+  });
+  console.log(JSON.stringify({ shot: `chain-centred-${name}`, cardCentre: card.x + card.width / 2, glyphCentre: link.glyphCentre, insetLeft: link.insetLeft - card.x, insetRight: card.x + card.width - link.insetRight }));
+  await page.locator('[role="list"]').first().screenshot({ path: path.join(out, `chain-centred-${name}.png`) });
+
   // The field open on a row: the box of the title it replaces, then the field's.
   const row = page.locator('[data-routing-row="anthropic:d1"]');
   const title = row.locator("[data-rename-account]");
