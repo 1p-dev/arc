@@ -1378,6 +1378,29 @@ function pinWorkspaceEntry(ref: WorkspaceRef, relativePath: string): { pin: Pinn
   return { pin, entry: pin.entry(path.basename(abs)) };
 }
 
+/**
+ * Like `pinWorkspaceEntry`, for a folder that may not exist yet (a copy or a
+ * make-folder creates the missing part). The nearest folder that exists is held
+ * open and proven inside the root; `through(...names)` is a path to `names`
+ * under `dirAbs` that goes through it, and `realDir` is where `dirAbs` is.
+ */
+function pinFolderForCreate(
+  root: string,
+  dirAbs: string,
+): { pin: PinnedDirectory; through: (...names: string[]) => string; realDir: string } {
+  let existing = dirAbs;
+  while (!lstatIfPresentSync(existing) && path.dirname(existing) !== existing) {
+    existing = path.dirname(existing);
+  }
+  const pin = pinContainedDirectorySync(fsSync.realpathSync(root), existing);
+  const tail = path.relative(existing, dirAbs).split(path.sep).filter(Boolean);
+  const through = (...names: string[]): string => {
+    const [head, ...rest] = [...tail, ...names];
+    return path.join(pin.entry(head), ...rest);
+  };
+  return { pin, through, realDir: path.join(pin.real, ...tail) };
+}
+
 /** A guarded write lands only on a regular file that no other name shares. */
 function assertGuardedWriteTargetSync(existing: fsSync.Stats | null): void {
   if (existing && (!existing.isFile() || existing.nlink > 1)) {
@@ -2443,14 +2466,14 @@ export async function copyWorkspacePath(
   // itself reads real paths. The window is that gap.
   const from = pinWorkspaceEntry(srcRef, srcRelativePath);
   try {
-    const into = pinContainedDirectorySync(fsSync.realpathSync(destRoot), destDir);
+    const into = pinFolderForCreate(destRoot, destDir);
     try {
       await copyRefusingSharedFiles(
         path.join(from.pin.real, path.basename(srcAbs)),
-        path.join(into.real, path.basename(srcAbs)),
+        path.join(into.realDir, path.basename(srcAbs)),
       );
     } finally {
-      into.close();
+      into.pin.close();
     }
   } finally {
     from.pin.close();
@@ -2525,19 +2548,21 @@ export async function crossMoveWorkspacePath(
   }
   const from = pinWorkspaceEntry(srcRef, srcRelativePath);
   try {
-    const into = pinContainedDirectorySync(fsSync.realpathSync(destRoot), destDir);
+    const into = pinFolderForCreate(destRoot, destDir);
     try {
-      const target = into.entry(path.basename(srcAbs));
       try {
-        await fs.rename(from.entry, target);
+        await fs.rename(from.entry, into.through(path.basename(srcAbs)));
       } catch {
         // Cross-device: copy then remove. The copy walks real paths, because the
         // copier's own check against copying into itself reads them.
-        await copyRefusingSharedFiles(path.join(from.pin.real, path.basename(srcAbs)), path.join(into.real, path.basename(srcAbs)));
+        await copyRefusingSharedFiles(
+          path.join(from.pin.real, path.basename(srcAbs)),
+          path.join(into.realDir, path.basename(srcAbs)),
+        );
         await fs.rm(from.entry, { recursive: true, force: true });
       }
     } finally {
-      into.close();
+      into.pin.close();
     }
   } finally {
     from.pin.close();
@@ -2559,16 +2584,11 @@ export async function mkdirWorkspace(ref: WorkspaceRef, relativePath: string): P
   }
   // The nearest folder that exists is held open, and the missing part is made
   // beneath it, so a swap of a name above it after the check cannot lead outside.
-  let existing = abs;
-  while (!lstatIfPresentSync(existing) && path.dirname(existing) !== existing) {
-    existing = path.dirname(existing);
-  }
-  const [first, ...rest] = path.relative(existing, abs).split(path.sep);
-  const pin = pinContainedDirectorySync(fsSync.realpathSync(root), existing);
+  const target = pinFolderForCreate(root, abs);
   try {
-    await fs.mkdir(path.join(pin.entry(first), ...rest), { recursive: true });
+    await fs.mkdir(target.through(), { recursive: true });
   } finally {
-    pin.close();
+    target.pin.close();
   }
   return { root, path: relative };
 }
