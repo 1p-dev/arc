@@ -577,7 +577,12 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                   return row;
                 }
                 const billing = rowDecision(decisions, row.ref).billing;
-                return { ...row, decidedBy: level, decided: DECIDING_LEVEL_WORDS[level], ...(billing ? { billing } : {}) };
+                return {
+                  ...row,
+                  decidedBy: level,
+                  decided: DECIDING_LEVEL_WORDS[level],
+                  ...(billing ? { billing } : {}),
+                };
               }),
               note: "`rows` are the chain's models in order, each with how it bills (`billing`) and the level that decided its place (`decidedBy`, with `decided` in words). `passedOver` names what the router left out of this chain and why; one left out by the rule names the level that kept it out in `decidedBy`: off (switched off or ignored), account (its account is kept out of chat) or blocked (the operator blocked the model). A row kept out still serves when chosen on purpose. `effort` is the level each entry would run at: its own `[level]` where it carries one, else the defaults. A chat that sets its own level wins over every row.",
             });

@@ -70,11 +70,11 @@ import { loadConfig } from "../../config/config.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import type { ModelPurposesPayload } from "../../gateway/server-methods/model-purposes.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
-import { resolveAgentNotRoutablePinRefusal } from "../model-pin-approval.js";
 import { resolveAgentDir, resolveSessionAgentIds } from "../agent-scope.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from "../model-billing.js";
 import { configuredModelPick } from "../model-picks.js";
+import { resolveAgentNotRoutablePinRefusal } from "../model-pin-approval.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { offerRunModelSwitch } from "../pi-embedded-runner/run/model-switch-seam.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
@@ -940,7 +940,9 @@ async function executeBlock(params: Record<string, unknown>) {
         error: err(
           "block_refused",
           `${error instanceof Error ? error.message : String(error)} Nothing was changed.${
-            kind === "embedding" ? " Moving the first embedding model is the operator's to confirm, on the Embedding Models page." : ""
+            kind === "embedding"
+              ? " Moving the first embedding model is the operator's to confirm, on the Embedding Models page."
+              : ""
           }`,
         ),
       };
