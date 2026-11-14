@@ -137,7 +137,12 @@ describe("runWithImageModelFallback and the account store", () => {
     mockedEnsureAuthProfileStore.mockReturnValue(disk);
 
     const first = mediaRun();
-    const firstResult = await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", kind: KIND, run: first });
+    const firstResult = await runWithImageModelFallback({
+      cfg: mediaCfg(),
+      agentDir: "/agent",
+      kind: KIND,
+      run: first,
+    });
     expect(first.mock.calls.map(([provider]) => provider)).toEqual(["anthropic", "google"]);
     expect(firstResult.provider).toBe("google");
     expect(disk.usageStats?.[ANTHROPIC_PROFILE]).toMatchObject({ disabledReason: "auth_permanent" });
@@ -191,7 +196,7 @@ describe("runWithImageModelFallback and the account store", () => {
     // (kind pdf-reading) runs on the second. The walk names the same kind, so the refusal lands on that second key.
     const KEPT_OUT = "anthropic:pdf-out";
     const disk = makeDisk();
-    disk.profiles[KEPT_OUT] = { provider: "anthropic", type: "api_key", key: "test-kept-out", label: "Kept out" };
+    disk.profiles[KEPT_OUT] = { provider: "anthropic", type: "api_key", key: "test-kept-out" };
     disk.order = { anthropic: [KEPT_OUT, ANTHROPIC_PROFILE] };
     disk.accountKindPlaces = { [KEPT_OUT]: { places: { "pdf-reading": "not_routable" } } };
     mockedEnsureAuthProfileStore.mockReturnValue(disk);

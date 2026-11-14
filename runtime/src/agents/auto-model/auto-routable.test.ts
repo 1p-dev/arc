@@ -80,8 +80,9 @@ function favouringJudge(favouriteKey: string) {
 
 async function autoPicks(): Promise<{ pinned?: string; offered: string[] }> {
   const inputs = autoModelInputs({ cfg: {} });
-  const favouriteKey = inputs.choices.find((choice) => choice.rows.some((row) => row.provider === FAVOURITE_PROVIDER))
-    ?.key;
+  const favouriteKey = inputs.choices.find((choice) =>
+    choice.rows.some((row) => row.provider === FAVOURITE_PROVIDER),
+  )?.key;
   const offered = inputs.choices.flatMap((choice) => choice.rows.map((row) => `${row.provider}/${row.id}`));
   const outcome = await chooseAutoModel(
     { prompt: "Refactor the billing module.", ...inputs },

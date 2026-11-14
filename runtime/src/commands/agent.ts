@@ -43,8 +43,8 @@ import {
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
-import { shouldAskAuto } from "../agents/auto-model/due.js";
 import { autoHasRoutableChoice } from "../agents/auto-model/available.js";
+import { shouldAskAuto } from "../agents/auto-model/due.js";
 import { autoWorkChoices, runAutoModel } from "../agents/auto-model/run.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";

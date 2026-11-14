@@ -344,7 +344,10 @@ function normalizeProviderOrderChange(
     order.length > PROVIDER_ORDER_MAX_ENTRIES ||
     !order.every((entry) => typeof entry === "string" && NAME.test(entry))
   ) {
-    return { ok: false, reason: `a provider order is up to ${PROVIDER_ORDER_MAX_ENTRIES} provider ids (none clears it)` };
+    return {
+      ok: false,
+      reason: `a provider order is up to ${PROVIDER_ORDER_MAX_ENTRIES} provider ids (none clears it)`,
+    };
   }
   const accountKind = (ACCOUNT_KINDS as readonly unknown[]).includes(raw.accountKind)
     ? (raw.accountKind as AccountKind)

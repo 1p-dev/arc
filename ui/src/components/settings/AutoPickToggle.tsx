@@ -55,7 +55,10 @@ export function AutoPickToggle(props: {
           className="sr-only"
           checked={props.on}
           disabled={disabled}
-          onChange={(e) => props.onChange(e.target.checked)}
+          // A disabled box takes no change, whatever dispatches one.
+          onChange={(e) => {
+            if (!disabled) props.onChange(e.target.checked);
+          }}
         />
         <span
           aria-hidden="true"

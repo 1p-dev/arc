@@ -49,7 +49,7 @@ export function ModelUseBar({
   onUse: () => void;
 }) {
   const describedBy = useId();
-  const options: { value: Kind; label: string }[] = [
+  const options: { value: Kind; label: string; disabled?: boolean }[] = [
     { value: "model", label: "This model" },
     { value: "routing", label: "Your routing" },
     ...(offerAuto ? [{ value: "auto" as const, label: "Auto", disabled: autoUnavailable !== undefined }] : []),

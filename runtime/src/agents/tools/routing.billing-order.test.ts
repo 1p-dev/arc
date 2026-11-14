@@ -210,7 +210,14 @@ describe("routing: a model that bills per use ahead of the plan asks the operato
     const BLOCKED = "fx-key/key-mini";
     state.models = [
       ...PLAN_AND_KEY,
-      { provider: "fx-key", id: "key-mini", name: "Key Mini", billing: "pay_per_use", connected: true, decidedBy: "blocked" },
+      {
+        provider: "fx-key",
+        id: "key-mini",
+        name: "Key Mini",
+        billing: "pay_per_use",
+        connected: true,
+        decidedBy: "blocked",
+      },
     ];
     const written = await run({ action: "set_agent", agentId: "helper", auto: true, models: [BLOCKED, PLAN] });
     expect(written).toMatchObject({ status: "ok", models: [PLAN], skipped: [BLOCKED] });
@@ -224,7 +231,9 @@ describe("routing: a model that bills per use ahead of the plan asks the operato
     expect(refused).toMatchObject({ status: "error", error: "model_not_routable" });
     // An Auto pick of every model, while no chat model is used automatically, is refused too.
     state.autoRoutable = false;
-    expect(await run({ action: "set_rule", ruleId: "night", when: [{ provider: "surface", value: "voice" }], auto: true })).toMatchObject({
+    expect(
+      await run({ action: "set_rule", ruleId: "night", when: [{ provider: "surface", value: "voice" }], auto: true }),
+    ).toMatchObject({
       status: "error",
       error: "model_not_routable",
     });
@@ -234,7 +243,17 @@ describe("routing: a model that bills per use ahead of the plan asks the operato
 
   it("asks for a clear of the provider order when the implicit default would then lead with a provider billing per use", async () => {
     // The router puts its preferred providers (Anthropic first) ahead of the rest once the order no longer ranks them.
-    state.models = [PLAN_AND_KEY[0], { provider: "anthropic", id: "claude-x", name: "Claude X", billing: "pay_per_use", connected: true, decidedBy: "nothing" }];
+    state.models = [
+      PLAN_AND_KEY[0],
+      {
+        provider: "anthropic",
+        id: "claude-x",
+        name: "Claude X",
+        billing: "pay_per_use",
+        connected: true,
+        decidedBy: "nothing",
+      },
+    ];
     state.connected = ["fx-plan", "anthropic"];
     state.table = { default: { models: [PLAN] }, providerOrder: ["fx-plan"] };
     const asked = await run({ action: "set_provider_order", providers: [], reason: "the operator wants no order" });
@@ -243,9 +262,14 @@ describe("routing: a model that bills per use ahead of the plan asks the operato
     await approveTheCard();
     expect(state.table).not.toHaveProperty("providerOrder");
     // A provider's alias is the provider: z.ai ahead of the plan is zai ahead of it.
-    state.models = [PLAN_AND_KEY[0], { provider: "zai", id: "glm-x", name: "GLM X", billing: "pay_per_use", connected: true, decidedBy: "nothing" }];
+    state.models = [
+      PLAN_AND_KEY[0],
+      { provider: "zai", id: "glm-x", name: "GLM X", billing: "pay_per_use", connected: true, decidedBy: "nothing" },
+    ];
     state.connected = ["fx-plan", "zai"];
-    expect(await run({ action: "set_provider_order", providers: ["z.ai"], reason: "x" })).toMatchObject({ pending: true });
+    expect(await run({ action: "set_provider_order", providers: ["z.ai"], reason: "x" })).toMatchObject({
+      pending: true,
+    });
   });
 
   it("asks for a provider order that puts a provider billing per use ahead of the plan's, and writes it on approval", async () => {
@@ -253,7 +277,11 @@ describe("routing: a model that bills per use ahead of the plan asks the operato
       status: "error",
       error: "reason_required",
     });
-    const asked = await run({ action: "set_provider_order", providers: ["fx-key"], reason: "the operator wants the key first" });
+    const asked = await run({
+      action: "set_provider_order",
+      providers: ["fx-key"],
+      reason: "the operator wants the key first",
+    });
     expect(asked).toMatchObject({ status: "ok", applied: false, pending: true, aheadOfPlan: ["fx-key"] });
     expect(String(asked.question)).toContain("ahead of the providers in your plan in the provider order");
     expect(listPermissionRequests()[0]).toMatchObject({
@@ -266,15 +294,22 @@ describe("routing: a model that bills per use ahead of the plan asks the operato
 
   it("writes at once a provider order that puts the plan first, a clear, and any order on an instance with no plan", async () => {
     state.table = { default: { models: [PLAN] }, providerOrder: ["fx-key"] };
-    expect(await run({ action: "set_provider_order", providers: ["fx-plan", "fx-key"] })).toMatchObject({ status: "ok" });
+    expect(await run({ action: "set_provider_order", providers: ["fx-plan", "fx-key"] })).toMatchObject({
+      status: "ok",
+    });
     expect(state.table.providerOrder).toEqual(["fx-plan", "fx-key"]);
     expect(await run({ action: "set_provider_order", providers: [] })).toMatchObject({ status: "ok" });
     expect(state.table).not.toHaveProperty("providerOrder");
     state.models = PLAN_AND_KEY.filter((row) => row.billing === "pay_per_use");
     expect(await run({ action: "set_provider_order", providers: ["fx-key"] })).toMatchObject({ status: "ok" });
     // A provider kept out of chat serves nothing by itself, so putting it first moves no bill.
-    state.models = [...PLAN_AND_KEY.filter((row) => row.billing === "in_your_plan"), { ...PLAN_AND_KEY[1], decidedBy: "account" }];
-    expect(await run({ action: "set_provider_order", providers: ["fx-key", "fx-plan"] })).toMatchObject({ status: "ok" });
+    state.models = [
+      ...PLAN_AND_KEY.filter((row) => row.billing === "in_your_plan"),
+      { ...PLAN_AND_KEY[1], decidedBy: "account" },
+    ];
+    expect(await run({ action: "set_provider_order", providers: ["fx-key", "fx-plan"] })).toMatchObject({
+      status: "ok",
+    });
     expect(listPermissionRequests()).toEqual([]);
   });
 

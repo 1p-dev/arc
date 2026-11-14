@@ -47,8 +47,8 @@ import { parseModelRef } from "../model-selection.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { listRefModels } from "../routing/list-ref.js";
-import { orderConnectedProviders, resolveProviderConnectivity } from "../routing/router.js";
 import type { DefaultRule } from "../routing/needs.js";
+import { orderConnectedProviders, resolveProviderConnectivity } from "../routing/router.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import {
