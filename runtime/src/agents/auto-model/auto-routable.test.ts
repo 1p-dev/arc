@@ -20,7 +20,6 @@ import { autoModelInputs, autoWorkChoices } from "./run.js";
 // decision model that answers its favourite whenever it is offered, so a kept-out favourite can only lose by not
 // being offered at all.
 
-const HOUR = 60 * 60 * 1000;
 const FAVOURITE_PROVIDER = "anthropic";
 const OTHER_PROVIDER = "google";
 
