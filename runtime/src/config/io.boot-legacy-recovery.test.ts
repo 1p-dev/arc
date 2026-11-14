@@ -13,7 +13,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearConfigRecoveryAttempted } from "./io-recovery.js";
 import { withEnvOverride, withTempHome, writePlayerOneConfig } from "./test-helpers.js";
 
-const { migrateLegacyConfig, readConfigFileSnapshotForWrite, readGatewayBootConfigSnapshot, writeConfigFile } = await vi.importActual<typeof import("./config.js")>("./config.js");
+const { migrateLegacyConfig, readConfigFileSnapshotForWrite, readGatewayBootConfigSnapshot, writeConfigFile } =
+  await vi.importActual<typeof import("./config.js")>("./config.js");
 
 const SIGN_IN = { "anthropic:default": { provider: "anthropic", mode: "oauth" } };
 

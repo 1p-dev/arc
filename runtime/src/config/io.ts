@@ -62,9 +62,9 @@ import {
   isConfigRecoveryEnabled,
   recoverConfigFromBackupRing,
 } from "./io-recovery.js";
+import { migrateLegacyConfig } from "./legacy-migrate.js";
 import { aimPatchAtLegacyKeys } from "./legacy-patch-target.js";
 import { findLegacyConfigIssues } from "./legacy.js";
-import { migrateLegacyConfig } from "./legacy-migrate.js";
 import { applyMergePatch } from "./merge-patch.js";
 import { normalizeExecSafeBinProfilesInConfig } from "./normalize-exec-safe-bin.js";
 import { normalizeConfigPaths } from "./normalize-paths.js";
