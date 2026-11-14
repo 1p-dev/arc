@@ -876,10 +876,39 @@ describe("an overlay on top of the control it chose", () => {
     expect(h.calls.ask.filter((request) => "dismiss" in (request as { questions: object }).questions)).toHaveLength(1);
   });
 
-  it("holds the overlay's control to the commit question too, and presses nothing when it commits", async () => {
-    const h = withBanner({ commitFor: (control) => (control.includes("Nur notwendige") ? 0.9 : 0.02) });
+  it("holds the overlay's control to the commit question too: a paid way past it is not pressed, and the next is looked for", async () => {
+    const h = withBanner({
+      closes: ["e22"],
+      // "Nur notwendige" is chosen first and commits (a paid reject); accepting is chosen next and does not.
+      commitFor: (control) => (control.includes("Nur notwendige") ? 0.9 : 0.02),
+      dismiss: [{ e23: 0.8, none: 0.2 }, { e22: 0.8, none: 0.2 }],
+    });
     const out = await h.run();
+    expect(h.calls.click).toEqual(["e22", "e4"]);
+    expect(out.steps).toContain(
+      'button "Nur notwendige" would commit (pay, subscribe, sign up or start a trial), so it was not pressed',
+    );
+    expect(out.stop).toBe("done");
+  });
+
+  it("never presses an overlay control when the commit question gets no answer", async () => {
+    const h = withBanner({ commit: null, dismiss: [{ e23: 0.8, none: 0.2 }] });
+    const out = await h.run();
+    expect(h.calls.click.filter((ref) => ref !== "e4")).toEqual([]);
     expect(out.stop).toBe("commit");
+  });
+
+  it("stops, and presses nothing, when the commit question fails outright", async () => {
+    const h = withBanner();
+    const ask = h.deps.ask;
+    h.deps.ask = vi.fn(async (request) => {
+      if ("commit" in request.questions) {
+        throw new Error("the decision model is down");
+      }
+      return ask(request);
+    });
+    const out = await h.run();
+    expect(out.stop).toBe("decision-failed");
     expect(h.calls.click).toEqual([]);
   });
 

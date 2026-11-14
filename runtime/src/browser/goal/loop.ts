@@ -444,6 +444,14 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
         const chosen = overlay.options.find((option) => option.ref === dismissal?.ref);
         if (chosen) {
           const stopped = await gates(chosen);
+          if (stopped?.stop === "commit") {
+            // A way past the overlay that commits (a paid "reject") is not pressed and not offered again; the
+            // next question looks for another. No answer to the commit question lands here too: not pressed.
+            note(`${labelOf(chosen)} would commit (pay, subscribe, sign up or start a trial), so it was not pressed`);
+            dismissals += 1;
+            pressedOverlay.add(chosen.label);
+            continue;
+          }
           if (stopped) {
             return finish(stopped);
           }

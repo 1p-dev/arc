@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JudgementResult } from "../../canon/judgement-contract.js";
-import { buildCommitRequest, buildRound, readCommit, readRound } from "./questions.js";
+import { buildCommitRequest, buildRound, COMMIT_QUESTION, readCommit, readRound } from "./questions.js";
 import { structuralValues } from "./view.js";
 
 const PAGE = [
@@ -149,6 +149,15 @@ describe("reading the answers", () => {
     expect(readRound(result({}), ["email"])).toMatchObject({ done: null, next: null });
     expect(readCommit(result({ commit: { type: "noul", noul: 0.8 } }))).toBe(0.8);
     expect(readCommit(result({}))).toBeNull();
+  });
+
+  it("says that a control worded as a dismissal that also subscribes, pays or signs up commits, and names no language", () => {
+    const text = JSON.stringify(COMMIT_QUESTION);
+    for (const word of ["subscription", "free trial", "new account", "rejects cookies", "also subscribes"]) {
+      expect(text).toContain(word);
+    }
+    // No word list of any language: the question describes what a press does.
+    expect(text).not.toMatch(/abonnier|kaufen|購入|bestell/i);
   });
 
   it("asks the commit question about one control, with nothing else", () => {
