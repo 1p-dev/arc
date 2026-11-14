@@ -37,6 +37,8 @@ import { maskSecretValues, type SecretFieldProbe } from "../../browser/secret-fi
 import { wrapExternalContent } from "../../security/external-content.js";
 import { executeActAction } from "./browser-tool.actions.js";
 import type { Dismissal, DismissalPlace } from "./browser-tool.locate.cover.js";
+import type { CutOffRetry } from "./browser-tool.locate.cutoff.js";
+import { isCutOff } from "./browser-tool.refusal.js";
 import { ToolInputError } from "./common.js";
 import { isSidekickStaleElementRefusal } from "./nodes-control.js";
 
@@ -123,10 +125,22 @@ async function runDismissal(input: {
   });
 }
 
+/** A step the browser cut off is run again once, and once more, before the agent is told. */
+export const LOCATE_CUT_OFF_RETRIES = 2;
+
+/** Run a step again after a cut-off (browser-tool.locate.cutoff.ts), loaded only when one happened. */
+async function runCutOffRetry(
+  input: Parameters<typeof import("./browser-tool.locate.cutoff.js").prepareCutOffRetry>[0],
+): Promise<CutOffRetry> {
+  const { prepareCutOffRetry } = await import("./browser-tool.locate.cutoff.js");
+  return prepareCutOffRetry(input);
+}
+
 const deps = {
   browserSnapshot,
   browserCover,
   dismissCover: runDismissal,
+  retryCutOff: runCutOffRetry,
   executeActAction,
   locateSteps: runLocator,
   checkExpectation: runCheck,
@@ -139,6 +153,7 @@ export const __testing = {
     deps.browserSnapshot = overrides?.browserSnapshot ?? browserSnapshot;
     deps.browserCover = overrides?.browserCover ?? browserCover;
     deps.dismissCover = overrides?.dismissCover ?? runDismissal;
+    deps.retryCutOff = overrides?.retryCutOff ?? runCutOffRetry;
     deps.executeActAction = overrides?.executeActAction ?? executeActAction;
     deps.locateSteps = overrides?.locateSteps ?? runLocator;
     deps.checkExpectation = overrides?.checkExpectation ?? runCheck;
@@ -392,6 +407,8 @@ type StepReport = {
   p?: number;
   /** The control pressed to get past what covered this step's element, by its label. */
   dismissed?: string;
+  /** The browser cut Player One off during this step, and it was read again and run again. */
+  retriedAfterCutOff?: true;
 };
 
 const PAST_TENSE: Record<LocateKind, string> = { click: "clicked", type: "typed into", select: "selected in" };
@@ -546,6 +563,7 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
         pageStructureFingerprint(locatedPage.url, locatedPage.snapshot);
     /** The snapshot the steps were last located against, or none. */
     const locatedSnapshot = (): string => locatedPage?.snapshot ?? "";
+    const locatedNow = (): { snapshot: string; url: string } | null => locatedPage;
     /** Something was acted on since the page was last looked at. */
     let actedSinceLook = false;
     /** What this call typed, by ref with the line each ref was: a secret field the call did not fill stops a dismissal. */
@@ -624,6 +642,7 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
       }
       let failure: string | undefined;
       let dismissed: string | undefined;
+      let retriedCutOff = false;
       /** What the dismissal did or why it did nothing, said after the step's own line. */
       const notes: string[] = [];
       // One fresh look when Sidekick says its refs went stale: it checks the ref
@@ -634,6 +653,9 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
       // once more: never a second dismissal for a step.
       let retriedStale = false;
       let triedDismissal = false;
+      let cutOffRuns = 0;
+      /** The page this step was located against: a press is run again after a cut-off only if it is unchanged. */
+      let locatedFor = locatedNow();
       while (decision?.kind === "act") {
         try {
           await deps.executeActAction({
@@ -646,11 +668,47 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
           break;
         } catch (error) {
           failure = error instanceof Error ? error.message : String(error);
-          if (!hasRef(step) && !retriedStale && isSidekickStaleElementRefusal(failure)) {
+          // After a cut-off the page is not the one the step was located on, and a plain look would bypass the gates.
+          if (!hasRef(step) && !retriedStale && cutOffRuns === 0 && isSidekickStaleElementRefusal(failure)) {
             retriedStale = true;
             current = await locate(index);
             decision = current.outcome?.decisions[0];
             continue;
+          }
+          // The browser cut Player One off mid-request (a password manager's frame): the refs went stale, and a
+          // step that named its element in words is found again in a fresh look and run once more (twice at
+          // most), through the loop's secret and commit gates for a press. A step by ref is the agent's to renew.
+          if (!hasRef(step) && cutOffRuns < LOCATE_CUT_OFF_RETRIES && isCutOff(error)) {
+            cutOffRuns += 1;
+            let pending: Awaited<ReturnType<typeof locate>> | undefined;
+            const again = await deps.retryCutOff({
+              step,
+              before: locatedFor,
+              look,
+              relocate: async (page) => {
+                // Held until the step is to run again: a failed re-find must not replace what failed.
+                pending = await locate(index, page);
+                const found = pending.outcome?.decisions[0];
+                return found?.kind === "act" ? found.candidate : null;
+              },
+              locate: params.locate,
+              secretProbe: params.secretProbe,
+              typed,
+            });
+            notes.push(again.line);
+            if (again.retry && pending) {
+              current = pending;
+              decision = pending.outcome?.decisions[0];
+              retriedCutOff = true;
+              continue;
+            }
+            break;
+          }
+          if (!hasRef(step) && cutOffRuns >= LOCATE_CUT_OFF_RETRIES && isCutOff(error)) {
+            notes.push(
+              `The browser cut Player One off again after ${cutOffRuns + 1} runs of this step, so it was not run again.`,
+            );
+            break;
           }
           if (step.kind !== "click" || triedDismissal || !isCoveredRefusal(failure)) {
             break;
@@ -681,6 +739,8 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
             current = await locate(index, got.page);
             decision = current.outcome?.decisions[0];
           }
+          // The overlay is gone: a cut-off after this compares against the page as it is now.
+          locatedFor = locatedNow();
         }
       }
       if (!decision || decision.kind !== "act") {
@@ -706,6 +766,7 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
           outcome: "failed",
           ref: decision.candidate.ref,
           ...(dismissed ? { dismissed } : {}),
+          ...(retriedCutOff ? { retriedAfterCutOff: true as const } : {}),
         };
         break;
       }
@@ -721,6 +782,7 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
         ref: decision.candidate.ref,
         ...(decision.p !== undefined ? { p: decision.p } : {}),
         ...(dismissed ? { dismissed } : {}),
+        ...(retriedCutOff ? { retriedAfterCutOff: true as const } : {}),
       };
       if (step.kind === "type") {
         typed.set(decision.candidate.ref, refSignatures(locatedSnapshot()).get(decision.candidate.ref) ?? "");

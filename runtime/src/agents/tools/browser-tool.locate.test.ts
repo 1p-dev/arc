@@ -1031,3 +1031,262 @@ describe("a click covered by something (live, 2026-11-14)", () => {
     expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed" }] });
   });
 });
+
+describe("a step the browser cut off (a password manager's frame took the tab)", () => {
+  const form = (refs: [string, string], extra: string[] = []) =>
+    [
+      "- main [ref=e8]:",
+      `  - textbox "Email" [ref=${refs[0]}]`,
+      `  - button "Sign in" [ref=${refs[1]}]`,
+      ...extra,
+    ].join("\n");
+  /** The page as first read, and as read again after the extension attached again, which numbers every ref anew. */
+  const BEFORE = form(["e10", "e11"]);
+  const AFTER = form(["e30", "e31"]);
+  /** The sign-in button was pressed before the cut-off, and the page moved on. */
+  const MOVED_ON = ["- main [ref=e8]:", '  - heading "Welcome back" [ref=e40]'].join("\n");
+  const CUT_OFF = Object.assign(new Error("SIDEKICK_REOBSERVE_REQUIRED: the browser took the tab"), {
+    details: { nodeError: { code: "SIDEKICK_REOBSERVE_REQUIRED", details: { tabId: 7, cause: "cut-off" } } },
+  });
+  const cutOffWithoutCause = Object.assign(new Error("SIDEKICK_REOBSERVE_REQUIRED: the browser took the tab"), {
+    details: { nodeError: { code: "SIDEKICK_REOBSERVE_REQUIRED", details: { tabId: 7 } } },
+  });
+
+  type Setup = {
+    /** How many acts are cut off before one goes through. */
+    cutTimes?: number;
+    /** Only an act on one of these refs is cut off; any other ref is not. */
+    onlyRefs?: string[];
+    /** The page read after the first cut-off. */
+    after?: string;
+    /** The first page, when it holds something more. */
+    before?: string;
+    /** The probability that a press commits, or null for no answer; undefined for no decision model at all. */
+    commit?: number | null;
+    error?: Error;
+  };
+
+  function set(options: Setup = {}) {
+    const acts: string[] = [];
+    const asked: string[] = [];
+    let cuts = 0;
+    let cutOnce = false;
+    __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => ({
+        ok: true as const,
+        format: "ai" as const,
+        targetId: "tab-1",
+        url: "https://shop.example/login",
+        snapshot: cutOnce ? (options.after ?? AFTER) : (options.before ?? BEFORE),
+      })),
+      executeActAction: vi.fn(async ({ request }: { request: { kind: string; ref: string } }) => {
+        acts.push(`${request.kind} ${request.ref}`);
+        const wanted = options.onlyRefs ? options.onlyRefs.includes(request.ref) : true;
+        if (wanted && cuts < (options.cutTimes ?? 1)) {
+          cuts += 1;
+          cutOnce = true;
+          throw options.error ?? CUT_OFF;
+        }
+        return { content: [], details: { ok: true } };
+      }),
+      pause: async () => {},
+    } as never);
+    dismissDeps.openJudge = async () =>
+      options.commit === undefined
+        ? { refused: "no decision model" }
+        : {
+            model: "typesafe/jev",
+            fits: () => true,
+            ask: async (request) => {
+              asked.push(Object.keys(request.questions).join(","));
+              return {
+                answers: options.commit === null ? {} : { commit: { type: "noul", noul: options.commit } },
+              } as never;
+            },
+          };
+    return { acts, asked };
+  }
+
+  const runWith = (request: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    executeLocateAct({
+      request,
+      baseUrl: "http://browser",
+      profile: "player-one",
+      proxyRequest: null,
+      locate: null,
+      secretProbe: async () => ({}),
+      ...extra,
+    });
+
+  const original = dismissDeps.openJudge;
+  afterEach(() => {
+    dismissDeps.openJudge = original;
+  });
+
+  const TYPE_EMAIL = { steps: [{ kind: "type", find: "email", text: "ada@example.com" }] };
+  const CLICK_SIGN_IN = { steps: [{ kind: "click", find: "sign in" }] };
+
+  it("finds a typed field again in a fresh look and types into it again, with no decision model", async () => {
+    const s = set();
+    const result = await runWith(TYPE_EMAIL);
+    expect(s.acts).toEqual(["type e10", "type e30"]);
+    expect(s.asked, "typing is idempotent, so no question is asked").toEqual([]);
+    const text = textOf(result);
+    expect(text).toMatch(/cut Player One off during this step/);
+    expect(result.details).toMatchObject({
+      ok: true,
+      steps: [{ outcome: "acted", ref: "e30", retriedAfterCutOff: true }],
+    });
+  });
+
+  it("reads a cut-off from the tab alone when the extension sends no cause yet", async () => {
+    const s = set({ error: cutOffWithoutCause });
+    await runWith(TYPE_EMAIL);
+    expect(s.acts).toEqual(["type e10", "type e30"]);
+  });
+
+  it("gives up cleanly when it keeps being cut off: two runs more, then the refusal and a line saying so", async () => {
+    const s = set({ cutTimes: 9 });
+    const result = await runWith(TYPE_EMAIL);
+    expect(s.acts).toEqual(["type e10", "type e30", "type e30"]);
+    const text = textOf(result);
+    expect(text).toContain("SIDEKICK_REOBSERVE_REQUIRED");
+    expect(text).toMatch(/cut Player One off again after 3 runs of this step, so it was not run again/);
+    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed" }] });
+  });
+
+  it("runs a click again when the page is unchanged under its new refs and the commit question says it does not commit", async () => {
+    const s = set({ commit: 0.02 });
+    const result = await runWith(CLICK_SIGN_IN);
+    expect(s.acts).toEqual(["click e11", "click e31"]);
+    expect(s.asked).toEqual(["commit"]);
+    expect(result.details).toMatchObject({ ok: true, steps: [{ retriedAfterCutOff: true }] });
+  });
+
+  it("never runs a committing click again blind: the commit question stops it", async () => {
+    const s = set({ commit: 0.9 });
+    const result = await runWith(CLICK_SIGN_IN);
+    expect(s.acts).toEqual(["click e11"]);
+    expect(textOf(result)).toMatch(/not run again: button "Sign in" would commit/);
+    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed" }] });
+  });
+
+  it("never runs a click again with no answer to the commit question, or with no decision model", async () => {
+    for (const commit of [null, undefined]) {
+      const s = set({ commit });
+      const result = await runWith(CLICK_SIGN_IN);
+      expect(s.acts).toEqual(["click e11"]);
+      expect(result.details).toMatchObject({ ok: false });
+    }
+  });
+
+  it("never repeats a press when the page has changed since: it may have landed before the cut-off", async () => {
+    const s = set({ commit: 0.02, after: MOVED_ON });
+    const result = await runWith(CLICK_SIGN_IN);
+    expect(s.acts).toEqual(["click e11"]);
+    expect(s.asked, "stopped before any question").toEqual([]);
+    expect(textOf(result)).toMatch(/the page has changed since, so the press may have landed/);
+  });
+
+  it("never runs a press again while a secret field holds a value this call did not type", async () => {
+    const withPassword = form(["e10", "e11"], ['  - textbox "Password" [ref=e12]: hunter2']);
+    const s = set({
+      commit: 0.02,
+      before: withPassword,
+      after: form(["e30", "e31"], ['  - textbox "Password" [ref=e32]: hunter2']),
+    });
+    const result = await runWith(CLICK_SIGN_IN, {
+      secretProbe: async (refs: string[]) => Object.fromEntries(refs.map((ref) => [ref, true])),
+    });
+    expect(s.acts).toEqual(["click e11"]);
+    expect(textOf(result)).toMatch(/a secret field holds a value that was not typed here/);
+  });
+
+  it("does not run a typed submit again, which presses Enter: the agent redoes it", async () => {
+    const s = set({ commit: 0.02 });
+    const result = await runWith({ steps: [{ kind: "type", find: "email", text: "ada@example.com", submit: true }] });
+    expect(s.acts).toEqual(["type e10"]);
+    expect(textOf(result)).toMatch(/presses Enter, which may have submitted/);
+  });
+
+  it("goes ahead for a password this call typed, though the re-attached page numbers it anew", async () => {
+    const before = form(["e10", "e11"], ['  - textbox "Password" [ref=e12]']);
+    const after = form(["e30", "e31"], ['  - textbox "Password" [ref=e32]: hunter2']);
+    const s = set({ onlyRefs: ["e11"], commit: 0.02, before, after });
+    const result = await runWith(
+      {
+        steps: [
+          { kind: "type", find: "password", text: "hunter2" },
+          { kind: "click", find: "sign in" },
+        ],
+      },
+      { secretProbe: async (refs: string[]) => Object.fromEntries(refs.map((ref) => [ref, true])) },
+    );
+    expect(textOf(result)).not.toMatch(/was not run again/);
+    expect(s.acts).toEqual(["type e12", "click e11", "click e31"]);
+    expect(result.details).toMatchObject({ ok: true });
+  });
+
+  it("keeps the failure when the element is not found again, and says the step was not run again", async () => {
+    const s = set({ after: ["- main [ref=e8]:", '  - button "Sign in" [ref=e31]'].join("\n") });
+    const result = await runWith(TYPE_EMAIL);
+    expect(s.acts).toEqual(["type e10"]);
+    const text = textOf(result);
+    expect(text).toContain("SIDEKICK_REOBSERVE_REQUIRED");
+    expect(text).toMatch(/not run again: its element was not found again/);
+    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e10" }] });
+  });
+
+  it("does not take a plain look and run a press a third time when the extension attached again and refused as stale", async () => {
+    const stale = Object.assign(new Error("SIDEKICK_STALE_ELEMENT: the refs went stale"), {
+      details: { nodeError: { code: "SIDEKICK_STALE_ELEMENT" } },
+    });
+    const s = set({ commit: 0.02 });
+    // First run cut off, second run refused as stale: no third run.
+    const act = vi.fn(async ({ request }: { request: { kind: string; ref: string } }) => {
+      s.acts.push(`${request.kind} ${request.ref}`);
+      throw s.acts.length === 1 ? CUT_OFF : stale;
+    });
+    __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => ({
+        ok: true as const,
+        format: "ai" as const,
+        targetId: "tab-1",
+        url: "https://shop.example/login",
+        snapshot: s.acts.length === 0 ? BEFORE : AFTER,
+      })),
+      executeActAction: act,
+      pause: async () => {},
+    } as never);
+    await runWith(CLICK_SIGN_IN);
+    // set() installed the judge; the act above replaced its act and snapshot.
+    expect(s.acts).toEqual(["click e11", "click e31"]);
+  });
+
+  it("does not run a key-by-key typing again: part of it may have landed", async () => {
+    const s = set();
+    await runWith({ steps: [{ kind: "type", find: "email", text: "ada", slowly: true }] });
+    expect(s.acts).toEqual(["type e10"]);
+  });
+
+  it("leaves a step by ref to the agent, whose ref went stale", async () => {
+    const s = set({ onlyRefs: ["e11"] });
+    const result = await runWith({
+      steps: [
+        { kind: "type", find: "email", text: "ada@example.com" },
+        { kind: "click", ref: "e11" },
+      ],
+    });
+    expect(s.acts).toEqual(["type e10", "click e11"]);
+    expect(textOf(result)).toContain("SIDEKICK_REOBSERVE_REQUIRED");
+  });
+
+  it("does not run again for a refusal that is not a cut-off", async () => {
+    const handedBack = Object.assign(new Error("SIDEKICK_REOBSERVE_REQUIRED: the person took control"), {
+      details: { nodeError: { code: "SIDEKICK_REOBSERVE_REQUIRED" } },
+    });
+    const s = set({ error: handedBack });
+    await runWith(TYPE_EMAIL);
+    expect(s.acts).toEqual(["type e10"]);
+  });
+});

@@ -11,15 +11,13 @@
  */
 
 import { buildDismissRound, readDismissal, readInjected } from "../../browser/goal/cover.js";
-import { commitStops } from "../../browser/goal/decide.js";
 import type { GoalJudge } from "../../browser/goal/goal.runtime.js";
 import { GOAL_THRESHOLDS } from "../../browser/goal/limits.js";
-import { buildCommitRequest, readCommit } from "../../browser/goal/questions.js";
-import { secretFieldsHeld } from "../../browser/goal/secret-gate.js";
-import { labelOf, refSignatures } from "../../browser/goal/view.js";
+import { labelOf } from "../../browser/goal/view.js";
 import type { LocateContext } from "../../browser/locate/locate.runtime.js";
 import type { SecretFieldProbe } from "../../browser/secret-fields.js";
 import { type BrowserEffects, createGoalBrowser } from "./browser-tool.goal.browser.js";
+import { commitGateReason, secretGateReason } from "./browser-tool.locate.gates.js";
 
 export type DismissalPlace = Parameters<typeof createGoalBrowser>[0];
 
@@ -76,21 +74,13 @@ export async function dismissCover(
   try {
     // The page's own refs, before the hit test replaces the browser's ref map with the overlay's.
     const page = await browser.look();
-    const now = refSignatures(page.snapshot);
-    const typedRefs = new Set(
-      [...input.typed].filter(([ref, signature]) => signature !== "" && now.get(ref) === signature).map(([ref]) => ref),
-    );
-    const held = await secretFieldsHeld({
+    const secret = await secretGateReason({
       snapshot: page.snapshot,
-      typedRefs,
+      typed: input.typed,
       probe: input.secretProbe ?? browser.probe,
     });
-    if (held.fields.length > 0) {
-      return none(
-        held.unchecked
-          ? "it could not be checked whether a secret field holds a value that was not typed here"
-          : "a secret field holds a value that was not typed here",
-      );
+    if (secret) {
+      return none(secret);
     }
 
     const cover = await browser.cover?.(input.ref);
@@ -119,9 +109,9 @@ export async function dismissCover(
       return none("none of its controls was clearly the one that dismisses it");
     }
     // A way past that commits (a paid "reject") is never pressed, and no answer to the question is a no.
-    const gate = await judge.ask(buildCommitRequest(page, chosen));
-    if (gate.chat || commitStops(readCommit(gate))) {
-      return none(`${labelOf(chosen)} would commit (pay, subscribe, sign up or start a trial)`);
+    const commits = await commitGateReason(judge, page, chosen);
+    if (commits) {
+      return none(commits);
     }
 
     try {
