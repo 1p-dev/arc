@@ -483,8 +483,13 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
       targetId = taken.targetId;
       return { snapshot: taken.snapshot, url: taken.url };
     };
-    /** The structure of the snapshot the steps were last located against: a step that changes it makes the rest stale. */
-    let locatedAgainst = "";
+    /** The snapshot the steps were last located against: a step that changes its structure makes the rest stale. */
+    let locatedPage: { snapshot: string; url: string } | null = null;
+    const changedSinceLocated = (page: { snapshot: string; url: string }): boolean =>
+      !locatedPage ||
+      pageStructureFingerprint(page.url, page.snapshot) !== pageStructureFingerprint(locatedPage.url, locatedPage.snapshot);
+    /** Something was acted on since the page was last looked at. */
+    let actedSinceLook = false;
     /**
      * Locate the steps that name their element in words, from `from` on; a step with a ref needs no locating.
      * `fresh` is a snapshot already taken, so a look made to see whether the page changed is not made twice.
@@ -499,7 +504,8 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
       }
       const run = async (known?: { snapshot: string; url: string }) => {
         const page = known ?? (await look());
-        locatedAgainst = pageStructureFingerprint(page.url, page.snapshot);
+        locatedPage = page;
+        actedSinceLook = false;
         const began = deps.now();
         try {
           return await deps.locateSteps(params.locate, {
@@ -512,12 +518,14 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
         }
       };
       let outcome = await run(fresh);
+      let note = outcome.note;
       if (outcome.candidateCount === 0) {
         await deps.pause(LOCATE_EMPTY_PAGE_WAIT_MS);
         outcome = await run();
+        note ??= outcome.note;
       }
-      if (outcome.note) {
-        lines.push(outcome.note);
+      if (note && !lines.includes(note)) {
+        lines.push(note);
       }
       return { outcome, offset: from };
     };
@@ -539,6 +547,20 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
         };
       } else {
         decision = current.outcome?.decisions[positionOf(index, current.offset)];
+      }
+      // Typing alone is not looked at after, but it can open a list or enable a button: before giving up on a
+      // step that was not found, look once, and locate it again if the page changed.
+      if (decision?.kind !== "act" && !hasRef(step) && actedSinceLook) {
+        try {
+          const page = await look();
+          actedSinceLook = false;
+          if (changedSinceLocated(page)) {
+            current = await locate(index, page);
+            decision = current.outcome?.decisions[0];
+          }
+        } catch {
+          // The step answers as it did.
+        }
       }
       let failure: string | undefined;
       // One fresh look when Sidekick says its refs went stale: it checks the ref
@@ -596,10 +618,19 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
       };
       // A step that can change the page (a click, a choice, a submit) makes the rest stale: look once, and
       // locate them again only if what the page is made of changed. Typing alone does not change it.
+      actedSinceLook = true;
       if (changesPage(step) && steps.slice(index + 1).some((next) => next.find)) {
-        const page = await look();
-        if (pageStructureFingerprint(page.url, page.snapshot) !== locatedAgainst) {
-          current = await locate(index + 1, page);
+        try {
+          const page = await look();
+          actedSinceLook = false;
+          if (changedSinceLocated(page)) {
+            current = await locate(index + 1, page);
+          }
+        } catch (error) {
+          // The step landed: say so, and that the rest did not run, rather than lose the whole report.
+          const why = error instanceof Error ? error.message : String(error);
+          lines.push(`The page could not be read after step ${index + 1}: ${why}. Later steps did not run.`);
+          break;
         }
       }
     }
@@ -618,7 +649,7 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
     lines.push(`Did not check "${expect}", because not every step ran.`);
   }
   const ms = deps.now() - started;
-  lines.push(timingLine({ totalMs: ms, what: "the locator answered in", modelMs: locateMs }));
+  lines.push(timingLine({ totalMs: ms, what: "locator", modelMs: locateMs }));
   return {
     // Element names come from the page, so the report is marked as page content.
     content: [

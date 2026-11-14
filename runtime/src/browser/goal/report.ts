@@ -62,7 +62,7 @@ export function goalReportLines(outcome: GoalOutcome): string[] {
   if (outcome.url) {
     lines.push(`The page is at ${outcome.url}.`);
   }
-  lines.push(timingLine({ totalMs: outcome.ms, what: "the decision model answered in", modelMs: outcome.askMs }));
+  lines.push(timingLine({ totalMs: outcome.ms, what: "decision model", modelMs: outcome.askMs }));
   if (outcome.partial) {
     lines.push("The decision model read only part of a large page at some point.");
   }

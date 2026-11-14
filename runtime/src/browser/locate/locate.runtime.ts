@@ -171,23 +171,28 @@ export async function locateSteps(ctx: LocateContext | null, params: LocateParam
       // none the steps answer unsure. Never a failed act (a live TodoMVC run, 2026-11-14, lost a whole call to
       // one TypeSafe timeout).
       if (reason && !ctx.jailed) {
-        const fallback = createHelperModelChooser(ctx, {
-          scope: BROWSER_LOCATE_ROUTING_SCOPE,
-          label: "browser locate",
-          judgement: false,
-        }).choose();
-        if (fallback && fallback.kind === "chat") {
-          const judgementFailure = reason;
-          reason = undefined;
-          model = undefined;
-          route = "chat";
-          step = fallback.step;
-          await viaChat(fallback);
-          if (reason) {
-            reason = `${judgementFailure}; then the chat route failed: ${reason}`;
-          } else {
-            note = `The decision model did not answer (${judgementFailure}), so a chat model chose instead.`;
+        const judgementFailure = reason;
+        try {
+          const fallback = createHelperModelChooser(ctx, {
+            scope: BROWSER_LOCATE_ROUTING_SCOPE,
+            label: "browser locate",
+            judgement: false,
+          }).choose();
+          if (fallback && fallback.kind === "chat") {
+            reason = undefined;
+            model = undefined;
+            route = "chat";
+            step = fallback.step;
+            await viaChat(fallback);
+            if (reason) {
+              reason = `${judgementFailure}; then the chat route failed: ${reason}`;
+            } else {
+              note = `The decision model did not answer (${judgementFailure}), so a chat model chose instead.`;
+            }
           }
+        } catch (error) {
+          // The fallback itself failed: the steps answer unsure, with both reasons.
+          reason = `${judgementFailure}; then the chat route failed: ${reasonOf(error, "it could not be asked")}`;
         }
       }
     } else if (ctx) {

@@ -99,7 +99,7 @@ export type GoalOutcome = {
   /** One line per action, by value key and never value. */
   steps: string[];
   rounds: number;
-  /** Requests to the decision model. */
+  /** Requests to the decision model (a retried one counts once). */
   calls: number;
   actions: number;
   pageChanges: number;
@@ -117,6 +117,9 @@ export type GoalOutcome = {
 type Stop = { stop: GoalStop; detail?: string };
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** A failed request is not asked again with less than this left of the call's time. */
+const ASK_RETRY_MARGIN_MS = 10_000;
 
 /** Times the person may hand back in one call before it is called a loop. */
 const MAX_HAND_BACKS = 5;
@@ -168,7 +171,8 @@ export async function runGoalLoop(request: GoalRequest, deps: GoalDeps): Promise
       try {
         return await deps.ask(request);
       } catch (error) {
-        if (attempt > 0) {
+        // Not a second time, and not when the call has little time left: the cap is checked at the top of a round.
+        if (attempt > 0 || deps.now() - started > GOAL_CAPS.wallMs - ASK_RETRY_MARGIN_MS) {
           throw error;
         }
       } finally {
