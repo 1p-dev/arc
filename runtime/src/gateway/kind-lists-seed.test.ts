@@ -7,7 +7,7 @@ import { closeRoutingStore, readKindLists, setRoutingDbPathForTests, writeKindLi
 import { curatedDispatchModelId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { defaultEmbeddingModelFor } from "../memory/embedding-catalogue.js";
-import { seedKindListsFromConfig } from "./kind-lists-seed.js";
+import { retiredPicksAwaitingCarry, seedKindListsFromConfig } from "./kind-lists-seed.js";
 
 const cfg = (picks: { judgementModel?: string; searchProvider?: string }): PlayerOneConfig =>
   ({
@@ -101,6 +101,17 @@ describe("the old one-pick settings read into the kinds' lists", () => {
     closeRoutingStore();
     setRoutingDbPathForTests(":memory:");
     expect(await seedKindListsFromConfig({}, {})).toEqual([]);
+  });
+
+  it("holds the legacy migration's write while a retired setting's value is not carried yet, so it is never lost", async () => {
+    const stored = { agents: { defaults: { judgementModel: "openai/gpt-6-luna" } } };
+    // Before the seed (or after one that failed to write): the value is only in the config as stored.
+    expect(retiredPicksAwaitingCarry({}, stored)).toBe(true);
+    await seedKindListsFromConfig({}, stored);
+    expect(retiredPicksAwaitingCarry({}, stored)).toBe(false);
+    // Nothing retired to carry, or a value that names no row: nothing to hold.
+    expect(retiredPicksAwaitingCarry({}, {})).toBe(false);
+    expect(retiredPicksAwaitingCarry({}, { agents: { defaults: { judgementModel: "nonsense" } } })).toBe(false);
   });
 
   it("carries nothing for a decision model named without its provider", async () => {

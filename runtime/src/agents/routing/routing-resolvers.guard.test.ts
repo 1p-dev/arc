@@ -32,6 +32,9 @@ import { codeOf, codeOfFile, RUNTIME_ROOT, sourceFilesIn } from "../../../test/h
  * A file that no longer does what its entry says fails the test too, so the
  * list cannot hide a new one. Comments may name anything.
  *
+ * A pick through an aliased import, or a primitive called by another name, is
+ * not seen: the patterns are the names the tree uses.
+ *
  * Paths the audit left for 4.0.30 that no pattern here can see, because they
  * choose by a setting or a fixed provider rather than through a primitive:
  * `llm-task`'s default model (row 37), the voice-call plugin's reply model (47),
@@ -50,14 +53,17 @@ const ORDERS =
 
 /** The calls that pick an account, or a key for one, for a call. */
 const ACCOUNT_PICKS =
-  /\b(resolveAuthProfileOrder|selectAuthProfile|resolveApiKeyForProvider|getApiKeyForModel|resolveProviderAccess|resolveVoiceConnection|resolveModelRuntimeApiKey)\s*\(/g;
+  /\b(resolveAuthProfileOrder|selectAuthProfile|resolveApiKeyForProvider|getApiKeyForModel|resolveProviderAccess|resolveVoiceConnection|resolveModelRuntimeApiKey)\s*(?:<[^<>()]*>)?\s*(?:\?\.)?\(/g;
 
 /** What names a pick's kind, or names its account. */
 const NAMES_ITS_KIND = /\b(?:routableFor|kind|onPurpose|automatic|profileId)\b/;
 
-/** A verdict computed outside the canon: a set test of kept-out rows, or the raw sets only the judges read. */
+/**
+ * A verdict computed outside the canon: a test of a set or list of kept-out rows, or a read of the raw sets only the
+ * judges and the kinds' row builders hand on (chat's switches and kept-out providers, a kind's stored lists).
+ */
 const VERDICTS =
-  /\b\w*(?:[Nn]otRoutable|[Kk]eptOut)\w*\??\.has\(|\b(?:readNotRoutableModelKeys|readAllowedModelKeys|readModelSwitches|readChatModelSwitches|resolveKeptOutProviders)\b/;
+  /\b\w*(?:[Nn]otRoutable|[Kk]eptOut)\w*\??\.(?:has|includes|some)\(|\b(?:readNotRoutableModelKeys|readAllowedModelKeys|readModelSwitches|readChatModelSwitches|resolveKeptOutProviders|readKindLists)\b/;
 
 const ORDERING: Allowed = new Map([
   ["src/agents/routing/router.ts", "resolver: resolveRoute, chat's resolver"],
@@ -119,6 +125,11 @@ const JUDGING: Allowed = new Map([
   ["src/agents/routing/router.ts", "resolver: resolveRoute reads the switches once and hands them to the canon"],
   ["src/agents/routing/chat-row-routability.ts", "resolver: chat's one judge, which hands the canon its facts"],
   ["src/agents/routing/kept-out-providers.ts", "resolver: the account level for chat, through the one reader"],
+  ["src/agents/routing/kind-sources.ts", "resolver: a kind's stored lists, handed to the kind resolver"],
+  ["src/judge/service.ts", "resolver: decision models' stored lists, handed to the kind resolver"],
+  ["src/web-search/search-kind.ts", "resolver: web search's stored lists, handed to the kind resolver"],
+  ["src/gateway/kind-lists-seed.ts", "not a choice: the boot seed writes an old pick first in a kind's order"],
+  ["src/tts/tts.ts", "not a choice: /tts provider writes the order, after asking the resolver's answer"],
   ["src/agents/not-routable-annotation.ts", "resolver: models.list's marks, each asked of the canon"],
   ["src/gateway/server-methods/routing.ts", "not a choice: routing.get reports the switches; the chain gate takes them"],
   ["src/gateway/server-methods/routing-kind-lists.ts", "not a choice: reports a kind's switches, refuses an agent's lift"],
@@ -157,8 +168,14 @@ function argumentsAt(code: string, open: number): string {
   return code.slice(open, at - 1);
 }
 
+/** The code with every string's contents taken out, so a bracket or a word inside a string is neither. */
+function withoutStrings(code: string): string {
+  return code.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g, '""');
+}
+
 /** The account picks in this code that name neither their kind nor their account (a definition is no pick). */
-function unnamedPicks(code: string): string[] {
+function unnamedPicks(source: string): string[] {
+  const code = withoutStrings(source);
   const found: string[] = [];
   for (const match of code.matchAll(ACCOUNT_PICKS)) {
     const at = match.index ?? 0;
@@ -238,15 +255,25 @@ describe("the two resolvers and the one rule", () => {
         "const named = selectAuthProfile({ store, provider, routableFor: 'chat' });",
         "const bare = await resolveVoiceConnection(provider, { cfg });",
         "export function resolveProviderAccess(params) { return params; }",
+        'const typed = selectAuthProfile<Profile>({ store, provider, label: "a ( kind" });',
+        "const optional = deps.getApiKeyForModel?.({ model, cfg });",
       ].join("\n"),
     );
-    expect(unnamedPicks(picks)).toEqual(["resolveAuthProfileOrder", "resolveVoiceConnection"]);
+    // A word or a bracket inside a string names nothing and opens nothing.
+    expect(unnamedPicks(picks)).toEqual([
+      "resolveAuthProfileOrder",
+      "resolveVoiceConnection",
+      "selectAuthProfile",
+      "getApiKeyForModel",
+    ]);
 
     const verdicts = [
       "if (notRoutableModels.has(key)) { return; }",
       "const kept = keptOutProviders?.has(provider);",
       "const blocked = readNotRoutableModelKeys();",
       "const kept = await resolveKeptOutProviders(cfg);",
+      "if (lists.notRoutable.includes(row.key)) { return; }",
+      "const stored = readKindLists('transcription');",
     ];
     for (const line of verdicts) {
       expect(VERDICTS.test(codeOf(line)), line).toBe(true);

@@ -170,7 +170,7 @@ import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
-import { seedKindListsFromConfig } from "./kind-lists-seed.js";
+import { retiredPicksAwaitingCarry, seedKindListsFromConfig } from "./kind-lists-seed.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
 import { writeManagerStopNotice } from "./manager-stop-notice.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
@@ -641,6 +641,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   if (!minimalTestGateway) {
     await seedKindListsFromConfig(configSnapshot.config, configSnapshot.resolved);
   }
+  // A retired setting the seed could not carry stays in 1p.json until a boot
+  // carries it: the legacy migration's write below is held, and this boot runs
+  // on the config as loaded, which already leaves the setting out.
+  const holdLegacyWrite =
+    !minimalTestGateway && retiredPicksAwaitingCarry(configSnapshot.config, configSnapshot.resolved);
   const retiredSettingsAtLoad = minimalTestGateway ? [] : await captureRetiredProviderSettings(configSnapshot.parsed);
   try {
     await migrateAgentsListToFiles({
@@ -687,6 +692,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       log.warn(
         "gateway: legacy config entries detected but no auto-migration changes were produced; continuing with validation.",
       );
+    } else if (holdLegacyWrite) {
+      log.warn("evt=legacy_config_write_held reason=retired_pick_not_carried");
     } else {
       await writeConfigFile(migrated, initialConfigRead.writeOptions);
       if (changes.length > 0) {

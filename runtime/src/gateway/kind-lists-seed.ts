@@ -4,7 +4,7 @@ import { readKindLists, readKindSeed, setModelSwitch, writeKindLists, writeKindS
 import { curatedDispatchModelId, curatedKindDispatchId } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
-import { type RetiredOnePicks, retiredOnePicksOf } from "../config/retired-one-pick-keys.js";
+import { RETIRED_ONE_PICK_KEY_PATHS, type RetiredOnePicks, retiredOnePicksOf } from "../config/retired-one-pick-keys.js";
 import type { AgentModelConfig } from "../config/types.agents-shared.js";
 import { getImageGenerationProvider } from "../image-generation/provider-registry.js";
 import { formatErrorMessage } from "../infra/errors.js";
@@ -351,4 +351,28 @@ export async function seedKindListsFromConfig(cfg: PlayerOneConfig, stored: unkn
     }
   }
   return carried;
+}
+
+/**
+ * Whether a retired setting's value (phase 8: `agents.defaults.judgementModel`,
+ * `agents.defaults.pdfModel`) is still to be carried: the config as stored
+ * holds one whose kind's marker does not record it, because this boot's seed
+ * failed to write it. The legacy migration removes the setting from the config,
+ * after which nothing remembers its value, so the boot holds the migration's
+ * write while this is true and the next boot carries it. True when the routing
+ * store cannot be read.
+ */
+export function retiredPicksAwaitingCarry(cfg: PlayerOneConfig, stored: unknown): boolean {
+  const retired = retiredOnePicksOf(stored);
+  try {
+    return PICKS.some((source) => {
+      if (!RETIRED_ONE_PICK_KEY_PATHS.includes(source.setting)) {
+        return false;
+      }
+      const pick = source.read(cfg, retired);
+      return pick !== undefined && readKindSeed(source.marker ?? source.kind) !== pick.value;
+    });
+  } catch {
+    return true;
+  }
 }
