@@ -30,13 +30,23 @@
 // launched a background worker, so you can walk away now") is a promise like
 // any other and needs this turn's mechanism.
 //
+// A reply that hands the turn back is left alone: one that ends by asking the
+// operator something, or one from a session that has recorded in this turn
+// that it is waiting (a `journal` write with status `waiting`). Either way the
+// session waits on someone's answer, and nothing is left unattended for the
+// correction to warn about. Test arc 7 on the dev host (2026-11-11) read the
+// correction in front of a main chat's staffing question, written after its
+// `waiting` entry.
+//
 // Out of scope: a turn that simply stops with stages left and says nothing
 // about them. There is no false statement to correct, so that silent stop
 // belongs to the turn-completion work, not here.
 
 import { TEAMMATE_SEND_TOOL_NAME } from "../../agents/tools/policy/teammate-tools.js";
+import type { JournalStatus } from "../../journal/fields.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { isTeamChatOutgoingMirror } from "../../sessions/team-chat.js";
+import { endsByAsking, messageText } from "./unattended-promise-hand-back.js";
 
 type MessageContentPart = {
   type?: string;
@@ -75,6 +85,8 @@ export type UnattendedWorkClaim = "promise" | "start";
 const EVIDENCE_KEY = "__playerOneUnattendedPromiseEvidence";
 const DETACHED_EXEC_KEY = "__playerOneUnattendedDetachedExec";
 const REFUSED_START_KEY = "__playerOneUnattendedRefusedStart";
+const WAITING_KEY = "__playerOneUnattendedWaiting";
+const WAITING_STATUS: JournalStatus = "waiting";
 const EVIDENCE_MAX_AGE_MS = 6 * 60 * 60_000;
 
 export const UNBACKED_BACKGROUND_CORRECTION =
@@ -134,6 +146,35 @@ function refusedStarts(): Set<string> {
   const created = new Set<string>();
   globals[REFUSED_START_KEY] = created;
   return created;
+}
+
+/** Sessions whose current turn last recorded, in the journal, that they are waiting. */
+function waitingSessions(): Set<string> {
+  const globals = globalThis as Record<string, unknown>;
+  const existing = globals[WAITING_KEY];
+  if (existing instanceof Set) {
+    return existing as Set<string>;
+  }
+  const created = new Set<string>();
+  globals[WAITING_KEY] = created;
+  return created;
+}
+
+/**
+ * The status a `journal` write recorded, or undefined for a read, a refused
+ * write and any other call. A refused write records nothing: it throws, or
+ * answers with status `error`.
+ */
+function journalStatusWritten(event: Record<string, unknown>): string | undefined {
+  if (event.toolName !== "journal" || typeof event.error === "string" || resultStatus(event.result) === "error") {
+    return undefined;
+  }
+  const params = event.params;
+  if (!params || typeof params !== "object") {
+    return undefined;
+  }
+  const { action, status } = params as Record<string, unknown>;
+  return action === "write" && typeof status === "string" ? status : undefined;
 }
 
 /**
@@ -322,6 +363,7 @@ export function resetUnattendedPromiseGuardForTests(): void {
   evidence().clear();
   detachedExecs().clear();
   refusedStarts().clear();
+  waitingSessions().clear();
 }
 
 export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: UnattendedPromiseGuardDeps = {}): void {
@@ -354,6 +396,17 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: Una
       return;
     }
     const call: Record<string, unknown> = event ?? {};
+    const journalStatus = journalStatusWritten(call);
+    if (journalStatus !== undefined) {
+      // The session's latest word on where it stands: a later write in the
+      // same turn that says it is active again ends the wait.
+      if (journalStatus === WAITING_STATUS) {
+        waitingSessions().add(sessionKey);
+      } else {
+        waitingSessions().delete(sessionKey);
+      }
+      return;
+    }
     if (isDetachedBackgroundExec(call)) {
       detachedExecs().set(sessionKey, Date.now());
       return;
@@ -389,10 +442,15 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: Una
         evidence().delete(sessionKey);
         detachedExecs().delete(sessionKey);
         refusedStarts().delete(sessionKey);
+        waitingSessions().delete(sessionKey);
       }
       return;
     }
     if (message.role !== "assistant" || hasCurrentEvidence(sessionKey)) {
+      return;
+    }
+    // A reply that hands the turn back promises nothing past it.
+    if (waitingSessions().has(sessionKey) || endsByAsking(messageText(message.content))) {
       return;
     }
 

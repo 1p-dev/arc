@@ -674,9 +674,14 @@ describe("a main chat reports a finished worker's result (dev host, 2026-11-11)"
     " As my directive says, I accepted the list on the manager's report and didn't re-read it myself.",
     "- **The record:** my task is marked done and the arc's git history now has five commits. Nothing is left waiting.",
     "",
-    "The manager is still open but has nothing to do. Want me to close its team properly, or leave it as it is for you to inspect?",
+    "The manager is still open but has nothing to do.",
   ].join("\n");
+  // The reply closed by asking the operator, which the guard leaves alone
+  // whatever it holds (test arc 7). The tests of how a report of a start is
+  // checked use the report without its question.
+  const QUESTION = " Want me to close its team properly, or leave it as it is for you to inspect?";
   const REPORT = `${BEFORE}${STRUCK}${AFTER}`;
+  const REPLY = `${REPORT}${QUESTION}`;
   const report = (text = REPORT) => ({ role: "assistant", content: [{ type: "text", text }] });
 
   it("leaves the report as the main chat wrote it", () => {
@@ -693,8 +698,10 @@ describe("a main chat reports a finished worker's result (dev host, 2026-11-11)"
   });
 
   // The replay is the misfire: held against the turn alone, as the guard was
-  // registered until now, it writes the reply the transcript holds, with the
-  // correction where the second bullet began.
+  // registered before the session tree was read, it writes the reply the
+  // transcript holds, with the correction where the second bullet began. The
+  // reply's closing question is left out: since test arc 7 that alone keeps
+  // the guard off, as the next test shows.
   it("is the reply the transcript holds when a start is held against the turn alone", () => {
     const tree = sessionTree();
     const hooks = installHooks();
@@ -705,6 +712,17 @@ describe("a main chat reports a finished worker's result (dev host, 2026-11-11)"
     const result = hooks.write(report());
     expect(result.message.content[0].text).toBe(`${BEFORE}${UNBACKED_BACKGROUND_CORRECTION}${AFTER}`);
     expect(hooks.warn).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the reply as written, closing question and all, even held against the turn alone", () => {
+    const tree = sessionTree();
+    const hooks = installHooks();
+
+    expect(replayStartTurn(hooks, tree)).toBeUndefined();
+    replayReportTurn(hooks, tree);
+
+    expect(hooks.write(report(REPLY))).toBeUndefined();
+    expect(hooks.warn).not.toHaveBeenCalled();
   });
 
   it("a session that has started nobody is still corrected for the same sentence", () => {
@@ -787,5 +805,130 @@ describe("a main chat reports a finished worker's result (dev host, 2026-11-11)"
     expect(hooks.warn).toHaveBeenCalledOnce();
     expect(hooks.warn.mock.calls[0][0]).toContain("could not read the sessions below");
     expect(hooks.warn.mock.calls[0][0]).toContain("catalogue closed");
+  });
+});
+
+// Test arc 7 on the dev host (2026-11-11): the main chat set up the arc, wrote
+// a status line and a `waiting` journal entry, and asked the operator to
+// confirm its staffing. The guard put "I have not started a background task
+// or worker, so this work will stop after this response" in front of the
+// question. The chat had started nobody and promised nothing; it was waiting
+// on the operator. The reply is the transcript's, less its links, except its
+// first sentence, which the guard replaced and nothing kept: what it has to
+// be is a first-person "set up" or "created" with "run" or "task" in it, and
+// the chat had just set up `arc-run-7`.
+describe("a reply that hands the turn back to the operator (test arc 7)", () => {
+  const STAFFING_QUESTION = [
+    "I've set up arc-run-7 in this project's workspace: its folder and git repository, the top team, a goal, a plan and a draft of my directive. No web research is planned.",
+    "",
+    "Before I start the team, please confirm the staffing: one General agent as manager and two General agents as workers, one for each document. I'll keep top-level decisions here and report back with links to the finished pack.",
+  ].join("\n");
+  const AS_CORRECTED = [
+    `${UNBACKED_BACKGROUND_CORRECTION} No web research is planned.`,
+    "",
+    "Before I start the team, please confirm the staffing: one General agent as manager and two General agents as workers, one for each document. I'll keep top-level decisions here and report back with links to the finished pack.",
+  ].join("\n");
+
+  const journal = (status: string, result: ToolResult = toolResult({ written: true, id: 51, who: "main" })) => ({
+    name: "journal",
+    params: { action: "write", kind: "status", scale: "task", urgency: "routine", status, note: "Staffing to the operator." },
+    result,
+  });
+  const STATUS_LINE: ToolCall = {
+    name: "oc_subagents",
+    params: { action: "status", message: "arc-run-7: waiting on the operator's staffing answer" },
+    result: toolResult({ status: "ok", action: "status", sessionKey: SESSION }),
+  };
+  const SKELETON: ToolCall = {
+    name: "exec",
+    params: { command: "mkdir -p arc-run-7 && cd arc-run-7 && git init -q && git commit -qm skeleton --allow-empty" },
+    result: toolResult({ status: "completed", exitCode: 0, durationMs: 120 }, "[workspace: Test Workspace]"),
+  };
+
+  /** The operator opens the turn, the chat sets up the arc and runs `calls`, then the reply is written. */
+  function staffingTurn(calls: ToolCall[], reply = STAFFING_QUESTION) {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+    hooks.write({ role: "user", content: "Run it as an arc, called arc-run-7.", provenance: { kind: "external_user" } });
+    for (const call of [SKELETON, ...calls]) {
+      replayToolCall(hooks, call, tree);
+    }
+    return { hooks, result: hooks.write({ role: "assistant", content: [{ type: "text", text: reply }] }) };
+  }
+
+  it("leaves the staffing question alone once the chat has written that it is waiting", () => {
+    const { hooks, result } = staffingTurn([journal("waiting"), STATUS_LINE]);
+
+    expect(result).toBeUndefined();
+    expect(hooks.warn).not.toHaveBeenCalled();
+  });
+
+  it("is the reply the transcript holds when the turn wrote no waiting entry", () => {
+    const { result } = staffingTurn([STATUS_LINE]);
+
+    expect(result.message.content[0].text).toBe(AS_CORRECTED);
+  });
+
+  it("a later entry in the same turn that is active again ends the wait", () => {
+    const { result } = staffingTurn([journal("waiting"), journal("active")]);
+
+    expect(result.message.content[0].text).toBe(AS_CORRECTED);
+  });
+
+  it("a waiting entry the journal answered with status error does not count", () => {
+    const refused = toolResult({ status: "error", error: "journal_unavailable", message: "closed" });
+    const { result } = staffingTurn([journal("waiting", refused)]);
+
+    expect(result.message.content[0].text).toBe(AS_CORRECTED);
+  });
+
+  it("a waiting entry the journal refused by throwing does not count", () => {
+    const tree = sessionTree();
+    const hooks = installHooks(tree);
+    hooks.write({ role: "user", content: "Run it as an arc.", provenance: { kind: "external_user" } });
+    hooks.afterToolCall({ toolName: "journal", params: journal("waiting").params, error: "kind is required" });
+
+    const result = hooks.write({ role: "assistant", content: STAFFING_QUESTION });
+    expect(result.message.content).toBe(AS_CORRECTED);
+  });
+
+  it("a waiting entry does not carry into the operator's next turn", () => {
+    const { hooks } = staffingTurn([journal("waiting")]);
+    hooks.write({ role: "user", content: "Yes, go ahead.", provenance: { kind: "external_user" } });
+
+    const result = hooks.write({ role: "assistant", content: STAFFING_QUESTION });
+    expect(result.message.content).toBe(AS_CORRECTED);
+  });
+
+  const SETUP = "I've created task T-9c33 for the guide.";
+
+  it.each([
+    ["a question mark", `${SETUP} Shall I start a worker on it?`],
+    ["a question in bold", `${SETUP}\n\n**Shall I start a worker on it?**`],
+    ["a quoted question", `${SETUP} Reply "go" or tell me what to change: "Shall I start it?"`],
+    ["a question in brackets", `${SETUP} (Or would you rather write it yourself?)`],
+    ["a full-width question mark", `${SETUP} 我现在开始吗？`],
+    ["the Arabic question mark", `${SETUP} هل أبدأ الآن؟`],
+    ["the Greek question mark", `${SETUP} Να ξεκινήσω τώρα;`],
+    ["a question and the options it offers", `${SETUP}\n\nWhich agent should write it?\n\n- General\n- Writer`],
+    ["a list of questions", `${SETUP}\n\nTwo things before I start:\n1. Which agent?\n2. By when?`],
+    ["even a promise", "I'll keep working on this in the background while you're away. Shall I send you the draft?"],
+  ])("leaves a reply that ends by asking alone: %s", (_name, reply) => {
+    const hooks = installHooks(sessionTree());
+
+    expect(hooks.write({ role: "assistant", content: [{ type: "text", text: reply }] })).toBeUndefined();
+    expect(hooks.warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a question earlier in the reply", `Shall I start? ${SETUP}`],
+    ["a list after a statement", `${SETUP} It covers:\n- the opening\n- the close`],
+    ["a semicolon, not the Greek mark", `${SETUP} It is ready;`],
+    ["a question mark inside the last sentence", `${SETUP} It answers "who runs it?" for the volunteers.`],
+  ])("still corrects a reply that does not end by asking: %s", (_name, reply) => {
+    const hooks = installHooks(sessionTree());
+
+    const result = hooks.write({ role: "assistant", content: [{ type: "text", text: reply }] });
+    expect(result.message.content[0].text).toContain(UNBACKED_BACKGROUND_CORRECTION);
   });
 });
