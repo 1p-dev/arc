@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { mediaKindOrder } from "../../media-understanding/media-kind.js";
 import { getMediaUnderstandingProvider } from "../../media-understanding/provider-registry.js";
 import { buildProviderRegistry } from "../../media-understanding/runner.js";
 import { loadWebMedia } from "../../media/web-media.js";
@@ -20,7 +21,7 @@ import {
   describeMediaToolLocalRoots,
   buildTextToolResult,
   createProtectedMediaSourceReadFile,
-  allowedForKind,
+  allowedRowsOf,
   resolveMediaToolLocalRoots,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
@@ -139,7 +140,9 @@ async function runImagePrompt(params: {
     kind: "image-description",
     // The model the call named, and one the operator allowed, are chosen on purpose; the list's other rows never run
     // on a key kept out of describing images.
-    onPurpose: allowedForKind("image-description"),
+    onPurpose: allowedRowsOf(
+      mediaKindOrder("image-description", { cfg: params.cfg ?? {}, agentDir: params.agentDir }),
+    ),
     run: async (provider, modelId, attempt) => {
       const chosenOnPurpose = attempt.onPurpose;
       const imageProvider = imageToolProviderDeps.getMediaUnderstandingProvider(

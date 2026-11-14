@@ -135,7 +135,6 @@ const PICKING: Allowed = new Map([
   ["extensions/tavily/src/tavily-extract-tool.ts", "4.0.30: a named Tavily tool takes any Tavily account, no kind"],
   ["extensions/firecrawl/src/firecrawl-search-tool.ts", "4.0.30: a named Firecrawl tool takes any account, no kind"],
   ["extensions/firecrawl/src/firecrawl-scrape-tool.ts", "4.0.30: a named Firecrawl tool takes any account, no kind"],
-  ["extensions/telegram/src/sticker-cache.ts", "4.0.30: sticker descriptions try the chat model's key first (row 71)"],
   ["extensions/voice-call/src/webhook.ts", "4.0.30: telephony's transcription is fixed to OpenAI (row 86)"],
   ["extensions/memory-lancedb/index.ts", "4.0.30: the LanceDB memory plugin is fixed to OpenAI (row 93)"],
 ]);

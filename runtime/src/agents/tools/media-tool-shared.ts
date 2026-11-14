@@ -14,7 +14,7 @@ import {
 import { getDefaultLocalRoots, LocalMediaAccessError } from "../../media/web-media.js";
 import { chatAttachmentLocationHint } from "../chat-attachment-location.js";
 import { modelKey } from "../model-key.js";
-import { readAllowedModelKeys } from "../routing/store.js";
+import type { KindOrder } from "../routing/kind-resolver.js";
 import { errorResult } from "./common.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
 import type { ToolModelConfig } from "./model-config.helpers.js";
@@ -313,17 +313,16 @@ export function resolveModelFromRegistry(params: {
 }
 
 /**
- * The models the operator allowed for a media tool's kind (its "always" switch): chosen on purpose, so an account
- * kept out of the kind serves them. The switches are read once per call; an unreadable store allows nothing, so the
- * safe answer, automatic, holds.
+ * The rows the operator allowed for a media tool's kind ("always"), as the kind resolver decided them
+ * (`decidedBy: "allowed"`): chosen on purpose, so an account kept out of the kind serves them. Every other row of the
+ * list the tool chose by itself.
  */
-export function allowedForKind(kind: RoutableKind): (provider: string, model: string) => boolean {
-  let allowed: ReadonlySet<string> = new Set();
-  try {
-    allowed = new Set([...readAllowedModelKeys(kind)].map((key) => key.toLowerCase()));
-  } catch {
-    // No switches readable: nothing is allowed, so every row stays automatic.
-  }
+export function allowedRowsOf(
+  order: Pick<KindOrder, "routable">,
+): (provider: string, model: string) => boolean {
+  const allowed = new Set(
+    order.routable.filter((state) => state.decidedBy === "allowed").map((state) => state.row.key.toLowerCase()),
+  );
   return (provider, model) => allowed.has(modelKey(provider, model).toLowerCase());
 }
 

@@ -17,7 +17,7 @@ import {
   createProtectedMediaSourceReadFile,
   resolveModelFromRegistry,
   resolveMediaToolLocalRoots,
-  allowedForKind,
+  allowedRowsOf,
   resolveModelRuntimeApiKey,
   resolvePromptAndModelOverride,
 } from "./media-tool-shared.js";
@@ -158,7 +158,7 @@ async function runPdfPrompt(params: {
     kind: "pdf-reading",
     // The model the call named, and one the operator allowed, are chosen on purpose; the list's other rows never run
     // on a key kept out of reading PDFs.
-    onPurpose: allowedForKind("pdf-reading"),
+    onPurpose: allowedRowsOf(pdfReadingKindOrder({ cfg: params.cfg ?? {}, agentDir: params.agentDir })),
     run: async (provider, modelId, attempt) => {
       const resolvedModel = resolveModelFromRegistry({ modelRegistry, provider, modelId });
       // Amazon Bedrock goes through the shaped simple-completion route, as
