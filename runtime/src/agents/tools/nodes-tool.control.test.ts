@@ -735,8 +735,14 @@ describe("createNodesTool Sidekick control actions", () => {
     for (const [verb, own] of Object.entries<readonly string[]>(SIDEKICK_INPUT_PARAMS_BY_VERB)) {
       const accepted = new Set<string>([...own, ...SIDEKICK_INPUT_COMMON_PARAMS]);
       const keys = [...(sent.get(verb) ?? [])];
-      expect(keys.filter((key) => !accepted.has(key)), `${verb} sent a param outside its set`).toEqual([]);
-      expect(own.filter((key) => !keys.includes(key)), `${verb}'s own params, each exercised here`).toEqual([]);
+      expect(
+        keys.filter((key) => !accepted.has(key)),
+        `${verb} sent a param outside its set`,
+      ).toEqual([]);
+      expect(
+        own.filter((key) => !keys.includes(key)),
+        `${verb}'s own params, each exercised here`,
+      ).toEqual([]);
     }
     // The params every verb takes, each sent by some verb here. A click is sent `batched` only before another step,
     // which needs the commit question's model, so its batched is the one not exercised directly.
