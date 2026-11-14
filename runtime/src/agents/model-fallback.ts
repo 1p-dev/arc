@@ -82,6 +82,7 @@ import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
+import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,
@@ -89,7 +90,6 @@ import {
   markRouteModelUnavailable,
   resolveRoute,
 } from "./routing/router.js";
-import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 
 const log = createSubsystemLogger("model-fallback");
 
@@ -2067,8 +2067,8 @@ function describeUnavailableMediaProvider(params: {
  * The account order names the kind it chooses for (`kind`: describing images,
  * or reading PDFs; canon/account-routability.ts), so where a provider has an
  * account the kind may use by itself, a key kept out of the kind beside it is
- * neither counted nor reported against. The call's own key pick names the
- * same kind, so both read the same account.
+ * neither counted nor reported against. The call's own key pick must name
+ * the same kind for both to read the same account.
  */
 export async function runWithImageModelFallback<T>(params: {
   cfg: PlayerOneConfig | undefined;

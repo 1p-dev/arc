@@ -1781,7 +1781,9 @@ function putSubscriptionsFirst(params: {
 /** `provider/model` as a reference, split at the first slash, or undefined when either half is missing. */
 function splitRouteKey(raw: string): ModelRef | undefined {
   const slash = raw.indexOf("/");
-  return slash > 0 && slash < raw.length - 1 ? { provider: raw.slice(0, slash), model: raw.slice(slash + 1) } : undefined;
+  return slash > 0 && slash < raw.length - 1
+    ? { provider: raw.slice(0, slash), model: raw.slice(slash + 1) }
+    : undefined;
 }
 
 /**

@@ -119,6 +119,8 @@ export function readChatAccountReason(now?: number): ChatAccountReason {
  */
 export function readChatRowJudge(params?: { store?: AuthProfileStore | null; now?: number }): ChatRowJudge {
   const accountReason =
-    params?.store !== undefined ? chatAccountReasonFromStore(params.store, params.now) : readChatAccountReason(params?.now);
+    params?.store !== undefined
+      ? chatAccountReasonFromStore(params.store, params.now)
+      : readChatAccountReason(params?.now);
   return chatRowJudge({ accountReason, ...readChatModelSwitches() });
 }
