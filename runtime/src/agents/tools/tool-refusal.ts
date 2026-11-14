@@ -266,6 +266,13 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // to the operator's yes, and nothing was changed.
   "ask_pin_refused",
   "model_not_routable",
+  // An agent's choice of a model outside routing while the operator's switch
+  // "Agents can ask to use models outside routing" is off
+  // (`outside_routing_off`: the sentence says the operator picks it in the
+  // model picker), and `models` allow when this chat may not ask the operator
+  // (`ask_refused`). Nothing was changed.
+  "outside_routing_off",
+  "ask_refused",
   // `task_spawn_worker` with `auto`: no decision model can answer, so Auto
   // cannot choose the worker's model; the sentence says to spawn without it.
   "auto_unavailable",

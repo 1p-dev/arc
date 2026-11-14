@@ -320,7 +320,8 @@ describe("models tool switching", () => {
       thinkingLevel: "max",
     });
 
-    expect(requests[0]?.params).toEqual({
+    // The catalogue is read first, to judge the model against routing; the patch carries both changes at once.
+    expect(requests.find((request) => request.method === "sessions.patch")?.params).toEqual({
       key: "agent:main:test",
       model: "anthropic/claude-opus-4-8",
       thinkingLevel: "max",
