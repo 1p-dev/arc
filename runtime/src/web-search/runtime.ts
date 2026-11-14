@@ -273,36 +273,60 @@ export function resolveWebSearchDefinition(
 
   // A call that names its provider is a choice on purpose: that one, with no fallback. Otherwise the list decides.
   const named = options?.providerId ? providers.find((entry) => entry.id === options.providerId) : undefined;
-  const { candidates, order } = webSearchCandidates({ config: options?.config, providers });
-  const chain = named ? [named] : candidates;
   const create = (entry: PluginWebSearchProviderEntry) =>
     entry.createTool({
       config: options?.config,
       searchConfig: search as Record<string, unknown> | undefined,
       runtimeMetadata: options?.runtimeWebSearch,
     });
-  const lead = chain[0] ?? providers[0];
-  if (!lead) {
-    return null;
+  const walk = (chain: readonly PluginWebSearchProviderEntry[], order: KindOrder) => {
+    // The tool's description and parameters are the first provider's that has a tool.
+    let lead: PluginWebSearchProviderEntry | undefined;
+    let head: WebSearchProviderToolDefinition | null = null;
+    for (const entry of chain) {
+      head = create(entry);
+      if (head) {
+        lead = entry;
+        break;
+      }
+    }
+    if (!lead || !head) {
+      return null;
+    }
+    return {
+      provider: lead,
+      definition: withFailover({
+        candidates: chain.map((provider) => ({ provider, ...(provider === lead ? { definition: head as WebSearchProviderToolDefinition } : {}) })),
+        create,
+        head,
+        providers,
+        keylessIsChosen: named !== undefined || order.placedFirst?.key === lead.id,
+        config: options?.config,
+      }),
+    };
+  };
+  const first = webSearchCandidates({ config: options?.config, providers });
+  const chain = named ? [named] : first.candidates;
+  if (chain.length > 0) {
+    return walk(chain, first.order);
   }
-  const head = create(lead);
-  if (!head) {
+  // Nothing in the routable list can serve now. The tool still exists, and looks again when it runs, so a
+  // provider connected later in the same run serves, and says what was passed over while none does.
+  const lead = providers[0];
+  const head = lead ? create(lead) : null;
+  if (!lead || !head) {
     return null;
-  }
-  if (chain.length === 0) {
-    // Nothing in the routable list can serve: the tool still exists, and says what was passed over.
-    return { provider: lead, definition: { ...head, execute: async () => nothingRoutableResult(order) } };
   }
   return {
     provider: lead,
-    definition: withFailover({
-      candidates: chain.map((provider, index) => ({ provider, ...(index === 0 ? { definition: head } : {}) })),
-      create,
-      head,
-      providers,
-      keylessIsChosen: named !== undefined || order.placedFirst?.key === lead.id,
-      config: options?.config,
-    }),
+    definition: {
+      ...head,
+      execute: async (args) => {
+        const again = webSearchCandidates({ config: options?.config, providers });
+        const retry = again.candidates.length > 0 ? walk(again.candidates, again.order) : null;
+        return retry ? retry.definition.execute(args) : nothingRoutableResult(again.order);
+      },
+    },
   };
 }
 

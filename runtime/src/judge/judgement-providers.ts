@@ -139,3 +139,15 @@ export function judgementDefaultFor(
   const lead = judgementChain(sources).find((ref) => providerOf(ref) === provider);
   return lead?.slice(lead.indexOf("/") + 1);
 }
+
+/**
+ * Every `provider/model` the Decision Models page offers beyond the chain's
+ * rows: each catalogue provider's other native models and its opt-in rows, so
+ * a pick the old setting could name (any offered model) is a row the lists can
+ * hold. A decisions endpoint's models are already chain rows.
+ */
+export function judgementOfferedRefs(sources: JudgementProviderSources = PRODUCTION): string[] {
+  return catalogueProviders().flatMap((provider) =>
+    judgementOfferedModelIds(provider, sources).map((id) => `${provider}/${id}`),
+  );
+}

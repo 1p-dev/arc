@@ -7,6 +7,7 @@ import {
   judgementAdapters,
   judgementChain,
   judgementOfferedModelIds,
+  judgementOfferedRefs,
   judgementOptInRefs,
   judgementProviderIds,
 } from "./judgement-providers.js";
@@ -74,6 +75,7 @@ function tenant(
   return {
     chain: () => judgementChain(sources),
     optIns: judgementOptInRefs,
+    offered: () => judgementOfferedRefs(sources),
     adapters: callable.map((provider) => counting(provider, calls)),
     isConnected: (provider) => connected.includes(provider),
     isSwitchedOff: () => false,

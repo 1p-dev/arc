@@ -104,7 +104,12 @@ function deps(
           tier: plugin.connection ? 0 : 1,
         })),
         stored: placed?.["web-search"] ?? none,
-        facts: facts(),
+        // A search provider that needs no key has no connection to be missing.
+        facts: {
+          ...facts(),
+          providerBlock: (row) =>
+            plugins.find((plugin) => plugin.id === row.key)?.connection ? facts().providerBlock?.(row) : undefined,
+        },
       }),
     cfg: rest.cfg ?? {},
     hasProviderAuth: (provider) => connected.has(provider),

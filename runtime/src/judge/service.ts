@@ -7,7 +7,7 @@ import {
 } from "../agents/providers/provider-access.js";
 import { modelKey } from "../agents/model-key.js";
 import type { HelperModelContext } from "../agents/routing/helper-model.runtime.js";
-import { resolveKindOrder, type KindOrder, type KindStoredLists } from "../agents/routing/kind-resolver.js";
+import { describeKindDrop, resolveKindOrder, type KindOrder, type KindStoredLists } from "../agents/routing/kind-resolver.js";
 import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "../agents/routing/store.js";
 import {
   validateJudgementRequest,
@@ -23,7 +23,13 @@ import {
 } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { fitsJudgeBudget, type JudgeBudget, judgeBudgetFor } from "./budget.js";
-import { judgementAdapters, judgementChain, judgementOptInRefs, judgementProviderIds } from "./judgement-providers.js";
+import {
+  judgementAdapters,
+  judgementChain,
+  judgementOfferedRefs,
+  judgementOptInRefs,
+  judgementProviderIds,
+} from "./judgement-providers.js";
 import { finalRoundRequest, type JudgeSplitMode, mergeSplit, planSplit } from "./split.js";
 import { JudgementError, type JudgementAdapter, type JudgementAdapterResponse } from "./types.js";
 
@@ -129,6 +135,8 @@ export interface JudgeServiceDeps {
   tokenizerFamily?: (provider: string, model: string) => string;
   /** The chain's `native` rows: the first tier of the default order. Absent: every chain row is one tier. */
   native?: () => readonly string[];
+  /** Every `provider/model` the Decision Models page offers beyond the chain's rows (a provider's other native models). Absent: none. */
+  offered?: () => string[];
   /** What the operator placed in the Decision Models lists. Absent: nothing, the default order. */
   kindLists?: () => KindStoredLists;
   /** The operator's provider order, best first. Absent: none. */
@@ -164,6 +172,7 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
     now: () => Date.now(),
     dispatchModelId: curatedDispatchModelId,
     native: curatedJudgementChain,
+    offered: () => judgementOfferedRefs(),
     kindLists: () => readKindLists("judgement"),
     providerOrder: () => {
       try {
@@ -199,12 +208,17 @@ function isIgnored(target: JudgementTarget, deps: JudgeServiceDeps): boolean {
   return deps.ignored?.().has(modelKey(target.provider, target.model)) ?? false;
 }
 
-/** The targets a call that names its model may reach: every chain row that can serve, whatever its place in the lists. */
+/**
+ * The targets a call that names its model may reach: every chain row whose
+ * provider can serve, whatever its place in the lists. A pin is checked against
+ * the ignore at the end (`judgementCandidates`), not here, because the pinned
+ * model need not be the row that shows the provider is usable.
+ */
 function usableTargets(deps: JudgeServiceDeps): JudgementTarget[] {
   return deps
     .chain()
     .map(splitRef)
-    .filter((target) => blockedBy(target.provider, deps) === undefined && !isIgnored(target, deps));
+    .filter((target) => blockedBy(target.provider, deps) === undefined);
 }
 
 /**
@@ -217,21 +231,27 @@ export function judgementKindOrder(deps: JudgeServiceDeps): KindOrder {
   const native = new Set(deps.native?.() ?? []);
   const chain = deps.chain();
   const inChain = new Set(chain);
+  const ignored = deps.ignored?.() ?? new Set<string>();
   const row = (ref: string, extra: { tier: number; offeredOnly?: true }) => ({
     key: ref,
     provider: splitRef(ref).provider,
     ...extra,
   });
+  const offered = [...(deps.optIns?.() ?? []), ...(deps.offered?.() ?? [])].filter(
+    (ref, at, all) => !inChain.has(ref) && all.indexOf(ref) === at,
+  );
   return resolveKindOrder({
     rows: [
-      ...chain.map((ref) => row(ref, { tier: native.has(ref) ? 0 : 1 })),
-      ...(deps.optIns?.() ?? []).filter((ref) => !inChain.has(ref)).map((ref) => row(ref, { tier: 2, offeredOnly: true })),
+      // The native rows are the first tier, where the operator's provider order applies. Every other chain row
+      // is a tier of its own, so the order the chain gave them (rank, endpoints first) is never reshuffled.
+      ...chain.map((ref, index) => row(ref, { tier: native.has(ref) ? 0 : 1 + index })),
+      ...offered.map((ref) => row(ref, { tier: chain.length + 1, offeredOnly: true })),
     ],
     stored: deps.kindLists?.() ?? { routable: [], notRoutable: [] },
     facts: {
       providerOrder: deps.providerOrder?.() ?? [],
       providerBlock: (candidate) => blockedBy(candidate.provider, deps),
-      ignored: (candidate) => isIgnored(splitRef(candidate.key), deps),
+      ignored: (candidate) => ignored.has(modelKey(splitRef(candidate.key).provider, splitRef(candidate.key).model)),
     },
   });
 }
@@ -243,9 +263,7 @@ function isOptInModel(model: string, deps: JudgeServiceDeps): boolean {
 
 /** The opt-in models whose provider the judge can use right now. */
 function usableOptIns(deps: JudgeServiceDeps): JudgementTarget[] {
-  return (deps.optIns?.() ?? [])
-    .map(splitRef)
-    .filter((target) => blockedBy(target.provider, deps) === undefined && !isIgnored(target, deps));
+  return (deps.optIns?.() ?? []).map(splitRef).filter((target) => blockedBy(target.provider, deps) === undefined);
 }
 
 /**
@@ -260,8 +278,13 @@ function pinNotUsable(pin: string | undefined, deps: JudgeServiceDeps): Judgemen
     return undefined;
   }
   // A model can be in both lists (the chain's fallback row for a provider is also one of its opt-ins): name it once.
+  const ignored = deps.ignored?.() ?? new Set<string>();
   const usable = [
-    ...new Set([...usableTargets(deps), ...usableOptIns(deps)].map((target) => `${target.provider}/${target.model}`)),
+    ...new Set(
+      [...usableTargets(deps), ...usableOptIns(deps)]
+        .filter((target) => !ignored.has(modelKey(target.provider, target.model)))
+        .map((target) => `${target.provider}/${target.model}`),
+    ),
   ];
   return usable.length === 0
     ? undefined
@@ -279,8 +302,12 @@ function notUsableMessage(deps: JudgeServiceDeps): string {
     .map((provider) => ({ provider, why: blockedBy(provider, deps) }))
     .filter((entry) => entry.why !== undefined && entry.why !== "is not connected" && entry.why !== "has no adapter")
     .map((entry) => `${entry.provider} ${entry.why}`);
-  return reasons.length > 0
-    ? `no decision model provider can be used: ${reasons.join("; ")}`
+  // A model the operator ignored or kept in the Not routable list on a provider that could serve it.
+  const keptOut = judgementKindOrder(deps)
+    .passedOver.filter((entry) => entry.drop !== "provider_unavailable")
+    .map((entry) => `${entry.row.key} (${describeKindDrop(entry)})`);
+  return reasons.length > 0 || keptOut.length > 0
+    ? `no decision model provider can be used: ${[...reasons, ...(keptOut.length > 0 ? [`the Decision Models lists keep out ${keptOut.join(", ")}`] : [])].join("; ")}`
     : "no decision model provider is connected";
 }
 
@@ -314,14 +341,14 @@ export function judgementCandidates(
   params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string },
   deps: JudgeServiceDeps = productionDeps(params),
 ): JudgementTarget[] {
-  const usable = usableTargets(deps);
-  // Looked up only when a pin or a choice needs it: the default path never does.
-  let optInCache: JudgementTarget[] | undefined;
-  const optIn = () => (optInCache ??= usableOptIns(deps));
   const pinned = params.model?.trim();
   if (!pinned) {
     return judgementKindOrder(deps).candidates.map((candidate) => splitRef(candidate.key));
   }
+  const usable = usableTargets(deps);
+  // Looked up only when a pin needs it.
+  let optInCache: JudgementTarget[] | undefined;
+  const optIn = () => (optInCache ??= usableOptIns(deps));
   // A caller may pin `provider/model` or a bare model id. The pin must name a
   // connected provider; the model id itself is the vendor's to accept or
   // refuse, so a newer pinned version works before the catalogue lists it.
@@ -333,13 +360,15 @@ export function judgementCandidates(
       optIn().find((target) => target.model === wanted.model) ??
       // A bare id that names a `limited` model is never handed to another vendor, even when that model is unusable.
       (isOptInModel(wanted.model, deps) ? undefined : usable[0]));
-  if (host) {
-    return [{ provider: host.provider, model: wanted.model }];
+  // The pinned model itself is what the ignore is checked against: off for a pin as for the lists.
+  const named = host ? { provider: host.provider, model: wanted.model } : undefined;
+  if (named) {
+    return isIgnored(named, deps) ? [] : [named];
   }
   const exact = wanted.provider
     ? optIn().find((target) => target.provider === wanted.provider && target.model === wanted.model)
     : undefined;
-  return exact ? [exact] : [];
+  return exact && !isIgnored(exact, deps) ? [exact] : [];
 }
 
 /** Which decision model would answer first right now, or null when none can (judgementCandidates). */

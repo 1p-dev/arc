@@ -193,6 +193,43 @@ describe("the Decision Models lists", () => {
     ]);
   });
 
+  it("refuses a pin on an ignored model even when another model of its provider is usable", () => {
+    const ignored = { ignored: () => new Set([`${LEAD}/judge-a-lead`]) };
+    expect(order({ ...ignored, chain: () => [`${LEAD}/judge-a-lead`, `${LEAD}/judge-a-second`] }, { model: `${LEAD}/judge-a-lead` })).toEqual([]);
+    expect(order({ ...ignored, chain: () => [`${LEAD}/judge-a-lead`, `${LEAD}/judge-a-second`] }, { model: `${LEAD}/judge-a-second` })).toEqual([
+      `${LEAD}/judge-a-second`,
+    ]);
+  });
+
+  it("still lets a pin name a model of a provider whose lead row is ignored, as it could before", () => {
+    const ignored = { ignored: () => new Set([`${LEAD}/judge-a-lead`]) };
+    expect(order(ignored, { model: `${LEAD}/judge-a-newer` })).toEqual([`${LEAD}/judge-a-newer`]);
+  });
+
+  it("never reshuffles the fallbacks with the provider order, which only orders the native tier", () => {
+    const chain = [`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-fallback`, "player-one-fixture-judge-c/judge-c-fallback"];
+    const tiers = {
+      chain: () => chain,
+      native: () => [`${LEAD}/judge-a-lead`],
+      adapters: [adapter({ provider: LEAD }), adapter({ provider: OTHER }), adapter({ provider: "player-one-fixture-judge-c" })],
+    };
+    expect(order({ ...tiers, providerOrder: () => ["player-one-fixture-judge-c"] })).toEqual(chain);
+  });
+
+  it("offers a provider's other native models as rows a placement can name", () => {
+    const offered = { offered: () => [`${OTHER}/judge-b-second`] };
+    expect(order({ ...offered, ...placed([`${OTHER}/judge-b-second`]) })[0]).toBe(`${OTHER}/judge-b-second`);
+    expect(order(offered)).toEqual([`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`]);
+  });
+
+  it("says the lists keep a model out, not that nothing is connected, when every row is placed or ignored", async () => {
+    const lower = placed([], [`${LEAD}/judge-a-lead`, `${OTHER}/judge-b-lead`]);
+    const refused = await judge({ state, questions }, two(lower)).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(JudgementError);
+    expect((refused as JudgementError).message).toContain("the Decision Models lists keep out");
+    expect((refused as JudgementError).message).not.toContain("is connected");
+  });
+
   it("is what the judge calls", async () => {
     const result = await judge(
       { state, questions },
