@@ -311,7 +311,12 @@ describe("the CDP relay endpoint's pump", () => {
     const client = await connectClient(endpoint);
     expect(endpoint.repliesDelivered).toBe(0);
 
-    client.send({ id: 1, method: "Page.navigate", params: { url: "https://example.test/" }, sessionId: "TAB-SESSION-1" });
+    client.send({
+      id: 1,
+      method: "Page.navigate",
+      params: { url: "https://example.test/" },
+      sessionId: "TAB-SESSION-1",
+    });
     await settle();
     node.reply(1, { id: 1, sessionId: "TAB-SESSION-1", result: {} });
     await client.waitFor((frame) => frame.id === 1, "the navigate reply");
