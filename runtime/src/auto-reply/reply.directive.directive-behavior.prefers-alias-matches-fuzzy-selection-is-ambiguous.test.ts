@@ -344,6 +344,17 @@ describe("directive behavior", () => {
                 provider: "anthropic",
                 key: "sk-test-1234567890",
               },
+              // The credential store is what connects a provider to the router, so
+              // the account that makes Anthropic connected also makes the router
+              // enforce the connected set. The config's default chain names
+              // openai/gpt-4.1-mini, so openai holds an account too; without one
+              // the chain is dropped, and a catalogue the e2e mocks leave
+              // unprimed names no implicit model, which refuses the turn.
+              "openai:default": {
+                type: "api_key",
+                provider: "openai",
+                key: "openai-test-key",
+              },
             },
           },
           null,
