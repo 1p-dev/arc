@@ -87,12 +87,11 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // its connection on Providers, where it speaks, listens and transcribes.
   { id: "elevenlabs", label: "ElevenLabs", providers: ["elevenlabs"], logo: "/provider-logos/elevenlabs.svg" },
   // Search-only (no chat models): listed for their labels on Admin > Web Search
-  // and their connections on Providers, where web search runs. No logo is
-  // cleared for any of them yet (PROVIDERS_WITHOUT_LOGO), so each shows initials.
-  { id: "brave", label: "Brave Search", providers: ["brave"] },
-  { id: "exa", label: "Exa", providers: ["exa"] },
-  { id: "tavily", label: "Tavily", providers: ["tavily"] },
-  { id: "firecrawl", label: "Firecrawl", providers: ["firecrawl"] },
+  // and their connections on Providers, where web search runs.
+  { id: "brave", label: "Brave Search", providers: ["brave"], logo: "/provider-logos/brave.svg" },
+  { id: "exa", label: "Exa", providers: ["exa"], logo: "/provider-logos/exa.svg" },
+  { id: "tavily", label: "Tavily", providers: ["tavily"], logo: "/provider-logos/tavily.svg" },
+  { id: "firecrawl", label: "Firecrawl", providers: ["firecrawl"], logo: "/provider-logos/firecrawl.svg" },
   // Voice-only (no chat models): the platform's own transcription, included
   // with Player One. Its name is the runtime's (canon/player-one-voice.ts), which
   // models.purposes also sends as the group's label.

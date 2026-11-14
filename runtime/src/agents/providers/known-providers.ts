@@ -716,8 +716,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // own tools, and web fetch's Firecrawl step) runs on the connection's key and
   // endpoint through the provider access seam (plan one-provider-connection,
   // phase 4). No `envVars`: a key in the environment is never used to call a
-  // provider. No logo: none of the four is cleared for use
-  // (ui/src/test/provider-logos.test.tsx, NO_LOGO).
+  // provider. Each card names its logo (PROVIDER_LOGOS in the UI).
   brave: {
     id: "brave",
     displayName: "Brave Search",
@@ -735,6 +734,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         linkText: "Create a Brave Search API key",
       },
       docsUrl: "https://brave.com/search/api/",
+      logo: "brave.svg",
     },
   },
   exa: {
@@ -754,6 +754,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         linkText: "Create an Exa API key",
       },
       docsUrl: "https://exa.ai/pricing",
+      logo: "exa.svg",
     },
   },
   tavily: {
@@ -773,6 +774,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         linkText: "Create a Tavily API key",
       },
       docsUrl: "https://docs.tavily.com/documentation/api-credits",
+      logo: "tavily.svg",
     },
   },
   firecrawl: {
@@ -792,6 +794,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
         linkText: "Create a Firecrawl API key",
       },
       docsUrl: "https://www.firecrawl.dev/pricing",
+      logo: "firecrawl.svg",
     },
   },
   // The transcription providers: speech to text for voice notes and audio

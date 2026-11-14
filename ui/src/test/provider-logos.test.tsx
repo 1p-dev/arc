@@ -262,8 +262,8 @@ describe("the setup screen's cards", () => {
 /**
  * The search-only providers web search runs on, connected from the generic
  * card like any API-key provider. Their rows are written here as the gateway
- * sends them (the UI image carries no runtime); none has a logo cleared for
- * use, so each card draws initials, and its name is the provider's own.
+ * sends them (the UI image carries no runtime); each card draws its logo, and
+ * its name is the provider's own.
  */
 const SEARCH_PROVIDERS = [
   ["brave", "Brave Search"],
@@ -273,13 +273,18 @@ const SEARCH_PROVIDERS = [
 ] as const;
 
 describe("a search provider's connect card", () => {
-  it.each(SEARCH_PROVIDERS)("%s shows initials on purpose and is named %s", (id, name) => {
-    expect(NO_LOGO[id], `${id} needs a reason in PROVIDERS_WITHOUT_LOGO`).toBeDefined();
-    expect(PROVIDER_LOGOS[id]).toBeUndefined();
+  it.each(SEARCH_PROVIDERS)("%s shows its logo and is named %s", (id, name) => {
+    expect(NO_LOGO[id], `${id} has a logo, so it is not listed in PROVIDERS_WITHOUT_LOGO`).toBeUndefined();
+    expect(PROVIDER_LOGOS[id]?.src).toBe(`/provider-logos/${id}.svg`);
     expect(resolveProviderFamily(id).label).toBe(name);
   });
 
-  it("comes from the generic card, on the second list, with initials", async () => {
+  it("gives DuckDuckGo, which needs no key and has no card, its logo too", () => {
+    expect(PROVIDER_LOGOS.duckduckgo?.src).toBe("/provider-logos/duckduckgo.svg");
+    expect(resolveProviderFamily("duckduckgo").logo).toBe("/provider-logos/duckduckgo.svg");
+  });
+
+  it("comes from the generic card, on the second list, with its logo", async () => {
     const rows = SEARCH_PROVIDERS.map(([id, name]) => ({
       id,
       label: name,
@@ -303,7 +308,7 @@ describe("a search provider's connect card", () => {
     );
     const shown = new Map(shownCards());
     for (const [id] of SEARCH_PROVIDERS) {
-      expect(shown.get(id), `the ${id} card draws a logo`).toBeNull();
+      expect(shown.get(id), `the ${id} card draws its logo`).toBe(`/provider-logos/${id}.svg`);
     }
   });
 });
