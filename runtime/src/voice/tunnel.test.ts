@@ -369,6 +369,11 @@ describe("control requests", () => {
     // Order matters: an invalid provider key must fail as a start error rather
     // than leave voice mode active with no usable call.
     expect(credentials.resolveVoiceCallConnections).toHaveBeenCalledOnce();
+    // The call's providers were fixed at its start; each account is still chosen for live calls.
+    const onPurpose = { kind: "live-voice", automatic: false, onPurpose: true };
+    expect(credentials.resolveVoiceCallConnections).toHaveBeenCalledWith(
+      expect.objectContaining({ sttUse: onPurpose, ttsUse: onPurpose }),
+    );
     expect(sessions.startVoiceSession).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "agent:main:v",

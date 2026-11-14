@@ -120,13 +120,15 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
     const keptOut = (...profileIds: string[]) =>
       Object.fromEntries(profileIds.map((profileId) => [profileId, { places: { judgement: "not_routable" } }]));
 
-    function fakeAdapter(provider: string): JudgementAdapter {
-      return {
-        provider,
-        supports: ["choice", "score", "noul"],
-        judge: vi.fn(async ({ model }) => ({ model, answers: { refund: { type: "noul" as const, noul: 0.9 } } })),
-      };
+    /** An adapter that answers at once and records the key it was handed. */
+    function fakeAdapter(provider: string) {
+      const ask = vi.fn(async (request: { model: string; apiKey: string }) => ({
+        model: request.model,
+        answers: { refund: { type: "noul" as const, noul: 0.9 } },
+      }));
+      return { provider, supports: ["choice", "score", "noul"], judge: ask } satisfies JudgementAdapter;
     }
+    type FakeAdapter = ReturnType<typeof fakeAdapter>;
 
     function decisionDeps(adapters: JudgementAdapter[], overrides: Partial<JudgeServiceDeps> = {}): JudgeServiceDeps {
       const chain = [DECIDER_ROW, `${LEAD}/judge-a-lead`];
@@ -149,7 +151,7 @@ describe("the account a judgement call uses (the chat dispatch rule, on the real
     }
 
     /** The key a fake adapter was called with. */
-    const keyUsed = (adapter: JudgementAdapter) => vi.mocked(adapter.judge).mock.calls[0]?.[0]?.apiKey;
+    const keyUsed = (adapter: FakeAdapter) => adapter.judge.mock.calls[0]?.[0]?.apiKey;
 
     it("is never chosen automatically: its provider is in the lower list, and the next row answers", async () => {
       expect(DECIDER).not.toBe("");

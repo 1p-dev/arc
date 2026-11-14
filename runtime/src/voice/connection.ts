@@ -206,6 +206,17 @@ function requireLiveCallEndpoint(connection: VoiceConnection): VoiceConnection {
   throw new VoiceConnectionError(connection.provider, "unavailable", refusal);
 }
 
+/**
+ * How a live call's account is chosen (routing experience): for live calls,
+ * and `automatic` when the Live calls list chose the provider by itself, so a
+ * key kept out of live calls never serves it. A provider named on purpose (a
+ * request, an agent's own voice, fast voice, the call a reconnect or the
+ * voice-bot's start continues) may take one when no other key can serve.
+ */
+export function liveCallUse(automatic: boolean): ProviderAccessUse {
+  return { kind: "live-voice", automatic, onPurpose: !automatic };
+}
+
 /** The connection each direction of a live call runs on; a direction not asked for is absent. */
 export type VoiceCallConnections = { stt?: VoiceConnection; tts?: VoiceConnection };
 

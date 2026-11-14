@@ -53,6 +53,7 @@ import {
 } from "../../voice/config.js";
 import {
   connectedVoiceProviders,
+  liveCallUse,
   resolveVoiceCallConnections,
   resolveVoiceConnection,
   voiceConnectionStatuses,
@@ -581,10 +582,16 @@ export const voiceHandlers: GatewayRequestHandlers = {
         (readVoiceParam(params, "ttsCredentialId", "tts_credential_id") as string | undefined) ??
         (preexistingCall?.ttsProvider === resolvedTtsProvider ? preexistingCall?.ttsCredentialId : undefined);
       // Each direction's account is chosen for live calls. A provider the list chose by itself (no request, stored
-      // voice, fast voice or started call named it) never runs on a key kept out of them; one named on purpose may.
-      const ttsAutomatic = !realtime && inferred.automatic && !requestTtsProvider && !preexistingCall?.ttsProvider;
-      const sttAutomatic = ttsAutomatic && !requestSttProvider && !preexistingCall?.sttProvider;
-      const liveUse = (automatic: boolean) => ({ kind: "live-voice" as const, automatic, onPurpose: !automatic });
+      // voice, fast voice, started call or named account named it) never runs on a key kept out of them; one named
+      // on purpose may.
+      const ttsAutomatic =
+        !realtime &&
+        inferred.automatic &&
+        !requestTtsProvider &&
+        !preexistingCall?.ttsProvider &&
+        !requestedTtsCredentialId;
+      const sttAutomatic =
+        ttsAutomatic && !requestSttProvider && !preexistingCall?.sttProvider && !requestedSttCredentialId;
       // Resolve before registering the live call. A provider whose connection
       // cannot serve must fail as an ordinary start error, with the seam's
       // sentence naming the Providers page, not leave voice mode active and
@@ -592,8 +599,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const { stt, tts } = await resolveVoiceCallConnections({
         sttProvider: resolvedSttProvider,
         ttsProvider: resolvedTtsProvider,
-        sttUse: liveUse(sttAutomatic),
-        ttsUse: liveUse(ttsAutomatic),
+        sttUse: liveCallUse(sttAutomatic),
+        ttsUse: liveCallUse(ttsAutomatic),
         // A fast-voice call runs on the OpenAI connection's own choice of account, whatever the request named.
         sttCredentialId: realtime ? undefined : requestedSttCredentialId,
         ttsCredentialId: realtime ? undefined : requestedTtsCredentialId,

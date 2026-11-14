@@ -15,7 +15,7 @@ import { ROUTING_SURFACE_HEADER, pickWireHeaders } from "../canon/wire-headers.j
  */
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { setAgentVoiceConfig } from "./config.js";
-import { resolveVoiceCallConnections, voiceCallKeys } from "./connection.js";
+import { liveCallUse, resolveVoiceCallConnections, voiceCallKeys } from "./connection.js";
 import { deriveGatewayIdFromCredential, deriveVoiceBotCredential, signVoiceStart } from "./gateway-identity.js";
 import { appendRealtimeVoiceTranscript } from "./realtime-transcript.js";
 import {
@@ -409,6 +409,10 @@ export class VoiceTunnelClient {
         ttsProvider: body?.ttsProvider ?? body?.tts_provider ?? preexistingCall?.ttsProvider,
         sttCredentialId: body?.sttCredentialId ?? body?.stt_credential_id ?? preexistingCall?.sttCredentialId,
         ttsCredentialId: body?.ttsCredentialId ?? body?.tts_credential_id ?? preexistingCall?.ttsCredentialId,
+        // The providers were fixed when the call started, so they are named here; each account is still chosen for
+        // live calls, a key kept out of them only when no other key of the provider can serve.
+        sttUse: liveCallUse(false),
+        ttsUse: liveCallUse(false),
       });
       const runtime = voiceCallKeys(connections);
       const supportsPreparationAck = this.supportsCapability(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK);
