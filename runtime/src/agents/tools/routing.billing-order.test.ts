@@ -48,7 +48,7 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 useFixtureCatalogue();
 
 const { createRoutingTool } = await import("./routing.js");
-const { applyModelDefaultChange } = await import("./model-defaults.js");
+const { applyModelDefaultChange, resolveModelDefaultChange } = await import("./model-defaults.js");
 const {
   configurePermissionRequests,
   listPermissionRequests,
@@ -89,6 +89,14 @@ beforeEach(() => {
   resetPermissionRequestsForTests();
   configurePermissionRequests({
     describeAgent: async (id) => ({ id, name: id === "main" ? "Nova" : "Helper", sandboxed: false }),
+    // The host's own check before a card is raised: the change can still be made.
+    checkChange: async (_target, change) => {
+      if (change.kind !== "model-default") {
+        return null;
+      }
+      const resolved = await resolveModelDefaultChange(change);
+      return resolved.ok ? null : resolved.reason;
+    },
     apply: async (record) => {
       if (record.change.kind === "model-default") {
         await applyModelDefaultChange(record.change);
@@ -148,6 +156,31 @@ describe("routing: a model that bills per use ahead of the plan asks the operato
     expect(fresh).toMatchObject({ status: "error", error: "operator_only" });
     expect(String(fresh.message)).toContain("in the operator's plan leading its chain");
     expect(state.writes).toHaveLength(1);
+  });
+
+  it("asks for an Auto route's models never, and for a key's spelling the router reads as the same row", async () => {
+    expect(await run({ action: "set_agent", agentId: "helper", auto: true, models: [KEY, PLAN] })).toMatchObject({
+      status: "ok",
+    });
+    expect(listPermissionRequests()).toEqual([]);
+    expect(await run({ action: "set_default", models: ["FX-KEY/key-pro[high]", PLAN], reason: "x" })).toMatchObject({
+      pending: true,
+    });
+  });
+
+  it("asks nothing when a route of keys alone swaps one key for another", async () => {
+    state.table = {
+      default: { models: [PLAN] },
+      rules: [{ id: "agent-helper", when: [{ provider: "agent", value: "helper" }], use: { models: [KEY] } }],
+    };
+    state.models = [
+      ...PLAN_AND_KEY,
+      { provider: "fx-key", id: "key-mini", name: "Key Mini", billing: "pay_per_use", connected: true, decidedBy: "nothing" },
+    ];
+    expect(await run({ action: "set_agent", agentId: "helper", models: ["fx-key/key-mini"] })).toMatchObject({
+      status: "ok",
+    });
+    expect(listPermissionRequests()).toEqual([]);
   });
 
   it("writes at once a chain that puts the plan first, and any chain on an instance with no plan", async () => {

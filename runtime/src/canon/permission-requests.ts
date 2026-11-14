@@ -453,7 +453,7 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return change.enabled ? "manage other sandboxes as admin" : "stop managing other sandboxes";
     case "model-default":
       if (change.setting === CHAT_ROUTE_SETTING) {
-        return `put ${change.label}, which bills per use, ahead of the models in your plan in ${describeChatRouteTarget(change.route.target)}`;
+        return `put ${change.label}, which bills per use, ahead of the models in your plan in ${describeChatRouteTarget(change.route.target)}, so that it reads ${change.route.models.join(", ")}`;
       }
       // A new first embedding model rebuilds an index that is built on another model; the operator reads that before approving,
       // and approving is the confirmation (routable model lists plan, phase 7).

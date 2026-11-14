@@ -304,15 +304,28 @@ async function billingPutAhead(
     const billing = rows.get(key)?.billing;
     return isBillingPhrase(billing) ? phraseCanBill(billing) : undefined;
   };
-  const planElsewhere = listed.some(
-    (row) =>
-      row.connected === true &&
-      isBillingPhrase(row.billing) &&
-      !phraseCanBill(row.billing) &&
-      (row.decidedBy === "nothing" || row.decidedBy === "allowed"),
-  );
+  // Each entry as the router reads it (a provider's alias, a bare id, a level or an account on it), so no spelling of
+  // a row that bills passes as one the check does not know.
+  const cfg = loadConfig();
+  const rowOf = (entry: string): string => {
+    const bare = splitTrailingAuthProfile(splitTrailingThinkingLevel(entry).ref).model;
+    const ref = parseModelRef(bare, undefined, cfg);
+    return ref ? modelKey(ref.provider, ref.model) : bare;
+  };
   const current = chainAt(table, target);
-  const ahead = billingRowsPutAhead({ before: current.chain, after: models, canBill, planElsewhere });
+  const before = current.chain.map(rowOf);
+  // A route that names no row this instance knows runs on what the router picks by itself, which the instance's
+  // plan leads when it has one: a row that bills put there is ahead of that plan.
+  const planElsewhere =
+    before.every((entry) => canBill(chainRowKey(entry)) === undefined) &&
+    listed.some(
+      (row) =>
+        row.connected === true &&
+        isBillingPhrase(row.billing) &&
+        !phraseCanBill(row.billing) &&
+        (row.decidedBy === "nothing" || row.decidedBy === "allowed"),
+    );
+  const ahead = billingRowsPutAhead({ before, after: models.map(rowOf), canBill, planElsewhere });
   return { ahead: ahead.flatMap((key) => rows.get(key) ?? []), exists: current.exists };
 }
 
@@ -766,7 +779,7 @@ export function createRoutingTool(registrationCtx?: {
             }
             const models = "models" in target ? (target.models ?? []) : [];
             const use: ListRef = "auto" in target ? target : "need" in target ? { need: target.need } : { models };
-            if ("models" in use) {
+            if ("models" in use && !("auto" in use)) {
               const asked = await askBeforeBillingAhead({ ...askContext, target: `agent:${agentId}`, models });
               if (asked) {
                 return asked;
@@ -806,7 +819,7 @@ export function createRoutingTool(registrationCtx?: {
                 "set_rule needs ruleId, when: [{provider, value, op?}] (at least one condition), and a non-empty models chain, a need or auto.",
               );
             }
-            if ("models" in target) {
+            if ("models" in target && !("auto" in target)) {
               const asked = await askBeforeBillingAhead({ ...askContext, target: `rule:${ruleId}`, models });
               if (asked) {
                 return asked;

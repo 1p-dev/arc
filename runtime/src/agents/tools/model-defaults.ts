@@ -430,9 +430,11 @@ async function readRoutingTable(): Promise<RoutingTable> {
 /** A chat route's card can still be written: the route it names is there to write (a rule must exist). */
 async function checkChatRoute(change: ChatRouteChange): Promise<{ ok: true } | { ok: false; reason: string }> {
   const target = change.route.target;
-  return chainAt(await readRoutingTable(), target).exists
-    ? { ok: true }
-    : { ok: false, reason: `there is no routing rule ${target.slice("rule:".length)} to write the chain on now` };
+  // An agent's route is made by the write; only a rule's must be there already, since the card carries no conditions.
+  if (!target.startsWith("rule:") || chainAt(await readRoutingTable(), target).exists) {
+    return { ok: true };
+  }
+  return { ok: false, reason: `there is no routing rule ${target.slice("rule:".length)} to write the chain on now` };
 }
 
 /**

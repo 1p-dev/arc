@@ -127,7 +127,7 @@ describe("a model-default request", () => {
     };
     expect(normalizePermissionRequestChange(route)).toEqual({ ok: true, change: route });
     expect(describePermissionRequest(nova, route)).toBe(
-      "Nova asks to put Fixture Pro, which bills per use, ahead of the models in your plan in agent helper's chat route",
+      "Nova asks to put Fixture Pro, which bills per use, ahead of the models in your plan in agent helper's chat route, so that it reads player-one-fixture-key/fixture-pro[high], fixture-plan/fixture-a",
     );
     expect(describePermissionRequestOutcome(nova, route, "approved")).toBe(
       "The operator approved your request: agent helper's chat route now tries Fixture Pro before the models in your plan. Continue the task.",

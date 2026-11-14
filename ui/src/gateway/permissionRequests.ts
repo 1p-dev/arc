@@ -71,6 +71,8 @@ export const MODEL_DEFAULT_SETTING_LABELS: Readonly<Record<string, string>> = {
   judgement: "Decision models",
   cheap: "Cheap model for background jobs",
   fast: "Fast model for background jobs",
+  // Not a model default: a chat route that puts a model billing per use ahead of the plan (the routing tool's).
+  "chat-route": "Chat route",
 };
 
 export type PermissionRequestSummary = {
