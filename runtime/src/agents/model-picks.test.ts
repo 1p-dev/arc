@@ -65,6 +65,25 @@ describe("a pick by need", () => {
     ]);
   });
 
+  it("never picks a model kept out of automatic use, but takes the next, and keeps the operator's own pick", () => {
+    const base = pickFor("cheap", { cfg: {}, account: { provider: API }, attended: true });
+    const [top, ...rest] = refs(base);
+    const kept = new Set([`${API}/l7-small`]);
+    const routable = (ref: { provider: string; model: string }) => !kept.has(`${ref.provider}/${ref.model}`);
+    const next = pickFor("cheap", { cfg: {}, account: { provider: API }, attended: true, routable });
+    expect(top).toBe(`${API}/l7-small`);
+    expect(refs(next)).toEqual(rest);
+    // A need the operator set by hand is a choice on purpose: it stays even when it is in the list.
+    const configured = pickFor("cheap", {
+      cfg: cfgWith({ cheap: `${API}/l7-small` }),
+      account: { provider: API },
+      attended: true,
+      routable,
+    });
+    expect(configured.source).toBe("modelPicks");
+    expect(refs(configured)[0]).toBe(`${API}/l7-small`);
+  });
+
   it("names the same methods for each need", () => {
     const params = { cfg: {}, attended: true };
     expect(cheapestFor({ provider: API }, params)).toEqual(pickFor("cheap", { ...params, account: { provider: API } }));

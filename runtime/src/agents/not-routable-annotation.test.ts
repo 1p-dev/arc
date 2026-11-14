@@ -3,6 +3,7 @@ import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { collectNotRoutableAnnotations } from "./not-routable-annotation.js";
+import { closeRoutingStore, setModelNotRoutable, setRoutingDbPathForTests } from "./routing/store.js";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -46,6 +47,41 @@ describe("which providers' models Player One may not pick by itself (models.list
       const lookup = collectNotRoutableAnnotations();
       expect(lookup("anthropic")).toBeUndefined();
       expect(lookup("openai")).toBeUndefined();
+    });
+  });
+});
+
+describe("the model level of the same mark", () => {
+  it("marks a model in the Not routable list at the model level, and the rest of its provider alone", async () => {
+    await withStateDirEnv("not-routable-annotation-model-", async () => {
+      saveAuthProfileStore(withSubscription);
+      setRoutingDbPathForTests(":memory:");
+      try {
+        setModelNotRoutable("anthropic/claude-opus-5", true);
+        const lookup = collectNotRoutableAnnotations();
+        expect(lookup("anthropic", "claude-opus-5")).toEqual({ level: "model", reason: "model_placed_not_routable" });
+        expect(lookup("anthropic", "claude-sonnet-5")).toBeUndefined();
+      } finally {
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+      }
+    });
+  });
+
+  it("reports the account's level when both the account and the model are kept out", async () => {
+    await withStateDirEnv("not-routable-annotation-both-", async () => {
+      saveAuthProfileStore(withSubscription);
+      setRoutingDbPathForTests(":memory:");
+      try {
+        setModelNotRoutable("openai/gpt-6", true);
+        expect(collectNotRoutableAnnotations()("openai", "gpt-6")).toEqual({
+          level: "account",
+          reason: "placed_not_routable",
+        });
+      } finally {
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+      }
     });
   });
 });

@@ -53,10 +53,11 @@ const catalogue: Record<string, AutoModelRow[]> = {
 
 const kinds: Record<string, AccountKind> = { anthropic: "subscription", gateway: "api", local: "api" };
 
-function choose(params: { providers: string[]; ignored?: string[] }) {
+function choose(params: { providers: string[]; ignored?: string[]; notRoutable?: string[] }) {
   return autoModelChoices({
     providers: params.providers,
     ignored: new Set(params.ignored ?? []),
+    ...(params.notRoutable ? { notRoutable: new Set(params.notRoutable) } : {}),
     kindOf: (provider) => kinds[provider],
     rowsOf: (provider) => catalogue[provider] ?? [],
   });
@@ -77,6 +78,15 @@ describe("autoModelChoices", () => {
     expect(
       choose({ providers: ["gateway", "anthropic"] }).find((choice) => choice.key === "opus")?.rows[0].provider,
     ).toBe("gateway");
+  });
+
+  it("never offers a model the operator keeps out of automatic use, on that provider only", () => {
+    const opus = choose({ providers: ["anthropic", "gateway"], notRoutable: ["anthropic/opus-5.5"] }).find(
+      (choice) => choice.key === "opus",
+    );
+    expect(opus?.rows.map((row) => row.provider)).toEqual(["gateway"]);
+    const gone = choose({ providers: ["anthropic"], notRoutable: ["anthropic/opus-5.5"] });
+    expect(gone.map((choice) => choice.key)).toEqual(["sonnet"]);
   });
 
   it("leaves out a model the operator ignored, on that provider only", () => {
