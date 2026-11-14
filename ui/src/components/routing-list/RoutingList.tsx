@@ -123,7 +123,7 @@ export function RoutingList(props: RoutingListProps) {
               data-empty-list={place}
               className={cn(
                 "flex min-h-28 items-center justify-center rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground transition-colors",
-                target ? "border-primary/60 bg-[color-mix(in_srgb,hsl(var(--primary))_7%,hsl(var(--card)))] text-foreground" : "border-border",
+                target ? "border-primary/60 bg-[color-mix(in_srgb,hsl(var(--primary))_7%,hsl(var(--card)))] text-foreground" : "border-muted-foreground/40",
               )}
             >
               {target ? (place === "notRoutable" ? ROUTING_COPY.dropHere : ROUTING_COPY.dropHereAutomatic) : empty}
