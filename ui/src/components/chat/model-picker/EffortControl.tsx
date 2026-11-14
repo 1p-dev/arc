@@ -3,6 +3,7 @@ import { Hourglass, Zap } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import type { ModelEffortSpec } from "@/monitors/hooks";
 import { effortName, effortShape } from "@/lib/effort";
+import { effortLevelNote, thinkingNote } from "@/lib/effort-notes";
 import { cn } from "@/lib/utils";
 import { useNearestStop } from "./useNearestStop";
 import { CHIP_BASE, CHIP_NEUTRAL, CHIP_TONE, TEXT_11, WARN_SWITCH, WARN_TEXT } from "./pickerStyles";
@@ -136,7 +137,11 @@ export function EffortControl({
             aria-label="Thinking"
           />
         </div>
-        {note(spec.note)}
+        {/* What the switch's state means, then the model's own caveat. */}
+        <p data-effort-note className="mx-0.5 mt-1.5 text-[11px] text-muted-foreground">
+          {thinkingNote(on)}
+          {spec.note ? ` ${spec.note}` : ""}
+        </p>
       </>
     );
   } else if (spec) {
@@ -152,9 +157,11 @@ export function EffortControl({
           onPick={onPick}
           compact={compact}
         />
-        {note(
-          `Higher effort is more thorough, slower, and uses your limits faster.${spec.note ? ` ${spec.note}` : ""}`,
-        )}
+        {/* The line is for the level the bar is on, so it changes as the bar moves. */}
+        <p data-effort-note className="mx-0.5 mt-1.5 text-[11px] text-muted-foreground">
+          {effortLevelNote(level)}
+          {spec.note ? ` ${spec.note}` : ""}
+        </p>
       </>
     );
   }

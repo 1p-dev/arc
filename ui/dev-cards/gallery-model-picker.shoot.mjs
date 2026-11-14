@@ -75,14 +75,21 @@ async function session(label, size, theme, mobile) {
   console.log(`${label}: Use disabled with another model highlighted = ${await use.isDisabled()}`);
   // Set the level here: a tap in the empty end of the note line moves the bar to its last stop, as the highlight's own.
   const area = page.locator("[data-effort-shape]");
-  const trackBox = await area.getByRole("radiogroup").boundingBox();
-  const noteBox = await area.locator(":scope > p").first().boundingBox();
   const checked = () => page.locator("[data-effort-shape] [role=radio][aria-checked=true]").getAttribute("aria-label");
+  const noteText = () => page.locator("[data-effort-note]").innerText();
+  // The line under the bar follows the level: Low first, then (below) Extra.
+  await press(area.getByRole("radio", { name: "Low" }));
+  await sleep(300);
+  console.log(`${label}: note at ${await checked()} = ${await noteText()}`);
+  await shoot(page, `${label}-5a-effort-note-low`);
   console.log(`${label}: Sonnet's level before = ${await checked()}`);
-  await tapAt(trackBox.x + trackBox.width - 3, noteBox.y + noteBox.height / 2);
+  const trackNow = await area.getByRole("radiogroup").boundingBox();
+  const noteNow = await area.locator(":scope > p").first().boundingBox();
+  await tapAt(trackNow.x + trackNow.width - 3, noteNow.y + noteNow.height / 2);
   await sleep(400);
   console.log(`${label}: Sonnet's level after a tap in the note line = ${await checked()}`);
-  await shoot(page, `${label}-2b-sonnet-highlighted-effort-set`);
+  console.log(`${label}: note at ${await checked()} = ${await noteText()}`);
+  await shoot(page, `${label}-5b-effort-note-extra`);
   await press(page.locator('[role="radio"]', { hasText: "Your routing" }));
   await sleep(300);
   await shoot(page, `${label}-3-routing-choice`);

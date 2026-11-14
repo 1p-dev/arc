@@ -62,6 +62,7 @@ import tailwindcss from "tailwindcss";
 import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
 import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
 import { resolveProviderFamily } from "@/components/modelProviders";
+import { effortLevelNote, thinkingNote } from "@/lib/effort-notes";
 
 const spec = (levels: string[], def: string, extra: Partial<ModelEffortSpec> = {}): ModelEffortSpec => ({
   levels,
@@ -738,6 +739,84 @@ describe("the effort follows the highlighted row", () => {
     fireEvent.click(applyButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(ALT), null);
     expect(ctx().selectFast).not.toHaveBeenCalled();
+  });
+});
+
+describe("the line under the effort control follows the level (4.0.25: it did not move)", () => {
+  const note = () => document.querySelector<HTMLElement>("[data-effort-note]")!;
+  let ALT: ModelChoice;
+  beforeEach(() => {
+    ALT = withEffort("api-snapshot-20260115", spec(["low", "medium", "high"], "medium"));
+    mocks.models = [FLAGSHIP, MINI, THINKER, PLAN, ALT];
+  });
+
+  it("has a line of its own for every level, and for the thinking switch on and off", () => {
+    const levels = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra", "adaptive"];
+    const lines = levels.map((l) => effortLevelNote(l));
+    expect(new Set(lines).size).toBe(levels.length);
+    expect(lines).not.toContain(effortLevelNote(null));
+    expect(thinkingNote(true)).not.toBe(thinkingNote(false));
+  });
+
+  it("describes the level the live bar is on, as the chat's level moves", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP), activeEffort: "low", activeEffortIsOverride: true });
+    const { rerender } = renderPicker();
+    await openPicker();
+    expect(note()).toHaveTextContent(effortLevelNote("low"));
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP), activeEffort: "max", activeEffortIsOverride: true });
+    rerender(
+      <MemoryRouter>
+        <ModelEffortPicker currentSessionTokens={1} />
+      </MemoryRouter>,
+    );
+    expect(note()).toHaveTextContent(effortLevelNote("max"));
+    expect(note()).not.toHaveTextContent(effortLevelNote("low"));
+  });
+
+  it("describes the draft level of a highlighted row as it moves by a click, the keyboard and a click in the area", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
+    renderPicker();
+    const panel = await openPicker();
+    fireEvent.click(pickButton(ALT));
+    const area = panel.querySelector<HTMLElement>("[data-effort-shape]")!;
+    // Its own recommended level to begin with.
+    expect(note()).toHaveTextContent(effortLevelNote("medium"));
+    fireEvent.click(within(area).getByRole("radio", { name: "High" }));
+    expect(note()).toHaveTextContent(effortLevelNote("high"));
+    fireEvent.keyDown(within(area).getByRole("radio", { name: "High" }), { key: "ArrowLeft" });
+    expect(note()).toHaveTextContent(effortLevelNote("medium"));
+    fireEvent.keyDown(within(area).getByRole("radio", { name: "Medium (recommended)" }), { key: "Home" });
+    expect(note()).toHaveTextContent(effortLevelNote("low"));
+    // A click anywhere in the area, measured along the track.
+    vi.spyOn(within(area).getByRole("radiogroup"), "getBoundingClientRect").mockReturnValue({
+      left: 100, right: 500, top: 0, bottom: 24, width: 400, height: 24, x: 100, y: 0, toJSON: () => ({}),
+    });
+    fireEvent.click(area, { clientX: 490 });
+    expect(note()).toHaveTextContent(effortLevelNote("high"));
+  });
+
+  it("changes with the model when another row is highlighted", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP), activeEffort: "xhigh", activeEffortIsOverride: true });
+    renderPicker();
+    await openPicker();
+    expect(note()).toHaveTextContent(effortLevelNote("xhigh"));
+    fireEvent.click(pickButton(ALT));
+    // xhigh is not one of ALT's levels: it shows ALT's own.
+    expect(note()).not.toHaveTextContent(effortLevelNote("xhigh"));
+    expect(note()).toHaveTextContent(effortLevelNote("medium"));
+  });
+
+  it("says what the thinking switch means in each state", async () => {
+    mocks.ctx = chatModel({ activeModel: ref(FLAGSHIP) });
+    renderPicker();
+    await openPicker();
+    fireEvent.click(pickButton(MINI));
+    const toggle = screen.getByRole("switch", { name: "Thinking" });
+    expect(note()).toHaveTextContent(thinkingNote(true));
+    fireEvent.click(toggle);
+    expect(note()).toHaveTextContent(thinkingNote(false));
+    fireEvent.click(toggle);
+    expect(note()).toHaveTextContent(thinkingNote(true));
   });
 });
 
