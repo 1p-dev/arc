@@ -46,7 +46,14 @@ export type InputStepsDeps = StepFinderDeps & {
   refusal: (err: unknown, foreground: boolean) => StepRefusal;
 };
 
-export type InputStepsInput = SidekickFollowUpAsk & { window: string; steps: readonly InputStep[] };
+export type InputStepsInput = SidekickFollowUpAsk & {
+  window: string;
+  steps: readonly InputStep[];
+  /** The run's stop: once it has fired no further step is sent. */
+  signal?: AbortSignal;
+};
+
+const STOPPED_REASON = "the run was stopped, so nothing more was sent.";
 
 export type InputStepsResult = { text: string; details: Record<string, unknown> };
 
@@ -124,6 +131,10 @@ export async function runInputSteps(deps: InputStepsDeps, input: InputStepsInput
       if ("notSent" in prepared) {
         return { kind: "not-sent", reason: prepared.notSent };
       }
+      // Finding the element can take a model call: a stop pressed meanwhile still stops this step.
+      if (input.signal?.aborted) {
+        return { kind: "not-sent", reason: STOPPED_REASON };
+      }
       const element = prepared.handle ? { element: prepared.handle } : {};
       try {
         const acted = await leg(step.command, { window, ...step.verbParams, ...element }, "action", step);
@@ -156,6 +167,10 @@ export async function runInputSteps(deps: InputStepsDeps, input: InputStepsInput
   };
 
   for (const step of steps) {
+    if (input.signal?.aborted) {
+      outcomes[step.index] = { kind: "not-sent", reason: STOPPED_REASON };
+      break;
+    }
     if (step.index > 0) {
       let listing: Awaited<ReturnType<typeof leg>>;
       try {

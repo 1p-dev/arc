@@ -174,7 +174,9 @@ export function createStepFinder(input: {
       via = locatedVia(target.words, decision, answer?.model);
       handle = decision.candidate.ref;
     } else if (target.by === "label") {
-      const current = (!fresh && reusable()) || (await takeLook(step, !target.find.label, target.find.label));
+      // A click that is asked whether it commits needs its section and neighbours, which a query-scoped read drops.
+      const gated = step.kind === "click" && step.index < steps.length - 1;
+      const current = (!fresh && reusable()) || (await takeLook(step, !target.find.label || gated, target.find.label));
       const matches = findElementMatches(current.snapshot.elements, target.find);
       found = pickFoundElement(matches, target.find);
       if (!found) {
@@ -183,7 +185,7 @@ export function createStepFinder(input: {
       candidate = desktopCandidate(current.snapshot, found);
       handle = found.token;
     } else if (target.by === "token") {
-      const held = deps.memory.elementFor(deps.nodeId, target.token);
+      const held = deps.memory.elementFor(deps.nodeId, target.token, String(window));
       if (held) {
         found = held.element;
         candidate = desktopCandidate(held.snapshot, held.element);

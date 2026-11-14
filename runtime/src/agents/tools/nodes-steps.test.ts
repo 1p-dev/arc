@@ -291,7 +291,8 @@ describe("input_steps", () => {
       );
 
       const seen = computer(quietForm);
-      seen.memory.remember("pc-1", FORM_SNAPSHOT as never);
+      // The computer names a window by a string, so the snapshot a run remembers does.
+      seen.memory.remember("pc-1", { ...FORM_SNAPSHOT, window: { ...FORM_SNAPSHOT.window, id: "100" } } as never);
       await runInputSteps(seen.deps, { window: "100", steps: steps([{ kind: "click", element: "s1:5" }, send[1]]) });
       expect(seen.commits).toHaveBeenCalledWith(
         expect.anything(),
@@ -548,6 +549,61 @@ describe("input_steps", () => {
         "the check could not be run (the window is gone) and the snapshot could not be taken (the window is gone); what was delivered stands, so look again rather than sending it a second time.",
       );
     });
+  });
+
+  it("sends nothing more once the run was stopped, a commit click included", async () => {
+    const stop = new AbortController();
+    const { deps, calls } = computer((command, params, served) => {
+      if (command === "input.type" && served === 0) {
+        // The person presses Stop while the first step is being delivered.
+        stop.abort();
+      }
+      return quietForm(command, params, served);
+    });
+    const result = await runInputSteps(deps, { window: "100", steps: steps(FILL_AND_SAVE), signal: stop.signal });
+
+    expect(calls.filter((call) => call.leg === "action").map((call) => call.command)).toEqual(["input.type"]);
+    expect(result.details.ok).toBe(false);
+    expect(result.text).toContain("2. type s1:3: not sent, the run was stopped, so nothing more was sent.");
+    expect(result.text).toContain("3. click s1:4: not run.");
+  });
+
+  it("does not take a token from another window's snapshot as the control it is about to press", async () => {
+    const { deps, calls, commits, memory } = computer(quietForm);
+    // The same token text in the dialog's snapshot is a different control: it is not the one in window 100.
+    memory.remember("pc-1", {
+      window: { id: "200", title: "Session expiring" },
+      snapshotId: "s1",
+      elements: [{ token: "s1:5", index: 1, role: "Button", label: "Stay signed in" }],
+    } as never);
+    const result = await runInputSteps(deps, {
+      window: "100",
+      steps: steps([
+        { kind: "click", element: "s1:5" },
+        { kind: "key", keys: "tab" },
+      ]),
+    });
+    expect(commits).not.toHaveBeenCalled();
+    expect(calls.filter((call) => call.leg === "action")).toEqual([]);
+    expect(result.text).toContain("element s1:5 is in no snapshot this run has read");
+  });
+
+  it("reads the whole window, not a query's slice, for a click it must ask about", async () => {
+    const { deps, calls, commits } = computer(quietForm);
+    await runInputSteps(deps, {
+      window: "100",
+      steps: steps([
+        { kind: "click", find: { label: "Save" } },
+        { kind: "key", keys: "tab" },
+      ]),
+    });
+    const reads = calls.filter((call) => call.command === "ui.snapshot");
+    expect(reads).toHaveLength(1);
+    expect(reads[0].params.query).toBeUndefined();
+    expect(commits).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ ref: "s1:4", section: 'Pane "Customer"' }),
+    );
   });
 
   it("answers a computer that does not offer a verb before anything is sent", async () => {

@@ -255,6 +255,23 @@ describe("the calls of one turn to the computer", () => {
     expect(invoked.map((call) => call.params.element)).toEqual(["s4:1"]);
   });
 
+  it("send no input after one the computer does not offer", async () => {
+    answer(quiet);
+    const tool = createNodesTool();
+    // This computer never advertised input.click: that call is refused before anything is sent.
+    nodeUtilsMocks.resolveNode.mockResolvedValueOnce({
+      nodeId: "pc-1",
+      commands: CONTROL_COMMANDS.filter((command) => command !== "input.click"),
+    });
+    const settled = await Promise.allSettled([
+      tool.execute("a", { ...click("s4:1"), node: "pc-1" }),
+      tool.execute("b", { action: "input_type", window: "331942", element: "s4:2", text: "Ada" }),
+    ]);
+    expect(settled[0]).toMatchObject({ status: "fulfilled" });
+    expect((settled[1] as PromiseRejectedResult).reason.message).toBe(NOT_EXECUTED_TEXT);
+    expect(invoked.some((call) => call.command.startsWith("input."))).toBe(false);
+  });
+
   it("count a list that stopped as a failed input of its turn", async () => {
     // Another window of the app stands in front, so the list sends nothing and says why.
     answer((call) =>

@@ -1162,7 +1162,7 @@ export function createNodesTool(options?: {
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted (the connection page on a desktop, /etc/sidekick/access.toml on Linux), which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
       "devices lists the paired computers and forget removes one pairing.",
     parameters: NodesToolSchema,
-    execute: async (_toolCallId, args) => {
+    execute: async (_toolCallId, args, signal) => {
       const params = args as Record<string, unknown>;
       const action = readStringParam(params, "action", { required: true });
       const gatewayOpts = readGatewayCallOptions(params);
@@ -1760,7 +1760,13 @@ export function createNodesTool(options?: {
                     nodeId: computer.node.nodeId,
                     now: Date.now,
                   },
-                  { window, steps, ...(check ? { check } : {}), ...(snapshot ? { snapshot } : {}) },
+                  {
+                    window,
+                    steps,
+                    ...(signal ? { signal } : {}),
+                    ...(check ? { check } : {}),
+                    ...(snapshot ? { snapshot } : {}),
+                  },
                 ),
               SIDEKICK_COMPUTER_QUEUE_CLOCK,
             );
@@ -2113,7 +2119,12 @@ export function createNodesTool(options?: {
       return await inOrder(
         SIDEKICK_ACTING_ACTIONS.has(asked),
         () => run(toolCallId, args, ...rest),
-        (result) => (result.details as { ok?: unknown } | undefined)?.ok === false,
+        (result) => {
+          // A list that stopped, or a verb the computer does not offer: nothing was sent, and what follows in
+          // this turn was written for a world where it was.
+          const details = result.details as { ok?: unknown; status?: unknown } | undefined;
+          return details?.ok === false || details?.status === "unsupported";
+        },
         rest[0],
       );
     },

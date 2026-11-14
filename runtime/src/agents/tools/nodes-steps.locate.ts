@@ -180,10 +180,14 @@ export class SidekickSnapshotMemory {
     }
   }
 
-  /** The element a token stands for, and the snapshot it came from, on this computer. */
-  elementFor(nodeId: string, token: string): { snapshot: SidekickUiSnapshot; element: SidekickElement } | undefined {
+  /** The element a token stands for, and the snapshot it came from, in this window of this computer. */
+  elementFor(
+    nodeId: string,
+    token: string,
+    windowId: string,
+  ): { snapshot: SidekickUiSnapshot; element: SidekickElement } | undefined {
     for (const [key, snapshot] of this.snapshots) {
-      if (!key.startsWith(`${nodeId}\u0000`)) {
+      if (!key.startsWith(`${nodeId}\u0000`) || snapshot.window.id !== windowId) {
         continue;
       }
       const element = snapshot.elements.find((row) => row.token === token);
