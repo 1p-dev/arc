@@ -317,17 +317,17 @@ export async function resolveApiKeyForProvider(params: {
     return resolveAwsSdkAuthInfo();
   }
 
+  // With keys only, the order is narrowed to keys before the kind leaves out the kept-out accounts, so a call that
+  // may use a kept-out key still finds it where the provider's routable account is a sign-in it cannot carry.
   const order = resolveAuthProfileOrder({
     cfg,
     store,
     provider,
     preferredProfile,
     ...(params.routableFor ? { routableFor: params.routableFor } : {}),
+    ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
   });
   for (const candidate of order) {
-    if (params.apiKeyOnly && store.profiles[candidate]?.type !== "api_key") {
-      continue;
-    }
     try {
       const resolved = await resolveApiKeyForProfile({
         cfg,

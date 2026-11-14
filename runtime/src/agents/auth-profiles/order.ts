@@ -70,10 +70,19 @@ export type AuthProfileOrderParams = {
   routableFor?: RoutableKind;
   /** Accounts chosen on purpose for this call: a pin, `provider/model@profile`. */
   named?: readonly string[];
+  /**
+   * Only API keys: the call cannot carry a sign-in (`resolveApiKeyForProvider`'s
+   * `apiKeyOnly`). Applied before the kind's partition, so its answer when
+   * every account is kept out is among the keys: a provider whose routable
+   * account is a sign-in still hands a call that may use a kept-out key its
+   * key, rather than a sign-in the call then skips.
+   */
+  apiKeyOnly?: boolean;
 };
 
 export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[] {
-  const order = resolveFullAuthProfileOrder(params);
+  const full = resolveFullAuthProfileOrder(params);
+  const order = params.apiKeyOnly ? full.filter((id) => params.store.profiles[id]?.type === "api_key") : full;
   if (!params.routableFor || order.length === 0) {
     return order;
   }

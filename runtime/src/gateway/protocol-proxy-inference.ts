@@ -78,21 +78,18 @@ async function resolveForwardableAuth(params: {
   if (refusedMode) {
     return undefined;
   }
-  const pick = (routableFor?: "chat") =>
-    getApiKeyForModel({
+  try {
+    // With keys only, the account order is narrowed to keys before the kept-out
+    // ones leave it (model-auth.ts), so a provider whose automatic account is a
+    // sign-in this wire cannot carry still answers with its key.
+    const auth = await getApiKeyForModel({
       model: params.model,
       cfg: params.cfg,
       agentDir: params.agentDir,
       allowProviderPlugins: false,
-      ...(routableFor ? { routableFor } : {}),
+      routableFor: "chat",
       ...(anyKind ? {} : { apiKeyOnly: true }),
     });
-  try {
-    // With keys only, the account order leaves out the kept-out accounts before
-    // it skips what is not a key, so a provider whose automatic account is a
-    // sign-in this wire cannot carry would have no key left: the whole order
-    // then answers, as it does for a provider whose every account is kept out.
-    const auth = anyKind ? await pick("chat") : await pick("chat").catch(() => pick());
     const apiKey = auth.apiKey?.trim();
     if (!apiKey || isNonSecretApiKeyMarker(apiKey)) {
       return undefined;

@@ -420,6 +420,57 @@ describe("resolveApiKeyForProvider API-key-only boundary", () => {
     });
   });
 
+  it("finds a kept-out key when the provider's account used automatically is a sign-in the call cannot carry", async () => {
+    // The kind's partition reads the keys alone, so its answer when every key is kept out is a key, not the sign-in.
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "raw-provider:oauth": {
+          type: "oauth",
+          provider: "raw-provider",
+          access: "oauth-access",
+          refresh: "oauth-refresh",
+          expires: Date.now() + 60_000,
+        },
+        "raw-provider:key": { type: "api_key", provider: "raw-provider", key: "raw-api-key" },
+      },
+      order: { "raw-provider": ["raw-provider:oauth", "raw-provider:key"] },
+      accountPlace: { "raw-provider:key": "not_routable" },
+    };
+
+    await expect(
+      resolveApiKeyForProvider({
+        provider: "raw-provider",
+        store,
+        apiKeyOnly: true,
+        routableFor: "chat",
+        allowProviderPlugins: false,
+      }),
+    ).resolves.toMatchObject({ apiKey: "raw-api-key", profileId: "raw-provider:key", mode: "api-key" });
+  });
+
+  it("still takes a key used automatically before one kept out", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "raw-provider:billed": { type: "api_key", provider: "raw-provider", key: "billed-key" },
+        "raw-provider:auto": { type: "api_key", provider: "raw-provider", key: "auto-key" },
+      },
+      order: { "raw-provider": ["raw-provider:billed", "raw-provider:auto"] },
+      accountPlace: { "raw-provider:billed": "not_routable" },
+    };
+
+    await expect(
+      resolveApiKeyForProvider({
+        provider: "raw-provider",
+        store,
+        apiKeyOnly: true,
+        routableFor: "chat",
+        allowProviderPlugins: false,
+      }),
+    ).resolves.toMatchObject({ apiKey: "auto-key", profileId: "raw-provider:auto" });
+  });
+
   it("rejects keyless local markers instead of treating them as credentials", async () => {
     await expect(
       resolveApiKeyForProvider({

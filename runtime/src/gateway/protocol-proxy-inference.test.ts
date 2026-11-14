@@ -123,28 +123,11 @@ describe("raw protocol model resolution", () => {
     await expect(resolveProtocolProxyModel({ requested: "openai/gpt-test" })).resolves.toMatchObject({
       id: "openai/gpt-test",
     });
-    expect(mocks.getApiKeyForModel).toHaveBeenCalledWith(expect.objectContaining({ routableFor: "chat" }));
-  });
-
-  it("falls back to the whole account order for a key when the automatic accounts hold none the wire can carry", async () => {
-    const callable = model("openai", "gpt-test");
-    mocks.find.mockImplementation((provider: string, id: string) =>
-      provider === "openai" && id === "gpt-test" ? callable : null,
+    // One pick: the account order itself narrows to keys before it leaves out the kept-out accounts (model-auth.ts).
+    expect(mocks.getApiKeyForModel).toHaveBeenCalledTimes(1);
+    expect(mocks.getApiKeyForModel).toHaveBeenCalledWith(
+      expect.objectContaining({ routableFor: "chat", apiKeyOnly: true }),
     );
-    mocks.getApiKeyForModel.mockImplementation(async (params: { routableFor?: string }) => {
-      if (params.routableFor) {
-        throw new Error("no key among the automatic accounts");
-      }
-      return { apiKey: "provider-secret", source: "profile:openai:billed", mode: "api-key" }; // secret-scan-ok: test fixture
-    });
-    const { resolveProtocolProxyModel } = await import("./protocol-proxy-inference.js");
-
-    await expect(resolveProtocolProxyModel({ requested: "openai/gpt-test" })).resolves.toMatchObject({
-      id: "openai/gpt-test",
-      apiKey: "provider-secret", // secret-scan-ok: test fixture
-    });
-    expect(mocks.getApiKeyForModel).toHaveBeenCalledTimes(2);
-    expect(mocks.getApiKeyForModel).toHaveBeenLastCalledWith(expect.not.objectContaining({ routableFor: "chat" }));
   });
 
   it("excludes ambient credential markers and the loopback test harness", async () => {
