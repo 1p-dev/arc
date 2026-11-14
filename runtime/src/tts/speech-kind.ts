@@ -1,3 +1,4 @@
+import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { modelKey } from "../agents/model-key.js";
 import { getKnownProvider } from "../agents/providers/known-providers.js";
 import { providerAccessStatus, type ProviderAccessReason } from "../agents/providers/provider-access.js";
@@ -34,6 +35,8 @@ export type SpeechKindDeps = {
   providers?: readonly SpeechProviderPlugin[];
   /** The provider's block, as a value. Absent: the provider access seam, and the speech settings for a voice with no connection. */
   blockOf?: (provider: SpeechProviderPlugin) => SpeechBlock | undefined;
+  /** The credential store an account's place is read from. Absent: the agent's own. */
+  authStore?: AuthProfileStore;
 };
 
 /** The row key for a speech provider: its canonical id. */
