@@ -1,125 +1,217 @@
 /**
- * The two-list component on the two pages that use it, over a fake gateway, so a real browser can measure what jsdom
- * cannot lay out. `ui/e2e/routable-lists.spec.ts` drives it. Nothing here ships; it sits outside the app's entry graph
- * and is served by `vite` from `ui/` at `/dev-cards/gallery-routable-lists.html`.
+ * The routing list alone, on fixtures: no gateway, no page around it. `ui/e2e/routable-lists.spec.ts` drives it and
+ * `gallery-routable-lists.shoot.mjs` shoots it. Nothing here ships; it sits outside the app's entry graph and is
+ * served by `vite` from `ui/` at `/dev-cards/gallery-routable-lists.html`.
  *
- * Query parameters:
- * - `page=providers` (the default): Admin > Providers (`ProvidersSection`), a Claude sign-in pair and a Claude API key
- *   kept out of automatic choices, and an OpenAI key. The fake gateway keeps what `providers.setAccountPlace` and
- *   `providers.setAccountOrder` write, so a move shows.
- * - `page=chain`: Agent Models' default chain (`ModelRoutingEditor`), five entries with an effort level each.
+ * Sections (`data-gallery-section`), each a state the lane's "done when" names:
+ * - `kind`: a kind's page, with the line (the lists of "Image Models, Generation"), and a drag can be made on it.
+ * - `empty-lower`: nothing in the lower list yet, with its clear drop zone.
+ * - `fix`: a greyed row with its fix, a Test control with each result, beside rows that can bill.
+ * - `chain`: Agent Models' default order, a list with no line, and the effort button on each row.
+ * - `dialog`: the one dialog for anything that can bill, opened by its button.
+ * `?theme=dark` applies the app's theme class; `?only=<section>` shows one.
  */
 /* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
-import { StrictMode, useState } from "react";
+import { StrictMode, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import "../src/index.css";
-import { ModelRoutingEditor } from "../src/components/ModelRoutingEditor";
-import { ProvidersSection } from "../src/components/settings/ProvidersSection";
+import { BillingConfirmDialog } from "../src/components/routing-list/BillingConfirmDialog";
+import { EffortButton } from "../src/components/routing-list/EffortButton";
+import { RoutingList } from "../src/components/routing-list/RoutingList";
+import { TestControl } from "../src/components/routing-list/TestControl";
+import type { RoutingRow, TestState } from "../src/components/routing-list/types";
 import { TooltipProvider } from "../src/components/ui/tooltip";
-import type { GatewayClient } from "../src/gateway/client";
-import { GatewayContext } from "../src/gateway/store";
-import type { ResponseFrame } from "../src/gateway/types";
-import type { ModelChoice } from "../src/monitors/hooks";
-import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
-import { createShellGateway } from "./gallery-shell-gateway";
+import type { ModelEffortSpec } from "../src/monitors/hooks";
 
-const page = new URLSearchParams(window.location.search).get("page") === "chain" ? "chain" : "providers";
+const params = new URLSearchParams(window.location.search);
+const only = params.get("only");
 
-const LOADED_AT = Date.now();
-const CLAUDE_KIND = { catalogueAccount: { plan: "oauth" }, catalogueBilling: { perToken: true, plan: true } };
+const KIND: RoutingRow[] = [
+  { id: "gpt-image-2", name: "gpt-image-2", provider: "openai", account: "ChatGPT", accountKind: "subscription", billing: "in_plan", place: "routable" },
+  {
+    id: "gemini-image",
+    name: "Gemini image",
+    provider: "google",
+    account: "Google AI",
+    accountKind: "subscription",
+    billing: "plan_extra",
+    note: "Images are charged apart from the plan.",
+    place: "routable",
+  },
+  {
+    id: "gpt-image-1",
+    name: "gpt-image-1",
+    provider: "openai",
+    account: "OpenAI API key",
+    accountKind: "api",
+    billing: "per_use",
+    note: "Off for images on this key: ChatGPT covers images.",
+    place: "notRoutable",
+  },
+];
 
-/** The accounts, as onboard.status answers them; the key beside the sign-ins starts in the lower list. */
-const places: Record<string, "routable" | "not_routable"> = { "anthropic:key": "not_routable" };
-let anthropicOrder = ["anthropic:max", "anthropic:pro", "anthropic:key"];
+const EFFORT: ModelEffortSpec = { levels: ["low", "medium", "high", "xhigh"], native: "medium", default: "medium" };
+const CHAIN: RoutingRow[] = [
+  { id: "sonnet", name: "Claude Sonnet 5.5", provider: "anthropic", account: "Claude", accountKind: "subscription", billing: "in_plan", place: "routable" },
+  { id: "gpt", name: "GPT 5.5", provider: "openai-codex", account: "ChatGPT", accountKind: "subscription", billing: "in_plan", place: "routable" },
+  { id: "mini", name: "GPT 5.5 mini", provider: "openai", account: "OpenAI API key", accountKind: "api", billing: "per_use", place: "routable" },
+];
 
-function accounts() {
-  const row = (id: string, provider: string, type: string, name: string, kinds: string[], extra: Record<string, unknown> = {}) => ({
-    id,
-    provider,
-    source: "profile",
-    type,
-    customName: name,
-    providerSwitchedOff: false,
-    catalogueKinds: kinds,
-    ...extra,
-    ...(places[id] ? { place: places[id] } : {}),
-    routable: places[id] !== "not_routable",
-    ...(places[id] === "not_routable" ? { notRoutableReason: "placed_not_routable" } : {}),
-  });
-  return [
-    row("anthropic:max", "anthropic", "oauth", "Max", ["chat"], {
-      ...CLAUDE_KIND,
-      account: { provider: "anthropic", profileSource: "oauth", planLabel: "Claude Max 20x", fetchedAt: LOADED_AT },
-    }),
-    row("anthropic:pro", "anthropic", "oauth", "Pro", ["chat"], {
-      ...CLAUDE_KIND,
-      account: { provider: "anthropic", profileSource: "oauth", planLabel: "Claude Pro", fetchedAt: LOADED_AT },
-    }),
-    row("anthropic:key", "anthropic", "api_key", "Work key", ["chat"], CLAUDE_KIND),
-    row("openai:key", "openai", "api_key", "Studio", ["chat", "embedding", "web-search"], {
-      catalogueAccount: {},
-      catalogueBilling: { perToken: true },
-    }),
-  ];
+const FIX: RoutingRow[] = [
+  { id: "claude", name: "Claude", provider: "anthropic", account: "Max", accountKind: "subscription", billing: "in_plan", place: "routable" },
+  {
+    id: "signed-out",
+    name: "ChatGPT",
+    provider: "openai-codex",
+    account: "Plus",
+    accountKind: "subscription",
+    billing: "in_plan",
+    place: "routable",
+    fix: { reason: "Signed out.", action: <a className="underline underline-offset-2" href="#sign-in">Sign in again</a> },
+  },
+  { id: "key", name: "OpenAI API key", provider: "openai", account: "Studio", accountKind: "api", billing: "per_use", place: "routable" },
+];
+
+const TESTS: Array<[string, TestState | undefined]> = [
+  ["idle", undefined],
+  ["testing", { status: "testing" }],
+  ["ok", { status: "ok", model: "gpt-image-2", latencyMs: 1840 }],
+  ["fail", { status: "fail", title: "Key rejected", message: "The provider answered 401. Check the key on the Providers page." }],
+];
+
+function Section({ name, title, children }: { name: string; title: string; children: ReactNode }) {
+  if (only && only !== name) return null;
+  return (
+    <section data-gallery-section={name} style={{ marginBottom: 48 }}>
+      <p style={{ margin: "0 0 12px", fontSize: 12, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", opacity: 0.55 }}>{title}</p>
+      {children}
+    </section>
+  );
 }
 
-function answer(method: string, params: Record<string, unknown>): unknown {
-  switch (method) {
-    case "onboard.status":
-      return { providers: accounts(), accountOrder: { anthropic: anthropicOrder } };
-    case "providers.setAccountPlace":
-      places[String(params.profileId)] = params.place as "routable" | "not_routable";
-      return { ok: true };
-    case "providers.setAccountOrder":
-      if (params.provider === "anthropic") anthropicOrder = params.order as string[];
-      return { ok: true };
-    case "routing.get":
-      return { table: { providerOrder: ["anthropic", "openai"] } };
-    case "config.get":
-      return { config: {} };
-    case "routing.flagships":
-      return { flagships: { anthropic: "claude-opus-5-5", openai: "gpt-5.5" } };
-    default:
-      return undefined;
-  }
+function useRows(start: RoutingRow[]) {
+  const [rows, setRows] = useState(start);
+  return { rows, onChange: (next: RoutingRow[]) => setRows(next) };
 }
 
-const gateway = createShellGateway({ chats: false });
-const shellRequest = gateway.request.bind(gateway) as GatewayClient["request"];
-gateway.request = (async (method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> => {
-  const own = answer(method, params);
-  return own === undefined ? shellRequest(method, params) : { type: "res", id: method, ok: true, payload: own };
-}) as GatewayClient["request"];
+function Kind() {
+  const state = useRows(KIND);
+  return (
+    <RoutingList
+      {...state}
+      automaticAction={<span className="text-xs text-muted-foreground underline underline-offset-2">Reset the order</span>}
+      footer={
+        <p className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+          More models come with providers you have not connected.
+          <span className="rounded-full bg-muted px-3 py-1.5 font-medium text-foreground">Add a provider</span>
+        </p>
+      }
+    />
+  );
+}
 
-const EFFORT = { levels: ["low", "medium", "high", "xhigh"], native: "medium", default: "medium" };
-const MODELS: ModelChoice[] = [
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "anthropic", effort: EFFORT },
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "anthropic", effort: EFFORT },
-  { id: "gpt-5.5-codex-max", name: "GPT 5.5 Codex Max", provider: "openai-codex", effort: EFFORT },
-  { id: "gpt-5.5", name: "GPT 5.5", provider: "openai", effort: EFFORT },
-  { id: "gemini-3-pro", name: "Gemini 3 Pro", provider: "google", effort: EFFORT },
-];
-const CHAIN = [
-  "anthropic/claude-opus-5-5[high]",
-  "anthropic/claude-sonnet-5-5",
-  "openai-codex/gpt-5.5-codex-max[medium]",
-  "openai/gpt-5.5",
-  "google/gemini-3-pro[low]",
-];
+function EmptyLower() {
+  const state = useRows(KIND.slice(0, 2));
+  return <RoutingList {...state} />;
+}
+
+function Fix() {
+  const state = useRows(FIX);
+  const [tests, setTests] = useState<Record<string, TestState | undefined>>({});
+  return (
+    <>
+      <RoutingList
+        {...state}
+        renderFooter={(row) => (
+          <TestControl
+            label={`Test ${row.name}`}
+            state={tests[row.id]}
+            disabledReason={row.fix ? "Sign in first" : undefined}
+            onTest={() => setTests((t) => ({ ...t, [row.id]: { status: "ok", model: row.name, latencyMs: 640 } }))}
+          />
+        )}
+      />
+      <div style={{ marginTop: 20, display: "grid", gap: 10 }} data-test-states>
+        {TESTS.map(([name, state]) => (
+          <TestControl key={name} label={`Test ${name}`} state={state} onTest={() => undefined} />
+        ))}
+      </div>
+    </>
+  );
+}
 
 function Chain() {
-  const [list, setList] = useState(CHAIN);
-  return <ModelRoutingEditor modelList={list} onChange={setList} connectedModels={MODELS} label="Default chain" subtitle="Primary model first, then fallbacks in order." />;
+  const state = useRows(CHAIN);
+  const [levels, setLevels] = useState<Record<string, string | null>>({ sonnet: "medium", gpt: null, mini: "high" });
+  return (
+    <RoutingList
+      {...state}
+      line={false}
+      label="Default order"
+      automaticHeading="Default order"
+      automaticHint="The first that can serve answers. The rest are for when it cannot."
+      onRemove={() => undefined}
+      removeLabel="Remove model"
+      renderControls={(row) => (
+        <EffortButton
+          modelName={row.name}
+          spec={EFFORT}
+          level={levels[row.id] ?? null}
+          onChange={(level) => setLevels((l) => ({ ...l, [row.id]: level }))}
+        />
+      )}
+    />
+  );
+}
+
+function Dialog() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (params.get("dialog") === "open") setOpen(true);
+  }, []);
+  return (
+    <>
+      <button type="button" data-open-dialog className="rounded-full bg-muted px-4 py-2 text-sm font-medium" onClick={() => setOpen(true)}>
+        Use automatically
+      </button>
+      <BillingConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        biller="OpenAI"
+        phrase="per_use"
+        uses={[{ label: "Spoken replies" }, { label: "Memory search" }, { label: "models", count: 31 }]}
+        onConfirm={() => setOpen(false)}
+      />
+    </>
+  );
 }
 
 function Page() {
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
+    document.body.setAttribute("data-gallery-ready", "true");
+  }, []);
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* Inline styles for the frame: dev-cards is outside tailwind's content globs. The width is the settings page's
           column on a desktop and the whole screen, less the page gutter, on a phone. */}
-      <div data-gallery-page={page} style={{ maxWidth: 688, margin: "0 auto", padding: "24px 16px" }}>
-        {page === "chain" ? <Chain /> : <ProvidersSection />}
+      <div style={{ maxWidth: 688, margin: "0 auto", padding: "24px 16px" }}>
+        <Section name="kind" title="A kind's page: with the line">
+          <Kind />
+        </Section>
+        <Section name="empty-lower" title="Nothing in the lower list yet">
+          <EmptyLower />
+        </Section>
+        <Section name="fix" title="A greyed row with its fix, and the Test control">
+          <Fix />
+        </Section>
+        <Section name="chain" title="Agent Models: the default order, no line, with effort">
+          <Chain />
+        </Section>
+        <Section name="dialog" title="The dialog for anything that can bill">
+          <Dialog />
+        </Section>
       </div>
     </div>
   );
@@ -127,14 +219,10 @@ function Page() {
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
-    <GatewayContext.Provider value={gateway}>
-      <SiteAssistProvider>
-        <TooltipProvider>
-          <MemoryRouter initialEntries={["/admin/providers"]}>
-            <Page />
-          </MemoryRouter>
-        </TooltipProvider>
-      </SiteAssistProvider>
-    </GatewayContext.Provider>
+    <TooltipProvider>
+      <MemoryRouter>
+        <Page />
+      </MemoryRouter>
+    </TooltipProvider>
   </StrictMode>,
 );

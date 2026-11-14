@@ -192,7 +192,7 @@ export function useReorderDrag(
       // scrolling normally, which is the whole point of a handle.
       style: { touchAction: "none" } as CSSProperties,
     }),
-    [onReorder, onDrop, reset, runAutoScroll],
+    [aim, onReorder, onDrop, reset, runAutoScroll],
   );
 
   const itemProps = useCallback(

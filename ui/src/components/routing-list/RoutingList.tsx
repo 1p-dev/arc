@@ -102,8 +102,8 @@ export function RoutingList(props: RoutingListProps) {
           <div className="flex items-end justify-between gap-3">
             <div className="min-w-0">
               {heading ? (
-                <h3 id={id} className="flex items-baseline gap-2 text-sm font-semibold text-foreground">
-                  {heading}
+                <h3 className="flex items-baseline gap-2 text-sm font-semibold text-foreground">
+                  <span id={id}>{heading}</span>
                   <span className="text-xs font-normal tabular-nums text-muted-foreground" data-list-count>
                     {items.length}
                   </span>
