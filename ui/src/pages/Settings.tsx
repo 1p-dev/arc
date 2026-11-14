@@ -15,7 +15,6 @@ import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersHeaderActions, ProvidersSection } from "@/components/settings/ProvidersSection";
 import { ProviderAddButton, ProviderAddTriggerProvider } from "@/components/settings/provider-add-trigger";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
-import { ModelsMovedShortcut } from "@/components/settings/ModelsSection";
 import { RoutingSection } from "@/components/settings/RoutingSection";
 import { MemoryModelsSection } from "@/components/settings/MemoryModelsSection";
 import { DecisionModelsSection } from "@/components/settings/DecisionModelsSection";
@@ -481,7 +480,6 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
                 ProvidersSection card order). The old auth-profile ordering
                 section was removed -- provider/account order is set here now. */}
             <ProvidersSection />
-            <ModelsMovedShortcut />
           </div>
         ) : null}
 
