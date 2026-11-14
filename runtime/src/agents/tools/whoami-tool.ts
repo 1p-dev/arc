@@ -15,7 +15,9 @@
  *     profile is.
  */
 
+import { accountDisplayName } from "../../canon/account-name.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { backfillAccountProfiles } from "../auth-profiles/account-identity.js";
 import { checkOnboardStatus, type OnboardStatus, type ProviderInfo } from "../auth-profiles/onboard-status.js";
@@ -200,8 +202,14 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // how it was resolved ("session" = this session's account, "last-served"
           // = the provider's last successful account, "first-match" = a guess).
           accountId: match?.id ?? null,
-          accountLabel:
-            match?.customName ?? (match?.id?.includes(":") ? match.id.slice(match.id.indexOf(":") + 1) : null),
+          // The account's name the one way every surface says it: the operator's name, else the email, else the provider's.
+          accountLabel: match
+            ? accountDisplayName({
+                accountName: match.customName,
+                email: account?.email,
+                providerName: providerConsumerLabel(match.provider),
+              })
+            : null,
           accountSource,
           providerAccountCount,
           note: notes.length > 0 ? notes.join(" ") : undefined,

@@ -30,6 +30,28 @@ import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { ACCOUNT_PLAN_METADATA_KEY } from "./account-plan.js";
 
 export const PROVIDER_ACCOUNT_NAME_MAX_LENGTH = 64;
+
+export type AccountDisplayNameInput = {
+  /** The operator's own name for the connection, if it has one. */
+  accountName?: string | null;
+  /** The account's email, if the sign-in gave one. */
+  email?: string | null;
+  /** The provider's name, the last resort ("OpenAI", "xAI", "ElevenLabs"). */
+  providerName: string;
+};
+
+/**
+ * What a surface CALLS one account, in the one order (Frank, 2026-11-14): the
+ * connection's name, else the account's email, else the provider's name. A key
+ * has no email, so a nameless key reads as its provider. The UI's copy is
+ * ui/src/lib/accountName.ts, pinned to this by account-name.ui-parity.test.ts.
+ * The provider's name is the caller's, since each surface owns its own table of
+ * them; `describeProviderAccount` (provider-account-subject.ts) is the notice
+ * form, "xAI (FRANK)", and ends at the profile id's tail instead.
+ */
+export function accountDisplayName(input: AccountDisplayNameInput): string {
+  return input.accountName?.trim() || input.email?.trim() || input.providerName;
+}
 const PROVIDER_ACCOUNT_NAME_METADATA_KEY = "displayName";
 
 /** Operator-defined name for one provider account, stored as non-secret auth
