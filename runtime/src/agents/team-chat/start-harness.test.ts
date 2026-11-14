@@ -1,33 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ArcTeamFields } from "../../sessions/arc-team.js";
 import type { SpawnAcpContext, SpawnAcpParams } from "../acp-spawn.js";
-import { chooseHarnessStartModel, startHarnessTeammate, type StartHarnessDeps } from "./start-harness.js";
+import { startHarnessTeammate, takeHarnessModel, type StartHarnessDeps } from "./start-harness.js";
 
-// The one gate and the stores it reads, stood in for: `chooseHarnessStartModel` decides on their answers.
-const gate = vi.hoisted(() => ({
-  routable: true,
-  outcome: "free" as "free" | "refused" | "told" | "ask",
-  grant: false,
-  regranted: [] as string[],
-}));
+// The stores the pin writer's check reads, stood in for: the one rule's verdict, the switch and the operator's yes.
+const gate = vi.hoisted(() => ({ routable: true, agentsMayAsk: true, grant: false }));
 vi.mock("../routing/chat-row-routability.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../routing/chat-row-routability.js")>()),
   readChatRowJudge: () => () => ({ routable: gate.routable, level: "model" }),
 }));
-vi.mock("../agent-model-choice.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../agent-model-choice.js")>()),
-  resolveAgentModelChoice: async () => ({ outcome: gate.outcome, agentsMayAsk: gate.outcome !== "refused" }),
-}));
 vi.mock("../routing/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../routing/store.js")>()),
+  readAgentsMayAskOutsideRouting: () => gate.agentsMayAsk,
+  hasModelPinGrant: () => gate.grant,
   redeemModelPinGrant: () => {
     const had = gate.grant;
     gate.grant = false;
     return had;
-  },
-  grantModelPin: (key: string) => {
-    gate.regranted.push(key);
-    gate.grant = true;
   },
 }));
 
@@ -49,7 +38,8 @@ function setup(overrides: Partial<StartHarnessDeps> = {}) {
     }),
     isTurnFromInside: () => true,
     mayStartHarness: async () => true,
-    chooseModel: chooseHarnessStartModel,
+    // The teammate start's own wrapper; it is tested where it lives. Here it only runs the start.
+    startOutsideRouting: async (_input, _options, start) => ({ result: await start() }),
     arcTeams: {
       read: (key) => rows[key],
       write: async (params) => {
@@ -75,9 +65,8 @@ const START = {
 
 beforeEach(() => {
   gate.routable = true;
-  gate.outcome = "free";
+  gate.agentsMayAsk = true;
   gate.grant = false;
-  gate.regranted = [];
 });
 
 /** The options a manager's turn hands the tool. */
@@ -154,46 +143,36 @@ describe("teammate start with harness", () => {
     expect(allowed.spawned[0]?.params.model).toBe("anthropic/claude-opus-4-6");
 
     gate.routable = false;
-    gate.outcome = "refused";
+    gate.agentsMayAsk = false;
     const refused = setup();
     const answer = await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, refused.deps);
     expect(answer.status).toBe("error");
     expect(answer.error).toContain("is used only when picked");
     expect(refused.deps.spawn).not.toHaveBeenCalled();
   });
+
+  it("starts through the teammate start's model gate, and carries its billing warning", async () => {
+    const { deps } = setup({
+      startOutsideRouting: async (input, _options, start) => {
+        expect(input).toEqual({ action: "start", model: "anthropic/claude-opus-4-6" });
+        return { result: await start(), warning: "may bill per use" };
+      },
+    });
+    expect(await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, deps)).toMatchObject({
+      status: "accepted",
+      warning: "may bill per use",
+    });
+  });
 });
 
-describe("the model named for a harness, through the one gate", () => {
-  const choose = (raw = "anthropic/claude-opus-4-6") => chooseHarnessStartModel({ raw, sessionKey: MANAGER, cfg: {} });
-
-  it("takes one outside routing when the operator's recorded words name it, or spends their yes to one pin", async () => {
+// A harness's model is a pin on it: allowed as the pin writer allows an agent's pin.
+describe("the model a harness is started on", () => {
+  it("spends the operator's yes to a model outside routing, once", () => {
     gate.routable = false;
-    gate.outcome = "told";
-    expect(await choose()).toEqual({ ok: true, model: "anthropic/claude-opus-4-6", grantSpent: false });
-
-    gate.outcome = "ask";
     gate.grant = true;
-    expect(await choose()).toEqual({ ok: true, model: "anthropic/claude-opus-4-6", grantSpent: true });
+    expect(takeHarnessModel("anthropic/claude-opus-4-6")).toEqual({ ok: true, model: "anthropic/claude-opus-4-6" });
     // One yes is one start: the second asks again.
-    expect((await choose()).ok).toBe(false);
-  });
-
-  it("gives the yes back when the start it was spent on fails", async () => {
-    gate.routable = false;
-    gate.outcome = "ask";
-    gate.grant = true;
-    const { deps } = setup({
-      spawn: vi.fn(async () => ({ status: "error" as const, error: "acpx is not installed" })),
-    });
-    await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, deps);
-    expect(gate.regranted).toEqual(["anthropic/claude-opus-4-6"]);
-  });
-
-  it("refuses one outside routing with the way to ask when nothing allows it", async () => {
-    gate.routable = false;
-    gate.outcome = "ask";
-    const chosen = await choose();
-    expect(chosen.ok).toBe(false);
-    expect(chosen.ok ? "" : chosen.error).toContain("models(action=ask_pin");
+    const second = takeHarnessModel("anthropic/claude-opus-4-6");
+    expect(second.ok ? "" : second.error).toContain("models(action=ask_pin");
   });
 });

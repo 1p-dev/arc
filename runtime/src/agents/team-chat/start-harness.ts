@@ -9,17 +9,19 @@ import {
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
 import { isManagerRole } from "../../sessions/session-role.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
-import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { modelKey } from "../model-key.js";
-import { formatNotRoutablePinRefusal, MODEL_PIN_GRANT_TTL_MS, resolveRefFromTool } from "../model-pin-approval.js";
+import {
+  formatNotRoutablePinRefusal,
+  resolveAgentNotRoutablePinRefusal,
+  resolveRefFromTool,
+  spendAgentNotRoutablePinGrant,
+} from "../model-pin-approval.js";
 import { resolveSubagentToolPolicyForSession } from "../pi-tools.policy.js";
 import { isTurnFromInside } from "../pins/turn-from-inside.js";
-import { readChatRowJudge } from "../routing/chat-row-routability.js";
-import { grantModelPin, redeemModelPinGrant } from "../routing/store.js";
 import { isToolAllowedByPolicyName } from "../tool-policy-match.js";
 import { TOOLS_ACP_HARNESS } from "../tools/policy/agent-tool-groups.js";
 import { readAgentToolAllowlist } from "../tools/policy/allowlist.js";
-import { outsideRoutingSwitchOffRefusal } from "../tools/routing-row-words.js";
+import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**
@@ -39,8 +41,11 @@ import type { AgentChatRuntimeOptions } from "./target.js";
  *
  * A harness runs on this machine with full access to its folder, so only a
  * turn from inside the installation starts one, and only an agent whose tools
- * include coding harnesses. A model named for it goes through the one gate
- * for an agent's choice outside routing (`agents/agent-model-choice.ts`).
+ * include coding harnesses. A model named for it is a pin on the harness, so
+ * it is allowed as a teammate start's is: the manager's arc brief counts as
+ * being told (`tools/teammate-outside-routing.ts`, through the one gate,
+ * `agents/agent-model-choice.ts`), and the pin writer's own check decides
+ * (`agents/model-pin-approval.ts`).
  */
 
 /** What a start beside `harness` cannot take, and why, in the sentence the refusal gives. */
@@ -62,7 +67,7 @@ export type StartHarnessDeps = {
   spawn: typeof spawnAcpDirect;
   isTurnFromInside: (runId: string | undefined) => boolean;
   mayStartHarness: typeof sessionMayStartHarness;
-  chooseModel: typeof chooseHarnessStartModel;
+  startOutsideRouting: typeof startOutsideRouting;
   arcTeams: {
     read: typeof readArcTeamEntryFromStore;
     write: typeof writeArcTeam;
@@ -75,7 +80,7 @@ const DEFAULT_DEPS: StartHarnessDeps = {
   spawn: spawnAcpDirect,
   isTurnFromInside,
   mayStartHarness: sessionMayStartHarness,
-  chooseModel: chooseHarnessStartModel,
+  startOutsideRouting,
   arcTeams: {
     read: readArcTeamEntryFromStore,
     write: writeArcTeam,
@@ -156,56 +161,86 @@ export async function startHarnessTeammate(
   }
 
   const namedModel = readText(args.model);
-  const model = namedModel
-    ? await deps.chooseModel({ raw: namedModel, runId, sessionKey: starterKey, cfg })
-    : undefined;
-  if (model && !model.ok) {
-    return refuse(model.error);
-  }
-
   const label = readText(args.label);
-  const spawned = await deps.spawn(
-    {
-      task: readText(args.message),
-      agentId: harness,
-      cwd,
-      inTree: true,
-      ...(label ? { label } : {}),
-      ...(readText(args.title) ? { title: readText(args.title) } : {}),
-      ...(readText(args.description) ? { description: readText(args.description) } : {}),
-      ...(model?.ok ? { model: model.model } : {}),
-    },
-    {
-      agentSessionKey: starterKey,
-      sandboxed: options.sandboxed,
-      operatorDeviceTurn: options.operatorDeviceTurn,
-      afterCreate: async (sessionKey) => {
-        if ((placed.team || placed.role) && !(await deps.arcTeams.write({ sessionKey, ...placed }))) {
-          throw new Error("The harness's team could not be recorded: the session store has no row for it.");
-        }
-      },
-    },
-  );
-  if (spawned.status !== "accepted" || !spawned.childSessionKey) {
-    if (model?.ok && model.grantSpent) {
-      // Nothing was started on it, so the operator's yes is given back.
-      grantModelPin(model.model, Date.now() + MODEL_PIN_GRANT_TTL_MS);
+  const start = async (): Promise<Answer> => {
+    const model = namedModel ? takeHarnessModel(namedModel, cfg) : undefined;
+    if (model && !model.ok) {
+      return refuse(model.error);
     }
-    return refuse(spawned.error ?? "The harness could not be started.", spawned.status);
-  }
-  // The first start into a team not the manager's own founds the team it leads; best effort, as a teammate start's.
-  if (founds && placed.team) {
-    await deps.arcTeams.recordLed({ sessionKey: starterKey, team: placed.team }).catch(() => undefined);
-  }
-  return {
-    status: "accepted",
-    sessionKey: spawned.childSessionKey,
-    harness,
-    ...(label ? { label } : {}),
-    ...(placed.team ? { arcTeam: placed.team } : {}),
-    ...(placed.role ? { role: placed.role } : {}),
-    ...(spawned.note ? { note: spawned.note } : {}),
+    const spawned = await deps.spawn(
+      {
+        task: readText(args.message),
+        agentId: harness,
+        cwd,
+        inTree: true,
+        ...(label ? { label } : {}),
+        ...(readText(args.title) ? { title: readText(args.title) } : {}),
+        ...(readText(args.description) ? { description: readText(args.description) } : {}),
+        ...(model?.ok ? { model: model.model } : {}),
+      },
+      {
+        agentSessionKey: starterKey,
+        sandboxed: options.sandboxed,
+        operatorDeviceTurn: options.operatorDeviceTurn,
+        afterCreate: async (sessionKey) => {
+          if ((placed.team || placed.role) && !(await deps.arcTeams.write({ sessionKey, ...placed }))) {
+            throw new Error("The harness's team could not be recorded: the session store has no row for it.");
+          }
+        },
+      },
+    );
+    if (spawned.status !== "accepted" || !spawned.childSessionKey) {
+      return refuse(spawned.error ?? "The harness could not be started.", spawned.status);
+    }
+    // The first start into a team not the manager's own founds the team it leads; best effort, as a teammate start's.
+    if (founds && placed.team) {
+      await deps.arcTeams.recordLed({ sessionKey: starterKey, team: placed.team }).catch(() => undefined);
+    }
+    return {
+      status: "accepted",
+      sessionKey: spawned.childSessionKey,
+      harness,
+      ...(label ? { label } : {}),
+      ...(placed.team ? { arcTeam: placed.team } : {}),
+      ...(placed.role ? { role: placed.role } : {}),
+      ...(spawned.note ? { note: spawned.note } : {}),
+    };
   };
+  if (!namedModel) {
+    return await start();
+  }
+  const { result, warning } = await deps.startOutsideRouting(
+    { action: "start", model: namedModel },
+    { ...options, agentSessionKey: starterKey, config: cfg },
+    start,
+  );
+  // A model outside routing the manager's brief names may bill per use.
+  return warning && result.status === "accepted" ? { ...result, warning } : result;
+}
+
+/**
+ * The model a harness is started on, read and allowed as the pin writer
+ * allows an agent's pin: one the one rule lets run by itself, or one the
+ * operator said yes to (a card, or the told start's grant). The yes is spent
+ * before the start, so two starts at once cannot share it.
+ */
+export function takeHarnessModel(
+  raw: string,
+  cfg?: PlayerOneConfig,
+): { ok: true; model: string } | { ok: false; error: string } {
+  const ref = resolveRefFromTool(raw, cfg);
+  if (!ref) {
+    return { ok: false, error: `model "${raw}" names no model: write it as provider/model.` };
+  }
+  const refusal = resolveAgentNotRoutablePinRefusal(ref);
+  if (refusal) {
+    return { ok: false, error: refusal.message };
+  }
+  const model = modelKey(ref.provider, ref.model);
+  if (!spendAgentNotRoutablePinGrant(ref)) {
+    return { ok: false, error: formatNotRoutablePinRefusal(model) };
+  }
+  return { ok: true, model };
 }
 
 /**
@@ -222,45 +257,4 @@ export async function sessionMayStartHarness(sessionKey: string, cfg: PlayerOneC
     !isSubagentSessionKey(sessionKey) ||
     isToolAllowedByPolicyName("sessions_spawn", resolveSubagentToolPolicyForSession(cfg, sessionKey))
   );
-}
-
-/**
- * The model named for a harness, through the one gate an agent's choice
- * outside routing goes through: free when the one rule lets it run by itself;
- * refused while the operator does not let agents ask; with the switch on,
- * taken when the operator's recorded words name it, or by spending the
- * operator's yes to one pin (`models(action=ask_pin)`), else refused with the
- * way on. A yes is spent before the start, so two starts cannot both use it;
- * a start that fails gives it back.
- */
-export async function chooseHarnessStartModel(params: {
-  raw: string;
-  runId?: string;
-  sessionKey: string;
-  cfg?: PlayerOneConfig;
-}): Promise<{ ok: true; model: string; grantSpent: boolean } | { ok: false; error: string }> {
-  const row = resolveRefFromTool(params.raw, params.cfg);
-  if (!row) {
-    return { ok: false, error: `model "${params.raw}" names no model: write it as provider/model.` };
-  }
-  const key = modelKey(row.provider, row.model);
-  const verdict = readChatRowJudge()(row);
-  if (verdict.routable) {
-    return { ok: true, model: key, grantSpent: false };
-  }
-  const choice = await resolveAgentModelChoice({
-    ...row,
-    routable: false,
-    caller: { runId: params.runId, sessionKey: params.sessionKey },
-  });
-  if (choice.outcome === "refused") {
-    return { ok: false, error: outsideRoutingSwitchOffRefusal(`Model "${key}"`) };
-  }
-  if (choice.outcome === "told") {
-    return { ok: true, model: key, grantSpent: false };
-  }
-  if (redeemModelPinGrant(key)) {
-    return { ok: true, model: key, grantSpent: true };
-  }
-  return { ok: false, error: formatNotRoutablePinRefusal(key, verdict.level, choice.agentsMayAsk) };
 }
