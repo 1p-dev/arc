@@ -44,8 +44,8 @@ for (const viewport of VIEWPORTS) {
     test("Providers: two lists, what each row serves and is kept from, and a key moved up", async ({ page }) => {
       const errors = collectErrors(page);
       await page.goto(`${GALLERY}?page=providers`);
-      const routable = page.getByRole("list", { name: "Routable" });
-      const kept = page.getByRole("list", { name: "Not routable" });
+      const routable = page.getByRole("list", { name: "Routable", exact: true });
+      const kept = page.getByRole("list", { name: "Not routable", exact: true });
       await expect(routable).toBeVisible({ timeout: 15_000 });
       await expect(kept).toBeVisible();
       expect((await box(routable)).y, "Routable is above Not routable").toBeLessThan((await box(kept)).y);
@@ -62,7 +62,7 @@ for (const viewport of VIEWPORTS) {
       expect(errors).toEqual([]);
     });
 
-    test("Agent Models: no row's name is crushed, and the controls never cover the body", async ({ page }) => {
+    test("Agent Models: no row's name is cut short, and the controls never cover the body", async ({ page }) => {
       const errors = collectErrors(page);
       await page.goto(`${GALLERY}?page=chain`);
       const rows = page.getByRole("listitem");
@@ -72,8 +72,9 @@ for (const viewport of VIEWPORTS) {
         const row = rows.nth(i);
         const info = row.getByRole("button", { name: /model information$/ });
         const body = await box(info);
-        const name = await box(info.locator("span.truncate").first());
-        expect(name.width, `row ${i + 1}: the name keeps room to read`).toBeGreaterThanOrEqual(110);
+        const nameText = info.locator("span.truncate").first();
+        const cut = await nameText.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+        expect(cut, `row ${i + 1}: the whole name shows, nothing of it is cut`).toBe(false);
         const controls = await box(row.getByTitle("Move up (higher priority)").locator("xpath=ancestor::div[contains(@class,'ml-auto')][1]"));
         const apart = controls.x >= body.x + body.width - 1 || controls.y >= body.y + body.height - 1;
         expect(apart, `row ${i + 1}: the controls are beside the body or under it, never over it`).toBe(true);

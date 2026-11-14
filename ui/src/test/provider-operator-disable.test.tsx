@@ -383,7 +383,8 @@ describe("providers: the provider-level switch", () => {
     render(<ProvidersSection />);
     await screen.findByRole("switch");
 
-    const cards = document.querySelectorAll("div[data-reorder-item]");
+    // The account rows, not the placeholder of an empty list.
+    const cards = document.querySelectorAll("div[role='listitem'][data-reorder-item]");
     expect(cards.length).toBeGreaterThan(0);
     for (const card of Array.from(cards)) {
       // Asserted against the exported constant, not its literal value: a
